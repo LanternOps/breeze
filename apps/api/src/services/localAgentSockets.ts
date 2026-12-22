@@ -20,6 +20,7 @@ import type {
   AgentSocketRevalidation,
   AgentWsDisconnectResult,
   LocalCommandWrite,
+  LocalWriteOptions,
 } from '../routes/agentWs';
 
 export interface LocalAgentSockets {
@@ -31,7 +32,7 @@ export interface LocalAgentSockets {
   /** Writes a session-bound frame or probe to the agent's socket here, synchronously. False when it was not written (routes/agentWs.ts `sendCommandToAgent`). */
   sendCommandToAgent(agentId: string, command: AgentCommand): boolean;
   /** Writes any command to the agent's socket here: synchronously, or after its delivery record (routes/agentWs.ts `writeCommandToLocalSocket`). */
-  writeCommandToLocalSocket(agentId: string, command: AgentCommand): LocalCommandWrite | Promise<LocalCommandWrite>;
+  writeCommandToLocalSocket(agentId: string, command: AgentCommand, opts?: LocalWriteOptions): LocalCommandWrite | Promise<LocalCommandWrite>;
   /** Unfenced close of the agent's one socket here (routes/agentWs.ts `disconnectAgent`). */
   disconnectAgent(agentId: string, code: number, reason: string): AgentWsDisconnectResult;
   /** Closes the socket only when it was admitted by one of the hashes. */

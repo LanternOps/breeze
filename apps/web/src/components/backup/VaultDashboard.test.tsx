@@ -169,6 +169,13 @@ describe('VaultDashboard device cell', () => {
     expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
   });
 
+  it('shows the hostname under the device name (#14760)', async () => {
+    serve({ deviceId: 'device-1', deviceName: 'Lab Device', deviceHostname: 'lab-01' });
+    render(<VaultDashboard />);
+    await screen.findByRole('link', { name: 'Lab Device' });
+    expect(screen.getByText('lab-01')).toHaveAttribute('title', 'lab-01');
+  });
+
   it('shows the name as plain text when the vault has no device id', async () => {
     serve({ deviceName: 'Lab Device' });
     render(<VaultDashboard />);

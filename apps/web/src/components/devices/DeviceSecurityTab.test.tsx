@@ -38,7 +38,10 @@ const deviceId = '11111111-1111-1111-1111-111111111111';
 const orgId = '22222222-2222-2222-2222-222222222222';
 
 describe('DeviceSecurityTab', () => {
+  let deviceDisplayName: string | null = null;
+
   afterEach(() => {
+    deviceDisplayName = null;
     edrFlagOn = true;
   });
 
@@ -54,6 +57,7 @@ describe('DeviceSecurityTab', () => {
           data: {
             deviceId,
             deviceName: 'FIN-WS-014',
+            deviceDisplayName,
             provider: { name: 'Microsoft Defender', vendor: 'Microsoft' },
             providerVersion: '1.0',
             definitionsVersion: '1.0',
@@ -123,6 +127,12 @@ describe('DeviceSecurityTab', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/scans/${deviceId}?limit=10`);
     // The TPM key panel (#8318 wave T2) is on the tab, for this device.
     expect(screen.getByTestId('tpm-key-panel-stub').textContent).toBe(deviceId);
+  });
+
+  it('names the device by its display name with the hostname beside it (#14760)', async () => {
+    deviceDisplayName = 'Front desk';
+    render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
+    expect((await screen.findAllByText(/^Front desk \(FIN-WS-014\)/)).length).toBeGreaterThan(0);
   });
 
   it('renders the EDR panel with the device orgId when the flag is on', async () => {
