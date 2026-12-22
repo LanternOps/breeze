@@ -35,7 +35,7 @@ import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from '..
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
-import type { FeatureKey } from '@breeze/shared';
+import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
 import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
@@ -350,7 +350,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
 }
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations']);
+  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -699,10 +699,15 @@ export default function CommandPalette() {
         ? undefined
         : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined);
       const href = buildResultHref(result);
+      // A ticket without a readable status name carries its core status code:
+      // say it as the ticket list does.
+      const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
       grouped[result.type].push({
         key,
         title: result.title,
-        description: result.description,
+        description: coreStatus
+          ? t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' })
+          : result.description,
         href,
         icon: CATEGORY_CONFIG[result.type].icon,
         kind: 'result',

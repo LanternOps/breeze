@@ -174,7 +174,9 @@ export function searchNavPages(
 /**
  * Whether the sidebar shows this user the nav entry for `href`: the entry's own
  * gate and its section's. Lets the palette hide a kind of record together with
- * its page (tickets, #12752) without a second copy of the gate.
+ * its page (tickets, #12752) without a second copy of the gate. Entries gated by
+ * something `NavGateContext` does not carry (`requiresAiOperatorTasks`, settings
+ * hubs) are not judged here.
  */
 export function isNavEntryVisible(href: string, ctx: NavGateContext): boolean {
   const shows = (items: typeof topLevelNav) => items.some((item) => item.href === href && isNavGateVisible(item, ctx));

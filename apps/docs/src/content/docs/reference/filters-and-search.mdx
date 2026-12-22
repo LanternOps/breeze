@@ -171,7 +171,7 @@ Search queries are matched using SQL `ILIKE` against the following fields:
 
 Results are returned in a flat array, each item tagged with its `type` (`devices`, `sites`, `scripts`, `alerts`, `organizations`, or `tickets`) and the organization it belongs to (`orgId`, `orgName`). A partner-wide script has `orgId: null`. An organization result is its own label and has neither field. Organization, site and ticket results also carry `href`, the page to open.
 
-A category is returned only when you have its read permission. Ticket results need `tickets:read` and are the tickets the ticket list shows you by default: deleted tickets and tickets merged into another are left out. The title is the ticket number and subject, and the description is its status.
+A category is returned only when you have its read permission. Ticket results need `tickets:read` and cover the open and closed tickets you can see in the ticket list. Deleted tickets and tickets merged into another are left out. The title is the ticket number and subject, and the description is its status name, or the status code (such as `on_hold`) when there is no name you can read.
 
 By default the search covers every organization you can access. Two optional parameters change that:
 

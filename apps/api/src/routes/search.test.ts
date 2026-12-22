@@ -1413,7 +1413,9 @@ describe('search routes', () => {
 
       await app.request(`/search?q=printer&orgId=${ORG_A}`);
 
-      expect(eq).toHaveBeenCalledWith('tickets.orgId', ORG_A);
+      const narrowing = vi.mocked(eq).mock.calls.findIndex(([col, value]) => String(col) === 'tickets.orgId' && value === ORG_A);
+      expect(narrowing).toBeGreaterThanOrEqual(0);
+      expect(text(captured.where[0])).toContain(text(vi.mocked(eq).mock.results[narrowing]!.value));
       expect(inArray).toHaveBeenCalledWith('ticketExternalRefs.orgId', [ORG_A]);
       expect(text(captured.where[0])).toContain('tickets.partnerId');
     });

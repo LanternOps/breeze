@@ -311,6 +311,18 @@ describe('CommandPalette — tickets as results (#12752)', () => {
     expect(within(section).getByTestId('palette-section-heading')).toHaveTextContent('Chamados');
   });
 
+  it('says a bare status code in the user\'s language, as the ticket list does', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    respondWith([{ ...TICKET, description: 'on_hold' }]);
+    open();
+    search('printer');
+
+    const section = await screen.findByTestId('palette-section-tickets');
+    expect(section).not.toHaveTextContent('on_hold');
+    expect(section).toHaveTextContent(i18n.t('ticketQueueList.status.on_hold', { ns: 'tickets', lng: 'de-DE' }));
+  });
+
   it.each([
     ['the user has no tickets:read', () => setPermissions([{ resource: 'devices', action: 'read' }])],
     ['the partner does not run native service management', () => useOrgStore.setState({ serviceManagementMode: 'external' })],

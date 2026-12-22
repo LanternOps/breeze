@@ -19,7 +19,7 @@ import { getAppDb, getTestDb } from './setup';
 import { authMiddleware } from '../../middleware/auth';
 import { searchRoutes } from '../../routes/search';
 import { ticketsRoutes } from '../../routes/tickets/tickets';
-import { organizationUsers, partnerUsers, tickets, ticketStatuses } from '../../db/schema';
+import { organizationUsers, partnerServicePrincipals, partnerUsers, ticketExternalRefs, tickets, ticketStatuses } from '../../db/schema';
 import { clearPermissionCache } from '../../services/permissions';
 import {
   createDevice,
@@ -79,6 +79,14 @@ async function restrictToSites(client: IntegrationTestClient, siteIds: string[])
     .set({ siteIds })
     .where(eq(organizationUsers.userId, client.env.user.id));
   await clearPermissionCache(client.env.user.id);
+}
+
+async function createPrincipal(partnerId: string, userId: string): Promise<string> {
+  const [row] = await getTestDb()
+    .insert(partnerServicePrincipals)
+    .values({ partnerId, name: `import-${randomUUID().slice(0, 8)}`, scopes: ['devices:read'], createdBy: userId, updatedBy: userId })
+    .returning({ id: partnerServicePrincipals.id });
+  return row!.id;
 }
 
 const ownerOf = (client: IntegrationTestClient) => ({
@@ -200,6 +208,30 @@ describe('GET /search — tickets as results (#12752)', () => {
     expect(ids(await ticketResults(client, 'q=aspen'))).toEqual([exact]);
     // Equal rank: most recently updated first.
     expect(ids(await ticketResults(client, 'q=T-2026-000'))).toEqual([quoting, exact]);
+  });
+
+  it('finds an imported ticket by its whole source number, only within the caller\'s reach', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const owner = ownerOf(client);
+    const imported = await createTicket(owner, 'Rowan imported');
+    const otherPartner = (await createPartner())!.id;
+    const foreignOrg = (await createOrganization({ partnerId: otherPartner }))!.id;
+    const foreign = await createTicket({ orgId: foreignOrg, partnerId: otherPartner }, 'Rowan foreign');
+    await getTestDb().insert(ticketExternalRefs).values([
+      { ...owner, ticketId: imported, partnerServicePrincipalId: await createPrincipal(owner.partnerId, client.env.user.id), externalId: 'src-1', externalNumber: '#ZX41023' },
+      { orgId: foreignOrg, partnerId: otherPartner, ticketId: foreign, partnerServicePrincipalId: await createPrincipal(otherPartner, client.env.user.id), externalId: 'src-1', externalNumber: '#ZX41023' },
+    ]);
+
+    expect(ids(await ticketResults(client, `q=${encodeURIComponent('#zx41023')}`))).toEqual([imported]);
+    expect(await ticketResults(client, 'q=ZX4102')).toEqual([]);
+  });
+
+  it('a lone # is a valid search', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const hit = await createTicket(ownerOf(client), 'Bay #4 door');
+    await createTicket(ownerOf(client), 'Bay 5 door');
+
+    expect(ids(await ticketResults(client, `q=${encodeURIComponent('#')}`))).toEqual([hit]);
   });
 
   it('a caller without tickets:read gets no tickets and a 200', async () => {

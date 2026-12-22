@@ -102,8 +102,8 @@ function ticketSearchResult(row: TicketSearchRow) {
 }
 
 /**
- * WHERE for ticket results (#12752): what the caller's ticket list shows by
- * default (GET /tickets), or null when that list refuses the caller's context.
+ * WHERE for ticket results (#12752): what GET /tickets returns the caller
+ * without filters (every status), or null when that list refuses the caller's context.
  * `buildScopeConditions` is the list's own tenant condition and also pins the
  * partner; `ticketListReachConditions` adds the deleted, organization, site and
  * device limits. Both are shared, so search and the list cannot drift.
