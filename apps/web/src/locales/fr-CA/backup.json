@@ -196,9 +196,9 @@
     "attentionShown": "{{shown}} alertes affichées sur {{total}}.",
     "attentionShownAtLeast": "{{shown}} alertes affichées sur au moins {{total}}.",
     "runOverdueTitle": "Lancer les sauvegardes en retard ?",
-    "runOverdueMessage": "Une sauvegarde démarre maintenant sur {{count}} appareils.",
-    "runOverdueMessage_one": "Une sauvegarde démarre maintenant sur {{count}} appareil.",
-    "runOverdueMessage_other": "Une sauvegarde démarre maintenant sur {{count}} appareils.",
+    "runOverdueMessage": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareils. Ceux qui sont hors ligne ou dont une sauvegarde est déjà en cours sont ignorés.",
+    "runOverdueMessage_one": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareil. Il est ignoré s’il est hors ligne ou si une sauvegarde est déjà en cours.",
+    "runOverdueMessage_other": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareils. Ceux qui sont hors ligne ou dont une sauvegarde est déjà en cours sont ignorés.",
     "runOverdueCut": "{{total}} appareils sont en retard. Seuls ceux affichés sur cette page sont lancés."
   },
   "backupVerificationOverview": {
@@ -427,13 +427,14 @@
     "manage": "Gérer",
     "checkpoints": "Points de contrôle",
     "noCheckpointsForThisVm": "Aucun point de contrôle pour cette VM.",
-    "stateIsFromDiscovery": "Les états et les points de contrôle proviennent de la dernière détection de chaque hôte. Ils ne sont pas en temps réel.",
+    "stateIsFromDiscovery": "Les états et les points de contrôle proviennent de la dernière détection de chaque hôte. Ils ne sont pas en temps réel, et une machine supprimée de son hôte reste listée avec son dernier état.",
     "stateFrom": "État au {{time}}",
     "stateTimeUnknown": "Heure inconnue",
     "refreshingState": "Demande du nouvel état à l’hôte...",
-    "stateNotRefreshed": "L’action a été effectuée, mais le nouvel état n’a pas pu être lu sur l’hôte. Le tableau affiche encore l’état à l’heure indiquée à côté. Lancez une détection pour l’actualiser.",
+    "stateNotRefreshed": "Après une action, le nouvel état n’a pas pu être lu sur l’hôte. Le tableau affiche toujours l’état à l’heure indiquée à côté. Lancez une détection pour l’actualiser.",
     "discoveryUnreadable": "L’hôte a répondu, mais sa liste de machines virtuelles n’a pas pu être lue. Le tableau n’a pas été actualisé.",
-    "discoveryFailed": "La détection a échoué. Veuillez réessayer."
+    "discoveryFailed": "La détection a échoué. Veuillez réessayer.",
+    "discoveryNoAnswer": "L’hôte n’a pas répondu à temps. Le tableau n’a pas été mis à jour."
   },
   "hypervVMActions": {
     "powerControls": "Contrôles de puissance",
@@ -458,7 +459,8 @@
     "deleteMessage": "Le point de contrôle « {{checkpoint}} » est supprimé. {{vm}} ne peut ensuite plus y être ramenée.",
     "deleteConfirm": "Supprimer le point de contrôle",
     "actionDone": "L’action sur {{vm}} a été effectuée.",
-    "actionFailed": "L’action sur {{vm}} a échoué. Veuillez réessayer."
+    "actionFailed": "L’action sur {{vm}} a échoué. Veuillez réessayer.",
+    "actionNoAnswer": "L’hôte n’a pas répondu à temps. L’action sur {{vm}} est peut-être encore en cours ou déjà terminée."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Chargement de l’état de démarrage instantané...",
@@ -718,7 +720,7 @@
     "restoreCancelled": "Restauration annulée.",
     "cancelRestoreFailed": "Impossible d’annuler la restauration.",
     "cancelRestoreTitle": "Annuler la restauration sur {{device}} ?",
-    "cancelRestoreMessage": "La restauration s’arrête et ne peut pas être reprise. Les fichiers déjà écrits restent sur l’appareil ; les données restaurées peuvent donc être incomplètes.",
+    "cancelRestoreMessage": "La restauration s’arrête. Les fichiers déjà écrits restent sur l’appareil ; le résultat peut donc être incomplet.",
     "keepRestoreRunning": "Laisser continuer"
   },
   "sLAConfigDialog": {
@@ -842,7 +844,8 @@
     "releaseHoldTitle": "Lever la conservation légale ?",
     "releaseImmutabilityTitle": "Lever l’immutabilité ?",
     "releaseProtectionMessage": "{{snapshot}} perd cette protection immédiatement. Si rien d’autre ne le protège, la rétention peut le supprimer.",
-    "protectionChangeFailed": "La protection de l’instantané n’a pas pu être modifiée. Veuillez réessayer."
+    "protectionChangeFailed": "La protection de l’instantané n’a pas pu être modifiée. Veuillez réessayer.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} ne peut pas être supprimé avant le {{date}}, sauf si l’immuabilité est d’abord levée ici."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Vérifiez et confirmez",
@@ -964,11 +967,11 @@
     "failedToDeactivate": "Impossible de désactiver le coffre. Veuillez réessayer.",
     "deviceConfigNotSent": "Coffre enregistré, mais sa configuration n'a pas pu être envoyée à l'appareil : {{error}}",
     "deactivateTitle": "Désactiver le coffre sur {{device}} ?",
-    "deactivateMessage": "Les sauvegardes ne sont plus copiées vers {{path}}. Les copies déjà présentes ne sont pas supprimées. Vous pouvez réactiver le coffre sur cette page.",
+    "deactivateMessage": "Breeze demande à l’appareil de ne plus copier de sauvegardes vers {{path}}. Les copies déjà présentes ne sont pas supprimées. Si l’appareil a un autre coffre actif, il copie vers celui-ci. Vous pouvez réactiver le coffre sur cette page.",
     "deactivateConfirm": "Désactiver le coffre",
-    "deactivated": "Coffre désactivé",
+    "deactivated": "Coffre désactivé. L’appareil cesse d’y copier dès qu’il reçoit la modification.",
     "activate": "Activer",
-    "activated": "Coffre activé",
+    "activated": "Coffre activé. Un appareil n’utilise qu’un coffre à la fois : le coffre actif ajouté le plus récemment.",
     "failedToActivate": "Impossible d’activer le coffre. Veuillez réessayer."
   },
   "dRDashboard": {

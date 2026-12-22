@@ -196,9 +196,9 @@
     "attentionShown": "Showing {{shown}} of {{total}} alerts.",
     "attentionShownAtLeast": "Showing {{shown}} of at least {{total}} alerts.",
     "runOverdueTitle": "Run overdue backups?",
-    "runOverdueMessage": "This starts a backup now on {{count}} devices.",
-    "runOverdueMessage_one": "This starts a backup now on {{count}} device.",
-    "runOverdueMessage_other": "This starts a backup now on {{count}} devices.",
+    "runOverdueMessage": "Breeze tries to start a backup now on {{count}} devices. Devices that are offline or already running a backup are skipped.",
+    "runOverdueMessage_one": "Breeze tries to start a backup now on {{count}} device. It is skipped if it is offline or already running a backup.",
+    "runOverdueMessage_other": "Breeze tries to start a backup now on {{count}} devices. Devices that are offline or already running a backup are skipped.",
     "runOverdueCut": "{{total}} devices are overdue. Only the ones listed on this page are started."
   },
   "backupVerificationOverview": {
@@ -427,13 +427,14 @@
     "manage": "Manage",
     "checkpoints": "Checkpoints",
     "noCheckpointsForThisVm": "No checkpoints for this VM.",
-    "stateIsFromDiscovery": "States and checkpoints are from the last discovery of each host. They are not live.",
+    "stateIsFromDiscovery": "States and checkpoints are from the last discovery of each host. They are not live, and a machine that was removed from its host stays listed with its last state.",
     "stateFrom": "As of {{time}}",
     "stateTimeUnknown": "Time not known",
     "refreshingState": "Asking the host for the new state...",
-    "stateNotRefreshed": "The action was carried out, but the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
+    "stateNotRefreshed": "After an action, the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
     "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
-    "discoveryFailed": "The discovery failed. Please try again."
+    "discoveryFailed": "The discovery failed. Please try again.",
+    "discoveryNoAnswer": "The host did not answer in time. The table was not updated."
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -458,7 +459,8 @@
     "deleteMessage": "This deletes the checkpoint \"{{checkpoint}}\". {{vm}} can then no longer be taken back to it.",
     "deleteConfirm": "Delete checkpoint",
     "actionDone": "The action on {{vm}} was carried out.",
-    "actionFailed": "The action on {{vm}} failed. Please try again."
+    "actionFailed": "The action on {{vm}} failed. Please try again.",
+    "actionNoAnswer": "The host did not answer in time. The action on {{vm}} may still be running or already be done."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Loading instant boot status...",
@@ -718,7 +720,7 @@
     "restoreCancelled": "Restore cancelled.",
     "cancelRestoreFailed": "Failed to cancel the restore.",
     "cancelRestoreTitle": "Cancel the restore on {{device}}?",
-    "cancelRestoreMessage": "The restore stops and cannot be resumed. Files that were already written stay on the device, so what was restored can be incomplete.",
+    "cancelRestoreMessage": "The restore stops. Files that were already written stay on the device, so what was restored can be incomplete.",
     "keepRestoreRunning": "Keep it running"
   },
   "sLAConfigDialog": {
@@ -842,7 +844,8 @@
     "releaseHoldTitle": "Release the legal hold?",
     "releaseImmutabilityTitle": "Release the immutability?",
     "releaseProtectionMessage": "{{snapshot}} loses this protection now. If nothing else protects it, retention can delete it.",
-    "protectionChangeFailed": "The protection of the snapshot could not be changed. Please try again."
+    "protectionChangeFailed": "The protection of the snapshot could not be changed. Please try again.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} cannot be deleted before {{date}}, unless the immutability is released here first."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Review & confirm",
@@ -964,11 +967,11 @@
     "failedToDeactivate": "Couldn't deactivate the vault. Please try again.",
     "deviceConfigNotSent": "Vault saved, but its configuration could not be sent to the device: {{error}}",
     "deactivateTitle": "Deactivate the vault on {{device}}?",
-    "deactivateMessage": "Backups are no longer copied to {{path}}. Copies that are already there are not deleted. You can activate the vault again on this page.",
+    "deactivateMessage": "Breeze tells the device to stop copying backups to {{path}}. Copies that are already there are not deleted. If the device has another active vault, it copies to that one instead. You can activate the vault again on this page.",
     "deactivateConfirm": "Deactivate vault",
-    "deactivated": "Vault deactivated",
+    "deactivated": "Vault deactivated. The device stops copying to it when it receives the change.",
     "activate": "Activate",
-    "activated": "Vault activated",
+    "activated": "Vault activated. A device uses one vault at a time: its most recently added active one.",
     "failedToActivate": "Couldn't activate the vault. Please try again."
   },
   "dRDashboard": {

@@ -480,7 +480,7 @@ describe('BackupDashboard usage history chart', () => {
     const runOverdueButton = await screen.findByRole('button', { name: /Run overdue backups/i });
     fireEvent.click(runOverdueButton);
     // F20: like "Run all", it asks first and says how many it starts.
-    expect(screen.getByTestId('backup-run-overdue-dialog')).toHaveTextContent('starts a backup now on 3 devices');
+    expect(screen.getByTestId('backup-run-overdue-dialog')).toHaveTextContent('tries to start a backup now on 3 devices. Devices that are offline');
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
     fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
 

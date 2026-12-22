@@ -196,9 +196,9 @@
     "attentionShown": "{{shown}} von {{total}} Warnungen werden angezeigt.",
     "attentionShownAtLeast": "{{shown}} von mindestens {{total}} Warnungen werden angezeigt.",
     "runOverdueTitle": "Überfällige Backups starten?",
-    "runOverdueMessage": "Damit startet jetzt auf {{count}} Geräten ein Backup.",
-    "runOverdueMessage_one": "Damit startet jetzt auf {{count}} Gerät ein Backup.",
-    "runOverdueMessage_other": "Damit startet jetzt auf {{count}} Geräten ein Backup.",
+    "runOverdueMessage": "Breeze versucht, jetzt auf {{count}} Geräten ein Backup zu starten. Geräte, die offline sind oder bereits ein Backup ausführen, werden übersprungen.",
+    "runOverdueMessage_one": "Breeze versucht, jetzt auf {{count}} Gerät ein Backup zu starten. Es wird übersprungen, wenn es offline ist oder bereits ein Backup ausführt.",
+    "runOverdueMessage_other": "Breeze versucht, jetzt auf {{count}} Geräten ein Backup zu starten. Geräte, die offline sind oder bereits ein Backup ausführen, werden übersprungen.",
     "runOverdueCut": "{{total}} Geräte sind überfällig. Gestartet werden nur die auf dieser Seite aufgeführten."
   },
   "backupVerificationOverview": {
@@ -427,13 +427,14 @@
     "manage": "Verwalten",
     "checkpoints": "Kontrollpunkte",
     "noCheckpointsForThisVm": "Keine Prüfpunkte für diese VM.",
-    "stateIsFromDiscovery": "Status und Prüfpunkte stammen aus der letzten Erkennung des jeweiligen Hosts. Sie sind nicht live.",
+    "stateIsFromDiscovery": "Zustände und Prüfpunkte stammen aus der letzten Erkennung des jeweiligen Hosts. Sie sind nicht live, und eine vom Host entfernte Maschine bleibt mit ihrem letzten Zustand in der Liste.",
     "stateFrom": "Stand: {{time}}",
     "stateTimeUnknown": "Zeitpunkt nicht bekannt",
     "refreshingState": "Der neue Status wird beim Host abgefragt...",
-    "stateNotRefreshed": "Die Aktion wurde ausgeführt, aber der neue Status konnte nicht vom Host gelesen werden. Die Tabelle zeigt weiterhin den Status zum daneben angegebenen Zeitpunkt. Starten Sie eine Erkennung, um ihn zu aktualisieren.",
+    "stateNotRefreshed": "Nach einer Aktion konnte der neue Zustand nicht vom Host gelesen werden. Die Tabelle zeigt weiterhin den Zustand vom daneben angegebenen Zeitpunkt. Führen Sie eine Erkennung aus, um ihn zu aktualisieren.",
     "discoveryUnreadable": "Der Host hat geantwortet, aber seine Liste der virtuellen Maschinen konnte nicht gelesen werden. Die Tabelle wurde nicht aktualisiert.",
-    "discoveryFailed": "Die Erkennung ist fehlgeschlagen. Bitte versuchen Sie es erneut."
+    "discoveryFailed": "Die Erkennung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "discoveryNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Tabelle wurde nicht aktualisiert."
   },
   "hypervVMActions": {
     "powerControls": "Energiesteuerung",
@@ -458,7 +459,8 @@
     "deleteMessage": "Damit wird der Prüfpunkt „{{checkpoint}}“ gelöscht. {{vm}} kann danach nicht mehr darauf zurückgesetzt werden.",
     "deleteConfirm": "Prüfpunkt löschen",
     "actionDone": "Die Aktion auf {{vm}} wurde ausgeführt.",
-    "actionFailed": "Die Aktion auf {{vm}} ist fehlgeschlagen. Bitte versuchen Sie es erneut."
+    "actionFailed": "Die Aktion auf {{vm}} ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "actionNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Aktion auf {{vm}} läuft möglicherweise noch oder ist bereits erledigt."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Instant-Boot-Status wird geladen...",
@@ -718,7 +720,7 @@
     "restoreCancelled": "Wiederherstellung abgebrochen.",
     "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden.",
     "cancelRestoreTitle": "Wiederherstellung auf {{device}} abbrechen?",
-    "cancelRestoreMessage": "Die Wiederherstellung wird beendet und kann nicht fortgesetzt werden. Bereits geschriebene Dateien bleiben auf dem Gerät, die wiederhergestellten Daten können also unvollständig sein.",
+    "cancelRestoreMessage": "Die Wiederherstellung wird angehalten. Bereits geschriebene Dateien bleiben auf dem Gerät, das Ergebnis kann also unvollständig sein.",
     "keepRestoreRunning": "Weiterlaufen lassen"
   },
   "sLAConfigDialog": {
@@ -842,7 +844,8 @@
     "releaseHoldTitle": "Aufbewahrungssperre aufheben?",
     "releaseImmutabilityTitle": "Unveränderlichkeit aufheben?",
     "releaseProtectionMessage": "{{snapshot}} verliert diesen Schutz sofort. Wenn nichts anderes ihn schützt, kann die Aufbewahrungsregel ihn löschen.",
-    "protectionChangeFailed": "Der Schutz des Snapshots konnte nicht geändert werden. Bitte versuchen Sie es erneut."
+    "protectionChangeFailed": "Der Schutz des Snapshots konnte nicht geändert werden. Bitte versuchen Sie es erneut.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} kann nicht vor {{date}} gelöscht werden, es sei denn, die Unveränderlichkeit wird hier vorher aufgehoben."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Überprüfen und bestätigen",
@@ -964,11 +967,11 @@
     "failedToDeactivate": "Der Tresor konnte nicht deaktiviert werden. Bitte erneut versuchen.",
     "deviceConfigNotSent": "Tresor gespeichert, aber die Konfiguration konnte nicht an das Gerät gesendet werden: {{error}}",
     "deactivateTitle": "Tresor auf {{device}} deaktivieren?",
-    "deactivateMessage": "Backups werden nicht mehr nach {{path}} kopiert. Bereits vorhandene Kopien werden nicht gelöscht. Sie können den Tresor auf dieser Seite wieder aktivieren.",
+    "deactivateMessage": "Breeze weist das Gerät an, keine Backups mehr nach {{path}} zu kopieren. Bereits vorhandene Kopien werden nicht gelöscht. Hat das Gerät einen weiteren aktiven Tresor, kopiert es stattdessen dorthin. Sie können den Tresor auf dieser Seite wieder aktivieren.",
     "deactivateConfirm": "Tresor deaktivieren",
-    "deactivated": "Tresor deaktiviert",
+    "deactivated": "Tresor deaktiviert. Das Gerät kopiert nicht mehr dorthin, sobald es die Änderung erhält.",
     "activate": "Aktivieren",
-    "activated": "Tresor aktiviert",
+    "activated": "Tresor aktiviert. Ein Gerät nutzt immer nur einen Tresor: den zuletzt hinzugefügten aktiven.",
     "failedToActivate": "Der Tresor konnte nicht aktiviert werden. Bitte versuchen Sie es erneut."
   },
   "dRDashboard": {

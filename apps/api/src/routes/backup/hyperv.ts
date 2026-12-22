@@ -1,5 +1,5 @@
 import { checkpointRestoreRefusal } from '@breeze/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { eq, and, inArray } from 'drizzle-orm';
@@ -78,6 +78,11 @@ const vmIdParamSchema = z.object({
 });
 
 export const hypervRoutes = new Hono();
+
+/** No answer in time says nothing about the outcome: the host may still finish the command. */
+function hostDidNotAnswer(c: Context) {
+  return c.json({ error: 'The host did not answer in time', code: 'command_timeout' }, 504);
+}
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -279,6 +284,7 @@ hypervRoutes.post(
         500
       );
     }
+    if (result.status === 'timeout') return hostDidNotAnswer(c);
 
     // Parse discovered VMs and upsert into the database. D20-A: the manual
     // "parse once, unwrap again if it's still a string" here is exactly what
@@ -853,6 +859,7 @@ hypervRoutes.post(
         checkpointName: payload.checkpointName,
       },
     });
+    if (result.status === 'timeout') return hostDidNotAnswer(c);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;
@@ -935,6 +942,7 @@ hypervRoutes.post(
         targetState: payload.state,
       },
     });
+    if (result.status === 'timeout') return hostDidNotAnswer(c);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;

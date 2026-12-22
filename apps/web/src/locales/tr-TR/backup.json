@@ -196,9 +196,9 @@
     "attentionShown": "{{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
     "attentionShownAtLeast": "En az {{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
     "runOverdueTitle": "Gecikmiş yedeklemeler çalıştırılsın mı?",
-    "runOverdueMessage": "Bu işlem şimdi {{count}} cihazda yedekleme başlatır.",
-    "runOverdueMessage_one": "Bu işlem şimdi {{count}} cihazda yedekleme başlatır.",
-    "runOverdueMessage_other": "Bu işlem şimdi {{count}} cihazda yedekleme başlatır.",
+    "runOverdueMessage": "Breeze şimdi {{count}} cihazda yedekleme başlatmayı dener. Çevrimdışı olan veya zaten yedekleme yapan cihazlar atlanır.",
+    "runOverdueMessage_one": "Breeze şimdi {{count}} cihazda yedekleme başlatmayı dener. Cihaz çevrimdışıysa veya zaten yedekleme yapıyorsa atlanır.",
+    "runOverdueMessage_other": "Breeze şimdi {{count}} cihazda yedekleme başlatmayı dener. Çevrimdışı olan veya zaten yedekleme yapan cihazlar atlanır.",
     "runOverdueCut": "{{total}} cihaz gecikmiş durumda. Yalnızca bu sayfada listelenenler başlatılır."
   },
   "backupVerificationOverview": {
@@ -427,13 +427,14 @@
     "manage": "Yönet",
     "checkpoints": "Kontrol Noktaları",
     "noCheckpointsForThisVm": "Bu VM için denetim noktası yok.",
-    "stateIsFromDiscovery": "Durumlar ve denetim noktaları her ana makinenin son keşfinden gelir. Canlı değildir.",
+    "stateIsFromDiscovery": "Durumlar ve denetim noktaları her ana bilgisayarın son keşfinden gelir. Canlı değildir; ana bilgisayarından kaldırılan bir makine son durumuyla listede kalır.",
     "stateFrom": "{{time}} itibarıyla",
     "stateTimeUnknown": "Zaman bilinmiyor",
     "refreshingState": "Yeni durum ana makineden isteniyor...",
-    "stateNotRefreshed": "İşlem gerçekleştirildi, ancak yeni durum ana makineden okunamadı. Tablo hâlâ yanında belirtilen zamandaki durumu gösteriyor. Yenilemek için keşif çalıştırın.",
+    "stateNotRefreshed": "Bir işlemden sonra yeni durum ana bilgisayardan okunamadı. Tablo hâlâ yanında belirtilen zamandaki durumu gösteriyor. Yenilemek için keşif çalıştırın.",
     "discoveryUnreadable": "Ana makine yanıt verdi, ancak sanal makine listesi okunamadı. Tablo güncellenmedi.",
-    "discoveryFailed": "Keşif başarısız oldu. Lütfen yeniden deneyin."
+    "discoveryFailed": "Keşif başarısız oldu. Lütfen yeniden deneyin.",
+    "discoveryNoAnswer": "Ana bilgisayar zamanında yanıt vermedi. Tablo güncellenmedi."
   },
   "hypervVMActions": {
     "powerControls": "Güç Kontrolleri",
@@ -458,7 +459,8 @@
     "deleteMessage": "Bu işlem \"{{checkpoint}}\" denetim noktasını siler. {{vm}} artık bu noktaya döndürülemez.",
     "deleteConfirm": "Denetim noktasını sil",
     "actionDone": "{{vm}} üzerindeki işlem gerçekleştirildi.",
-    "actionFailed": "{{vm}} üzerindeki işlem başarısız oldu. Lütfen yeniden deneyin."
+    "actionFailed": "{{vm}} üzerindeki işlem başarısız oldu. Lütfen yeniden deneyin.",
+    "actionNoAnswer": "Ana bilgisayar zamanında yanıt vermedi. {{vm}} üzerindeki işlem hâlâ sürüyor veya tamamlanmış olabilir."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Anında önyükleme durumu yükleniyor...",
@@ -718,7 +720,7 @@
     "restoreCancelled": "Geri yükleme iptal edildi.",
     "cancelRestoreFailed": "Geri yükleme iptal edilemedi.",
     "cancelRestoreTitle": "{{device}} üzerindeki geri yükleme iptal edilsin mi?",
-    "cancelRestoreMessage": "Geri yükleme durur ve sürdürülemez. Yazılmış dosyalar cihazda kalır, bu nedenle geri yüklenenler eksik olabilir.",
+    "cancelRestoreMessage": "Geri yükleme durur. Yazılmış dosyalar cihazda kalır, bu nedenle geri yüklenenler eksik olabilir.",
     "keepRestoreRunning": "Devam etsin"
   },
   "sLAConfigDialog": {
@@ -842,7 +844,8 @@
     "releaseHoldTitle": "Yasal bekletme kaldırılsın mı?",
     "releaseImmutabilityTitle": "Değiştirilemezlik kaldırılsın mı?",
     "releaseProtectionMessage": "{{snapshot}} bu korumayı hemen kaybeder. Başka bir koruma yoksa saklama kuralı onu silebilir.",
-    "protectionChangeFailed": "Anlık görüntünün koruması değiştirilemedi. Lütfen yeniden deneyin."
+    "protectionChangeFailed": "Anlık görüntünün koruması değiştirilemedi. Lütfen yeniden deneyin.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}}, değiştirilemezlik önce buradan kaldırılmadıkça {{date}} tarihinden önce silinemez."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "İncele ve onayla",
@@ -964,11 +967,11 @@
     "failedToDeactivate": "Kasa devre dışı bırakılamadı. Lütfen tekrar deneyin.",
     "deviceConfigNotSent": "Kasa kaydedildi, ancak yapılandırması cihaza gönderilemedi: {{error}}",
     "deactivateTitle": "{{device}} üzerindeki kasa devre dışı bırakılsın mı?",
-    "deactivateMessage": "Yedekler artık {{path}} konumuna kopyalanmaz. Orada bulunan kopyalar silinmez. Kasayı bu sayfada yeniden etkinleştirebilirsiniz.",
+    "deactivateMessage": "Breeze, cihaza yedekleri {{path}} konumuna kopyalamayı bırakmasını söyler. Orada bulunan kopyalar silinmez. Cihazın başka bir etkin kasası varsa oraya kopyalar. Kasayı bu sayfadan yeniden etkinleştirebilirsiniz.",
     "deactivateConfirm": "Kasayı devre dışı bırak",
-    "deactivated": "Kasa devre dışı bırakıldı",
+    "deactivated": "Kasa devre dışı bırakıldı. Cihaz, değişikliği aldığında oraya kopyalamayı bırakır.",
     "activate": "Etkinleştir",
-    "activated": "Kasa etkinleştirildi",
+    "activated": "Kasa etkinleştirildi. Bir cihaz aynı anda tek kasa kullanır: en son eklenen etkin kasayı.",
     "failedToActivate": "Kasa etkinleştirilemedi. Lütfen yeniden deneyin."
   },
   "dRDashboard": {

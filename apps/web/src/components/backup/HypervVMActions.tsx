@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { handleActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { HypervCheckpoint } from './HypervDashboard';
 import '../../lib/i18n';
@@ -61,17 +61,28 @@ const powerActionConfig: Record<PowerAction, { label: string; icon: typeof Play;
   save: { label: 'Save', icon: Save },
 };
 
-/** The time of the checkpoint with this name, unless none or several carry it. */
+/**
+ * The time of a checkpoint as the host reports it. Windows PowerShell 5.1 writes
+ * dates as `/Date(<ms>)/`, and the API stores what it gets. Null when unreadable.
+ */
+export function readCheckpointTime(value: string | null | undefined): string | null {
+  const ms = /^\/Date\((-?\d+)/.exec(value ?? '');
+  const time = ms ? Number(ms[1]) : Date.parse(value ?? '');
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
+/** The time of the checkpoint with this name (in any case, as the host compares), unless none or several carry it. */
 function checkpointTime(checkpoints: HypervCheckpoint[], name: string): string | null {
-  const times: string[] = [];
+  const wanted = name.toLowerCase();
+  const times: Array<string | null> = [];
   const visit = (list: HypervCheckpoint[]) => {
     for (const checkpoint of list) {
-      if (checkpoint.name === name) times.push(checkpoint.createdAt);
+      if (checkpoint.name.toLowerCase() === wanted) times.push(readCheckpointTime(checkpoint.createdAt));
       if (checkpoint.children) visit(checkpoint.children);
     }
   };
   visit(checkpoints);
-  return times.length === 1 && times[0] ? times[0] : null;
+  return times.length === 1 ? times[0] ?? null : null;
 }
 
 // ── Component ─────────────────────────────────────────────────────
@@ -100,11 +111,14 @@ export default function HypervVMActions({
         request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: t('hypervVMActions.actionFailed', { vm: vmName }),
         successMessage: t('hypervVMActions.actionDone', { vm: vmName }),
+        friendly: (code) => (code === 'command_timeout' ? t('hypervVMActions.actionNoAnswer', { vm: vmName }) : undefined),
       });
       onDone?.();
       await onStateChange?.();
     } catch (err) {
       handleActionError(err, t('hypervVMActions.actionFailed', { vm: vmName }));
+      // It may have happened all the same, so the state shown needs a new look.
+      if (err instanceof ActionError && err.code === 'command_timeout') await onStateChange?.();
     } finally {
       setActionLoading(null);
     }

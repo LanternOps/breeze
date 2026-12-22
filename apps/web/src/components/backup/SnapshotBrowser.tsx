@@ -150,6 +150,11 @@ function formatDateTime(value: string | null | undefined): string {
   });
 }
 
+/** The API never turns a provider lock into a weaker one, so an extension of it is one too. */
+function effectiveEnforcement(snapshot: Snapshot | null, chosen: 'application' | 'provider'): 'application' | 'provider' {
+  return snapshot?.isImmutable && snapshot.immutabilityEnforcement === 'provider' ? 'provider' : chosen;
+}
+
 type ProtectionAction = 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability';
 
 /** An immutable snapshot is extended from its present end, any other from now. */
@@ -397,15 +402,16 @@ export default function SnapshotBrowser() {
     })();
 
     const selectedSnapshot = snapshots.find((snapshot) => snapshot.id === selectedSnapshotId) ?? null;
+    const enforcement = effectiveEnforcement(selectedSnapshot, immutabilityMode);
     const body = action === 'apply-immutability'
       ? (
         selectedSnapshot?.isImmutable && selectedSnapshot.immutableUntil
           ? {
               reason: trimmedReason,
               extendUntil: immutableUntilAfter(selectedSnapshot, immutableDays),
-              enforcement: immutabilityMode,
+              enforcement,
             }
-          : { reason: trimmedReason, immutableDays, enforcement: immutabilityMode }
+          : { reason: trimmedReason, immutableDays, enforcement }
       )
       : { reason: trimmedReason };
     const method = action === 'release-hold' ? 'DELETE' : 'POST';
@@ -440,7 +446,7 @@ export default function SnapshotBrowser() {
           : action === 'release-hold'
             ? 'Legal hold released.'
             : action === 'apply-immutability'
-              ? `${immutabilityMode === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
+              ? `${enforcement === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
               : 'Application immutability released.'
       );
       setReason('');
@@ -820,8 +826,7 @@ export default function SnapshotBrowser() {
                   <option value="provider">{t('snapshotBrowser.providerEnforced')}</option>
                 </select>
               </div>
-              {(immutabilityMode === 'provider'
-                || (selectedSnapshot.immutabilityEnforcement === 'provider' && selectedSnapshot.isImmutable)) && (
+              {effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
                 <p data-testid="snapshot-provider-note" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
                   {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
               )}
@@ -833,14 +838,16 @@ export default function SnapshotBrowser() {
                   setPendingProtection(null);
                   if (action) void handleProtectionAction(action);
                 }}
-                variant={pendingProtection === 'apply-immutability' && immutabilityMode !== 'provider' ? 'warning' : 'destructive'}
+                variant={pendingProtection === 'apply-immutability' && effectiveEnforcement(selectedSnapshot, immutabilityMode) !== 'provider' ? 'warning' : 'destructive'}
                 title={pendingProtection === 'release-hold'
                   ? t('snapshotBrowser.releaseHoldTitle')
                   : pendingProtection === 'release-immutability'
                     ? t('snapshotBrowser.releaseImmutabilityTitle')
                     : t('snapshotBrowser.applyImmutabilityTitle')}
                 message={pendingProtection === 'apply-immutability'
-                  ? t('snapshotBrowser.applyImmutabilityMessage', {
+                  ? t(/* i18n-dynamic */ effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider'
+                      ? 'snapshotBrowser.applyImmutabilityMessage'
+                      : 'snapshotBrowser.applyImmutabilityReleasableMessage', {
                       snapshot: selectedSnapshotDisplayLabel,
                       date: formatDateTime(immutableUntilAfter(selectedSnapshot, immutableDays)),
                     })
@@ -853,7 +860,7 @@ export default function SnapshotBrowser() {
                 confirmTestId="snapshot-protection-confirm"
                 dialogTestId="snapshot-protection-dialog"
               >
-                {pendingProtection === 'apply-immutability' && immutabilityMode === 'provider' && (
+                {pendingProtection === 'apply-immutability' && effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
                   <p className="text-sm font-medium text-foreground">
                     {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')}
                   </p>

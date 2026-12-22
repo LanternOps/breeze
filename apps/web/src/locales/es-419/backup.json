@@ -196,9 +196,9 @@
     "attentionShown": "Se muestran {{shown}} de {{total}} alertas.",
     "attentionShownAtLeast": "Se muestran {{shown}} de al menos {{total}} alertas.",
     "runOverdueTitle": "¿Ejecutar las copias de seguridad atrasadas?",
-    "runOverdueMessage": "Esto inicia ahora una copia de seguridad en {{count}} dispositivos.",
-    "runOverdueMessage_one": "Esto inicia ahora una copia de seguridad en {{count}} dispositivo.",
-    "runOverdueMessage_other": "Esto inicia ahora una copia de seguridad en {{count}} dispositivos.",
+    "runOverdueMessage": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivos. Se omiten los que están sin conexión o ya ejecutan un respaldo.",
+    "runOverdueMessage_one": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivo. Se omite si está sin conexión o ya ejecuta un respaldo.",
+    "runOverdueMessage_other": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivos. Se omiten los que están sin conexión o ya ejecutan un respaldo.",
     "runOverdueCut": "Hay {{total}} dispositivos atrasados. Solo se inician los que aparecen en esta página."
   },
   "backupVerificationOverview": {
@@ -427,13 +427,14 @@
     "manage": "Administrar",
     "checkpoints": "Puntos de control",
     "noCheckpointsForThisVm": "No hay puntos de control para este VM.",
-    "stateIsFromDiscovery": "Los estados y los puntos de control provienen de la última detección de cada host. No son en tiempo real.",
+    "stateIsFromDiscovery": "Los estados y los puntos de control son de la última detección de cada host. No son en tiempo real, y una máquina eliminada de su host sigue en la lista con su último estado.",
     "stateFrom": "A fecha de {{time}}",
     "stateTimeUnknown": "Hora desconocida",
     "refreshingState": "Consultando el nuevo estado al host...",
-    "stateNotRefreshed": "La acción se realizó, pero no se pudo leer el nuevo estado del host. La tabla sigue mostrando el estado de la hora indicada al lado. Ejecute una detección para actualizarlo.",
+    "stateNotRefreshed": "Después de una acción no se pudo leer el nuevo estado del host. La tabla sigue mostrando el estado de la hora indicada al lado. Ejecute una detección para actualizarlo.",
     "discoveryUnreadable": "El host respondió, pero no se pudo leer su lista de máquinas virtuales. La tabla no se actualizó.",
-    "discoveryFailed": "La detección falló. Inténtelo de nuevo."
+    "discoveryFailed": "La detección falló. Inténtelo de nuevo.",
+    "discoveryNoAnswer": "El host no respondió a tiempo. La tabla no se actualizó."
   },
   "hypervVMActions": {
     "powerControls": "Controles de energía",
@@ -458,7 +459,8 @@
     "deleteMessage": "Esto elimina el punto de control \"{{checkpoint}}\". Después, {{vm}} ya no se puede devolver a él.",
     "deleteConfirm": "Eliminar punto de control",
     "actionDone": "La acción en {{vm}} se realizó.",
-    "actionFailed": "La acción en {{vm}} falló. Inténtelo de nuevo."
+    "actionFailed": "La acción en {{vm}} falló. Inténtelo de nuevo.",
+    "actionNoAnswer": "El host no respondió a tiempo. La acción en {{vm}} puede seguir en curso o haber terminado ya."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Cargando estado de inicio instantáneo...",
@@ -718,7 +720,7 @@
     "restoreCancelled": "Restauración cancelada.",
     "cancelRestoreFailed": "No se pudo cancelar la restauración.",
     "cancelRestoreTitle": "¿Cancelar la restauración en {{device}}?",
-    "cancelRestoreMessage": "La restauración se detiene y no se puede reanudar. Los archivos ya escritos permanecen en el dispositivo, así que lo restaurado puede estar incompleto.",
+    "cancelRestoreMessage": "La restauración se detiene. Los archivos que ya se escribieron permanecen en el dispositivo, por lo que lo restaurado puede estar incompleto.",
     "keepRestoreRunning": "Dejar que continúe"
   },
   "sLAConfigDialog": {
@@ -842,7 +844,8 @@
     "releaseHoldTitle": "¿Liberar la retención legal?",
     "releaseImmutabilityTitle": "¿Liberar la inmutabilidad?",
     "releaseProtectionMessage": "{{snapshot}} pierde esta protección ahora. Si nada más la protege, la retención puede eliminarla.",
-    "protectionChangeFailed": "No se pudo cambiar la protección de la instantánea. Inténtelo de nuevo."
+    "protectionChangeFailed": "No se pudo cambiar la protección de la instantánea. Inténtelo de nuevo.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} no se puede eliminar antes del {{date}}, a menos que la inmutabilidad se libere aquí primero."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar y confirmar",
@@ -964,11 +967,11 @@
     "failedToDeactivate": "No se pudo desactivar la bóveda. Inténtalo de nuevo.",
     "deviceConfigNotSent": "Bóveda guardada, pero no se pudo enviar su configuración al dispositivo: {{error}}",
     "deactivateTitle": "¿Desactivar la bóveda en {{device}}?",
-    "deactivateMessage": "Las copias de seguridad ya no se copian en {{path}}. Las copias que ya están ahí no se eliminan. Puede volver a activar la bóveda en esta página.",
+    "deactivateMessage": "Breeze indica al dispositivo que deje de copiar respaldos en {{path}}. Las copias que ya están allí no se eliminan. Si el dispositivo tiene otra bóveda activa, copia en esa. Puede volver a activar la bóveda en esta página.",
     "deactivateConfirm": "Desactivar bóveda",
-    "deactivated": "Bóveda desactivada",
+    "deactivated": "Bóveda desactivada. El dispositivo deja de copiar en ella cuando recibe el cambio.",
     "activate": "Activar",
-    "activated": "Bóveda activada",
+    "activated": "Bóveda activada. Un dispositivo usa una sola bóveda a la vez: la activa que se agregó más recientemente.",
     "failedToActivate": "No se pudo activar la bóveda. Inténtelo de nuevo."
   },
   "dRDashboard": {

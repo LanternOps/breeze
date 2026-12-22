@@ -196,9 +196,9 @@
     "attentionShown": "Sono mostrati {{shown}} avvisi su {{total}}.",
     "attentionShownAtLeast": "Sono mostrati {{shown}} avvisi su almeno {{total}}.",
     "runOverdueTitle": "Eseguire i backup in ritardo?",
-    "runOverdueMessage": "Viene avviato subito un backup su {{count}} dispositivi.",
-    "runOverdueMessage_one": "Viene avviato subito un backup su {{count}} dispositivo.",
-    "runOverdueMessage_other": "Viene avviato subito un backup su {{count}} dispositivi.",
+    "runOverdueMessage": "Breeze prova ad avviare ora un backup su {{count}} dispositivi. Quelli offline o con un backup già in corso vengono saltati.",
+    "runOverdueMessage_one": "Breeze prova ad avviare ora un backup su {{count}} dispositivo. Viene saltato se è offline o ha già un backup in corso.",
+    "runOverdueMessage_other": "Breeze prova ad avviare ora un backup su {{count}} dispositivi. Quelli offline o con un backup già in corso vengono saltati.",
     "runOverdueCut": "{{total}} dispositivi sono in ritardo. Vengono avviati solo quelli elencati in questa pagina."
   },
   "backupVerificationOverview": {
@@ -427,13 +427,14 @@
     "manage": "Gestisci",
     "checkpoints": "Checkpoint",
     "noCheckpointsForThisVm": "Nessun checkpoint per questa VM.",
-    "stateIsFromDiscovery": "Stati e checkpoint provengono dall'ultimo rilevamento di ciascun host. Non sono in tempo reale.",
+    "stateIsFromDiscovery": "Gli stati e i checkpoint provengono dall’ultimo rilevamento di ciascun host. Non sono in tempo reale e una macchina rimossa dal suo host resta nell’elenco con l’ultimo stato.",
     "stateFrom": "Situazione al {{time}}",
     "stateTimeUnknown": "Ora non nota",
     "refreshingState": "Richiesta del nuovo stato all'host...",
-    "stateNotRefreshed": "L'azione è stata eseguita, ma non è stato possibile leggere il nuovo stato dall'host. La tabella mostra ancora lo stato all'ora indicata accanto. Esegui un rilevamento per aggiornarlo.",
+    "stateNotRefreshed": "Dopo un’azione non è stato possibile leggere il nuovo stato dall’host. La tabella mostra ancora lo stato all’ora indicata accanto. Esegui un rilevamento per aggiornarlo.",
     "discoveryUnreadable": "L'host ha risposto, ma non è stato possibile leggere il suo elenco di macchine virtuali. La tabella non è stata aggiornata.",
-    "discoveryFailed": "Il rilevamento non è riuscito. Riprova."
+    "discoveryFailed": "Il rilevamento non è riuscito. Riprova.",
+    "discoveryNoAnswer": "L’host non ha risposto in tempo. La tabella non è stata aggiornata."
   },
   "hypervVMActions": {
     "powerControls": "Controlli alimentazione",
@@ -458,7 +459,8 @@
     "deleteMessage": "Il checkpoint \"{{checkpoint}}\" viene eliminato. {{vm}} non può più essere riportata a quel punto.",
     "deleteConfirm": "Elimina checkpoint",
     "actionDone": "L'azione su {{vm}} è stata eseguita.",
-    "actionFailed": "L'azione su {{vm}} non è riuscita. Riprova."
+    "actionFailed": "L'azione su {{vm}} non è riuscita. Riprova.",
+    "actionNoAnswer": "L’host non ha risposto in tempo. L’azione su {{vm}} potrebbe essere ancora in corso o già terminata."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Caricamento stato avvio istantaneo...",
@@ -718,7 +720,7 @@
     "restoreCancelled": "Ripristino annullato.",
     "cancelRestoreFailed": "Impossibile annullare il ripristino.",
     "cancelRestoreTitle": "Annullare il ripristino su {{device}}?",
-    "cancelRestoreMessage": "Il ripristino si interrompe e non può essere ripreso. I file già scritti restano sul dispositivo, quindi i dati ripristinati possono essere incompleti.",
+    "cancelRestoreMessage": "Il ripristino si interrompe. I file già scritti restano sul dispositivo, quindi quanto ripristinato può essere incompleto.",
     "keepRestoreRunning": "Lascia continuare"
   },
   "sLAConfigDialog": {
@@ -842,7 +844,8 @@
     "releaseHoldTitle": "Rilasciare il blocco legale?",
     "releaseImmutabilityTitle": "Rilasciare l'immutabilità?",
     "releaseProtectionMessage": "{{snapshot}} perde subito questa protezione. Se nient'altro lo protegge, la conservazione può eliminarlo.",
-    "protectionChangeFailed": "Impossibile modificare la protezione dello snapshot. Riprova."
+    "protectionChangeFailed": "Impossibile modificare la protezione dello snapshot. Riprova.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} non può essere eliminato prima del {{date}}, a meno che l’immutabilità non venga prima rimossa qui."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Rivedi e conferma",
@@ -964,11 +967,11 @@
     "failedToDeactivate": "Impossibile disattivare il vault. Riprova.",
     "deviceConfigNotSent": "Vault salvato, ma la sua configurazione non è stata inviata al dispositivo: {{error}}",
     "deactivateTitle": "Disattivare il vault su {{device}}?",
-    "deactivateMessage": "I backup non vengono più copiati in {{path}}. Le copie già presenti non vengono eliminate. Puoi riattivare il vault in questa pagina.",
+    "deactivateMessage": "Breeze indica al dispositivo di non copiare più i backup in {{path}}. Le copie già presenti non vengono eliminate. Se il dispositivo ha un altro vault attivo, copia in quello. Puoi riattivare il vault in questa pagina.",
     "deactivateConfirm": "Disattiva vault",
-    "deactivated": "Vault disattivato",
+    "deactivated": "Vault disattivato. Il dispositivo smette di copiarvi quando riceve la modifica.",
     "activate": "Attiva",
-    "activated": "Vault attivato",
+    "activated": "Vault attivato. Un dispositivo usa un solo vault alla volta: quello attivo aggiunto più di recente.",
     "failedToActivate": "Impossibile attivare il vault. Riprova."
   },
   "dRDashboard": {

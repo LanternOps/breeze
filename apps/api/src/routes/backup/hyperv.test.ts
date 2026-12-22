@@ -354,6 +354,23 @@ describe('hyperv routes', () => {
   });
 
   it.each([
+    ['discovery', `/backup/hyperv/discover/${DEVICE_ID}`, undefined],
+    ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
+    ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],
+  ])('answers 504, not success, when the host does not answer a %s in time', async (_name, path, body) => {
+    selectMock.mockReturnValueOnce(chainMock([{ id: VM_ID, orgId: ORG_ID, deviceId: DEVICE_ID, vmId: 'vm-guid-1', vmName: 'App VM' }]));
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    expect(executeCommandMock).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(504);
+    expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+  });
+
+  it.each([
     ['a list', JSON.stringify([{ id: 'vm-1', name: 'A' }]), { outcome: 'stored', found: 1 }],
     ['an empty list', 'null', { outcome: 'stored', found: 0 }],
     ['no list', JSON.stringify({ message: 'x' }), { outcome: 'unreadable' }],

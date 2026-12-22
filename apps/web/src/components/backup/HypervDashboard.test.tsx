@@ -189,6 +189,43 @@ describe('HypervDashboard', () => {
       expect(shownState()).toHaveTextContent('Running');
     });
 
+    it('keeps the open row through a discovery', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      // A real answer takes a moment; without it the spinner would never be drawn.
+      fetchMock.mockImplementation(async (input, init) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return base(input, init);
+      });
+      render(<HypervDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Manage/ }));
+      const actions = screen.getByRole('button', { name: 'Hyper-V VM Actions' });
+      fireEvent.click(screen.getByRole('button', { name: /Discover VMs/ }));
+      await screen.findByText('Hyper-V discovery completed.');
+      // The same element: an unmount would close an open question.
+      expect(screen.getByRole('button', { name: 'Hyper-V VM Actions' })).toBe(actions);
+    });
+
+    it('keeps saying that one host is stale after an action on another', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input) === '/backup/hyperv/vms') {
+          return makeJsonResponse({ vms: [{ ...mockVms[0], id: 'a', deviceId: 'host-1' }, { ...mockVms[0], id: 'b', deviceId: 'host-2' }] });
+        }
+        if (String(input) === '/backup/hyperv/discover/host-1') return makeJsonResponse({ error: 'offline' }, false, 500);
+        if (String(input) === '/backup/hyperv/discover/host-2') return discovery();
+        return base(input, init);
+      });
+      render(<HypervDashboard />);
+      const manage = await screen.findAllByRole('button', { name: /Manage/ });
+      fireEvent.click(manage[0]!);
+      fireEvent.click(screen.getByRole('button', { name: 'Hyper-V VM Actions' }));
+      await screen.findByTestId('hyperv-state-not-refreshed');
+      fireEvent.click(manage[1]!);
+      fireEvent.click(screen.getByRole('button', { name: 'Hyper-V VM Actions' }));
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/backup/hyperv/vms')).toHaveLength(3));
+      expect(screen.getByTestId('hyperv-state-not-refreshed')).toBeTruthy();
+    });
+
     it('does not call a discovery completed when its answer could not be read', async () => {
       discovery = () => makeJsonResponse({ vms: [], total: 0, discovery: { outcome: 'unreadable' } });
       render(<HypervDashboard />);

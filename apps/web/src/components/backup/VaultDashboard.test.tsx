@@ -127,8 +127,9 @@ describe('VaultDashboard', () => {
       const dialog = screen.getByTestId('vault-deactivate-dialog');
       expect(dialog).toHaveTextContent('Copies that are already there are not deleted');
       expect(dialog).toHaveTextContent('You can activate the vault again');
+      expect(dialog).toHaveTextContent('If the device has another active vault, it copies to that one instead');
       fireEvent.click(screen.getByTestId('vault-deactivate-confirm'));
-      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Vault deactivated' })));
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('when it receives the change') })));
     });
 
     it('activates an inactive vault again (F10)', async () => {
@@ -137,7 +138,7 @@ describe('VaultDashboard', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
       await waitFor(() => expect(mutation()).toBeTruthy());
       expect(JSON.parse(mutation()[1].body as string)).toEqual({ isActive: true });
-      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Vault activated' })));
+      await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Vault activated') })));
     });
 
     it('shows an Inactive badge instead of sync status, disables Sync and offers no Deactivate', async () => {

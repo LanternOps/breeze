@@ -1693,6 +1693,13 @@ describe('backup dashboard routes', () => {
       expect(data.overdueTotal).toBe(23);
     });
 
+    it('does not call the alert total exact when a read behind it failed (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('down'));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data).toMatchObject({ attentionError: true, attentionTotalIsMinimum: true });
+    });
+
     it.each([[3, 3, false], [20, 20, true]])('says how many alerts there are with %i from the provider (F17)', async (found, total, atLeast) => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockResolvedValueOnce(
