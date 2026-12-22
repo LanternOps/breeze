@@ -1126,6 +1126,8 @@ export type {
   SoftwareTitleBulkCode,
   SoftwareTitleApproval,
   SoftwareTitleApprovalCounts,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleStillCovered,
   ScriptBulkCode,
   FlowBulkCode,
   MonitorBulkCode,
