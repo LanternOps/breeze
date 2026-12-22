@@ -22,7 +22,6 @@
     "denials": "Rifiuti",
     "discovery": "Individuazione strumenti",
     "proposals": "Proposte di script",
-    "failedToLoadData": "Impossibile caricare i dati",
     "failedToLoadToolExecutions": "Impossibile caricare le esecuzioni degli strumenti",
     "guardrails": "Guardrail",
     "rateLimits": "Limiti di frequenza",
@@ -33,7 +32,13 @@
     "updated": "Aggiornato {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Questi dati ed elenchi riguardano una sola organizzazione. Scegline una per vedere che cosa ha fatto la sua IA.",
+    "newestOnly": "Sono mostrate le {{shown}} più recenti. Quelle meno recenti di questo periodo non sono nell'elenco: scegli un periodo più breve o uno stato per restringerlo.",
+    "failedToLoadRequests": "Impossibile caricare le richieste di azione",
+    "requestsScope": "Questo elenco contiene le chiamate agli strumenti effettuate in una sessione e le richieste di azione che la pagina Approvazioni di azioni ti mostra. Le richieste visibili solo ad altre persone non sono incluse.",
+    "openApprovals": "Apri Approvazioni di azioni",
+    "openRequest": "Apri richiesta"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Proposte di script",
@@ -46,7 +51,9 @@
     "laneOpen": "Aperta (sospesa dopo verifiche fallite ripetute)",
     "laneClosed": "Chiusa",
     "laneNotConfigured": "Non configurata per questa organizzazione",
-    "noData": "Nessuna proposta di script in questo periodo"
+    "noData": "Nessuna proposta di script in questo periodo",
+    "loadFailed": "Impossibile caricare le proposte di script",
+    "featureOff": "La creazione di script con IA è disattivata su questo server."
   },
   "aiRiskToolDiscovery": {
     "title": "Individuazione degli strumenti",
@@ -86,7 +93,7 @@
     "approved": "Approvato",
     "error": "Errore",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Nessuna esecuzione di strumenti Tier 3 trovata.",
+    "noTier3ToolExecutionsFound": "Nessuna azione che richiede approvazione in questo periodo, tra le chiamate agli strumenti e le richieste che puoi vedere.",
     "pending": "In sospeso",
     "rejected": "Negato",
     "status": {
@@ -95,10 +102,12 @@
       "executing": "In esecuzione",
       "completed": "Completato",
       "failed": "Non riuscito",
-      "rejected": "Negato"
+      "rejected": "Negato",
+      "expired": "Scaduta",
+      "cancelled": "Annullata"
     },
     "session": "Sessione: {{sessionId}}",
-    "tier3ApprovalHistory": "Cronologia approvazioni Tier 3",
+    "tier3ApprovalHistory": "Azioni che richiedono approvazione",
     "toolInput": "Input strumento",
     "wait": "Attesa: {{duration}}",
     "tempPasswordAlreadyRevealed": "La password temporanea è già stata rivelata.",
@@ -134,7 +143,7 @@
     "denied": "Bloccato",
     "error": "Errore",
     "failed": "Fallito",
-    "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita trovata.",
+    "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita tra le chiamate e le richieste che puoi vedere.",
     "rejected": "Negato",
     "rejectionsAndDenials": "Negati e bloccati",
     "stopped": "Interrotto",

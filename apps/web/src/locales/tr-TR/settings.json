@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategori",
         "categoryUnresolved": "Önerildi — bu görünümde ad kullanılamıyor"
+      },
+      "failure": {
+        "failedTitle": "Bu çalıştırma neden başarısız oldu",
+        "blockedTitle": "Bu çalıştırma neden engellendi",
+        "notRecorded": "Herhangi bir neden kaydedilmedi.",
+        "wallClock": "Bir sonuç elde etmeden süre sınırına ulaştı.",
+        "budget": "Bir sonuç elde etmeden tek çalıştırma bütçesine ulaştı.",
+        "orgBudget": "Kuruluşun yapay zeka bütçesi tükendi.",
+        "maxTurns": "Bir sonuç elde etmeden izin verilen tüm adımları kullandı.",
+        "modelUnavailable": "Yapay zeka modeline ulaşılamadı.",
+        "modelRefused": "Yapay zeka modeli isteği reddetti.",
+        "modelUnderpowered": "Seçilen yapay zeka modeli bu ajanın işini yapamıyor.",
+        "modelError": "Yapay zeka modeli çalıştırmayı bir hatayla sonlandırdı.",
+        "badOutput": "Yapay zeka modeli sonucunu kullanılabilir bir biçimde vermedi.",
+        "stalled": "Yanıt vermeyi kesti ve sonlandırıldı.",
+        "notStarted": "Başlatılamadı.",
+        "grantInactive": "Çalıştığı izin duraklatılmış, geri alınmış veya süresi dolmuş.",
+        "ownership": "Cihaz veya ajan artık çalıştırmanın başladığı kuruluşa ait değil.",
+        "evidence": "İhtiyaç duyduğu veriler okunamadı.",
+        "unexpected": "Beklenmeyen bir hatayla sona erdi.",
+        "other": "Hata kodu: {{code}}"
       }
     },
     "headerLinks": {
@@ -2820,7 +2841,11 @@
     "todaysCost": "Bugünkü maliyet",
     "monthlyCost": "Aylık maliyet",
     "messagesToday": "Bugünkü mesajlar",
-    "tokensThisMonth": "Bu ayki belirteçler"
+    "tokensThisMonth": "Bu ayki belirteçler",
+    "usageLoadFailed": "Yapay zekâ kullanımı yüklenemedi",
+    "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
+    "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
+    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok"
   },
   "aiAgentsPage": {
     "schedules": {

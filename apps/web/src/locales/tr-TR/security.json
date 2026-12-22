@@ -22,7 +22,6 @@
     "denials": "Reddediliyor",
     "discovery": "Araç keşfi",
     "proposals": "Komut Dosyası Önerileri",
-    "failedToLoadData": "Veri yüklenemedi",
     "failedToLoadToolExecutions": "Araç uygulamaları yüklenemedi",
     "guardrails": "Korkuluklar",
     "rateLimits": "Hız Limitleri",
@@ -33,7 +32,13 @@
     "updated": "Güncellendi {{time}}",
     "value24h": "24 saat",
     "value30d": "30g",
-    "value7d": "7g"
+    "value7d": "7g",
+    "chooseOrganization": "Bu rakamlar ve listeler tek bir kuruluşa aittir. Yapay zekâsının ne yaptığını görmek için bir kuruluş seçin.",
+    "newestOnly": "En yeni {{shown}} kayıt gösteriliyor. Bu dönemin daha eski kayıtları listede yok; daraltmak için daha kısa bir dönem veya bir durum seçin.",
+    "failedToLoadRequests": "Eylem istekleri yüklenemedi",
+    "requestsScope": "Bu liste, oturumlarda yapılan araç çağrılarını ve Eylem Onayları sayfasının size gösterdiği eylem isteklerini içerir. Yalnızca başkalarının görebildiği istekler bu listede yer almaz.",
+    "openApprovals": "Eylem Onayları'nı aç",
+    "openRequest": "İsteği aç"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Komut Dosyası Önerileri",
@@ -46,7 +51,9 @@
     "laneOpen": "Açık (tekrarlanan doğrulama hatalarından sonra duraklatıldı)",
     "laneClosed": "Kapalı",
     "laneNotConfigured": "Bu kuruluş için yapılandırılmadı",
-    "noData": "Bu dönemde komut dosyası önerisi yok"
+    "noData": "Bu dönemde komut dosyası önerisi yok",
+    "loadFailed": "Komut dosyası önerileri yüklenemedi",
+    "featureOff": "Yapay zekâ ile komut dosyası yazma bu sunucuda kapalı."
   },
   "aiRiskToolDiscovery": {
     "title": "Araç keşfi",
@@ -86,7 +93,7 @@
     "approved": "Onaylandı",
     "error": "Hata",
     "exec": "Yönetici: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Seviye 3 araç uygulaması bulunamadı.",
+    "noTier3ToolExecutionsFound": "Bu dönemde, görebildiğiniz araç çağrıları ve istekler arasında onay gerektiren eylem yok.",
     "pending": "Beklemede",
     "rejected": "Reddedildi",
     "status": {
@@ -95,7 +102,9 @@
       "executing": "Yürütülüyor",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
-      "rejected": "Reddedildi"
+      "rejected": "Reddedildi",
+      "expired": "Süresi doldu",
+      "cancelled": "İptal edildi"
     },
     "session": "Oturum: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "Geçici şifre zaten açıklandı.",
@@ -107,7 +116,7 @@
     "tempPasswordRevealFailed": "Geçici şifre ortaya çıkarılamadı",
     "tempPasswordShownOnce": "Şimdi kaydedin; bir daha gösterilmeyecektir. Kullanıcının bir sonraki oturum açma işleminde bunu değiştirmesi gerekir.",
     "tempPasswordTitle": "Geçici şifre",
-    "tier3ApprovalHistory": "Kademe 3 Onay Geçmişi",
+    "tier3ApprovalHistory": "Onay gerektiren eylemler",
     "toolInput": "Araç Girişi",
     "wait": "Bekle: {{duration}}"
   },
@@ -134,7 +143,7 @@
     "denied": "Engellendi",
     "error": "Hata",
     "failed": "Başarısız",
-    "noRejectionsOrDenialsFound": "Reddedilen, engellenen veya başarısız eylem bulunamadı.",
+    "noRejectionsOrDenialsFound": "Görebildiğiniz çağrılar ve istekler arasında reddedilen, engellenen veya başarısız olan eylem bulunamadı.",
     "rejected": "Reddedildi",
     "rejectionsAndDenials": "Reddedilenler ve engellenenler",
     "stopped": "Durduruldu",

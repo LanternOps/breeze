@@ -682,6 +682,19 @@ describe('AI routes', () => {
       expect(body.executions).toEqual([]);
     });
 
+    it('action-requests asks for an organization when none is chosen, and reads nothing', async () => {
+      const { authMiddleware } = await import('../middleware/auth');
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', { user: { id: 'admin-1', email: 'admin@example.com' }, scope: 'partner', orgId: null, accessibleOrgIds: [], canAccessOrg: () => true });
+        return next();
+      });
+      const before = vi.mocked(db.select).mock.calls.length;
+      const res = await app.request('/ai/admin/action-requests', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], truncated: false, completeSince: null, organizationRequired: true });
+      expect(vi.mocked(db.select).mock.calls.length).toBe(before);
+    });
+
     it('returns 400 for invalid since date', async () => {
       const res = await app.request(`/ai/admin/tool-executions?orgId=${ORG_ID}&since=not-a-date`, {
         method: 'GET',
@@ -721,13 +734,9 @@ describe('AI routes', () => {
       };
 
       vi.mocked(db.select)
-        .mockReturnValueOnce(makeChainMock([{ status: 'completed', count: 1 }]))
-        .mockReturnValueOnce(
-          makeChainMock([
-            { toolName: 'reset_password', count: 1, avgDurationMs: 10, completedCount: 1 },
-          ])
-        )
-        .mockReturnValueOnce(makeChainMock([]))
+        .mockReturnValueOnce(makeChainMock([
+          { toolName: 'reset_password', status: 'completed', date: '2026-10-29', count: 1, durationMsSum: '10', durationMsCount: 1 },
+        ]))
         .mockReturnValueOnce(
           makeChainMock([
             {
@@ -776,9 +785,10 @@ describe('AI routes', () => {
 
     it('reports platform refusals as their own daily series, apart from approval rejections', async () => {
       vi.mocked(db.select)
-        .mockReturnValueOnce(makeChainMock([{ status: 'rejected', count: 1 }, { status: 'refused', count: 3 }]))
-        .mockReturnValueOnce(makeChainMock([]))
-        .mockReturnValueOnce(makeChainMock([{ date: '2026-10-29', completed: '0', failed: '0', rejected: '1', refused: '3' }]))
+        .mockReturnValueOnce(makeChainMock([
+          { toolName: 'run_script', status: 'rejected', date: '2026-10-29', count: '1', durationMsSum: null, durationMsCount: '0' },
+          { toolName: 'run_script', status: 'refused', date: '2026-10-29', count: '3', durationMsSum: null, durationMsCount: '0' },
+        ]))
         .mockReturnValueOnce(makeChainMock([]));
 
       const res = await app.request(`/ai/admin/tool-executions?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer token' } });
@@ -787,8 +797,6 @@ describe('AI routes', () => {
       const body = await res.json();
       expect(body.summary.byStatus).toEqual({ rejected: 1, refused: 3 });
       expect(body.timeSeries).toEqual([{ date: '2026-10-29', completed: 0, failed: 0, rejected: 1, refused: 3 }]);
-      const seriesFields = vi.mocked(db.select).mock.calls.at(-2)![0] as Record<string, unknown>;
-      expect(seriesFields).toHaveProperty('refused');
     });
   });
 
@@ -806,12 +814,15 @@ describe('AI routes', () => {
       vi.mocked(resolveTopologySessionVisibility).mockResolvedValueOnce(visibility);
       const SITE_FILTER = { sentinel: 'site-filter' };
       vi.mocked(topologySessionCondition).mockReturnValueOnce(SITE_FILTER as never);
-      const chains = [makeChainMock([]), makeChainMock([]), makeChainMock([]), makeChainMock([])];
+      const chains = [makeChainMock([]), makeChainMock([])];
+      const before = vi.mocked(db.select).mock.calls.length;
       for (const chain of chains) vi.mocked(db.select).mockReturnValueOnce(chain);
 
       const res = await app.request(`/ai/admin/tool-executions?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer token' } });
 
       expect(res.status).toBe(200);
+      // One read for every figure, one for the list.
+      expect(vi.mocked(db.select).mock.calls.length - before).toBe(2);
       expect(topologySessionCondition).toHaveBeenCalledWith(visibility);
       for (const chain of chains) {
         expect(JSON.stringify(chain.where.mock.calls[0])).toContain('site-filter');
