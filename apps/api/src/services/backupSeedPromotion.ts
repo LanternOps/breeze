@@ -218,6 +218,26 @@ function completedSelection(now: Date) {
   return {phase: 'protected', closedAt: now, protectedAt: now, closeReason: 'selection_complete'};
 }
 
+// Deleting the policy link detaches the final part of a series before its
+// check. A mismatch then ends like one inside the series: dropped for
+// retention, and its job no longer a successful backup. Only the private
+// parent still tells that it is part of a later series; the final part of a
+// first backup, and a run that never opened a series, keep their handling.
+// Runs in the verifier's transaction, under its lock on the snapshot.
+export async function dropDetachedFinalPart(snapshotId: string) {
+  const [dropped] = await db.update(backupSnapshots).set({seedDroppedAt: new Date()}).where(and(
+    eq(backupSnapshots.id, snapshotId), eq(backupSnapshots.coverageKind, 'selection_complete'),
+    isNull(backupSnapshots.seedSeriesId), isNull(backupSnapshots.seedPromotedAt), isNull(backupSnapshots.seedDroppedAt),
+    sql`exists (select 1 from backup_snapshots part where part.id = ${backupSnapshots.parentSnapshotId}
+      and part.org_id = ${backupSnapshots.orgId} and part.device_id = ${backupSnapshots.deviceId}
+      and part.coverage_kind = 'seed_checkpoint' and part.metadata->'privateSeedCheckpoint' = 'true'::jsonb)`,
+  )).returning({jobId: backupSnapshots.jobId, orgId: backupSnapshots.orgId});
+  if (dropped) await db.update(backupJobs).set({
+    status: 'failed', errorCount: sql`greatest(1, coalesce(${backupJobs.errorCount}, 0))`,
+    updatedAt: new Date(), errorLog: 'seed_snapshot_dropped',
+  }).where(and(eq(backupJobs.id, dropped.jobId), eq(backupJobs.orgId, dropped.orgId)));
+}
+
 // An ordinary job can run while a later series is on hold. The verifier
 // already holds the snapshot lock. Match the entire selection, including
 // legacy nulls, before releasing the previous restore point.

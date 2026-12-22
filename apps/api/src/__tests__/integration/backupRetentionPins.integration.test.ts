@@ -1172,6 +1172,23 @@ runDb('reports the complete selection while a later part waits for verification'
   });
 });
 
+runDb.each(['system image', 'another policy', 'the same selection'])(
+  'names the restore point of its own selection after a verified backup of %s', async of => {
+    const f = await laterBackup();
+    const {orgId, deviceId} = f.selection;
+    const [other] = await withSystemDbAccessContext(() => db.select({link: backupJobs.featureLinkId}).from(backupJobs)
+      .where(sql`${backupJobs.deviceId} = ${deviceId} and ${backupJobs.featureLinkId} <> ${f.selection.featureLinkId}`));
+    const next = await verifiedOrdinary(f, {...f.selection,
+      ...(of === 'system image' ? {backupMode: 'system_image' as const} : {}),
+      ...(of === 'another policy' ? {featureLinkId: other!.link} : {})});
+    const restorePointAt = of === 'the same selection' ? next.timestamp : f.time;
+    await withSystemDbAccessContext(async () => {
+      for (const scope of [deviceId, undefined]) {
+        expect(await listOpenSeedSeries({orgId}, scope)).toMatchObject([{laterSeries: true, restorePointAt}]);
+      }
+    });
+  });
+
 runDb.each(['failed check', 'dropped', 'part'])('omits a restore date when the original base is a %s', async state => {
   const f = await laterBackup();
   const {orgId, deviceId} = f.selection;
@@ -1628,6 +1645,7 @@ runDb.each([
     await db.update(backupJobs).set({status: 'failed'}).where(sql`org_id = ${orgId} and device_id = ${deviceId}
       and feature_link_id <> ${f.selection.featureLinkId}`);
     const [job] = await db.insert(backupJobs).values({...f.selection, status: 'completed', seedOrdinal,
+      seedResult: fit ? {ordinaryComplete: true} : {seedCoverageKind: 'selection_complete'},
       seedSeriesId: f.seedSeriesId, startedAt: completedAt, completedAt}).returning();
     const [row] = await db.insert(backupSnapshots).values({...f.selection, jobId: job!.id,
       snapshotId: crypto.randomUUID(), seedSeriesId: f.seedSeriesId, seedOrdinal,
@@ -1680,7 +1698,59 @@ runDb.each([
   await withSystemDbAccessContext(async () => {
     expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.id, final.id))).toEqual([]);
     expect(await db.select().from(backupJobs).where(eq(backupJobs.id, final.jobId))).toMatchObject([{status: 'checkpointed'}]);
+    // It never continues, unlike the first part of the same series.
+    expect(await db.select(backupJobColumns()).from(backupJobs).where(eq(backupJobs.id, final.jobId)))
+      .toMatchObject([{laterSeries: true, partUnused: true}]);
+    expect(await db.select(backupJobColumns()).from(backupJobs).where(eq(backupJobs.id, f.first.id)))
+      .toMatchObject([{laterSeries: true, partUnused: false}]);
   });
+});
+
+runDb.each([
+  ['later', 'mismatch'], ['later', 'verified'], ['first backup', 'mismatch'],
+] as const)('settles the check of a final part after its policy link was deleted (%s, %s)', async (series, verdict) => {
+  const {defaultVerifyDeps} = await import('../../services/backupAttestationVerify');
+  const f = await laterBackup();
+  const {orgId} = f.selection;
+  const at = new Date();
+  const [final, proof] = await withSystemDbAccessContext(async () => {
+    if (series === 'first backup') await db.update(backupSnapshots).set({metadata: {}}).where(eq(backupSnapshots.id, f.checkpoint.id));
+    const [job] = await db.insert(backupJobs).values({...f.selection, status: 'completed', seedOrdinal: 2,
+      seedSeriesId: f.seedSeriesId, startedAt: at, completedAt: at}).returning();
+    const [row] = await db.insert(backupSnapshots).values({...f.selection, jobId: job!.id, snapshotId: crypto.randomUUID(),
+      parentSnapshotId: f.checkpoint.id, seedSeriesId: f.seedSeriesId, seedOrdinal: 2,
+      coverageKind: 'selection_complete', integrityStatus: 'pending'}).returning();
+    const [attestation] = await db.insert(backupSnapshotAttestations).values({
+      ...f.selection, jobId: job!.id, snapshotDbId: row!.id, providerSnapshotId: row!.snapshotId,
+      verificationMode: 'server_fetched', keyLayout: 'legacy_flat', status: 'pending', acceptedVia: 'agent_result',
+      resultReceivedAt: at, formatVersion: 1, statement: '{}', statementSha256: 'a'.repeat(64),
+      manifestKey: `snapshots/${row!.snapshotId}/manifest.json`, manifestSha256: 'c'.repeat(64), manifestSize: 42,
+    }).returning();
+    return [row!, attestation!] as const;
+  });
+  await withSystemDbAccessContext(() => db.delete(configPolicyFeatureLinks)
+    .where(eq(configPolicyFeatureLinks.id, f.selection.featureLinkId)));
+  expect(await defaultVerifyDeps.finish({attestationId: proof.id, snapshotDbId: final.id, status: verdict,
+    verifyError: verdict === 'verified' ? null : 'manifest_digest_mismatch'})).toBe(verdict);
+  const dropped = series === 'later' && verdict === 'mismatch';
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.id, final.id))).toMatchObject([{
+      seedSeriesId: null, seedDroppedAt: dropped ? expect.any(Date) : null,
+      seedPromotedAt: verdict === 'verified' ? expect.any(Date) : null,
+    }]);
+    // The same outcome as while the series is there.
+    expect(await db.select().from(backupJobs).where(eq(backupJobs.id, final.jobId))).toMatchObject([dropped
+      ? {status: 'failed', errorLog: 'seed_snapshot_dropped', errorCount: 1} : {status: 'completed', errorLog: null}]);
+    const {rows} = await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}});
+    expect(rows[0]?.lastSuccessAt).toBe((dropped ? f.time : at).toISOString());
+  });
+  if (verdict === 'verified') return;
+  await f.cleanup();
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupSnapshots).where(eq(backupSnapshots.id, final.id))).toHaveLength(dropped ? 0 : 1);
+  });
+  // Without a usable final part the complete backup stays the restore point.
+  if (dropped) expect(await f.retained()).toBe(true);
 });
 
 runDb.each(['inventorying', 'reconciling'])('retires an unconfirmed part after ordinary completion (%s)', async phase => {
