@@ -6077,8 +6077,8 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
  *     Nothing was written.
  *   - `write_failed`: `ws.send` (or the expectation record after it) threw.
  *     The frame may have been partly written; the socket is evicted.
- *   - `not_recorded`: the delivery record (#14621) could not be written.
- *     Nothing was sent; the socket stays.
+ *   - `not_recorded`: the delivery record (#14621) could not be written, or a
+ *     write before this one was given back. Nothing was sent; the socket stays.
  *   - `withdrawn`: the caller's own check said no once the record was written
  *     (its deadline, or a re-send's `confirm`). Nothing was sent.
  */
