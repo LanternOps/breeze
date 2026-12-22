@@ -25,8 +25,9 @@ A technician builds a report, adds the rule "Severity is critical", sees the sho
 The customer receives every alert.
 
 The builder saves a data source, columns, filter rules, grouping, aggregation and a chart (builder `:1659-1678`). The
-generators read none of them. The preview applies the rules, columns and grouping in the browser (builder
-`:1198-1262`), so the preview and the report differ. Two report types make something other than their name says, and the
+generators read none of them. The preview applies them in two places. It first turns the platform, the severity and some
+"is" rules into server filters that are never saved (builder `:1106-1134`). Then the browser filters, picks columns and
+groups (builder `:1198-1262`). So the preview and the report differ. Two report types make something other than their name says, and the
 preview fills some of their columns with invented values (builder `:654-713`).
 
 ## 2. What exists
@@ -40,9 +41,9 @@ their queries has one, and the registry marks them uncapped (`services/reportReg
 |---|---|---|
 | `device_inventory` (Devices) | device id, hostname, display name, OS type, OS version, agent version, status, last seen, enrolled, CPU model, RAM, disk size, serial number, product SKU (generators `:397-412`) | devices, sites, groups, OS types; hand-entered assets on or off (`:459-498`) |
 | `software_inventory` (Patches) | software name, version, publisher, install date, device hostname (`:555-568`) | devices, groups (`:578-585`) |
-| `alert_summary` (Alerts) | title, severity, status, triggered, acknowledged, resolved, device hostname, rule name (`:627-641`) | period, severity (`:604-610`) |
+| `alert_summary` (Alerts) | title, severity, status, triggered, acknowledged, resolved, device hostname, rule name (`:624-639`) | period, severity (`:604-610`) |
 | `compliance` (Compliance) | hostname, OS type, OS version, agent version, status, last seen, compliant, issues (`:689-716`) | sites, groups (`:666-673`) |
-| `performance` (Activity) | hostname, average and highest CPU, RAM and disk (`:765-773`) | period only (`:755-763`) |
+| `performance` (Activity) | hostname, average and highest CPU, RAM and disk (`:764-772`) | period only (`:755-763`) |
 
 Which filters could run in SQL, and which only over the made rows:
 
@@ -50,9 +51,9 @@ Which filters could run in SQL, and which only over the made rows:
 |---|---|---|---|
 | Devices | Every field of an agent device. Hand-entered assets come from a second query and are merged and sorted in code (`:496-549`), so each condition needs a second form. | The status `unknown` that code gives such an asset (`:539`) | Cut the merged list, not either query. A limit in each query is wrong. |
 | Software | Every field | None | Cut titles late in the alphabet. The largest type: one row per title per device. |
-| Alerts | Every field. The counts per severity are a second statement (`:645-652`) and need the same condition. | None | Cut the oldest alerts while the counts still cover all. |
+| Alerts | Every field. The counts per severity are a second statement (`:641-649`) and need the same condition. | None | Cut the oldest alerts while the counts still cover all. |
 | Compliance | The six device fields | `compliant` and `issues`, made in code (`:707-716`) | Make the totals wrong, because they count the made rows (`:718-728`). |
-| Performance | Hostname; the averages only after grouping per device | The rounded averages that the reader sees (`:765-773`) | Cut devices late in the alphabet. A device without samples has no row at all. |
+| Performance | Hostname; the averages only after grouping per device | The rounded averages that the reader sees (`:764-772`) | Cut devices late in the alphabet. A device without samples has no row at all. |
 
 A limit is therefore safe only **after** the filter, with the total counted before it. This design adds no limit.
 
@@ -65,7 +66,7 @@ A limit is therefore safe only **after** the filter, with the total counted befo
   `components/reports/series/seriesConfig.ts:177`), and the builder saves it (`:1677`). So opening and saving such a
   report changes its period without a word.
 - **Several formats.** The first ticked format is the report's one format (builder `:1485`, `:1634`). The table has one
-  column for it (`db/schema/reports.ts:112`).
+  column for it (`db/schema/reports.ts:149-160`).
 - **Save as template.** No server code reads the flag. The templates list returns every saved report already
   (`routes/reports/core.ts:490-534`).
 - **The Alert Summary template loses its filter.** The template sets severity critical and high
@@ -76,6 +77,10 @@ A limit is therefore safe only **after** the filter, with the total counted befo
   agent's inventory is written to `software_inventory` (`services/softwareInventoryObservations.ts:312`). A search of the
   API, the agent and `ee/` finds writes to `device_software` only in test and seed files, and `services/filterEngine.ts:411`
   calls the table unused. On a current installation the report is empty, or holds rows from an old version (**inferred**).
+  `GET /reports/data/software-inventory` reads the same table (`routes/reports/data.ts:309-346`).
+- **The ad hoc page has two buttons with two requests.** `/reports/adhoc` uses the same builder. Preview sends only the
+  period and the fixed filters (`components/reports/ReportBuilderPage.tsx:34-44`); Generate sends the whole config
+  (builder `:1688-1701`).
 - **Series.** Editing a series does not load its stored columns, rules or grouping
   (`components/reports/series/seriesConfig.ts:169-185`), so a save replaces them with the defaults.
 - **Email.** A scheduled report in the Excel format is attached as CSV (`services/reportDelivery.ts:149`, `:187-191`).
@@ -84,15 +89,17 @@ A limit is therefore safe only **after** the filter, with the total counted befo
 
 - The shared filter format `FilterConditionGroup` (`packages/shared/src/types/filters.ts:114`) with its size limits
   (`packages/shared/src/validators/filterBounds.ts:15-25`), and the web `FilterBuilder`, which takes its field list as a
-  prop (`components/filters/FilterBuilder.tsx:23-29`).
+  prop. Two things need a change: a new condition always starts on `hostname` (`components/filters/FilterBuilder.tsx:36-42`,
+  `ConditionGroup.tsx:20-26`) and must start on the first field given; its own device preview must be off (`:55`).
 - The shared **device** catalog compiles to SQL on the `devices` table (`services/filterFieldCatalog.ts:47`). It has no
   field for an alert's severity, a software title or an average. So the format fits reports; that catalog does not.
 - Device groups already reach three of the five reports (`filters.groupIds`). They show the pattern to copy: refuse a
   key the type does not support (`routes/reports/schemas.ts:113-128`), check it at every run, and name the scope in the
-  preview, the PDF and the email (`services/reportDelivery.ts:213`).
-- Every run path goes through one function, `dispatchReportGeneration` (generators `:1052-1117`).
-- The builder's live preview already calls `POST /reports/generate`, the report's own code path. Only the work done in
-  the browser afterwards is wrong.
+  preview, the emailed PDF and the email (`services/reportDelivery.ts:166`, `:213`).
+- Every report run goes through one function, `dispatchReportGeneration` (generators `:1052-1117`). Only the assistant's
+  dataset export calls two generators directly (`services/aiToolsExportDatasets.ts:348`, `:371`); it carries no such key.
+- The builder's live preview already calls `POST /reports/generate`, the report's own code path. Wrong are the
+  extra filters it sends and the work done in the browser afterwards.
 
 ## 3. Design
 
@@ -110,6 +117,7 @@ config.selection = { version: 1, filter?: FilterConditionGroup, columns?: string
   gives exactly the rows, columns and summary it gives today. That is why the key is new and `columns` is not reused.
 - The fixed filters (`filters.*`), the period and the device group stay where they are and keep working.
 - `selection` is accepted only for the five types. Any other type refuses it with a 400, as it refuses `groupIds`.
+- An empty list of values is refused, not read as "matches everything".
 
 ### 3.2 One field list per type
 
@@ -149,9 +157,15 @@ columns, in the chosen order.
   holds the first rows, `rowCount` (after the filter) and `rowCountBeforeFilter`. Without `previewRows` nothing changes
   for a script that calls the route.
 - The builder shows **"First 5 of 37 rows. 214 before the filter."** The browser stops renaming, filtering and grouping.
+- The preview sends exactly the config that Save would store, and nothing more.
 - The preview asks again only when every condition is complete. An unfinished condition blocks Save with a message at
   the condition; it is never saved as "matches everything", which is what an empty rule means today (builder `:716-720`).
-- No match: "No rows match this filter. The report would be empty." Saving is allowed.
+- No match: "No rows match this filter. The report would be empty." Saving is allowed. A scheduled run with no rows then
+  says "No rows matched the filter of this report" in the email. Today an empty CSV email has no attachment and gives no
+  reason (`services/reportDelivery.ts:187-202`). The refusal to download an empty file stays, with the same words.
+- **The ad hoc page** sends one and the same config from Preview, Refresh and Generate.
+- The edit page of an Executive Summary draws this builder and previews a performance report. It gets no preview, no
+  filter card and no column card.
 - The preview and the report can differ only by time: new data, or a period that moves.
 
 ### 3.5 What each choice becomes
@@ -169,37 +183,42 @@ columns, in the chosen order.
 | Several formats | One choice | One column, one file per run. Any finished run can be downloaded in another format (`routes/reports/runs.ts:511-516`). |
 | Save as template | Remove | Every saved report is already offered as a template. |
 
-`filters.severity`, `osTypes`, `siteIds` or `deviceIds` set by a script stay in force. The builder shows them as one line
-("Also limited by the API: severity critical, high"), so that no filter that works is invisible.
+Fixed filters set by a script stay in force. The builder shows those that the type really reads (§2.1) as one line ("Also
+limited to: severity critical, high"), so that no filter that works is invisible and none is shown that does nothing.
+
+**A saved report used as a template** must carry `selection` and a missing period into the copy. Today only the period and
+the fixed filters are copied, and a missing period becomes 30 days (`ReportTemplates.tsx:584-606`).
 
 ### 3.6 Reports that already hold rules
 
-A stored rule is **unapplied** when the report has no `selection` and holds at least one of: a `filterConditions` entry
-with a value; a severity in `legacyFilters` that is not in `filters`; a data source platform or alert severity other than
-"all". Stored columns, chart and status "open" do not count: every report has them by default, so they say nothing
-about what the user wanted.
+A stored rule is **unapplied** when the report has no `selection.filter` and holds at least one of: a `filterConditions`
+entry with a value; a severity in `legacyFilters` that is not in `filters`; a data source platform or alert severity other
+than "all". Choices that did not even change the preview (alert status, time window, region) do not count, and nor do
+stored columns: every report has them by default, so they say nothing about what the user wanted.
 
 Nothing happens to such a report until a person decides (D1).
 
 **In the reports list**, a mark beside the name, linking to the edit page: **"Filter not applied"**.
 
-**On the edit page**, above the filter card:
+**On the edit page**, above the empty filter card:
 
 > **This report's filter was never applied**
-> The preview used to show filtered rows, but the report has always contained every row. These rules are saved with it:
-> *Severity is critical*, *Device contains srv*.
-> [Use these rules] [Remove them]
+> The preview used to show filtered rows, but the report has always contained every row. These rules were saved with it:
+> *Severity is critical*, *or Device contains srv*.
+> To use them, add them to the filter below, check the preview and save. The report changes from its next run on.
+> [Remove these rules]
 
-- **Use these rules** converts them into the filter card and refreshes the preview: "The report would go from 214 rows to
-  37. Save to apply this from the next run on." Nothing is stored before Save.
-- **Remove them** clears them, with "The report stays as it is: every row."
-- **Saving without choosing** keeps the old rules, still unapplied, and the notice stays. A technician who only changes a
-  recipient cannot change the content by accident.
-- A rule on a field that the report never had is listed and not converted: "*Disk usage is more than 80* cannot be used.
-  This report has never contained disk usage." A field converts only when the old name and the old value meant the
-  same thing: hostname, serial, product number and status; severity, rule and device; software title and vendor.
-- The old chain is read left to right, as the preview did (builder `:741-752`): "A and B or C" becomes "(A and B) or C".
-  Rules with an empty value are dropped.
+- **The old rules are shown as text and never converted.** Conversion looks helpful and is not safe. The old "is" ignores
+  case and the new "equals" does not. The old "is not" matches a missing value (builder `:716-739`). The old preview sent
+  some rules to the server as "and" even when they were joined by "or". Some fields never had the value they were named after.
+  A person who adds two rules and sees the row count knows what the customer will get.
+- **Saving with a filter** drops the old rules. The preview has shown both row counts before that.
+- **Remove these rules** drops them on the next save, with "The report stays as it is: every row."
+- **Saving without either** keeps the old rules, still unapplied, and the notice stays. A technician who only changes a
+  recipient or a column cannot lose them or change the rows by accident.
+- **A limit.** The old edit page overwrites `legacyFilters` with the report's empty `filters` (`ReportEditPage.tsx:376`, builder
+  `:1675`). An Alert Summary made from the template and saved again since has lost its severity and cannot be marked. The
+  release note names that template. Wave 2 stops the overwriting.
 - **A series** shows the same mark and notice on the series. Its reports are locked for editing, so there is one decision
   for all of them. The text adds: "This applies to every organization in the series."
 
@@ -213,25 +232,28 @@ Nothing happens to such a report until a person decides (D1).
 | Compliance | Compliance (D7) | Which devices were in contact in the last 7 days. No policy is checked. |
 | Activity | **Performance** | Average and highest CPU, memory and disk use per device in the period |
 
-The reports list already says "Software Inventory" and "Performance Report" (`locales/en/reports.json:402-414`). The
+The reports list already says "Software Inventory" and "Performance Report" (`locales/en/reports.json:536-548`). The
 template "Device Health Report" promises "uptime trends with device health scoring" and makes the performance report
 (`ReportTemplates.tsx:486-495`). Its text changes to match.
 
 The software report must also read the right table: `readSoftwareInventoryRows` moves to `software_inventory`, with the
 same five output fields (`vendor` becomes `publisher`). Its organization, site and device conditions stay on `devices` as they
-are. The assistant's software export uses the same reader (`services/aiToolsExportDatasets.ts:360`) and is corrected with it.
+are. The assistant's software export uses the same reader (`services/aiToolsExportDatasets.ts:371`) and is corrected with it.
+`GET /reports/data/software-inventory` moves too. Its `isSystem` field has no source in the new table and becomes `null`.
 
 ### 3.8 Who else runs or stores a report
 
 | Reader or writer | What it does with `selection` |
 |---|---|
-| Schedule worker | Applies it through the common path. A `selection` that is not valid fails the run with the reason `selection_invalid`. Nothing is sent, and never "every row". |
+| Schedule worker | Applies it through the common path. A `selection` that is not valid is a failed run with the reason `selection_invalid`, recorded before anything is generated, like a missing device group (`jobs/reportScheduleWorker.ts:1003-1024`). No recipient gets a message, and never "every row". |
+| The other callers of the preflight | Today they turn every preflight error into an access message (`routes/reports/generate.ts:172-175`, `routes/reports/runs.ts:203-208`, `services/deliverableAutoEvidence.ts:347-348`). `selection` gets its own error class, and each caller maps it to `selection_invalid` with words the user can act on. |
 | Email and contact recipients | They receive what the run holds. The email and the PDF print the filter in words below the device groups ("Filter: Severity is critical or high"). A CSV does not, as with groups. So the customer can read the rule's text; the filter card says this. |
-| Stored runs | Hold the filtered rows and chosen columns. Old runs do not change. |
-| Series | Children copy the config. The series check (`services/reportSeries/validation.ts:95-119`) also walks `selection.filter`, nested groups included, and refuses fields that name one organization's objects. The web copy of that check changes with it. |
-| Combine | `selection` is part of the comparison; column order counts. The old keys stay part of it too, so two reports with different unapplied rules are not combined and no rule is lost. `COMBINE_KEY_VERSION` goes up (`services/reportSeries/combineKey.ts:24`). |
+| Stored runs | Hold the filtered rows, the chosen columns and **the filter's words as applied**, so an old run never shows today's filter. Old runs do not change. |
+| PDF made in the browser | Prints the stored words. `exportReport` passes no device groups today (`components/reports/reportExport.ts:125`); it gets both lines. |
+| Series | Children copy the config. None of the new filter fields holds an id, so none names one organization's object; hostnames and titles are plain text and allowed. The series check (`services/reportSeries/validation.ts:112-118`) keeps its list, also walks `selection.filter`, and so refuses a later id field. The web copy changes with it. |
+| Combine | `selection` is part of the comparison, and `selection.columns` joins the paths where order counts (`services/reportSeries/combineKey.ts:45`). The dead old keys leave the comparison, otherwise reports saved before and after wave 2 would never match. A report with an unapplied rule is not offered for Combine until someone decides, so no rule is lost. `COMBINE_KEY_VERSION` goes up (`:24`). |
 | Customer portal | Nothing. It generates three other types from its own fixed definitions (`services/portal/reportsSelfService.ts:39-70`; generators `:1076-1085`). Finished runs show as stored. |
-| Assistant `generate_report` | `create` and `update` check the config with `parseStoredReportConfig`, the route's own check, and accept `selection`. `data` runs its own small queries (`services/aiToolsFleet.ts:3568-3600`) and does not take one: it refuses a `selection` with a clear message. The tool text lists the field keys. |
+| Assistant `generate_report` | **To build:** `create` and `update` run the route's `parseStoredReportConfig` before they store a config (today they store it as sent, `services/aiToolsFleet.ts:3711-3717`, `:3751-3757`). `update` replaces the config and `list` does not show it, so an update that names no `selection` keeps the stored one, as it does for recipients. An explicit `null` removes it. `generate` passes the report type to the preflight. `data` runs its own small queries (`services/aiToolsFleet.ts:3568-3600`) and does not take one: it refuses a `selection` with a clear message. The tool text lists the field keys. |
 | Service deliverables | Run the saved definition by the same path (`services/deliverableAutoEvidence.ts:352`), so evidence has the filter that the report has. |
 | Partner API | It has no report routes (**verified** by search in `routes/partnerApi/`). Nothing to do. |
 | Scripts on `/reports` | May send `selection`. As today, a PUT replaces the whole config, so leaving it out removes it. The docs say so. |
@@ -243,7 +265,8 @@ are. The assistant's software export uses the same reader (`services/aiToolsExpo
    field, so it cannot reach another organization, another site or a value the report did not hold.
 3. No condition of the filter, "or" included, is ever joined to a scope condition. The evaluator receives rows, not SQL.
 4. The refusals come first, in today's order (generators `:1062-1111`): type, owner, authority, groups, then an authority
-   with no sites. The shape of `selection` is checked in the preflight, so all callers share it.
+   with no sites. The shape of `selection` is checked in the preflight, after the authority, so all callers share it and a
+   caller without access learns nothing new.
 5. Every existing route keeps its permission, its authority and its audit record. The preview is still an export and
    still needs the export permission; its audit record says it was a preview.
 6. `rowCountBeforeFilter` counts only rows inside the caller's own scope. It is returned to the preview, not stored and
@@ -263,23 +286,29 @@ No table, column or migration is added, so there is nothing to register for casc
 - **Integration (real Postgres):** two organizations and two sites; a filter with "or" that would match everything returns
   nothing from the other organization or, for a site-limited user, the other site. The preview's rows are the first rows of
   the run made from the same config. Software comes from `software_inventory`.
-- **Series and Combine:** a nested organization-specific field is refused; column order splits a group; children carry it.
-- **Web:** no choice is drawn that the server does not read; the preview sentence; both buttons of the notice; saving
-  without choosing keeps the old keys and the missing period; the series form restores `selection`; the severity of the
-  Alert Summary template arrives; all eight locales.
+- **Series and Combine:** a nested id field is refused; column order splits a group; children carry `selection`; dead old keys
+  do not split a group; a report with an unapplied rule is not offered.
+- **Assistant:** a bad `selection` is refused on create and update; an update that leaves it out keeps it.
+- **Web:** no choice is drawn that the server does not read; the preview sentence; the notice, its button and a save without
+  a decision; a missing period stays missing; the series form, the ad hoc page and a report used as a template carry
+  `selection`; the severity of the Alert Summary template arrives; a new condition starts on a field of the type; all eight
+  locales.
 - **End to end:** build, filter, save, run and download; the file has the number of rows that the preview named.
 
 ## 6. Rollout and release notes
 
 | Wave | Content | Size | Model tier (`docs/agents/model-routing.md`) |
 |---|---|---|---|
-| 1 | Software report reads `software_inventory`, with integration tests | S | Codex medium; Sonnet review |
-| 2 | Honest builder: true names, dead choices removed, one format, the period, the template's severity, `previewRows` and the total. An information-only form of the notice in §3.6. Stored old keys are kept. | M | Claude for the UI; Codex medium for the route |
-| 3 | Server: field lists, `selection` check, evaluator, summary, words in the PDF, email and preview, series, Combine, assistant | L | Contract by Opus or Fable; Codex medium builds; Opus review (tenant scope) |
-| 4 | Builder: filter and column cards, the notice with its buttons, the list mark, series editing, `apps/docs/src/content/docs/features/reports.mdx` | M | Claude for the UI |
+| 1 | The software report and the software data route read `software_inventory`, with integration tests | S | Codex medium; Sonnet review |
+| 2 | Honest builder: true names, dead choices removed, one format, the period, the template's severity, `previewRows` and the total, one config on the ad hoc page, no preview for the Executive Summary. The notice of §3.6, whose third line reads: "A filter that works will come in a later version." Stored old keys are kept. | M | Claude for the UI; Codex medium for the route |
+| 3 | Server only: field lists, evaluator, summary, error class and its four mappings, words in the run, PDF and email, series, Combine. **Every write and the generate route still refuse `selection`.** | L | Contract by Opus or Fable; Codex medium builds; Opus review (tenant scope) |
+| 4 | Opens `selection` on the routes and the assistant. Builder: filter and column cards, the list mark, series editing, copies from templates, `apps/docs/src/content/docs/features/reports.mdx` | M | Claude for the UI; Codex medium for the assistant |
 
 - Waves 1 and 2 do not depend on each other. Wave 4 ships **in a later release than wave 3**: an API or worker from
-  before wave 3 ignores `selection` and would send every row. For the same reason, a rollback goes at most to wave 3.
+  before wave 3 ignores `selection` and would send every row. For the same reason, a rollback goes at most to wave 3;
+  there, runs stay right and only editing such a report is refused. No `selection` can be stored before wave 4, so the
+  old preview never meets one.
+- A browser tab from before wave 4 keeps a stored `selection` when it saves (builder `:1662`).
 - Between waves 2 and 4 the builder has no filter rules. That is a smaller promise, and a true one.
 - No flag and no new environment variable. No setting is added (settings rule 9).
 
@@ -290,7 +319,8 @@ Release notes, one for each step the user can see:
 - Wave 2: "The report builder shows only choices that change the report. 'Patches' is now called Software and 'Activity'
   is called Performance; the reports are the same. The preview says how many rows the report has."
 - Wave 4: "Report filters and columns now apply to the report itself. **Your existing reports do not change.** Reports
-  with a filter that was never applied are marked in the list. Open one to use or remove its rules."
+  with a filter that was never applied are marked in the list. Open one to add its rules to the new filter or remove
+  them. If you made a report from the Alert Summary template, check its severity: the report contains every severity."
 
 ## 7. Out of scope
 
@@ -298,16 +328,17 @@ Release notes, one for each step the user can see:
 - New fields in the rows, such as the site name. A new field adds a column to every stored report and needs its own decision.
 - Grouping, charts, a designed PDF for the five types, and a row limit.
 - A real Excel attachment in the email. Until then the Excel choice says "sent by email as CSV".
-- F5, F6, F7 and F9 to F11 of the page review, and the executive summary, whose edit page shows this builder today. Wave
-  2 only makes sure that a save there writes no builder keys.
+- F5, F6, F7 and F9 to F11 of the page review, and an options form of its own for the Executive Summary. Wave 2 only makes
+  sure that a save there writes no builder keys.
 
 ## 8. Open decisions
 
 **D1. What happens to reports that hold rules that were never applied?** Applying them changes what customers
 receive. Contact recipients cannot agree to that and may read a shorter report as good news.
-- A: apply only after a person opens the report, chooses "Use these rules" and saves; mark such reports in the list. No
-  surprise, and the user sees both row counts first. Some reports stay unfiltered until someone looks.
-- B: ask in the list, with a button per report or for all. Faster for many reports, but decides without a preview.
+- A: apply only after a person opens the report, adds the rules to the new filter and saves; mark such reports in the
+  list. No surprise, and the user sees both row counts first. A minute of work per report; some stay unfiltered.
+- B: ask in the list, with a button per report or for all. Faster for many reports, but it decides without a preview and
+  needs an exact conversion of the old rules, which §3.6 shows does not exist.
 - C: apply all on the day of the release. Matches what the author once saw, but changes customer documents unasked, and
   some rules name values that never existed.
 - **Recommend A**: a document that a customer receives changes only when a person has seen the result.
@@ -354,7 +385,7 @@ receive. Contact recipients cannot agree to that and may read a shorter report a
 
 **D9. What about the other API keys that nothing reads?** The config schema declares `columns`, `sortBy`, `sortOrder` and
 `filters.status` (`services/reportConfigSchemas.ts:52-58`). The docs promise column selection, sorting and the status
-filter (`apps/docs/src/content/docs/features/reports.mdx:57`, `:79`).
+filter (`apps/docs/src/content/docs/features/reports.mdx:55`, `:79`).
 - A: keep accepting them, correct the docs, and point to `selection`. No script breaks, but an old script still gets every row.
 - B: refuse them with a 400. Clear at once, but breaks scripts that work, and those that read a config and send it back.
 - C: start to apply them. The same unasked change as D1 C.
