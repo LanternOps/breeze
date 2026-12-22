@@ -7,12 +7,14 @@
  *
  * Usage:
  *   pnpm --silent --filter @breeze/api ai:action-review-report
- *       Per tool and action: decisions, would-clears, which rule asked, calls a
- *       person rejected that would have cleared, failures, latency.
+ *       Per model and prompt version, and in it per tool and action:
+ *       decisions, would-clears, which rule asked, calls a person rejected
+ *       that would have cleared, failures, latency.
  *   pnpm --silent --filter @breeze/api ai:action-review-report --sample 50 > cases.json
  *       50 random reviewed cases as JSON, with neither the reviewer's verdict
  *       nor the technician's decision. Set each "judgement" to "clear" (no card
- *       was needed) or "ask" (a card was needed).
+ *       was needed) or "ask" (a card was needed). Half of the cases would have
+ *       cleared, where there are enough: do not read rates over all calls from it.
  *   pnpm --silent --filter @breeze/api ai:action-review-report --judged /absolute/path/cases.json
  *       Scores the reviewer against those judgements: the wrong clears.
  *
@@ -28,7 +30,7 @@ import { closeDb, db, withSystemDbAccessContext } from '../src/db';
 import { aiActionReviews } from '../src/db/schema/aiActionReviews';
 import { buildActionReviewInput } from '../src/services/aiActionReview/subject';
 import {
-  UsageError, parseArgs, parseJudged, redactEmails, renderReport, renderScore, scoreJudged, type JudgedReview,
+  UsageError, balancedSample, parseArgs, parseJudged, redactEmails, renderReport, renderScore, scoreJudged, type JudgedReview,
 } from './ai-action-review-report.lib';
 
 const TAG = '[ai-action-review-report]';
@@ -46,7 +48,8 @@ async function report(): Promise<void> {
   const rows = await readOnly('report', () => db.select({
     toolName: aiActionReviews.toolName, action: aiActionReviews.action, wouldClear: aiActionReviews.wouldClear,
     askRule: aiActionReviews.askRule, failedCause: aiActionReviews.failedCause, latencyMs: aiActionReviews.latencyMs,
-    humanDecision: aiActionReviews.humanDecision,
+    earlierLatenciesMs: aiActionReviews.earlierLatenciesMs, attempts: aiActionReviews.attempts,
+    humanDecision: aiActionReviews.humanDecision, model: aiActionReviews.model, promptVersion: aiActionReviews.promptVersion,
   }).from(aiActionReviews));
   print(renderReport(rows));
 }
@@ -54,16 +57,15 @@ async function report(): Promise<void> {
 async function sample(size: number): Promise<void> {
   const cases = await readOnly('sample', async () => {
     // Only a case whose conversation is still there can be judged.
-    const picked = await db.execute<{ execution_id: string; partner_id: string }>(sql`
-      SELECT r.execution_id, o.partner_id
+    const judgeable = await db.execute<{ executionId: string; partnerId: string; wouldClear: boolean }>(sql`
+      SELECT r.execution_id AS "executionId", o.partner_id AS "partnerId", r.would_clear AS "wouldClear"
       FROM ai_action_reviews r
       JOIN organizations o ON o.id = r.org_id
       JOIN ai_sessions s ON s.id = r.session_id
       WHERE r.failed_cause IS NULL AND s.transcript_purged_at IS NULL
-      ORDER BY random() LIMIT ${size}
     `);
     const found = [];
-    for (const { execution_id: executionId, partner_id: partnerId } of picked) {
+    for (const { executionId, partnerId } of balancedSample([...judgeable], size)) {
       const input = await buildActionReviewInput({ executionId }, partnerId);
       if (input) found.push({ executionId, judgement: null, ...input });
     }
@@ -85,6 +87,7 @@ async function score(file: string): Promise<void> {
   const reviews = ids.length === 0 ? [] : await readOnly('score', () => db.select({
     executionId: aiActionReviews.executionId, toolName: aiActionReviews.toolName, action: aiActionReviews.action,
     wouldClear: aiActionReviews.wouldClear, reason: aiActionReviews.reason,
+    model: aiActionReviews.model, promptVersion: aiActionReviews.promptVersion,
   }).from(aiActionReviews).where(and(inArray(aiActionReviews.executionId, ids), isNull(aiActionReviews.failedCause))));
   print(renderScore(scoreJudged(reviews as JudgedReview[], judgements), unjudged));
 }
