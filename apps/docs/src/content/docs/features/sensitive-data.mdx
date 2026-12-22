@@ -29,7 +29,7 @@ Open **Sensitive Data** from the Security section of the left sidebar. The page 
 4. Submit. Each targeted device gets its own scan row, which updates live as the agent reports progress.
 </Steps>
 
-To act on a finding, select one or more rows in the **Findings** tab and choose a remediation action. **Encrypt**, **Quarantine**, and **Secure Delete** are destructive and require a confirmation step; **Secure Delete** additionally requires a second-approval token when the organization has that control enabled. **Accept Risk** and **False Positive** apply immediately.
+To act on a finding, select one or more rows in the **Findings** tab and choose a remediation action. **Encrypt**, **Quarantine**, and **Secure Delete** are destructive and require a confirmation step; **Secure Delete** additionally requires a second-approval token when the organization has that control enabled. **Accept Risk** and **False Positive** apply immediately. After the result, files that went through are no longer selected and those that failed stay selected, so running the action again sends only what is left. The dialog cannot be closed while the request runs.
 
 Policies created from the **Policies** tab can be owned by a single organization or, for partner-scope users, made **partner-wide** ("All organizations") so the same detection schedule applies across every managed org.
 

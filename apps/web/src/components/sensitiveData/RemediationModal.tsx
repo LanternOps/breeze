@@ -10,8 +10,10 @@ type RemediationModalProps = {
   findingIds: string[];
   /** What to call a finding in the list of failures, by id: its file path. */
   findingLabels?: Readonly<Record<string, string>>;
+  /** The dialog closed and nothing went through: the selection is as it was. */
   onClose: () => void;
-  onComplete: () => void;
+  /** The dialog closed on a result, however it was closed. `doneIds` went through and must not be sent again. */
+  onComplete: (doneIds: string[]) => void;
 };
 
 /** The answer of `POST /sensitive-data/remediate`. `updated` counts the findings it looked at, a failed one too. */
@@ -58,6 +60,16 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
   const total = findingIds.length;
   const done = !result ? 0 : isDestructive ? result.queued.length : result.updated;
   const outcome: Outcome = done === 0 ? 'failed' : done < total || result!.failed.length > 0 ? 'partial' : 'success';
+
+  // The one way out, for X, Cancel, Escape, the backdrop and Done. A running
+  // request may already have queued files, so it has to answer first.
+  const handleClose = () => {
+    if (submitting) return;
+    if (!result) return onClose();
+    if (isDestructive) return onComplete(result.queued.map(({ findingId }) => findingId));
+    const failedIds = new Set(result.failed.map(({ findingId }) => findingId));
+    onComplete(result.updated > 0 ? findingIds.filter((id) => !failedIds.has(id)) : []);
+  };
 
   const handleSelectAction = () => {
     if (!action) return;
@@ -125,7 +137,7 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
   return (
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={handleClose}
       title={t('sensitiveDataRemediationModal.title', { defaultValue: 'Remediate Findings' })}
       maxWidth="md"
       className="p-6"
@@ -136,8 +148,9 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
           </h2>
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-md p-1 hover:bg-muted"
+            onClick={handleClose}
+            disabled={submitting}
+            className="rounded-md p-1 hover:bg-muted disabled:opacity-50"
             aria-label={t('common:actions.close')}
             title={t('common:actions.close')}
           >
@@ -187,7 +200,7 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
               </button>
             ))}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={onClose} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={handleClose} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.cancel', { defaultValue: 'Cancel' })}
               </button>
               <button
@@ -234,7 +247,7 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
               </p>
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStep('select')} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={() => setStep('select')} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.back', { defaultValue: 'Back' })}
               </button>
               <button
@@ -282,7 +295,7 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
               />
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStep('confirm')} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={() => setStep('confirm')} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.back', { defaultValue: 'Back' })}
               </button>
               <button
@@ -345,7 +358,7 @@ export default function RemediationModal({ findingIds, findingLabels, onClose, o
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={onComplete}
+                onClick={handleClose}
                 className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
               >
                 {t('common:actions.done', { defaultValue: 'Done' })}
