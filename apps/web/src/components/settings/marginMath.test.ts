@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { priceFromCostMarkup, computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
+import { startPrice, computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 
-describe('priceFromCostMarkup', () => {
-  it('applies markup over cost, rounded to cents', () => {
-    expect(priceFromCostMarkup(100, 25)).toBe(125);
-    expect(priceFromCostMarkup(100, 0)).toBe(100);
-    expect(priceFromCostMarkup(33.33, 30)).toBe(43.33); // 43.329 -> 43.33
+describe('startPrice', () => {
+  it('applies the markup over the cost, rounded to cents', () => {
+    expect(startPrice(100, 150, 25, 'USD')).toBe('125.00');
+    expect(startPrice(100, 150, 0, 'USD')).toBe('100.00');
+    expect(startPrice(33.33, null, 30, 'USD')).toBe('43.33'); // 43.329 -> 43.33
+  });
+  it('is the list price, else the cost, else blank without a markup', () => {
+    expect(startPrice(100, 150, null, 'USD')).toBe('150.00');
+    expect(startPrice('100.00', null, null, 'USD')).toBe('100.00');
+    expect(startPrice(null, '', 25, 'USD')).toBe('');
+    expect(startPrice('n/a', undefined, 25, 'USD')).toBe('');
+  });
+  it('rounds to the minor unit of the currency', () => {
+    expect(startPrice(1333, null, 25, 'JPY')).toBe('1666.00'); // 1666.25
+    expect(startPrice(null, '1500.50', null, 'JPY')).toBe('1501.00');
   });
 });
 

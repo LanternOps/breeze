@@ -45,6 +45,17 @@ describe('Pax8ProductLookup', () => {
     await waitFor(() => expect(price.value).toBe('20.35')); // 18.50 + 10 %
   });
 
+  it.each([
+    ['the start price has the minor unit of the currency', 'JPY', '1333.00', '1500.00', '1466.00'],
+  ])('%s', async (_name, currency, partnerBuyRate, suggestedRetailPrice, expected) => {
+    pax8Pricing.mockResolvedValueOnce(ok([{ commitmentTerm: 'Monthly', billingTerm: 'Monthly', partnerBuyRate, suggestedRetailPrice, currencyCode: currency }]));
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode={currency} defaultMarkupPct={10} onImportAdd={() => {}} />);
+    fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
+    fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
+    const price = (await screen.findByTestId('pax8-product-price-p1')) as HTMLInputElement;
+    await waitFor(() => expect(price.value).toBe(expected));
+  });
+
   it('term switch re-defaults sell price', async () => {
     pax8Pricing.mockResolvedValue(ok([
       { commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode: 'USD' },

@@ -5,6 +5,7 @@
 //   markup% = profit / cost   (drives the sell price from cost)
 //   margin% = profit / price  (share of revenue that is profit)
 
+import { priceFromMarkup, roundToCurrency } from '@breeze/shared';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 
 export interface MarginBreakdown {
@@ -17,9 +18,29 @@ export interface MarginBreakdown {
   marginPct: number;
 }
 
-/** Sell price implied by a cost + markup% (markup over cost), rounded to cents. */
-export function priceFromCostMarkup(cost: number, markupPct: number): number {
-  return Number((cost * (1 + markupPct / 100)).toFixed(2));
+type Amount = string | number | null | undefined;
+
+/** The amount as a number, or null when it is missing or no number. */
+function known(value: Amount): number | null {
+  if (value == null || String(value).trim() === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Whether the default markup sets the start price. */
+export function markupApplies(cost: Amount, markupPct: number | null): markupPct is number {
+  return markupPct != null && known(cost) !== null;
+}
+
+/**
+ * Start price of an import: the cost plus the partner's default markup when
+ * both are known, else the list price, else the cost, else blank. Rounded to
+ * the minor unit of `currency`, the one the price is entered in.
+ */
+export function startPrice(cost: Amount, listPrice: Amount, markupPct: number | null, currency: string): string {
+  if (markupApplies(cost, markupPct)) return priceFromMarkup(known(cost)!, markupPct, currency);
+  const price = known(listPrice) ?? known(cost);
+  return price === null ? '' : roundToCurrency(price, currency);
 }
 
 /** Live margin breakdown from a cost + sell price; null if either is missing. */

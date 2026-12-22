@@ -197,6 +197,19 @@ describe('TdSynnexEcExpressPanel', () => {
     expect(within(card).getByText('CA')).toBeTruthy();
   });
 
+  it.each([
+    ['the start price has the minor unit of the currency', { cost: 1333, currency: 'JPY' }, 'JPY', '1666.00'],
+  ])('%s', async (_name, over, currencyCode, expected) => {
+    lookupResponse = jsonResponse({ data: [{ ...product, ...over }] });
+    meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode });
+    render(<TdSynnexEcExpressPanel />);
+    await screen.findByTestId('td-synnex-ec-panel');
+    fireEvent.change(screen.getByTestId('td-synnex-ec-lookup-query'), { target: { value: 'SNX-1' } });
+    fireEvent.click(screen.getByTestId('td-synnex-ec-lookup'));
+    const card = await screen.findByTestId('td-synnex-ec-result-SNX-1');
+    expect((within(card).getByTestId('td-synnex-ec-sell-price') as HTMLInputElement).value).toBe(expected);
+  });
+
   it('pre-fills the sell price from the partner default markup and shows the margin calc', async () => {
     lookupResponse = jsonResponse({ data: [product] });
     meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode: 'USD' });

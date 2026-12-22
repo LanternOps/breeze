@@ -8,7 +8,7 @@ import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
-import { computeMarginBreakdown, priceFromCostMarkup, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
+import { computeMarginBreakdown, markupApplies, startPrice, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
 
 const MASKED = '********';
@@ -110,20 +110,17 @@ function productImportDefaults(
   product: TdSynnexProduct,
   defaultMarkupPct: number | null,
   autoTaxHardware: boolean,
+  currency: string,
 ): ImportForm {
   const cost = product.cost ?? '';
-  const costNum = Number(cost);
-  // Apply the partner's default markup (over cost) to pre-fill the sell
-  // price when we have a numeric cost. Fall back to cost == price otherwise.
-  const hasMarkup = defaultMarkupPct != null && cost !== '' && Number.isFinite(costNum);
-  const unitPrice = hasMarkup ? String(priceFromCostMarkup(costNum, defaultMarkupPct)) : cost;
   return {
     name: product.name,
     sku: product.sku ?? product.manufacturerPartNumber ?? '',
     description: product.description ?? '',
-    unitPrice,
+    // This feed has no list price: without a markup the cost is the start price.
+    unitPrice: startPrice(cost, null, defaultMarkupPct, currency),
     costBasis: cost,
-    markupPercent: hasMarkup ? String(defaultMarkupPct) : '',
+    markupPercent: markupApplies(cost, defaultMarkupPct) ? String(defaultMarkupPct) : '',
     // Distributor imports are hardware; default taxable to the partner policy.
     taxable: autoTaxHardware,
   };
@@ -291,7 +288,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
 
   const openImport = (product: TdSynnexProduct) => {
     setDraftProduct(product);
-    setImportForm(productImportDefaults(product, defaultMarkupPct, autoTaxHardware));
+    setImportForm(productImportDefaults(product, defaultMarkupPct, autoTaxHardware, partnerCurrency ?? ''));
   };
 
   const importProduct = useCallback(async () => {

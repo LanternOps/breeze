@@ -79,7 +79,7 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
   const prefillFor = useCallback((rows: Result[]): Record<string, string> =>
     Object.fromEntries(rows.map((r) => [
       r.product.synnexSku,
-      feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product, defaultMarkupPct) : '',
+      feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product, defaultMarkupPct, currencyCode) : '',
     ])), [currencyCode, defaultMarkupPct]);
 
   // Read when an answer arrives, not when the search started: a markup that is

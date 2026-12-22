@@ -3,12 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Plug, Search } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import { sellPriceDefault } from '../../lib/api/distributors';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
-import { computeMarginBreakdown, priceFromCostMarkup, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
+import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 import { formatNumber } from '@/lib/i18n/format';
 
 const MASKED = '********';
@@ -82,16 +83,6 @@ function toMoney(value: string): number | null {
   if (!value.trim()) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Number(parsed.toFixed(2)) : null;
-}
-
-function sellPriceDefault(product: EcProduct, defaultMarkupPct: number | null): string {
-  // Prefer the partner default markup (over cost) when we have a cost;
-  // otherwise fall back to MSRP, then cost.
-  if (defaultMarkupPct != null && product.cost != null && Number.isFinite(product.cost)) {
-    return priceFromCostMarkup(product.cost, defaultMarkupPct).toFixed(2);
-  }
-  const value = product.msrp ?? product.cost;
-  return value === null || value === undefined ? '' : value.toFixed(2);
 }
 
 function TdSynnexEcExpressPanel() {
@@ -244,13 +235,13 @@ function TdSynnexEcExpressPanel() {
       }
       const results = body?.data ?? [];
       setProducts(results);
-      setSellPrices(Object.fromEntries(results.map((p) => [p.synnexSku, sellPriceDefault(p, defaultMarkupPct)])));
+      setSellPrices(Object.fromEntries(results.map((p) => [p.synnexSku, sellPriceDefault(p, defaultMarkupPct, partnerCurrency ?? '')])));
     } catch (err) {
       showToast({ message: err instanceof Error ? err.message : t('tdSynnexEcExpressPanel.tDSYNNEXPricingLookupFailed'), type: 'error' });
     } finally {
       setSearching(false);
     }
-  }, [query, defaultMarkupPct]);
+  }, [query, defaultMarkupPct, partnerCurrency]);
 
   const importProduct = useCallback(async (product: EcProduct) => {
     const sellPrice = toMoney(sellPrices[product.synnexSku] ?? '');

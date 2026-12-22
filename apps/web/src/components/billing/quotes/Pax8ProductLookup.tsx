@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { pax8Search, pax8Pricing, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
-import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency, priceFromCostMarkup } from '../../settings/marginMath';
+import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency, startPrice } from '../../settings/marginMath';
 
 function toMoney(value: string): number | null {
   if (!value.trim()) return null;
@@ -31,9 +31,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
   // a markup it is the suggested retail price.
   const defaultSellPrice = useCallback((opt: Pax8PriceOption | undefined): string => {
     if (!opt || !feedMatchesCurrency(opt.currencyCode, currencyCode)) return '';
-    const cost = opt.partnerBuyRate == null ? NaN : Number(opt.partnerBuyRate);
-    if (defaultMarkupPct != null && Number.isFinite(cost)) return priceFromCostMarkup(cost, defaultMarkupPct).toFixed(2);
-    return opt.suggestedRetailPrice ?? opt.partnerBuyRate ?? '';
+    return startPrice(opt.partnerBuyRate, opt.suggestedRetailPrice, defaultMarkupPct, currencyCode);
   }, [currencyCode, defaultMarkupPct]);
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<Pax8Product[]>([]);

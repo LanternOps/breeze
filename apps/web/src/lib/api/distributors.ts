@@ -1,5 +1,5 @@
 // apps/web/src/lib/api/distributors.ts
-import { priceFromCostMarkup } from '../../components/settings/marginMath';
+import { startPrice } from '../../components/settings/marginMath';
 import { fetchWithAuth } from '../../stores/auth';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -68,14 +68,9 @@ export function ecExpressImport(body: { product: EcProduct; item: EcImportItem; 
   });
 }
 
-/** Start price of an import: cost plus the partner's default markup when both
- *  are known, else MSRP, else reseller cost, else blank. */
-export function sellPriceDefault(product: EcProduct, defaultMarkupPct: number | null): string {
-  if (defaultMarkupPct != null && product.cost != null && Number.isFinite(product.cost)) {
-    return priceFromCostMarkup(product.cost, defaultMarkupPct).toFixed(2);
-  }
-  const value = product.msrp ?? product.cost;
-  return value === null || value === undefined ? '' : value.toFixed(2);
+/** Start price of an import (`startPrice`), with the MSRP as the list price. */
+export function sellPriceDefault(product: EcProduct, defaultMarkupPct: number | null, currency: string): string {
+  return startPrice(product.cost, product.msrp, defaultMarkupPct, currency);
 }
 
 // ─── TD SYNNEX nightly SFTP price & availability file ────────────────────────

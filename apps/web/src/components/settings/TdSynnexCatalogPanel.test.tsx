@@ -184,6 +184,19 @@ describe('TdSynnexCatalogPanel', () => {
     expect(onImported).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the start price has the minor unit of the currency', { cost: '1333.00', currency: 'JPY' }, 'JPY', '1666.00'],
+  ])('%s', async (_name, over, currencyCode, expected) => {
+    searchResponse = jsonResponse({ data: [{ ...product, ...over }] });
+    meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode });
+    render(<TdSynnexCatalogPanel />);
+    await screen.findByTestId('td-synnex-panel');
+    fireEvent.change(screen.getByTestId('td-synnex-search-query'), { target: { value: 'dock' } });
+    fireEvent.click(screen.getByTestId('td-synnex-search'));
+    fireEvent.click(await screen.findByTestId('td-synnex-import-open-td-1'));
+    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe(expected);
+  });
+
   it('pre-fills the sell price from the partner default markup and shows the margin calc', async () => {
     searchResponse = jsonResponse({ data: [product] });
     meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode: 'USD' });
@@ -195,7 +208,7 @@ describe('TdSynnexCatalogPanel', () => {
     fireEvent.click(await screen.findByTestId('td-synnex-import-open-td-1'));
 
     // cost 100 + 25% markup -> 125.00 sell price.
-    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125');
+    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125.00');
     const margin = screen.getByTestId('td-synnex-import-margin');
     expect(margin.textContent).toContain('Markup 25.0%');
     expect(margin.textContent).toContain('Margin 20.0%');
@@ -213,7 +226,7 @@ describe('TdSynnexCatalogPanel', () => {
     fireEvent.click(await screen.findByTestId('td-synnex-import-open-td-1'));
 
     // cost 100 + 25% markup -> 125.00 sell price (pre-fill must survive the enrich).
-    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125');
+    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125.00');
 
     fireEvent.change(screen.getByTestId('catalog-enrich-input-td-synnex-import'), { target: { value: 'Dell Pro 14' } });
     fireEvent.click(screen.getByTestId('catalog-enrich-btn-td-synnex-import'));
@@ -233,7 +246,7 @@ describe('TdSynnexCatalogPanel', () => {
     expect((screen.getByTestId('td-synnex-import-name') as HTMLInputElement).value)
       .toBe('Dell Pro 14 Laptop (Ultra 5 235U, 16GB, 512GB SSD)');
     // Pricing/margin logic stays intact — sell price unchanged by enrich.
-    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125');
+    expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe('125.00');
   });
 
   it('treats an HTTP-200 { success:false } search body as a failure', async () => {
