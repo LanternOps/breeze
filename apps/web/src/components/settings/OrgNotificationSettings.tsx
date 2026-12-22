@@ -79,7 +79,6 @@ export default function OrgNotificationSettings({
   const { fromAddress, replyTo, useCustomSmtp, smtpHost, smtpPort, smtpUsername, slackWebhookUrl, slackChannel, webhooks = [] } = form.shown;
   const smtpEncryption = form.shown.smtpEncryption || 'tls';
   const preferences = form.shown.preferences!;
-  const [smtpPassword, setSmtpPassword] = useState('');
   const [slackStatus, setSlackStatus] = useState<string | null>(null);
   const [newWebhook, setNewWebhook] = useState('');
 
@@ -108,7 +107,6 @@ export default function OrgNotificationSettings({
     { label: t('orgNotificationSettings.email.smtpHost'), value: smtpHost, onChange: (next: string) => form.edit({ smtpHost: next }), lockKey: 'smtpHost' },
     { label: t('orgNotificationSettings.email.port'), value: smtpPort, onChange: (next: string) => form.edit({ smtpPort: next }), lockKey: 'smtpPort' },
     { label: t('orgNotificationSettings.email.username'), value: smtpUsername, onChange: (next: string) => form.edit({ smtpUsername: next }), lockKey: 'smtpUsername' },
-    { label: t('orgNotificationSettings.email.password'), value: smtpPassword, onChange: (next: string) => { setSmtpPassword(next); onDirty?.(); }, lockKey: 'smtpPassword' },
   ];
 
   return (
@@ -193,7 +191,7 @@ export default function OrgNotificationSettings({
                   <div key={field.label} className="space-y-2">
                     <label className="text-sm font-medium">{field.label}</label>
                     <input
-                      type={field.lockKey === 'smtpPassword' ? 'password' : 'text'}
+                      type="text"
                       value={field.value}
                       disabled={isLocked(field.lockKey)}
                       onChange={event => {

@@ -2209,7 +2209,6 @@
       "smtpHost": "SMTP ana bilgisayarı",
       "port": "Bağlantı noktası",
       "username": "Kullanıcı adı",
-      "password": "Şifre",
       "encryption": "Şifreleme",
       "tls": "TLS",
       "ssl": "SSL",

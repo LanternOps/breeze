@@ -2209,7 +2209,6 @@
       "smtpHost": "SMTP-Host",
       "port": "Port",
       "username": "Benutzername",
-      "password": "Passwort",
       "encryption": "Verschlüsselung",
       "tls": "TLS",
       "ssl": "SSL",

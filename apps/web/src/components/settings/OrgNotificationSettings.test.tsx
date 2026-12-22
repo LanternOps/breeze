@@ -39,6 +39,15 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     expect(onSave).toHaveBeenLastCalledWith({ smtpPort: '' });
   });
 
+  it('offers the SMTP fields that are stored, and no password', () => {
+    const { container } = render(
+      <OrgNotificationSettings notifications={{ useCustomSmtp: true, smtpHost: 'mail.example.com', smtpPort: '2525', smtpUsername: 'mailer' }} />,
+    );
+    for (const value of ['mail.example.com', '2525', 'mailer']) expect(screen.getByDisplayValue(value)).toBeEnabled();
+    // The Slack URL is the one secret of the card.
+    expect([...container.querySelectorAll('input[type="password"]')]).toEqual([screen.getByTestId('org-notifications-slack-webhook')]);
+  });
+
   it('keeps a saved Slack URL out of the field, and does not send it with another edit', () => {
     const onSave = vi.fn();
     render(<OrgNotificationSettings notifications={savedNotifications} onSave={onSave} />);
