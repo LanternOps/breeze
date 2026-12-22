@@ -280,7 +280,7 @@ describe('processRemediateDevice — tenant that is not active', () => {
           { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
         ],
       },
-      inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } }],
+      inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID, complianceStatusId: 'cs-1' } }],
     });
     queueCommandMock.mockRejectedValueOnce(new TenantInactiveCommandRefusedError(DEVICE_ID, 'software_uninstall'));
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
@@ -635,7 +635,7 @@ describe('processRemediateDevice: attempt counter and one in-flight uninstall pe
         ],
       },
       inFlight: [
-        { payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } },
+        { payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID, complianceStatusId: 'cs-1' } },
         { payload: { name: 'Other App', version: '2.0', source: 'device_software_tab' } },
       ],
     });
@@ -670,7 +670,7 @@ describe('processRemediateDevice: attempt counter and one in-flight uninstall pe
   });
 
   it('does not count an auto job that queued nothing', async () => {
-    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } }] });
+    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID, complianceStatusId: 'cs-1' } }] });
 
     await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
 
@@ -708,12 +708,19 @@ describe('processRemediateDevice: attempt counter and one in-flight uninstall pe
   });
 
   it('stays pending when the in-flight uninstall is this policy\'s own', async () => {
-    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } }] });
+    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID, complianceStatusId: 'cs-1' } }] });
 
     await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
 
     const finished = setSpy.mock.calls[setSpy.mock.calls.length - 1]![0];
     expect(finished.remediationStatus).toBe('pending');
+  });
+
+  it('a removal that carries this policy but names no row is not its own: the row is not left pending (#14841)', async () => {
+    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID, removalRunId: 'run-1', source: 'software_inventory' } }] });
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(setSpy.mock.calls[setSpy.mock.calls.length - 1]![0].remediationStatus).toBe('none');
   });
 
   it('does not dedupe a different version', async () => {

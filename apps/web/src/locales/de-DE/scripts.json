@@ -220,7 +220,10 @@
       "noActions": "Keine Aktionen definiert. Klicken Sie auf „Aktion hinzufügen“, um eine zu erstellen."
     },
     "partnerTargetBlocked": "Diese partnerweite Automatisierung zielt auf bestimmte Geräte oder Gerätegruppen einer Organisation, was nicht unterstützt wird. Entfernen Sie diese oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte, die Gerätegruppen des Partners oder einen erweiterten Filter.",
-    "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter."
+    "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter.",
+    "channels": {
+      "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
+    }
   },
   "automationList": {
     "elevated": "Erhöhte Rechte",
@@ -713,7 +716,10 @@
       "selectedOutside_one": "{{count}} ausgewähltes Gerät liegt außerhalb der Filter. Es bleibt ausgewählt, und das Skript wird darauf ausgeführt.",
       "selectedOutside_other": "{{count}} ausgewählte Geräte liegen außerhalb der Filter. Sie bleiben ausgewählt, und das Skript wird darauf ausgeführt.",
       "listChanged": "Die passenden Geräte haben sich während des Ladens geändert. Versuchen Sie es erneut.",
-      "tooLarge": "Dieser Filter hat zu viele Bedingungen oder verschachtelte Gruppen, um hier angewendet zu werden. Entfernen Sie einige davon."
+      "tooLarge": "Dieser Filter hat zu viele Bedingungen oder verschachtelte Gruppen, um hier angewendet zu werden. Entfernen Sie einige davon.",
+      "removedOutside_one": "{{count}} ausgewähltes Gerät außerhalb der Filter wurde aus der Auswahl entfernt.",
+      "removedOutside_other": "{{count}} ausgewählte Geräte außerhalb der Filter wurden aus der Auswahl entfernt.",
+      "tooManyConditions": "„Erweiterte Filter“ kann hier höchstens {{left}} Bedingungen enthalten. Ein Filter hat höchstens {{max}}, und Suche, Status und Betriebssystem belegen die übrigen. Entfernen Sie einige Bedingungen."
     },
     "matchCount": "{{count}} Übereinstimmung",
     "empty": {
@@ -816,7 +822,8 @@
         "partnerGroupNeedsAllOrgs": "Um ein Skript auf einer partnerweiten Gerätegruppe auszuführen, benötigen Sie Zugriff auf alle Organisationen des Partners.",
         "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diesen Lauf nicht verwendet werden."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} Geräte sind ausgewählt und überschreiten das Limit von {{max}} pro Lauf. Heben Sie die Auswahl einiger Geräte auf oder teilen Sie den Lauf auf."
   },
   "secretParameters": {
     "requiresSystemContext": "Dieses Skript verwendet geheime Variablen, die nur an Ausführungen im Systemkontext ohne Sitzungsziel übergeben werden. Unter „Angemeldeter Benutzer“ oder bei einer bestimmten Zielsitzung schlagen die Geräte mit „nicht ausgeführt“ fehl."
