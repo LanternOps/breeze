@@ -1350,6 +1350,12 @@ func restoreFiles(
 			continue
 		}
 
+		replacesLink := links.replacesLink(targetPath)
+		noteReplacedLink := func() {
+			if replacesLink && len(warnings) < maxRecoveryWarnings {
+				warnings = append(warnings, fmt.Sprintf("%s was a link on this machine. It is now the file from the backup, and the place it led to was not changed", targetPath))
+			}
+		}
 		if stager != nil {
 			// Attested: stage beside the target in a private file this
 			// helper creates, check the staged bytes exactly against the
@@ -1385,6 +1391,7 @@ func restoreFiles(
 			if ctx != nil && ctx.Err() != nil {
 				return filesRestored, bytesRestored, warnings, failedFiles, nil
 			}
+			noteReplacedLink()
 			filesRestored++
 			bytesRestored += file.Size
 			continue
@@ -1429,6 +1436,7 @@ func restoreFiles(
 		}
 
 		applyRestoredFileMetadata(targetPath, origPath, file, addFidelityFailure)
+		noteReplacedLink()
 
 		filesRestored++
 		bytesRestored += file.Size

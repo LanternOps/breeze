@@ -305,6 +305,46 @@ func TestRecoveryLinks_CaseFollowsTheVolume(t *testing.T) {
 	}
 }
 
+// A link on the machine that the backup knows nothing about gives way to the
+// file from the backup, with a warning. The place it led to stays as it is.
+func TestRecoveryLinks_UnknownLinkIsReplacedWithAWarning(t *testing.T) {
+	for _, attested := range []bool{false, true} {
+		dir := t.TempDir()
+		conf, victim := filepath.Join(dir, "app.conf"), filepath.Join(dir, "victim")
+		if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		symlinkOrSkip(t, victim, conf)
+		res := recoverLinks(t, attested, nil, nil, linkFile{path: conf, content: "one"}, linkFile{path: conf + "2", content: "b"})
+		if res.Status != "completed" || strings.Count(strings.Join(res.Warnings, "\n"), "was a link on this machine") != 1 {
+			t.Fatalf("attested %v: result = %+v", attested, res)
+		}
+		wantFile(t, conf, "one")
+		wantFile(t, victim, "untouched")
+	}
+}
+
+// Links to be left out are never counted as files not attempted, also when
+// the recovery stops before their turn.
+func TestRecoveryLinks_CountsAfterAStop(t *testing.T) {
+	root := t.TempDir()
+	missing := filepath.Join(root, "missing")
+	manifest := contentManifest(missing, filepath.Join(root, "b"), filepath.Join(root, "cur", "a"))
+	for i := range maxConsecutiveDownloadFailures {
+		manifest.Files = append(manifest.Files, contentManifest(fmt.Sprintf("%s-%d", missing, i)).Files...)
+	}
+	manifest.Files = append(manifest.Files, manifestFile{SourcePath: filepath.Join(root, "cur"), Kind: "symlink", LinkTarget: "v1"})
+	links, err := planLinks(manifest, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := privateTestLocalProvider(t, t.TempDir()) // holds no object
+	_, _, _, _, err = restoreFiles(context.Background(), manifest, nil, links, RecoveryConfig{}, provider)
+	if want := fmt.Sprintf("(0 of %d files restored)", len(manifest.Files)-1); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+}
+
 // A download that fails leaves the link that stood at the destination.
 func TestRecoveryLinks_FailedDownloadPutsTheLinkBack(t *testing.T) {
 	dir := t.TempDir()

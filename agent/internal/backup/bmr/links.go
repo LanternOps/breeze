@@ -24,7 +24,8 @@ type recoveryLinks struct {
 	// standing maps the destination of every link that gives way, or may, to
 	// where the recorded link leads. Such a link can already be on the disk.
 	standing map[string]string
-	// leftOutFiles counts the symlink entries of manifest.Files left out.
+	// leftOutFiles counts the symlink entries of manifest.Files left out:
+	// the certain ones from the start, the others as they are decided.
 	leftOutFiles int
 	// linkDest is the destination LeftOut is asking about.
 	linkDest string
@@ -88,14 +89,27 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	if err != nil {
 		return nil, err
 	}
-	r.found.Same = func(_, link, content string, _ bool) bool {
-		// Asked after every file and folder: content that is not there failed.
-		a, err := os.Lstat(strings.TrimSuffix(r.linkDest, link) + content)
+	r.found.Same = func(_, link, content string, below bool) bool {
+		// Asked after every file and folder. A folder can still be missing:
+		// its content failed, or is a junction, which comes later.
+		content = strings.TrimSuffix(r.linkDest, link) + content
+		if _, wrong := r.wrongLink(content, "dir", true); below && !wrong {
+			// An error shows below: the folder is then not there to compare.
+			_ = os.MkdirAll(content, 0o750)
+		}
+		a, err := os.Lstat(content)
 		if err != nil {
 			return false
 		}
 		b, err := os.Lstat(r.linkDest)
 		return err == nil && os.SameFile(a, b)
+	}
+	for _, f := range manifest.Files {
+		if f.Kind == "symlink" {
+			if certain, _ := r.lookup(f); certain {
+				r.leftOutFiles++
+			}
+		}
 	}
 	return r, links(func(e linkcontent.Entry, dest, target string) error {
 		certain, possible, err := r.found.Lookup(e.Group, e.Path)
@@ -178,7 +192,11 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 			}
 		}
 		for _, f := range undecided {
-			if !r.leftOut(f) && !yield(f) {
+			if r.leftOut(f) {
+				r.leftOutFiles++
+				continue
+			}
+			if !yield(f) {
 				return
 			}
 		}
@@ -197,11 +215,7 @@ func (r *recoveryLinks) lookup(f manifestFile) (certain, possible bool) {
 
 func (r *recoveryLinks) leftOut(f manifestFile) bool {
 	e, dest, ok := r.place(f)
-	if !ok || !r.gone(e, dest, restoreSourcePath(f)) {
-		return false
-	}
-	r.leftOutFiles++
-	return true
+	return ok && r.gone(e, dest, restoreSourcePath(f))
 }
 
 func (r *recoveryLinks) leftOutJunction(a junctionAction) bool {
@@ -262,6 +276,18 @@ func (r *recoveryLinks) wrongLink(target, kind string, mapped bool) (string, boo
 		}
 	}
 	return "", false
+}
+
+// replacesLink reports whether a symlink stands at target that no note
+// mentions: the recovered file replaces it.
+func (r *recoveryLinks) replacesLink(target string) bool {
+	if r != nil {
+		if _, noted := r.standing[r.key(target)]; noted {
+			return false
+		}
+	}
+	info, err := os.Lstat(target)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
 }
 
 // linkDestination is where a link at path with the given target leads.

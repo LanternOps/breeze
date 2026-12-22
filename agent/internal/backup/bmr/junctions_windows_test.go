@@ -110,3 +110,17 @@ func TestRecoveryLinks_ContentBehindAJunctionOnWindows(t *testing.T) {
 		t.Fatalf("something was written through the junction: %v %v", left, err)
 	}
 }
+
+// A junction as the only content below a link spelled in another case: the
+// link gives way, and the junction is created in a real folder.
+func TestRecoveryLinks_JunctionBelowALinkOnWindows(t *testing.T) {
+	dst := t.TempDir()
+	junctions := []backup.SnapshotJunction{{SourcePath: `C:\Src\Cur`, Target: `C:\Src\v1`}, {SourcePath: `c:\src\cur\inner`, Target: `C:\Src\v1`}}
+	res := recoverLinks(t, false, map[string]string{`C:\Src`: dst}, junctions, linkFile{path: `C:\Src\v1\b.txt`, content: "b"})
+	if res.Status != "completed" || res.FilesRestored != 2 || res.FailedFiles != 0 || !strings.Contains(linkNotes(res), `C:\Src\Cur`) {
+		t.Fatalf("result = %+v", res)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "Cur", "inner", "b.txt")); err != nil || string(got) != "b" {
+		t.Fatalf("read through the inner junction = %q %v", got, err)
+	}
+}
