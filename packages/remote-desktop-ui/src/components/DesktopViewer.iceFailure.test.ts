@@ -103,7 +103,8 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     // Exactly those two resets; the reconnect loop never resets (that was the loop).
     expect(source.match(/iceBudgetRef\.current\.resetFailures\(\)/g)).toHaveLength(2);
     expect(callbackBody('startReconnect')).not.toContain('iceBudgetRef');
-    expect(callbackBody('attemptReconnect')).not.toContain('iceBudgetRef');
+    // The loop may read the budget (its limit waits for the diagnosis), never reset it.
+    expect(callbackBody('attemptReconnect')).not.toMatch(/iceBudgetRef\.current\.(?!sessionConnected)/);
   });
 
   it('offers the docs link for the failure cause on the error card, and clears it on Retry', () => {

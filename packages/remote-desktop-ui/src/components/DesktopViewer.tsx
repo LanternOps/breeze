@@ -118,6 +118,9 @@ type Transport = 'webrtc' | 'websocket' | 'vnc';
 
 const RECONNECT_TIMEOUT_MS = 30_000;
 const RECONNECT_INTERVAL_MS = 3_000;
+const RECONNECT_TIMED_OUT_MESSAGE =
+  `The connection could not be restored within ${RECONNECT_TIMEOUT_MS / 1000} seconds. ` +
+  'Start the session again from the Breeze dashboard.';
 
 // How long Paste Text waits for the agent's input_capabilities reply before
 // giving up and using per-character key synthesis. One control-channel
@@ -349,6 +352,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   const reconnectTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectDeadlineRef = useRef<number | null>(null);
   const reconnectInFlightRef = useRef(false);
+  // Changes whenever an outage ends, so an attempt that began in an older one
+  // can tell that its result is no longer wanted.
+  const reconnectRunRef = useRef(0);
+  // #15056: the peer whose offer was answered but which is not connected yet.
+  // The outage and its limit go on while it tries.
+  const reconnectPeerRef = useRef<WebRTCSessionWrapper | null>(null);
+  // Since when the device's user has been asked to allow the current attempt.
+  const approvalSinceRef = useRef<number | null>(null);
   const startReconnectRef = useRef<() => void>(() => {});
   // #11838: whether this session has connected, and the count of peers in a
   // row that failed before connecting while it never has. New session on
@@ -552,6 +563,19 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     transportRef.current = t;
     setTransport(t);
     setCapabilities(t ? capabilitiesFor(t) : null);
+  }, []);
+
+  // Ends the current outage: its timer, its limit and any claim an attempt
+  // still in flight has on them.
+  const stopReconnect = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearInterval(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    reconnectDeadlineRef.current = null;
+    reconnectRunRef.current += 1;
+    reconnectPeerRef.current = null;
+    setReconnectSecondsLeft(0);
   }, []);
 
   // ── VNC connect helper ─────────────────────────────────────────────
@@ -914,11 +938,16 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         targetSessionId: targetSessionId ?? defaultTargetSessionId,
         showRemoteCursorRef,
         remoteCursorShapeRef,
-        onAwaitingUserApproval: () => setAwaitingUserApproval(true),
+        onAwaitingUserApproval: () => {
+          approvalSinceRef.current = Date.now();
+          setAwaitingUserApproval(true);
+        },
         onConnected: () => {
           // Guard: ignore stale session events after the ref has moved on
           if (webrtcRef.current !== sessionWrapper) return;
           iceBudgetRef.current.peerConnected();
+          // #15056: only a connected peer ends an outage, not an answer.
+          stopReconnect();
           setStatus('connected');
           setConnectedAt(new Date());
           setErrorMessage(null);
@@ -1023,7 +1052,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     // Hostname is already set from the exchange response before connectWebRTC is called.
     // Connection state will flip to 'connected' via onConnected callback.
     return true;
-  }, [host, defaultTargetSessionId, markWebRTCUnusable]);
+  }, [host, defaultTargetSessionId, markWebRTCUnusable, stopReconnect]);
 
   // Keep the forward ref in sync so switchTransport can call the latest version.
   connectWebRTCRef.current = connectWebRTC;
@@ -1117,15 +1146,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 
   // ── Reconnect logic (refs to break circular deps with hooks defined later) ──
 
-  const stopReconnect = useCallback(() => {
-    if (reconnectTimerRef.current) {
-      clearInterval(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-    reconnectDeadlineRef.current = null;
-    setReconnectSecondsLeft(0);
-  }, []);
-
   // #11838: a WebRTC peer failed. A session that has connected reconnects at
   // once (synchronously, as before). One that never has reads the candidates
   // each side offered, then retries once or stops with a reason the operator
@@ -1190,41 +1210,63 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // releaseAllKeys is defined after sendInputFn; use ref to break TDZ
   const releaseAllKeysRef = useRef<() => void>(() => {});
 
+  // The outage reached its limit.
+  const giveUpReconnect = useCallback((auth: AuthenticatedConnectionParams) => {
+    stopReconnect();
+    // Auto-handoff to VNC on macOS when WebRTC reconnect times out
+    if (host.transports.vncSwitch && shouldAutoHandoffToVnc({
+      remoteOs,
+      deviceId: auth.deviceId,
+      currentTransport: transportRef.current,
+      desktopState: null,
+      userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
+    })) {
+      void switchTransportRef.current('vnc', 'auto');
+      return;
+    }
+    // Nothing that is still being set up may come up over the card.
+    webrtcAttemptsRef.current.invalidate();
+    wsAttemptRef.current += 1;
+    vncAttemptRef.current += 1;
+    reconnectInFlightRef.current = false;
+    mediaGate.detach();
+    const peer = webrtcRef.current;
+    webrtcRef.current = null;
+    peer?.close();
+    setCredentialsPrompt(null);
+    setStatus('disconnected');
+    setConnectedAt(null);
+    setErrorMessage(RECONNECT_TIMED_OUT_MESSAGE);
+  }, [host, mediaGate, remoteOs, stopReconnect]);
+
   const attemptReconnect = useCallback(async () => {
     const auth = authRef.current;
     if (!auth || cancelledRef.current || userDisconnectRef.current) {
       stopReconnect();
       return;
     }
-    if (reconnectInFlightRef.current) return;
     if (switchingToRef.current !== null) {
       // A transport switch is in progress — skip this reconnect tick.
       // The switch will either install a new session or restore the previous.
       return;
     }
 
-    // Check deadline
+    // Check the limit, also while an attempt or its peer is still at work.
     const deadline = reconnectDeadlineRef.current;
+    if (deadline) setReconnectSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     if (!deadline || Date.now() >= deadline) {
-      stopReconnect();
-      // Auto-handoff to VNC on macOS when WebRTC reconnect times out
-      if (host.transports.vncSwitch && shouldAutoHandoffToVnc({
-        remoteOs,
-        deviceId: auth.deviceId,
-        currentTransport: transportRef.current,
-        desktopState: null,
-        userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
-      })) {
-        void switchTransportRef.current('vnc', 'auto');
-        return;
-      }
-      setStatus('disconnected');
-      setConnectedAt(null);
-      setErrorMessage('Reconnection timed out');
+      // The person at the device is being asked: that wait has its own bound.
+      if (deadline && approvalSinceRef.current !== null) return;
+      // A session that never connected stops with a reason once its peer has
+      // failed (#11838). Wait for that, but not without end.
+      if (deadline && reconnectPeerRef.current && !iceBudgetRef.current.sessionConnected
+        && Date.now() < deadline + RECONNECT_TIMEOUT_MS) return;
+      giveUpReconnect(auth);
       return;
     }
-
-    setReconnectSecondsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    if (reconnectInFlightRef.current || reconnectPeerRef.current) return;
+    const run = reconnectRunRef.current;
+    const isOver = () => reconnectRunRef.current !== run || cancelledRef.current || userDisconnectRef.current;
 
     // Tear down old connections
     releaseAllKeysRef.current();
@@ -1248,7 +1290,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       await announceViewerReconnect(auth);
     }
     oldRtc?.close();
-    if (cancelledRef.current || userDisconnectRef.current) {
+    if (isOver()) {
       reconnectInFlightRef.current = false;
       return;
     }
@@ -1298,6 +1340,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           apiUrl: auth.apiUrl,
           accessToken: auth.accessToken,
         });
+        if (isOver()) {
+          void closeTunnel(tunnel.tunnelId, auth);
+          return;
+        }
         activeVncTunnelIdRef.current = tunnel.tunnelId;
         const ok = await connectVncTransport(tunnel);
         if (cancelledRef.current || userDisconnectRef.current) return;
@@ -1305,12 +1351,23 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         // If !ok, the next interval tick retries.
       } else {
         // Original connection was WebRTC (or unknown) — reconnect with WebRTC only
-        const webrtcOk = await connectWebRTC(auth);
-        if (cancelledRef.current || userDisconnectRef.current) return;
-
-        if (webrtcOk) {
-          stopReconnect();
+        approvalSinceRef.current = null;
+        let webrtcOk: boolean;
+        try {
+          webrtcOk = await connectWebRTC(auth);
+        } finally {
+          // The time the device's user took to answer is not part of the outage.
+          const askedAt = approvalSinceRef.current as number | null;
+          approvalSinceRef.current = null;
+          if (askedAt !== null && !isOver() && reconnectDeadlineRef.current) {
+            reconnectDeadlineRef.current += Date.now() - askedAt;
+          }
         }
+        if (isOver()) return;
+
+        // Answered, not connected: onConnected ends the outage, and a failure
+        // of this peer starts the next attempt within the same limit.
+        if (webrtcOk) reconnectPeerRef.current = webrtcRef.current;
         // If WebRTC fails, let the interval retry — don't fall back to WS
       }
     } catch (err) {
@@ -1335,15 +1392,22 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       }
       console.warn('Reconnect attempt failed (will retry):', err);
     } finally {
-      reconnectInFlightRef.current = false;
+      if (reconnectRunRef.current === run || !reconnectTimerRef.current) reconnectInFlightRef.current = false;
     }
-  }, [host, connectWebRTC, connectWebSocket, connectVncTransport, stopReconnect, enterSessionEnded, remoteOs]);
+  }, [host, connectWebRTC, connectWebSocket, connectVncTransport, stopReconnect, giveUpReconnect, enterSessionEnded]);
 
   const startReconnect = useCallback(() => {
     if (!authRef.current || userDisconnectRef.current || tornDownRef.current) return;
 
-    // Don't start if already reconnecting
-    if (reconnectTimerRef.current) return;
+    if (reconnectTimerRef.current) {
+      // Already reconnecting. When it is this attempt's own peer that failed,
+      // make the next offer, still within the limit of the same outage.
+      if (reconnectPeerRef.current) {
+        reconnectPeerRef.current = null;
+        void attemptReconnect();
+      }
+      return;
+    }
 
     setStatus('reconnecting');
     const deadline = Date.now() + RECONNECT_TIMEOUT_MS;
@@ -3621,7 +3685,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           <div className="absolute inset-0 flex items-center justify-center bg-gray-900/50 backdrop-blur-xs">
             <div className="text-center bg-gray-900/70 rounded-xl px-8 py-6 shadow-2xl border border-gray-700/50">
               <p className="text-gray-200 font-medium mb-1">Session Ended</p>
-              <p className="text-gray-400 text-sm mb-4">{endedReason ? endedText(endedReason) : 'The remote desktop connection was closed'}</p>
+              <p className="text-gray-400 text-sm mb-4">{endedReason
+                ? endedText(endedReason)
+                : errorMessage === RECONNECT_TIMED_OUT_MESSAGE ? errorMessage : 'The remote desktop connection was closed'}</p>
               <button
                 onClick={onDisconnect}
                 className="px-4 py-2 bg-accent hover:bg-accent-hover rounded text-white text-sm"
