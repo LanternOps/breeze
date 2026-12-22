@@ -34,6 +34,7 @@ import { StatusPill } from './shared/StatusPill';
 import { StatCard } from './shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from './shared/useBillingTotals';
 import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
+import { StateRegion } from '../shared/states/StateRegion';
 import { ListShownFooter } from './shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
 import { appendBillingListParams } from '../../lib/api/billingList';
@@ -512,6 +513,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       </div>
 
       {/* Outstanding summary */}
+      <StateRegion label={t('invoicesPage.stats.outstanding')} className="empty:hidden">
       {totals !== null && totals.totalCount > 0 && (
         <div className="flex flex-wrap gap-3" data-testid="invoices-outstanding-strip">
           <StatCard
@@ -545,10 +547,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         </div>
       )}
       {totalsFailed && (
-        <div className="flex flex-wrap gap-3">
-          <TotalsUnavailableCard label={t('invoicesPage.stats.outstanding')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="invoices" />
-        </div>
+        <TotalsUnavailableCard label={t('invoicesPage.stats.outstanding')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="invoices" />
       )}
+      </StateRegion>
 
       {/* Toolbar: search + filters */}
       {toolbarShown.current && (

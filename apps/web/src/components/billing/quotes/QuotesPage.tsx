@@ -33,6 +33,7 @@ import { StatusPill } from '../shared/StatusPill';
 import { StatCard } from '../shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../shared/useBillingTotals';
 import { TotalsUnavailableCard } from '../shared/TotalsUnavailableCard';
+import { StateRegion } from '../../shared/states/StateRegion';
 import { ListShownFooter } from '../shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
 import { ROW_LINK_CLASS, writeHashFilters } from '../shared/listChrome';
@@ -390,6 +391,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       </div>
 
       {/* Out-for-signature + drafts summary */}
+      <StateRegion label={t('quotes.page.stats.outForSignature')} className="empty:hidden">
       {totals !== null && (totals.awaitingCount > 0 || totals.draftCount > 0) && (
         <div className="flex flex-wrap gap-3" data-testid="quotes-outstanding-strip">
           {totals.awaitingCount > 0 && (
@@ -414,10 +416,9 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         </div>
       )}
       {totalsFailed && (
-        <div className="flex flex-wrap gap-3">
-          <TotalsUnavailableCard label={t('quotes.page.stats.outForSignature')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="quotes" />
-        </div>
+        <TotalsUnavailableCard label={t('quotes.page.stats.outForSignature')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="quotes" />
       )}
+      </StateRegion>
 
       {/* Toolbar: search + filters */}
       <div className="flex flex-wrap items-end gap-2" data-testid="quotes-filters">

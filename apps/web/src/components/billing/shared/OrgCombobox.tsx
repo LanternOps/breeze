@@ -51,6 +51,8 @@ interface Props {
   /** Server-search mode: what the parent has to say about its results (searching,
    *  no match, failed, only the first ones), shown and announced above the list. */
   note?: ReactNode;
+  /** Adds Retry to the note, for a search that failed. */
+  onRetry?: () => void;
 }
 
 const MAX_RESULTS = 50;
@@ -78,7 +80,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -219,6 +221,17 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
           {note && (
             <p id={capNoteId} role="status" className="border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-note`}>
               {note}
+              {onRetry && (
+                <button
+                  type="button"
+                  // The button goes away with the failure; typing goes on in the search box.
+                  onClick={() => { searchRef.current?.focus(); onRetry(); }}
+                  className="ml-1 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  data-testid={`${testId}-retry`}
+                >
+                  {t('common:stateParts.error.retry')}
+                </button>
+              )}
             </p>
           )}
           {results.length > 0 ? (

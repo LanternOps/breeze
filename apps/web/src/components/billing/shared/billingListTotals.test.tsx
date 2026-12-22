@@ -80,7 +80,8 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
   ])('show a missing value and Retry, never a zero, on %s', async (_what, failure) => {
     answer = failure;
     render(<Page />);
-    const failed = await screen.findByTestId(`${name}-totals-error`);
+    await screen.findByTestId(`${name}-totals-error`);
+    const failed = screen.getByTestId(`${name}-totals-unavailable`);
     expect(failed).toHaveTextContent('—');
     expect(failed.textContent).not.toMatch(/\d/);
     expect(screen.queryByTestId(card)).not.toBeInTheDocument();
@@ -88,9 +89,12 @@ describe.each(LISTS)('$name totals', ({ name, Page, card, hint, amounts, row, to
     await waitFor(() => expect(screen.getByTestId(`${name}-shown`)).toHaveTextContent('Showing 1 of 1'));
 
     answer = () => ok();
-    fireEvent.click(screen.getByTestId(`${name}-totals-retry`));
+    screen.getByTestId(`${name}-totals-error-retry`).focus();
+    fireEvent.click(screen.getByTestId(`${name}-totals-error-retry`));
     expect(await screen.findByTestId(card)).toHaveTextContent(SHOWN);
     expect(screen.queryByTestId(`${name}-totals-error`)).not.toBeInTheDocument();
+    // Keyboard focus is not lost with the button.
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
 
   it('are read again after a bulk action; a failed second read leaves no old amount', async () => {

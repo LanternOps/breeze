@@ -21,6 +21,7 @@ import { StatusPill } from '../billing/shared/StatusPill';
 import { StatCard } from '../billing/shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../billing/shared/useBillingTotals';
 import { TotalsUnavailableCard } from '../billing/shared/TotalsUnavailableCard';
+import { StateRegion } from '../shared/states/StateRegion';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -338,6 +339,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
       </div>
 
       {/* Estimated monthly recurring */}
+      <StateRegion label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} className="empty:hidden">
       {totals !== null && totals.totalCount > 0 && (
         <StatCard
           label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')}
@@ -358,8 +360,9 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
         />
       )}
       {totalsFailed && (
-        <TotalsUnavailableCard label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="contracts" className="inline-flex flex-col" />
+        <TotalsUnavailableCard label={t('contracts.contractsList.stats.estimatedMonthlyRecurring')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="contracts" />
       )}
+      </StateRegion>
 
       {/* Table */}
       <div className="rounded-lg border bg-card shadow-xs">

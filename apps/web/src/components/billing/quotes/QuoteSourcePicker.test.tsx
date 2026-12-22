@@ -110,6 +110,7 @@ describe('Create quote, "Start from"', () => {
     expect(id('note')).toHaveTextContent("Couldn't search the quotes.");
     answer = byDefault;
     fireEvent.click(id('retry')!);
+    expect(id('search')).toHaveFocus();
     await waitFor(() => expect(id('option-old')).toBeInTheDocument());
   });
 

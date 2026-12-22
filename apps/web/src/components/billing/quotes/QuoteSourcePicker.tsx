@@ -54,23 +54,10 @@ export function QuoteSourcePicker({ value, onChange, orgId, orgName }: {
   // Enter takes the best match or changes nothing.
   const options = search ? [...found, ...chosen, blank] : [blank, ...chosen, ...found];
 
-  let note = null;
+  let note: string | undefined;
   if (answer.state === 'searching') note = t('quotes.page.create.sourceSearching');
-  else if (answer.state === 'failed') {
-    note = (
-      <>
-        {t('quotes.page.create.sourceFailed')}{' '}
-        <button
-          type="button"
-          onClick={() => setAttempt((n) => n + 1)}
-          className="font-medium text-primary hover:underline"
-          data-testid="quotes-create-source-retry"
-        >
-          {t('billingUi.listFooter.retry')}
-        </button>
-      </>
-    );
-  } else if (answer.quotes.length === 0 && search) note = t('quotes.page.create.sourceNoMatch');
+  else if (answer.state === 'failed') note = t('quotes.page.create.sourceFailed');
+  else if (answer.quotes.length === 0 && search) note = t('quotes.page.create.sourceNoMatch');
   else if (answer.total > answer.quotes.length) note = t('billingUi.orgCombobox.capNote', { count: answer.quotes.length });
 
   return (
@@ -83,6 +70,7 @@ export function QuoteSourcePicker({ value, onChange, orgId, orgName }: {
       onQueryChange={setQuery}
       searchPlaceholder={t('quotes.page.create.sourceSearch')}
       note={note}
+      onRetry={answer.state === 'failed' ? () => setAttempt((n) => n + 1) : undefined}
     />
   );
 }
