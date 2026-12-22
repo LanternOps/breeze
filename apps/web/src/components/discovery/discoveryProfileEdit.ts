@@ -231,6 +231,7 @@ export function storedProfileFacts(profile: ApiDiscoveryProfile, t: TFunction): 
     severalLogins,
     hasLogin: login !== null,
     loginHasCommunity: Boolean(login?.community),
+    deepScan: profile.deepScan === true,
     schedule: schedule?.type === 'interval'
       ? t('discoveryPage.schedule.everyMinutes', { count: schedule.intervalMinutes ?? 0 })
       : [schedule?.cron, schedule?.timezone].filter(Boolean).join(' · '),

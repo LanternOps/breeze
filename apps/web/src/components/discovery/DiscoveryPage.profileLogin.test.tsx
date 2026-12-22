@@ -239,3 +239,32 @@ describe('Discovery profile: a v1 or v2c login needs a community', () => {
     expect(await save()).toEqual(body);
   });
 });
+
+describe('Discovery profile: the size of a subnet', () => {
+  const BIG = '10.0.0.0/8';
+
+  it.each([
+    ['gets another subnet', [BIG], [BIG, '192.0.2.0/24']],
+    ['loses another subnet', [BIG, '192.0.2.0/24'], [BIG]],
+    ['gets another large one', [BIG], [BIG, '172.16.0.0/12']],
+  ])('a deep scan profile with a large stored subnet %s', async (_name, before, after) => {
+    await openEditor({ deepScan: true, subnets: before, snmpCommunities: [] });
+    type('Subnets to scan', after.join('\n'));
+    expect(await save()).toEqual({ subnets: after });
+  });
+
+  it('a profile without deep scan is held at a new large subnet', async () => {
+    await openEditor({ snmpCommunities: [] });
+    type('Subnets to scan', `10.0.0.0/24\n${BIG}`);
+    await expectHeld();
+    expect(screen.getByText(/subnet is too large/)).toBeInTheDocument();
+  });
+
+  it('checks how a new line is written, and leaves the stored lines alone', async () => {
+    await openEditor({ subnets: ['core.example.test'], snmpCommunities: [] });
+    type('Subnets to scan', 'core.example.test\n10.0.0.999');
+    await expectHeld();
+    expect(screen.getByText(/10\.0\.0\.999/, { selector: 'p, li, span' })).toBeInTheDocument();
+    expect(screen.queryByText(/"core\.example\.test"/)).toBeNull();
+  });
+});

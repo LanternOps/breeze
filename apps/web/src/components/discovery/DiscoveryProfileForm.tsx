@@ -42,6 +42,8 @@ export type StoredProfileFacts = {
   hasLogin: boolean;
   /** That login holds a community of its own. */
   loginHasCommunity: boolean;
+  /** The form has no field for deep scan, which has no limit for the size of a subnet. */
+  deepScan: boolean;
   /** The stored schedule in words, for `cadence: 'stored'`. */
   schedule: string;
   /** Settings without a field, by name. */
@@ -128,9 +130,8 @@ const IP_REGEX = /^(\d{1,3}\.){3}\d{1,3}$/;
 
 const splitSubnets = (text: string): string[] => text.split(/\n|,/).map(value => value.trim()).filter(Boolean);
 
-function validateSubnets(text: string, t: TFunction): string[] {
-  const lines = splitSubnets(text);
-
+/** Without deep scan the API refuses a subnet over the agent's limit, and with it any size. */
+function validateSubnets(lines: string[], deepScan: boolean, t: TFunction): string[] {
   const errors: string[] = [];
   for (const line of lines) {
     if (CIDR_REGEX.test(line)) {
@@ -141,7 +142,7 @@ function validateSubnets(text: string, t: TFunction): string[] {
         errors.push(t('discoveryProfileForm.validation.octet', { value: line }));
       } else if (prefixNum > 32) {
         errors.push(t('discoveryProfileForm.validation.prefix', { value: line }));
-      } else if (findOversizedDiscoverySubnet([line])) {
+      } else if (!deepScan && findOversizedDiscoverySubnet([line])) {
         // Same limit the API enforces and the agent applies (see
         // @breeze/shared discoverySubnetLimit).
         errors.push(t('discoveryProfileForm.validation.subnetTooLarge', {
@@ -338,9 +339,8 @@ export default function DiscoveryProfileForm({
       return;
     }
 
-    // Stored subnets passed the API's own rules (a deep scan may be larger), so only edited ones are checked.
-    const subnetsEdited = !initialValues || JSON.stringify(subnets) !== JSON.stringify(knownSubnets);
-    const errors = subnetsEdited ? validateSubnets(subnetsText, t) : [];
+    // The stored lines passed the API's own rules, so only the new ones are checked.
+    const errors = validateSubnets(subnets.filter(subnet => !knownSubnets.includes(subnet)), stored?.deepScan ?? false, t);
     if (errors.length > 0) {
       setSubnetErrors(errors);
       return;
