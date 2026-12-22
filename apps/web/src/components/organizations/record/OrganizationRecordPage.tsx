@@ -352,7 +352,17 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
         body={(record, ctx) => (
           <>
             {archived && <OrgReportHistory orgId={orgId} orgFetch={orgFetch} statusLabel={statusLabel(record.status)} />}
-            <RecordTabs tabs={recordTabs} activeTab={activeTab} onTabChange={ctx.openTab} record={record} ctx={ctx} testIdPrefix="" />
+            <RecordTabs
+              // The server answers a tab's reads differently once the org is archived or restored: the open tab reads again.
+              key={archived ? 'archived' : 'live'}
+              tabs={recordTabs}
+              activeTab={activeTab}
+              onTabChange={ctx.openTab}
+              record={record}
+              ctx={ctx}
+              // The strip keeps the ids it had (`tab-<id>`), which `tabs` in place of `body` would change.
+              testIdPrefix=""
+            />
           </>
         )}
       />

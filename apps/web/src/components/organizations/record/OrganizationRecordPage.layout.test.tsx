@@ -1,4 +1,5 @@
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: () => undefined }) }));
+import { useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { wispEntityHref } from '@breeze/shared';
@@ -34,7 +35,13 @@ vi.mock('@/components/shared/Toast', () => ({ showToast }));
 vi.mock('@/components/wisp/WispTalkButton', () => ({ default: () => null }));
 vi.mock('@/components/endpointMessages/SendMessageDialog', () => ({ default: () => null }));
 // Which tab opens is under test here, not what is inside it.
-const panel = vi.hoisted(() => (tab: string) => ({ default: () => <p data-testid={`panel-${tab}`} /> }));
+const mounts = vi.hoisted(() => [] as string[]);
+const panel = vi.hoisted(() => (tab: string) => ({
+  default: function Panel() {
+    useEffect(() => void mounts.push(tab), []);
+    return <p data-testid={`panel-${tab}`} />;
+  },
+}));
 vi.mock('./OrgOverviewTab', () => panel('overview'));
 vi.mock('@/components/settings/ContactsCard', () => panel('contacts'));
 vi.mock('./OrgSitesTab', () => panel('sites'));
@@ -102,6 +109,7 @@ const watchFor = async (testId: string, run: () => Promise<void>): Promise<boole
 beforeEach(() => {
   perms.current = [{ resource: '*', action: '*' }];
   showToast.mockReset();
+  mounts.length = 0;
   vi.mocked(fetchWithAuth).mockReset();
   serve();
   useOrgStore.setState({
@@ -131,6 +139,8 @@ describe('every link to the organization record opens its tab and keeps its hash
     ['a trust request or reminder', `/organizations/${ORG}#trust`, 'trust'],
     ['the portal preview: documents', `/organizations/${ORG}#documents`, 'documents'],
     ['the portal preview: service', `/organizations/${ORG}#service`, 'service'],
+    ["a device's contact, the start form and billing settings", `/organizations/${ORG}#contacts`, 'contacts'],
+    ["the organization settings' old Contracts tab", `/organizations/${ORG}#billing`, 'billing'],
     ["a contact's verification", `/organizations/${ORG}#contacts/${CONTACT}/verification`, 'contacts'],
     ['a filtered Devices tab', `/organizations/${ORG}#devices&devices.page=2&devices.class=agent`, 'devices'],
     // The palette offers every tab of an organization it finds.
@@ -157,12 +167,9 @@ describe('tabs', () => {
   it.each(gated)('%s without a grant is absent, its panel is never mounted, and the hash becomes Overview in place', async (tab) => {
     perms.current = [];
     const entries = window.history.length;
-    let view!: ReturnType<typeof render>;
-    const seen = await watchFor(`panel-${tab}`, async () => {
-      view = arrive(`/organizations/${ORG}#${tab}`);
-      await onlyPanel('overview');
-    });
-    expect(seen).toBe(false);
+    const view = arrive(`/organizations/${ORG}#${tab}`);
+    await onlyPanel('overview');
+    expect(new Set(mounts)).toEqual(new Set(['overview']));
     expect(view.container.querySelector(`#tab-${tab}`)).toBeNull();
     expect(window.location.hash).toBe('#overview');
     expect(window.history.length).toBe(entries);
@@ -339,5 +346,24 @@ describe('the record on screen', () => {
     });
     expect(sawLoading).toBe(false);
     expect(screen.queryByTestId('org-record-archived-banner')).toBeNull();
+  });
+
+  // The open tab read an archived organization, which the server refuses: it has to read again, and the other way round.
+  it('the open tab starts afresh when Restore brings the organization back, and only then', async () => {
+    let archived = true;
+    serve((path, init) => {
+      if (path === `${recordPath}/restore` && init?.method === 'POST') {
+        archived = false;
+        return json({ ok: true });
+      }
+      return archived && path === recordPath ? json({ ...RECORD, status: 'archived', archived: true }) : undefined;
+    });
+    arrive(`/organizations/${ORG}#tickets`);
+    await onlyPanel('tickets');
+    expect(mounts).toEqual(['tickets']);
+    fireEvent.click(screen.getByTestId('org-record-restore'));
+    expect(await screen.findByTestId('org-record-primary-contact')).toBeInTheDocument();
+    expect(mounts).toEqual(['tickets', 'tickets']);
+    expect(window.location.hash).toBe('#tickets');
   });
 });
