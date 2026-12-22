@@ -1,13 +1,15 @@
 import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { edrDetections, edrEndpoints, edrTenants } from '../../db/schema';
 import type { ProviderSyncTx } from '../backupProviders/persist';
-import { validateVendorUrl } from './guardedFetch';
+import { checkTenantHost } from './guardedFetch';
 import { getEdrProvider } from './registry';
 import { pgErrorCode } from '../../utils/pgErrors';
 import type { EdrSeverity } from '@breeze/shared';
 import { isHeldAsUnknown } from './detectionHold';
 import type {
   EdrDetailOwnedField,
+  EdrDetectionClosedUpdate,
+  EdrDetectionFullUpdate,
   EdrDetectionPage,
   EdrDetectionRef,
   EdrDetectionStatusUpdate,
@@ -125,12 +127,8 @@ export async function upsertTenants(
   const seen = new Map<string, VendorEdrTenant>();
   for (const tenant of tenants) seen.set(tenant.vendorTenantId, tenant);
   const values = [...seen.values()].map((tenant) => {
-    let apiHost: string | null = null;
-    if (tenant.apiHost) {
-      const checked = validateVendorUrl(tenant.apiHost, allowlist);
-      if (checked.ok) apiHost = tenant.apiHost.slice(0, 300);
-      else rejectedHosts.set(tenant.vendorTenantId, `api_host rejected: ${checked.reason}`);
-    }
+    const host = checkTenantHost(tenant.apiHost, allowlist);
+    if (!host.ok) rejectedHosts.set(tenant.vendorTenantId, host.error);
     return {
       connectionId: conn.id,
       partnerId: conn.partnerId,
@@ -139,7 +137,7 @@ export async function upsertTenants(
       vendorParentId: clip(tenant.parentId, 128),
       vendorTenantType: clip(tenant.tenantType, 40),
       vendorExternalCode: clip(tenant.externalCode, 255),
-      apiHost,
+      apiHost: host.ok ? clip(host.apiHost, 300) : null,
       lastSeenAt: now,
       vendorMissingSince: null,
       updatedAt: now,
@@ -670,11 +668,12 @@ export async function loadOpenDetectionRefs(
 }
 
 /**
- * Phase 3 writer for the re-read. A narrow UPDATE: status/severity/resolution
- * fields only. It never moves org_id / tenant_id and never touches
+ * Phase 3 writer for the re-read. Narrow UPDATEs: status/severity/resolution
+ * fields only, and for a `closed` update status and resolution alone (the vendor
+ * gave no severity to write). It never moves org_id / tenant_id and never touches
  * `notified_severity`, so Phase 4 still sees an escalation. Rows the adapter was
- * asked about but omitted (the vendor no longer knows them) are NOT closed: they
- * only get `updated_at` bumped so they rotate to the back of the queue.
+ * asked about but omitted (their state could not be established) are NOT closed:
+ * they only get `updated_at` bumped so they rotate to the back of the queue.
  */
 export async function applyDetectionStatusUpdates(
   tx: EdrSyncTx,
@@ -689,8 +688,18 @@ export async function applyDetectionStatusUpdates(
 ): Promise<number> {
   let changed = 0;
   const updatedKeys = new Set(o.updates.map((u) => `${u.vendorKind}\u0000${u.vendorDetectionId}`));
+  const closed = o.updates.filter((u): u is EdrDetectionClosedUpdate => u.kind === 'closed');
+  const full = o.updates.filter((u): u is EdrDetectionFullUpdate => u.kind !== 'closed');
+  // Both statements write exactly the same rows: this tenant's live, still-open ones.
+  const liveOpenRow = sql`d.connection_id = ${o.connectionId}::uuid
+        AND d.tenant_id = ${o.tenantId}::uuid
+        AND d.org_id = ${o.orgId}::uuid
+        AND d.vendor_kind = v.vendor_kind
+        AND d.vendor_detection_id = v.vendor_detection_id
+        AND d.detached_at IS NULL
+        AND d.status IN ('open', 'in_progress', 'unknown')`;
 
-  for (const batch of chunk(o.updates, 200)) {
+  for (const batch of chunk(full, 200)) {
     const values = sql.join(
       batch.map((u) => sql`(
         ${u.vendorDetectionId.slice(0, 255)}::text, ${u.vendorKind}::text, ${u.status}::text, ${clip(u.vendorStatus, 64)}::text,
@@ -710,13 +719,28 @@ export async function applyDetectionStatusUpdates(
           last_vendor_update_at = v.last_vendor_update_at,
           updated_at = now()
       FROM (VALUES ${values}) AS v(vendor_detection_id, vendor_kind, status, vendor_status, severity, vendor_severity, resolved_at, last_vendor_update_at)
-      WHERE d.connection_id = ${o.connectionId}::uuid
-        AND d.tenant_id = ${o.tenantId}::uuid
-        AND d.org_id = ${o.orgId}::uuid
-        AND d.vendor_kind = v.vendor_kind
-        AND d.vendor_detection_id = v.vendor_detection_id
-        AND d.detached_at IS NULL
-        AND d.status IN ('open', 'in_progress', 'unknown')
+      WHERE ${liveOpenRow}
+      RETURNING d.id
+    `);
+    changed += (written as unknown as unknown[]).length;
+  }
+
+  for (const batch of chunk(closed, 200)) {
+    const values = sql.join(
+      batch.map((u) => sql`(
+        ${u.vendorDetectionId.slice(0, 255)}::text, ${u.vendorKind}::text, ${u.status}::text,
+        ${clip(u.vendorStatus, 64)}::text, ${u.resolvedAt.toISOString()}::timestamptz
+      )`),
+      sql`, `,
+    );
+    const written = await tx.execute(sql`
+      UPDATE edr_detections AS d
+      SET status = v.status,
+          vendor_status = v.vendor_status,
+          resolved_at = v.resolved_at,
+          updated_at = now()
+      FROM (VALUES ${values}) AS v(vendor_detection_id, vendor_kind, status, vendor_status, resolved_at)
+      WHERE ${liveOpenRow}
       RETURNING d.id
     `);
     changed += (written as unknown as unknown[]).length;

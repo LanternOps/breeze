@@ -19,7 +19,7 @@ import {
   upsertTenants,
   type TenantFetch,
 } from './persist';
-import type { EdrDetectionPage, EdrDetectionStatusUpdate, VendorEdrDetection, VendorEdrEndpoint } from './types';
+import type { EdrDetectionFullUpdate, EdrDetectionPage, EdrDetectionStatusUpdate, VendorEdrDetection, VendorEdrEndpoint } from './types';
 
 const CONN = { id: '00000000-0000-4000-8000-0000000000c1', partnerId: '00000000-0000-4000-8000-0000000000a1', provider: 'bitdefender' };
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -541,7 +541,7 @@ describe('clearExpiredTenantDenials (W03, #8167)', () => {
 });
 
 describe('reread_open_on_inventory writers (A5)', () => {
-  const upd = (id: string, over: Partial<EdrDetectionStatusUpdate> = {}): EdrDetectionStatusUpdate => ({
+  const upd = (id: string, over: Partial<EdrDetectionFullUpdate> = {}): EdrDetectionStatusUpdate => ({
     vendorDetectionId: id, vendorKind: 'incident', status: 'false_positive', vendorStatus: 'ConfirmedBenign/None',
     severity: 'low', vendorSeverity: 'Unwanted', resolvedAt: NOW, lastVendorUpdateAt: NOW, ...over,
   });
@@ -616,6 +616,42 @@ describe('reread_open_on_inventory writers (A5)', () => {
     expect(rotate).not.toContain('x1');
     expect(rotate).toMatch(/detached_at IS NULL/);
     expect(rotate).toMatch(/tenant_id = /);
+  });
+
+  describe('closed updates (#8169): status only, severity preserved', () => {
+    const closed = (id: string): EdrDetectionStatusUpdate => ({
+      kind: 'closed', vendorDetectionId: id, vendorKind: 'incident', status: 'resolved', vendorStatus: 'gone', resolvedAt: NOW,
+    });
+    const updatesOf = (ops: Op[]) => ops.map((e) => e.sql ?? '').filter((q) => /UPDATE edr_detections AS d/.test(q));
+
+    it('writes status, vendor_status, resolved_at and updated_at and no other column, on live open rows of this tenant and org', async () => {
+      const { tx, ops } = makeTx({ executes: [[{ id: 'row-1' }], []] });
+      expect(await applyDetectionStatusUpdates(tx, { ...o, updates: [closed('x1')], attempted: [{ vendorDetectionId: 'x1', vendorKind: 'incident' }] })).toBe(1);
+      const [q, ...rest] = updatesOf(ops);
+      expect(rest).toEqual([]);
+      const set = /SET([\s\S]*?)FROM/.exec(q!)![1]!;
+      expect([...set.matchAll(/(\w+) = /g)].map((m) => m[1])).toEqual(['status', 'vendor_status', 'resolved_at', 'updated_at']);
+      for (const scope of [
+        /d\.connection_id = \$\d+::uuid/, /d\.tenant_id = \$\d+::uuid/, /d\.org_id = \$\d+::uuid/,
+        /d\.vendor_kind = v\.vendor_kind/, /d\.vendor_detection_id = v\.vendor_detection_id/,
+        /d\.detached_at IS NULL/, /d\.status IN \('open', 'in_progress', 'unknown'\)/,
+      ]) expect(q).toMatch(scope);
+      expect(q).not.toMatch(/severity|last_vendor_update_at/);
+      // The row was answered for, so nothing is rotated; the open count is recomputed.
+      expect(ops.some((e) => /SET updated_at = now\(\)/.test(e.sql ?? ''))).toBe(false);
+      expect(ops.some((e) => /open_detection_count/.test(e.sql ?? ''))).toBe(true);
+    });
+
+    it('a mixed answer uses one statement per kind and counts both', async () => {
+      const { tx, ops } = makeTx({ executes: [[{ id: 'a' }], [{ id: 'b' }], []] });
+      expect(await applyDetectionStatusUpdates(tx, { ...o, updates: [closed('gone'), upd('x1', { kind: 'full' })], attempted: [] })).toBe(2);
+      const [full, status] = updatesOf(ops);
+      expect(full).toContain('x1');
+      expect(full).not.toContain('"gone"');
+      expect(full).toMatch(/severity = v\.severity/);
+      expect(status).toContain('"gone"');
+      expect(status).not.toContain('x1');
+    });
   });
 
   it('applyDetectionStatusUpdates: nothing to do -> no statements', async () => {
