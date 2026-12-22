@@ -312,14 +312,15 @@
     "refresh": "Dashboard aktualisieren",
     "stats": {
       "totalDevices": "Geräte insgesamt",
-      "warnings": "Warnungen",
       "critical": "Kritisch",
       "openTickets": "Offene Tickets",
       "unassignedCount": "{{count}} nicht zugewiesen",
       "unassignedCount_one": "{{count}} nicht zugewiesen",
       "unassignedCount_other": "{{count}} nicht zugewiesen",
       "patchCompliance": "Patch-Compliance",
-      "loadFailed": "Laden fehlgeschlagen"
+      "loadFailed": "Laden fehlgeschlagen",
+      "high": "Hoch",
+      "medium": "Mittel"
     },
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Noch keine Geräte melden Daten",
       "noDevicesHint": "Warnungen erscheinen, sobald ein Gerät registriert ist.",
       "noActiveAlerts": "Keine aktiven Warnungen",
-      "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden."
+      "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden.",
+      "shownOfTotal": "{{shown}} von {{total}}"
     },
     "customizer": {
       "title": "Dashboard-Anpassung",

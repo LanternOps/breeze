@@ -312,14 +312,15 @@
     "refresh": "Actualizar panel",
     "stats": {
       "totalDevices": "Dispositivos totales",
-      "warnings": "Advertencias",
       "critical": "Crítico",
       "openTickets": "Tickets abiertos",
       "unassignedCount": "{{count}} sin asignar",
       "unassignedCount_one": "{{count}} sin asignar",
       "unassignedCount_other": "{{count}} sin asignar",
       "patchCompliance": "Cumplimiento de parches",
-      "loadFailed": "No se pudo cargar"
+      "loadFailed": "No se pudo cargar",
+      "high": "Alto",
+      "medium": "Medio"
     },
     "emptyDevices": {
       "title": "Aún no hay dispositivos registrados",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Aún no hay dispositivos reportando",
       "noDevicesHint": "Las alertas aparecerán cuando se inscriba un dispositivo.",
       "noActiveAlerts": "Sin alertas activas",
-      "deviceStatusUnavailable": "Estado de dispositivos no disponible: no se puede confirmar la cobertura de la flota."
+      "deviceStatusUnavailable": "Estado de dispositivos no disponible: no se puede confirmar la cobertura de la flota.",
+      "shownOfTotal": "{{shown}} de {{total}}"
     },
     "customizer": {
       "title": "Personalizador de panel",
