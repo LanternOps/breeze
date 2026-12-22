@@ -16,6 +16,8 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import MaturityBadge from "../shared/MaturityBadge";
+import { OrgRequiredGate } from "../shared/OrgRequiredGate";
+import { useOrgScope } from "../../hooks/useOrgScope";
 
 type Connection = {
   connected: boolean;
@@ -24,6 +26,9 @@ type Connection = {
   serviceAccountEmail?: string;
   status?: string;
   lastVerifiedAt?: string | null;
+  lastProbeStatus?: "ok" | "failed" | "unavailable" | null;
+  lastProbeError?: string | null;
+  lastProbeAt?: string | null;
 };
 
 type SaveState = {
@@ -31,7 +36,18 @@ type SaveState = {
   message?: string;
 };
 
+/** A Workspace belongs to one organization, so nothing is read or offered without one. */
 export default function GoogleWorkspaceIntegration() {
+  const { t } = useTranslation("integrations");
+  const { orgId } = useOrgScope();
+  return (
+    <OrgRequiredGate description={t("googleWorkspaceIntegration.chooseOrganization")}>
+      <GoogleWorkspaceConnection key={orgId ?? "none"} />
+    </OrgRequiredGate>
+  );
+}
+
+function GoogleWorkspaceConnection() {
   const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -46,6 +62,7 @@ export default function GoogleWorkspaceIntegration() {
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
   const isConnected = !!connection?.connected;
+  const needsAttention = isConnected && connection?.lastProbeStatus === "failed";
   // When already connected the key may be left blank to keep the stored one;
   // a fresh connection requires all three fields.
   const canSave =
@@ -216,7 +233,14 @@ export default function GoogleWorkspaceIntegration() {
           "googleWorkspaceIntegration.connectAWorkspaceDomainSoTheAIAssistant2",
         )}
         actions={
-          isConnected ? (
+          needsAttention ? (
+            <span
+              data-testid="google-workspace-needs-attention"
+              className="inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-xs text-destructive"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" /> {t("googleWorkspaceIntegration.needsAttention")}
+            </span>
+          ) : isConnected ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
@@ -231,6 +255,21 @@ export default function GoogleWorkspaceIntegration() {
       {loadError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {loadError}
+        </div>
+      )}
+
+      {needsAttention && (
+        <div
+          role="alert"
+          data-testid="google-workspace-probe-failed"
+          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          <p>
+            {connection?.lastProbeAt
+              ? t("googleWorkspaceIntegration.checkFailedAt", { time: formatDateTime(connection.lastProbeAt) })
+              : t("googleWorkspaceIntegration.checkFailed")}
+          </p>
+          {connection?.lastProbeError && <p className="mt-1 break-words">{connection.lastProbeError}</p>}
         </div>
       )}
 

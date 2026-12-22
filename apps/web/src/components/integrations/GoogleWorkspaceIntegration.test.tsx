@@ -9,6 +9,17 @@ vi.mock("../../stores/auth", () => ({
   registerOrgIdProvider: vi.fn(),
 }));
 
+type Scope = {
+  status: string;
+  scope: "org" | "all" | null;
+  orgId: string | null;
+};
+const orgScope = vi.hoisted(() => ({
+  current: { status: "resolved", scope: "org", orgId: "org-1" } as Scope,
+}));
+vi.mock("@/hooks/useOrgScope", () => ({ useOrgScope: () => orgScope.current }));
+vi.mock("../../hooks/useOrgScope", () => ({ useOrgScope: () => orgScope.current }));
+
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
 function makeResponse(
@@ -27,6 +38,45 @@ function makeResponse(
 describe("GoogleWorkspaceIntegration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orgScope.current = { status: "resolved", scope: "org", orgId: "org-1" };
+  });
+
+  const connected = {
+    connected: true,
+    customerDomain: "example.com",
+    adminEmail: "admin@example.com",
+    serviceAccountEmail: "sa@proj.iam.gserviceaccount.com",
+    lastVerifiedAt: "2026-11-01T10:00:00.000Z",
+  };
+
+  it("says that a connection whose last check failed needs attention, with the reason", async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeResponse({
+        ...connected,
+        lastProbeStatus: "failed",
+        lastProbeError: "Delegation was removed",
+        lastProbeAt: "2026-11-02T10:00:00.000Z",
+      }),
+    );
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByTestId("google-workspace-needs-attention")).toBeInTheDocument();
+    expect(screen.getByTestId("google-workspace-probe-failed")).toHaveTextContent("Delegation was removed");
+    expect(screen.queryByText("Active")).toBeNull();
+  });
+
+  it.each(["ok", "unavailable", null])("shows Active when the last check says %s", async (lastProbeStatus) => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ ...connected, lastProbeStatus }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText("Active")).toBeInTheDocument();
+    expect(screen.queryByTestId("google-workspace-needs-attention")).toBeNull();
+  });
+
+  it("asks for an organization, and reads nothing, while all organizations are open", () => {
+    orgScope.current = { status: "resolved", scope: "all", orgId: null };
+    render(<GoogleWorkspaceIntegration />);
+    expect(screen.getByText(/belongs to one organization/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).toBeNull();
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
 
   it("renders a calm not-enabled state (no red error, no connect form) when the feature flag is off (404 not enabled)", async () => {

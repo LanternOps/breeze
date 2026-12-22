@@ -105,6 +105,17 @@ describe('google connection routes', () => {
     expect(JSON.stringify(body)).not.toContain('ENCRYPTED-KEY');
   });
 
+  it('GET /connection returns the result of the last regular check', async () => {
+    selectRows = [{ ...storedRow, lastProbeStatus: 'failed', lastProbeError: 'Delegation was removed', lastProbeAt: new Date('2026-11-02T10:00:00.000Z') }];
+    const body = await (await app().request('/google/connection')).json();
+    expect(body).toMatchObject({
+      connected: true,
+      lastProbeStatus: 'failed',
+      lastProbeError: 'Delegation was removed',
+      lastProbeAt: '2026-11-02T10:00:00.000Z',
+    });
+  });
+
   it('POST /connection verifies via a live Directory call, encrypts the key, returns 201 without the key', async () => {
     insertRows = [storedRow];
     const res = await app().request('/google/connection', {

@@ -394,7 +394,11 @@
     "hideKey": "Ocultar chave",
     "showKey": "Mostrar chave",
     "updateConnection": "Atualizar conexão",
-    "saveAndVerify": "Salvar e verificar"
+    "saveAndVerify": "Salvar e verificar",
+    "chooseOrganization": "Um Google Workspace pertence a uma organização. Escolha a organização para ver ou conectar o Workspace dela.",
+    "needsAttention": "Requer atenção",
+    "checkFailedAt": "A última verificação desta conexão falhou ({{time}}). O Breeze não pode usar o Workspace até que isso seja corrigido.",
+    "checkFailed": "A última verificação desta conexão falhou. O Breeze não pode usar o Workspace até que isso seja corrigido."
   },
   "huntressIntegration": {
     "disconnect": "Desconectar",

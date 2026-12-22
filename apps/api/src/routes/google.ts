@@ -58,6 +58,11 @@ function toConnectionResponse(row: typeof googleWorkspaceConnections.$inferSelec
     serviceAccountEmail: row.serviceAccountEmail,
     status: row.status,
     lastVerifiedAt: row.lastVerifiedAt,
+    // The regular check after the save: 'failed' means that the connection no
+    // longer works, 'unavailable' that the check itself could not run.
+    lastProbeStatus: row.lastProbeStatus ?? null,
+    lastProbeError: row.lastProbeError ?? null,
+    lastProbeAt: row.lastProbeAt ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
