@@ -118,10 +118,11 @@ export default function HypervVMActions({
     (action) => powerActionVisibility[action].includes(currentState)
   );
 
+  // A name typed since the action started stays.
   const send = ({ key, checkpointName: name }: { key: VmActionKey; checkpointName?: string }) =>
     void onAction(
       { vmId, deviceId, vmName, key, ...(name !== undefined ? { checkpointName: name } : {}) },
-      name !== undefined ? () => setCheckpointName('') : undefined,
+      name !== undefined ? () => setCheckpointName((typed) => (typed === name ? '' : typed)) : undefined,
     );
 
   const request = (action: { key: VmActionKey; checkpointName?: string }) => {

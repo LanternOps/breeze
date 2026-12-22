@@ -36,15 +36,32 @@ export function isUnknownOutcome(status: number, code: string | undefined, body:
   return !isOurs && (status >= 500 || (status >= 200 && status < 300));
 }
 
-type HostQueue = { running: Promise<boolean>; next?: Promise<boolean> };
+// Longer than the API waits for the host (60 and 120 seconds). The default of
+// fetchWithAuth is shorter, and would give up on an action that is going well.
+const HOST_TIMEOUT_MS = 75_000;
+const CHECKPOINT_TIMEOUT_MS = 135_000;
+
+/** `not_shown`: the host answered, but the list could not be read, so the table is still the old one. */
+export type DiscoveryResult = 'done' | 'unreadable' | 'not_shown';
+
+type HostQueue = { running: Promise<DiscoveryResult>; next?: Promise<DiscoveryResult> };
 
 /**
  * The discoveries and VM actions of the Hyper-V page. They are kept here, by
  * host and by VM, and not in the table row, which goes away when it is closed or
- * the list is read again.
+ * the list is read again. The Backup page holds them, so that they also outlive the
+ * Hyper-V tab.
  */
-export function useHypervHosts(loadData: () => Promise<boolean>) {
+export function useHypervHosts() {
   const { t } = useTranslation('backup');
+  // Reads the list on screen; false when that failed. Without a table there is
+  // nothing old on screen, and the next one reads the list when it opens.
+  const reader = useRef<(() => Promise<boolean>) | null>(null);
+  const connect = useCallback((read: () => Promise<boolean>) => {
+    reader.current = read;
+    return () => { if (reader.current === read) reader.current = null; };
+  }, []);
+  const loadData = useCallback(async () => (reader.current ? reader.current() : true), []);
   const [refreshingHosts, setRefreshingHosts] = useState<string[]>([]);
   const [staleHosts, setStaleHosts] = useState<string[]>([]);
   const [pending, setPending] = useState<Record<string, VmActionKey>>({});
@@ -54,14 +71,14 @@ export function useHypervHosts(loadData: () => Promise<boolean>) {
   // Orders actions and discoveries: a discovery says nothing about an action that came later.
   const clock = useRef(0);
 
-  const runDiscovery = useCallback(async (deviceId: string): Promise<boolean> => {
+  const runDiscovery = useCallback(async (deviceId: string): Promise<DiscoveryResult> => {
     const askedAt = ++clock.current;
     setRefreshingHosts((hosts) => [...hosts, deviceId]);
     try {
       let read = false;
       try {
         const result = await runAction<{ vms?: unknown; discovery?: { outcome?: string } } | null>({
-          request: () => fetchWithAuth(`/backup/hyperv/discover/${deviceId}`, { method: 'POST' }),
+          request: () => fetchWithAuth(`/backup/hyperv/discover/${deviceId}`, { method: 'POST', signal: AbortSignal.timeout(HOST_TIMEOUT_MS) }),
           errorFallback: t('hypervDashboard.discoveryFailed'),
           // Several callers can wait for this one; each reports it in its own way.
           suppressErrorToast: () => true,
@@ -77,7 +94,8 @@ export function useHypervHosts(loadData: () => Promise<boolean>) {
         setStaleHosts((hosts) => hosts.filter((id) => id !== deviceId));
         setUnknown((list) => list.filter((action) => action.deviceId !== deviceId || action.at > askedAt));
       }
-      return read;
+      if (!read) return 'unreadable';
+      return shown ? 'done' : 'not_shown';
     } finally {
       setRefreshingHosts((hosts) => hosts.filter((id) => id !== deviceId));
     }
@@ -86,11 +104,10 @@ export function useHypervHosts(loadData: () => Promise<boolean>) {
   /**
    * Asks a host for its VMs: one discovery per host at a time. One that already
    * runs may have read the VMs before the caller's action, so the caller waits
-   * for the next one, which everybody who asks meanwhile shares. False when the
-   * answer could not be read.
+   * for the next one, which everybody who asks meanwhile shares.
    */
-  const discover = useCallback((deviceId: string): Promise<boolean> => {
-    const start = (): Promise<boolean> => {
+  const discover = useCallback((deviceId: string): Promise<DiscoveryResult> => {
+    const start = (): Promise<DiscoveryResult> => {
       const queue: HostQueue = { running: runDiscovery(deviceId) };
       queues.current.set(deviceId, queue);
       const done = () => {
@@ -107,14 +124,14 @@ export function useHypervHosts(loadData: () => Promise<boolean>) {
 
   // Only a discovery writes the stored state, so an action is followed by one.
   const refreshHost = useCallback(async (deviceId: string): Promise<void> => {
-    let read = false;
+    let done = false;
     try {
-      read = await discover(deviceId);
+      done = (await discover(deviceId)) === 'done';
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       console.warn('[useHypervHosts] state not refreshed after an action:', err);
     }
-    if (!read) setStaleHosts((hosts) => [...hosts.filter((id) => id !== deviceId), deviceId]);
+    if (!done) setStaleHosts((hosts) => [...hosts.filter((id) => id !== deviceId), deviceId]);
   }, [discover]);
 
   /** `onDone` runs only when the action was carried out. */
@@ -130,7 +147,11 @@ export function useHypervHosts(loadData: () => Promise<boolean>) {
       : [`/backup/hyperv/vm-state/${deviceId}/${vmId}`, { state: key }];
     try {
       await runAction({
-        request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify(body) }),
+        request: () => fetchWithAuth(path, {
+          method: 'POST',
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(checkpointAction ? CHECKPOINT_TIMEOUT_MS : HOST_TIMEOUT_MS),
+        }),
         errorFallback: t('hypervVMActions.actionFailed', { vm: vmName }),
         successMessage: t('hypervVMActions.actionDone', { vm: vmName }),
         // A page of some gateway with status 200 is no answer from the API.
@@ -158,5 +179,7 @@ export function useHypervHosts(loadData: () => Promise<boolean>) {
     }
   }, [refreshHost, t]);
 
-  return { discover, refreshHost, sendAction, refreshingHosts, staleHosts, pending, unknown };
+  return { connect, discover, refreshHost, sendAction, refreshingHosts, staleHosts, pending, unknown };
 }
+
+export type HypervHosts = ReturnType<typeof useHypervHosts>;

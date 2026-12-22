@@ -179,7 +179,7 @@ describe('HypervDashboard', () => {
     it('asks the host again and shows the new state, with the row still open', async () => {
       await act();
       await waitFor(() => expect(shownState()).toHaveTextContent('Off'));
-      expect(fetchMock).toHaveBeenCalledWith('/backup/hyperv/discover/host-1', { method: 'POST' });
+      expect(fetchMock).toHaveBeenCalledWith('/backup/hyperv/discover/host-1', expect.objectContaining({ method: 'POST' }));
       expect(screen.getByRole('button', { name: 'Hyper-V VM Actions' })).toBeTruthy();
       expect(screen.queryByTestId('hyperv-state-not-refreshed')).toBeNull();
     });

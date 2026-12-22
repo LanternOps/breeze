@@ -30,6 +30,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import type { FeatureKey } from '@breeze/shared';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import '../../lib/i18n';
+import { useHypervHosts } from './useHypervHosts';
 
 const MssqlDashboard = lazy(() => import('./MssqlDashboard'));
 const HypervDashboard = lazy(() => import('./HypervDashboard'));
@@ -141,6 +142,8 @@ function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const orgScope = useOrgScope();
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
+  // Here, not in the tab: an action on a VM goes on when the user leaves the tab.
+  const hypervHosts = useHypervHosts();
   const [hashTab, setActiveTab] = useHashState<BackupTab>('overview', tabFromHash);
   const encryption = useFeatureAvailable('backup_client_encryption');
   const visibleTabs = useMemo(
@@ -563,7 +566,7 @@ function BackupDashboardInner() {
       {activeTab === 'hyperv' && (
         <Suspense fallback={<TabFallback />}>
           <div className="space-y-6">
-            <HypervDashboard />
+            <HypervDashboard hosts={hypervHosts} />
 
             <HypervRestorePanel />
           </div>

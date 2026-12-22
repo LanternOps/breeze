@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import HypervVMActions, { readCheckpointTime, useVmActionLabel } from './HypervVMActions';
-import { type UnknownOutcome, useHypervHosts, type VmActionKey, type VmActionRequest } from './useHypervHosts';
+import { type HypervHosts, type UnknownOutcome, useHypervHosts, type VmActionKey, type VmActionRequest } from './useHypervHosts';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { useTranslation } from 'react-i18next';
@@ -89,7 +89,8 @@ function normalizeVmState(state?: string): VmState {
 
 // ── Component ─────────────────────────────────────────────────────
 
-export default function HypervDashboard() {
+/** `hosts`: the running actions and discoveries, from a page that outlives this one. */
+export default function HypervDashboard({ hosts }: { hosts?: HypervHosts }) {
   const { t } = useTranslation('backup');
   const instantBoot = useFeatureAvailable('backup_instant_boot');
   const [vms, setVms] = useState<HypervVm[]>([]);
@@ -97,7 +98,7 @@ export default function HypervDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
-  const lastLoad = useRef(0);
+  const lastLoad = useRef<{ result: Promise<boolean> }>(undefined);
   const [expandedVmId, setExpandedVmId] = useState<string | null>(null);
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
   const [discoverTargetDeviceId, setDiscoverTargetDeviceId] = useState('');
@@ -107,52 +108,62 @@ export default function HypervDashboard() {
 
   // `silent` keeps the table and the open row on screen while it is read again.
   // False when the VMs could not be read: the table then shows the old ones.
-  const loadData = useCallback(async (silent: boolean): Promise<boolean> => {
-    const load = ++lastLoad.current;
-    try {
-      if (!silent) setLoading(true);
-      setError(undefined);
-      const [vmResponse, deviceResponse] = await Promise.all([
-        fetchWithAuth('/backup/hyperv/vms'),
-        fetchWithAuth('/backup/hyperv/discovery-targets'),
-      ]);
+  // A read that a later one has overtaken gives way to it, also in its result.
+  const loadData = useCallback((silent: boolean): Promise<boolean> => {
+    const load: { result: Promise<boolean> } = { result: Promise.resolve(false) };
+    lastLoad.current = load;
+    const overtaken = () => (lastLoad.current !== load ? lastLoad.current?.result : undefined);
+    const run = async (): Promise<boolean> => {
+      try {
+        if (!silent) setLoading(true);
+        setError(undefined);
+        const [vmResponse, deviceResponse] = await Promise.all([
+          fetchWithAuth('/backup/hyperv/vms'),
+          fetchWithAuth('/backup/hyperv/discovery-targets'),
+        ]);
 
-      if (!vmResponse.ok) {
-        throw new Error('Failed to fetch Hyper-V VMs');
+        if (!vmResponse.ok) {
+          throw new Error('Failed to fetch Hyper-V VMs');
+        }
+
+        const vmPayload = await vmResponse.json();
+        const vmData = Array.isArray(vmPayload?.data)
+          ? vmPayload.data
+          : Array.isArray(vmPayload?.vms)
+            ? vmPayload.vms
+            : [];
+        const later = overtaken();
+        if (later) return await later;
+        setVms(vmData);
+
+        if (deviceResponse.ok) {
+          const devicePayload = await deviceResponse.json();
+          const rawTargets = asList(devicePayload);
+          const targets = Array.isArray(rawTargets) ? rawTargets as DeviceSummary[] : [];
+          setDiscoveryTargets(targets);
+          setDiscoverTargetDeviceId((current) => {
+            if (current && targets.some((device) => device.id === current)) {
+              return current;
+            }
+            return targets.find((device) => device.eligible)?.id ?? targets[0]?.id ?? '';
+          });
+        } else {
+          console.warn('[HypervDashboard] Failed to load discovery targets:', deviceResponse.status);
+          setError('Loaded VMs but could not load Hyper-V discovery targets.');
+        }
+        return true;
+      } catch (err) {
+        const later = overtaken();
+        if (later) return await later;
+        console.error('[HypervDashboard] fetchData:', err);
+        setError(err instanceof Error ? err.message : 'An error occurred');
+        return false;
+      } finally {
+        setLoading(false);
       }
-
-      const vmPayload = await vmResponse.json();
-      const vmData = Array.isArray(vmPayload?.data)
-        ? vmPayload.data
-        : Array.isArray(vmPayload?.vms)
-          ? vmPayload.vms
-          : [];
-      if (load !== lastLoad.current) return true; // a later read has the newer state
-      setVms(vmData);
-
-      if (deviceResponse.ok) {
-        const devicePayload = await deviceResponse.json();
-        const rawTargets = asList(devicePayload);
-        const targets = Array.isArray(rawTargets) ? rawTargets as DeviceSummary[] : [];
-        setDiscoveryTargets(targets);
-        setDiscoverTargetDeviceId((current) => {
-          if (current && targets.some((device) => device.id === current)) {
-            return current;
-          }
-          return targets.find((device) => device.eligible)?.id ?? targets[0]?.id ?? '';
-        });
-      } else {
-        console.warn('[HypervDashboard] Failed to load discovery targets:', deviceResponse.status);
-        setError('Loaded VMs but could not load Hyper-V discovery targets.');
-      }
-      return true;
-    } catch (err) {
-      console.error('[HypervDashboard] fetchData:', err);
-      setError(err instanceof Error ? err.message : 'An error occurred');
-      return false;
-    } finally {
-      setLoading(false);
-    }
+    };
+    load.result = run();
+    return load.result;
   }, []);
   const fetchData = useCallback(() => loadData(false), [loadData]);
 
@@ -161,9 +172,11 @@ export default function HypervDashboard() {
   }, [fetchData]);
 
   const reloadSilently = useCallback(() => loadData(true), [loadData]);
+  const ownHosts = useHypervHosts();
   const {
-    discover, refreshHost, sendAction, refreshingHosts, staleHosts, pending, unknown,
-  } = useHypervHosts(reloadSilently);
+    connect, discover, refreshHost, sendAction, refreshingHosts, staleHosts, pending, unknown,
+  } = hosts ?? ownHosts;
+  useEffect(() => connect(reloadSilently), [connect, reloadSilently]);
   const startAction = useCallback((request: VmActionRequest, onDone?: () => void) => {
     setMessage(undefined);
     return sendAction(request, onDone);
@@ -174,8 +187,9 @@ export default function HypervDashboard() {
       setDiscoveringDeviceId(deviceId);
       setError(undefined);
       setMessage(undefined);
-      const read = await discover(deviceId);
-      if (!read) {
+      const result = await discover(deviceId);
+      if (result === 'not_shown') return; // the failed read of the list says so
+      if (result === 'unreadable') {
         setError(t('hypervDashboard.discoveryUnreadable'));
         return;
       }
