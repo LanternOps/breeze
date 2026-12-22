@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Appareils évalués : {{count}}",
         "outcomeBilledOverage": "Dépassement facturé : {{count}}",
         "empty": "Aucune facture n'a encore été générée.",
-        "viewInvoice": "Voir la facture"
+        "viewInvoice": "Voir la facture",
+        "outcomeLoadError": "Impossible de charger le résultat de cette période."
       },
       "summary": {
         "active": "Ce contrat est actif et générera des factures selon sa périodicité.",
@@ -280,7 +281,9 @@
         "resolvingPrice": "Recherche du prix en {{currency}}…",
         "priceLookupFailed": "Impossible d’obtenir le prix en {{currency}}.",
         "priceNotRepresentable": "Le prix en {{currency}} enregistré pour cet article n’est pas valide en {{currency}} — corrigez-le dans le catalogue, ou retirez le lien au catalogue et saisissez une ligne manuelle.",
-        "priceSourceOrgOverride": "Prix propre à l’organisation {{org}}"
+        "priceSourceOrgOverride": "Prix propre à l’organisation {{org}}",
+        "catalogUnread": "Le catalogue n'a pas pu être lu.",
+        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus."
       },
       "editLine": {
         "save": "Enregistrer la ligne",
@@ -447,7 +450,8 @@
         "ORPHANED_BILLING_PERIOD": "Une période de facturation n'a aucune facture accessible",
         "BROKEN_CONTRACT_LINEAGE": "La vérification de la filiation des factures a échoué",
         "UNBILLED_MONETARY_ROWS": "Des factures en brouillon contiennent encore des montants de ce contrat"
-      }
+      },
+      "loadMoreError": "Impossible de charger d'autres contrats."
     },
     "currency": {
       "actions": {
@@ -523,7 +527,8 @@
         "nameRequired": "Saisissez un nom de modèle.",
         "cancel": "Annuler",
         "create": "Créer le modèle d'entente",
-        "creating": "Création…"
+        "creating": "Création…",
+        "orgsUnread": "Les organisations n'ont pas pu être lues."
       }
     },
     "documentsTab": {
@@ -600,7 +605,11 @@
       "publishSuccess": "Version publiée",
       "warnings": {
         "markupRemoved": "Enregistré, mais une mise en forme non prise en charge a été supprimée : {{tags}}. Le corps des ententes prend en charge les titres, le gras, l'italique, le soulignement, les listes et les liens."
-      }
+      },
+      "unsavedConfirm": "Ce modèle contient du texte non enregistré. Quitter cette page et l'abandonner?",
+      "stale": "Ce modèle n'a pas pu être relu; ses versions ne sont peut-être plus à jour. Votre texte est toujours là.",
+      "archiveUnsaved": "Le texte non enregistré dans l'éditeur sera perdu.",
+      "regionLabel": "Modèle d'entente"
     },
     "hourBlock": {
       "form": {
@@ -930,7 +939,6 @@
         "driftChip": "le nombre a changé : {{stored}} → {{live}}",
         "refresh": "Actualiser les nombres",
         "estimateError": "Impossible de vérifier le nombre actuel d’appareils.",
-        "pickerError": "Impossible de charger les groupes d’appareils ou les sites. Actualisez la page et réessayez.",
         "groupDeleted": "Le groupe d'appareils « {{name}} » a été supprimé — choisissez-en un autre",
         "siteDeleted": "Le site « {{name}} » a été supprimé — choisissez-en un autre",
         "typeLocked": "Un ensemble d'appareils ne peut pas être modifié après la création de la ligne — retirez la ligne et ajoutez-la de nouveau.",
@@ -942,7 +950,9 @@
         "overageFlag": "Signaler pour révision",
         "overagePriceLabel": "Prix des unités supplémentaires",
         "driftToast": "{{count}} ligne(s) ne correspondent plus au nombre d'appareils actuel : {{lines}}",
-        "retargetToast": "{{count}} ligne(s) nécessitent de resélectionner un groupe d'appareils ou un site pour cette organisation"
+        "retargetToast": "{{count}} ligne(s) nécessitent de resélectionner un groupe d'appareils ou un site pour cette organisation",
+        "sitesUnread": "Les sites n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus.",
+        "groupsUnread": "Les groupes d'appareils n'ont pas pu être lus. Vous pourrez choisir une fois qu'ils auront été lus."
       },
       "actions": {
         "addImage": "Ajouter une image",
@@ -1031,9 +1041,8 @@
       "catalog": {
         "addSome": "Ajoutez-en dans Product Catalog",
         "empty": "Aucun article dans le catalogue.",
-        "loadError": "Impossible de charger le catalogue. Rouvrez l'éditeur pour réessayer : vos articles existants sont conservés.",
-        "searchPlaceholder": "Rechercher par nom ou SKU dans le catalogue",
-        "capNote": "Affichage des {{count}} premiers articles du catalogue — recherchez pour trouver les autres."
+        "loadError": "Le catalogue n'a pas pu être lu. Vos articles existants ne sont pas touchés.",
+        "searchPlaceholder": "Rechercher par nom ou SKU dans le catalogue"
       },
       "categories": {
         "hardware": "Matériel",
@@ -1276,7 +1285,8 @@
         "updateToVersion": "Mettre à jour vers v{{version}}",
         "saveVariables": "Enregistrer les variables",
         "unresolvedWarning": "Variables non résolues (bloqueront l'envoi) : {{names}}",
-        "placementHint": "Les clients le voient après les totaux, replié jusqu’à ce qu’ils l’ouvrent. Dans le PDF, il suit le prix."
+        "placementHint": "Les clients le voient après les totaux, replié jusqu’à ce qu’ils l’ouvrent. Dans le PDF, il suit le prix.",
+        "templatesUnread": "Les modèles d'entente n'ont pas pu être lus."
       },
       "coverPage": {
         "title": "Page de couverture",
@@ -1532,7 +1542,9 @@
         "submit": "Marquer comme refusée",
         "success": "Proposition marquée comme refusée.",
         "error": "Impossible de consigner le refus."
-      }
+      },
+      "staleHint": "En attente jusqu'à ce que ce devis puisse être relu : le client ou le statut a peut-être changé, ou il a peut-être déjà été envoyé.",
+      "sentMeanwhile": "Ce devis est déjà en cours d'envoi ou a été envoyé. Le message a été fermé et rien n'a été envoyé de nouveau."
     },
     "detail": {
       "addContentInEditor": "Ajouter du contenu dans l'Éditeur",
@@ -1857,7 +1869,10 @@
       "searchFailed": "Échec de la recherche.",
       "searching": "Recherche…",
       "sellPrice": "Prix de vente",
-      "term": "Terme"
+      "term": "Terme",
+      "noResults": "Aucun produit correspondant.",
+      "pricingUnread": "Les prix de ce produit n'ont pas pu être lus.",
+      "noPrices": "Pax8 n'indique aucun prix pour ce produit."
     },
     "recurrence": {
       "one_time": "Ponctuel",
@@ -1890,7 +1905,11 @@
         "detail": "Détail"
       },
       "loading": "Chargement du devis…",
-      "revisionBanner": "Il s’agit d’une révision de {{number}}. L’envoyer remplacera l’original et désactivera le lien que le client possède déjà."
+      "revisionBanner": "Il s’agit d’une révision de {{number}}. L’envoyer remplacera l’original et désactivera le lien que le client possède déjà.",
+      "stale": {
+        "done": "Votre modification a été effectuée, mais ce devis n'a pas pu être relu. Les informations affichées sont peut-être périmées.",
+        "unknown": "Ce devis n'a pas pu être relu. Les informations affichées sont peut-être périmées."
+      }
     }
   },
   "billingUi": {
@@ -2092,7 +2111,8 @@
       "tooManyRecipients": "Jusqu’à {{max}} adresses.",
       "recipientRequired": "Ajoutez au moins un destinataire.",
       "noBillingContactHint": "Cette entreprise n’a pas encore de contact de facturation — <orgLink>ajoutez-en un</orgLink> ou saisissez une adresse ci-dessus.",
-      "payLinkNote": "Le courriel contient un lien sécurisé permettant à votre client de consulter, télécharger et payer cette facture — sans connexion."
+      "payLinkNote": "Le courriel contient un lien sécurisé permettant à votre client de consulter, télécharger et payer cette facture — sans connexion.",
+      "deviceAppendixUnread": "Votre valeur par défaut n'a pas pu être lue. La facture est envoyée exactement comme l'indique cette case."
     },
     "copyInvoiceLink": "Copier le lien de la facture",
     "copyInvoiceLinkTitle": "Copie le lien client pour consulter et payer — sans connexion",
@@ -2140,7 +2160,9 @@
     },
     "sourceHeldForHourBlock": "Une partie du temps de ce brouillon est réservée à une banque d’heures et sera facturée à la clôture de la période de la banque. Retirez ces lignes, puis émettez la facture.",
     "unsavedHint": "« {{field}} » contient une modification non enregistrée — l'émission sera disponible une fois enregistrée.",
-    "unsavedTitle": "« {{field}} » contient une modification non enregistrée — l'émission sera disponible une fois enregistrée."
+    "unsavedTitle": "« {{field}} » contient une modification non enregistrée — l'émission sera disponible une fois enregistrée.",
+    "staleHint": "En attente jusqu'à ce que cette facture puisse être relue : elle a peut-être déjà été émise ou envoyée, ou elle a peut-être changé.",
+    "sentMeanwhile": "Cette facture a été envoyée entre-temps. Le message a été fermé et rien n'a été envoyé de nouveau."
   },
   "invoiceDetail": {
     "currency": {
@@ -2202,7 +2224,8 @@
       "showing": "Affichage de {{shown}} sur {{total}}",
       "flaggedHeading": "Signalés, non facturés",
       "empty": "Aucun appareil n'a été compté pour cette ligne.",
-      "loadError": "Impossible de charger la liste des appareils."
+      "loadError": "Impossible de charger la liste des appareils.",
+      "loadMoreError": "Impossible de charger d'autres appareils."
     },
     "paymentMethods": {
       "cash": "Espèces",
@@ -2258,7 +2281,9 @@
       "overpayment": "Le montant dépasse le solde dû ({{balance}}).",
       "fillLabel": "Remplir le montant",
       "fillDeposit": "Acompte ({{amount}})",
-      "fillBalance": "Solde total ({{amount}})"
+      "fillBalance": "Solde total ({{amount}})",
+      "refreshFailed": "Les paiements n'ont pas pu être relus. Cette liste est peut-être périmée.",
+      "staleBalance": "Le solde de {{balance}} est peut-être périmé : cette facture n'a pas pu être relue. Vérifiez que le paiement n'est pas déjà enregistré."
     },
     "requestPayment": {
       "invoiceSent": "Facture envoyée",
@@ -2343,6 +2368,10 @@
       "editor": "Éditeur",
       "preview": "Aperçu",
       "detail": "Détail"
+    },
+    "stale": {
+      "done": "Votre modification a été effectuée, mais cette facture n'a pas pu être relue. Les informations affichées sont peut-être périmées.",
+      "unknown": "Cette facture n'a pas pu être relue. Les informations affichées sont peut-être périmées."
     }
   },
   "invoicesPage": {
@@ -2976,6 +3005,13 @@
     "notEnabled": {
       "title": "Les paiements automatiques ne sont pas activés pour votre compte",
       "hint": "Les paiements automatiques n'ont pas encore été activés. Demandez à votre administrateur Breeze de les activer, puis revenez demander l'inscription à vos clients."
+    },
+    "listUnread": "La liste n'a pas pu être lue.",
+    "listStale": "La liste n'a pas pu être relue. Les statuts ci-dessous sont peut-être périmés.",
+    "sendNowConfirm": {
+      "title": "Envoyer les demandes maintenant?",
+      "message_one": "{{count}} client recevra un courriel lui demandant le paiement automatique :",
+      "message_other": "{{count}} clients recevront un courriel leur demandant le paiement automatique :"
     }
   },
   "reminders": {

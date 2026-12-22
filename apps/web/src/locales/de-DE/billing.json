@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Ausgewertete Geräte: {{count}}",
         "outcomeBilledOverage": "Abgerechneter Mehrverbrauch: {{count}}",
         "empty": "Es wurden noch keine Rechnungen erstellt.",
-        "viewInvoice": "Rechnung ansehen"
+        "viewInvoice": "Rechnung ansehen",
+        "outcomeLoadError": "Das Ergebnis dieses Zeitraums konnte nicht geladen werden."
       },
       "summary": {
         "active": "Dieser Vertrag ist aktiv und generiert in seinem Rhythmus Rechnungen.",
@@ -280,7 +281,9 @@
         "resolvingPrice": "{{currency}}-Preis wird ermittelt…",
         "priceLookupFailed": "Der {{currency}}-Preis konnte nicht ermittelt werden.",
         "priceNotRepresentable": "Der gespeicherte {{currency}}-Preis dieses Artikels ist in {{currency}} ungültig — korrigieren Sie ihn im Katalog oder heben Sie die Katalogverknüpfung auf und erfassen Sie eine manuelle Position.",
-        "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}"
+        "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}",
+        "catalogUnread": "Der Katalog konnte nicht gelesen werden.",
+        "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden."
       },
       "editLine": {
         "save": "Position speichern",
@@ -447,7 +450,8 @@
         "ORPHANED_BILLING_PERIOD": "Ein Abrechnungszeitraum hat keine erreichbare Rechnung",
         "BROKEN_CONTRACT_LINEAGE": "Prüfung der Rechnungsherkunft fehlgeschlagen",
         "UNBILLED_MONETARY_ROWS": "Rechnungsentwürfe enthalten noch Beträge aus diesem Vertrag"
-      }
+      },
+      "loadMoreError": "Weitere Verträge konnten nicht geladen werden."
     },
     "currency": {
       "actions": {
@@ -523,7 +527,8 @@
         "nameRequired": "Geben Sie einen Vorlagennamen ein.",
         "cancel": "Abbrechen",
         "create": "Vereinbarungsvorlage erstellen",
-        "creating": "Wird erstellt…"
+        "creating": "Wird erstellt…",
+        "orgsUnread": "Die Organisationen konnten nicht gelesen werden."
       }
     },
     "documentsTab": {
@@ -600,7 +605,11 @@
       "publishSuccess": "Version veröffentlicht",
       "warnings": {
         "markupRemoved": "Gespeichert, aber nicht unterstützte Formatierung wurde entfernt: {{tags}}. Vereinbarungstexte unterstützen Überschriften, Fett, Kursiv, Unterstrichen, Listen und Links."
-      }
+      },
+      "unsavedConfirm": "Diese Vorlage enthält nicht gespeicherten Text. Diese Seite verlassen und den Text verwerfen?",
+      "stale": "Diese Vorlage konnte nicht erneut gelesen werden; die Versionen sind möglicherweise veraltet. Ihr Text ist noch da.",
+      "archiveUnsaved": "Der nicht gespeicherte Text im Editor geht verloren.",
+      "regionLabel": "Vereinbarungsvorlage"
     },
     "hourBlock": {
       "form": {
@@ -930,7 +939,6 @@
         "driftChip": "Anzahl geändert: {{stored}} → {{live}}",
         "refresh": "Anzahl aktualisieren",
         "estimateError": "Die aktuelle Geräteanzahl konnte nicht geprüft werden.",
-        "pickerError": "Gerätegruppen oder Standorte konnten nicht geladen werden. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
         "groupDeleted": "Gerätegruppe „{{name}}“ wurde gelöscht — bitte eine andere wählen",
         "siteDeleted": "Standort „{{name}}“ wurde gelöscht — bitte einen anderen wählen",
         "typeLocked": "Ein Gerätesatz kann nach dem Anlegen der Position nicht geändert werden — Position entfernen und neu hinzufügen.",
@@ -942,7 +950,9 @@
         "overageFlag": "Zur Prüfung melden",
         "overagePriceLabel": "Preis für Zusatzeinheiten",
         "driftToast": "{{count}} Position(en) entsprechen nicht mehr der aktuellen Geräteanzahl: {{lines}}",
-        "retargetToast": "{{count}} Position(en) benötigen eine neu gewählte Gerätegruppe oder einen Standort für diese Organisation"
+        "retargetToast": "{{count}} Position(en) benötigen eine neu gewählte Gerätegruppe oder einen Standort für diese Organisation",
+        "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden.",
+        "groupsUnread": "Die Gerätegruppen konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden."
       },
       "actions": {
         "addImage": "Bild hinzufügen",
@@ -1051,9 +1061,8 @@
       "catalog": {
         "addSome": "Fügen Sie einige zum Produktkatalog hinzu",
         "empty": "Keine Katalogartikel.",
-        "loadError": "Der Katalog konnte nicht geladen werden. Öffnen Sie den Editor erneut, um es noch einmal zu versuchen – Ihre vorhandenen Elemente sind sicher.",
-        "searchPlaceholder": "Katalog nach Name oder SKU durchsuchen",
-        "capNote": "Es werden die ersten {{count}} Katalogartikel angezeigt – suchen Sie, um weitere zu finden."
+        "loadError": "Der Katalog konnte nicht gelesen werden. Ihre vorhandenen Positionen sind nicht betroffen.",
+        "searchPlaceholder": "Katalog nach Name oder SKU durchsuchen"
       },
       "categories": {
         "hardware": "Hardware",
@@ -1313,7 +1322,8 @@
         "updateToVersion": "Auf v{{version}} aktualisieren",
         "saveVariables": "Variablen speichern",
         "unresolvedWarning": "Nicht aufgelöste Variablen (verhindern das Senden): {{names}}",
-        "placementHint": "Kunden sehen dies nach den Summen, eingeklappt, bis sie es öffnen. Im PDF folgt es auf den Preis."
+        "placementHint": "Kunden sehen dies nach den Summen, eingeklappt, bis sie es öffnen. Im PDF folgt es auf den Preis.",
+        "templatesUnread": "Die Vereinbarungsvorlagen konnten nicht gelesen werden."
       },
       "coverPage": {
         "title": "Deckblatt",
@@ -1532,7 +1542,9 @@
         "submit": "Als abgelehnt markieren",
         "success": "Angebot als abgelehnt markiert.",
         "error": "Die Ablehnung konnte nicht erfasst werden."
-      }
+      },
+      "staleHint": "Angehalten, bis dieses Angebot erneut gelesen werden kann: Kunde oder Status haben sich möglicherweise geändert, oder es wurde bereits gesendet.",
+      "sentMeanwhile": "Dieses Angebot wird bereits gesendet oder wurde gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
     },
     "detail": {
       "addContentInEditor": "Fügen Sie Inhalte im Editor hinzu",
@@ -1857,7 +1869,10 @@
       "searchFailed": "Die Suche ist fehlgeschlagen.",
       "searching": "Suche...",
       "sellPrice": "Verkaufspreis",
-      "term": "Begriff"
+      "term": "Begriff",
+      "noResults": "Keine passenden Produkte.",
+      "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden.",
+      "noPrices": "Pax8 führt für dieses Produkt keine Preise."
     },
     "recurrence": {
       "one_time": "Einmalig",
@@ -1890,7 +1905,11 @@
         "detail": "Detailansicht"
       },
       "loading": "Angebot wird geladen…",
-      "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert."
+      "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
+      "stale": {
+        "done": "Ihre Änderung wurde ausgeführt, aber dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
+        "unknown": "Dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
+      }
     }
   },
   "billingUi": {
@@ -2092,7 +2111,8 @@
       "tooManyRecipients": "Maximal {{max}} Adressen.",
       "recipientRequired": "Mindestens einen Empfänger angeben.",
       "noBillingContactHint": "Dieses Unternehmen hat noch keinen Rechnungskontakt – <orgLink>einen hinzufügen</orgLink> oder oben eine Adresse eingeben.",
-      "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung."
+      "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung.",
+      "deviceAppendixUnread": "Ihre Standardeinstellung hierfür konnte nicht gelesen werden. Die Rechnung wird genau so versendet, wie dieses Kästchen es zeigt."
     },
     "copyInvoiceLink": "Rechnungslink kopieren",
     "copyInvoiceLinkTitle": "Kopiert den Ansichts- und Zahlungslink für den Kunden — keine Anmeldung nötig",
@@ -2140,7 +2160,9 @@
     },
     "sourceHeldForHourBlock": "Ein Teil der Zeit auf diesem Entwurf ist für ein Stundenkontingent reserviert und wird beim Abschluss des Kontingentzeitraums abgerechnet. Entfernen Sie diese Positionen und stellen Sie dann aus.",
     "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
-    "unsavedTitle": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist."
+    "unsavedTitle": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
+    "staleHint": "Angehalten, bis diese Rechnung erneut gelesen werden kann: Sie wurde möglicherweise bereits ausgestellt, gesendet oder geändert.",
+    "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
   },
   "invoiceDetail": {
     "currency": {
@@ -2202,7 +2224,8 @@
       "showing": "{{shown}} von {{total}} werden angezeigt",
       "flaggedHeading": "Markiert, nicht abgerechnet",
       "empty": "Für diese Position wurden keine Geräte gezählt.",
-      "loadError": "Die Geräteliste konnte nicht geladen werden."
+      "loadError": "Die Geräteliste konnte nicht geladen werden.",
+      "loadMoreError": "Weitere Geräte konnten nicht geladen werden."
     },
     "paymentMethods": {
       "cash": "Bargeld",
@@ -2258,7 +2281,9 @@
       "overpayment": "Der Betrag übersteigt den offenen Saldo ({{balance}}).",
       "fillLabel": "Betrag übernehmen",
       "fillDeposit": "Anzahlung ({{amount}})",
-      "fillBalance": "Gesamter Restbetrag ({{amount}})"
+      "fillBalance": "Gesamter Restbetrag ({{amount}})",
+      "refreshFailed": "Die Zahlungen konnten nicht erneut gelesen werden. Diese Liste ist möglicherweise veraltet.",
+      "staleBalance": "Der Saldo von {{balance}} ist möglicherweise veraltet: Diese Rechnung konnte nicht erneut gelesen werden. Prüfen Sie, ob die Zahlung bereits erfasst ist."
     },
     "requestPayment": {
       "invoiceSent": "Rechnung verschickt",
@@ -2343,6 +2368,10 @@
       "editor": "Herausgeber",
       "preview": "Vorschau",
       "detail": "Detailliert"
+    },
+    "stale": {
+      "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
+      "unknown": "Diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
     }
   },
   "invoicesPage": {
@@ -2976,6 +3005,13 @@
     "notEnabled": {
       "title": "Automatische Zahlungen sind für Ihr Konto nicht aktiviert",
       "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Kunden anzufordern."
+    },
+    "listUnread": "Die Liste konnte nicht gelesen werden.",
+    "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
+    "sendNowConfirm": {
+      "title": "Anfragen jetzt senden?",
+      "message_one": "{{count}} Kunde erhält eine E-Mail mit der Bitte um automatische Zahlung:",
+      "message_other": "{{count}} Kunden erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
     }
   },
   "reminders": {

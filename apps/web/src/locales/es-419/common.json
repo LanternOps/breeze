@@ -1012,7 +1012,10 @@
         },
         "noResults": "No hay artículos de catálogo coincidentes.",
         "placeholder": "Buscar catálogo por nombre o SKU",
-        "noPriceInCurrency": "Sin precio en {{currency}}"
+        "noPriceInCurrency": "Sin precio en {{currency}}",
+        "searching": "Buscando en el catálogo…",
+        "searchFailed": "No se pudo buscar en el catálogo.",
+        "more": "Se muestran las primeras {{count}} coincidencias: siga escribiendo para acotar la búsqueda."
       },
       "PolishButton": {
         "actions": {

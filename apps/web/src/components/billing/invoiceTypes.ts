@@ -48,6 +48,9 @@ export interface InvoiceSummary {
   currencyCode: string;
   /** Stamped when the invoice is issued. The email uses this for money glyphs. */
   documentLocale?: string | null;
+  /** The billed-devices appendix choice stored on the invoice; null = the
+   *  partner's default applies. */
+  deviceAppendix?: boolean | null;
   issueDate: string | null;
   dueDate: string | null;
   sentAt: string | null;
@@ -219,6 +222,10 @@ export interface AccountingSyncSummary {
 
 import type { InvoiceAutopayView } from '@breeze/shared';
 export type { InvoiceAutopayView } from '@breeze/shared';
+
+/** Reads the invoice again. `'done'` says that an action which succeeded asked
+ *  for it, so a failed read can be reported as "it went through, but". */
+export type InvoiceReload = (outcome?: 'done') => void | Promise<void>;
 
 export interface InvoiceDetail {
   unappliedCount?: number;

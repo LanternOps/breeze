@@ -42,7 +42,7 @@ import { gatherOrgTimeEntries, gatherOrgParts, gatherOrgAiUsageCharges, gatherTi
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
 import { planTimeLineRefresh, summarizeRefresh, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
-import { InvoiceServiceError, requireOrgAccess } from './invoiceTypes';
+import { InvoiceServiceError, assertAppendixChoosable, requireOrgAccess } from './invoiceTypes';
 import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
 import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
 import { findPaymentByIdempotencyKey, assertSameRecordedPayment, type InvoicePaymentRow } from './invoicePaymentIdempotency';
@@ -1644,12 +1644,21 @@ export async function assembleDraftFromTicket(ticketId: string, actor: InvoiceAc
 // Issue: numbering, double-bill guard, freeze, snapshot, source flip (Task 3.6)
 // ---------------------------------------------------------------------------
 
-export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
+export interface IssueInvoiceOptions {
+  /** The billed-devices appendix choice made for this issue; wins over the one
+   *  stored on the draft and over the partner default. Pass it here, never as a
+   *  write of your own beforehand: issue locks the row on its own connection,
+   *  so a caller whose open transaction already wrote it would wait for itself. */
+  deviceAppendix?: boolean;
+}
+
+export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts: IssueInvoiceOptions = {}) {
   // Fast-fail pre-checks only. NOT authoritative: everything is re-checked on
   // the LOCKED row inside the system transaction below (B10) — this read runs
   // under the caller's RLS scope purely to 404/409 cheaply before opening a
   // system tx.
   const pre = await getOwnedInvoiceOr404(invoiceId);
+  assertAppendixChoosable(pre, opts.deviceAppendix);
   assertDraft(pre);
   requireInvoiceAccess(actor, pre);
   await assertInvoiceBillingEnabled(pre.orgId);
@@ -1674,6 +1683,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
     //    check above is a fast-fail only, not authoritative.
     const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1).for('update');
     if (!inv) throw new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND');
+    assertAppendixChoosable(inv, opts.deviceAppendix);
     assertDraft(inv); // a concurrent issue that won the lock leaves 'sent' → NOT_A_DRAFT
     requireInvoiceAccess(actor, inv);
 
@@ -1861,13 +1871,14 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
       // carries. Pure key addition using the `partner` row read above (after
       // all locks): no new read, no new lock class.
       documentLocale: inv.documentLocale ?? resolvePartnerDocumentLocale(partner),
-      // #3205 W07 decision 14a: resolve the appendix choice ONCE, here, and write
+      // #3205 W07 decision 14a: resolve the appendix choice ONCE, here on the
+      // locked row (the caller's choice for this issue first), and write
       // a concrete boolean. After this the column is a settled fact, not an
       // override-or-inherit tri-state, and loadInvoiceForRender reads ONLY this
       // column — so a later change to the partner default cannot alter what a
       // sanctioned re-render produces. Same two-writer rule document_locale
       // follows, for the same reason.
-      deviceAppendix: inv.deviceAppendix ?? partner?.invoiceDeviceAppendix ?? false,
+      deviceAppendix: opts.deviceAppendix ?? inv.deviceAppendix ?? partner?.invoiceDeviceAppendix ?? false,
       // #8604: freeze the line itemization (date / note / worked time /
       // grouping) the same way — resolved override ?? partner default, written
       // as concrete values the renderer reads exclusively from now on.

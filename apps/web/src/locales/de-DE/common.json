@@ -1012,7 +1012,10 @@
         },
         "noResults": "Keine passenden Katalogartikel.",
         "placeholder": "Katalog nach Name oder SKU durchsuchen",
-        "noPriceInCurrency": "Kein Preis in {{currency}}"
+        "noPriceInCurrency": "Kein Preis in {{currency}}",
+        "searching": "Katalog wird durchsucht…",
+        "searchFailed": "Der Katalog konnte nicht durchsucht werden.",
+        "more": "Die ersten {{count}} Treffer werden angezeigt – geben Sie mehr ein, um die Suche einzugrenzen."
       },
       "PolishButton": {
         "actions": {
