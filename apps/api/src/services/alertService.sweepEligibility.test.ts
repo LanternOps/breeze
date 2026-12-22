@@ -132,6 +132,8 @@ vi.mock('./alertCooldown', () => ({
   recordStateTransition: vi.fn(() => Promise.resolve()),
   isFlapping: vi.fn(async () => false),
 }));
+// Nothing preloaded: the rule lookup reads through this file's db mock (#14571).
+vi.mock('./alertEvaluationPolicySet', () => ({ loadAlertEvaluationPolicies: vi.fn(async () => undefined) }));
 vi.mock('./featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
@@ -212,7 +214,7 @@ describe('alert evaluation re-checks sweep eligibility', () => {
     await evaluateDeviceAlerts('device-1');
 
     expect(eligibilityMock).toHaveBeenCalledWith('device-1');
-    expect(resolveMaintenanceConfigForDevice).toHaveBeenCalledWith('device-1');
+    expect(resolveMaintenanceConfigForDevice).toHaveBeenCalledWith('device-1', undefined);
     expect(evaluateConditionsMock).toHaveBeenCalledTimes(1);
     expect(resultsQueue).toHaveLength(0);
   });

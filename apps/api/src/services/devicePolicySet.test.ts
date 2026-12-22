@@ -5,6 +5,7 @@ vi.mock('../db', () => ({ db: {} }));
 import {
   applicableCandidates,
   candidatesWithLink,
+  DevicePolicySetFeatureNotReadError,
   DevicePolicySetMismatchError,
   groupPolicySetRows,
   policySetFor,
@@ -125,6 +126,23 @@ describe('candidatesWithLink', () => {
     ]);
     expect(candidatesWithLink(set, 'pam', { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' })
       .map(({ candidate }) => candidate.assignmentId)).toEqual(['first', 'second']);
+  });
+});
+
+describe('a set answers only for the features it was read for (#14571)', () => {
+  const rule = { ownership: 'orgOrPartner', partnerTarget: 'partner', roleOs: 'none' } as const;
+
+  it('a feature that was not read throws instead of looking like "no policy"', () => {
+    const evaluation = groupPolicySetRows(hierarchy(), [], ['maintenance', 'monitors']);
+    expect(candidatesWithLink(evaluation, 'maintenance', rule)).toEqual([]);
+    expect(() => candidatesWithLink(evaluation, 'pam', rule)).toThrow(DevicePolicySetFeatureNotReadError);
+  });
+
+  it('a set that names no features is the heartbeat\'s: every heartbeat feature, never maintenance', () => {
+    const set = { deviceId: DEVICE, hierarchy: hierarchy(), candidates: [] };
+    expect(candidatesWithLink(set, 'pam', rule)).toEqual([]);
+    expect(() => candidatesWithLink(set, 'maintenance', rule)).toThrow(DevicePolicySetFeatureNotReadError);
+    expect(() => candidatesWithLink(groupPolicySetRows(hierarchy(), []), 'maintenance', rule)).toThrow(DevicePolicySetFeatureNotReadError);
   });
 });
 
