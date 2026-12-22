@@ -123,6 +123,12 @@ func TestHowLongACommandIsHeldBack(t *testing.T) {
 	}
 }
 
+func (o *intakeOrder) newest() <-chan struct{} {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.last
+}
+
 // Whatever becomes of a command, those behind it go on.
 func TestNoCommandBlocksTheOnesBehindIt(t *testing.T) {
 	p, ran := orderOf(t)
@@ -134,16 +140,27 @@ func TestNoCommandBlocksTheOnesBehindIt(t *testing.T) {
 	p.arrive(t, "websocket", done, deliveryTestType, "")        // a duplicate of one that is queued
 	p.arrive(t, "heartbeat", uuid.NewString(), "no such", "")   // unknown
 	p.arrive(t, "heartbeat", uuid.NewString(), "no such 2", "") // and in the pool behind it
+	// The answer to a duplicate is read from the disk, which can hang as well.
+	answered, answer, before := uuid.NewString(), make(chan struct{}), p.order.newest()
+	mustPut(t, p.resultOutbox, testResult(answered))
+	p.resultOutbox.disk.Lock()
+	go func() {
+		defer close(answer)
+		p.HandleCommand(websocket.Command{ID: answered, Type: deliveryTestType})
+	}()
+	awaitCond(t, "the duplicate", func() bool { return p.order.newest() != before })
 	last := uuid.NewString()
 	p.arrive(t, "websocket", last, deliveryTestType, "")
 	awaitCond(t, "the last one to be in its pool", func() bool { _, ok := p.handled.get(last); return ok })
+	p.resultOutbox.disk.Unlock()
+	<-answer
 	close(free)
 	p.awaitOver(t, last)
 	if got := ran(); !slices.Equal(got, []string{done, last}) {
 		t.Fatalf("ran %v, want %v", got, []string{done, last})
 	}
 	select {
-	case <-p.order.last:
+	case <-p.order.newest():
 	case <-time.After(hangs):
 		t.Fatal("somebody never left")
 	}

@@ -314,7 +314,12 @@ func (h *Heartbeat) refusable(cmd Command, deadline time.Time, cancelled <-chan 
 // h.handled what this one has: also about an id the store dropped in a rotation
 // or could not record. A command with a stored result never runs, nor does a
 // script that is cancelled while it waits here: nobody waits for its record then.
-func (h *Heartbeat) admit(cmd *Command) admission {
+func (h *Heartbeat) admit(cmd *Command) (decided admission) {
+	defer func() {
+		if decided != admitted {
+			cmd.turn.leave() // the answer may wait for the disk
+		}
+	}()
 	if !journalable(*cmd) {
 		if cmd.RedeliveryOf != "" {
 			return h.ignore(*cmd, "the server sends such a command only once")
@@ -327,8 +332,8 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 	defer h.handled.depart(id)
 	// A record that lands late waits until it is known what became of the
 	// delivery.
-	decided := make(chan struct{})
-	defer close(decided)
+	known := make(chan struct{})
+	defer close(known)
 	start, unrecorded := time.Now(), false
 	guard := h.commandJournal.guard()
 	decision, err := h.commandJournal.Intake(delivery, cancelled, func() time.Duration {
@@ -345,7 +350,7 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 		}
 		return guard.wait
 	}, func(decision cmdstore.IntakeDecision) {
-		<-decided
+		<-known
 		switch decision {
 		case cmdstore.Run, cmdstore.RunRedelivery:
 			h.adopt(delivery)
@@ -391,6 +396,7 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 		return duplicate
 	}
 	if refused {
+		cmd.turn.leave()
 		log.Error("refusing a command that cannot be recorded", logging.KeyCommandID, id, "type", cmd.Type, "error", err.Error())
 		return notRecorded
 	}
