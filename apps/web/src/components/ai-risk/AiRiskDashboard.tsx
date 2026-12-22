@@ -216,6 +216,15 @@ export default function AiRiskDashboard() {
   // The two reads of the Denials tab fail apart: what was read is shown, under
   // the error of what was not.
   const denialReads = activeTab === "denials" ? shown : [];
+  // Each source is cut by itself. Before the later cut one of them is missing,
+  // so the list ends there instead of showing days that look quiet.
+  const oldest = (cut: boolean | undefined, times: string[] | undefined) =>
+    cut && times?.length ? [Math.min(...times.map((time) => Date.parse(time)))] : [];
+  const cuts = [
+    ...(denialReads.includes(denials) ? oldest(denials.data?.truncated, denials.data?.executions?.map((e) => e.createdAt)) : []),
+    ...(denialReads.includes(blocked) ? oldest(blocked.data?.truncated, blocked.data?.data?.map((e) => e.timestamp)) : []),
+  ];
+  const denialsCompleteSince = cuts.length > 0 ? Math.max(...cuts) : null;
   const failedDenialReads = denialReads.filter((r) => r.error);
   const bothForbidden = failedDenialReads.length === denialReads.length && failedDenialReads.every((r) => r.error?.kind === "forbidden");
 
@@ -372,7 +381,7 @@ export default function AiRiskDashboard() {
                 securityEvents={denialReads.includes(blocked) ? (blocked.data?.data ?? []) : []}
                 loading={denialReads.some((r) => r.loading && r.data === null)}
                 incomplete={failedDenialReads.length > 0}
-                truncated={denialReads.some((r) => (r.data as { truncated?: boolean } | null)?.truncated === true)}
+                completeSince={denialsCompleteSince}
                 filter={denialStatus}
                 onFilterChange={setDenialStatus}
               />

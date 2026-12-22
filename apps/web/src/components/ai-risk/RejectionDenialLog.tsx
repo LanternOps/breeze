@@ -10,8 +10,8 @@ interface Props {
   loading: boolean;
   /** A part of the log could not be read, so an empty list proves nothing. */
   incomplete?: boolean;
-  /** Older entries of the period are not in the lists. */
-  truncated?: boolean;
+  /** Set when a source was cut: before this time (ms) entries may be missing, so none are shown. */
+  completeSince?: number | null;
   /** The server is asked for this status. */
   filter: DenialStatusFilter;
   onFilterChange: (filter: DenialStatusFilter) => void;
@@ -31,7 +31,7 @@ export function RejectionDenialLog({
   securityEvents,
   loading,
   incomplete = false,
-  truncated = false,
+  completeSince = null,
   filter: statusFilter,
   onFilterChange,
 }: Props) {
@@ -77,8 +77,8 @@ export function RejectionDenialLog({
       (a, b) =>
         new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
     );
-    return result;
-  }, [executions, securityEvents]);
+    return completeSince === null ? result : result.filter((entry) => Date.parse(entry.timestamp) >= completeSince);
+  }, [executions, securityEvents, completeSince]);
   const filtered = useMemo(() => {
     let result = entries;
     if (statusFilter !== "all") {
@@ -155,7 +155,7 @@ export function RejectionDenialLog({
         </div>
       </div>
 
-      {truncated && !loading && (
+      {completeSince !== null && !loading && (
         <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-risk-denials-truncated">
           {t("aiRiskAiRiskDashboard.newestOnly", { shown: entries.length })}
         </p>

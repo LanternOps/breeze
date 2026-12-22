@@ -415,6 +415,9 @@ export default function ApprovalsInbox() {
   // The one waiting request a link named that is not among the rows read by
   // page: read by itself, kept in the list, and re-read with every refresh.
   const linkedRef = useRef<LinkedRequest | null>(null);
+  // The linked row while it is an extra one, outside the loaded pages: it does
+  // not count towards how much a refresh asks for.
+  const linkedExtraIdRef = useRef<string | null>(null);
   // That read failed: unknown is not "no longer pending".
   const [linkError, setLinkError] = useState(false);
   const [linkAttempt, setLinkAttempt] = useState(0);
@@ -630,15 +633,16 @@ export default function ApprovalsInbox() {
       setLoading(true);
       setLoadError(false);
     }
-    try {
+    const readList = async () => { try {
       // Every full reload (mount, poll, WS nudge, reconnect, post-decision)
       // used to hard-replace the list with a flat PAGE_SIZE fetch, silently
       // discarding every "Load more" page the user had already pulled in.
       // Request enough rows to cover what is currently on screen instead —
       // capped at the server's own page max, since asking for more just gets
       // clamped there too.
+      const inPages = () => approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current);
       const refreshLimit = Math.min(
-        Math.max(PAGE_SIZE, approvalsRef.current.length),
+        Math.max(PAGE_SIZE, inPages().length),
         SERVER_PAGE_LIMIT_MAX,
       );
       const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}&sort=${sortOrderRef.current}`);
@@ -653,15 +657,23 @@ export default function ApprovalsInbox() {
         nextCursor?: string | null;
       };
       let rows = Array.isArray(body.approvals) ? body.approvals : [];
+      let extraId: string | null = null;
       const link = linkedRef.current;
       if (link && !rows.some((row) => isLinkedRequest(row, link))) {
         const shown = approvalsRef.current.find((row) => isLinkedRequest(row, link)) ?? null;
         // A failed re-read keeps the linked card already on screen.
         const linked = await readLinkedRequest(link).catch(() => shown);
-        if (linked) rows = [...rows, linked];
+        if (linked) {
+          rows = [...rows, linked];
+          extraId = linked.id;
+        } else if (version === listVersionRef.current) {
+          linkedRef.current = null; // no longer waiting: nothing to keep
+        }
       }
       if (version !== listVersionRef.current) return;
-      if (approvalsRef.current.length > refreshLimit) {
+      const loaded = inPages();
+      linkedExtraIdRef.current = extraId;
+      if (loaded.length > refreshLimit) {
         // More is loaded than this fetch asked for: past the server's page
         // maximum (`refreshLimit` was clamped), or by a "Load more" that
         // landed while it was under way. It cannot cover everything on screen. A flat replace would still silently drop the
@@ -669,7 +681,7 @@ export default function ApprovalsInbox() {
         // beyond this fresh page. `nextCursor` is deliberately left as-is:
         // this fetch's cursor only describes what comes after `rows`, and
         // the preserved tail already covers that range.
-        const merged = [...rows, ...approvalsRef.current.filter((a) => !rows.some((r) => r.id === a.id))];
+        const merged = [...rows, ...loaded.filter((a) => !rows.some((r) => r.id === a.id))];
         approvalsRef.current = merged;
         setApprovals(merged);
       } else {
@@ -691,8 +703,10 @@ export default function ApprovalsInbox() {
         setLoading(false);
         setReordering(false);
       }
-    }
+    } };
+    await readList();
 
+    // Also when a newer list read overtook this one: that one may not count.
     if (!withCount) return;
     await refreshCount();
   }, [refreshCount]);
@@ -740,7 +754,7 @@ export default function ApprovalsInbox() {
       setApprovals(merged);
       setNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
     } catch {
-      setLoadMoreError(true);
+      if (sortOrderRef.current === order) setLoadMoreError(true);
     } finally {
       setLoadingMore(false);
     }
@@ -753,6 +767,7 @@ export default function ApprovalsInbox() {
     if (!row || !isLatest()) return false;
     linkedRef.current = link;
     if (!approvalsRef.current.some((loaded) => loaded.id === row.id)) {
+      linkedExtraIdRef.current = row.id;
       approvalsRef.current = [...approvalsRef.current, row];
     }
     setApprovals([...approvalsRef.current]);
@@ -790,7 +805,10 @@ export default function ApprovalsInbox() {
   // confusing no-op deep link.
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry).
-    if (loading || loadError || !hashIntentId || hashIntentHandledRef.current === hashIntentId) return;
+    if (loading || loadError || !hashIntentId) return;
+    // A row that a refresh brings settles a link that could not be read.
+    const arrived = linkError && approvals.some((approval) => approval.intentId === hashIntentId);
+    if (hashIntentHandledRef.current === hashIntentId && !arrived) return;
     hashIntentHandledRef.current = hashIntentId;
     setIntentGoneNotice(false);
     setIntentStatus(null);
@@ -823,12 +841,13 @@ export default function ApprovalsInbox() {
       })();
       return;
     }
+    linkedRef.current = { intentId: hashIntentId };
     setHighlightedIntentId(hashIntentId);
     const intent = document.getElementById(`intent-${hashIntentId}`);
     if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, loadError, hashIntentId, approvals, linkAttempt, showLinkedRequest]);
+  }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest]);
 
   // `#approval-<uuid>`: once the first load lands, scroll to and highlight
   // that request; a request no longer in the pending list gets the same
@@ -836,7 +855,9 @@ export default function ApprovalsInbox() {
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry)
     // rather than calling the request gone.
-    if (loading || loadError || !hashApprovalId || hashApprovalHandledRef.current === hashApprovalId) return;
+    if (loading || loadError || !hashApprovalId) return;
+    const arrived = linkError && approvals.some((approval) => approval.id === hashApprovalId);
+    if (hashApprovalHandledRef.current === hashApprovalId && !arrived) return;
     hashApprovalHandledRef.current = hashApprovalId;
     setIntentGoneNotice(false);
     setLinkError(false);
@@ -854,13 +875,14 @@ export default function ApprovalsInbox() {
       );
       return;
     }
+    linkedRef.current = { approvalId: hashApprovalId };
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
     const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
     if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, showLinkedRequest]);
+  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest]);
 
   // Drains `graduationQueueRef` ALWAYS_ALLOW_ORG_BATCH_SIZE orgs at a time.
   // Deliberately NOT scoped to any one effect's cleanup: a poll refresh, a WS

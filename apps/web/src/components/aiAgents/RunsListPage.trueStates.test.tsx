@@ -128,4 +128,25 @@ describe('RunsListPage: the list keeps up with the server', () => {
     await act(async () => release());
     expect(shownIds()).toEqual(idsDown(60, 11));
   });
+
+  it('takes away a live run the server no longer sends', async () => {
+    server[19] = run(20, 'running');
+    render(<RunsListPage />);
+    await tick(0);
+    await loadMore();
+    server = server.filter((r) => r.id !== 'run-020');
+    await tick(10_000);
+    expect(shownIds()).toEqual(idsDown(60, 11).filter((id) => id !== 'run-020'));
+  });
+
+  it('new runs appear also when the live ones cannot be read again', async () => {
+    server[19] = run(20, 'running');
+    render(<RunsListPage />);
+    await tick(0);
+    await loadMore();
+    server.push(run(61));
+    fetchMock.mockImplementation(async (url) => (String(url).includes('ids=') ? json({}, 500) : serve(String(url))));
+    await tick(10_000);
+    expect(shownIds()).toEqual(idsDown(61, 11));
+  });
 });

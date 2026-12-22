@@ -11,9 +11,10 @@
  *  - the guardrail table rates its tool and action at Tier 3.
  *
  * Calls whose tier depends on more than the action (`isInputAwareTier3`) are
- * covered by the first rule: at Tier 3 they always go to approval. The event
- * log reads that a chat may run without asking are covered the same way, so a
- * read that nobody was asked about is not listed as an approval.
+ * covered by the first rule once they went to approval. One that was refused
+ * before anybody was asked is among the denials, not here. The event log reads
+ * that a chat may run without asking are covered the same way, so a read that
+ * nobody was asked about is not listed as an approval.
  */
 import { inArray, isNotNull, or, sql, type SQL } from 'drizzle-orm';
 import { aiToolExecutions } from '../db/schema';

@@ -779,11 +779,14 @@ export default function RunsListPage() {
         return;
       }
       const elsewhere = shown.filter((run) => isLiveRunStatus(run.status) && !onPage.has(run.id)).map((run) => run.id);
-      const reread = await readRunsById(elsewhere);
+      // Page 1 counts also when this second read fails; the next poll asks again.
+      const reread = await readRunsById(elsewhere).catch(() => null);
       if (!mountedRef.current || requestId !== requestIdRef.current || appendingRef.current) return;
-      const fresh = new Map([...page, ...reread].map((run) => [run.id, run] as const));
+      // A run the server no longer sends is gone, not running.
+      const gone = new Set(reread ? elsewhere.filter((id) => !reread.some((run) => run.id === id)) : []);
+      const fresh = new Map([...page, ...(reread ?? [])].map((run) => [run.id, run] as const));
       setRuns((prev) =>
-        [...prev.filter((run) => !fresh.has(run.id)), ...fresh.values()]
+        [...prev.filter((run) => !fresh.has(run.id) && !gone.has(run.id)), ...fresh.values()]
           .sort((a, b) => b.queuedAt.localeCompare(a.queuedAt) || b.id.localeCompare(a.id)),
       );
     } catch {

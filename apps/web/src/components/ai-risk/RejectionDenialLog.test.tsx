@@ -106,7 +106,7 @@ describe('RejectionDenialLog what was not read', () => {
   });
 
   it('says when the log is cut', () => {
-    render(<RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} truncated />);
+    render(<RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} completeSince={0} />);
     expect(screen.getByTestId('ai-risk-denials-truncated')).toHaveTextContent('newest 2');
   });
 });

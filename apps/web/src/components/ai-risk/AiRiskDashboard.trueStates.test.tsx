@@ -84,4 +84,22 @@ describe('AiRiskDashboard says what was read', () => {
     await waitFor(() => expect(calls().at(-1)).toMatch(/status=failed$/));
     expect(screen.queryByTestId('ai-risk-denials-events-error')).not.toBeInTheDocument();
   });
+
+  it('ends the merged denials where the first cut source ends, instead of showing quiet days', async () => {
+    window.location.hash = '#denials';
+    const at = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
+    const event = (id: string, day: number) => ({ id, timestamp: at(day), action: 'ai.tool.blocked', result: 'denied', errorMessage: `event ${day}`, resourceId: null });
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      url.includes('security-events')
+        ? res(200, { data: [event('v1', 30), event('v2', 29)], truncated: true })
+        : res(200, executions([
+          execution({ id: 'x1', status: 'rejected', errorMessage: 'execution 30', createdAt: at(30) }),
+          execution({ id: 'x2', status: 'rejected', errorMessage: 'execution 3', createdAt: at(3) }),
+        ])));
+    render(<AiRiskDashboard />);
+    expect(await screen.findByText('execution 30')).toBeInTheDocument();
+    expect(await screen.findByText('event 29')).toBeInTheDocument();
+    expect(screen.queryByText('execution 3')).toBeNull();
+    expect(screen.getByTestId('ai-risk-denials-truncated')).toHaveTextContent('newest 3');
+  });
 });

@@ -26,7 +26,7 @@ const response = (payload: unknown, status = 200): Response =>
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const NOW = Date.now();
 /** 30 waiting requests, newest first: the oldest (29) expires first. */
-const ROWS = Array.from({ length: 30 }, (_, i) => ({
+const makeRows = (length: number) => Array.from({ length }, (_, i) => ({
   id: uuid(i),
   intentId: uuid(1000 + i),
   requestingClientLabel: 'MCP',
@@ -48,6 +48,7 @@ const ROWS = Array.from({ length: 30 }, (_, i) => ({
   orgId: 'org-1',
   orgName: 'Example Org',
 }));
+let ROWS = makeRows(30);
 
 let linkStatus = 200;
 let statusCode = 404;
@@ -76,6 +77,7 @@ describe('ApprovalsInbox: what the list and its links say was really read', () =
   beforeEach(() => {
     linkStatus = 200;
     statusCode = 404;
+    ROWS = makeRows(30);
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url) => serve(String(url)));
   });
@@ -156,5 +158,59 @@ describe('ApprovalsInbox: what the list and its links say was really read', () =
     if (prefix === '#approval-') await screen.findByTestId(`approval-row-${uuid(0)}`);
     else await screen.findByTestId('approval-intent-gone-notice');
     expect(screen.queryByTestId('approval-link-error')).not.toBeInTheDocument();
+  });
+
+  describe('over many refreshes', () => {
+    const refresh = (times = 1) => act(async () => { await vi.advanceTimersByTimeAsync(30_500 * times); });
+    const listReads = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('/pending?limit='));
+    const open = async (hash = '') => {
+      vi.useFakeTimers();
+      window.location.hash = hash;
+      render(<ApprovalsInbox />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    };
+
+    it('a linked request does not make each refresh ask for more, and leaves once it is decided', async () => {
+      ROWS = makeRows(60);
+      await open(`#intent-${uuid(1000)}`);
+      await refresh(4);
+      expect(listReads().at(-1)).toContain('limit=25&');
+      expect(rowIds()).toHaveLength(26);
+      ROWS = ROWS.filter((r) => r.id !== uuid(0));
+      await refresh();
+      expect(rowIds()).toEqual(ROWS.slice(-25).reverse().map((r) => r.id));
+    });
+
+    it('a linked request that was on the first page stays after a change of order', async () => {
+      await open(`#approval-${uuid(29)}`);
+      fireEvent.click(screen.getByTestId('approvals-sort-newest'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(rowIds()).toContain(uuid(29));
+      expect(rowIds()).toHaveLength(26);
+    });
+
+    it('a refresh that brings the linked request takes the link error away', async () => {
+      const waiting = ROWS;
+      ROWS = ROWS.slice(0, 5);
+      linkStatus = 500;
+      await open(`#approval-${uuid(29)}`);
+      expect(screen.getByTestId('approval-link-error')).toBeInTheDocument();
+      ROWS = waiting;
+      await refresh();
+      expect(rowIds()).toContain(uuid(29));
+      expect(screen.queryByTestId('approval-link-error')).toBeNull();
+    });
+  });
+
+  it('a Load more of the old order that fails late says nothing about the new one', async () => {
+    let fail: (e: Error) => void = () => {};
+    render(<ApprovalsInbox />);
+    await screen.findByTestId(`approval-row-${uuid(29)}`);
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((_, reject) => { fail = reject; }));
+    fireEvent.click(screen.getByTestId('approvals-load-more'));
+    fireEvent.click(screen.getByTestId('approvals-sort-newest'));
+    await screen.findByTestId(`approval-row-${uuid(0)}`);
+    await act(async () => fail(new Error('offline')));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

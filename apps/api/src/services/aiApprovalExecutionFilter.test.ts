@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { listTier3Calls } from './aiApprovalExecutionFilter';
-import { checkGuardrails, isInputAwareTier3, TIER3_ACTIONS, TOOL_ACTION_INPUT_KEYS } from './aiGuardrails';
+import { checkGuardrails, isInputAwareTier3, TIER1_ACTIONS, TIER2_ACTIONS, TIER3_ACTIONS, TOOL_ACTION_INPUT_KEYS } from './aiGuardrails';
 import { aiTools } from './aiTools';
 
 const CHAT_READS = ['execute_command:event_logs_query', 'browse_device_event_log:query', 'browse_device_event_log:get_event'];
@@ -12,15 +12,18 @@ describe('listTier3Calls', () => {
     return (calls.tools.includes(tool) && !calls.exceptPairs.includes(pair)) || calls.pairs.includes(pair);
   };
 
-  it('agrees with checkGuardrails for every action of the Tier 3 table', () => {
-    const missing: string[] = [];
-    for (const [tool, actions] of Object.entries(TIER3_ACTIONS)) {
-      for (const action of actions) {
-        const tier = checkGuardrails(tool, { [TOOL_ACTION_INPUT_KEYS[tool] ?? 'action']: action }).tier;
-        if (tier === 3 && !matches(tool, action) && !CHAT_READS.includes(`${tool}:${action}`)) missing.push(`${tool}:${action}`);
+  it('agrees with checkGuardrails for every action of every tier table, both ways', () => {
+    const wrong: string[] = [];
+    for (const table of [TIER1_ACTIONS, TIER2_ACTIONS, TIER3_ACTIONS]) {
+      for (const [tool, actions] of Object.entries(table)) {
+        for (const action of actions) {
+          const pair = `${tool}:${action}`;
+          const tier = checkGuardrails(tool, { [TOOL_ACTION_INPUT_KEYS[tool] ?? 'action']: action }).tier;
+          if (matches(tool, action) !== (tier === 3 && !CHAT_READS.includes(pair))) wrong.push(pair);
+        }
       }
     }
-    expect(missing).toEqual([]);
+    expect(wrong).toEqual([]);
   });
 
   it('agrees with checkGuardrails for every registered tool called without an action', () => {
