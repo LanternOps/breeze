@@ -155,6 +155,8 @@ func replacedRootWarning(root string) string {
 	return fmt.Sprintf("The selected folder %s is no longer a folder. Breeze kept its files from the previous backup and did not back up what replaced it. Check that the folder is available before the next backup.", root)
 }
 
+const keptSpellingWarning = "Breeze could not check whether a selected folder is the same folder as in the last complete backup. Breeze kept the earlier versions of files that it did not find. Check that the selected folders are available before the next backup."
+
 // The previous content that a closing backup kept without seeing it in the
 // source. One example each is enough, whatever the share of other files.
 func (r *seedReconcile) keptWarnings() []string {
@@ -164,6 +166,9 @@ func (r *seedReconcile) keptWarnings() []string {
 	}
 	if r.replacedRoot != "" {
 		kept = append(kept, replacedRootWarning(r.replacedRoot))
+	}
+	if len(r.keptSpellings) > 0 {
+		kept = append(kept, keptSpellingWarning)
 	}
 	return kept
 }

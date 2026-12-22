@@ -45,7 +45,7 @@ func (r *SeedResult) finish(job *BackupJob, c *seedCheckpoint) {
 			appendWarning(job, "For skipped items with earlier copies, Breeze kept the versions from the last complete backup. Check that the skipped items are available before the next backup.")
 		}
 		if len(c.reconcile.keptSpellings) > 0 {
-			appendWarning(job, "Breeze could not check whether a selected folder is the same folder as in the last complete backup. Breeze kept the earlier versions of files that it did not find. Check that the selected folders are available before the next backup.")
+			appendWarningOnce(job, keptSpellingWarning)
 		}
 	}
 	r.FilesCoveredOnly = new(c.filesCoveredOnly)

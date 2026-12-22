@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -445,5 +446,62 @@ func TestSeedRootFolderReplacedOtherCase(t *testing.T) {
 	names := autoNames(autoManifest(t, s, j, err))
 	if j.Status != jobStatusPartial || !slices.Contains(names, ":"+child) || slices.Contains(names, ":"+disk) || slices.Contains(names, ":"+filepath.Join(s.root, "SELECTED")) != sameCase {
 		t.Errorf("status %s files %q", j.Status, names)
+	}
+}
+
+// The folder may be the same under another spelling. The closing backup
+// keeps what it did not find and is not reported as a success.
+func TestSeedUnansweredFolderClosing(t *testing.T) {
+	if selectionVolume == nil {
+		selectionVolume = filepath.VolumeName
+		t.Cleanup(func() { selectionVolume = nil })
+	}
+	for _, mode := range []string{"", "adopt"} {
+		t.Run("mode="+mode, func(t *testing.T) {
+			dir := t.TempDir()
+			name, old := filepath.Join(dir, "Data"), filepath.Join(dir, "DATA")
+			gone := newFolder(t, name, "gone", "data")
+			settledFile(t, name, "same", "same")
+			s := kindSeries(t, name, true, false)
+			series := s.next.SeriesID
+			autoTrial(t, s)
+			// The previous backup has the folder in another spelling. Its
+			// identity stays: other platforms relate paths by exact case.
+			var base Snapshot
+			mustKind(t, json.Unmarshal(s.store.files[s.att.ManifestKey], &base), os.Remove(gone))
+			for i, f := range base.Files {
+				base.Files[i].SourcePath = strings.Replace(f.SourcePath, name, old, 1)
+			}
+			storeManifest(t, s.store, &base)
+			s.att = attestationOfStored(t, s.store, s.base)
+			s.next.BaseManifestSHA256 = &s.att.ManifestSHA256
+			s.nameStat = func(string) (os.FileInfo, error) { return nil, os.ErrDeadlineExceeded }
+			gone = strings.Replace(gone, name, old, 1)
+			check := func(j *BackupJob, m *Snapshot, status string) {
+				t.Helper()
+				if j.Status != status || j.ErrorCount != 0 || entryFor(t, m, gone).Size != 4 || strings.Count(j.Warning, keptSpellingWarning) != 1 {
+					t.Errorf("status %s errors %d warning %q files %q", j.Status, j.ErrorCount, j.Warning, autoNames(m))
+				}
+			}
+			j, part := s.pendingPart(t, "start")
+			check(j, part, jobStatusCompleted)
+			s.next.AutoSlice, s.next.SeriesID = false, series
+			if mode == "adopt" {
+				if _, err := s.run(t, 100, "manifest"); err == nil {
+					t.Fatal("not interrupted")
+				}
+			}
+			j, err := s.run(t, 100, mode)
+			mustKind(t, err)
+			closed := s.promote(t, j)
+			if closed == nil || closed.CoverageKind != selectionComplete {
+				t.Fatalf("closing %+v", j.SeedResult)
+			}
+			check(j, closed, jobStatusPartial)
+			j, err = s.run(t, 100, "ordinary")
+			if names := autoNames(autoManifest(t, s, j, err)); j.Status != jobStatusCompleted || slices.Contains(names, ":"+gone) {
+				t.Errorf("ordinary backup %s %q", j.Status, names)
+			}
+		})
 	}
 }

@@ -515,6 +515,7 @@ type streamRun struct {
 	resumePlain  bool                              // exercise cross-mode journal replay before rollout
 	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
 	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
+	nameStat     func(string) (os.FileInfo, error) // synthetic folder lookups for series tests
 	dropSeed     bool
 	seed         *seedCheckpoint
 	seedVisit    func(seedinventory.Record) error // test observer for pending inventory records
@@ -613,6 +614,9 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 					opts.auto = m.autoSelection(ctx)
 				} else if block.SliceKind == "reconcile" && r.autoSliceEnabled() {
 					opts.auto = m.selectionNames(ctx)
+				}
+				if opts.auto != nil {
+					opts.auto.stat = r.nameStat
 				}
 				if block.SeriesID == nil {
 					opts.ordinaryFallback = &r.dropSeed

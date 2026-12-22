@@ -22,7 +22,7 @@ import (
 type seriesServer struct {
 	limits                    manifestLimits
 	seedNow                   func() time.Time
-	mountStat                 func(string) (os.FileInfo, error)
+	mountStat, nameStat       func(string) (os.FileInfo, error)
 	root, stage, base         string
 	defaultState              bool
 	autoEnabled               bool
@@ -227,7 +227,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
