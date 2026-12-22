@@ -1468,7 +1468,7 @@ describe('Sophos Central: a partner with 1,500 tenants, 600 of them mapped (#816
   }
 
   /** `openAlerts` per mapped tenant; `gone` = they left the list, so each is confirmed by id. */
-  async function run(o: { openAlerts: number; gone: boolean }) {
+  async function run(o: { openAlerts: number; gone: boolean }, sync = syncEdrInventory) {
     const base = fixture('tenants-page.json').items[0];
     const tenants = Array.from({ length: TENANTS }, (_, i) => ({ ...base, id: tenantId(i), name: `Example ${i}` }));
     const sent: number[] = [];
@@ -1513,7 +1513,7 @@ describe('Sophos Central: a partner with 1,500 tenants, 600 of them mapped (#816
     try {
       const started = Date.now();
       let done = false;
-      const job = syncEdrInventory(CONNECTION_ID).then(() => null, (e: unknown) => e).finally(() => { done = true; });
+      const job = sync(CONNECTION_ID).then(() => null, (e: unknown) => e).finally(() => { done = true; });
       while (!done) await vi.advanceTimersToNextTimerAsync();
       const error = await job;
       const busiest = Math.max(...sent.map((t, i) => { let n = 0; while (i + n < sent.length && sent[i + n]! < t + 60_000) n += 1; return n; }));
@@ -1536,6 +1536,15 @@ describe('Sophos Central: a partner with 1,500 tenants, 600 of them mapped (#816
     expect(r.calls).toBe(calls);
     expect(r.busiest).toBeLessThanOrEqual(100);
     expect(r.minutes).toBeLessThanOrEqual(withinMinutes);
+  }, 30_000);
+
+  it('the daily look-back doubles one detection run and stays inside the minute limit', async () => {
+    const r = await run({ openAlerts: 0, gone: false }, syncEdrDetections);
+    expect(r.error).toBeNull();
+    expect(m.persistDetections.mock.calls[0]![2]).toHaveLength(MAPPED_TENANTS);
+    expect(r.calls).toBe(2 * MAPPED_TENANTS);
+    expect(r.busiest).toBeLessThanOrEqual(100);
+    expect(r.minutes).toBeLessThanOrEqual(16);
   }, 30_000);
 
   it('is planned at the recommended 1,000 calls an hour, and still inside the 24 hours after which a tenant reads as stale', () => {

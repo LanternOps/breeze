@@ -31,6 +31,11 @@ const DAY_MS = 86_400_000;
 /** Re-read behind the cursor, for alerts Sophos indexes late. Upserts are idempotent. */
 const OVERLAP_MS = 15 * 60_000;
 const FIRST_SYNC_LOOKBACK_DAYS = 30;
+/**
+ * `raisedAt` is when an alert was triggered, so a device that was offline delivers alerts far behind
+ * the cursor. Once a day a tenant is read again this far back.
+ */
+const LATE_LOOKBACK_DAYS = 7;
 /** By-id reads per re-read call that may confirm an absent alert; the rest wait for the next run. */
 export const SOPHOS_MAX_CLOSURE_CONFIRMATIONS = 5;
 /** What Sophos enforces: these are hard limits. */
@@ -69,17 +74,31 @@ function tenantError(code: string, message: string): EdrProviderRequestError {
 /** Fixed text: the framework shows equal warnings of many tenants once. */
 const ODD_STATUS = 'alerts: unrecognised status kept as open';
 
+const LOOKBACK_CUT_OFF = 'alerts: the daily look-back was cut off at its page limit';
+
 const TOO_MANY = 'Acknowledge alerts that are no longer needed in Sophos Central, then sync again';
 
-/** `{ v: 1, from }`; anything else is a first sync. A cursor from the future is pulled back to now. */
-function parseCursor(raw: string | null, now: Date): Date | null {
+interface AlertCursor { from: Date; lookback: Date | null }
+
+/**
+ * `{ v: 1, from, lookback? }`; anything else is a first sync. A `from` in the future is pulled back
+ * to now. `lookback` is the time of the last daily look-back; missing, unreadable or in the future
+ * means one is due.
+ */
+function parseCursor(raw: string | null, now: Date): AlertCursor | null {
   if (!raw) return null;
   try {
-    const c = z.object({ v: z.literal(1), from: z.iso.datetime() }).safeParse(JSON.parse(raw));
-    return c.success ? new Date(Math.min(Date.parse(c.data.from), now.getTime())) : null;
+    const c = z.object({ v: z.literal(1), from: z.iso.datetime(), lookback: z.iso.datetime().optional().catch(undefined) }).safeParse(JSON.parse(raw));
+    if (!c.success) return null;
+    const lookback = c.data.lookback ? new Date(c.data.lookback) : null;
+    return { from: new Date(Math.min(Date.parse(c.data.from), now.getTime())), lookback: lookback && lookback <= now ? lookback : null };
   } catch {
     return null;
   }
+}
+
+function writeCursor(c: AlertCursor): string {
+  return JSON.stringify({ v: 1, from: c.from.toISOString(), ...(c.lookback ? { lookback: c.lookback.toISOString() } : {}) });
 }
 
 /** Latest `raisedAt` (never past now), or null. */
@@ -196,12 +215,19 @@ export const sophosAdapter: EdrProviderAdapter = {
    * first successful run, so half a back-fill would alert on the other half. Delta: from the cursor
    * minus an overlap. Past the delta cap it returns what it read and continues from there next run,
    * but only when the list is provably oldest first; otherwise it throws and the cursor stays.
+   *
+   * Once a day the tenant is also read 7 days back, for alerts that arrived behind the cursor and
+   * for ones closed here that Sophos lists as open again. That read never moves the forward cursor,
+   * and storing a known alert again notifies nobody (the framework keeps what was notified). An
+   * error in either read fails the tenant, so both are repeated.
    */
   async listDetections(ctx, tenant, cursorRaw, now): Promise<EdrDetectionPage> {
-    const cursor = parseCursor(cursorRaw, now);
+    const stored = parseCursor(cursorRaw, now);
+    const cursor = stored?.from ?? null;
     const from = cursor ? new Date(cursor.getTime() - OVERLAP_MS) : new Date(now.getTime() - FIRST_SYNC_LOOKBACK_DAYS * DAY_MS);
     const maxPages = cursor ? SOPHOS_MAX_PAGES.alertsDelta : SOPHOS_MAX_PAGES.alertsFirstSync;
-    const { alerts, complete } = await clientFor(ctx).listAlerts(refOf(tenant), { from, maxPages });
+    const client = clientFor(ctx);
+    const { alerts, complete } = await client.listAlerts(refOf(tenant), { from, maxPages });
     const newest = newestRaisedAt(alerts, now);
 
     if (!complete) {
@@ -216,7 +242,15 @@ export const sophosAdapter: EdrProviderAdapter = {
       }
     }
 
-    const kept = alerts.filter((a) => alertDisposition(a) === 'detection');
+    // A catch-up that was cut off goes first: the look-back waits for the run that completes it.
+    const lookbackDue = stored !== null && complete && (!stored.lookback || now.getTime() - stored.lookback.getTime() >= DAY_MS);
+    const late = lookbackDue
+      ? await client.listAlerts(refOf(tenant), { from: new Date(now.getTime() - LATE_LOOKBACK_DAYS * DAY_MS), maxPages: SOPHOS_MAX_PAGES.alertsFirstSync })
+      : null;
+    // The later read wins where both returned an alert.
+    const all = [...new Map([...alerts, ...(late?.alerts ?? [])].map((a) => [a.id, a])).values()];
+
+    const kept = all.filter((a) => alertDisposition(a) === 'detection');
     // A warning marks the sync partial, so an alert the overlap reads again does not repeat it.
     const unknown = kept.filter((a) => !isKnownAlertCategory(a.category) && !(cursor && a.raisedAt && new Date(a.raisedAt) <= cursor)).length;
     // Forward only: the overlap can return nothing but alerts older than the cursor.
@@ -225,10 +259,11 @@ export const sophosAdapter: EdrProviderAdapter = {
       : (newest ?? new Date(now.getTime() - OVERLAP_MS));
     return {
       detections: kept.map((a) => toVendorDetection(a, tenant.vendorTenantId)),
-      cursor: JSON.stringify({ v: 1, from: next.toISOString() }),
+      cursor: writeCursor({ from: next, lookback: !stored || lookbackDue ? now : stored.lookback }),
       warnings: [
         ...(unknown > 0 ? [`alerts: ${unknown} alert(s) with an unrecognised category kept`] : []),
         ...(kept.some((a) => alertState(a) === 'unrecognised') ? [ODD_STATUS] : []),
+        ...(late && !late.complete ? [LOOKBACK_CUT_OFF] : []),
       ],
     };
   },

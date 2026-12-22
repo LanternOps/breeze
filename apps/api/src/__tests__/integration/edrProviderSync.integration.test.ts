@@ -1666,6 +1666,59 @@ describe('edr sync — Sophos Central through the real jobs on real rows (W05.2,
     expect((await fx.rows()).map((r) => r.status)).toEqual(['open']);
   });
 
+  runDb('the daily look-back stores late alerts and reopens a wrongly closed one, without a second notification', async () => {
+    const fx = await seedSophos();
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const [known, reopened, late, lateOld] = Array.from({ length: 4 }, () => randomUUID());
+    const listed = [fx.alert(known!, fx.ta, { raisedAt: ago(20) }), fx.alert(reopened!, fx.ta, { raisedAt: ago(48) })];
+    // As the vendor does: only alerts raised at or after `from`.
+    fx.vendor.routes[fx.alerts(HOST_A)] = (c) => sophosPage(listed.filter((a) => a.raisedAt >= c.url.searchParams.get('from')!));
+    const events = () => published.filter((e) => e.type.startsWith('edr.detection_')).length;
+    const row = async (id: string) => (await fx.rows()).find((r) => r.vendor_detection_id === id);
+
+    await syncEdrDetections(fx.connectionId);
+    expect((await fx.rows()).map((r) => r.notified_severity)).toEqual(['high', 'high']);
+    await withSystemDbAccessContext(() => db.execute(sql`
+      UPDATE edr_detections SET status = 'resolved', vendor_status = 'no_longer_listed', resolved_at = now()
+      WHERE connection_id = ${fx.connectionId}::uuid AND vendor_detection_id = ${reopened}`));
+    listed.push(fx.alert(late!, fx.ta, { raisedAt: ago(21) }), fx.alert(lateOld!, fx.ta, { raisedAt: ago(72) }));
+
+    // Inside the day: the forward read does not reach them.
+    await syncEdrDetections(fx.connectionId);
+    expect(await fx.rows()).toHaveLength(2);
+    expect(await row(reopened!)).toMatchObject({ status: 'resolved' });
+
+    // A day later.
+    const aDayLater = () => withSystemDbAccessContext(() => db.execute(sql`
+      UPDATE edr_tenants SET detection_cursor = (detection_cursor::jsonb || jsonb_build_object('lookback', ${ago(25)}::text))::text
+      WHERE id = ${fx.tenantA}::uuid`));
+    await aDayLater();
+    await syncEdrDetections(fx.connectionId);
+    expect(await row(late!)).toMatchObject({ status: 'open', org_id: fx.orgA.id });
+    expect(await row(lateOld!)).toMatchObject({ status: 'open', notified_severity: 'high' });
+    expect(await row(reopened!)).toMatchObject({ status: 'open', resolved_at: null, notified_severity: 'high' });
+    expect(events()).toBe(1); // the late one raised within 24 hours; the known, reopened and older ones are silent
+
+    await aDayLater();
+    await syncEdrDetections(fx.connectionId);
+    expect(events()).toBe(1);
+    expect(await fx.rows()).toHaveLength(4);
+  });
+
+  runDb('an alert Sophos reports as closed is stored resolved on a first sync, and resolves a known one, without a notification', async () => {
+    const fx = await seedSophos();
+    const [first, second] = [randomUUID(), randomUUID()];
+    const updatedAt = new Date(Date.now() - 3_600_000).toISOString();
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([fx.alert(first, fx.ta, { status: 'closed', updatedAt }), fx.alert(second, fx.ta, { status: 'open' })]);
+    await syncEdrDetections(fx.connectionId);
+    const status = async () => new Map((await fx.rows()).map((r) => [r.vendor_detection_id, [r.status, r.vendor_status]]));
+    expect(await status()).toEqual(new Map([[first, ['resolved', 'closed']], [second, ['open', 'open']]]));
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([fx.alert(second, fx.ta, { status: 'closed', updatedAt })]);
+    await syncEdrInventory(fx.connectionId);
+    expect((await status()).get(second)).toEqual(['resolved', 'closed']);
+    expect(published.filter((e) => e.type.startsWith('edr.detection_'))).toHaveLength(0);
+  });
+
   runDb('a rejected host is stored as null, and the next detection run sends nothing for that tenant', async () => {
     const fx = await seedSophos();
     const listed = sophosFixture('tenants-page.json').items[0];

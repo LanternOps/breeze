@@ -156,7 +156,8 @@ describe('endpoints', () => {
 });
 
 describe('listDetections', () => {
-  const cursor = (from: string) => JSON.stringify({ v: 1, from });
+  // The daily look-back has just run: these cases are about the forward read alone.
+  const cursor = (from: string) => JSON.stringify({ v: 1, from, lookback: NOW.toISOString() });
   const run = (routes: Record<string, FakeRoute>, c: string | null) => { const s = setup(routes); return { s, p: sophosAdapter.listDetections(s.ctx, REF, c, NOW) }; };
   const askedFrom = (s: ReturnType<typeof setup>) => s.api()[0]!.url.searchParams.get('from');
 
@@ -245,10 +246,67 @@ describe('listDetections', () => {
   });
 });
 
+describe('listDetections: the daily look-back', () => {
+  const DAY = 24 * 60;
+  const cursor = (from: string, lookback?: string) => JSON.stringify({ v: 1, from, ...(lookback ? { lookback } : {}) });
+  /** A vendor that honours `from`, so a late alert is only seen by a read that reaches back to it. */
+  const vendorWith = (alerts: Array<Record<string, any>>) => setup({
+    [ALERTS]: (c) => page(alerts.filter((a) => a.raisedAt >= c.url.searchParams.get('from')!)),
+  });
+  const read = (s: ReturnType<typeof setup>, c: string | null) => sophosAdapter.listDetections(s.ctx, REF, c, NOW);
+  const froms = (s: ReturnType<typeof setup>) => s.api().map((c) => c.url.searchParams.get('from'));
+
+  it('finds an alert raised behind the cursor, once, and leaves the forward cursor to the forward read', async () => {
+    const s = vendorWith([alert(1, { raisedAt: at(3 * DAY) }), alert(2, { raisedAt: at(110) }), alert(3, { raisedAt: at(50) })]);
+    const r = await read(s, cursor(at(100), at(DAY)));
+    expect(froms(s)).toEqual([at(115), at(7 * DAY)]);
+    expect(r.detections.map((d) => d.vendorDetectionId).sort()).toEqual([uid(1), uid(2), uid(3)]);
+    expect(r).toMatchObject({ cursor: cursor(at(50), NOW.toISOString()), warnings: [] });
+  });
+
+  it.each([
+    ['less than a day ago', at(DAY - 1), 1], ['a day ago', at(DAY), 2], ['in the future', at(-10), 2], ['an unreadable time', 'never', 2], ['never (a cursor from before the look-back)', undefined, 2],
+  ])('last look-back %s (%s): %s read(s)', async (_l, last, reads) => {
+    const s = vendorWith([]);
+    const r = await read(s, cursor(at(100), last));
+    expect(s.api()).toHaveLength(reads);
+    expect(r.cursor).toBe(cursor(at(100), reads === 2 ? NOW.toISOString() : last));
+  });
+
+  it('a first sync already reads further back, so the first look-back is a day later', async () => {
+    const s = vendorWith([]);
+    const r = await read(s, null);
+    expect(s.api()).toHaveLength(1);
+    expect(r.cursor).toBe(cursor(at(15), NOW.toISOString()));
+  });
+
+  it('a catch-up that is itself cut off goes first; the look-back stays due', async () => {
+    const s = setup({ [ALERTS]: (_c, n) => page([alert(n, { raisedAt: at(90 - n) })], `k${n}`) });
+    const r = await read(s, cursor(at(100), at(2 * DAY)));
+    expect(s.api()).toHaveLength(SOPHOS_MAX_PAGES.alertsDelta);
+    expect(JSON.parse(r.cursor!).lookback).toBe(at(2 * DAY));
+  });
+
+  it('past its page cap it keeps what it read, says so once, and waits a day', async () => {
+    const s = setup({ [ALERTS]: (c, n) => (c.url.searchParams.get('from') === at(115) ? page([]) : page([alert(n, { raisedAt: at(5000 - n) })], `k${n}`)) });
+    const r = await read(s, cursor(at(100), at(DAY)));
+    expect(r.detections).toHaveLength(SOPHOS_MAX_PAGES.alertsFirstSync);
+    expect(r.warnings).toEqual(['alerts: the daily look-back was cut off at its page limit']);
+    expect(r.cursor).toBe(cursor(at(100), NOW.toISOString()));
+  });
+
+  it('a look-back that fails, or holds another tenant\'s alert, fails the tenant: cursor and look-back stay due', async () => {
+    const failing = setup({ [ALERTS]: (c) => (c.url.searchParams.get('from') === at(115) ? page([alert(1)]) : { status: 500 }) });
+    expect(await errorOf(read(failing, cursor(at(100), at(DAY))))).toMatchObject({ code: 'vendor_unavailable', scope: 'tenant' });
+    const foreign = setup({ [ALERTS]: (c) => page(c.url.searchParams.get('from') === at(115) ? [] : [alert(1, { tenant: { id: TENANT_B } })]) });
+    expect(await errorOf(read(foreign, cursor(at(100), at(DAY))))).toMatchObject({ scope: 'tenant' });
+  });
+});
+
 describe('listDetections: the alert status, when Sophos sends one', () => {
   const run = (alerts: unknown[], cursorRaw: string | null) => sophosAdapter.listDetections(setup({ [ALERTS]: page(alerts) }).ctx, REF, cursorRaw, NOW);
 
-  it.each([['first sync', null], ['later sync', JSON.stringify({ v: 1, from: at(100) })]])('%s: closed arrives resolved, open and unstated arrive open', async (_l, c) => {
+  it.each([['first sync', null], ['later sync', JSON.stringify({ v: 1, from: at(100), lookback: NOW.toISOString() })]])('%s: closed arrives resolved, open and unstated arrive open', async (_l, c) => {
     const r = await run([alert(1, { status: 'closed', updatedAt: at(5) }), alert(2, { status: 'open' }), alert(3)], c);
     expect(r.detections.map((d) => [d.vendorDetectionId, d.status, d.resolvedAt])).toEqual([
       [uid(1), 'resolved', new Date(at(5))], [uid(2), 'open', null], [uid(3), 'open', null],
