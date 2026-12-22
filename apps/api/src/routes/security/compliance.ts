@@ -335,6 +335,7 @@ complianceRoutes.get(
       return {
         deviceId: row.deviceId,
         deviceName: row.deviceName,
+        deviceDisplayName: row.deviceDisplayName,
         os: row.os,
         adminAccounts: parsed.accounts,
         totalAdmins: parsed.totalAdmins,
@@ -375,6 +376,7 @@ complianceRoutes.get(
         rows.map((row) => ({
           deviceId: row.deviceId,
           deviceName: row.deviceName,
+          deviceDisplayName: row.deviceDisplayName,
           os: row.os,
           adminAccounts: row.adminAccounts,
           totalAdmins: row.totalAdmins,

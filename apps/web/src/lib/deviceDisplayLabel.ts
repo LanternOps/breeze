@@ -20,3 +20,14 @@ export function deviceSecondaryHostname(shown: string, hostname: string | null |
   const host = hostname?.trim();
   return host && host !== shown.trim() ? host : null;
 }
+
+/** One line of running text: the name shown, with the hostname in brackets where it is something else. */
+export function deviceLabelWithHostname(
+  displayName: string | null | undefined,
+  hostname: string | null | undefined,
+  fallback = '',
+): string {
+  const shown = deviceDisplayLabel(displayName, hostname, fallback);
+  const host = deviceSecondaryHostname(shown, hostname);
+  return host ? `${shown} (${host})` : shown;
+}

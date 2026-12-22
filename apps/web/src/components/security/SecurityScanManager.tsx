@@ -23,7 +23,7 @@ import ProgressBar, {
   type ProgressItem,
 } from "../shared/ProgressBar";
 import { DeviceCell } from "../shared/list";
-import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
+import { deviceDisplayLabel, deviceLabelWithHostname, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 type DeviceStatus = {
   deviceId: string;
   deviceName: string;
@@ -599,7 +599,7 @@ export default function SecurityScanManager() {
                   className="rounded-md border bg-muted/30 p-4"
                 >
                   <div className="flex items-center justify-between text-sm font-medium">
-                    <span>{deviceDisplayLabel(scan.deviceDisplayName, scan.deviceName)}</span>
+                    <span>{deviceLabelWithHostname(scan.deviceDisplayName, scan.deviceName)}</span>
                     <span className="capitalize">
                       {t("securitySecurityScanManager.scanTypeLabel", {
                         type: scan.scanType,

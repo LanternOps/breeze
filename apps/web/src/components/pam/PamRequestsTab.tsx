@@ -334,6 +334,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                       {r.remediationApproval && (
                         <RemediationApprovalSummary
                           record={r.remediationApproval}
+                          request={r}
                           matchesCurrent={r.remediationApprovalMatchesCurrent ?? null}
                           compact
                         />

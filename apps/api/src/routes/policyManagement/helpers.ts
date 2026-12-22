@@ -638,6 +638,7 @@ export async function getConfigPolicyNonCompliantDevices(
       lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
       deviceId: devices.id,
       hostname: devices.hostname,
+      displayName: devices.displayName,
     })
     .from(automationPolicyCompliance)
     .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
@@ -654,6 +655,7 @@ export async function getConfigPolicyNonCompliantDevices(
   const deviceMap = new Map<string, {
     deviceId: string;
     deviceName: string;
+    displayName: string | null;
     status: 'non_compliant';
     violations: Array<{
       policyId: string;
@@ -677,6 +679,7 @@ export async function getConfigPolicyNonCompliantDevices(
     const existing = deviceMap.get(row.deviceId) ?? {
       deviceId: row.deviceId,
       deviceName: row.hostname,
+      displayName: row.displayName,
       status: 'non_compliant' as const,
       violations: [],
       lastCheckedAt: row.lastCheckedAt?.toISOString() ?? new Date().toISOString(),

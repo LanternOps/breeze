@@ -343,3 +343,25 @@ describe('GET /password-policy', () => {
     expect(body.data.find((d) => d.deviceId === DEV_ESCROWED)!.checks).toHaveLength(5);
   });
 });
+
+describe('GET /admin-audit device name (#14760)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: DEV_ESCROWED, deviceName: 'pc-01', deviceDisplayName: 'Front Desk' }),
+      statusRow({ deviceId: DEV_BARE, deviceName: 'pc-02', deviceDisplayName: null }),
+    ]);
+  });
+
+  it('gives the display name beside the hostname', async () => {
+    const body = await (await buildApp().request('/admin-audit')).json() as { data: unknown[] };
+    expect(body.data).toEqual([
+      expect.objectContaining({ deviceName: 'pc-01', deviceDisplayName: 'Front Desk' }),
+      expect.objectContaining({ deviceName: 'pc-02', deviceDisplayName: null }),
+    ]);
+  });
+});
