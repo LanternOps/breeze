@@ -788,6 +788,12 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 | The migration waits at most 5 seconds for a lock on `portal_users`. If a long transaction, such as a database dump, holds the table for longer, nothing is changed and the API start fails with `canceling statement due to lock timeout`. The next start tries again; the shipped Compose files restart the API automatically. | Do not upgrade while a long dump or export is running. |
 | With `AUTO_MIGRATE=false`, organization export fails until the migration is applied, because the new release does not know the two columns. | Apply the file with your other migrations, in one transaction (`psql -1`), as the database owner. |
 
+### Unreleased: the viewer's display picker is available to everyone
+
+The display picker in the remote desktop viewer is no longer a preview feature. It appears for every partner when a device reports two or more displays; see [Multi-Display Support](/features/remote-access/#multi-display-support). Viewers 0.132.x and 0.133.0 show it again once the server is upgraded, with no viewer update.
+
+No action is needed. If `BREEZE_PREVIEW_FEATURES` names `remote_multi_monitor`, the key is ignored and the API logs a warning at start: leave it or remove it. A preview switched on for one partner is ignored too.
+
 ### v0.133.0: new Devices list, device chat retired, reviewed device groups
 
 No new required variable: an `.env` from v0.132.1 works unchanged. Read [Before you upgrade to v0.133.0](#before-you-upgrade-to-v01330) first: device chat is retired, a PostgreSQL server you built yourself needs ICU support, saved filters convert to device groups by default, and device groups keyed on device-reported fields run on no device until a person admits devices.

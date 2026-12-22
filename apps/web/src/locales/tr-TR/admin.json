@@ -1575,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "HP garanti toplama",
         "description": "HP garanti ayrıntılarını cihazdan toplayın."
-      },
-      "remote_multi_monitor": {
-        "name": "Ekran seçici (görüntüleyici)",
-        "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
       }
     }
   },

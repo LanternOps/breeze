@@ -12,7 +12,7 @@ Remote desktop sessions use WebRTC as the primary transport. The Breeze server a
 
 The Breeze stack includes a **coturn TURN server** that relays WebRTC traffic when a direct peer-to-peer connection is not possible (symmetric NAT, restrictive firewalls). The API generates short-lived TURN credentials via a shared secret and distributes them to both the viewer and agent during ICE negotiation. See [Environment Variables](/deploy/environment/#webrtc--turn) for configuration.
 
-If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, and no low-latency cursor streaming.
+If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, no multi-monitor switching, and no low-latency cursor streaming.
 
 <Aside>
   Multi-factor authentication (MFA) is required for all remote access sessions. Your role must also include the `remote:access` permission — see **Settings → Roles** if session creation returns "Access denied."
@@ -136,9 +136,13 @@ In headless mode, all desktop and screenshot commands are routed through IPC to 
   If no Helper process is connected when a remote desktop session is requested in headless mode, the agent returns an error immediately rather than streaming zero frames.
 </Aside>
 
-### Displays
+### Multi-Display Support
 
-The viewer shows one display of the target device per session.
+The viewer shows one display of the target device at a time. When a Windows or Linux device reports two or more displays over WebRTC, the viewer toolbar has one numbered button per display. Point at a button to see the display's name and resolution, and select it to switch to that display.
+
+- **Windows:** the list holds the displays of the default graphics adapter. A display connected to a second graphics adapter is not listed.
+- **macOS:** the picker is not offered, because the agent reports a single display.
+- **WebSocket fallback:** the picker is not offered.
 
 ### Adaptive Bitrate
 
@@ -790,8 +794,9 @@ The viewer handles both. The first is detected before connecting, so WebRTC is s
 |---|---|
 | Screen view, keyboard, mouse | Remote audio |
 | Paste as keystrokes | Clipboard sync |
-| Quality, scale and FPS limit | Bitrate control |
-| Reconnect, session end | Secure attention sequence (Ctrl+Alt+Del) |
+| Quality, scale and FPS limit | Multi-monitor switching |
+| Reconnect, session end | Bitrate control |
+| | Secure attention sequence (Ctrl+Alt+Del) |
 | | Switching between user sessions |
 | | Low-latency cursor streaming |
 

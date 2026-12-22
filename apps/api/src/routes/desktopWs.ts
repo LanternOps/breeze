@@ -119,6 +119,13 @@ import {
   unresolvedPartnerDecision,
 } from '../services/partnerTrust';
 
+// Listed in every connect exchange answer, whatever is previewed. The display picker is generally
+// available and has no maturity registry entry, but the installed viewers 0.132.x and 0.133.0 show
+// it, ask for the display list and switch displays only when the answer's previewFeatures names
+// this key. Without it they hide the picker (#15033). Later viewers do not read it. Remove it only
+// when viewers 0.132.x and 0.133.0 are no longer supported.
+const ALWAYS_LISTED_VIEWER_FEATURES = ['remote_multi_monitor'] as const;
+
 // Zod validation for desktop user messages.
 // Exported for desktopWs_inputSchema.test.ts, which asserts this enum covers
 // every input kind the Viewer's sendInputFn (packages/remote-desktop-ui/src/
@@ -1951,9 +1958,8 @@ export function createDesktopWsRoutes(
         osType: live.device.osType ?? null,
         // Hidden features previewed for this device's partner: the server-wide list (as /config
         // publishes it) plus the preview features switched on for that partner, whatever the session's scope.
-        // A failed lookup gives the server-wide list. The viewer reads it to decide which optional
-        // controls to show; an older API omits it, which the viewer treats as none.
-        previewFeatures: await previewKeysForDevice(session.deviceId),
+        // A failed lookup gives the server-wide list. ALWAYS_LISTED_VIEWER_FEATURES come first.
+        previewFeatures: [...ALWAYS_LISTED_VIEWER_FEATURES, ...await previewKeysForDevice(session.deviceId)],
       };
 
       return c.json(result);
