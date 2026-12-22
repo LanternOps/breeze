@@ -1,24 +1,25 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import { type ConnectionParams, type RemoteDesktopHost } from '@breeze/remote-desktop-ui';
-import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '@breeze/remote-desktop-ui';
-import { createSessionHangUp, hangUpThenClose } from '@breeze/remote-desktop-ui';
-import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '@breeze/remote-desktop-ui';
-import { IceFailureBudget, neverConnectedStopStep } from '@breeze/remote-desktop-ui';
-import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '@breeze/remote-desktop-ui';
+import { type ConnectionParams } from '../protocol';
+import { type RemoteDesktopHost } from '../host';
+import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
+import { createSessionHangUp, hangUpThenClose } from '../sessionHangUp';
+import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../webrtc';
+import { IceFailureBudget, neverConnectedStopStep } from '../iceFailure';
+import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../sessionEnd';
 import {
   startRevocationLeaseRenewal,
   LEASE_LOST_MESSAGE,
-} from '@breeze/remote-desktop-ui';
-import { connectWebRTC as connectWebRTCTransport, type WebRTCSessionWrapper } from '@breeze/remote-desktop-ui';
-import { connectWebSocket as connectWebSocketTransport, type WebSocketSessionWrapper } from '@breeze/remote-desktop-ui';
-import { capabilitiesFor, type TransportCapabilities } from '@breeze/remote-desktop-ui';
+} from '../revocationLease';
+import { connectWebRTC as connectWebRTCTransport, type WebRTCSessionWrapper } from '../transports/webrtc';
+import { connectWebSocket as connectWebSocketTransport, type WebSocketSessionWrapper } from '../transports/websocket';
+import { capabilitiesFor, type TransportCapabilities } from '../transports/types';
 // VncSessionWrapper is type-only — no runtime import (avoids bundling novnc into the main chunk).
 // connectVnc is loaded dynamically inside connectVncTransport so novnc's top-level await
 // is deferred until the VNC path is actually invoked.
-import type { VncSessionWrapper } from '@breeze/remote-desktop-ui/transports/vnc';
-import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo } from '@breeze/remote-desktop-ui';
-import { pollDesktopAccess } from '@breeze/remote-desktop-ui';
-import { createAttemptGeneration } from '@breeze/remote-desktop-ui';
+import type { VncSessionWrapper } from '../transports/vnc';
+import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo } from '../tunnel';
+import { pollDesktopAccess } from '../desktopAccess';
+import { createAttemptGeneration } from '../attemptGeneration';
 import {
   mapKey,
   getModifiers,
@@ -28,16 +29,16 @@ import {
   extendedKeyFields,
   keyNameModeFor,
   resolveKeyUpName,
-} from '@breeze/remote-desktop-ui';
-import { sendPasteText, pasteFailureMessage } from '@breeze/remote-desktop-ui';
-import { createInputCapabilitiesGate } from '@breeze/remote-desktop-ui';
-import { InputSequencer } from '@breeze/remote-desktop-ui';
-import { ReliableInputRouter } from '@breeze/remote-desktop-ui';
-import { GeometryHold } from '@breeze/remote-desktop-ui';
-import { DEFAULT_WHEEL_ACCUMULATOR, wheelDeltaToSteps } from '@breeze/remote-desktop-ui';
-import { ClipboardSync, type ClipboardSyncState } from '@breeze/remote-desktop-ui';
-import { clipboardFailureMessage, type ClipboardChipInput } from '@breeze/remote-desktop-ui';
-import { parseClipboardPolicy, type VncClipboardState } from '@breeze/remote-desktop-ui';
+} from '../keymap';
+import { sendPasteText, pasteFailureMessage } from '../pasteText';
+import { createInputCapabilitiesGate } from '../inputCapabilities';
+import { InputSequencer } from '../inputSequencer';
+import { ReliableInputRouter } from '../reliableInput';
+import { GeometryHold } from '../geometryHold';
+import { DEFAULT_WHEEL_ACCUMULATOR, wheelDeltaToSteps } from '../wheel';
+import { ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
+import { clipboardFailureMessage, type ClipboardChipInput } from '../clipboardChip';
+import { parseClipboardPolicy, type VncClipboardState } from '../vncClipboard';
 import {
   detectViewerOs,
   defaultRemapCmdCtrl,
@@ -49,13 +50,13 @@ import {
   isPasteChord,
   isCopyChord,
   countsAsOperatorInput,
-} from '@breeze/remote-desktop-ui';
-import { isServiceModeRefusal, serviceModeRefusalMessage } from '@breeze/remote-desktop-ui';
-import { shouldAutoHandoffToVnc, shouldAutoHandoffToWebRTC } from '@breeze/remote-desktop-ui';
-import { startFrameCounter } from '@breeze/remote-desktop-ui';
-import { mediaFocusRing, videoHasFrame } from '@breeze/remote-desktop-ui';
-import { createStatsReporter } from '@breeze/remote-desktop-ui';
-import { suppressedByViewOnly } from '@breeze/remote-desktop-ui';
+} from '../inputSafety';
+import { isServiceModeRefusal, serviceModeRefusalMessage } from '../serviceModeRefusal';
+import { shouldAutoHandoffToVnc, shouldAutoHandoffToWebRTC } from '../autoHandoff';
+import { startFrameCounter } from '../frameCounter';
+import { mediaFocusRing, videoHasFrame } from '../mediaFocusRing';
+import { createStatsReporter } from '../statsReporter';
+import { suppressedByViewOnly } from '../viewOnly';
 import {
   INITIAL_BLOCK_LOCAL_INPUT,
   BLOCK_LOCAL_INPUT_REPLY_TIMEOUT_MS,
@@ -65,20 +66,20 @@ import {
   blockLocalInputTimedOut,
   parseBlockLocalInputResult,
   type BlockLocalInputState,
-} from '@breeze/remote-desktop-ui';
-import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '@breeze/remote-desktop-ui';
-import type { StatsSample } from '@breeze/remote-desktop-ui';
-import { statsOverlayRows } from '@breeze/remote-desktop-ui';
-import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '@breeze/remote-desktop-ui';
-import { DEFAULT_KEYBOARD_MODE, effectiveKeyboardMode, keyboardModeSupport, type KeyboardMode } from '@breeze/remote-desktop-ui';
-import { CompositionCapture, deliverComposedText } from '@breeze/remote-desktop-ui';
-import { captureFramePng, screenshotFailureMessage } from '@breeze/remote-desktop-ui';
+} from '../blockLocalInput';
+import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '../displayScaling';
+import type { StatsSample } from '../statsReporter';
+import { statsOverlayRows } from '../statsOverlay';
+import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../devicePrefs';
+import { DEFAULT_KEYBOARD_MODE, effectiveKeyboardMode, keyboardModeSupport, type KeyboardMode } from '../keyboardMode';
+import { CompositionCapture, deliverComposedText } from '../compositionCapture';
+import { captureFramePng, screenshotFailureMessage } from '../screenshot';
 import {
   createKeyboardLockController,
   getKeyboardLockApi,
   shouldLockKeyboard,
   type KeyboardLockController,
-} from '@breeze/remote-desktop-ui';
+} from '../keyboardLock';
 import ViewerToolbar from './ViewerToolbar';
 import { ImeCaptureInput } from './ImeCaptureInput';
 import CredentialsPromptModal from './CredentialsPromptModal';
@@ -527,7 +528,7 @@ export default function DesktopViewer({ params, host, onDisconnect, onError }: P
     try {
       // Lazy-load the VNC transport so novnc (which uses top-level await) is only
       // bundled into a separate async chunk and doesn't land in the main bundle.
-      const { connectVnc } = await import('@breeze/remote-desktop-ui/transports/vnc');
+      const { connectVnc } = await import('../transports/vnc');
       if (isStale()) return false;
       // Set transport BEFORE RFB construction so the container <div> is visible
       // (the JSX hides it with `hidden` when transport !== 'vnc'). Otherwise RFB

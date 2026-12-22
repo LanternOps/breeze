@@ -100,12 +100,12 @@ for (const [paths, on] of [
   // dockerfileWorkspaceManifests / dockerfileOpensslUpgrade / image-scan suites.
   [['apps/m365-graph-read-executor/Dockerfile'], ['m365', 'api']],
   [['apps/excel-addin/package.json'], ['addins', 'api']],
-  // Rust / Tauri apps. desktopWs_inputSchema.test.ts (test-api) reads apps/viewer/src.
+  // Rust / Tauri apps. apps/viewer/src also still sets the api area.
   [['apps/helper/src-tauri/src/main.rs'], ['rust']],
   [['apps/viewer/src-tauri/src/main.rs'], ['rust']],
-  [['apps/viewer/src/components/DesktopViewer.tsx'], ['rust', 'api']],
-  // desktopWs_inputSchema.test.ts also reads packages/remote-desktop-ui/src/paste.ts; packages/** sets every area.
-  [['packages/remote-desktop-ui/src/paste.ts'], ['api', 'web', 'portal', 'addins', 'm365', 'rust']],
+  [['apps/viewer/src/App.tsx'], ['rust', 'api']],
+  // desktopWs_inputSchema.test.ts (test-api) reads DesktopViewer.tsx and paste.ts there; packages/** sets every area.
+  [['packages/remote-desktop-ui/src/components/DesktopViewer.tsx'], ['api', 'web', 'portal', 'addins', 'm365', 'rust']],
   [['Cargo.lock'], ['rust']],
   [['rust-toolchain.toml'], ['rust']],
   // Mobile has its own gate (mobile-native-changes); no area job reads it except
@@ -379,7 +379,6 @@ test('cross-area scan finds the known references (guards against a vacuous scan)
     'api agent/installer',
     'api agent/installer/breeze.wxs',
     'api apps/web/src/components/ai-risk/tierConfig',
-    'api apps/viewer/src',
     'api apps/portal/src',
     'portal apps/api/src/routes/portal/tickets.ts',
     'web apps/api/src/services/accounting/types.ts',

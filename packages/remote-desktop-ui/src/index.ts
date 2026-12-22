@@ -8,6 +8,7 @@ export * from './blockLocalInput';
 export * from './clipboardChip';
 export * from './clipboardChunk';
 export * from './clipboardSync';
+export { default as DesktopViewer } from './components/DesktopViewer';
 export * from './compositionCapture';
 export * from './desktopAccess';
 export * from './devicePrefs';

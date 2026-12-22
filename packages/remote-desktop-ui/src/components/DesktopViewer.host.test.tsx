@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectionParams, RemoteDesktopHost } from '@breeze/remote-desktop-ui';
+import type { ConnectionParams } from '../protocol';
+import type { RemoteDesktopHost } from '../host';
 
 const mocks = vi.hoisted(() => ({
   exchangeDesktop: vi.fn(),
@@ -9,13 +10,16 @@ const mocks = vi.hoisted(() => ({
   connectWebSocket: vi.fn(),
   connectVnc: vi.fn(),
 }));
-vi.mock('@breeze/remote-desktop-ui', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@breeze/remote-desktop-ui')>()),
+vi.mock('../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api')>()),
   exchangeDesktopConnectCode: mocks.exchangeDesktop,
   exchangeVncConnectCode: mocks.exchangeVnc,
+}));
+vi.mock('../transports/websocket', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../transports/websocket')>()),
   connectWebSocket: mocks.connectWebSocket,
 }));
-vi.mock('@breeze/remote-desktop-ui/transports/vnc', () => ({ connectVnc: mocks.connectVnc }));
+vi.mock('../transports/vnc', () => ({ connectVnc: mocks.connectVnc }));
 
 import DesktopViewer from './DesktopViewer';
 
@@ -136,7 +140,7 @@ describe('DesktopViewer and its host (#12355)', () => {
   async function connected(sessionId: string) {
     mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'tok', hostname: 'PC-1', osType: 'windows' });
     const sent: unknown[] = [];
-    let transport!: Parameters<typeof import('@breeze/remote-desktop-ui').connectWebSocket>[1];
+    let transport!: Parameters<typeof import('../transports/websocket').connectWebSocket>[1];
     mocks.connectWebSocket.mockImplementationOnce(async (_auth, callbacks) => {
       transport = callbacks;
       callbacks.onConnected({ hostname: 'PC-1' });

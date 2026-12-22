@@ -123,7 +123,7 @@ import { desktopInputEvent } from './desktopWs';
 // -------------------------------------------------------------------
 // Derive the real set of input kinds the Viewer emits, straight from its
 // source, rather than hardcoding a list here that could silently drift out
-// of sync with apps/viewer.
+// of sync with the viewer.
 //
 // Two sources feed the WS input channel (`wsSession.inputChannel.send`,
 // inside `sendInputFn` in DesktopViewer.tsx — it branches on transport but
@@ -158,11 +158,10 @@ function readTypeLiterals(source: string, re: RegExp): Set<string> {
 
 function readViewerEmittedInputKinds(): string[] {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  // apps/api/src/routes -> apps/viewer/src/... (component) and packages/remote-desktop-ui/src/... (libraries)
-  const viewerRoot = path.resolve(here, '../../../viewer/src');
+  // apps/api/src/routes -> packages/remote-desktop-ui/src/... (the component and its libraries)
   const uiRoot = path.resolve(here, '../../../../packages/remote-desktop-ui/src');
 
-  const desktopViewerSource = readFileSync(path.join(viewerRoot, 'components/DesktopViewer.tsx'), 'utf8');
+  const desktopViewerSource = readFileSync(path.join(uiRoot, 'components/DesktopViewer.tsx'), 'utf8');
   // Quote- and property-order-agnostic within each sendInputFn({...}) call.
   // The optional `[^{}]*?` prefix admits a conditional argument such as the
   // wheel handler's `sendInputFn(stepsX !== 0 ? { type: 'mouse_scroll', ... }
