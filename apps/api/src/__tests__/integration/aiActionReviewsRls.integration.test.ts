@@ -1,6 +1,6 @@
 /**
  * AI auto mode, wave 1 (#11990): `ai_action_reviews` against real Postgres
- * (migrations/2027-02-27-100000-ai-action-reviews.sql).
+ * (migrations/2027-02-27-120000-ai-action-reviews.sql).
  *
  * `rls-coverage` proves the table is registered; this is the functional proof:
  * a cross-org forge is refused, another org reads nothing, one review per

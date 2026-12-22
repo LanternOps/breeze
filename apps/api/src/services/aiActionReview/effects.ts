@@ -307,8 +307,7 @@ const FILES: readonly EffectEntry[] = [
   file('delete', 'Deletes a file or folder on one device: to the agent\'s trash, or for good when `permanent` is set.', 'high',
     noUndo('Nothing restores from the agent trash in this tool, and a permanent delete has no way back.')),
   file('mkdir', 'Creates a folder on one device.', 'medium', { kind: 'available', how: 'Delete the empty folder.' }),
-  // Replaces an existing destination (agent/internal/remote/tools/fileops.go:1934-2020). As written today the call
-  // cannot succeed: the handler sends `path`, the agent requires `oldPath` (aiToolsFilesystem.ts:432-436).
+  // Replaces an existing destination (RenameFile, agent/internal/remote/tools/fileops.go).
   file('rename', 'Moves or renames a file or folder on one device, replacing anything already at the new path.', 'high',
     noUndo('A replaced destination is not kept.')),
 ];

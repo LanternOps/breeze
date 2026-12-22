@@ -7,7 +7,7 @@ import { organizations } from './orgs';
 /**
  * AI auto mode, wave 1 (#11990): what the action reviewer would have answered
  * for a tool call a person had already decided
- * (migrations/2027-02-27-100000-ai-action-reviews.sql).
+ * (migrations/2027-02-27-120000-ai-action-reviews.sql).
  *
  * Tenancy shape 1 on the SESSION's org. A record, not configuration, so there
  * is no partner-wide form. Nothing reads it on the request path: only
