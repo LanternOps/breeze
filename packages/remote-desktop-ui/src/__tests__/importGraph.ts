@@ -14,7 +14,7 @@ export interface ImportGraphOptions {
 
 const SUFFIXES = ['', '.ts', '.tsx', `${sep}index.ts`, `${sep}index.tsx`];
 
-/** Every module a file names: imports, re-exports, import types, import() and require(). */
+/** Every module a file names: imports, re-exports, import types, import() and require(). Null for one no string names. */
 function specifiersOf(path: string, text: string): Array<string | null> {
   const found: Array<string | null> = [];
   const add = (node: ts.Node | undefined) =>
@@ -26,6 +26,8 @@ function specifiersOf(path: string, text: string): Array<string | null> {
     else if (ts.isImportTypeNode(node)) add(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined);
     else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
       || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) add(node.arguments[0]);
+    // import.meta.glob takes patterns, so what it reaches is not named either.
+    else if (ts.isPropertyAccessExpression(node) && ts.isMetaProperty(node.expression) && node.name.text.startsWith('glob')) add(undefined);
     ts.forEachChild(node, visit);
   };
   visit(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, false));
@@ -49,7 +51,7 @@ export function importProblems({ srcDir, roots, read, allows }: ImportGraphOptio
   for (let next = queue.shift(); next; next = queue.shift()) {
     const { path, chain } = next;
     const text = read(path);
-    if (text === null || !/\.tsx?$/.test(path)) continue;
+    if (text === null || !/\.[cm]?[jt]sx?$/.test(path)) continue;
     for (const specifier of specifiersOf(path, text)) {
       if (specifier === null) {
         problems.push(`${chain} -> a computed import`);

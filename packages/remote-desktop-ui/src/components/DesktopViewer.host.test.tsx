@@ -190,7 +190,7 @@ describe('DesktopViewer and its host (#12355)', () => {
     const { host, sent } = await connected('s5');
     vi.mocked(host.readPasteText).mockResolvedValue('ab');
     await act(async () => { button('Paste Text').click(); });
-    // The paste first waits a moment for the agent's input capabilities.
+    // The paste runs on after the click.
     await act(async () => {
       await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 3000 });
     });

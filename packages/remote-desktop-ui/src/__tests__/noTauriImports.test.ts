@@ -16,7 +16,11 @@ const files = readdirSync(srcDir, { recursive: true, encoding: 'utf8' })
 
 const manifest = JSON.parse(readFileSync(join(srcDir, '..', 'package.json'), 'utf8')) as
   Partial<Record<'dependencies' | 'peerDependencies' | 'devDependencies', Record<string, string>>>;
-const runtimeDependencies = Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
+// A workspace package is our own code, which could bring Tauri in, and this check
+// does not look inside packages. Adding one needs a decision here first.
+const runtimeDependencies = Object.entries({ ...manifest.dependencies, ...manifest.peerDependencies })
+  .filter(([, version]) => !version.startsWith('workspace:'))
+  .map(([name]) => name);
 const testDependencies = [...runtimeDependencies, ...Object.keys(manifest.devDependencies ?? {})];
 const isTestCode = (path: string) => /\.test\.tsx?$/.test(path) || path.includes('__tests__');
 
@@ -91,10 +95,19 @@ describe('remote-desktop-ui import graph', () => {
     ]);
   });
 
+  it('follows a module whatever its script extension', () => {
+    expect(problemsOf({
+      'Component.tsx': "import { prefs } from './prefs.mts';",
+      'prefs.mts': "export { openStore as prefs } from '../../../apps/viewer/src/lib/store';",
+      '../../../apps/viewer/src/lib/store.ts': store,
+    })).toContain(`Component.tsx -> ./prefs.mts -> ../../../apps/viewer/src/lib/store -> ${TAURI_SCOPE}plugin-store`);
+  });
+
   it.each([
     ['a dynamic import', `export const load = () => import('${TAURI_SCOPE}plugin-store');`, `${TAURI_SCOPE}plugin-store`],
     ['an undeclared package', "import 'left-pad';", 'left-pad'],
     ['a computed import', 'export const load = (name: string) => import(name);', 'a computed import'],
+    ['import.meta.glob', "export const all = import.meta.glob('../../../apps/viewer/src/lib/*.ts');", 'a computed import'],
   ])('reports %s', (_what, text, problem) => {
     expect(problemsOf({ 'Component.tsx': text })).toEqual([`Component.tsx -> ${problem}`]);
   });
