@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceActions from './InvoiceActions';
@@ -154,6 +154,63 @@ describe('InvoiceActions — issue flows', () => {
     });
     expect(fetchMock.mock.calls.some((c) => c[0] === '/invoices/inv-1/issue')).toBe(false);
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  describe('the device appendix box when the partner default could not be read', () => {
+    let partner: () => Promise<Response>;
+    const sentBody = () => {
+      const call = fetchMock.mock.calls.find((c) => c[0] === '/invoices/inv-1/send');
+      return call ? JSON.parse(String((call[1] as RequestInit).body)) : undefined;
+    };
+    beforeEach(() => {
+      partner = async () => json(null, false, 500);
+      fetchMock.mockImplementation(async (input: string, opts?: RequestInit) => {
+        if (input === '/orgs/partners/me') return partner();
+        if (input === '/orgs/organizations/org-1') return json({ billingContact: { email: 'ap@acme.test' } });
+        if (input === '/invoices/inv-1/send' && opts?.method === 'POST') return json({ data: { emailed: true } });
+        return json({ data: {} });
+      });
+    });
+
+    it('says so and sends the choice shown', async () => {
+      render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      expect(await screen.findByTestId('invoice-send-appendix-unread')).toHaveTextContent('could not be read');
+      expect(screen.getByTestId('invoice-send-include-device-appendix')).not.toBeChecked();
+      await waitFor(() => expect(screen.getByTestId('invoice-send-to')).toHaveValue('ap@acme.test'));
+      fireEvent.click(screen.getByTestId('invoice-issue-send-confirm'));
+      await waitFor(() => expect(sentBody()).toMatchObject({ includeDeviceAppendix: false }));
+    });
+
+    it('Retry reads the default again and keeps what was typed', async () => {
+      render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      const note = await screen.findByTestId('invoice-send-appendix-unread');
+      fireEvent.change(screen.getByTestId('invoice-send-message'), { target: { value: 'Hello' } });
+      partner = async () => json({ invoiceDeviceAppendix: true });
+      fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByTestId('invoice-send-include-device-appendix')).toBeChecked());
+      expect(screen.queryByTestId('invoice-send-appendix-unread')).toBeNull();
+      expect(screen.getByTestId('invoice-send-message')).toHaveValue('Hello');
+    });
+
+    it('a choice already made survives Retry', async () => {
+      render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      const note = await screen.findByTestId('invoice-send-appendix-unread');
+      fireEvent.click(screen.getByTestId('invoice-send-include-device-appendix'));
+      partner = async () => json({ invoiceDeviceAppendix: false });
+      fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.queryByTestId('invoice-send-appendix-unread')).toBeNull());
+      expect(screen.getByTestId('invoice-send-include-device-appendix')).toBeChecked();
+    });
+
+    it('a choice stored on the draft wins over the partner default', async () => {
+      partner = async () => json({ invoiceDeviceAppendix: false });
+      render(<InvoiceActions detail={detail([visibleLine], { deviceAppendix: true })} onChanged={vi.fn()} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      expect(await screen.findByTestId('invoice-send-include-device-appendix')).toBeChecked();
+    });
   });
 
   it('Issue & Send shows a WARNING toast (not error) when nothing was emailed (emailed:false)', async () => {

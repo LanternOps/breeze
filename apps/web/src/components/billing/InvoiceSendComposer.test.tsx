@@ -11,7 +11,7 @@ const onSend = vi.fn();
 const props = {
   open: true, onClose: vi.fn(), sending: false, onSend, orgId: 'o1',
   invoiceNumber: null, title: 'Send invoice', intro: 'Review', confirmLabel: 'Send', sendingLabel: 'Sending…',
-  partnerDeviceAppendix: true,
+  defaultDeviceAppendix: true,
 };
 
 beforeEach(() => {
@@ -44,13 +44,13 @@ describe('invoiceEmailSubjectPreview', () => {
 });
 
 describe('InvoiceSendComposer device appendix (#3205 W07)', () => {
-  it('defaults to the partner setting and sends the field ONLY when changed', async () => {
+  it('starts at the partner setting and always sends what the box shows', async () => {
     render(<InvoiceSendComposer {...props} />);
     const box = screen.getByTestId('invoice-send-include-device-appendix') as HTMLInputElement;
     expect(box.checked).toBe(true);
     await waitFor(() => expect(screen.getByTestId('invoice-send-to')).toHaveValue('billing@example.test'));
     await userEvent.click(screen.getByTestId('invoice-send-confirm'));
-    expect(onSend.mock.calls[0]![0]).not.toHaveProperty('includeDeviceAppendix');
+    expect(onSend.mock.calls[0]![0]).toMatchObject({ includeDeviceAppendix: true });
     onSend.mockClear();
     await userEvent.click(box);
     await userEvent.click(screen.getByTestId('invoice-send-confirm'));

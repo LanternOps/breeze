@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { getDeviceRoleLabel } from '../../lib/deviceRoles';
 import { useHashState } from '../../lib/useHashState';
+import ReadFailed from '../shared/ReadFailed';
 import type { InvoiceLine, InvoiceLineDevice } from './invoiceTypes';
 
 export interface InvoiceLineDevicesResult {
@@ -81,8 +82,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
   });
 
   const load = useCallback(async (cursor?: string) => {
-    if (!cursor && state.status !== 'idle') return;
-    if (!cursor) setState((s) => ({ ...s, status: 'loading' }));
+    setState((s) => ({ ...s, status: 'loading' }));
     try {
       const data = await fetchInvoiceLineDevices(invoiceId, line.id, { limit: 100, cursor });
       setState((s) => ({
@@ -94,7 +94,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
     } catch {
       setState((s) => ({ ...s, status: 'error' }));
     }
-  }, [invoiceId, line.id, state.status]);
+  }, [invoiceId, line.id]);
 
   useEffect(() => {
     if (open && state.status === 'idle') void load();
@@ -105,7 +105,11 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
   const toggle = () => {
     const next = new Set(openIds);
     if (next.has(line.id)) next.delete(line.id);
-    else next.add(line.id);
+    else {
+      next.add(line.id);
+      // Opening the line again after a failure reads again, from where it stopped.
+      if (state.status === 'error') void load(state.nextCursor ?? undefined);
+    }
     writeOpenIds(next);
     setOpenIds(next);
   };
@@ -145,18 +149,12 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
       {open && (
         <div className="mt-2 min-w-[28rem] rounded-md border bg-background p-2">
           <p className="px-2 pb-1 text-xs font-semibold">{t('invoiceDetail.devices.title')}</p>
-          {state.status === 'loading' && <p className="px-2 py-2 text-xs text-muted-foreground">…</p>}
-          {state.status === 'error' && (
-            <p className="px-2 py-2 text-xs text-destructive" data-testid={`invoice-line-devices-error-${line.id}`}>
-              {t('invoiceDetail.devices.loadError')}
-            </p>
-          )}
           {state.status === 'ready' && state.devices.length === 0 && (
             <p className="px-2 py-2 text-xs text-muted-foreground" data-testid={`invoice-line-devices-empty-${line.id}`}>
               {t('invoiceDetail.devices.empty')}
             </p>
           )}
-          {state.status === 'ready' && state.devices.length > 0 && (
+          {state.devices.length > 0 && (
             <>
               <table className="w-full text-xs" data-testid={`invoice-line-devices-${line.id}`}>
                 <thead>
@@ -178,11 +176,11 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
                   </table>
                 </div>
               )}
-              {state.devices.length < state.total && (
+              {state.status !== 'error' && state.devices.length < state.total && (
                 <button
                   type="button"
                   onClick={() => state.nextCursor && void load(state.nextCursor)}
-                  disabled={!state.nextCursor}
+                  disabled={!state.nextCursor || state.status === 'loading'}
                   data-testid={`invoice-line-devices-showing-${line.id}`}
                   className="mt-2 px-2 text-xs text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
                 >
@@ -190,6 +188,19 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
                 </button>
               )}
             </>
+          )}
+          {state.status === 'loading' && (
+            <p role="status" className="px-2 py-2 text-xs text-muted-foreground">{t('common:states.loading')}</p>
+          )}
+          {/* Below the rows already read: a failed later page takes nothing away. */}
+          {state.status === 'error' && (
+            <div className="px-2 py-2">
+              <ReadFailed
+                testId={`invoice-line-devices-error-${line.id}`}
+                message={t(state.devices.length > 0 ? 'invoiceDetail.devices.loadMoreError' : 'invoiceDetail.devices.loadError')}
+                onRetry={() => void load(state.nextCursor ?? undefined)}
+              />
+            </div>
           )}
         </div>
       )}

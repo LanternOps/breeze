@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "Maximal {{max}} Adressen.",
       "recipientRequired": "Mindestens einen Empfänger angeben.",
       "noBillingContactHint": "Dieses Unternehmen hat noch keinen Rechnungskontakt – <orgLink>einen hinzufügen</orgLink> oder oben eine Adresse eingeben.",
-      "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung."
+      "payLinkNote": "Die E-Mail enthält einen sicheren Link, über den Ihr Kunde diese Rechnung ansehen, herunterladen und bezahlen kann — ohne Anmeldung.",
+      "deviceAppendixUnread": "Ihre Standardeinstellung hierfür konnte nicht gelesen werden. Die Rechnung wird genau so versendet, wie dieses Kästchen es zeigt."
     },
     "copyInvoiceLink": "Rechnungslink kopieren",
     "copyInvoiceLinkTitle": "Kopiert den Ansichts- und Zahlungslink für den Kunden — keine Anmeldung nötig",
@@ -2187,7 +2188,8 @@
       "showing": "{{shown}} von {{total}} werden angezeigt",
       "flaggedHeading": "Markiert, nicht abgerechnet",
       "empty": "Für diese Position wurden keine Geräte gezählt.",
-      "loadError": "Die Geräteliste konnte nicht geladen werden."
+      "loadError": "Die Geräteliste konnte nicht geladen werden.",
+      "loadMoreError": "Weitere Geräte konnten nicht geladen werden."
     },
     "paymentMethods": {
       "cash": "Bargeld",
@@ -2243,7 +2245,9 @@
       "overpayment": "Der Betrag übersteigt den offenen Saldo ({{balance}}).",
       "fillLabel": "Betrag übernehmen",
       "fillDeposit": "Anzahlung ({{amount}})",
-      "fillBalance": "Gesamter Restbetrag ({{amount}})"
+      "fillBalance": "Gesamter Restbetrag ({{amount}})",
+      "refreshFailed": "Die Zahlungen konnten nicht erneut gelesen werden. Diese Liste ist möglicherweise veraltet.",
+      "staleBalance": "Der Saldo von {{balance}} ist möglicherweise veraltet: Diese Rechnung konnte nicht erneut gelesen werden. Prüfen Sie, ob die Zahlung bereits erfasst ist."
     },
     "requestPayment": {
       "invoiceSent": "Rechnung verschickt",
@@ -2328,6 +2332,10 @@
       "editor": "Herausgeber",
       "preview": "Vorschau",
       "detail": "Detailliert"
+    },
+    "stale": {
+      "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
+      "unknown": "Diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
     }
   },
   "invoicesPage": {

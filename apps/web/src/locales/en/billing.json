@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "Up to {{max}} addresses.",
       "recipientRequired": "Add at least one recipient.",
       "noBillingContactHint": "This company has no billing contact yet — <orgLink>add one</orgLink> or type an address above.",
-      "payLinkNote": "The email includes a secure link your customer can use to view, download, and pay this invoice — no sign-in needed."
+      "payLinkNote": "The email includes a secure link your customer can use to view, download, and pay this invoice — no sign-in needed.",
+      "deviceAppendixUnread": "Your default for this could not be read. The invoice goes out exactly as this box shows."
     },
     "copyInvoiceLink": "Copy invoice link",
     "copyInvoiceLinkTitle": "Copies the customer's view & pay link — no sign-in needed",
@@ -2187,7 +2188,8 @@
       "showing": "Showing {{shown}} of {{total}}",
       "flaggedHeading": "Flagged, not billed",
       "empty": "No devices were counted for this line.",
-      "loadError": "Could not load the device list."
+      "loadError": "Could not load the device list.",
+      "loadMoreError": "Could not load more devices."
     },
     "paymentMethods": {
       "cash": "Cash",
@@ -2243,7 +2245,9 @@
       "overpayment": "Amount is more than the balance due ({{balance}}).",
       "fillLabel": "Fill amount",
       "fillDeposit": "Deposit ({{amount}})",
-      "fillBalance": "Full balance ({{amount}})"
+      "fillBalance": "Full balance ({{amount}})",
+      "refreshFailed": "The payments could not be read again. This list may be old.",
+      "staleBalance": "The balance of {{balance}} may be old: this invoice could not be read again. Check that the payment is not already recorded."
     },
     "requestPayment": {
       "invoiceSent": "Invoice sent",
@@ -2328,6 +2332,10 @@
       "editor": "Editor",
       "preview": "Preview",
       "detail": "Detail"
+    },
+    "stale": {
+      "done": "Your change went through, but this invoice could not be read again. What you see here may be old.",
+      "unknown": "This invoice could not be read again. What you see here may be old."
     }
   },
   "invoicesPage": {

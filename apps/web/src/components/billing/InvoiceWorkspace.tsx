@@ -7,12 +7,13 @@ import { navigateTo } from '@/lib/navigation';
 import { DocumentWorkspace, type DocumentTab } from './shared/DocumentWorkspace';
 import { StatusPill } from './shared/StatusPill';
 import AccessDenied from '../shared/AccessDenied';
+import ReadFailed from '../shared/ReadFailed';
 import { MarginToggle, useShowMargin } from './billingUi';
 import InvoiceEditor from './InvoiceEditor';
 import InvoiceDetail from './InvoiceDetail';
 import InvoiceDocumentPreview from './InvoiceDocument';
 import InvoiceActions from './InvoiceActions';
-import { type InvoiceDetail as InvoiceDetailData, STATUS_ROLES } from './invoiceTypes';
+import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
@@ -90,26 +91,47 @@ export default function InvoiceWorkspace({ id }: Props) {
   }, []);
 
   const [denied, setDenied] = useState(false);
+  // Set when the invoice on screen could not be read again. 'done' = an action
+  // that succeeded asked for the read, so the notice can say it went through.
+  const [stale, setStale] = useState<'done' | 'unknown' | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  // Reads overlap (an action, the accounting watch). An answer to a read that
+  // started before the last applied one is dropped, and one that started before
+  // the last failed one cannot declare the page fresh.
+  const fetchSeq = useRef(0);
+  const appliedSeq = useRef(0);
+  const failedSeq = useRef(0);
   // A `quiet` reload (after an inline edit) refetches without flipping `loading`,
   // so the editor stays mounted — a full-page spinner would remount the form and
   // discard the user's in-progress local state and cursor position. Only the
   // initial load shows the spinner / replaces the view on error.
-  const fetchDetail = useCallback(async (quiet = false) => {
+  const fetchDetail = useCallback(async (quiet = false, done = false) => {
     if (!id) { setError(stableT('invoiceWorkspace.errors.missingId')); setLoading(false); return; }
+    const seq = ++fetchSeq.current;
+    const notRead = () => {
+      if (!quiet || seq < appliedSeq.current) return;
+      failedSeq.current = Math.max(failedSeq.current, seq);
+      // A later poll that fails too must not take back "it went through".
+      setStale((cur) => (done || cur === 'done' ? 'done' : 'unknown'));
+    };
     try {
       if (!quiet) setLoading(true);
       setError(undefined);
       setDenied(false);
       const res = await fetchWithAuth(`/invoices/${id}`);
       if (res.status === 401) return UNAUTHORIZED();
-      if (res.status === 403) { if (!quiet) setDenied(true); return; }
-      if (res.status === 404) { if (!quiet) setError(stableT('invoiceWorkspace.errors.notFound')); return; }
+      if (res.status === 403) { if (!quiet) setDenied(true); notRead(); return; }
+      if (res.status === 404) { if (!quiet) setError(stableT('invoiceWorkspace.errors.notFound')); notRead(); return; }
       if (!res.ok) throw new Error(stableT('invoiceWorkspace.errors.loadFailed'));
-      const body = (await res.json()) as { data: InvoiceDetailData };
+      const body = (await res.json()) as { data?: InvoiceDetailData } | null;
+      if (!body?.data?.invoice) throw new Error(stableT('invoiceWorkspace.errors.loadFailed'));
+      if (seq < appliedSeq.current) return;
+      appliedSeq.current = seq;
       setDetail(body.data);
+      if (seq > failedSeq.current) setStale(null);
     } catch (err) {
-      // A failed quiet reload leaves the editor intact; the inline action's own
-      // runAction toast already surfaced the failure.
+      // A failed quiet reload leaves the page intact and says that it may be old.
+      notRead();
       if (!quiet) setError(err instanceof Error ? err.message : stableT('invoiceWorkspace.errors.loadFailed'));
     } finally {
       if (!quiet) setLoading(false);
@@ -117,7 +139,11 @@ export default function InvoiceWorkspace({ id }: Props) {
   }, [id, stableT]);
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
-  const reload = useCallback(() => fetchDetail(true), [fetchDetail]);
+  const reload = useCallback<InvoiceReload>((outcome) => fetchDetail(true, outcome === 'done'), [fetchDetail]);
+  const retryReload = useCallback(async () => {
+    setRetrying(true);
+    try { await fetchDetail(true); } finally { setRetrying(false); }
+  }, [fetchDetail]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -233,6 +259,15 @@ export default function InvoiceWorkspace({ id }: Props) {
       activeTab={activeTab}
       onTabChange={selectTab}
     >
+      {stale && (
+        <ReadFailed
+          variant="warning"
+          testId="invoice-stale"
+          message={t(stale === 'done' ? 'invoiceWorkspace.stale.done' : 'invoiceWorkspace.stale.unknown')}
+          onRetry={() => void retryReload()}
+          retrying={retrying}
+        />
+      )}
       {(detail.unappliedCount ?? 0) > 0 && <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-amber-950">{t('autopay.unapplied', { count: detail.unappliedCount })}</div>}
       {/* The editor stays MOUNTED across tab switches (hidden, not unmounted):
           unmounting discarded any half-typed add-line input the moment a tech
@@ -259,7 +294,7 @@ export default function InvoiceWorkspace({ id }: Props) {
           the accounting-sync watch can await the refetch it triggers and never
           overlap two polls — see AccountingSyncCard. */}
       {activeTab === 'detail' && (
-        <InvoiceDetail detail={detail} onChanged={reload} actionsInHeader />
+        <InvoiceDetail detail={detail} onChanged={reload} actionsInHeader stale={stale !== null} />
       )}
     </DocumentWorkspace>
   );

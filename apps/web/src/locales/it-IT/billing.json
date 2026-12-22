@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "Fino a {{max}} indirizzi.",
       "recipientRequired": "Aggiungi almeno un destinatario.",
       "noBillingContactHint": "Questa azienda non ha ancora un contatto di fatturazione — <orgLink>aggiungine uno</orgLink> o digita un indirizzo sopra.",
-      "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso."
+      "payLinkNote": "L'email include un link sicuro con cui il cliente può visualizzare, scaricare e pagare questa fattura — senza accesso.",
+      "deviceAppendixUnread": "Non è stato possibile leggere l'impostazione predefinita. La fattura viene inviata esattamente come indicato da questa casella."
     },
     "copyInvoiceLink": "Copia link fattura",
     "copyInvoiceLinkTitle": "Copia il link del cliente per visualizzare e pagare — senza accesso",
@@ -2187,7 +2188,8 @@
       "showing": "Visualizzati {{shown}} di {{total}}",
       "flaggedHeading": "Segnalati, non fatturati",
       "empty": "Nessun dispositivo è stato conteggiato per questa riga.",
-      "loadError": "Impossibile caricare l'elenco dei dispositivi."
+      "loadError": "Impossibile caricare l'elenco dei dispositivi.",
+      "loadMoreError": "Impossibile caricare altri dispositivi."
     },
     "paymentMethods": {
       "cash": "Contanti",
@@ -2243,7 +2245,9 @@
       "overpayment": "L'importo supera il saldo dovuto ({{balance}}).",
       "fillLabel": "Compila importo",
       "fillDeposit": "Acconto ({{amount}})",
-      "fillBalance": "Saldo totale ({{amount}})"
+      "fillBalance": "Saldo totale ({{amount}})",
+      "refreshFailed": "Non è stato possibile rileggere i pagamenti. Questo elenco potrebbe non essere aggiornato.",
+      "staleBalance": "Il saldo di {{balance}} potrebbe non essere aggiornato: non è stato possibile rileggere questa fattura. Verifica che il pagamento non sia già registrato."
     },
     "requestPayment": {
       "invoiceSent": "Fattura inviata",
@@ -2328,6 +2332,10 @@
       "editor": "Editor",
       "preview": "Anteprima",
       "detail": "Dettaglio"
+    },
+    "stale": {
+      "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",
+      "unknown": "Non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati."
     }
   },
   "invoicesPage": {

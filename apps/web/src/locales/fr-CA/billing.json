@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "Jusqu’à {{max}} adresses.",
       "recipientRequired": "Ajoutez au moins un destinataire.",
       "noBillingContactHint": "Cette entreprise n’a pas encore de contact de facturation — <orgLink>ajoutez-en un</orgLink> ou saisissez une adresse ci-dessus.",
-      "payLinkNote": "Le courriel contient un lien sécurisé permettant à votre client de consulter, télécharger et payer cette facture — sans connexion."
+      "payLinkNote": "Le courriel contient un lien sécurisé permettant à votre client de consulter, télécharger et payer cette facture — sans connexion.",
+      "deviceAppendixUnread": "Votre valeur par défaut n'a pas pu être lue. La facture est envoyée exactement comme l'indique cette case."
     },
     "copyInvoiceLink": "Copier le lien de la facture",
     "copyInvoiceLinkTitle": "Copie le lien client pour consulter et payer — sans connexion",
@@ -2187,7 +2188,8 @@
       "showing": "Affichage de {{shown}} sur {{total}}",
       "flaggedHeading": "Signalés, non facturés",
       "empty": "Aucun appareil n'a été compté pour cette ligne.",
-      "loadError": "Impossible de charger la liste des appareils."
+      "loadError": "Impossible de charger la liste des appareils.",
+      "loadMoreError": "Impossible de charger d'autres appareils."
     },
     "paymentMethods": {
       "cash": "Espèces",
@@ -2243,7 +2245,9 @@
       "overpayment": "Le montant dépasse le solde dû ({{balance}}).",
       "fillLabel": "Remplir le montant",
       "fillDeposit": "Acompte ({{amount}})",
-      "fillBalance": "Solde total ({{amount}})"
+      "fillBalance": "Solde total ({{amount}})",
+      "refreshFailed": "Les paiements n'ont pas pu être relus. Cette liste est peut-être périmée.",
+      "staleBalance": "Le solde de {{balance}} est peut-être périmé : cette facture n'a pas pu être relue. Vérifiez que le paiement n'est pas déjà enregistré."
     },
     "requestPayment": {
       "invoiceSent": "Facture envoyée",
@@ -2328,6 +2332,10 @@
       "editor": "Éditeur",
       "preview": "Aperçu",
       "detail": "Détail"
+    },
+    "stale": {
+      "done": "Votre modification a été effectuée, mais cette facture n'a pas pu être relue. Les informations affichées sont peut-être périmées.",
+      "unknown": "Cette facture n'a pas pu être relue. Les informations affichées sont peut-être périmées."
     }
   },
   "invoicesPage": {

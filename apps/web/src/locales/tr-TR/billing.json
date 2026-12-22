@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "En fazla {{max}} adres.",
       "recipientRequired": "En az bir alıcı ekleyin.",
       "noBillingContactHint": "Bu şirketin henüz bir fatura iletişim kişisi yok — <orgLink>bir tane ekleyin</orgLink> veya yukarıya bir adres yazın.",
-      "payLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği, indirebileceği ve ödeyebileceği güvenli bir bağlantı içerir — oturum açma gerekmez."
+      "payLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği, indirebileceği ve ödeyebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
+      "deviceAppendixUnread": "Bunun için varsayılan ayarınız okunamadı. Fatura tam olarak bu kutunun gösterdiği şekilde gönderilir."
     },
     "copyInvoiceLink": "Fatura bağlantısını kopyala",
     "copyInvoiceLinkTitle": "Müşterinin görüntüleme ve ödeme bağlantısını kopyalar — oturum açma gerekmez",
@@ -2187,7 +2188,8 @@
       "showing": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
       "flaggedHeading": "İşaretlendi, faturalanmadı",
       "empty": "Bu satır için hiçbir cihaz sayılmadı.",
-      "loadError": "Cihaz listesi yüklenemedi."
+      "loadError": "Cihaz listesi yüklenemedi.",
+      "loadMoreError": "Diğer cihazlar yüklenemedi."
     },
     "paymentMethods": {
       "cash": "Nakit",
@@ -2243,7 +2245,9 @@
       "overpayment": "Tutar, ödenmesi gereken bakiyeden ({{balance}}) fazla.",
       "fillLabel": "Tutarı doldur",
       "fillDeposit": "Depozito ({{amount}})",
-      "fillBalance": "Tüm bakiye ({{amount}})"
+      "fillBalance": "Tüm bakiye ({{amount}})",
+      "refreshFailed": "Ödemeler yeniden okunamadı. Bu liste eski olabilir.",
+      "staleBalance": "{{balance}} tutarındaki bakiye eski olabilir: bu fatura yeniden okunamadı. Ödemenin zaten kaydedilmediğinden emin olun."
     },
     "requestPayment": {
       "invoiceSent": "Fatura gönderildi",
@@ -2328,6 +2332,10 @@
       "editor": "Editör",
       "preview": "Önizleme",
       "detail": "Detay"
+    },
+    "stale": {
+      "done": "Değişikliğiniz yapıldı, ancak bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir.",
+      "unknown": "Bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir."
     }
   },
   "invoicesPage": {

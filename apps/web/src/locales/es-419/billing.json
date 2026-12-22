@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "Hasta {{max}} direcciones.",
       "recipientRequired": "Agregue al menos un destinatario.",
       "noBillingContactHint": "Esta empresa aún no tiene contacto de facturación: <orgLink>agregue uno</orgLink> o escriba una dirección arriba.",
-      "payLinkNote": "El correo incluye un enlace seguro para que tu cliente vea, descargue y pague esta factura — sin iniciar sesión."
+      "payLinkNote": "El correo incluye un enlace seguro para que tu cliente vea, descargue y pague esta factura — sin iniciar sesión.",
+      "deviceAppendixUnread": "No se pudo leer su valor predeterminado. La factura se envía exactamente como lo indica esta casilla."
     },
     "copyInvoiceLink": "Copiar enlace de la factura",
     "copyInvoiceLinkTitle": "Copia el enlace del cliente para ver y pagar — sin iniciar sesión",
@@ -2187,7 +2188,8 @@
       "showing": "Mostrando {{shown}} de {{total}}",
       "flaggedHeading": "Marcados, no facturados",
       "empty": "No se contaron dispositivos para esta línea.",
-      "loadError": "No se pudo cargar la lista de dispositivos."
+      "loadError": "No se pudo cargar la lista de dispositivos.",
+      "loadMoreError": "No se pudieron cargar más dispositivos."
     },
     "paymentMethods": {
       "cash": "Efectivo",
@@ -2243,7 +2245,9 @@
       "overpayment": "El monto supera el saldo pendiente ({{balance}}).",
       "fillLabel": "Completar monto",
       "fillDeposit": "Depósito ({{amount}})",
-      "fillBalance": "Saldo total ({{amount}})"
+      "fillBalance": "Saldo total ({{amount}})",
+      "refreshFailed": "No se pudieron volver a leer los pagos. Es posible que esta lista esté desactualizada.",
+      "staleBalance": "Es posible que el saldo de {{balance}} esté desactualizado: no se pudo volver a leer esta factura. Verifique que el pago no esté ya registrado."
     },
     "requestPayment": {
       "invoiceSent": "factura enviada",
@@ -2328,6 +2332,10 @@
       "editor": "Editor",
       "preview": "Vista previa",
       "detail": "Detalle"
+    },
+    "stale": {
+      "done": "El cambio se realizó, pero no se pudo volver a leer esta factura. Es posible que lo que ve aquí esté desactualizado.",
+      "unknown": "No se pudo volver a leer esta factura. Es posible que lo que ve aquí esté desactualizado."
     }
   },
   "invoicesPage": {

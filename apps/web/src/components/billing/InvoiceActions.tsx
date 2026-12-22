@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { Loader2 } from 'lucide-react';
@@ -11,7 +11,7 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
-import { type InvoiceDetail as InvoiceDetailData, formatMoney } from './invoiceTypes';
+import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -25,7 +25,7 @@ type QueuedIssue = { kind: 'issue' | 'issueSend'; atFailureNonce: number };
 
 interface Props {
   detail: InvoiceDetailData;
-  onChanged?: () => void;
+  onChanged?: InvoiceReload;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -102,9 +102,9 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   const [resendOpen, setResendOpen] = useState(false);
   const [resending, setResending] = useState(false);
   const [copyingLink, setCopyingLink] = useState(false);
-  const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState(false);
-  const partnerDeviceAppendixLoaded = useRef(false);
-  const refresh = useCallback(() => onChanged?.(), [onChanged]);
+  // Null until read, and when it could not be read: the composer says so.
+  const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
+  const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
 
   const isDraft = invoice.status === 'draft';
   // An invoice with no customer-visible line can't be issued.
@@ -112,21 +112,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
 
   // The appendix override is draft-only. Resolve the partner default before
   // opening the composer so a late read can never reset fields the operator has
-  // already started editing. A failed support read degrades to the server's
-  // false default; the send itself remains fully usable.
-  const openIssueSendComposer = useCallback(async () => {
-    if (!partnerDeviceAppendixLoaded.current) {
-      try {
-        const response = await fetchWithAuth('/orgs/partners/me');
-        if (response.ok) {
-          const partner = (await response.json()) as { invoiceDeviceAppendix?: boolean };
-          setPartnerDeviceAppendix(partner.invoiceDeviceAppendix === true);
-        }
-      } catch { /* keep the safe false default */ }
-      partnerDeviceAppendixLoaded.current = true;
-    }
-    setIssueSendOpen(true);
+  // already started editing. When it cannot be read the composer still opens,
+  // says so, and offers Retry; the send always carries the choice shown.
+  const loadPartnerDeviceAppendix = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth('/orgs/partners/me');
+      if (!response.ok) return;
+      const partner = (await response.json()) as { invoiceDeviceAppendix?: boolean } | null;
+      if (partner) setPartnerDeviceAppendix(partner.invoiceDeviceAppendix === true);
+    } catch { /* stays null: the composer reports it */ }
   }, []);
+  const openIssueSendComposer = useCallback(async () => {
+    if (partnerDeviceAppendix === null) await loadPartnerDeviceAppendix();
+    setIssueSendOpen(true);
+  }, [partnerDeviceAppendix, loadPartnerDeviceAppendix]);
 
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
@@ -137,6 +136,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       ? stableT('invoiceActions.sourceHeldForHourBlock')
       : approval(code));
     setIssuing(true);
+    let done = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -152,6 +152,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           friendly: issueFriendly,
           onUnauthorized: UNAUTHORIZED,
         });
+        done = true;
         if (result?.data?.reason === 'notice_queued') {
           showToast({ type: 'success', message: stableT('autopay.noticeQueued') });
         } else if (result?.data?.emailed) {
@@ -167,13 +168,14 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           friendly: issueFriendly,
           onUnauthorized: UNAUTHORIZED,
         });
+        done = true;
       }
     } catch (err) {
       handleActionError(err, stableT('invoiceActions.issueError'));
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      refresh();
+      void refresh(done ? 'done' : undefined);
       setIssuing(false);
       setIssueSendOpen(false);
     }
@@ -290,7 +292,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       setResendOpen(false);
       // A first send stamps sent_at (which flips this very button's label), and
       // even a re-send may reveal other stale detail — reconcile either way.
-      refresh();
+      void refresh('done');
       if (result?.data?.reason === 'notice_queued') {
         showToast({ type: 'success', message: stableT('autopay.noticeQueued') });
       } else if (result?.data?.emailed !== true) {
@@ -601,7 +603,8 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           : t('invoiceActions.resendConfirm.message', composerIntroValues)}
         confirmLabel={isDraft ? t('invoiceActions.issueAndSend') : resendLabel}
         sendingLabel={isDraft ? t('invoiceActions.issuing') : t('invoiceActions.resending')}
-        partnerDeviceAppendix={partnerDeviceAppendix}
+        defaultDeviceAppendix={invoice.deviceAppendix ?? partnerDeviceAppendix}
+        onRetryDeviceAppendix={() => void loadPartnerDeviceAppendix()}
         confirmTestId={isDraft ? 'invoice-issue-send-confirm' : 'invoice-send-confirm'}
       />
       <ConfirmDialog

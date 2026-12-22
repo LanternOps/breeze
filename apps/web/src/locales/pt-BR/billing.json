@@ -2077,7 +2077,8 @@
       "tooManyRecipients": "Até {{max}} endereços.",
       "recipientRequired": "Adicione pelo menos um destinatário.",
       "noBillingContactHint": "Esta empresa ainda não tem contato de faturamento — <orgLink>adicione um</orgLink> ou digite um endereço acima.",
-      "payLinkNote": "O e-mail inclui um link seguro para o cliente ver, baixar e pagar esta fatura — sem login."
+      "payLinkNote": "O e-mail inclui um link seguro para o cliente ver, baixar e pagar esta fatura — sem login.",
+      "deviceAppendixUnread": "Não foi possível ler o seu padrão. A fatura é enviada exatamente como esta caixa mostra."
     },
     "copyInvoiceLink": "Copiar link da fatura",
     "copyInvoiceLinkTitle": "Copia o link do cliente para ver e pagar — sem login",
@@ -2187,7 +2188,8 @@
       "showing": "Mostrando {{shown}} de {{total}}",
       "flaggedHeading": "Sinalizados, não faturados",
       "empty": "Nenhum dispositivo foi contado para esta linha.",
-      "loadError": "Não foi possível carregar a lista de dispositivos."
+      "loadError": "Não foi possível carregar a lista de dispositivos.",
+      "loadMoreError": "Não foi possível carregar mais dispositivos."
     },
     "paymentMethods": {
       "cash": "Dinheiro",
@@ -2243,7 +2245,9 @@
       "overpayment": "O valor é maior que o saldo devido ({{balance}}).",
       "fillLabel": "Preencher valor",
       "fillDeposit": "Entrada ({{amount}})",
-      "fillBalance": "Saldo total ({{amount}})"
+      "fillBalance": "Saldo total ({{amount}})",
+      "refreshFailed": "Não foi possível ler os pagamentos novamente. Esta lista pode estar desatualizada.",
+      "staleBalance": "O saldo de {{balance}} pode estar desatualizado: não foi possível ler esta fatura novamente. Verifique se o pagamento já não está registrado."
     },
     "requestPayment": {
       "invoiceSent": "Fatura enviada",
@@ -2328,6 +2332,10 @@
       "editor": "Editor",
       "preview": "Visualização",
       "detail": "Detalhes"
+    },
+    "stale": {
+      "done": "A alteração foi feita, mas não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado.",
+      "unknown": "Não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado."
     }
   },
   "invoicesPage": {

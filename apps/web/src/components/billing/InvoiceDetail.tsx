@@ -9,12 +9,14 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 import ChangeCurrencyDialog, { type CurrencyChangeMode } from './ChangeCurrencyDialog';
 import {
   type InvoiceDetail as InvoiceDetailData,
   type InvoiceLine,
   type InvoicePayment,
+  type InvoiceReload,
   type PaymentMethod,
   PAYMENT_METHOD_LABELS,
   STATUS_ROLES,
@@ -49,14 +51,16 @@ interface Props {
   detail: InvoiceDetailData;
   /** Refetch the invoice. May return a promise — AccountingSyncCard's sync
    *  watch awaits it so its polls cannot overlap. */
-  onChanged: () => void | Promise<void>;
+  onChanged: InvoiceReload;
   /** The workspace header owns the primary actions (Issue / Issue & Send /
    *  Download PDF / Delete draft) — suppress the rail copy so the two don't
    *  render at once (mirrors QuoteDetail.actionsInHeader). */
   actionsInHeader?: boolean;
+  /** The invoice could not be read again, so the balance here may be old. */
+  stale?: boolean;
 }
 
-export default function InvoiceDetail({ detail, onChanged, actionsInHeader = false }: Props) {
+export default function InvoiceDetail({ detail, onChanged, actionsInHeader = false, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -108,7 +112,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     if (chargePending || !detail.autopay?.canChargeNow || !detail.autopay.chargePreview) return;
     setChargePending(true);
     // The charge already happened (or was attempted): a failed refetch must not read as a failed charge.
-    const reloadAfterCharge = () => Promise.allSettled([Promise.resolve(onChanged()), loadPayments()]);
+    const reloadAfterCharge = (done?: 'done') => Promise.allSettled([Promise.resolve(onChanged(done)), loadPayments()]);
     try {
       // The route confirms with Stripe synchronously: a lost or unreadable response can follow
       // money moving, so it is reported as an unknown result, never "try again" (R4).
@@ -128,7 +132,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         onUnauthorized: UNAUTHORIZED }));
       // Closed at the confirmation: nothing was charged and nothing needs reloading.
       if (!outcome.confirmed) return;
-      await reloadAfterCharge();
+      await reloadAfterCharge('done');
     } catch (error) {
       if (error instanceof ActionError && chargeNowResultUnknown(error)) {
         // Network failures and unreadable bodies were already toasted with the fallback.
@@ -154,13 +158,14 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         friendly: (code, _message, body) => code === 'COLLECTION_IN_PROGRESS'
           && (body as { details?: { reason?: string } } | null)?.details?.reason === 'payment_processing'
           ? t('autopay.excludeRefusedProcessing') : undefined });
-      await onChanged();
+      await onChanged('done');
     } catch (error) { handleActionError(error, t('autopay.failed')); }
     finally { setAutopaySaving(false); }
   };
 
   const [showMargin, toggleMargin] = useShowMargin();
-  const [payments, setPayments] = useState<InvoicePayment[]>([]);
+  /** Null until the payments have been read once. */
+  const [payments, setPayments] = useState<InvoicePayment[] | null>(null);
   const [paymentsError, setPaymentsError] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -212,24 +217,34 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     setDueDateDraft(dueDateSeed);
   }
 
+  const paymentsSeq = useRef(0);
   const loadPayments = useCallback(async () => {
-    const res = await fetchWithAuth(`/invoices/${invoice.id}/payments`);
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) {
-      // An operator must NOT read "No payments recorded" when the fetch actually
+    const seq = ++paymentsSeq.current;
+    try {
+      const res = await fetchWithAuth(`/invoices/${invoice.id}/payments`);
+      if (res.status === 401) return UNAUTHORIZED();
+      if (!res.ok) throw new Error(res.statusText);
+      const body = (await res.json()) as { data?: InvoicePayment[] } | null;
+      if (!Array.isArray(body?.data)) throw new Error('malformed payments response');
+      if (seq !== paymentsSeq.current) return;
+      setPayments(body.data);
+      setPaymentsError(false);
+    } catch (err) {
+      if (seq !== paymentsSeq.current) return;
+      // An operator must NOT read "No payments recorded" when the read actually
       // failed — surface a visible error (with inline retry) and a toast.
       setPaymentsError(true);
-      handleActionError(new Error(res.statusText), stableT('invoiceDetail.payments.loadFailed'));
-      return;
+      handleActionError(err, stableT('invoiceDetail.payments.loadFailed'));
     }
-    setPaymentsError(false);
-    const body = (await res.json()) as { data: InvoicePayment[] };
-    setPayments(body.data ?? []);
   }, [invoice.id, stableT]);
 
   useEffect(() => { void loadPayments(); }, [loadPayments]);
 
-  const refresh = useCallback(() => { onChanged(); void loadPayments(); }, [onChanged, loadPayments]);
+  // Called only after an action that succeeded. Resolves when both reads have
+  // answered, so a money action can stay busy until the balance is current.
+  const refresh = useCallback(async () => {
+    await Promise.allSettled([Promise.resolve(onChanged('done')), loadPayments()]);
+  }, [onChanged, loadPayments]);
 
   // Cost/margin is an internal read affordance, visible to anyone who can read
   // the invoice (the same read-level gate the quote rails use for `quotes:read`;
@@ -251,6 +266,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     const cost = Number(l.costBasis) * Number(l.quantity);
     return formatMoney(revenue - cost, currency);
   };
+
+  // A second payment is never offered on a balance that may be old without saying so.
+  const staleBalanceText = t('invoiceDetail.payments.staleBalance', { balance: formatMoney(invoice.balance, currency) });
 
   // Per-line Tax column appears only when this invoice carries tax (mirrors the
   // header Tax row), otherwise it'd be a column of dashes.
@@ -348,7 +366,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       });
       paymentAttemptRef.current = null;
       setPayAmount(''); setPayRef('');
-      refresh();
+      await refresh();
     } catch (err) {
       handleActionError(err, t('invoiceDetail.payments.recordError'));
     } finally {
@@ -378,7 +396,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         ? { type: 'warning', message: t('invoiceDetail.payments.reverseInProviderToo', { provider: reversalProviderName }) }
         : { type: 'success', message: t('invoiceDetail.payments.reverseSuccess') });
       setReversePayment(null);
-      refresh();
+      await refresh();
     } catch (err) {
       handleActionError(err, t('invoiceDetail.payments.reverseError'));
     } finally {
@@ -424,7 +442,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       if (voidReissue && newId && newId !== invoice.id) {
         void navigateTo(`/billing/invoices/${newId}`);
       } else {
-        refresh();
+        await refresh();
       }
     } catch (err) {
       handleActionError(err, t('invoiceDetail.void.error'));
@@ -808,12 +826,17 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {/* Payments */}
           <div className="rounded-lg border bg-card p-4" data-testid="invoice-payments">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.payments.title')}</h3>
-            {paymentsError ? (
-              <p className="text-sm text-destructive" data-testid="invoice-payments-error">
-                {t('invoiceDetail.payments.loadFailed')}{' '}
-                <button type="button" onClick={() => void loadPayments()} className="underline hover:text-foreground">{t('common:actions.retry')}</button>
-              </p>
+            {paymentsError && (
+              <ReadFailed
+                testId="invoice-payments-error"
+                message={t(payments ? 'invoiceDetail.payments.refreshFailed' : 'invoiceDetail.payments.loadFailed')}
+                onRetry={() => void loadPayments()}
+              />
+            )}
+            {payments === null ? (
+              !paymentsError && <p role="status" className="text-sm text-muted-foreground" data-testid="invoice-payments-loading">{t('common:states.loading')}</p>
             ) : payments.length === 0 ? (
+              !paymentsError &&
               <p className="text-sm text-muted-foreground" data-testid="invoice-payments-empty">{t('invoiceDetail.payments.empty')}</p>
             ) : (
               <ul className="divide-y text-sm">
@@ -909,6 +932,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               <div className="mt-3 space-y-2 border-t pt-3" data-testid="invoice-payment-form">
                 {/* One-click amount fills (#8786). The deposit figure is computeChargeNow's,
                     so it matches what the customer's Pay button would charge. */}
+                {stale && (
+                  <p role="alert" className="text-xs text-warning-foreground dark:text-warning" data-testid="invoice-payment-stale">
+                    {staleBalanceText}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2" role="group" aria-label={t('invoiceDetail.payments.fillLabel')}>
                   {leadWithDeposit && (
                     <button
@@ -998,7 +1026,12 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         confirmDisabled={!detail.autopay?.canChargeNow || !detail.autopay.chargePreview || !can('invoices', 'write')}
         confirmTestId="autopay-charge-confirm"
         dialogTestId="autopay-charge-dialog"
-      >{chargeStepUp.prompt}</ConfirmDialog>
+      >
+        {stale && (
+          <p className="text-sm text-warning-foreground dark:text-warning" data-testid="autopay-charge-stale">{staleBalanceText}</p>
+        )}
+        {chargeStepUp.prompt}
+      </ConfirmDialog>
 
       {/* Reverse-a-payment confirm dialog */}
       <ConfirmDialog
@@ -1030,7 +1063,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         })}
         confirmLabel={t('invoiceDetail.payments.record')}
         confirmTestId="invoice-payment-confirm"
-      />
+      >
+        {stale && (
+          <p className="text-sm text-warning-foreground dark:text-warning" data-testid="invoice-payment-confirm-stale">{staleBalanceText}</p>
+        )}
+      </ConfirmDialog>
 
       {/* Reset-link confirm dialog */}
       <Dialog open={resetLinkOpen} onClose={() => setResetLinkOpen(false)} title={t('invoiceDetail.resetLink.title')} labelledBy="invoice-reset-link-title" maxWidth="md" className="p-6">
