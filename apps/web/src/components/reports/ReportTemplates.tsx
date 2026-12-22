@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ElementType, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ElementType, type ReactNode } from 'react';
 import {
   Activity,
   Banknote,
@@ -22,7 +22,8 @@ import {
   X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import ReportBuilder, { reportTypeSurvivesBuilder, type ReportBuilderFormValues } from './ReportBuilder';
+import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
+import { reportTypeSurvivesBuilder } from './builderReportConfig';
 import { PostureReportOptionsForm } from './PostureReportOptionsForm';
 import { ReportOwnerScopeField, useDefaultReportOwnerScope, type ReportOwnerScope } from './ReportOwnerScopeField';
 import {
@@ -201,11 +202,7 @@ const reportTypeValues: TemplateReportType[] = [
   'mrr_renewals',
   'quote_win_rate',
   'client_profitability',
-  'ticket_sla_performance',
-  'devices',
-  'alerts',
-  'patches',
-  'activity'
+  'ticket_sla_performance'
 ];
 
 const scheduleValues: ReportSchedule[] = ['one_time', 'daily', 'weekly', 'monthly'];
@@ -487,7 +484,7 @@ const defaultTemplates: ReportTemplate[] = [
   {
     id: 'device_health',
     name: 'Device Health Report',
-    description: 'CPU, memory, and uptime trends with device health scoring.',
+    description: 'Average and highest CPU, memory and disk use per device in the period.',
     defaults: {
       name: 'Device Health Report',
       type: 'performance',
@@ -581,8 +578,10 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
   const fallbackType = fallback?.defaults.type ?? 'executive_summary';
   const rawType = item.defaults?.type ?? item.type ?? item.reportType ?? fallback?.defaults.type;
   const resolvedType = resolveReportType(typeof rawType === 'string' ? rawType : undefined, fallbackType);
+  // A saved report without a period covers all time, and so does a copy of it.
   const dateRange =
-    item.defaults?.dateRange ?? item.config?.dateRange ?? fallback?.defaults.dateRange ?? { preset: 'last_30_days' };
+    item.defaults?.dateRange ?? item.config?.dateRange
+    ?? (item.config ? null : fallback?.defaults.dateRange ?? { preset: 'last_30_days' });
   const filters = item.defaults?.filters ?? item.config?.filters ?? fallback?.defaults.filters ?? {};
   const fallbackSchedule = fallback?.defaults.schedule ?? 'monthly';
   const fallbackFormat = fallback?.defaults.format ?? 'pdf';
@@ -619,6 +618,10 @@ const normalizeTemplate = (item: TemplateApiItem, fallback?: ReportTemplate): Re
       : {})
   };
 };
+
+/** `config.dateRange` of a report made from a template; none when the template covers all time. */
+const templatePeriod = ({ defaults: { dateRange } }: ReportTemplate) =>
+  dateRange === null ? {} : { dateRange: dateRange ?? { preset: 'last_30_days' } };
 
 const mergeTemplates = (items: TemplateApiItem[]) => {
   const fallbackMap = new Map(defaultTemplates.map(template => [template.id, template]));
@@ -897,7 +900,7 @@ export default function ReportTemplates() {
               type: template.defaults.type as string,
               format: template.defaults.format ?? 'pdf',
               schedule: seriesSchedule,
-              config: stripSeriesConfig({ dateRange: template.defaults.dateRange ?? { preset: 'last_30_days' }, ...postureConfig }),
+              config: stripSeriesConfig({ ...templatePeriod(template), ...postureConfig }),
               targetMode: covers.targetMode,
               orgIds: covers.orgIds,
               recipientRule: covers.recipientRule,
@@ -949,7 +952,7 @@ export default function ReportTemplates() {
                       // The same refusal, on an org-owned type that keeps its delivery keys.
                       ...(isSelectorlessOrgReportType(template.defaults.type)
                         ? {}
-                        : { dateRange: template.defaults.dateRange ?? { preset: 'last_30_days' } }),
+                        : templatePeriod(template)),
                       ...postureConfig,
                       ...(singleOrg && singleOrg.emailRecipients.length > 0
                         ? { emailRecipients: singleOrg.emailRecipients }
@@ -1211,6 +1214,7 @@ export default function ReportTemplates() {
     </div>
   );
 
+  const cancelBuilderRef = useRef<(() => void) | null>(null);
   const handleCloseBuilder = useCallback(() => {
     setBuilderOpen(false);
     setActiveTemplate(null);
@@ -1222,8 +1226,7 @@ export default function ReportTemplates() {
     const defaults: Partial<ReportBuilderFormValues> = {
       ...activeTemplate.defaults,
       name: activeTemplate.defaults.name ?? activeTemplate.name,
-      type: fallbackType,
-      dateRange: activeTemplate.defaults.dateRange ?? { preset: 'last_30_days' }
+      type: fallbackType
     };
 
     if (activeTemplate.defaults.filters) {
@@ -1317,7 +1320,9 @@ export default function ReportTemplates() {
               // dateRange they cannot carry (see businessDefaultRange).
               value:
                 businessDefaultRange(template, t)
-                  ?? (template.defaults.dateRange?.preset
+                  ?? (template.defaults.dateRange === null
+                      ? t('reports.reportBuilder.period.presets.all_time')
+                      : template.defaults.dateRange?.preset
                       ? template.defaults.dateRange.preset.replace(/_/g, ' ')
                       : t('reports.reportTemplates.custom')),
             },
@@ -1421,7 +1426,10 @@ export default function ReportTemplates() {
               </div>
               <button
                 type="button"
-                onClick={handleCloseBuilder}
+                data-testid="report-template-builder-close"
+                aria-label={t('common:actions.close')}
+                // The form's own Cancel: it asks first when there are unsaved edits.
+                onClick={() => (cancelBuilderRef.current ?? handleCloseBuilder)()}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-md border bg-background hover:bg-muted"
               >
                 <X className="h-4 w-4" />
@@ -1436,6 +1444,7 @@ export default function ReportTemplates() {
                 defaultOrgId={orgTarget.orgId}
                 onSubmit={handleSubmit}
                 onCancel={handleCloseBuilder}
+                cancelRef={cancelBuilderRef}
               />
             </div>
           </div>

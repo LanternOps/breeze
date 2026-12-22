@@ -618,192 +618,7 @@
         "saveReport": "Salvar relatório",
         "updateReport": "Atualizar relatório"
       },
-      "addCondition": "Adicionar condição",
       "addRecipient": "Adicionar destinatario",
-      "aggregation": "Agregacao",
-      "aggregationField": "Campo de agregação",
-      "aggregationOptions": {
-        "avg": "Media",
-        "count": "Contagem",
-        "sum": "Soma"
-      },
-      "availableFields": "Campos disponiveis",
-      "chart": {
-        "notEnoughData": "Dados insuficientes para gerar gráfico.",
-        "pieChartPreview": "Pre-visualização de gráfico de pizza"
-      },
-      "chartTypes": {
-        "bar": "Barras",
-        "line": "Linha",
-        "pie": "Pizza",
-        "table": "Tabela"
-      },
-      "dataSource": {
-        "activity": {
-          "includeSystem": {
-            "label": "Incluir contas do sistema"
-          },
-          "region": {
-            "label": "Regiao",
-            "options": {
-              "all": "Todas as regioes",
-              "apac": "APAC",
-              "emea": "EMEA",
-              "na": "America do Norte"
-            }
-          },
-          "source": {
-            "label": "Fonte de atividade",
-            "options": {
-              "admin": "Acoes administrativas",
-              "api": "Atividade de API",
-              "auth": "Autenticacao",
-              "system": "Eventos do sistema"
-            }
-          },
-          "timeWindow": {
-            "label": "Janela de tempo",
-            "options": {
-              "last_24h": "Ultimas 24 horas",
-              "last_30d": "Ultimos 30 dias",
-              "last_7d": "Ultimos 7 dias"
-            }
-          }
-        },
-        "alerts": {
-          "severity": {
-            "label": "Severidade",
-            "options": {
-              "all": "Todas as severidades",
-              "critical": "Critica",
-              "high": "Alta",
-              "low": "Baixa",
-              "medium": "Media"
-            }
-          },
-          "source": {
-            "label": "Fonte do alerta",
-            "options": {
-              "all": "Todas as fontes",
-              "monitoring": "Monitoramento",
-              "operations": "Operacoes",
-              "security": "Seguranca"
-            }
-          },
-          "status": {
-            "label": "Status do alerta",
-            "options": {
-              "acknowledged": "Reconhecido",
-              "all": "Todos os status",
-              "open": "Aberto",
-              "resolved": "Resolvido"
-            }
-          },
-          "timeWindow": {
-            "label": "Janela de tempo",
-            "options": {
-              "last_24h": "Ultimas 24 horas",
-              "last_30d": "Ultimos 30 dias",
-              "last_7d": "Ultimos 7 dias"
-            }
-          }
-        },
-        "compliance": {
-          "includeExceptions": {
-            "label": "Incluir excecoes"
-          },
-          "policySet": {
-            "label": "Conjunto de políticas",
-            "options": {
-              "cis": "Benchmarks CIS",
-              "custom": "Politicas personalizadas",
-              "hipaa": "HIPAA",
-              "iso27001": "ISO 27001"
-            }
-          },
-          "scoring": {
-            "label": "Metodo de pontuação",
-            "options": {
-              "pass_fail": "Aprovado / reprovado",
-              "weighted": "Pontuacao ponderada"
-            }
-          }
-        },
-        "devices": {
-          "includeInactive": {
-            "label": "Incluir dispositivos inativos"
-          },
-          "inventorySource": {
-            "label": "Fonte do inventario",
-            "options": {
-              "agent": "Relatado pelo agente",
-              "cmdb": "Importacao de CMDB",
-              "combined": "Fontes combinadas"
-            }
-          },
-          "ownership": {
-            "label": "Propriedade",
-            "options": {
-              "all": "Todos os dispositivos",
-              "managed": "Dispositivos gerenciados",
-              "unmanaged": "Dispositivos não gerenciados"
-            }
-          },
-          "platform": {
-            "label": "Plataforma",
-            "options": {
-              "all": "Todas as plataformas",
-              "linux": "Linux",
-              "macos": "macOS",
-              "windows": "Windows"
-            }
-          },
-          "scope": {
-            "label": "Escopo de dispositivos",
-            "options": {
-              "all_devices": "Todos os dispositivos",
-              "by_site": "Por site",
-              "by_tag": "Por tag"
-            }
-          }
-        },
-        "patches": {
-          "approval": {
-            "label": "Estado de aprovacao",
-            "options": {
-              "approved": "Aprovado",
-              "deployed": "Implantado",
-              "pending": "Aguardando aprovacao"
-            }
-          },
-          "catalog": {
-            "label": "Catalogo de patches",
-            "options": {
-              "firmware": "Firmware e BIOS",
-              "os_updates": "Atualizacoes do SO",
-              "third_party": "Apps de terceiros"
-            }
-          },
-          "priority": {
-            "label": "Prioridade",
-            "options": {
-              "critical": "Critica",
-              "important": "Importante",
-              "routine": "Rotina"
-            }
-          },
-          "vendor": {
-            "label": "Fornecedor",
-            "options": {
-              "all": "Todos os fornecedores",
-              "apple": "Apple",
-              "linux": "Linux",
-              "microsoft": "Microsoft"
-            }
-          }
-        }
-      },
-      "dataSourceSummary": "{{label}}: {{value}}",
       "dayOfMonth": "Dia do mes",
       "dayOfWeek": "Dia da semana",
       "emailDistributionList": "Lista de distribuicao de e-mail",
@@ -814,8 +629,6 @@
         "loadLivePreview": "Falha ao carregar pre-visualização ao vivo",
         "reportNameRequired": "O nome do relatório e obrigatorio.",
         "saveReport": "Falha ao salvar relatório",
-        "selectExportFormat": "Selecione pelo menos um formato de exportacao.",
-        "templateNameRequired": "O nome do modelo e obrigatorio.",
         "validEmail": "Insira um endereço de e-mail válido."
       },
       "exportFormats": {
@@ -832,7 +645,7 @@
           "label": "PDF"
         }
       },
-      "exportFormatsTitle": "Formatos de exportacao",
+      "exportFormatsTitle": "Formato de exportação",
       "fields": {
         "activity": {
           "action": "Acao",
@@ -892,45 +705,23 @@
         }
       },
       "fieldsShared": {
-        "reportName": "Nome do relatório",
-        "saveAsTemplate": "Salvar como modelo",
-        "templateName": "Nome do modelo"
-      },
-      "filterOperators": {
-        "contains": "Contem",
-        "gt": "Maior que",
-        "is": "E",
-        "is_not": "Não e",
-        "lt": "Menor que"
-      },
-      "groupBy": "Agrupar por",
-      "groupedMetric": {
-        "avg": "Media de {{field}}",
-        "count": "Contagem",
-        "sum": "Soma de {{field}}",
-        "value": "Valor"
+        "reportName": "Nome do relatório"
       },
       "livePreview": {
-        "description": "Atualiza conforme você configura o relatório.",
+        "description": "As primeiras linhas do relatório, como ele será salvo.",
         "loading": "Carregando pre-visualização ao vivo...",
-        "noData": "Sem dados de pre-visualização para a configuração atual.",
-        "previewRows": "Linhas da pre-visualização",
         "title": "Pre-visualização ao vivo",
-        "untitledReport": "Relatório sem título"
+        "untitledReport": "Relatório sem título",
+        "firstRows": "Primeiras {{shown}} de {{total}} linhas",
+        "allRows_one": "O relatório tem {{count}} linha",
+        "allRows_other": "O relatório tem {{count}} linhas",
+        "emptyTitle": "Este relatório não tem linhas",
+        "emptyDescription": "Com estas opções, o relatório ficaria vazio.",
+        "needsPeriod": "Escolha as duas datas para ver uma prévia."
       },
-      "logic": {
-        "and": "E",
-        "or": "OU"
-      },
-      "noFieldsSelected": "Nenhum campo selecionado ainda.",
-      "noFilters": "Ainda não ha filtros. Adicione sua primeira condição.",
-      "noGrouping": "Sem agrupamento",
-      "noNumericFields": "Nenhum campo numerico",
       "placeholders": {
         "email": "nome@empresa.com",
-        "reportName": "Visao Geral Mensal de Seguranca",
-        "templateName": "Pacote Trimestral de Conformidade",
-        "value": "Valor"
+        "reportName": "Visao Geral Mensal de Seguranca"
       },
       "recipients": {
         "contacts": "Contatos da organização",
@@ -948,29 +739,26 @@
         "oneTimeNotEmailed": "Relatórios únicos não são enviados por e-mail. Escolha um agendamento recorrente para enviar este relatório aos contatos.",
         "emailAddresses": "Endereços de e-mail"
       },
-      "previewTable": {
-        "selectFields": "Selecione campos para preencher a tabela de pre-visualização."
-      },
       "reportTypes": {
-        "activity": {
-          "description": "Trilhas de atividade de usuario, administrador e sistema",
-          "label": "Atividade"
+        "device_inventory": {
+          "label": "Dispositivos",
+          "description": "Uma linha por dispositivo: sistema, agente, hardware e último contato"
         },
-        "alerts": {
-          "description": "Volume de alertas, severidade e desempenho de resposta",
-          "label": "Alertas"
+        "alert_summary": {
+          "label": "Alertas",
+          "description": "Uma linha por alerta no período, com a contagem por gravidade"
+        },
+        "software_inventory": {
+          "label": "Software",
+          "description": "Uma linha por aplicativo instalado em cada dispositivo"
         },
         "compliance": {
-          "description": "Prontidão para auditoria e visibilidade de alinhamento de políticas",
-          "label": "Conformidade"
+          "label": "Conformidade",
+          "description": "Quais dispositivos tiveram contato nos últimos 7 dias. Nenhuma política é verificada."
         },
-        "devices": {
-          "description": "Inventario e postura de saúde nos endpoints gerenciados",
-          "label": "Dispositivos"
-        },
-        "patches": {
-          "description": "Prontidão de patches, status de implantacao e exposicao",
-          "label": "Patches"
+        "performance": {
+          "label": "Desempenho",
+          "description": "Uso médio e máximo de CPU, memória e disco por dispositivo no período"
         }
       },
       "runTime": "Horário de execução",
@@ -994,49 +782,23 @@
         }
       },
       "sections": {
-        "chartType": {
-          "description": "Escolha como o relatório será visualizado.",
-          "title": "Tipo de gráfico"
-        },
-        "columns": {
-          "description": "Escolha campos e arraste para reordenar.",
-          "title": "Colunas e campos"
-        },
-        "dataSource": {
-          "description": "Configure o conjunto de dados para este tipo de relatório.",
-          "title": "Fonte de dados"
-        },
         "delivery": {
-          "description": "Defina cadencia, formatos e destinatarios.",
+          "description": "Defina a frequência, o formato e os destinatários.",
           "title": "Agenda e entrega"
         },
-        "filters": {
-          "description": "Filtre os dados do relatório por registros ou propriedades de dispositivos.",
-          "title": "Filtros"
-        },
-        "grouping": {
-          "description": "Resuma dados com contagens, somas ou medias.",
-          "title": "Agrupamento e agregação"
-        },
         "reportDetails": {
-          "description": "Nomeie o relatório e decida se ele vira um modelo.",
+          "description": "Dê um nome ao relatório.",
           "title": "Detalhes do relatório"
         },
         "reportType": {
           "description": "Escolha o tipo de relatório que você está criando.",
-          "title": "Tipo de relatório"
+          "title": "Tipo de relatório",
+          "fixed": "Um relatório salvo mantém o seu tipo."
         }
       },
-      "removeField": "Remover {{field}}",
-      "selectedFields": "Campos selecionados",
       "success": {
         "created": "Relatório \"{{name}}\" salvo.",
         "updated": "Relatório \"{{name}}\" atualizado."
-      },
-      "values": {
-        "enabled": "Habilitado",
-        "off": "Desligado",
-        "on": "Ligado"
       },
       "weekDays": {
         "friday": "Sexta-feira",
@@ -1047,16 +809,62 @@
         "tuesday": "Terca-feira",
         "wednesday": "Quarta-feira"
       },
-      "where": "Onde",
-      "filterLabels": {
-        "logic": "Lógica do filtro",
-        "field": "Campo do filtro",
-        "operator": "Operador do filtro"
-      },
       "deviceScope": {
         "description": "Limite este relatório aos membros de um ou mais grupos de dispositivos. Ele se combina com qualquer outro filtro do relatório.",
         "seriesDescription": "Somente grupos de dispositivos de todo o parceiro. O relatório de cada organização cobre os membros do grupo nessa organização.",
         "title": "Grupo de dispositivos"
+      },
+      "period": {
+        "title": "Período",
+        "description": "Os dias que o relatório abrange.",
+        "presets": {
+          "all_time": "Todo o período",
+          "last_7_days": "Últimos 7 dias",
+          "last_30_days": "Últimos 30 dias",
+          "last_90_days": "Últimos 90 dias",
+          "custom": "Datas personalizadas"
+        }
+      },
+      "fixedFilters": {
+        "line": "Também limitado a: {{filters}}",
+        "severity": "gravidade {{values}}",
+        "system": "sistema {{values}}",
+        "sites_one": "{{count}} local escolhido",
+        "sites_other": "{{count}} locais escolhidos",
+        "devices_one": "{{count}} dispositivo escolhido",
+        "devices_other": "{{count}} dispositivos escolhidos"
+      },
+      "severityValues": {
+        "critical": "crítica",
+        "high": "alta",
+        "medium": "média",
+        "low": "baixa",
+        "info": "informativa"
+      },
+      "unappliedRules": {
+        "title": "O filtro deste relatório nunca foi aplicado",
+        "body": "A prévia mostrava linhas filtradas, mas o relatório sempre conteve todas as linhas. Estas regras foram salvas com ele:",
+        "later": "Um filtro que funciona chegará em uma versão posterior.",
+        "series": "Isso vale para todas as organizações da série.",
+        "remove": "Remover estas regras",
+        "removed": "O relatório fica como está: todas as linhas.",
+        "platform": "Plataforma",
+        "operators": {
+          "is": "{{field}} é {{value}}",
+          "is_not": "{{field}} não é {{value}}",
+          "contains": "{{field}} contém {{value}}",
+          "gt": "{{field}} é maior que {{value}}",
+          "lt": "{{field}} é menor que {{value}}"
+        },
+        "and": "e {{rule}}",
+        "or": "ou {{rule}}"
+      },
+      "unsaved": {
+        "leave": "Você tem alterações não salvas. Sair desta página e descartá-las?",
+        "title": "Descartar as alterações?",
+        "message": "Há alterações não salvas neste relatório. Elas serão perdidas se você sair.",
+        "discard": "Descartar alterações",
+        "keep": "Continuar editando"
       }
     },
     "reportTemplates": {
@@ -1077,19 +885,15 @@
       "last30Days": "ultimos 30 dias",
       "previewAlt": "Pre-visualização de {{name}}",
       "reportTypes": {
-        "activity": "Atividade",
         "ai_fleet_design": "Projeto de Frota",
         "ai_org_narrative": "Narrativa Semanal de Operações com IA",
         "alert_summary": "Resumo de Alertas",
-        "alerts": "Alertas",
         "compliance": "Relatório de Conformidade",
         "device_inventory": "Inventario de Dispositivos",
-        "devices": "Dispositivos",
         "executive_summary": "Resumo Executivo",
         "hardware_lifecycle": "Ciclo de vida do hardware",
         "vulnerability_management": "Gestão de vulnerabilidades",
         "identity_access_review": "Revisão de identidade e acesso",
-        "patches": "Patches",
         "performance": "Relatório de Desempenho",
         "security_compliance_posture": "Postura de Seguranca e Conformidade",
         "software_inventory": "Inventario de Software",
@@ -1129,7 +933,7 @@
           "name": "Relatório de Resumo de Alertas"
         },
         "device_health": {
-          "description": "Tendências de CPU, memória e uptime com pontuação de saúde dos dispositivos.",
+          "description": "Uso médio e máximo de CPU, memória e disco por dispositivo no período.",
           "name": "Relatório de Saude dos Dispositivos"
         },
         "executive_summary": {
@@ -1430,7 +1234,6 @@
         "previewNoTargets": "Escolha organizações para ver quem recebe o relatório."
       },
       "builder": {
-        "filtersDisabled": "Os filtros de site, dispositivo e grupo não estão disponíveis aqui: a cópia de cada organização abrange a organização inteira.",
         "created": "Relatório multiorganização “{{name}}” criado",
         "saved": "Relatório multiorganização “{{name}}” salvo",
         "saveFailed": "Não foi possível salvar o relatório multiorganização.",

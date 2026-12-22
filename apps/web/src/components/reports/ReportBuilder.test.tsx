@@ -52,26 +52,10 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload)
   }) as unknown as Response;
 
-describe('ReportBuilder filter/grouping selects accessible name (#7156)', () => {
+describe('ReportBuilder schedule selects accessible name (#7156)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { rows: [] } }));
-  });
-
-  it('gives the group-by select a real accessible name', async () => {
-    render(<ReportBuilder mode="builder" />);
-    expect(await screen.findByRole('combobox', { name: 'Group by' })).toBeInTheDocument();
-  });
-
-  it('gives the default report type\'s data-source selects a real accessible name', async () => {
-    render(<ReportBuilder mode="builder" />);
-    expect(await screen.findByRole('combobox', { name: 'Device scope' })).toBeInTheDocument();
-  });
-
-  it('gives the aggregation and aggregation-field selects a real accessible name once a numeric aggregation is chosen', async () => {
-    render(<ReportBuilder mode="builder" defaultValues={{ aggregation: { type: 'sum', field: 'duration' } }} />);
-    expect(await screen.findByRole('combobox', { name: 'Aggregation' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Aggregation field' })).toBeInTheDocument();
   });
 
   it('gives the weekly schedule day-of-week select a real accessible name', async () => {
@@ -82,23 +66,6 @@ describe('ReportBuilder filter/grouping selects accessible name (#7156)', () => 
   it('gives the monthly schedule day-of-month select a real accessible name', async () => {
     render(<ReportBuilder mode="builder" defaultValues={{ schedule: 'monthly' }} />);
     expect(await screen.findByRole('combobox', { name: 'Day of month' })).toBeInTheDocument();
-  });
-
-  it('gives the filter-condition logic/field/operator selects a real accessible name', async () => {
-    render(
-      <ReportBuilder
-        mode="builder"
-        defaultValues={{
-          filterConditions: [
-            { id: 'c1', field: 'hostname', operator: 'equals', value: 'a', logic: 'and' },
-            { id: 'c2', field: 'hostname', operator: 'equals', value: 'b', logic: 'and' },
-          ],
-        }}
-      />
-    );
-    expect(await screen.findByRole('combobox', { name: 'Filter logic' })).toBeInTheDocument();
-    expect(screen.getAllByRole('combobox', { name: 'Filter field' }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('combobox', { name: 'Filter operator' }).length).toBeGreaterThan(0);
   });
 });
 
@@ -152,80 +119,12 @@ describe('ReportBuilder live preview', () => {
     expect(screen.queryByText('2026-02-09T16:22:00.000Z')).toBeNull();
     expect(screen.getByText(formatDateTime('2026-02-09T16:22:00.000Z'))).toBeInTheDocument();
   });
-
-  it('groups live API rows when group-by is selected', async () => {
-    fetchWithAuthMock.mockResolvedValueOnce(
-      makeJsonResponse({
-        data: {
-          rows: [
-            { hostname: 'a-1', status: 'online', osType: 'windows', osVersion: '11' },
-            { hostname: 'a-2', status: 'online', osType: 'windows', osVersion: '11' },
-            { hostname: 'a-3', status: 'offline', osType: 'macos', osVersion: '14' }
-          ]
-        }
-      })
-    );
-
-    render(<ReportBuilder mode="builder" />);
-
-    await screen.findByText('a-1');
-
-    fireEvent.change(screen.getByDisplayValue('No grouping'), {
-      target: { value: 'status' }
-    });
-
-    await waitFor(() => {
-      expect(screen.getAllByText('Count').length).toBeGreaterThan(0);
-    });
-    expect(screen.queryByText('online')).not.toBeNull();
-  });
-
-  it('renders chart series from live summary payload', async () => {
-    fetchWithAuthMock.mockImplementation(async (_url, init) => {
-      const body = init?.body ? JSON.parse(String(init.body)) as { type?: string } : {};
-
-      if (body.type === 'alert_summary') {
-        return makeJsonResponse({
-          data: {
-            rows: [{ severity: 'critical', status: 'open', title: 'CPU spike' }],
-            summary: { urgentSpike: 7, triageBacklog: 2 }
-          }
-        });
-      }
-
-      return makeJsonResponse({
-        data: {
-          rows: [{ hostname: 'seed-device', status: 'online', osType: 'windows', osVersion: '11' }]
-        }
-      });
-    });
-
-    render(<ReportBuilder mode="builder" />);
-
-    await screen.findByText('seed-device');
-
-    fireEvent.click(screen.getByRole('button', { name: /alerts/i }));
-    fireEvent.click(screen.getByRole('button', { name: /^bar$/i }));
-
-    await waitFor(() => {
-      expect(screen.queryByText('Urgent Spike')).not.toBeNull();
-    });
-    expect(screen.queryByText('Triage Backlog')).not.toBeNull();
-  });
 });
 
 describe('ReportBuilder a11y (#7158)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { rows: [] } }));
-  });
-
-  it('gives the icon-only "remove field" chip button an accessible name', async () => {
-    render(<ReportBuilder mode="builder" />);
-
-    // `devices` is the default builder type; its default selected fields
-    // include `hostname`, which the chip renders as "Hostname".
-    expect(await screen.findByRole('button', { name: 'Remove Hostname' })).toBeInTheDocument();
   });
 
   it('links the schedule "Run time" input to its label', async () => {
@@ -961,24 +860,9 @@ describe('ReportBuilder submit config keys (#9265)', () => {
     for (const key of builderKeys) expect(config).not.toHaveProperty(key);
     expect(config).toMatchObject({ staleAfterHours: 48 });
     expect(config).toHaveProperty('schedule');
-    expect(config).toHaveProperty('exportFormats');
+    // The one format is the report's own `format`; nothing reads a list of them.
+    expect(config).not.toHaveProperty('exportFormats');
     expect(config).toHaveProperty('emailRecipients');
-  });
-
-  it('still writes the builder keys for a devices builder report', async () => {
-    render(
-      <ReportBuilder
-        mode="edit"
-        reportId="report-1"
-        reportOrgId="org-1"
-        defaultValues={{ name: 'Devices', type: 'device_inventory', schedule: 'weekly' }}
-      />
-    );
-    fireEvent.click(await screen.findByTestId('report-builder-submit'));
-    await waitFor(() => expect(putConfig()).toBeDefined());
-    const config = putConfig();
-    expect(config).toMatchObject({ builderType: 'devices' });
-    for (const key of ['dataSource', 'columns', 'aggregation']) expect(config).toHaveProperty(key);
   });
 });
 
@@ -1015,7 +899,7 @@ describe('ReportBuilder device group scope (#13138)', () => {
       expect(put).toBeDefined();
       const { config } = JSON.parse(String((put![1] as RequestInit).body)) as { config: Record<string, unknown> };
       expect(config.filters).toEqual({ osTypes: ['windows'], groupIds: [GROUP] });
-      expect(config.legacyFilters).toEqual({ osTypes: ['windows'] });
+      expect(config).not.toHaveProperty('legacyFilters');
     });
   });
 
@@ -1057,8 +941,6 @@ describe('ReportBuilder device group scope (#13138)', () => {
   it('has no Coverage scope select and no Device filter tab', async () => {
     render(<ReportBuilder mode="builder" defaultValues={{ type: 'compliance' }} />);
     await screen.findByTestId('report-builder-submit');
-    // Compliance has no scope select at all (a label would render as text or as its key path).
-    expect(screen.getByRole('combobox', { name: /scoring/i })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /scope/i })).toBeNull();
     expect(screen.queryByText(/coverage scope/i)).toBeNull();
     expect(screen.queryByRole('option', { name: 'By device group' })).toBeNull();

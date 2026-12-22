@@ -56,7 +56,7 @@ describe('ad-hoc report (#11618)', () => {
     expect(generateCalls()).toHaveLength(1);
     expect(JSON.parse(String((generateCalls()[0]![1] as RequestInit).body))).toMatchObject({ orgId: 'org-a' });
     expect(savedReportWrites()).toHaveLength(0);
-    expect(onSubmit.mock.calls[0]![1]).toMatchObject({ data: { rows: [{ hostname: 'adhoc-host-1' }] } });
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({ data: { rows: [{ hostname: 'adhoc-host-1' }] } });
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
@@ -75,11 +75,10 @@ describe('ad-hoc report (#11618)', () => {
   });
 
   it('ReportBuilderPage gives the builder the full page width, not half of a two-column split (#13685)', () => {
-    // jsdom has no layout: assert the markup. The builder already splits
-    // itself into form + 420px live preview at `lg`; halving its card too
-    // left the form a 62px column at 1440px.
+    // jsdom has no layout: assert the markup.
     render(<ReportBuilderPage />);
-    const builderCard = screen.getByTestId('report-builder-live-preview').closest('.rounded-lg.border');
+    const builderCard = screen.getByTestId('report-builder-name').closest('form')!.closest('.rounded-lg.border');
+    expect(builderCard).not.toBeNull();
     expect(builderCard?.parentElement?.className ?? '').not.toMatch(/\bgrid-cols-2\b/);
   });
 
@@ -91,6 +90,62 @@ describe('ad-hoc report (#11618)', () => {
 
     await waitFor(() => expect(generateCalls()).toHaveLength(1));
     expect(screen.queryByText('adhoc-host-1')).toBeNull();
+  });
+});
+
+describe('ad-hoc Preview, Refresh and Generate ask for one and the same report', () => {
+  const bodies = () =>
+    generateCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+  const manyRows = (n: number) =>
+    json({ type: 'device_inventory', format: 'pdf', generatedAt: '2026-10-05T00:00:00Z', data: { rows: Array.from({ length: n }, (_, i) => ({ hostname: `h-${i}` })), rowCount: 120 } });
+
+  it('sends the same config and org three times; Preview only asks for fewer rows', async () => {
+    fetchMock.mockImplementation(async (url, init) =>
+      url === '/reports/generate'
+        ? manyRows(JSON.parse(String((init as RequestInit).body)).previewRows ?? 120)
+        : json({ data: [] }));
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-type-performance'));
+    fireEvent.change(screen.getByTestId('report-date-range-preset'), { target: { value: 'last_7_days' } });
+    expect(screen.queryByTestId('report-builder-live-preview')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    expect(await screen.findByTestId('report-preview-partial')).toHaveTextContent('First 50 of 120 rows');
+    expect(screen.queryByRole('button', { name: /export/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await waitFor(() => expect(bodies()).toHaveLength(2));
+    await screen.findByTestId('report-preview-partial');
+    fireEvent.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(bodies()).toHaveLength(3));
+    await waitFor(() => expect(screen.queryByTestId('report-preview-partial')).toBeNull());
+
+    const generate = { type: 'performance', config: { dateRange: { preset: 'last_7_days' } }, format: 'pdf', orgId: 'org-a' };
+    expect(bodies()).toEqual([{ ...generate, previewRows: 50 }, { ...generate, previewRows: 50 }, generate]);
+
+    // Refresh after Generate brings the whole report again.
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await waitFor(() => expect(bodies()).toHaveLength(4));
+    expect(bodies()[3]).toEqual(generate);
+  });
+
+  it('a partner with several organizations previews the one that is chosen', async () => {
+    useOrgStore.setState({
+      currentOrgId: null,
+      organizations: [
+        { id: 'org-a', partnerId: 'p-1', name: 'Alpha', status: 'active', createdAt: '' },
+        { id: 'org-b', partnerId: 'p-1', name: 'Beta', status: 'active', createdAt: '' },
+      ],
+    } as never);
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-preview'));
+    expect(await screen.findByText('Choose an organization to see a live preview.')).toBeInTheDocument();
+    expect(bodies()).toHaveLength(0);
+
+    const picker = screen.getByTestId('report-org-picker');
+    fireEvent.change(picker.matches('select') ? picker : picker.querySelector('select')!, { target: { value: 'org-b' } });
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    await waitFor(() => expect(bodies()).toHaveLength(1));
+    expect(bodies()[0]).toMatchObject({ orgId: 'org-b', previewRows: 50 });
   });
 });
 

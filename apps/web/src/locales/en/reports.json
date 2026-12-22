@@ -618,192 +618,7 @@
         "saveReport": "Save report",
         "updateReport": "Update report"
       },
-      "addCondition": "Add condition",
       "addRecipient": "Add recipient",
-      "aggregation": "Aggregation",
-      "aggregationField": "Aggregation field",
-      "aggregationOptions": {
-        "avg": "Average",
-        "count": "Count",
-        "sum": "Sum"
-      },
-      "availableFields": "Available fields",
-      "chart": {
-        "notEnoughData": "Not enough data to chart.",
-        "pieChartPreview": "Pie chart preview"
-      },
-      "chartTypes": {
-        "bar": "Bar",
-        "line": "Line",
-        "pie": "Pie",
-        "table": "Table"
-      },
-      "dataSource": {
-        "activity": {
-          "includeSystem": {
-            "label": "Include system accounts"
-          },
-          "region": {
-            "label": "Region",
-            "options": {
-              "all": "All regions",
-              "apac": "APAC",
-              "emea": "EMEA",
-              "na": "North America"
-            }
-          },
-          "source": {
-            "label": "Activity source",
-            "options": {
-              "admin": "Admin actions",
-              "api": "API activity",
-              "auth": "Authentication",
-              "system": "System events"
-            }
-          },
-          "timeWindow": {
-            "label": "Time window",
-            "options": {
-              "last_24h": "Last 24 hours",
-              "last_30d": "Last 30 days",
-              "last_7d": "Last 7 days"
-            }
-          }
-        },
-        "alerts": {
-          "severity": {
-            "label": "Severity",
-            "options": {
-              "all": "All severities",
-              "critical": "Critical",
-              "high": "High",
-              "low": "Low",
-              "medium": "Medium"
-            }
-          },
-          "source": {
-            "label": "Alert source",
-            "options": {
-              "all": "All sources",
-              "monitoring": "Monitoring",
-              "operations": "Operations",
-              "security": "Security"
-            }
-          },
-          "status": {
-            "label": "Alert status",
-            "options": {
-              "acknowledged": "Acknowledged",
-              "all": "All statuses",
-              "open": "Open",
-              "resolved": "Resolved"
-            }
-          },
-          "timeWindow": {
-            "label": "Time window",
-            "options": {
-              "last_24h": "Last 24 hours",
-              "last_30d": "Last 30 days",
-              "last_7d": "Last 7 days"
-            }
-          }
-        },
-        "compliance": {
-          "includeExceptions": {
-            "label": "Include exceptions"
-          },
-          "policySet": {
-            "label": "Policy set",
-            "options": {
-              "cis": "CIS Benchmarks",
-              "custom": "Custom policies",
-              "hipaa": "HIPAA",
-              "iso27001": "ISO 27001"
-            }
-          },
-          "scoring": {
-            "label": "Scoring method",
-            "options": {
-              "pass_fail": "Pass / fail",
-              "weighted": "Weighted scoring"
-            }
-          }
-        },
-        "devices": {
-          "includeInactive": {
-            "label": "Include inactive devices"
-          },
-          "inventorySource": {
-            "label": "Inventory source",
-            "options": {
-              "agent": "Agent reported",
-              "cmdb": "CMDB import",
-              "combined": "Combined sources"
-            }
-          },
-          "ownership": {
-            "label": "Ownership",
-            "options": {
-              "all": "All devices",
-              "managed": "Managed devices",
-              "unmanaged": "Unmanaged devices"
-            }
-          },
-          "platform": {
-            "label": "Platform",
-            "options": {
-              "all": "All platforms",
-              "linux": "Linux",
-              "macos": "macOS",
-              "windows": "Windows"
-            }
-          },
-          "scope": {
-            "label": "Device scope",
-            "options": {
-              "all_devices": "All devices",
-              "by_site": "By site",
-              "by_tag": "By tag"
-            }
-          }
-        },
-        "patches": {
-          "approval": {
-            "label": "Approval state",
-            "options": {
-              "approved": "Approved",
-              "deployed": "Deployed",
-              "pending": "Pending approval"
-            }
-          },
-          "catalog": {
-            "label": "Patch catalog",
-            "options": {
-              "firmware": "Firmware and BIOS",
-              "os_updates": "OS updates",
-              "third_party": "Third-party apps"
-            }
-          },
-          "priority": {
-            "label": "Priority",
-            "options": {
-              "critical": "Critical",
-              "important": "Important",
-              "routine": "Routine"
-            }
-          },
-          "vendor": {
-            "label": "Vendor",
-            "options": {
-              "all": "All vendors",
-              "apple": "Apple",
-              "linux": "Linux",
-              "microsoft": "Microsoft"
-            }
-          }
-        }
-      },
-      "dataSourceSummary": "{{label}}: {{value}}",
       "dayOfMonth": "Day of month",
       "dayOfWeek": "Day of week",
       "emailDistributionList": "Email distribution list",
@@ -814,8 +629,6 @@
         "loadLivePreview": "Failed to load live preview",
         "reportNameRequired": "Report name is required.",
         "saveReport": "Failed to save report",
-        "selectExportFormat": "Select at least one export format.",
-        "templateNameRequired": "Template name is required.",
         "validEmail": "Enter a valid email address."
       },
       "exportFormats": {
@@ -832,7 +645,7 @@
           "label": "PDF"
         }
       },
-      "exportFormatsTitle": "Export formats",
+      "exportFormatsTitle": "Export format",
       "fields": {
         "activity": {
           "action": "Action",
@@ -892,50 +705,23 @@
         }
       },
       "fieldsShared": {
-        "reportName": "Report name",
-        "saveAsTemplate": "Save as template",
-        "templateName": "Template name"
-      },
-      "filterOperators": {
-        "contains": "Contains",
-        "gt": "Greater than",
-        "is": "Is",
-        "is_not": "Is not",
-        "lt": "Less than"
-      },
-      "groupBy": "Group by",
-      "groupedMetric": {
-        "avg": "Avg {{field}}",
-        "count": "Count",
-        "sum": "Sum {{field}}",
-        "value": "Value"
+        "reportName": "Report name"
       },
       "livePreview": {
-        "description": "Updates as you configure the report.",
+        "description": "The first rows of the report, as it will be saved.",
         "loading": "Loading live preview...",
-        "noData": "No preview data for the current configuration.",
-        "previewRows": "Preview rows",
         "title": "Live preview",
-        "untitledReport": "Untitled report"
+        "untitledReport": "Untitled report",
+        "firstRows": "First {{shown}} of {{total}} rows",
+        "allRows_one": "The report has {{count}} row",
+        "allRows_other": "The report has {{count}} rows",
+        "emptyTitle": "This report has no rows",
+        "emptyDescription": "The report would be empty with these choices.",
+        "needsPeriod": "Choose both dates to see a preview."
       },
-      "logic": {
-        "and": "AND",
-        "or": "OR"
-      },
-      "filterLabels": {
-        "logic": "Filter logic",
-        "field": "Filter field",
-        "operator": "Filter operator"
-      },
-      "noFieldsSelected": "No fields selected yet.",
-      "noFilters": "No filters yet. Add your first condition.",
-      "noGrouping": "No grouping",
-      "noNumericFields": "No numeric fields",
       "placeholders": {
         "email": "name@company.com",
-        "reportName": "Monthly Security Overview",
-        "templateName": "Quarterly Compliance Pack",
-        "value": "Value"
+        "reportName": "Monthly Security Overview"
       },
       "recipients": {
         "contacts": "Organization contacts",
@@ -953,29 +739,26 @@
         "oneTimeNotEmailed": "One-time reports aren't emailed. Choose a recurring schedule to send this report to contacts.",
         "emailAddresses": "Email addresses"
       },
-      "previewTable": {
-        "selectFields": "Select fields to populate the preview table."
-      },
       "reportTypes": {
-        "activity": {
-          "description": "User, admin, and system activity trails",
-          "label": "Activity"
+        "device_inventory": {
+          "label": "Devices",
+          "description": "One row per device: system, agent, hardware and last contact"
         },
-        "alerts": {
-          "description": "Alert volume, severity, and response performance",
-          "label": "Alerts"
+        "alert_summary": {
+          "label": "Alerts",
+          "description": "One row per alert in the period, with counts per severity"
+        },
+        "software_inventory": {
+          "label": "Software",
+          "description": "One row per installed application per device"
         },
         "compliance": {
-          "description": "Audit readiness and policy alignment visibility",
-          "label": "Compliance"
+          "label": "Compliance",
+          "description": "Which devices were in contact in the last 7 days. No policy is checked."
         },
-        "devices": {
-          "description": "Inventory and health posture across managed endpoints",
-          "label": "Devices"
-        },
-        "patches": {
-          "description": "Patch readiness, deployment status, and exposure",
-          "label": "Patches"
+        "performance": {
+          "label": "Performance",
+          "description": "Average and highest CPU, memory and disk use per device in the period"
         }
       },
       "runTime": "Run time",
@@ -999,49 +782,23 @@
         }
       },
       "sections": {
-        "chartType": {
-          "description": "Choose how the report is visualized.",
-          "title": "Chart type"
-        },
-        "columns": {
-          "description": "Pick fields and drag to reorder.",
-          "title": "Columns and fields"
-        },
-        "dataSource": {
-          "description": "Configure the dataset for this report type.",
-          "title": "Data source"
-        },
         "delivery": {
-          "description": "Set cadence, formats, and recipients.",
+          "description": "Set cadence, format, and recipients.",
           "title": "Schedule and delivery"
         },
-        "filters": {
-          "description": "Filter report data by records or device properties.",
-          "title": "Filters"
-        },
-        "grouping": {
-          "description": "Summarize data with counts, sums, or averages.",
-          "title": "Grouping and aggregation"
-        },
         "reportDetails": {
-          "description": "Name the report and decide if it becomes a template.",
+          "description": "Name the report.",
           "title": "Report details"
         },
         "reportType": {
           "description": "Choose the kind of report you are building.",
-          "title": "Report type"
+          "title": "Report type",
+          "fixed": "A saved report keeps its type."
         }
       },
-      "removeField": "Remove {{field}}",
-      "selectedFields": "Selected fields",
       "success": {
         "created": "Report \"{{name}}\" saved.",
         "updated": "Report \"{{name}}\" updated."
-      },
-      "values": {
-        "enabled": "Enabled",
-        "off": "Off",
-        "on": "On"
       },
       "weekDays": {
         "friday": "Friday",
@@ -1052,11 +809,62 @@
         "tuesday": "Tuesday",
         "wednesday": "Wednesday"
       },
-      "where": "Where",
       "deviceScope": {
         "description": "Limit this report to the members of one or more device groups. It combines with any other filter on this report.",
         "seriesDescription": "Partner-wide device groups only. Each organization's report covers that organization's members of the group.",
         "title": "Device group"
+      },
+      "period": {
+        "title": "Period",
+        "description": "Which days the report covers.",
+        "presets": {
+          "all_time": "All time",
+          "last_7_days": "Last 7 days",
+          "last_30_days": "Last 30 days",
+          "last_90_days": "Last 90 days",
+          "custom": "Custom dates"
+        }
+      },
+      "fixedFilters": {
+        "line": "Also limited to: {{filters}}",
+        "severity": "severity {{values}}",
+        "system": "system {{values}}",
+        "sites_one": "{{count}} chosen site",
+        "sites_other": "{{count}} chosen sites",
+        "devices_one": "{{count}} chosen device",
+        "devices_other": "{{count}} chosen devices"
+      },
+      "severityValues": {
+        "critical": "critical",
+        "high": "high",
+        "medium": "medium",
+        "low": "low",
+        "info": "info"
+      },
+      "unappliedRules": {
+        "title": "This report's filter was never applied",
+        "body": "The preview used to show filtered rows, but the report has always contained every row. These rules were saved with it:",
+        "later": "A filter that works will come in a later version.",
+        "series": "This applies to every organization in the series.",
+        "remove": "Remove these rules",
+        "removed": "The report stays as it is: every row.",
+        "platform": "Platform",
+        "operators": {
+          "is": "{{field}} is {{value}}",
+          "is_not": "{{field}} is not {{value}}",
+          "contains": "{{field}} contains {{value}}",
+          "gt": "{{field}} is greater than {{value}}",
+          "lt": "{{field}} is less than {{value}}"
+        },
+        "and": "and {{rule}}",
+        "or": "or {{rule}}"
+      },
+      "unsaved": {
+        "leave": "You have unsaved changes. Leave this page and discard them?",
+        "title": "Discard your changes?",
+        "message": "You have unsaved changes to this report. They are lost if you leave.",
+        "discard": "Discard changes",
+        "keep": "Keep editing"
       }
     },
     "reportTemplates": {
@@ -1077,19 +885,15 @@
       "last30Days": "last 30 days",
       "previewAlt": "{{name}} preview",
       "reportTypes": {
-        "activity": "Activity",
         "ai_fleet_design": "Fleet Design",
         "ai_org_narrative": "Weekly AI Operations Narrative",
         "alert_summary": "Alert Summary",
-        "alerts": "Alerts",
         "compliance": "Compliance Report",
         "device_inventory": "Device Inventory",
-        "devices": "Devices",
         "executive_summary": "Executive Summary",
         "hardware_lifecycle": "Hardware Lifecycle",
         "vulnerability_management": "Vulnerability Management",
         "identity_access_review": "Identity & Access Review",
-        "patches": "Patches",
         "performance": "Performance Report",
         "security_compliance_posture": "Security & Compliance Posture",
         "software_inventory": "Software Inventory",
@@ -1129,7 +933,7 @@
           "name": "Alert Summary Report"
         },
         "device_health": {
-          "description": "CPU, memory, and uptime trends with device health scoring.",
+          "description": "Average and highest CPU, memory and disk use per device in the period.",
           "name": "Device Health Report"
         },
         "executive_summary": {
@@ -1430,7 +1234,6 @@
         "previewNoTargets": "Choose organizations to see who receives the report."
       },
       "builder": {
-        "filtersDisabled": "Site, device and group filters aren't available here: each organization's copy covers the whole organization.",
         "created": "Created multi-org report “{{name}}”",
         "saved": "Saved multi-org report “{{name}}”",
         "saveFailed": "Couldn't save the multi-org report.",

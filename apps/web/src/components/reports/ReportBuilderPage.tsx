@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { ArrowLeft, FileText } from 'lucide-react';
-import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
+import ReportBuilder from './ReportBuilder';
+import type { GenerateReportRequest } from './ReportLivePreview';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone } from './reportExport';
@@ -14,6 +15,9 @@ type ReportData = {
   data: Record<string, unknown>;
 };
 
+/** Preview shows the first rows of the full report; Generate brings all of them. */
+const PREVIEW_ROWS = 50;
+
 type ReportBuilderPageProps = {
   timezone?: string;
 };
@@ -24,23 +28,17 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   const [previewData, setPreviewData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  const [lastValues, setLastValues] = useState<ReportBuilderFormValues | null>(null);
+  const [lastRequest, setLastRequest] = useState<GenerateReportRequest | null>(null);
 
-  const handlePreview = useCallback(async (values: ReportBuilderFormValues) => {
-    setLastValues(values);
+  const requestReport = useCallback(async (request: GenerateReportRequest) => {
+    setLastRequest(request);
     setLoading(true);
     setError(undefined);
     try {
+      // The builder made the request, so Preview, Refresh and Generate ask for one and the same report.
       const response = await fetchWithAuth('/reports/generate', {
         method: 'POST',
-        body: JSON.stringify({
-          type: values.type,
-          config: {
-            dateRange: values.dateRange,
-            filters: values.filters
-          },
-          format: values.format
-        })
+        body: JSON.stringify(request)
       });
 
       if (!response.ok) {
@@ -56,10 +54,15 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     }
   }, [t]);
 
+  const handlePreview = useCallback(
+    (request: GenerateReportRequest) => requestReport({ ...request, previewRows: PREVIEW_ROWS }),
+    [requestReport]
+  );
+
   // The builder already generated the report (with its org and full config);
   // show that result instead of requesting it a second time.
-  const handleSubmit = useCallback((values: ReportBuilderFormValues, generated?: unknown) => {
-    setLastValues(values);
+  const handleSubmit = useCallback((generated?: unknown, request?: GenerateReportRequest) => {
+    if (request) setLastRequest(request);
     setError(undefined);
     if (generated) setPreviewData(generated as ReportData);
   }, []);
@@ -93,8 +96,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
         </div>
       </div>
 
-      {/* Stacked, not side by side: the builder splits itself into form + live
-          preview, and inside half the page that left the form 62px (#13685). */}
+      {/* Stacked, not side by side: half the page is too narrow for the form (#13685). */}
       <div className="grid gap-6">
         {/* Builder Section */}
         <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -118,7 +120,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
             error={error}
             onRefresh={() => {
               // Re-run the last request the user made, not a default one.
-              if (lastValues) void handlePreview(lastValues);
+              if (lastRequest) void requestReport(lastRequest);
             }}
             onExport={handleExport}
             timezone={effectiveTimezone}
