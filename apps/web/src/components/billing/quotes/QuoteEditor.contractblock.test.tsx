@@ -127,6 +127,32 @@ describe('QuoteEditor — add contract block', () => {
     getMock.mockResolvedValue(okRes(templateDetail));
   });
 
+  it('does not say that there are no templates when they could not be read, and reads again on Retry', async () => {
+    listMock.mockResolvedValue({ ok: false, status: 500, statusText: 'ERR', json: vi.fn().mockResolvedValue({}) } as unknown as Response);
+    await openContractForm();
+    const error = await screen.findByTestId('quote-block-contract-templates-error');
+    expect(screen.queryByTestId('quote-block-contract-no-templates')).toBeNull();
+    listMock.mockResolvedValue(okRes([templateRow]));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('quote-block-contract-template')).toHaveTextContent('MSA'));
+    expect(screen.queryByTestId('quote-block-contract-templates-error')).toBeNull();
+  });
+
+  it('reads the templates again when the section type is opened after a failure', async () => {
+    listMock.mockRejectedValueOnce(new Error('offline'));
+    await openContractForm();
+    await screen.findByTestId('quote-block-contract-templates-error');
+    fireEvent.click(screen.getByTestId('quote-add-block-type-heading'));
+    fireEvent.click(screen.getByTestId('quote-add-block-type-contract'));
+    await waitFor(() => expect(screen.getByTestId('quote-block-contract-template')).toHaveTextContent('MSA'));
+  });
+
+  it('does not say that there are no templates while they are being read', async () => {
+    listMock.mockReturnValue(new Promise<Response>(() => {}));
+    await openContractForm();
+    expect(screen.queryByTestId('quote-block-contract-no-templates')).toBeNull();
+  });
+
   it('pins the latest published version and shows auto (read-only) + manual (editable) variables', async () => {
     await openContractForm();
     await selectTemplate();

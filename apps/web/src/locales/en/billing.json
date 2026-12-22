@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Devices evaluated: {{count}}",
         "outcomeBilledOverage": "Billed overage: {{count}}",
         "empty": "No invoices have been generated yet.",
-        "viewInvoice": "View invoice"
+        "viewInvoice": "View invoice",
+        "outcomeLoadError": "Could not load the outcome of this period."
       },
       "summary": {
         "active": "This contract is active and will generate invoices on its cadence.",
@@ -280,7 +281,9 @@
         "resolvingPrice": "Looking up the {{currency}} price…",
         "priceLookupFailed": "Could not look up the {{currency}} price.",
         "priceNotRepresentable": "The saved {{currency}} price for this item is not valid in {{currency}} — correct it in the catalog, or clear the catalog link and enter a manual line.",
-        "priceSourceOrgOverride": "Organization-specific price for {{org}}"
+        "priceSourceOrgOverride": "Organization-specific price for {{org}}",
+        "catalogUnread": "The catalog could not be read.",
+        "sitesUnread": "The sites could not be read. You can choose once they are."
       },
       "editLine": {
         "save": "Save line",
@@ -447,7 +450,8 @@
         "ORPHANED_BILLING_PERIOD": "A billing period has no reachable invoice",
         "BROKEN_CONTRACT_LINEAGE": "Invoice lineage check failed",
         "UNBILLED_MONETARY_ROWS": "Draft invoices still hold money billed under this contract"
-      }
+      },
+      "loadMoreError": "Could not load more contracts."
     },
     "currency": {
       "actions": {
@@ -523,7 +527,8 @@
         "nameRequired": "Enter a template name.",
         "cancel": "Cancel",
         "create": "Create agreement template",
-        "creating": "Creating…"
+        "creating": "Creating…",
+        "orgsUnread": "The organizations could not be read."
       }
     },
     "documentsTab": {
@@ -600,7 +605,11 @@
       "publishSuccess": "Version published",
       "warnings": {
         "markupRemoved": "Saved, but some unsupported formatting was removed: {{tags}}. Agreement bodies support headings, bold, italic, underline, lists and links."
-      }
+      },
+      "unsavedConfirm": "This template has unsaved text. Leave this page and discard it?",
+      "stale": "This template could not be read again, so its versions may be out of date. Your text is still here.",
+      "archiveUnsaved": "The unsaved text in the editor will be lost.",
+      "regionLabel": "Agreement template"
     },
     "hourBlock": {
       "form": {
@@ -930,7 +939,6 @@
         "driftChip": "count changed: {{stored}} → {{live}}",
         "refresh": "Refresh counts",
         "estimateError": "Couldn’t check the live device count.",
-        "pickerError": "Couldn’t load device groups or sites. Refresh and try again.",
         "groupDeleted": "Device group “{{name}}” was deleted — pick another",
         "siteDeleted": "Site “{{name}}” was deleted — pick another",
         "typeLocked": "A device set cannot be changed after the line is created — remove the line and add it again.",
@@ -942,7 +950,9 @@
         "overageFlag": "Report for review",
         "overagePriceLabel": "Overage price",
         "driftToast": "{{count}} line(s) no longer match the live device count: {{lines}}",
-        "retargetToast": "{{count}} line(s) need a device group or site re-picked for this organization"
+        "retargetToast": "{{count}} line(s) need a device group or site re-picked for this organization",
+        "sitesUnread": "The sites could not be read. You can choose once they are.",
+        "groupsUnread": "The device groups could not be read. You can choose once they are."
       },
       "actions": {
         "addImage": "Add image",
@@ -1051,9 +1061,8 @@
       "catalog": {
         "addSome": "Add some in Product Catalog",
         "empty": "No catalog items.",
-        "loadError": "Couldn't load the catalog. Reopen the editor to retry — your existing items are safe.",
-        "searchPlaceholder": "Search catalog by name or SKU",
-        "capNote": "Showing the first {{count}} catalog items — search to find the rest."
+        "loadError": "The catalog could not be read. Your existing items are safe.",
+        "searchPlaceholder": "Search catalog by name or SKU"
       },
       "categories": {
         "hardware": "Hardware",
@@ -1313,7 +1322,8 @@
         "updateToVersion": "Update to v{{version}}",
         "saveVariables": "Save variables",
         "unresolvedWarning": "Unresolved variables (will block sending): {{names}}",
-        "placementHint": "Customers see this after the totals, collapsed until they open it. In the PDF it follows the price."
+        "placementHint": "Customers see this after the totals, collapsed until they open it. In the PDF it follows the price.",
+        "templatesUnread": "The agreement templates could not be read."
       },
       "coverPage": {
         "title": "Cover page",
@@ -1532,7 +1542,9 @@
         "submit": "Mark declined",
         "success": "Quote marked declined.",
         "error": "Could not record the decline."
-      }
+      },
+      "staleHint": "On hold until this quote can be read again: its customer or status may have changed, or it may already have been sent.",
+      "sentMeanwhile": "This quote is already being sent or was sent, so the message was closed and nothing was sent again."
     },
     "detail": {
       "addContentInEditor": "Add content in the Editor",
@@ -1853,7 +1865,10 @@
       "searchFailed": "Search failed.",
       "searching": "Searching…",
       "sellPrice": "Sell price",
-      "term": "Term"
+      "term": "Term",
+      "noResults": "No matching products.",
+      "pricingUnread": "The prices of this product could not be read.",
+      "noPrices": "Pax8 lists no prices for this product."
     },
     "recurrence": {
       "one_time": "One-time",
@@ -1886,7 +1901,11 @@
         "detail": "Details"
       },
       "loading": "Loading quote…",
-      "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has."
+      "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has.",
+      "stale": {
+        "done": "Your change went through, but this quote could not be read again. What you see here may be old.",
+        "unknown": "This quote could not be read again. What you see here may be old."
+      }
     }
   },
   "billingUi": {
@@ -2077,7 +2096,8 @@
       "tooManyRecipients": "Up to {{max}} addresses.",
       "recipientRequired": "Add at least one recipient.",
       "noBillingContactHint": "This company has no billing contact yet — <orgLink>add one</orgLink> or type an address above.",
-      "payLinkNote": "The email includes a secure link your customer can use to view, download, and pay this invoice — no sign-in needed."
+      "payLinkNote": "The email includes a secure link your customer can use to view, download, and pay this invoice — no sign-in needed.",
+      "deviceAppendixUnread": "Your default for this could not be read. The invoice goes out exactly as this box shows."
     },
     "copyInvoiceLink": "Copy invoice link",
     "copyInvoiceLinkTitle": "Copies the customer's view & pay link — no sign-in needed",
@@ -2125,7 +2145,9 @@
     },
     "sourceHeldForHourBlock": "Some time on this draft is held for this organization's block hours and will be billed when the block period closes. Remove those lines, then Issue.",
     "unsavedHint": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
-    "unsavedTitle": "“{{field}}” has an unsaved change — Issue unlocks once it saves."
+    "unsavedTitle": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
+    "staleHint": "On hold until this invoice can be read again: it may already have been issued or sent, or it may have changed.",
+    "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again."
   },
   "invoiceDetail": {
     "currency": {
@@ -2187,7 +2209,8 @@
       "showing": "Showing {{shown}} of {{total}}",
       "flaggedHeading": "Flagged, not billed",
       "empty": "No devices were counted for this line.",
-      "loadError": "Could not load the device list."
+      "loadError": "Could not load the device list.",
+      "loadMoreError": "Could not load more devices."
     },
     "paymentMethods": {
       "cash": "Cash",
@@ -2243,7 +2266,9 @@
       "overpayment": "Amount is more than the balance due ({{balance}}).",
       "fillLabel": "Fill amount",
       "fillDeposit": "Deposit ({{amount}})",
-      "fillBalance": "Full balance ({{amount}})"
+      "fillBalance": "Full balance ({{amount}})",
+      "refreshFailed": "The payments could not be read again. This list may be old.",
+      "staleBalance": "The balance of {{balance}} may be old: this invoice could not be read again. Check that the payment is not already recorded."
     },
     "requestPayment": {
       "invoiceSent": "Invoice sent",
@@ -2328,6 +2353,10 @@
       "editor": "Editor",
       "preview": "Preview",
       "detail": "Detail"
+    },
+    "stale": {
+      "done": "Your change went through, but this invoice could not be read again. What you see here may be old.",
+      "unknown": "This invoice could not be read again. What you see here may be old."
     }
   },
   "invoicesPage": {
@@ -2961,6 +2990,13 @@
     "notEnabled": {
       "title": "Automatic payments aren't enabled for your account",
       "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your clients."
+    },
+    "listUnread": "The list could not be read.",
+    "listStale": "The list could not be read again. The statuses below may be old.",
+    "sendNowConfirm": {
+      "title": "Send the requests now?",
+      "message_one": "{{count}} client gets an email that asks for automatic payment:",
+      "message_other": "{{count}} clients get an email that asks for automatic payment:"
     }
   },
   "reminders": {
