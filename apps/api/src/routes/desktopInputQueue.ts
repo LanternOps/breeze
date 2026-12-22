@@ -5,9 +5,10 @@
  * that rate an event waits instead of being dropped: a lost character corrupts
  * a paste, a lost key-up leaves a key held on the device.
  *
- * - Events leave in the order they came. Consecutive waiting moves collapse
- *   into the newest; a move is never merged across another event, so the
- *   pointer is where it was when the click after it happened.
+ * - Events leave in the order they came. A new move takes the place of the one
+ *   that already waits, unless a button or wheel event came in between: the
+ *   pointer is where it was when that click happened. Keys in between do not
+ *   matter, so moving the mouse during a paste does not fill the line.
  * - The line is bounded. At the bound new presses are refused, and stay refused
  *   until everything waiting has gone out: taking single presses in between
  *   would type fragments. Releases are still taken; one that already waits is
@@ -30,7 +31,7 @@ const PAUSED_RECHECK_MS = 20;
 /**
  * - `ready`: events may be forwarded now.
  * - `paused`: not at this moment, but the session goes on (its ownership lease
- *   is being renewed). Events wait.
+ *   is being renewed, or the agent is reconnecting). Events wait.
  * - `gone`: the session is over. Events are dropped.
  */
 export type DesktopInputLink = 'ready' | 'paused' | 'gone';
@@ -63,6 +64,10 @@ function isMove(event: DesktopInputLike): boolean {
   return event.type === 'mouse_move' || event.type === 'mousemove';
 }
 
+function isKey(event: DesktopInputLike): boolean {
+  return event.type.startsWith('key');
+}
+
 /** What a release lets go of, or null for any other event. */
 function releaseTarget(event: DesktopInputLike): string | null {
   switch (event.type) {
@@ -78,7 +83,9 @@ function releaseTarget(event: DesktopInputLike): string | null {
 }
 
 export class DesktopInputQueue<E extends DesktopInputLike> {
-  private waiting: E[] = [];
+  private waiting: { event: E }[] = [];
+  /** The waiting move that a newer one may still replace. */
+  private openMove: { event: E } | undefined;
   private tokens = DESKTOP_INPUT_BUCKET_CAPACITY;
   private lastRefillMs = Date.now();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,7 +97,11 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
 
   /** Throws what `send` throws. */
   offer(event: E): DesktopInputOffer {
-    if (!this.refusing && this.waiting.length >= DESKTOP_INPUT_MAX_WAITING && !this.mergesIntoTail(event)) {
+    if (!this.refusing && this.openMove && isMove(event)) {
+      this.openMove.event = event;
+      return 'taken'; // it waits, so the timer is set
+    }
+    if (!this.refusing && this.waiting.length >= DESKTOP_INPUT_MAX_WAITING) {
       this.refusing = true;
       this.deps.onRefusing();
     }
@@ -102,12 +113,12 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
       if (this.extraReleases.has(target)) return 'taken';
       if (this.extraReleases.size >= DESKTOP_INPUT_MAX_EXTRA_RELEASES) return 'flood';
       this.extraReleases.add(target);
-      this.waiting.push(event);
-    } else if (this.mergesIntoTail(event)) {
-      this.waiting[this.waiting.length - 1] = event;
-    } else {
-      this.waiting.push(event);
     }
+
+    const item = { event };
+    this.waiting.push(item);
+    if (isMove(event)) this.openMove = item;
+    else if (!isKey(event)) this.openMove = undefined;
 
     this.drain();
     return 'taken';
@@ -118,13 +129,9 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     this.waiting = [];
+    this.openMove = undefined;
     this.refusing = false;
     this.extraReleases.clear();
-  }
-
-  private mergesIntoTail(event: E): boolean {
-    const tail = this.waiting.at(-1);
-    return tail !== undefined && isMove(event) && isMove(tail);
   }
 
   private drain(): void {
@@ -136,7 +143,9 @@ export class DesktopInputQueue<E extends DesktopInputLike> {
       if (this.tokens < 1) {
         return this.schedule(Math.ceil(((1 - this.tokens) / DESKTOP_INPUT_PER_SEC) * 1000));
       }
-      const event = this.waiting.shift()!;
+      const item = this.waiting.shift()!;
+      if (item === this.openMove) this.openMove = undefined;
+      const { event } = item;
       const target = this.refusing ? releaseTarget(event) : null;
       if (target !== null) this.extraReleases.delete(target);
       this.tokens -= 1;

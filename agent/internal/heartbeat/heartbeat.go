@@ -8938,12 +8938,28 @@ func isStreamLaneCommand(cmdType string) bool {
 // log line for a handler that may be wedged.
 func (h *Heartbeat) runStreamLaneCommand(cmd Command) tools.CommandResult {
 	warnAfter := h.commandWarnAfterFor(cmd)
+	started := time.Now()
+	done := make(chan struct{})
+	defer close(done)
 	watchdog := time.AfterFunc(warnAfter, func() {
-		log.Warn("command still in flight after watchdog interval — handler may be wedged and retaining its payload",
-			logging.KeyCommandID, cmd.ID,
-			"type", cmd.Type,
-			"warnAfter", warnAfter.String(),
-		)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			log.Warn("command still in flight after watchdog interval — handler may be wedged and retaining its payload",
+				logging.KeyCommandID, cmd.ID,
+				"type", cmd.Type,
+				"elapsed", time.Since(started).Round(time.Second).String(),
+				"warnAfter", warnAfter.String(),
+			)
+			select {
+			case <-done:
+				return
+			case <-time.After(warnAfter):
+			}
+		}
 	})
 	defer watchdog.Stop()
 	return h.runTrackedCommand(cmd)

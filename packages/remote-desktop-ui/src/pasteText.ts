@@ -40,7 +40,7 @@ export const TYPE_TEXT_CHUNK_UNITS = 2000;
 
 /**
  * Time between two synthesised keys when there is no control channel, i.e. on
- * the WebSocket transport (#15000).
+ * the WebSocket transport or before a WebRTC control channel is open (#15000).
  *
  * The API passes 60 events a second on to the agent and holds the rest in a
  * bounded line. Staying under that keeps the line empty, so a long paste is
@@ -48,6 +48,12 @@ export const TYPE_TEXT_CHUNK_UNITS = 2000;
  * and Cancel stops the typing instead of only the sending.
  */
 export const WEBSOCKET_KEY_INTERVAL_MS = 20;
+
+/** How far a late timer (a background tab) may be caught up at once. */
+const MAX_CATCH_UP_MS = 1000;
+
+/** The paced paste under way; the next one waits, or their characters would mix. */
+let pacedPaste: Promise<void> = Promise.resolve();
 
 /**
  * Turn the agent's `type_text_result` failure report into something an MSP
@@ -78,8 +84,12 @@ export interface PasteTextDeps {
   supportsTypeText: boolean;
   /** Sends a JSON string on the reliable control channel, or null when there isn't one. */
   sendControl: ((json: string) => void) | null;
-  /** Sends one synthesised key event on the input channel (the fallback path). */
-  sendInput: (event: PasteKeyEvent) => void;
+  /**
+   * Sends one synthesised key event on the input channel (the fallback path).
+   * `false` means it was not sent; a paced paste ends there, so that its rest is
+   * not typed into whatever is connected next.
+   */
+  sendInput: (event: PasteKeyEvent) => unknown;
   /** Reports progress to the toolbar; null clears the indicator. */
   onProgress: (progress: { current: number; total: number } | null) => void;
   /** True once the operator has cancelled the paste. */
@@ -155,25 +165,46 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
     return;
   }
 
-  const paced = sendControl === null;
-  const startedAt = now();
   const events = textToKeyEvents(text);
+  if (sendControl === null) {
+    const run = pacedPaste.then(() => typePaced(deps, events, now, sleep));
+    pacedPaste = run.catch(() => {});
+    return run;
+  }
+
   onProgress({ current: 0, total: events.length });
   try {
     for (let i = 0; i < events.length; i++) {
       if (isCancelled()) break;
       sendInput(events[i]);
 
-      if (paced) {
-        onProgress({ current: i + 1, total: events.length });
-        // Due times count from the start, so a late timer does not add up.
-        const wait = startedAt + (i + 1) * WEBSOCKET_KEY_INTERVAL_MS - now();
-        if (i + 1 < events.length && wait > 0) await sleep(wait);
-      } else if (i % 20 === 0) {
+      if (i % 20 === 0) {
         onProgress({ current: i + 1, total: events.length });
         // Yield every 20 chars so the UI stays responsive.
         await yieldToUi();
       }
+    }
+  } finally {
+    onProgress(null);
+  }
+}
+
+async function typePaced(
+  { sendInput, onProgress, isCancelled }: PasteTextDeps,
+  events: PasteKeyEvent[],
+  now: () => number,
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  if (isCancelled()) return;
+  onProgress({ current: 0, total: events.length });
+  try {
+    let due = now();
+    for (let i = 0; i < events.length; i++) {
+      if (isCancelled() || sendInput(events[i]) === false) return;
+      onProgress({ current: i + 1, total: events.length });
+      due = Math.max(due, now() - MAX_CATCH_UP_MS) + WEBSOCKET_KEY_INTERVAL_MS;
+      const wait = due - now();
+      if (i + 1 < events.length && wait > 0) await sleep(wait);
     }
   } finally {
     onProgress(null);

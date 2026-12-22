@@ -107,6 +107,11 @@ vi.mock('../services/remoteWsAuthorization', async (importOriginal) => ({
   revalidateRemoteWsAuthorityBounded: vi.fn(async () => ({ ok: true })),
 }));
 
+vi.mock('./liveAgentSocket', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./liveAgentSocket')>()),
+  holdsLiveAgentSocket: vi.fn(() => true),
+}));
+
 vi.mock('../services/clientIp', () => ({
   getTrustedClientIp: vi.fn(() => '127.0.0.1'),
 }));
@@ -140,7 +145,13 @@ import { db } from '../db';
 import { consumeWsTicket, consumeDesktopConnectCode, getViewerAccessTokenExpirySeconds } from '../services/remoteSessionAuth';
 import { createAccessToken } from '../services/jwt';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
-import { DESKTOP_INPUT_BUCKET_CAPACITY, DESKTOP_INPUT_MAX_WAITING } from './desktopInputQueue';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import {
+  DESKTOP_INPUT_BUCKET_CAPACITY,
+  DESKTOP_INPUT_MAX_EXTRA_RELEASES,
+  DESKTOP_INPUT_MAX_WAITING,
+  DesktopInputQueue,
+} from './desktopInputQueue';
 import {
   handleDesktopFrame,
   registerDesktopFrameCallback,
@@ -725,6 +736,48 @@ describe('desktopWs', () => {
       finish();
       await vi.advanceTimersByTimeAsync(100);
       expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+    });
+
+    it('drops the waiting input with the session itself, not only at the next step', async () => {
+      const clear = vi.spyOn(DesktopInputQueue.prototype, 'clear');
+      for (let i = 0; i < 200; i++) await press(i);
+      clear.mockClear();
+      const closing = handlers.onClose({}, ws);
+      expect(clear).toHaveBeenCalled();
+      await closing;
+      clear.mockRestore();
+    });
+
+    it('ends the relay when more different releases wait than a keyboard has', async () => {
+      const limit = DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_MAX_WAITING;
+      for (let i = 0; i <= limit; i++) await press(i);
+      for (let i = 0; i <= DESKTOP_INPUT_MAX_EXTRA_RELEASES; i++) await input({ type: 'key_up', key: `r${i}` });
+      expect(viewerFrames().filter((frame) => frame.code === 'INPUT_FLOOD')).toHaveLength(1);
+      const before = delivered().length;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(delivered()).toHaveLength(before);
+      expect(ws.close).toHaveBeenCalled();
+    });
+
+    it('with slots, keeps input while the agent reconnects', async () => {
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      try {
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(false);
+        await input({ type: 'key_down', key: 'a' });
+        await input({ type: 'key_up', key: 'a' });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(delivered()).toHaveLength(0);
+        // Everything but input goes on as usual meanwhile.
+        await handlers.onMessage({ data: JSON.stringify({ type: 'ping' }) }, ws);
+        expect(viewerFrames()).toEqual([expect.objectContaining({ type: 'pong' })]);
+        ws.send.mockClear();
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+        expect(viewerFrames()).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('reports a disconnected agent once, not once for every waiting event', async () => {

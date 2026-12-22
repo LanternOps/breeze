@@ -140,6 +140,9 @@ func (c *Client) dispatchStreamCommand(cmd Command) bool {
 }
 
 func (c *Client) queueTunnelCommand(cmd Command, id string) {
+	if data, ok := cmd.Payload["data"].(string); ok && data == "" && cmd.Type == cmdTunnelData {
+		return // an empty frame of the viewer: nothing to deliver, so no gap
+	}
 	size := len(payloadString(cmd, "data"))
 	s := &c.streams
 	s.mu.Lock()
@@ -305,6 +308,7 @@ func (c *Client) closeTunnelPastLane(cmd Command, id string) {
 // same message as for a tunnel the device side closed. Never blocks.
 func (c *Client) endTunnel(id, reason string) {
 	if id == "" {
+		c.noteStreamFailure(Command{Type: cmdTunnelData}, "no tunnel id: "+reason)
 		return
 	}
 	s := &c.streams
@@ -369,11 +373,12 @@ func (c *Client) noteStreamFailure(cmd Command, reason string) {
 		"error", withoutKeyName(reason), "moreSinceLastReport", unreported)
 }
 
-// withoutKeyName cuts the key out of the input handlers' "unknown key" errors:
-// what a technician types is not for the log.
+// withoutKeyName replaces an error about a key. The platform input handlers name
+// the key, its virtual-key code or its keysym there, and what a technician types
+// is not for the log.
 func withoutKeyName(reason string) string {
-	if at := strings.Index(reason, "unknown key"); at >= 0 {
-		return reason[:at+len("unknown key")]
+	if strings.Contains(strings.ToLower(reason), "key") {
+		return "a key event could not be delivered"
 	}
 	return reason
 }

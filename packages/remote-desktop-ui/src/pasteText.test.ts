@@ -257,6 +257,38 @@ describe('sendPasteText over the WebSocket', () => {
     expect(sentAt).toHaveLength(30);
   });
 
+  it('ends where an event could not be sent', async () => {
+    const { deps, progress } = pacedDeps('x'.repeat(200));
+    const sendInput = vi.fn(() => sendInput.mock.calls.length < 10);
+    await sendPasteText({ ...deps, sendInput });
+    expect(sendInput).toHaveBeenCalledTimes(10);
+    expect(progress.slice(-1)).toEqual([null]);
+  });
+
+  it('types a second paste after the first, not into it', async () => {
+    const typed: string[] = [];
+    const first = pacedDeps('aaaa').deps;
+    const second = pacedDeps('bbbb').deps;
+    const sendInput = (event: { key: string }) => { typed.push(event.key); };
+    await Promise.all([sendPasteText({ ...first, sendInput }), sendPasteText({ ...second, sendInput })]);
+    expect(typed.join('')).toBe('aaaabbbb');
+  });
+
+  it('catches up at most a second of keys after a long stall', async () => {
+    let clock = 0;
+    let stalled = false;
+    const sentAt: number[] = [];
+    const { deps } = pacedDeps('x'.repeat(500));
+    await sendPasteText({
+      ...deps,
+      sendInput: () => { sentAt.push(clock); },
+      now: () => clock,
+      sleep: async (ms) => { clock += stalled ? ms : 60_000; stalled = true; },
+    });
+    expect(sentAt).toHaveLength(500);
+    expect(sentAt.filter((at) => at === 60_000).length).toBeLessThanOrEqual(52);
+  });
+
   it('does not slow down key synthesis over a data channel', async () => {
     const { deps, sentAt } = pacedDeps('x'.repeat(200));
     await sendPasteText({ ...deps, sendControl: () => {} });

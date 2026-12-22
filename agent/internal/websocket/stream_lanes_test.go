@@ -320,6 +320,37 @@ func TestFullTunnelLaneEndsTheTunnel(t *testing.T) {
 	eventually(t, "the tunnel over its byte bound is closed", func() bool { return r.count("tunnel_close") == 2 })
 }
 
+// The byte bound is about what waits, not about what a tunnel ever carried.
+func TestDeliveredTunnelDataLeavesTheByteBound(t *testing.T) {
+	r := &laneRecorder{}
+	c := newLaneClient(t, r)
+	big := strings.Repeat("A", maxTunnelQueuedBytes/4)
+	for i := range 12 {
+		cmd := tunnelCmd("x", i)
+		cmd.Payload["data"] = big
+		c.dispatchCommand(cmd)
+		// Keep a small piece behind it, so that the lane lives on.
+		c.dispatchCommand(tunnelCmd("x", 100+i))
+		eventually(t, "the large piece ran", func() bool { return slices.Contains(r.ids("tunnel_data"), cmd.ID) })
+	}
+	if got := r.count("tunnel_close"); got != 0 {
+		t.Fatal("a tunnel that keeps up was ended")
+	}
+}
+
+func TestEmptyTunnelDataIsNoGap(t *testing.T) {
+	r := &laneRecorder{}
+	c := newLaneClient(t, r)
+	empty := tunnelCmd("x", 0)
+	empty.Payload["data"] = ""
+	c.dispatchCommand(empty)
+	c.dispatchCommand(tunnelCmd("x", 1))
+	eventually(t, "the next piece ran", func() bool { return r.count("tunnel_data") > 0 })
+	if got := r.ids("tunnel_data"); !slices.Equal(got, []string{"x-1"}) {
+		t.Fatalf("ran %v, want only x-1", got)
+	}
+}
+
 // A tunnel closed while it was still being opened must not stay open.
 func TestTunnelClosedWhileOpeningIsClosedAgainAfterwards(t *testing.T) {
 	gate := make(chan struct{})
@@ -371,8 +402,11 @@ func TestStreamFailureLogIsLimitedAndNamesNoKey(t *testing.T) {
 	if report, unreported := n.note("desktop_input", now.Add(streamFailureLogEvery)); !report || unreported != 500 {
 		t.Fatalf("report=%v unreported=%d, want the 500 held back to be counted", report, unreported)
 	}
-	for _, text := range []string{`unknown key: s`, `x11: unknown key "s"`} {
-		if got := withoutKeyName(text); strings.Contains(got, "s\"") || strings.HasSuffix(got, "s") {
+	for _, text := range []string{
+		"unknown key: s", `x11: unknown key "s"`, "keysym 0x73 not mappable on current layout",
+		"SendInput failed for key_down vk=0x53 scan=0x1F",
+	} {
+		if got := withoutKeyName(text); got != "a key event could not be delivered" {
 			t.Fatalf("%q still names the key: %q", text, got)
 		}
 	}

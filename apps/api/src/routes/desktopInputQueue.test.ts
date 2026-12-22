@@ -79,6 +79,23 @@ describe('DesktopInputQueue', () => {
     ]);
   });
 
+  it('is not filled by a mouse that moves during a paste', () => {
+    const { queue, sent, onRefusing } = setup();
+    // 50 keys and 100 moves a second for a minute.
+    for (let i = 0; i < 3000; i++) {
+      queue.offer(press(i));
+      queue.offer({ type: 'mouse_move', x: 2 * i });
+      queue.offer({ type: 'mouse_move', x: 2 * i + 1 });
+      vi.advanceTimersByTime(20);
+    }
+    vi.advanceTimersByTime(5_000);
+    expect(onRefusing).not.toHaveBeenCalled();
+    expect(sent.filter((e) => e.type === 'key_press').map((e) => e.key)).toEqual(
+      Array.from({ length: 3000 }, (_, i) => `k${i}`),
+    );
+    expect(sent.filter((e) => e.type === 'mouse_move').at(-1)?.x).toBe(5999);
+  });
+
   it('refuses presses at the bound, still delivers every release, and says so once', () => {
     const { queue, sent, onRefusing } = setup();
     fill(queue);

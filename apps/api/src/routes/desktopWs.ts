@@ -1488,7 +1488,7 @@ function createDesktopWsHandlers(
         return;
       }
       if (!connectionIdentity) return;
-      const link = desktopInputLink(sessionId, desktopSession, connectionIdentity, ws);
+      const link = desktopRelayLink(sessionId, desktopSession, connectionIdentity, ws);
       if (link === 'gone') return;
 
       try {
@@ -1594,8 +1594,8 @@ function createDesktopWsHandlers(
   };
 }
 
-/** Whether input of this exact relay may be forwarded now, later or never. */
-function desktopInputLink(
+/** Whether this exact relay may forward now, later (its lease is being renewed) or never. */
+function desktopRelayLink(
   sessionId: string,
   session: DesktopSession,
   connection: RemoteConnectionIdentity,
@@ -1627,7 +1627,11 @@ function createDesktopInputQueue(
     }
   };
   return new DesktopInputQueue<DesktopInputEvent>({
-    link: () => desktopInputLink(sessionId, session, connection, ws),
+    link: () => {
+      const link = desktopRelayLink(sessionId, session, connection, ws);
+      // With slots the agent may be back in a moment; if not, the relay is ended.
+      return link === 'ready' && agentSocketGone(session.agentId) ? 'paused' : link;
+    },
     send: (event) => {
       const sent = sendCommandToAgent(session.agentId, {
         // Unique per event: the agent runs a command id once, so an id shared
@@ -1907,8 +1911,8 @@ function endedByMove(agentId: string, sessionId: string): boolean {
 
 /**
  * With slots configured, whether the agent has no live socket here. It may be
- * back in a moment (routes/agentMoveTeardown.ts), so input is dropped without a
- * word: the viewer takes any error frame as the end of the session.
+ * back in a moment (routes/agentMoveTeardown.ts), so input waits and a config
+ * change is dropped without a word: the viewer takes any error frame as the end of the session.
  */
 function agentSocketGone(agentId: string): boolean {
   return apiSlotsConfigured() && !holdsLiveAgentSocket(agentId);
