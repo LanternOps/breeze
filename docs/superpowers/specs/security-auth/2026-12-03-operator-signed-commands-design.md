@@ -216,7 +216,7 @@ needs an operator approval (Tier A, kind `identity`).
   agent re-pins only a bundle matching that fingerprint. Mode: a device that was in `enforce` stays
   in `enforce` if the re-pinned bundle says `enforce`; otherwise the reset follows the first-pin
   rule and runs as `audit`. A reset changes the trust bundle only: the device identity pin, the
-  replay store and floor, and the high-water mark survive it. `minAgentVersion` comes from the
+  replay store, the reset counter (§3) and the high-water mark survive it. `minAgentVersion` comes from the
   re-pinned bundle, like every other bundle field.
 
 ### 3. Approval envelopes
@@ -236,7 +236,8 @@ kind=action
 approvalId       random 128-bit
 partnerId
 commandType
-entries          sorted: deviceId, hostname, payloadHash   (at most 500 per envelope; chunk larger sets)
+entries          sorted: deviceId, hostname, resetCounter, payloadHash
+                 (at most 500 per envelope; chunk larger sets)
 issuedAt
 expiresAt        at most 24h; at most 2 min for session starts
 keyId
@@ -314,7 +315,7 @@ One bad value must not move the mark forward for good, so the mark has a bound:
 - **Recovery** if the mark is still wrong (for example both sources were wrong together): a local
   administrator runs `breeze-agent trust reset-time --to <time>`, or admins sign a `time-reset`
   envelope (below) that sets the mark back. The server cannot make either. A reset refills the
-  slack budget and follows the replay rules below.
+  slack budget and raises the device's reset counter (Replay, below).
 
 **`time-reset` envelope:**
 
@@ -323,7 +324,7 @@ breeze-operator-approval-v1
 kind=time-reset
 resetId          random 128-bit
 partnerId
-deviceIds        sorted: deviceId, hostname
+entries          sorted: deviceId, hostname, resetCounter
 targetTime
 issuedAt
 expiresAt        at most 24h
@@ -331,15 +332,34 @@ keyIds           sorted; threshold signatures from admin keys
 ```
 
 Its expiry is checked against the local clock only, because the mark is the value it repairs. The
-agent accepts each `resetId` once: it goes into the replay store below like an `approvalId`.
+agent accepts it once: accepting it raises the reset counter, so the same envelope no longer
+matches. `resetId` identifies the reset in audit reports.
 
-**Replay.** Action `approvalId`s and `time-reset` `resetId`s are stored on disk until the
-high-water time is one hour past their expiry, then pruned. Pruning first raises a persisted
-**replay floor** to the pruned envelope's `issuedAt`, and the agent refuses any envelope whose
-`issuedAt` is at or below the floor. So an envelope that was used and then pruned can never verify
-again, even after the mark moves back. Neither reset (`time-reset` or local `reset-time`) lowers
-the floor or removes stored ids; they move the mark only. The one-hour margin keeps the floor below
-real time, so a new approval is not refused because the mark ran ahead within its slack budget.
+**Replay.** Two rules together stop a used envelope from verifying again:
+
+- **Stored ids.** Action `approvalId`s are stored on disk until the high-water time is one hour past
+  their expiry, then pruned. The mark is persisted before the prune. A pruned envelope is already
+  expired by the mark, and only a reset moves the mark back.
+- **Reset counter.** Each device persists a `resetCounter`, starting at 0. Every action and
+  `time-reset` entry carries the device's current value, and the agent refuses an entry whose value
+  is not equal to its own. Each reset (`time-reset` or local `reset-time`) adds 1, sets the mark and
+  clears the stored ids in one atomic write. Every envelope signed before the reset, used or not,
+  then fails on the counter, so moving the mark back revives nothing.
+
+There is no separate replay floor. Between resets it could refuse only what the mark already
+refuses as expired, and across a reset the counter does its work. So approvals work again as soon as
+the clocks are right and one reset is done, however far ahead the mark was, and an unexpired
+approval is not refused because a shorter one was issued, used and pruned after it.
+
+- **Cost of a reset:** approvals still pending for that device must be signed again.
+- **Where the phone gets the value:** the agent reports its counter and the server passes it on. A
+  wrong value from the server makes the device refuse the approval, which the server can already
+  cause by not delivering it. A value one too high gives an approval that can work only after the
+  next reset; it is still single use and still ends at its `expiresAt`.
+- **Rules carry no counter.** A rule's scope can be a whole org, so it cannot name one device's
+  value. A rule's stored `ruleEpoch` and `once` use are never pruned and survive both resets, so a
+  reset does not make an old epoch or a used `once` rule valid again.
+
 Hostname in each entry is checked against the agent's own local hostname, so an approval for one
 device does not run on a device the server renamed or rebound to that ID.
 
@@ -414,8 +434,8 @@ fields (rebind/identity, time sync, containment state). Steps:
 2. No pin: allow (mode `off`). Pin unreadable: refuse (under `audit`, report and allow).
 3. Find the `operatorApproval` field (action envelope, or rule envelope attached at delivery).
 4. Verify signature against a pinned key of a role allowed for this kind; check partner, own
-   deviceId + hostname, command type, payload hash recomputed from **this** payload, expiry against
-   the high-water time and the local clock (§3).
+   deviceId + hostname, reset counter (action), command type, payload hash recomputed from **this**
+   payload, expiry against the high-water time and the local clock (§3).
 5. Action: record `approvalId`; refuse reuse. Rule: refuse older `ruleEpoch`; honor `once`.
 6. `audit`: log + report, allow. `enforce`: refuse with `E_OPSIGN_*`.
 
@@ -474,10 +494,16 @@ keeps running (Goals 3 and 4).
 
 1. **Audit-only agent core:** canonical format freeze with golden vectors (Go + TS), tier table,
    pin with local fingerprint anchor, bundle chain walk, gate in `audit`, high-water time with its
-   slack budget, replay floor and recovery, identity pin, updater floor and watchdog check in
+   slack budget, replay store, reset counter and recovery, identity pin, updater floor and watchdog check in
    report-only form; wired for `script` first. Until wave 8, a bundle whose mode is `enforce` is
    pinned but run as `audit`, and the agent says so in its audit report (§6 step 6). Until wave 3
-   stores audit reports on the server, they go to the agent's local log only.
+   stores audit reports on the server, they go to the agent's local log only. Tests include:
+   - Phone and device clocks both a year ahead: an approval verifies, the mark jumps, the approval is
+     pruned, the clocks are fixed. After either reset, a new approval verifies, and the used approval
+     and the used `time-reset` envelope are refused.
+   - A 24-hour approval issued at 09:00 and delivered at 12:00 verifies after a 2-minute session
+     approval issued at 10:00 was used and pruned.
+   - A used `once` rule and an older `ruleEpoch` stay refused after a reset.
 2. **Mobile app:** separate signing key, render-then-sign, QR key-add, fingerprint view
    (critical path: app-store review).
 3. **API:** tables, attachment on queue **and** direct-push paths, audit reports stored on the
