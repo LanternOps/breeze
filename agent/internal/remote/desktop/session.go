@@ -68,6 +68,9 @@ type Session struct {
 	// another one is the first after a monitor switch, whose own transition
 	// already ran (nil: unknown, sizes alone decide).
 	captureCap ScreenCapturer
+	// captureOrigin is captureCap's origin when it reports one (see
+	// CaptureOriginReporter).
+	captureOrigin image.Point
 
 	// displayWake keeps the display on for the session (#10874). Set in
 	// StartSession before the capture loop starts; released in doCleanup.
@@ -461,6 +464,9 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 		s.mu.RLock()
 		active := s.isActive
 		idx := s.displayIndex
+		// A capturer that reports an origin grabs only its own monitor, so it
+		// cannot stand in for another one.
+		_, ownMonitorOnly := s.capturer.(CaptureOriginReporter)
 		s.mu.RUnlock()
 		if !active {
 			continue
@@ -469,7 +475,7 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 			target = s
 			break
 		}
-		if fallback == nil {
+		if fallback == nil && !ownMonitorOnly {
 			fallback = s
 		}
 	}
