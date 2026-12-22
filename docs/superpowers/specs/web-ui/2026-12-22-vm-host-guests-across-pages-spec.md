@@ -1,6 +1,6 @@
 ---
 title: A VM host and its guests across pages of the device list
-status: Draft for review. Open decisions in section 9.
+status: Approved 2026-12-22. OD-1 to OD-7 are settled as recommended
 date: 2026-12-22
 issues: "#14585 (this spec)"
 epics: "#13119"
@@ -69,8 +69,9 @@ organizations (`routes/devices/links.ts:55-66`); the list does not call it.
 **What #14745 adds [14745].** It reads one group by id when a page has a guest and no host, or an
 all-offline multi-boot group (`components/devices/list/linkGroupMembers.ts:40-56`), four at a time
 (`:32`). A guest whose host is not drawn then names its host
-(`components/devices/list/linkGroupLayout.tsx:127-132`). "Select page" and the "This page" export
-include rows folded out of view. It adds nothing to the host row.
+(`components/devices/list/linkGroupLayout.tsx:127-132`). "Select page" covers only
+the rows drawn, and the "This page" export says how many of its rows are folded out of view (owner's
+decision of 2026-12-22, made after the commit cited here). It adds nothing to the host row.
 
 **Which lists fold.** VM guests are nested on every device list. Multi-boot profiles are folded only
 where `multibootGroups` is on: the Devices page and the Devices lists of an organization and a site
@@ -101,7 +102,7 @@ holds the right rows.
 
 ## 4. Measurements
 
-Setup: Postgres 16 from `pnpm test-stack`, 10,000 devices in 300 organizations, 950 hosts with 4
+Setup: Postgres 16 from `pnpm test-stack`, 10,000 devices, 950 hosts with 4
 guests each. Statements were built from the list's own SQL helpers and run as `breeze_app`, JIT off,
 10 runs or more. The copy of today's statement returned the same first page as `runDeviceListQuery`.
 **This is a local test database, not production class. Use the differences, not the totals.** There
@@ -129,11 +130,8 @@ security passes at once. "3,000" is an organization user in the largest organiza
   no site limit. Page of 50: 20.5 ms now, 24.0 ms with the count, at 10,000 devices; 25.4 and 26.1 ms
   at 3,000. Page of 200: 21.2 and 24.2 ms, then 32.6 and 34.8 ms. It reads `devices_link_group_id_idx`
   (`apps/api/migrations/2026-07-09-device-link-groups.sql:60`) once per host on the page.
-- **A partner user with all 300 organizations.** Today's statement alone took about 1,570 ms here,
-  over its own limit, because row security is checked per device. The guest count did not change that
-  (1,540 ms, 3 runs). B took 1,660 ms. Repeat on a production-class database before release. The
-  list benchmark (`apps/api/scripts/device-list-query-benchmark.ts`) seeds no link groups today, so
-  the pull request must add them (section 7).
+- The list benchmark (`apps/api/scripts/device-list-query-benchmark.ts`) seeds no link groups today, so
+  the pull request must add them (section 7). Repeat the count there before release.
 
 ## 5. Design
 
@@ -200,7 +198,7 @@ New texts go in `en` and the seven other locales. No new request leaves the brow
 - **Multi-boot groups.** No new mark and no count (OD-3).
 - **CSV export.** The file stays in the list's sort order (`export.ts:3-6`), with no new column. In
   the file a guest is not placed under its host, on any page. That is already so today (OD-4).
-- **Selection.** "Select page" covers the rows of this page, folded guests included [14745].
+- **Selection.** "Select page" covers the rows drawn on this page; folded guests are not selected [14745, as decided].
   "Select all matching" is the filter's set (`targets.ts:6-8`). Ticking a host never ticks its guests,
   and the new link selects nothing (OD-5). A reboot of a host must not grow to include guests the user
   did not tick.
@@ -264,8 +262,7 @@ sentence to `apps/docs/src/content/docs/features/devices.mdx`: guests are drawn 
 both are on the same page, and the host says how many are not.
 
 **Out of scope:** a filter such as "guests of this host", finding guests automatically from a
-hypervisor, more than 10 members in a group, a "VM host" column in the list or the CSV, and faster
-lists for callers with many organizations.
+hypervisor, more than 10 members in a group, and a "VM host" column in the list or the CSV.
 
 ## 9. Open decisions
 
