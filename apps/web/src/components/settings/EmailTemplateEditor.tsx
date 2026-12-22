@@ -377,7 +377,7 @@ export default function EmailTemplateEditor({ templateId, value, onBack, onSaved
         onClose={() => setResetOpen(false)}
         onConfirm={reset}
         title={t('emailTemplates.reset')}
-        message={t(hasCta ? 'emailTemplates.resetConfirm' : 'emailTemplates.resetConfirmNoButton')}
+        message={hasCta ? t('emailTemplates.resetConfirm') : t('emailTemplates.resetConfirmNoButton')}
         confirmLabel={t('emailTemplates.reset')}
         confirmTestId="email-template-reset-confirm"
         dialogTestId="email-template-reset-dialog"

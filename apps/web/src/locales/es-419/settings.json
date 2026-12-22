@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Contando las claves caducadas…",
     "deleteExpiredCountFailed": "No se pudieron contar las claves caducadas, así que aún no se puede eliminar nada.",
     "deleteExpiredNone": "No hay claves de inscripción caducadas que eliminar.",
-    "deleteExpiredOrganization": "{{organization}}: {{number}}",
     "deleteExpiredCountOne": "¿Eliminar {{count}} claves de inscripción caducadas de {{organization}}?",
     "deleteExpiredCountOne_one": "¿Eliminar {{count}} clave de inscripción caducada de {{organization}}?",
     "deleteExpiredCountOne_other": "¿Eliminar {{count}} claves de inscripción caducadas de {{organization}}?",

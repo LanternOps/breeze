@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Abgelaufene Schlüssel werden gezählt …",
     "deleteExpiredCountFailed": "Die abgelaufenen Schlüssel konnten nicht gezählt werden, daher kann noch nichts gelöscht werden.",
     "deleteExpiredNone": "Es gibt keine abgelaufenen Registrierungsschlüssel zu löschen.",
-    "deleteExpiredOrganization": "{{organization}}: {{number}}",
     "deleteExpiredCountOne": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
     "deleteExpiredCountOne_one": "{{count}} abgelaufenen Registrierungsschlüssel von {{organization}} löschen?",
     "deleteExpiredCountOne_other": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",

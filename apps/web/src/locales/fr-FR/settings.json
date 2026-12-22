@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Décompte des clés expirées…",
     "deleteExpiredCountFailed": "Les clés expirées n’ont pas pu être comptées ; rien ne peut donc encore être supprimé.",
     "deleteExpiredNone": "Il n’y a aucune clé d’inscription expirée à supprimer.",
-    "deleteExpiredOrganization": "{{organization}} : {{number}}",
     "deleteExpiredCountOne": "Supprimer {{count}} clés d’inscription expirées de {{organization}} ?",
     "deleteExpiredCountOne_one": "Supprimer {{count}} clé d’inscription expirée de {{organization}} ?",
     "deleteExpiredCountOne_other": "Supprimer {{count}} clés d’inscription expirées de {{organization}} ?",

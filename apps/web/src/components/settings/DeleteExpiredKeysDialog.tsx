@@ -144,9 +144,7 @@ export default function DeleteExpiredKeysDialog({ onClose, onConfirm, organizati
                 <p className="font-medium">{t('enrollmentKeys.deleteExpiredCountAll', { count: preview.total })}</p>
                 <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5" data-testid="delete-expired-organizations">
                   {preview.organizations.map((org) => (
-                    <li key={org.orgId}>
-                      {t('enrollmentKeys.deleteExpiredOrganization', { organization: org.name, number: org.count })}
-                    </li>
+                    <li key={org.orgId}>{org.name} ({org.count})</li>
                   ))}
                 </ul>
               </>

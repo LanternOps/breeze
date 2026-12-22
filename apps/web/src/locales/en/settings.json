@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Counting expired keys…",
     "deleteExpiredCountFailed": "The expired keys could not be counted, so nothing can be deleted yet.",
     "deleteExpiredNone": "There are no expired enrollment keys to delete.",
-    "deleteExpiredOrganization": "{{organization}}: {{number}}",
     "deleteExpiredCountOne": "Delete {{count}} expired enrollment keys of {{organization}}?",
     "deleteExpiredCountOne_one": "Delete {{count}} expired enrollment key of {{organization}}?",
     "deleteExpiredCountOne_other": "Delete {{count}} expired enrollment keys of {{organization}}?",

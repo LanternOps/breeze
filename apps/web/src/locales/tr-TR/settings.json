@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Süresi dolmuş anahtarlar sayılıyor…",
     "deleteExpiredCountFailed": "Süresi dolmuş anahtarlar sayılamadı, bu nedenle henüz hiçbir şey silinemez.",
     "deleteExpiredNone": "Silinecek süresi dolmuş kayıt anahtarı yok.",
-    "deleteExpiredOrganization": "{{organization}}: {{number}}",
     "deleteExpiredCountOne": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
     "deleteExpiredCountOne_one": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
     "deleteExpiredCountOne_other": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",

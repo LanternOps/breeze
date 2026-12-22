@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Conteggio delle chiavi scadute…",
     "deleteExpiredCountFailed": "Non è stato possibile contare le chiavi scadute, quindi per ora non si può eliminare nulla.",
     "deleteExpiredNone": "Non ci sono chiavi di registrazione scadute da eliminare.",
-    "deleteExpiredOrganization": "{{organization}}: {{number}}",
     "deleteExpiredCountOne": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
     "deleteExpiredCountOne_one": "Eliminare {{count}} chiave di registrazione scaduta di {{organization}}?",
     "deleteExpiredCountOne_other": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",

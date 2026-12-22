@@ -79,8 +79,8 @@ describe('Delete expired', () => {
     const dialog = await openPurge();
     fireEvent.click(within(dialog).getByTestId('delete-expired-scope-all'));
     const list = await screen.findByTestId('delete-expired-organizations');
-    expect(list.textContent).toContain('Alpha: 2');
-    expect(list.textContent).toContain('Beta: 5');
+    expect(list.textContent).toContain('Alpha (2)');
+    expect(list.textContent).toContain('Beta (5)');
     expect(dialog.textContent).toContain('7 expired enrollment keys');
     fireEvent.click(confirm());
     await waitFor(() => expect(purges()).toHaveLength(1));

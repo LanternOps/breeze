@@ -131,17 +131,18 @@ function TdSynnexEcExpressPanel() {
       }
       if (!res.ok) {
         const errBody = await res.json().catch(() => null) as { error?: string } | null;
-        throw new Error(errBody?.error ?? t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad'));
+        throw new Error(errBody?.error ?? '');
       }
       const body = (await res.json()) as { data?: EcStatus } | null;
-      if (!body?.data) throw new Error(t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad'));
+      if (!body?.data) throw new Error('');
       setStatus(body.data);
       if (!quiet) setConfig(configFromStatus(body.data));
       setLoadError(null);
     } catch (err) {
       console.error('[td-synnex-ec] status load failed', err);
-      const message = err instanceof Error ? err.message : t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad');
-      if (quiet) showToast({ message, type: 'error' });
+      // The server's own reason, or nothing: the title already says what failed.
+      const message = err instanceof Error ? err.message : '';
+      if (quiet) showToast({ message: message || t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad'), type: 'error' });
       else setLoadError(message);
     } finally {
       setLoading(false);
@@ -308,7 +309,7 @@ function TdSynnexEcExpressPanel() {
         ) : (
           <ErrorState
             title={t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad')}
-            message={loadError === t('tdSynnexEcExpressPanel.tDSYNNEXPricingSettingsFailedToLoad') ? undefined : loadError ?? undefined}
+            message={loadError || undefined}
             onRetry={() => void loadStatus()}
             testId="td-synnex-ec-load-error"
           />

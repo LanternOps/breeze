@@ -1701,7 +1701,6 @@
     "deleteExpiredCounting": "Contando as chaves expiradas…",
     "deleteExpiredCountFailed": "Não foi possível contar as chaves expiradas, então nada pode ser excluído ainda.",
     "deleteExpiredNone": "Não há chaves de registro expiradas para excluir.",
-    "deleteExpiredOrganization": "{{organization}}: {{number}}",
     "deleteExpiredCountOne": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",
     "deleteExpiredCountOne_one": "Excluir {{count}} chave de registro expirada de {{organization}}?",
     "deleteExpiredCountOne_other": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",

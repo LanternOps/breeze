@@ -136,17 +136,18 @@ function TdSynnexSftpPanel() {
       }
       if (!res.ok) {
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(errBody?.error ?? t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'));
+        throw new Error(errBody?.error ?? '');
       }
       const body = (await res.json()) as { data?: SftpStatus } | null;
-      if (!body?.data) throw new Error(t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'));
+      if (!body?.data) throw new Error('');
       setStatus(body.data);
       if (!quiet) setConfig(configFromStatus(body.data));
       setLoadError(null);
     } catch (err) {
       console.error('[td-synnex-sftp] status load failed', err);
-      const message = err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad');
-      if (quiet) showToast({ message, type: 'error' });
+      // The server's own reason, or nothing: the title already says what failed.
+      const message = err instanceof Error ? err.message : '';
+      if (quiet) showToast({ message: message || t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'), type: 'error' });
       else setLoadError(message);
     } finally {
       setLoading(false);
@@ -315,7 +316,7 @@ function TdSynnexSftpPanel() {
         ) : (
           <ErrorState
             title={t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad')}
-            message={loadError === t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad') ? undefined : loadError ?? undefined}
+            message={loadError || undefined}
             onRetry={() => void loadStatus()}
             testId="td-synnex-sftp-load-error"
           />
