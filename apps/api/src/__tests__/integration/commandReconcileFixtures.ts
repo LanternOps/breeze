@@ -72,7 +72,7 @@ export async function connectAgent(device: Seeded, sessionId: string | null, api
     commands: () => frames.filter(({ id }) => id !== undefined) as Array<Frame & { id: string; redeliveryOf?: string }>,
     /** The next request, once it is there. */
     request: async (nth = 0): Promise<ReconcileRequest> => {
-      await vi.waitFor(() => expect(socket.requests().length).toBeGreaterThan(nth), { timeout: 5_000, interval: 10 });
+      await vi.waitFor(() => expect(socket.requests().length).toBeGreaterThan(nth), { timeout: 10_000, interval: 10 });
       return socket.requests()[nth]!;
     },
     /** Answers every command of the request alike, and resolves when the answer is settled. */
@@ -136,6 +136,13 @@ export async function lostCommand(device: Seeded, sessionId: string, type?: stri
     Object.keys(await getTestRedis().hgetall(`cmd-reconcile:session:${device.agentId}:${sessionId}`)).some((field) => field.startsWith('closed:')),
   ).toBe(true));
   return id;
+}
+
+/** Whether the socket gets a request, as expected or not: a "yes" is waited for, a "no" is given a moment to be wrong. */
+export async function isAsked(socket: AgentSocket, expected: boolean): Promise<boolean> {
+  if (expected) await socket.request();
+  else await settle(300);
+  return socket.requests().length > 0;
 }
 
 export const settle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));

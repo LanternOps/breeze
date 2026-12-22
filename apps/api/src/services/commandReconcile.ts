@@ -71,9 +71,9 @@ const unresolved = (): SQL => and(
 /**
  * The open commands of these connections' devices that may be asked about, by
  * device, oldest first and at most `limit` for each. One statement, one probe of
- * the open-rows partial index per device. A row is the
- * connection's only if the device is still the one it authenticated as:
- * identity, install and organization, as a claim checks them.
+ * the open-rows partial index per device. A row is the connection's only if the
+ * device is still the one it authenticated as: identity, install and
+ * organization, as a claim checks them.
  */
 export async function selectReconcileRows(
   connections: readonly ReconcileConnection[],
@@ -240,17 +240,16 @@ async function takeRedelivery(row: ReconcileRow, connection: ReconcileConnection
   return taken.length === 1;
 }
 
+type Frame = { id: string; type: string; payload: Record<string, unknown> };
+
 /**
- * The command as it would be delivered now, or null when it may not be: the
- * claim's own eligibility (organization, trust, requester, holds) is asked
- * again, and the payload prepared as for any delivery. Reads only. Nothing here
- * releases the claim: a released row would go out with the next heartbeat as
- * the original, on top of the re-send.
+ * The command as it would be delivered now, or why it may not be: the claim's
+ * own eligibility (organization, trust, requester, holds) is asked again, and the
+ * payload prepared as for any delivery. Nothing here releases the claim: a
+ * released row would go out with the next heartbeat as the original, on top of
+ * the re-send.
  */
-export async function prepareRedelivery(
-  row: ReconcileRow,
-  connection: ReconcileConnection,
-): Promise<{ id: string; type: string; payload: Record<string, unknown> } | null> {
+async function prepareRedelivery(row: ReconcileRow, connection: ReconcileConnection): Promise<Frame | 'changed' | 'not_eligible'> {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const [found] = await db
       .select({ command: deviceCommands, device: devices, orgType: organizations.type })
@@ -259,21 +258,25 @@ export async function prepareRedelivery(
       .innerJoin(organizations, eq(organizations.id, devices.orgId))
       .where(sameDelivery(row, connection))
       .limit(1);
-    if (!found) return null;
+    if (!found) return 'changed';
     const { command, device, orgType } = found;
     // It cancels only rows that are `pending`, so for this one it only answers.
-    const { claimable } = await db.transaction((tx) => partitionClaimable(tx, {
+    const { claimable, cancelled, held } = await db.transaction((tx) => partitionClaimable(tx, {
       id: device.id, orgId: device.orgId, status: device.status, orgType,
       installIncarnation: device.installIncarnation, osType: device.osType, agentVersion: device.agentVersion,
     }, [command]));
-    if (claimable.length === 0) return null;
+    if (claimable.length === 0) {
+      console.warn(`[commandReconcile] command ${row.id} may not be delivered any more: ${cancelled[0]?.reason ?? held[0]?.reason}`);
+      return 'not_eligible';
+    }
+    // Both of these log why they fail.
     const payload = await preparePayloadForRedelivery(
       command.type,
       command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload) ? command.payload as Record<string, unknown> : {},
       { commandId: command.id, deviceId: device.id, type: command.type, claimedAt: command.executedAt },
     );
     const deliverable = payload && decryptCommandForDelivery({ id: command.id, type: command.type, deviceId: device.id, payload });
-    return deliverable ? toAgentCommandFrame(deliverable) : null;
+    return deliverable ? toAgentCommandFrame(deliverable) : 'not_eligible';
   }, 'commandReconcile.prepareRedelivery'));
 }
 
@@ -294,21 +297,29 @@ export async function resendOnce(
   if (!(await reconcileResendQueue.take(timeLeftMs))) return 'over_budget';
   await earlierFollowUps(connection.agentId);
   const frame = await prepareRedelivery(row, connection);
-  if (!frame) return 'not_eligible';
+  if (typeof frame === 'string') return frame;
   // The answer was fenced against the lease; the wait since makes that stale.
-  if ((await verifyOneShotLease(connectionLease(connection))) !== 'holds') return 'not_written';
+  const lease = await verifyOneShotLease(connectionLease(connection));
+  if (lease !== 'holds') return notWritten(row, lease);
 
-  let taken = false;
-  const outcome = await dispatchCommandToAgent(connection.agentId, { ...frame, redeliveryOf: answered.requestId }, {
+  // Not set when the row was never asked, or its answer failed or came too late.
+  const mark: { taken?: boolean } = {};
+  const { status } = await dispatchCommandToAgent(connection.agentId, { ...frame, redeliveryOf: answered.requestId }, {
     claimedAt: row.executedAt,
     only: {
       connectionToken: connection.connectionToken,
-      confirm: async () => (taken = await takeRedelivery(row, connection, frame.payload)),
+      confirm: async () => (mark.taken = await takeRedelivery(row, connection, frame.payload)),
     },
   });
-  if (!taken) return outcome.status === 'expired' ? 'changed' : 'not_written';
-  await auditReconcile('device_command.redelivered', row, connection, answered.storeId, REDELIVERED[outcome.status]);
-  return outcome.status === 'sent' ? 'resent' : 'not_written';
+  if (!mark.taken) return mark.taken === false ? 'changed' : notWritten(row, status);
+  await auditReconcile('device_command.redelivered', row, connection, answered.storeId, REDELIVERED[status]);
+  if (status === 'sent') return 'resent';
+  return status === 'indeterminate' ? 'unconfirmed' : notWritten(row, `${status}, after its one re-send was taken`);
+}
+
+function notWritten(row: ReconcileRow, why: string): 'not_written' {
+  console.warn(`[commandReconcile] command ${row.id} was not sent again (${why}); it ends at its deadline`);
+  return 'not_written';
 }
 
 const REDELIVERED: Record<DispatchOutcome['status'], 'yes' | 'no' | 'unknown'> = {
@@ -344,11 +355,21 @@ export async function failNotReceived(
   if (!failed) return 'changed';
 
   await auditReconcile('device_command.not_received', row, connection, answered.storeId, 'no');
-  // The records that own the command, as the reaper does it for one that was never delivered.
-  try {
-    await applyAutomationActionTerminal({
-      source: 'command', commandId: row.id, terminalStatus: 'failed', error: NOT_RECEIVED_MESSAGE, completedAt,
-    });
+  // The records that own the command, as the reaper does it for one that was never
+  // delivered. The row is final, so nothing comes back for these: one that fails
+  // must not take the other with it.
+  const end = async (owner: string, work: () => Promise<unknown>): Promise<void> => {
+    try {
+      await work();
+    } catch (err) {
+      console.error(`[commandReconcile] ${row.type} command ${row.id} of device ${connection.deviceId} failed as not received, but not its ${owner}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
+  await end('automation action', () => applyAutomationActionTerminal({
+    source: 'command', commandId: row.id, terminalStatus: 'failed', error: NOT_RECEIVED_MESSAGE, completedAt,
+  }));
+  await end('owning records', async () => {
     const { propagateTimedOutDeviceCommand } = await import('../jobs/staleCommandReaper');
     await runOutsideDbContext(() => withSystemDbAccessContext(() => propagateTimedOutDeviceCommand({
       commandId: row.id,
@@ -359,10 +380,7 @@ export async function failNotReceived(
       commandType: row.type,
       deviceId: connection.deviceId,
     }), 'commandReconcile.propagateNotReceived'));
-  } catch (err) {
-    console.error(`[commandReconcile] failed to end the records that own command ${row.id}:`, err);
-    captureException(err instanceof Error ? err : new Error(String(err)));
-  }
+  });
   return 'not_received';
 }
 

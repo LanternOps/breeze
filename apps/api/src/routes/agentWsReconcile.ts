@@ -138,7 +138,7 @@ export class AgentReconcile {
   async pass(): Promise<void> {
     if (this.passing || this.requestsLeft === 0 || !this.live() || this.socket.epoch() === null) return;
     if (!reconcileAskBudget.tryTake(this.socket.agentId)) {
-      recordReconcileDeferral();
+      recordReconcileDeferral('over_budget');
       this.later('over_budget', Math.random() * RECONCILE_ASK_MAX_DEFER_MS);
       return;
     }
@@ -146,7 +146,9 @@ export class AgentReconcile {
     try {
       await this.inAgentLane(() => this.askAboutOpenRows());
     } catch (err) {
-      console.warn(`[AgentWsReconcile] could not look up the open commands of agent ${this.socket.agentId}:`, err instanceof Error ? err.message : err);
+      // No Sentry: with Redis or the database down, every connection comes here.
+      recordReconcileDeferral('failed');
+      console.error(`[AgentWsReconcile] asking agent ${this.socket.agentId} about its open commands failed:`, err);
     } finally {
       this.passing = false;
     }
@@ -166,15 +168,16 @@ export class AgentReconcile {
 
     // Judged before the ask, not only after it: saying "never accepted" makes the
     // agent give the command up, so an answer that would not count costs it.
-    if ((await verifyOneShotLease(connectionLease(socket))) !== 'holds') return;
+    const lease = await verifyOneShotLease(connectionLease(socket));
+    if (lease !== 'holds') return recordReconcileDeferral(lease === 'lease_unavailable' ? 'lease_unavailable' : 'lease_moved');
     const evidence = await readDeliveryEvidence(socket.agentId, socket.sessionId!, rows.map(({ id }) => id));
     const ask: ReconcileRow[] = [];
     let inFlightMs = 0;
     for (const row of rows) {
       const belief = beliefInNeverAccepted(row, hello, socket.epoch(), evidence);
-      if (belief.kind === 'in_flight') inFlightMs = Math.max(inFlightMs, belief.waitMs);
-      else this.settled.add(caseOf(row));
       if (belief.kind === 'proof') ask.push(row);
+      else if (belief.kind === 'in_flight') inFlightMs = Math.max(inFlightMs, belief.waitMs);
+      else this.settled.add(caseOf(row));
     }
     if (ask.length > 0) this.request(ask);
     if (inFlightMs > 0 && !this.waitedForInFlight) {
@@ -190,12 +193,13 @@ export class AgentReconcile {
       requestId: randomUUID(),
       commands: rows.map(({ id, type }) => ({ id, type })),
     };
-    this.requestsLeft -= 1;
     for (const [requestId, { at }] of this.outstanding) {
       if (performance.now() - at > RECONCILE_LIMITS.answerTtlMs) this.outstanding.delete(requestId);
     }
     this.outstanding.set(request.requestId, { at: performance.now(), rows: new Map(rows.map((row) => [row.id.toLowerCase(), row])) });
     this.socket.send(JSON.stringify(request));
+    this.requestsLeft -= 1;
+    for (const row of rows) this.settled.add(caseOf(row));
     recordReconcileRequest(rows.length);
   }
 
@@ -241,11 +245,16 @@ export class AgentReconcile {
 
     // Read again: another delivery may have been recorded since the ask.
     const { socket } = this;
-    const evidence = await readDeliveryEvidence(socket.agentId, socket.sessionId!, never.map(({ id }) => id)).catch(() => null);
+    const evidence = await readDeliveryEvidence(socket.agentId, socket.sessionId!, never.map(({ id }) => id)).catch((err: unknown) => {
+      console.error(`[AgentWsReconcile] no delivery records to check agent ${socket.agentId}'s answer against; left to end at their deadline: ${never.map(({ id }) => id).join(', ')}:`, err);
+      return null;
+    });
     for (const row of never) {
-      const outcome = evidence && beliefInNeverAccepted(row, this.hello!, socket.epoch(), evidence).kind === 'proof'
-        ? await this.settle(row, answer)
-        : 'not_believed';
+      let outcome: ReconcileOutcome = 'evidence_unavailable';
+      if (evidence) {
+        const believed = beliefInNeverAccepted(row, this.hello!, socket.epoch(), evidence).kind === 'proof';
+        outcome = believed ? await this.settle(row, answer) : 'not_believed';
+      }
       recordReconcileOutcome(outcome);
       if (outcome === 'resent' || outcome === 'not_received') observeReconcileResolution((performance.now() - this.helloAt) / 1_000);
     }

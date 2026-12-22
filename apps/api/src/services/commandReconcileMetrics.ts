@@ -21,9 +21,11 @@ const commandsAsked = counter('breeze_command_reconcile_commands_asked_total',
   'Commands named in those requests (#14621)', [], []);
 commandsAsked.inc(0);
 
+/** Why a connection's look at its open commands ended without an ask. A later one takes them up, if the socket lives. */
+export type ReconcileDeferral = 'over_budget' | 'lease_moved' | 'lease_unavailable' | 'failed';
 const deferrals = counter('breeze_command_reconcile_deferrals_total',
-  'Reconcile asks put off because the process or the agent was over its budget (#14621)', [], []);
-deferrals.inc(0);
+  'Reconcile asks put off: over the budget of the process or the agent, no presence lease to answer under, or a failed read or write (#14621)', ['reason'],
+  (['over_budget', 'lease_moved', 'lease_unavailable', 'failed'] as const).map((reason) => ({ reason })));
 
 const answers = counter('breeze_command_reconcile_answers_total',
   'What agents answered about a command (#14621)', ['state'],
@@ -39,17 +41,20 @@ const dropped = counter('breeze_command_reconcile_frames_dropped_total',
   ] as const).map((reason) => ({ reason })));
 
 /**
- * What became of a command the agent says it never accepted. `not_believed`,
- * `superseded`, `no_time_left`, `over_budget`, `not_eligible`, `changed` and
- * `not_written` leave the row to end at its deadline.
+ * What became of a command the agent says it never accepted: sent again
+ * (`unconfirmed`: the write threw, so it may have been), or failed at once. The
+ * others leave the row to end at its deadline: the records do not support it, or
+ * could not be read, it waited too long for its turn, it may not be delivered any
+ * more, something else happened to it first, or the write was not made.
  */
-export type ReconcileOutcome =
-  | 'resent' | 'not_received'
-  | 'not_believed' | 'over_budget' | 'not_eligible' | 'changed' | 'not_written';
+const OUTCOMES = [
+  'resent', 'unconfirmed', 'not_received',
+  'not_believed', 'evidence_unavailable', 'over_budget', 'not_eligible', 'changed', 'not_written',
+] as const;
+export type ReconcileOutcome = (typeof OUTCOMES)[number];
 const outcomes = counter('breeze_command_reconcile_outcomes_total',
   'What the server did about a command the agent never accepted (#14621)', ['outcome'],
-  (['resent', 'not_received', 'not_believed', 'over_budget', 'not_eligible', 'changed', 'not_written'] as const)
-    .map((outcome) => ({ outcome })));
+  OUTCOMES.map((outcome) => ({ outcome })));
 
 const RESOLUTION = 'breeze_command_reconcile_resolution_seconds';
 const resolution = (metricsRegistry.getSingleMetric(RESOLUTION) as Histogram | undefined) ?? new Histogram({
@@ -60,7 +65,7 @@ const resolution = (metricsRegistry.getSingleMetric(RESOLUTION) as Histogram | u
 });
 
 export const recordReconcileRequest = (commands: number): void => { requests.inc(); commandsAsked.inc(commands); };
-export const recordReconcileDeferral = (): void => deferrals.inc();
+export const recordReconcileDeferral = (reason: ReconcileDeferral): void => deferrals.inc({ reason });
 export const recordReconcileAnswer = (state: ReconcileState): void => answers.inc({ state });
 export const recordReconcileDrop = (reason: ReconcileDropReason): void => dropped.inc({ reason });
 export const recordReconcileOutcome = (outcome: ReconcileOutcome): void => outcomes.inc({ outcome });

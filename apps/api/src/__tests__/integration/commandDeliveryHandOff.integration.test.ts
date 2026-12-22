@@ -287,6 +287,83 @@ describe('the socket write', () => {
   });
 });
 
+describe('a write bound to one connection (a reconcile re-send)', () => {
+  const resend = (confirm: () => Promise<boolean>, over: { connectionToken?: string } = {}) => {
+    const cmd = { ...command(), redeliveryOf: randomUUID() };
+    return { cmd, written: agentWs.writeCommandToLocalSocket(agentId, cmd, { ...CLAIM, only: { connectionToken: 'token-1', confirm, ...over } }) };
+  };
+
+  it('is confirmed after its delivery is on record, and then written', async () => {
+    openSocket();
+    let recorded: unknown;
+    const { cmd, written } = resend(async () => { recorded = await readCommandDeliveries(cmd.id); return true; });
+    expect(await written).toBe('written');
+    expect(recorded).toHaveLength(1);
+    expect(frames.map((frame) => JSON.parse(frame))).toEqual([cmd]);
+  });
+
+  it('is not written without the word: a no, and an error, which is reported', async () => {
+    openSocket();
+    expect(await resend(async () => false).written).toBe('withdrawn');
+    expect(await resend(async () => { throw new Error('injected'); }).written).toBe('withdrawn');
+    expect(frames).toEqual([]);
+    expect(vi.mocked(console.error).mock.calls.filter(([message]) => String(message).includes('last check before the re-send'))).toHaveLength(1);
+  });
+
+  it('a word that does not come counts as a no, and one that comes too late is reported', async () => {
+    openSocket();
+    let say!: (yes: boolean) => void;
+    let asked!: () => void;
+    const reached = new Promise<void>((resolve) => { asked = resolve; });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { cmd, written } = resend(() => { asked(); return new Promise((resolve) => { say = resolve; }); });
+      await reached;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await written).toBe('withdrawn');
+      say(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(frames).toEqual([]);
+      expect(vi.mocked(console.error).mock.calls.some(([message]) => String(message).includes(`${cmd.id} was marked as re-sent too late`))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['closed', (socket: { readyState: number }) => { socket.readyState = 2; }],
+    ['was replaced', () => { openSocket({ connectionToken: 'token-2' }); }],
+  ])('a socket that %s while the word was awaited gets no frame, and neither does another', async (_name, change) => {
+    const socket = openSocket();
+    expect(await resend(async () => { change(socket); return true; }).written).toBe('not_connected');
+    expect(frames).toEqual([]);
+  });
+
+  it('is not even asked for on another connection, or with the switch off', async () => {
+    openSocket();
+    const confirm = vi.fn(async () => true);
+    expect(await resend(confirm, { connectionToken: 'token-2' }).written).toBe('not_connected');
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    expect(await resend(confirm).written).toBe('not_recorded');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(frames).toEqual([]);
+  });
+
+  it('a command behind it waits for the word, so it never overtakes', async () => {
+    openSocket();
+    let say!: (yes: boolean) => void;
+    const { cmd, written } = resend(() => new Promise((resolve) => { say = resolve; }));
+    const next = command();
+    const behind = agentWs.writeCommandToLocalSocket(agentId, next, CLAIM);
+    await vi.waitFor(() => expect(say).toBeDefined());
+    await vi.waitFor(async () => expect(await readCommandDeliveries(next.id)).toHaveLength(1));
+    expect(frames).toEqual([]);
+    say(true);
+    expect(await Promise.all([written, behind])).toEqual(['written', 'written']);
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([cmd.id, next.id]);
+  });
+});
+
 describe('the paths to the socket write', () => {
   it('the facade: a failed record is an infrastructure error, nothing sent', async () => {
     openSocket();

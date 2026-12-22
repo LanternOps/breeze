@@ -18,14 +18,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withSystemDbAccessContext } from '../../db';
 import { auditLogs, deviceCommands, devices } from '../../db/schema';
-import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
+import * as reaper from '../../jobs/staleCommandReaper';
 import * as agentWs from '../../routes/agentWs';
+import * as automationActions from '../../services/automationActionResults';
 import { ANONYMOUS_ACTOR_ID } from '../../services/auditEvents';
 import { __resetDeliveryRefreshersForTests, registerDeliveryRefresher } from '../../services/commandDelivery';
 import { readCommandDeliveries } from '../../services/commandDeliveryRecord';
-import { releaseClaimedCommandDelivery } from '../../services/commandDispatch';
+import { expireRefusedClaimedCommandDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { resendOnce, type ReconcileConnection } from '../../services/commandReconcile';
 import { reconcileResendQueue, ResendQueue } from '../../services/commandReconcileBudget';
+import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { followUpAfterCommit } from '../../services/commandResultFollowUp';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createSite } from './db-utils';
@@ -190,10 +192,13 @@ describe('every other answer', () => {
     expect(await rowOf(id)).toMatchObject({ status: 'completed', redeliveredAt: null });
   });
 
-  it('never accepted, with another delivery on record since the ask: not believed', async () => {
+  it.each([
+    ['to a session nobody named', () => null, 60_000],
+    ['to this very session, a moment ago', () => session, 0],
+  ])('never accepted, with another delivery on record since the ask, %s: not believed', async (_name, sessionId, agoMs) => {
     const { id, socket, request, before } = await asking();
     await getTestRedis().rpush(`cmd-reconcile:delivery:${id}`, JSON.stringify({
-      sessionId: null, epoch: null, transport: 'heartbeat', claimedAtMs: before.executedAt!.getTime(), atMs: before.executedAt!.getTime(),
+      sessionId: sessionId(), epoch: null, transport: 'heartbeat', claimedAtMs: before.executedAt!.getTime(), atMs: Date.now() - agoMs,
     }));
     await socket.answer(request, 'never_accepted');
     expect(socket.commands()).toEqual([]);
@@ -217,6 +222,18 @@ describe('a command that must not run late', () => {
     expect(await rowOf(id)).toEqual(row);
   });
 
+  it('one of the records that own it cannot be ended: the others still are, and it is said which', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const actions = vi.spyOn(automationActions, 'applyAutomationActionTerminal').mockRejectedValue(new Error('injected'));
+    const others = vi.spyOn(reaper, 'propagateTimedOutDeviceCommand');
+    const { id, socket, request } = await asking('reboot');
+    await socket.answer(request, 'never_accepted');
+    expect(actions).toHaveBeenCalledWith(expect.objectContaining({ commandId: id, terminalStatus: 'failed' }));
+    expect(others).toHaveBeenCalledWith(expect.objectContaining({ commandId: id, kind: 'expired' }));
+    expect(errors.mock.calls.some(([message]) => String(message).includes(id) && String(message).includes('automation action'))).toBe(true);
+    expect(await rowOf(id)).toMatchObject({ status: 'failed' });
+  });
+
   it.each([
     ['cancelled', { status: 'cancelled' }],
     ['answered', { status: 'completed' }],
@@ -228,6 +245,37 @@ describe('a command that must not run late', () => {
     await socket.answer(request, 'never_accepted');
     expect(await rowOf(id)).toEqual(before);
     expect(await auditsOf(id)).toEqual([]);
+  });
+
+  const elsewhere = async () => {
+    const org = await createOrganization({ partnerId: device.partnerId });
+    return { orgId: org.id, siteId: (await createSite({ orgId: org.id })).id };
+  };
+  it.each([
+    ['has another agent id', async () => ({ agentId: `other-${randomUUID()}` })],
+    ['is another install', async () => ({ installIncarnation: 2, incarnationStartedAt: new Date() })],
+    ['is in another organization', elsewhere],
+  ])('one whose device %s since the ask is left as it is, and so is one that could be sent again', async (_name, change) => {
+    for (const type of ['reboot', 'refresh_inventory']) {
+      device = await seedDevice();
+      const { id, socket, request } = await asking(type);
+      await setStatus(id, { submittedOrgId: null }); // the connection's own identity is all there is to compare
+      const before = await rowOf(id);
+      await getTestDb().update(devices).set(await change()).where(eq(devices.id, device.deviceId));
+      await socket.answer(request, 'never_accepted');
+      expect(await rowOf(id)).toEqual(before);
+      expect(socket.commands()).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['another process', { instanceId: 'another-process', connectionToken: 'x' }],
+    ['another connection', { instanceId: INSTANCE_ID, connectionToken: 'x' }],
+  ])('one is left as it is when the agent\'s lease names %s', async (_name, lease) => {
+    const { id, socket, request, before } = await asking('reboot');
+    await getTestRedis().set(`agent-presence:${device.agentId}`, JSON.stringify(lease));
+    await socket.answer(request, 'never_accepted');
+    expect(await rowOf(id)).toEqual(before);
   });
 
   it('a restart that became a patch job\'s own is left to its recovery', async () => {
@@ -262,6 +310,8 @@ describe('a setting, where the newest command wins', () => {
     ['the agent has', { status: 'sent', executedAt: new Date() }],
     ['the agent has carried out', { status: 'completed', executedAt: new Date(), completedAt: new Date() }],
     ['the agent could not carry out', { status: 'failed', executedAt: new Date(), completedAt: new Date() }],
+    ['the agent never answered', { status: 'timeout', executedAt: new Date(), completedAt: new Date() }],
+    ['was cancelled after it went out', { status: 'cancelled', executedAt: new Date(), completedAt: new Date() }],
     ['is about to go out', { status: 'pending' }],
   ])('is not when a newer one exists that %s', async (_name, set) => {
     expect(await resentAfter('set_log_level', (older) => insert(older, 'set_log_level', 1_000, set))).toBe(false);
@@ -324,7 +374,7 @@ describe('something else happens to the command before it is sent again', () => 
   const CHANGES: Array<[string, (id: string) => Promise<unknown>, Record<string, unknown>]> = [
     ['the reaper timed it out', async (id) => {
       await age(id, 30 * 60_000);
-      expect(await withSystemDbAccessContext(() => reapStaleDeviceCommands())).toBe(1);
+      expect(await withSystemDbAccessContext(() => reaper.reapStaleDeviceCommands())).toBe(1);
     }, { status: 'failed', result: { timedOutBy: 'server' } }],
     ['it was cancelled', (id) => setStatus(id, { status: 'cancelled' }), { status: 'cancelled' }],
     ['its result came after all', (id) => setStatus(id, { status: 'completed', result: { status: 'completed' } }), { status: 'completed' }],
@@ -343,15 +393,6 @@ describe('something else happens to the command before it is sent again', () => 
     }
   });
 
-  it('the device moved to another organization: nothing is sent', async () => {
-    const elsewhere = await createOrganization({ partnerId: device.partnerId });
-    const site = await createSite({ orgId: elsewhere.id });
-    const { id, socket } = await beforeTheResend(() =>
-      getTestDb().update(devices).set({ orgId: elsewhere.id, siteId: site.id }).where(eq(devices.id, device.deviceId)));
-    expect(socket.commands()).toEqual([]);
-    expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
-  });
-
   it('the device was decommissioned: nothing is sent, by the same check as a first delivery', async () => {
     const { id, socket } = await beforeTheResend(() =>
       getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, device.deviceId)));
@@ -359,20 +400,22 @@ describe('something else happens to the command before it is sent again', () => 
     expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
   });
 
-  it('less than a minute is left of its deadline: nothing is sent', async () => {
-    const { id, socket } = await beforeTheResend((commandId) => age(commandId, 28 * 60_000 + 1_000));
+  it('too little of its time is left when its turn comes: nothing is sent', async () => {
+    // The row does not change: only the clock does.
+    const later = Date.now() + 26 * 60_000 + 1_000; // sent a minute ago, 30 minutes to run, a tenth of that must be left
+    const { id, socket } = await beforeTheResend(async () => { vi.spyOn(Date, 'now').mockReturnValue(later); });
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
   });
 
   it('its delivery deadline passed: nothing is sent', async () => {
     const id = await lostCommand(device, session);
-    const deliverBy = new Date(Date.now() + 1_500);
+    const deliverBy = new Date(Date.now() + 5 * 60_000);
     await setStatus(id, { deliverBy });
     const socket = await connect();
     await socket.hello();
     const request = await socket.request();
-    await settle(deliverBy.getTime() - Date.now() + 10);
+    vi.spyOn(Date, 'now').mockReturnValue(deliverBy.getTime()); // plenty is left to run
     await socket.answer(request, 'never_accepted');
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
@@ -425,6 +468,16 @@ describe('a re-send that cannot be made leaves the row as it is, never back in t
     await staysPut(id, socket);
   });
 
+  it('the delivery records could not be read again', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { id, socket, request } = await asking();
+    const pipelines = vi.spyOn(getRedis()!, 'pipeline').mockImplementation(() => { throw new Error('injected Redis error'); });
+    await socket.answer(request, 'never_accepted');
+    pipelines.mockRestore();
+    expect(errors.mock.calls.some(([message]) => String(message).includes(id))).toBe(true);
+    await staysPut(id, socket);
+  });
+
   it('the budget has no place for it in time', async () => {
     const { id, socket, request } = await asking();
     vi.spyOn(reconcileResendQueue, 'take').mockResolvedValue(false);
@@ -435,8 +488,10 @@ describe('a re-send that cannot be made leaves the row as it is, never back in t
   it('a sender that only now learns that the first delivery failed does not put a re-sent command back', async () => {
     const { id, socket, request, before } = await asking();
     await socket.answer(request, 'never_accepted');
+    const after = await rowOf(id);
     await releaseClaimedCommandDelivery(id, before.executedAt!);
-    expect(await rowOf(id)).toMatchObject({ status: 'sent' });
+    await expireRefusedClaimedCommandDelivery(id, before.executedAt!, 'refused');
+    expect(await rowOf(id)).toEqual(after);
     expect(await heartbeat(device, session)).toEqual([]);
   });
 });

@@ -34,8 +34,9 @@ import { sweepReconcileConnections } from '../../routes/agentWsReconcile';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { AskBudget, reconcileAskBudget } from '../../services/commandReconcileBudget';
 import {
-  age, connectAgent, editDeliveries, heartbeat, lostCommand, push, rowOf, seedDevice, settle, STORE, type AgentSocket, type Seeded,
+  age, connectAgent, editDeliveries, heartbeat, isAsked, lostCommand, push, rowOf, seedDevice, settle, STORE, type AgentSocket, type Seeded,
 } from './commandReconcileFixtures';
+import { createOrganization, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
 
 let device: Seeded;
@@ -78,6 +79,7 @@ describe('capability and hello', () => {
 
   it('an agent that sends no hello gets no reconcile frame, and its row is left to the reaper', async () => {
     const id = await lostCommand(device, session);
+    await age(id, 120_000); // old enough for the sweep, too
     const before = await rowOf(id);
     const socket = await connect();
     await sweepReconcileConnections();
@@ -100,7 +102,6 @@ describe('capability and hello', () => {
     ['a lineage without the session', { lineage: [randomUUID()] }],
     ['a lineage that is no list', { lineage: 'x' as never }],
     ['an unknown protocol', { protocol: 2 as never }],
-    ['a session other than the one the upgrade named', (() => { const other = randomUUID(); return { sessionId: other, lineage: [other] }; })()],
     ['a store that cannot write', { degraded: true }],
   ])('a hello with %s asks for nothing', async (_name, over) => {
     await lostCommand(device, session);
@@ -108,6 +109,17 @@ describe('capability and hello', () => {
     await socket.hello(over);
     await settle();
     expect(socket.frames.map(({ type }) => type)).toEqual(['connected']);
+  });
+
+  it('a hello in the name of a session other than the one the upgrade named asks for nothing, whatever its lineage', async () => {
+    await lostCommand(device, session); // has ended, so a store it opened could speak for it
+    const [named, other] = [randomUUID(), randomUUID()];
+    const socket = await connect(named);
+    await socket.hello({ sessionId: other, lineage: [session, named, other] });
+    expect(await isAsked(socket, false)).toBe(false);
+    const honest = await connect(named);
+    await honest.hello({ lineage: [session, named] });
+    expect(await isAsked(honest, true)).toBe(true);
   });
 
   it('a connect with nothing outstanding is asked nothing', async () => {
@@ -128,19 +140,19 @@ describe('capability and hello', () => {
 });
 
 describe('which commands are asked about', () => {
-  const askedAfter = async (change: (id: string) => Promise<unknown>) => {
+  const askedAfter = async (change: (id: string) => Promise<unknown>, expected = false) => {
     const id = await lostCommand(device, session);
     await change(id);
     const socket = await connect();
     await socket.hello();
-    await settle();
+    await isAsked(socket, expected);
     return socket.requests().flatMap(({ commands }) => commands.map((command) => command.id)).includes(id);
   };
   const update = (id: string, set: Partial<typeof deviceCommands.$inferInsert>) =>
     getTestDb().update(deviceCommands).set(set).where(eq(deviceCommands.id, id));
 
   it('a sent command of this device is', async () => {
-    expect(await askedAfter(async () => {})).toBe(true);
+    expect(await askedAfter(async () => {}, true)).toBe(true);
   });
 
   it.each([
@@ -159,16 +171,23 @@ describe('which commands are asked about', () => {
     expect(await askedAfter(change)).toBe(false);
   });
 
-  it('nothing is once the device changed hands under the connection', async () => {
-    for (const change of [{ agentId: `other-${randomUUID()}` }, { installIncarnation: device.installIncarnation + 1, incarnationStartedAt: new Date() }]) {
-      device = await seedDevice();
-      await lostCommand(device, session);
-      const socket = await connect();
-      await getTestDb().update(devices).set(change).where(eq(devices.id, device.deviceId));
-      await socket.hello();
-      await settle();
-      expect(socket.requests()).toEqual([]);
-    }
+  it.each(['agent id', 'install', 'organization'] as const)('nothing is once the device has another %s than the connection', async (what) => {
+    const id = await lostCommand(device, session);
+    const socket = await connect();
+    const change = {
+      'agent id': async () => ({ agentId: `other-${randomUUID()}` }),
+      install: async () => ({ installIncarnation: 2, incarnationStartedAt: new Date() }),
+      organization: async () => {
+        const org = await createOrganization({ partnerId: device.partnerId });
+        return { orgId: org.id, siteId: (await createSite({ orgId: org.id })).id };
+      },
+    }[what];
+    // Nothing on the row says where it was queued: only the connection's own identity is left to compare.
+    await update(id, { submittedOrgId: null });
+    await getTestDb().update(devices).set(await change()).where(eq(devices.id, device.deviceId));
+    await socket.hello();
+    await settle();
+    expect(socket.requests()).toEqual([]);
   });
 
   it('the oldest hundred come first, the rest once they are answered', async () => {
@@ -195,7 +214,7 @@ describe('which commands are asked about', () => {
   it('a young delivery is asked about in one later pass', async () => {
     const socket = await connect();
     const id = await push(device);
-    await age(id, RECONCILE_LIMITS.inFlightWindowMs - 1_500);
+    await age(id, RECONCILE_LIMITS.inFlightWindowMs - 4_000);
     await socket.close();
     const again = await connect();
     await again.hello();
@@ -223,13 +242,13 @@ describe('which commands are asked about', () => {
   it('is never more than five requests on one connection', async () => {
     const socket = await connect();
     await socket.hello();
-    for (let i = 0; i < 6; i += 1) {
-      const id = await push(device);
-      await age(id, 180_000);
-      vi.spyOn(reconcileAskBudget, 'tryTake').mockReturnValue(true);
+    vi.spyOn(reconcileAskBudget, 'tryTake').mockReturnValue(true);
+    for (let i = 0; i <= RECONCILE_LIMITS.requestsPerConnection; i += 1) {
+      await age(await push(device), 180_000);
       await sweepReconcileConnections();
-      await settle(100);
+      if (i < RECONCILE_LIMITS.requestsPerConnection) expect((await socket.request(i)).commands).toHaveLength(1);
     }
+    await settle(300);
     expect(socket.requests()).toHaveLength(RECONCILE_LIMITS.requestsPerConnection);
   });
 });
@@ -237,44 +256,43 @@ describe('which commands are asked about', () => {
 describe('an unproven delivery is not even asked about: the ask alone would make the agent give the command up', () => {
   const earlier = '0e9d8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c33';
   /** Connects again, and returns whether the command was asked about. */
-  const asked = async (lineage: string[] = [session]) => {
+  const asked = async (expected: boolean, lineage: string[] = [session]) => {
     const socket = await connect();
     await socket.hello({ lineage });
-    await settle();
-    return socket.requests().length > 0;
+    return isAsked(socket, expected);
   };
 
   it('one session throughout, the API process having gone away: asked', async () => {
     await lostCommand(device, session);
-    expect(await asked()).toBe(true);
+    expect(await asked(true)).toBe(true);
   });
 
   it('no record', async () => {
     const id = await lostCommand(device, session);
     await getTestRedis().del(`cmd-reconcile:delivery:${id}`);
-    expect(await asked()).toBe(false);
+    expect(await asked(false)).toBe(false);
   });
 
   it('a record of an earlier claim only', async () => {
     const id = await lostCommand(device, session);
     await editDeliveries(id, (delivery) => ({ ...delivery, claimedAtMs: delivery.claimedAtMs - 1, atMs: delivery.atMs + 1 }));
-    expect(await asked()).toBe(false);
+    expect(await asked(false)).toBe(false);
   });
 
   it('a delivery to an unknown session', async () => {
     const id = await lostCommand(device, session);
     await editDeliveries(id, (delivery) => ({ ...delivery, sessionId: null }));
-    expect(await asked()).toBe(false);
+    expect(await asked(false)).toBe(false);
   });
 
   it('a delivery to a session that never opened this store', async () => {
     await lostCommand(device, earlier);
-    expect(await asked()).toBe(false);
+    expect(await asked(false)).toBe(false);
   });
 
   it('an earlier session of this store that had ended: asked', async () => {
     await lostCommand(device, earlier);
-    expect(await asked([earlier, session])).toBe(true);
+    expect(await asked(true, [earlier, session])).toBe(true);
   });
 
   it('an earlier session whose connection this one replaced', async () => {
@@ -291,19 +309,20 @@ describe('an unproven delivery is not even asked about: the ask alone would make
     expect(socket.requests()).toEqual([]);
   });
 
-  it('an earlier session that is still sending heartbeats', async () => {
+  it.each([
+    ['whose heartbeat took the command after its last socket had closed', 60, false],
+    ['whose heartbeat took it while the socket was still open: asked', 120, true],
+  ] as const)('an earlier session %s', async (_name, takenSecondsAgo, expected) => {
     const id = await lostCommand(device, earlier);
     await getTestDb().update(deviceCommands).set({ status: 'pending', executedAt: null }).where(eq(deviceCommands.id, id));
     expect((await heartbeat(device, earlier)).map((command) => command.id)).toEqual([id]);
-    const socket = await connect();
-    // Only the window is over: the session was handed the command after its last socket had closed.
-    const { executedAt } = await rowOf(id);
-    await getTestDb().update(deviceCommands).set({ executedAt: new Date(executedAt!.getTime() - 60_000) }).where(eq(deviceCommands.id, id));
-    await editDeliveries(id, (delivery, i) => (i === 0 ? delivery : { ...delivery, claimedAtMs: delivery.claimedAtMs - 60_000 }));
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
-    await socket.hello({ lineage: [earlier, session] });
-    await settle();
-    expect(socket.requests()).toEqual([]);
+    await age(id, takenSecondsAgo * 1_000);
+    // Its one socket closed 90 seconds ago. The first delivery is older than that either way.
+    await editDeliveries(id, (delivery, i) => (i === 0 ? { ...delivery, atMs: delivery.atMs - 200_000 } : delivery));
+    const key = `cmd-reconcile:session:${device.agentId}:${earlier}`;
+    const closed = Object.keys(await getTestRedis().hgetall(key)).find((field) => field.startsWith('closed:'))!;
+    await getTestRedis().hset(key, closed, String(Date.now() - 90_000));
+    expect(await asked(expected, [earlier, session])).toBe(expected);
   });
 
   it('a command given back and claimed again for a new session: both sessions count', async () => {
@@ -314,10 +333,10 @@ describe('an unproven delivery is not even asked about: the ask alone would make
       await age(id, 60_000);
     };
     await claimAgain(earlier);
-    expect(await asked()).toBe(false); // the first one is not in the lineage
+    expect(await asked(false)).toBe(false); // the first one is not in the lineage
     device = await seedDevice();
     await claimAgain(earlier);
-    expect(await asked([earlier, session])).toBe(true);
+    expect(await asked(true, [earlier, session])).toBe(true);
   });
 });
 
@@ -458,12 +477,14 @@ describe('a lost heartbeat response, with the socket still up', () => {
     const quiet = await connect(session, others[1]!);
     for (const each of [device, others[0]!]) await (await connect(session, each)).hello();
     for (const each of [device, ...others]) await age(await push(each), 180_000);
-    vi.spyOn(reconcileAskBudget, 'tryTake').mockReturnValue(false);
+    vi.spyOn(reconcileAskBudget, 'tryTake').mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValue(true);
     const statements: string[] = recorder.statements = [];
     await sweepReconcileConnections();
     recorder.statements = null;
     expect(statements.filter((statement) => /device_commands/.test(statement))).toHaveLength(1);
-    expect(quiet.requests()).toEqual([]);
+    // The two that said hello were each about to be asked; the third is not even tried.
+    expect(vi.mocked(reconcileAskBudget.tryTake).mock.calls.map(([agentId]) => agentId).sort()).toEqual([device.agentId, others[0]!.agentId].sort());
+    expect(await isAsked(quiet, false)).toBe(false);
   });
 });
 

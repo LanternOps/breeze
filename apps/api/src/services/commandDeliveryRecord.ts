@@ -319,8 +319,10 @@ const recordsTotal: Counter<'result'> =
   (metricsRegistry.getSingleMetric(COMMAND_DELIVERY_RECORDS_METRIC) as Counter<'result'> | undefined)
   ?? new Counter({
     name: COMMAND_DELIVERY_RECORDS_METRIC,
-    help: 'Command hand-offs recorded for command reconcile; failed means the command was not handed over on that path (#14621)',
+    help: 'Command hand-offs recorded for command reconcile (#14621). failed: not handed over on that path. withheld: not handed over either, to keep its place behind one that failed',
     labelNames: ['result'],
     registers: [metricsRegistry],
   });
-for (const result of ['recorded', 'failed'] as const) recordsTotal.inc({ result }, 0);
+for (const result of ['recorded', 'failed', 'withheld'] as const) recordsTotal.inc({ result }, 0);
+
+export const countWithheldDelivery = (): void => recordsTotal.inc({ result: 'withheld' });

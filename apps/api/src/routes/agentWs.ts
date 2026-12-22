@@ -202,6 +202,7 @@ import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { registerLocalAgentSockets } from '../services/localAgentSockets';
 import {
   commandDeliveryRecordTtlMs,
+  countWithheldDelivery,
   deviceHasOpenSentCommands,
   parseAgentSessionHeader,
   recordCommandDeliveries,
@@ -6145,7 +6146,10 @@ function recordThenWrite(
   claimedAt: Date,
   { stillWanted, only }: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) return Promise.resolve('not_recorded');
+  if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) {
+    countWithheldDelivery();
+    return Promise.resolve('not_recorded');
+  }
   const ahead = conn.recordTurn;
   // The record names this connection's session. A socket that took its place has its own.
   const gone = (): 'superseded' | 'not_connected' | null => {
@@ -6154,14 +6158,16 @@ function recordThenWrite(
   };
   const turn = (async (): Promise<LocalCommandWrite> => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
-    if ((await ahead) === 'not_recorded' || !recorded) {
+    const behindFailure = (await ahead) === 'not_recorded';
+    if (behindFailure && recorded) countWithheldDelivery();
+    if (behindFailure || !recorded) {
       conn.recordHeldUntil = performance.now() + RECORD_FAILURE_HOLD_MS;
       return 'not_recorded';
     }
     if (only) {
       const already = gone();
       if (already) return already;
-      if (!(await confirmed(only.confirm))) return 'withdrawn';
+      if (!(await confirmed(command.id, only.confirm))) return 'withdrawn';
     }
     // From here to the write nothing is awaited.
     const now = gone();
@@ -6175,17 +6181,23 @@ function recordThenWrite(
   return turn;
 }
 
-async function confirmed(confirm: () => Promise<boolean>): Promise<boolean> {
+async function confirmed(commandId: string, confirm: () => Promise<boolean>): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      confirm(),
-      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), CONFIRM_WAIT_MS); }),
-    ]);
-  } catch (err) {
-    console.error('[AgentWs] the last check before a re-send failed; nothing was sent:', err);
+  let gaveUp = false;
+  const answer = confirm().catch((err: unknown) => {
+    console.error(`[AgentWs] the last check before the re-send of command ${commandId} failed; nothing was sent:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)));
     return false;
+  });
+  // Its write may still go through. The row then says it was re-sent, and ends at its deadline.
+  void answer.then((yes) => {
+    if (gaveUp && yes) console.error(`[AgentWs] command ${commandId} was marked as re-sent too late to be written; it ends at its deadline`);
+  });
+  try {
+    return await Promise.race([
+      answer,
+      new Promise<false>((resolve) => { timer = setTimeout(() => { gaveUp = true; resolve(false); }, CONFIRM_WAIT_MS); }),
+    ]);
   } finally {
     clearTimeout(timer);
   }
