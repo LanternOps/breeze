@@ -86,7 +86,8 @@
     "waiting": "Waiting for response...",
     "placeholder": "Ask about your devices...",
     "stopResponse": "Stop response",
-    "send": "Send message"
+    "send": "Send message",
+    "armed": "Sends when this reply is done. Esc to hold it."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -1014,7 +1015,8 @@
       },
       "cancel": "Cancel check-in",
       "cancelled": "Check-in cancelled",
-      "cancelFailed": "Could not cancel the check-in."
+      "cancelFailed": "Could not cancel the check-in.",
+      "labelledUntil": "{{label}} · gives up {{time}}"
     },
     "welcome": {
       "title": "I'm looking around {{scope}}.",
@@ -1100,6 +1102,13 @@
         "patch_install": "install patches",
         "any_change": "make any change"
       }
+    },
+    "nextMoves": {
+      "label": "Quick replies",
+      "accept": "Yes, go ahead",
+      "acceptPrompt": "Yes, go ahead.",
+      "about": "More on {{name}}",
+      "aboutPrompt": "Tell me more about {{name}}."
     }
   },
   "wispConcerns": {

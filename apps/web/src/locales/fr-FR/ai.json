@@ -86,7 +86,8 @@
     "waiting": "En attente de réponse...",
     "placeholder": "Demandez à propos de vos appareils...",
     "stopResponse": "Arrêter la réponse",
-    "send": "Envoyer le message"
+    "send": "Envoyer le message",
+    "armed": "Sera envoyé à la fin de cette réponse. Échap pour le retenir."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -1014,7 +1015,8 @@
       },
       "cancel": "Annuler le point de suivi",
       "cancelled": "Point de suivi annulé",
-      "cancelFailed": "Impossible d’annuler le point de suivi."
+      "cancelFailed": "Impossible d’annuler le point de suivi.",
+      "labelledUntil": "{{label}} · jusqu’à {{time}}"
     },
     "welcome": {
       "title": "Je fais le tour de {{scope}}.",
@@ -1100,6 +1102,13 @@
         "patch_install": "installer des correctifs",
         "any_change": "effectuer un changement"
       }
+    },
+    "nextMoves": {
+      "label": "Réponses rapides",
+      "accept": "Oui, vas-y",
+      "acceptPrompt": "Oui, vas-y.",
+      "about": "En savoir plus sur {{name}}",
+      "aboutPrompt": "Dis-m’en plus sur {{name}}."
     }
   },
   "wispConcerns": {

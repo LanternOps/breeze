@@ -69,6 +69,7 @@ import {
   _resetCheckInTriggerSweepForTests,
 } from '../../services/wisp/checkIns';
 import { CHECK_IN_REPLY_LINE } from '../../services/wisp/checkInPost';
+import { OUTPUT_WINDOW_CHARS } from '../../services/wisp/checkInEvidence';
 import { loadTriggerSubject } from '../../services/wisp/checkInTriggers';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 
@@ -209,17 +210,48 @@ describe('loadTriggerSubject (real reads)', () => {
     expect(await loadTriggerSubject('device_online', fx.device.id)).toMatchObject({
       kind: 'device_online', orgId: fx.org.id, partnerId: fx.partner.id, siteId: fx.site.id, status: 'online',
     });
-    const exec = await scriptExecution(fx, 'completed', { exitCode: 3, stdout: 'done', completedAt: new Date() });
+    const exec = await scriptExecution(fx, 'completed', { exitCode: 3, stdout: 'done', stderr: 'a warning', errorMessage: 'exit status 3', completedAt: new Date() });
     expect(await loadTriggerSubject('script_finished', exec)).toMatchObject({
-      kind: 'script_finished', orgId: fx.org.id, partnerId: fx.partner.id, siteId: fx.site.id, status: 'completed', exitCode: 3, output: 'done',
+      kind: 'script_finished', orgId: fx.org.id, partnerId: fx.partner.id, siteId: fx.site.id, status: 'completed', exitCode: 3,
+      output: { stdout: { head: 'done', tail: '', chars: 4 }, stderr: { head: 'a warning', tail: '', chars: 9 }, error: 'exit status 3' },
     });
     const cmd = await command(fx, 'failed', { result: { exitCode: 1 }, completedAt: new Date() });
     expect(await loadTriggerSubject('command_finished', cmd)).toMatchObject({
       kind: 'command_finished', orgId: fx.org.id, partnerId: fx.partner.id, siteId: fx.site.id, status: 'failed', exitCode: 1,
+      output: { stdout: { head: '', tail: '', chars: 0 }, stderr: { head: '', tail: '', chars: 0 }, error: null },
     });
     for (const kind of ['device_online', 'script_finished', 'command_finished', 'run_settled'] as const) {
       expect(await loadTriggerSubject(kind, randomUUID()), kind).toBeNull();
     }
+  });
+});
+
+// The output is cut in SQL (checkInTriggers.ts windowFields): the unit suite
+// pins the statement, this pins what Postgres makes of it.
+describe('loadTriggerSubject reads both ends of an output', () => {
+  runDb('a text that fits both windows comes back whole; a longer one without its middle; characters, not bytes', async () => {
+    const fx = await seed();
+    const W = OUTPUT_WINDOW_CHARS;
+    const fits = `é${'a'.repeat(W)}${'b'.repeat(100)}end`;
+    const over = `start${'x'.repeat(3 * W)}end`;
+    const exec = await scriptExecution(fx, 'completed', { exitCode: 0, stdout: fits, stderr: over, completedAt: new Date() });
+    const { stdout, stderr } = (await loadTriggerSubject('script_finished', exec))!.output!;
+    expect(stdout.head + stdout.tail).toBe(fits);
+    expect(stdout.chars).toBe(Array.from(fits).length);
+    expect(stderr).toEqual({ head: over.slice(0, W), tail: over.slice(-W), chars: over.length });
+  });
+
+  runDb("a command's output is read only when an AI ran the command; for any other, its size and error", async () => {
+    const fx = await seed();
+    const result = { exitCode: 0, stdout: 'Volume C: healthy', stderr: 'note', error: 'late' };
+    const ai = await command(fx, 'completed', { result, aiInitiatorKind: 'ai_assistant', completedAt: new Date() });
+    const person = await command(fx, 'completed', { result, completedAt: new Date() });
+    expect((await loadTriggerSubject('command_finished', ai))!).toMatchObject({
+      exitCode: 0, output: { stdout: { head: 'Volume C: healthy', tail: '', chars: 17 }, stderr: { head: 'note', tail: '', chars: 4 }, error: 'late' },
+    });
+    expect((await loadTriggerSubject('command_finished', person))!.output).toEqual({
+      stdout: { head: '', tail: '', chars: 17 }, stderr: { head: '', tail: '', chars: 4 }, error: 'late',
+    });
   });
 });
 

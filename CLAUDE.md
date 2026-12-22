@@ -11,6 +11,7 @@ This file holds rules and pointers. **The pointed-to docs are mandatory reading 
 | Running a scoped test or a contract/integration suite; deciding which CI job catches what | `docs/agents/testing.md` (conventions: `breeze-testing` skill) |
 | Touching `pages/settings/**` or a `*Settings*` component | `docs/agents/settings.md` |
 | Adding or changing a page, list, table, filter, tab strip or overlay in `apps/web` | `docs/agents/ui-coherence.md` (how it looks: `apps/web/DESIGN.md`) |
+| Changing Wisp's prompt, posts, home page or chat surface | `docs/agents/wisp-experience.md` |
 | Merging a PR, or deploying to the EU/US droplets | `docs/agents/merge-and-deploy.md` |
 | Bringing up / tearing down a local Docker stack | `docs/agents/local-stacks.md` (per-worktree: `worktree-stack` skill) |
 | Choosing a model or delegating to Codex/Laguna | `docs/agents/model-routing.md` (`delegating-to-codex` skill) |

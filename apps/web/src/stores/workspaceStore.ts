@@ -32,6 +32,7 @@ import {
   type AiNotifySurface,
 } from '@/lib/aiNotifications';
 import { randomUuid } from '@/lib/randomUuid';
+import { restoredDraft } from './restoredDraft';
 
 export const MAX_TABS = 5;
 
@@ -1006,7 +1007,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 if (!getTab(tabId)) return;
                 // A refused retry keeps the failed turn's bubble and leaves the composer alone.
                 if (retry) keepBubble({ isStreaming: false, error: null, errorAction: null });
-                else dropBubble({ isStreaming: false, composerDraft: trimmed, error: null, errorAction: null });
+                else dropBubble({ isStreaming: false, composerDraft: restoredDraft(trimmed, getTab(tabId)?.composerDraft ?? ''), error: null, errorAction: null });
                 handedToAttach = true;
                 void startTabAttach(tabId, { afterClosedOr409: true }).finished;
                 return;
@@ -1030,7 +1031,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 errorCode: failureCode,
               };
               if (retry) keepBubble(failure);
-              else dropBubble({ ...failure, composerDraft: trimmed });
+              else dropBubble({ ...failure, composerDraft: restoredDraft(trimmed, getTab(tabId)?.composerDraft ?? '') });
               rememberFailure(failureCode);
               return;
             }

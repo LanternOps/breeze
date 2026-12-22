@@ -86,7 +86,8 @@
     "waiting": "Antwort wird erwartet…",
     "placeholder": "Fragen zu Ihren Geräten stellen…",
     "stopResponse": "Antwort stoppen",
-    "send": "Nachricht senden"
+    "send": "Nachricht senden",
+    "armed": "Wird gesendet, sobald diese Antwort fertig ist. Esc zum Zurückhalten."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -1014,7 +1015,8 @@
       },
       "cancel": "Nachkontrolle abbrechen",
       "cancelled": "Nachkontrolle abgebrochen",
-      "cancelFailed": "Die Nachkontrolle konnte nicht abgebrochen werden."
+      "cancelFailed": "Die Nachkontrolle konnte nicht abgebrochen werden.",
+      "labelledUntil": "{{label}} · bis {{time}}"
     },
     "welcome": {
       "title": "Ich sehe mich in {{scope}} um.",
@@ -1100,6 +1102,13 @@
         "patch_install": "Patches zu installieren",
         "any_change": "irgendeine Änderung vorzunehmen"
       }
+    },
+    "nextMoves": {
+      "label": "Schnellantworten",
+      "accept": "Ja, bitte",
+      "acceptPrompt": "Ja, mach das bitte.",
+      "about": "Mehr zu {{name}}",
+      "aboutPrompt": "Erzähl mir mehr über {{name}}."
     }
   },
   "wispConcerns": {
