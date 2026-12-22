@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { edrActions, edrDetections, edrEndpoints, edrTenants, organizations } from '../../db/schema';
+import { edrActions, edrConnections, edrDetections, edrEndpoints, edrTenants, organizations } from '../../db/schema';
 import {
   resolveAutoMapNameSuggestions,
   resolveAutoMappings,
@@ -8,6 +8,7 @@ import {
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
 import { managedOrgRefusalForType } from '../unassignedPool/protectedOrg';
 import { loadMappableOrgs } from '../mappableOrgs';
+import { EdrTenantClaimedError, lockAndFindOtherMapping } from './mappingGuard';
 import type { EdrSyncTx, PersistConnection } from './persist';
 
 export type { AutoMapNameSuggestion };
@@ -29,6 +30,7 @@ async function loadUnmappedTenants(tx: EdrSyncTx, connectionId: string) {
   return tx
     .select({
       id: edrTenants.id,
+      vendorTenantId: edrTenants.vendorTenantId,
       vendorName: edrTenants.vendorTenantName,
       vendorExternalCode: edrTenants.vendorExternalCode,
     })
@@ -40,14 +42,16 @@ async function loadUnmappedTenants(tx: EdrSyncTx, connectionId: string) {
  * Map every still-unmapped tenant (`mapping_source IS NULL`) whose external code
  * is the id of one of the partner's orgs. `manual` / `manual_unmapped` are a
  * technician's decision and are never touched. Name matches are RETURNED as
- * suggestions, never written.
+ * suggestions, never written. A vendor tenant that another connection already
+ * maps is left undecided and counted in `skippedClaimed` (mappingGuard.ts), so a
+ * later run maps it once the other connection lets go.
  */
 export async function autoMapEdrTenants(
   tx: EdrSyncTx,
   conn: PersistConnection,
-): Promise<{ mapped: number; suggestions: AutoMapNameSuggestion[] }> {
+): Promise<{ mapped: number; suggestions: AutoMapNameSuggestion[]; skippedClaimed: number }> {
   const tenants = await loadUnmappedTenants(tx, conn.id);
-  if (tenants.length === 0) return { mapped: 0, suggestions: [] };
+  if (tenants.length === 0) return { mapped: 0, suggestions: [], skippedClaimed: 0 };
 
   const orgs = await loadMappableOrgs(tx, conn.partnerId);
   const decisions = resolveAutoMappings(tenants, orgs);
@@ -57,12 +61,30 @@ export async function autoMapEdrTenants(
     new Set(decisions.map((d) => d.orgId)),
   );
 
+  // Locks are taken in one fixed order (code units of the vendor tenant id; partner
+  // and vendor are the same for the whole run), so two connections auto-mapping the
+  // same vendor tenants can never wait on each other.
+  const vendorTenantIdOf = new Map(tenants.map((t) => [t.id, t.vendorTenantId]));
+  const ordered = decisions
+    .map((decision) => ({ decision, vendorTenantId: vendorTenantIdOf.get(decision.tenantId)! }))
+    .sort((a, b) => (a.vendorTenantId < b.vendorTenantId ? -1 : a.vendorTenantId > b.vendorTenantId ? 1 : 0));
+  const free: typeof decisions = [];
+  for (const { decision, vendorTenantId } of ordered) {
+    const other = await lockAndFindOtherMapping(tx, {
+      partnerId: conn.partnerId,
+      provider: conn.provider,
+      vendorTenantId,
+      exceptTenantId: decision.tenantId,
+    });
+    if (!other) free.push(decision);
+  }
+
   let mapped = 0;
-  if (decisions.length > 0) {
+  if (free.length > 0) {
     // `mapping_source IS NULL` is repeated here on purpose: it is the concurrency
     // control, so a manual remap that landed after the SELECT wins.
     const values = sql.join(
-      decisions.map((d) => sql`(${d.tenantId}::uuid, ${d.orgId}::uuid, ${d.mappingSource})`),
+      free.map((d) => sql`(${d.tenantId}::uuid, ${d.orgId}::uuid, ${d.mappingSource})`),
       sql`, `,
     );
     const updated = await tx.execute(sql`
@@ -76,7 +98,7 @@ export async function autoMapEdrTenants(
     `);
     mapped = (updated as unknown as unknown[]).length;
   }
-  return { mapped, suggestions };
+  return { mapped, suggestions, skippedClaimed: decisions.length - free.length };
 }
 
 /** Name-based suggestions for the operator UI (never persisted). */
@@ -128,6 +150,9 @@ export interface RemapEdrTenantResult {
  * edr_tenants(id, org_id)` FK; Postgres has no column-list form for ON UPDATE,
  * so a live child still pointing at `(tenant, old_org)` makes the tenant UPDATE
  * fail with 23503.
+ *
+ * Throws `EdrTenantClaimedError` when another connection already maps this vendor
+ * tenant, whatever org either side targets. Un-mapping is never refused.
  */
 export async function remapEdrTenant(
   tx: EdrSyncTx,
@@ -136,10 +161,17 @@ export async function remapEdrTenant(
   orgId: string | null,
 ): Promise<RemapEdrTenantResult> {
   const [tenant] = await tx
-    .select({ id: edrTenants.id, partnerId: edrTenants.partnerId, orgId: edrTenants.orgId })
+    .select({
+      id: edrTenants.id,
+      partnerId: edrTenants.partnerId,
+      orgId: edrTenants.orgId,
+      vendorTenantId: edrTenants.vendorTenantId,
+      provider: edrConnections.provider,
+    })
     .from(edrTenants)
+    .innerJoin(edrConnections, eq(edrConnections.id, edrTenants.connectionId))
     .where(eq(edrTenants.id, tenantId))
-    .for('update')
+    .for('update', { of: edrTenants })
     .limit(1);
 
   // RLS already hides another partner's row; this stays as belt-and-braces for a
@@ -169,6 +201,14 @@ export async function remapEdrTenant(
           : 'The Quick Support organization cannot be a mapping target',
       );
     }
+
+    const other = await lockAndFindOtherMapping(tx, {
+      partnerId: tenant.partnerId,
+      provider: tenant.provider,
+      vendorTenantId: tenant.vendorTenantId,
+      exceptTenantId: tenant.id,
+    });
+    if (other) throw new EdrTenantClaimedError(other);
   }
 
   const previousOrgId = tenant.orgId;

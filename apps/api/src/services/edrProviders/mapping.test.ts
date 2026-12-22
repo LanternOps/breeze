@@ -1,6 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTableName, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+
+// The guard has its own suite (mappingGuard.test.ts, real Postgres in
+// edrTenantMappingGuard.integration.test.ts). Here: who calls it, when, and what a hit does.
+const guard = vi.hoisted(() => ({ find: vi.fn() }));
+vi.mock('./mappingGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./mappingGuard')>()),
+  lockAndFindOtherMapping: guard.find,
+}));
+
 import {
   autoMapEdrTenants,
   listNameSuggestions,
@@ -32,6 +41,7 @@ function makeTx(opts: { selects?: unknown[][]; updates?: unknown[][]; deletes?: 
   const chainFor = (op: Op, result: () => unknown) => {
     const chain: Record<string, unknown> = {};
     chain.from = vi.fn(() => chain);
+    chain.innerJoin = vi.fn(() => chain);
     chain.where = vi.fn((w: unknown) => { op.where = w; return chain; });
     chain.set = vi.fn((s: Record<string, unknown>) => { op.set = s; return chain; });
     chain.for = vi.fn(() => { op.locked = true; return chain; });
@@ -51,8 +61,12 @@ function makeTx(opts: { selects?: unknown[][]; updates?: unknown[][]; deletes?: 
   return { tx: tx as never, ops };
 }
 
+beforeEach(() => { guard.find.mockReset().mockResolvedValue(null); });
+
 describe('remapEdrTenant', () => {
-  const tenantRow = (over: Record<string, unknown> = {}) => ({ id: TENANT, partnerId: PARTNER, orgId: ORG_A, ...over });
+  const tenantRow = (over: Record<string, unknown> = {}) => ({
+    id: TENANT, partnerId: PARTNER, orgId: ORG_A, vendorTenantId: 'company-1', provider: 'bitdefender', ...over,
+  });
   const orgRow = (over: Record<string, unknown> = {}) => ({ id: ORG_B, partnerId: PARTNER, type: 'customer', ...over });
 
   it('detaches detections and actions, deletes endpoints, THEN moves the tenant (statement order)', async () => {
@@ -137,6 +151,46 @@ describe('remapEdrTenant', () => {
     const { tx } = makeTx({ selects: [[]] });
     await expect(remapEdrTenant(tx, actor, TENANT, ORG_B)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
+
+  describe('one live mapping per vendor tenant (#8169)', () => {
+    const other = { tenantId: 'other-tenant', connectionId: 'other-conn', connectionName: 'Partner key' };
+
+    it('asks the guard for this vendor tenant, except this row, before the first write', async () => {
+      const { tx, ops } = makeTx({ selects: [[tenantRow()], [orgRow()]] });
+      let writesAtCheck = -1;
+      guard.find.mockImplementation(async () => { writesAtCheck = ops.filter((o) => o.kind !== 'select').length; return null; });
+      await remapEdrTenant(tx, actor, TENANT, ORG_B);
+      expect(guard.find.mock.calls).toEqual([[tx, {
+        partnerId: PARTNER, provider: 'bitdefender', vendorTenantId: 'company-1', exceptTenantId: TENANT,
+      }]]);
+      expect(writesAtCheck).toBe(0);
+    });
+
+    it.each([['another org', ORG_B], ['the org it already has (confirm)', ORG_A]])(
+      'a tenant mapped through another connection is refused for %s; nothing is written',
+      async (_label, target) => {
+        guard.find.mockResolvedValue(other);
+        const { tx, ops } = makeTx({ selects: [[tenantRow()], [orgRow({ id: target })]] });
+        const err = await remapEdrTenant(tx, actor, TENANT, target).catch((e: unknown) => e);
+        expect(err).toMatchObject({ name: 'EdrTenantClaimedError', code: 'tenant_mapped_elsewhere', other });
+        expect((err as Error).message).toContain('"Partner key"');
+        expect(ops.filter((o) => o.kind !== 'select')).toEqual([]);
+      },
+    );
+
+    it('unmapping never asks', async () => {
+      guard.find.mockResolvedValue(other);
+      const { tx } = makeTx({ selects: [[tenantRow()]] });
+      await expect(remapEdrTenant(tx, actor, TENANT, null)).resolves.toMatchObject({ orgId: null });
+      expect(guard.find).not.toHaveBeenCalled();
+    });
+
+    it('an org that is refused anyway takes no vendor-tenant lock', async () => {
+      const { tx } = makeTx({ selects: [[tenantRow()], [orgRow({ partnerId: OTHER_PARTNER })]] });
+      await expect(remapEdrTenant(tx, actor, TENANT, ORG_B)).rejects.toMatchObject({ code: 'ORG_NOT_IN_PARTNER' });
+      expect(guard.find).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('autoMapEdrTenants', () => {
@@ -172,7 +226,7 @@ describe('autoMapEdrTenants', () => {
 
   it('does nothing (no org query, no write) when every tenant is already decided', async () => {
     const { tx, ops } = makeTx({ selects: [[]] });
-    expect(await autoMapEdrTenants(tx, CONN)).toEqual({ mapped: 0, suggestions: [] });
+    expect(await autoMapEdrTenants(tx, CONN)).toEqual({ mapped: 0, suggestions: [], skippedClaimed: 0 });
     expect(ops.filter((o) => o.kind === 'select')).toHaveLength(1);
     expect(ops.some((o) => o.kind === 'execute')).toBe(false);
   });
@@ -182,6 +236,42 @@ describe('autoMapEdrTenants', () => {
     const out = await autoMapEdrTenants(tx, CONN);
     expect(out.mapped).toBe(0);
     expect(out.suggestions).toHaveLength(1);
+    expect(ops.some((o) => o.kind === 'execute')).toBe(false);
+  });
+});
+
+describe('autoMapEdrTenants: claimed vendor tenants (#8169)', () => {
+  const ORG_C = '44444444-4444-4444-8444-444444444444';
+  const rows = [
+    { id: 't-z', vendorTenantId: 'v-z', vendorName: 'Z', vendorExternalCode: ORG_A },
+    { id: 't-a', vendorTenantId: 'v-a', vendorName: 'A', vendorExternalCode: ORG_B },
+    { id: 't-M', vendorTenantId: 'V-m', vendorName: 'M', vendorExternalCode: ORG_C },
+  ];
+  const orgs = [ORG_A, ORG_B, ORG_C].map((id) => ({ id, name: `Org ${id}` }));
+
+  it('checks every decision in one fixed key order (two runs can never wait on each other)', async () => {
+    const { tx } = makeTx({ selects: [rows, orgs], executes: [[]] });
+    await autoMapEdrTenants(tx, CONN);
+    const asked = guard.find.mock.calls.map((c) => c[1] as Record<string, unknown>);
+    expect(asked.map((a) => a.vendorTenantId)).toEqual(['V-m', 'v-a', 'v-z']); // code units, not locale
+    expect(asked[1]).toEqual({ partnerId: PARTNER, provider: 'bitdefender', vendorTenantId: 'v-a', exceptTenantId: 't-a' });
+  });
+
+  it('drops a claimed decision, maps the rest and counts the skip', async () => {
+    guard.find.mockImplementation(async (_tx: unknown, o: { vendorTenantId: string }) =>
+      (o.vendorTenantId === 'v-a' ? { tenantId: 'x', connectionId: 'y', connectionName: 'z' } : null));
+    const { tx, ops } = makeTx({ selects: [rows, orgs], executes: [[{ id: 't-z' }, { id: 't-M' }]] });
+    expect(await autoMapEdrTenants(tx, CONN)).toMatchObject({ mapped: 2, skippedClaimed: 1 });
+    const update = ops.find((o) => o.kind === 'execute')!.sql!;
+    expect(update).toContain('t-z');
+    expect(update).toContain('t-M');
+    expect(update).not.toContain('t-a');
+  });
+
+  it('writes nothing when every decision is claimed', async () => {
+    guard.find.mockResolvedValue({ tenantId: 'x', connectionId: 'y', connectionName: 'z' });
+    const { tx, ops } = makeTx({ selects: [rows, orgs] });
+    expect(await autoMapEdrTenants(tx, CONN)).toMatchObject({ mapped: 0, skippedClaimed: 3 });
     expect(ops.some((o) => o.kind === 'execute')).toBe(false);
   });
 });
