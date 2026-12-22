@@ -478,7 +478,8 @@
     "errors": {
       "fetch": "No se pudieron cargar las reglas de alerta",
       "convert": "No se pudo convertir la regla"
-    }
+    },
+    "truncated": "No se muestran todas las reglas. Convierta las reglas que aparecen aquí y vuelva a abrir esta lista para ver el resto."
   },
   "builtInRules": {
     "title": "Alertas integradas",

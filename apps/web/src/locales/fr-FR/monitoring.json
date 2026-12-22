@@ -478,7 +478,8 @@
     "errors": {
       "fetch": "Impossible de charger les règles d’alerte",
       "convert": "Impossible de convertir la règle"
-    }
+    },
+    "truncated": "Certaines règles ne sont pas affichées. Convertissez les règles affichées ici, puis rouvrez cette liste pour voir les autres."
   },
   "builtInRules": {
     "title": "Alertes intégrées",

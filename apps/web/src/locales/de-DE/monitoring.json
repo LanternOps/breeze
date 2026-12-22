@@ -478,7 +478,8 @@
     "errors": {
       "fetch": "Alarmregeln konnten nicht geladen werden",
       "convert": "Regel konnte nicht umgewandelt werden"
-    }
+    },
+    "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
   },
   "builtInRules": {
     "title": "Integrierte Alarme",

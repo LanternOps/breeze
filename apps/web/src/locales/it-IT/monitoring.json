@@ -478,7 +478,8 @@
     "errors": {
       "fetch": "Impossibile caricare le regole di avviso",
       "convert": "Impossibile convertire la regola"
-    }
+    },
+    "truncated": "Non tutte le regole sono elencate. Converti le regole mostrate qui, poi riapri questo elenco per vedere le altre."
   },
   "builtInRules": {
     "title": "Avvisi integrati",

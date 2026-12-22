@@ -478,7 +478,8 @@
     "errors": {
       "fetch": "Failed to load alert rules",
       "convert": "Failed to convert rule"
-    }
+    },
+    "truncated": "Not every rule is listed. Convert the rules shown here, then open this list again to see the rest."
   },
   "builtInRules": {
     "title": "Built-in alerts",

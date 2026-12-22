@@ -478,7 +478,8 @@
     "errors": {
       "fetch": "Uyarı kuralları yüklenemedi",
       "convert": "Kural dönüştürülemedi"
-    }
+    },
+    "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
   "builtInRules": {
     "title": "Yerleşik uyarılar",
