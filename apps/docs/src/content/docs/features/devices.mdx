@@ -529,16 +529,16 @@ undelivered and is reported as expired — it never sits pending forever, and it
 never runs late enough to surprise someone. Self-hosters can tune all three
 deadlines; see [Environment Variables](/deploy/environment/#feature-flags).
 
-A queued action runs on the access of the person who asked for it **at the moment
-the device picks it up**, not only at the moment they clicked. If that person has
-since lost the permission the action needs, or access to the device's
+When the device picks up a queued action, Breeze checks the access of the person
+who asked for it again. This applies to scripts, restarts, software installs and
+removals, patch scans, installs and rollbacks, disk scans and cleanup, **Scan
+now**, vault sync, inventory refreshes and messages to the user. If that person
+no longer has the permission the action needs, or access to the device's
 organization or site, the action is cancelled instead of delivered. The command
 history shows the reason `authorization_revoked` (`scope_changed` for scripts,
 restarts, software and patch installs), and the cancel is in the audit log as
 `device_command.claim_cancelled`. Someone who has the permission can queue it
-again. This covers queued actions a person starts in the console, and most of
-those they start in their own assistant chat. Actions started by an automation,
-a schedule, a policy, an API key or an OAuth client keep their existing checks.
+again.
 
 <Aside type="note">
   Interactive work is deliberately **not** queued. Anything where you are waiting

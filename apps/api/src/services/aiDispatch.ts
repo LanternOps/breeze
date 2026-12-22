@@ -88,9 +88,8 @@ type AiAuth = Pick<AuthContext, 'aiOrigin'> & Partial<Pick<AuthContext, 'princip
 
 /**
  * #5137: whether a tool call acts as a person in their own session (chat), so
- * the claim re-checks that person's permission before delivery. False for an
- * API key, an OAuth client, the helper, an agent and a flow. Decided here from
- * the principal, never by the tool.
+ * the claim re-checks that person's permission before delivery. Decided here
+ * from the principal, never by the tool.
  */
 function inOwnSession(auth: AiAuth): boolean {
   return auth.principal?.kind === 'user_session';

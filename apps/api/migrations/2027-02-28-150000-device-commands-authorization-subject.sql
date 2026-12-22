@@ -10,9 +10,7 @@
 --       "scope": "partner"}            -- only for a partner session
 --    One id, a permission name and the session scope: never a token, a name or
 --    an address.
---    NULL on every row from before this migration and on every other command
---    (API key, OAuth client, AI agent, automation, system): those keep the
---    claim checks they have.
+--    NULL when none was recorded, as on every row from before this migration.
 --
 --    device_commands is intentionally system-scoped (no org_id, no RLS), so no
 --    policy, cascade or export-policy change applies. A nullable column with

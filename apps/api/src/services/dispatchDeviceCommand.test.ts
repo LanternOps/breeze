@@ -216,6 +216,13 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       expect(optsOf().requester).toMatchObject({ scope: 'partner' });
     });
 
+    it('a caller outside the request\'s context can say the scope itself', async () => {
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'system' } as never);
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'system_cleanup_run', payload: {}, userId: 'user-1', requesterScope: 'partner' });
+      expect(optsOf().requester).toMatchObject({ scope: 'partner' });
+      expect(optsOf()).not.toHaveProperty('requesterScope');
+    });
+
     it.each([
       ['no requester', { type: 'rollback_patches' }],
       ['an AI origin', { type: 'rollback_patches', userId: 'user-1', aiOrigin: { kind: 'ai_assistant' as const } }],

@@ -150,13 +150,14 @@ describe('systemCleanup service — AI origin passthrough', () => {
   it('#5137: forwards whether the requester acts in their own session, for the list and the run', async () => {
     for (const requesterSession of [true, false]) {
       seam.queueCalls = [];
-      await queueSystemCleanupList({ device: DEVICE, requestedBy: 'u1', aiOrigin: AI_ORIGIN, requesterSession });
+      await queueSystemCleanupList({ device: DEVICE, requestedBy: 'u1', aiOrigin: AI_ORIGIN, requesterSession, requesterScope: 'partner' });
       await startSystemCleanupRun({
-        device: DEVICE, requestedBy: 'u1', actionIds: ['linux_pkg_cache_clean'], aiOrigin: AI_ORIGIN, requesterSession,
+        device: DEVICE, requestedBy: 'u1', actionIds: ['linux_pkg_cache_clean'], aiOrigin: AI_ORIGIN, requesterSession, requesterScope: 'partner',
       });
       expect(seam.queueCalls.map((c) => [c.type, c.options.requesterSession])).toEqual([
         ['system_cleanup_list', requesterSession], ['system_cleanup_run', requesterSession],
       ]);
+      expect(seam.queueCalls.map((c) => c.options.requesterScope)).toEqual(['partner', 'partner']);
     }
   });
 

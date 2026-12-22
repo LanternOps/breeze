@@ -41,7 +41,7 @@ import {
   recordSoftwareRemediationDecision
 } from '../metrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
-import { capturedRequesterStillAuthorized } from '../../services/commandAuthorizationSubject';
+import { capturedRequesterStillAuthorized, capturedSessionScope } from '../../services/commandAuthorizationSubject';
 import { followUpAfterCommit } from '../../services/commandResultFollowUp';
 import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { releaseFilesystemScanGenerationForCommand } from '../../services/filesystemScanGenerationRelease';
@@ -2186,10 +2186,10 @@ export async function handleFilesystemAnalysisCommandResult(
     return;
   }
 
-  // #5137: the next step is pushed on the strength of whoever started the scan,
-  // maybe hours ago, and a push does not re-check them. If they have since lost
-  // access, the chain stops here and keeps what it found. If that cannot be
-  // read, the step is queued without a push and the heartbeat claim decides.
+  // #5137: the next step is queued on the strength of whoever started the scan,
+  // maybe hours ago, so their access is checked again first. If they have since
+  // lost it, the chain stops here and keeps what it found. If that cannot be
+  // read, the step waits for the heartbeat claim, which decides.
   let requesterChecked = true;
   try {
     if (!(await capturedRequesterStillAuthorized(db, command.deviceId, command.authorizationSubject))) {
@@ -2223,6 +2223,7 @@ export async function handleFilesystemAnalysisCommandResult(
     {
       userId: command.createdBy ?? undefined,
       requesterSession: Boolean(command.authorizationSubject),
+      requesterScope: capturedSessionScope(command.authorizationSubject),
       preferHeartbeat: !requesterChecked,
       deferDelivery: true,
     }

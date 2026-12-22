@@ -41,6 +41,7 @@ import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContex
 import {
   auditLogs,
   deviceCommands,
+  deviceFilesystemScanState,
   devices,
   organizationUsers,
   partnerUsers,
@@ -53,6 +54,9 @@ import {
 import { capturedRequesterStillAuthorized } from '../../services/commandAuthorizationSubject';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { dispatchDeviceCommand, type DispatchDeviceCommandInput } from '../../services/dispatchDeviceCommand';
+import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
+import { handleFilesystemAnalysisCommandResult } from '../../routes/agents/helpers';
+import { setFilesystemScanGeneration } from '../../services/filesystemAnalysis';
 import { MAX_ROLE_INHERITANCE_DEPTH, getRolePermissionGrants } from '../../services/roleInheritance';
 import {
   assignUserToOrganization,
@@ -288,6 +292,96 @@ describe('claim-time check of the captured requester', () => {
     });
   });
 
+  describe('disk scans', () => {
+    const PATH = 'C:\\';
+    const scanPayload = { path: PATH, scanMode: 'baseline', trigger: 'on_demand', autoContinue: true, resumeAttempt: 0 };
+    /** What the scan route does: queue, then register the command as the volume's newest scan. */
+    async function startScan(userId: string) {
+      const id = await queueAs(partnerContext(userId), { type: 'filesystem_analysis', payload: scanPayload });
+      await withDbAccessContext(partnerContext(userId), () => setFilesystemScanGeneration(deviceId, org.id, PATH, id));
+      return id;
+    }
+    const finishScan = async (id: string, pendingDirs: Array<{ path: string; depth: number }> = []) => {
+      // Real steps are minutes apart; the ordering guard compares created_at.
+      const command = await stored(id);
+      return withDbAccessContext(agentContext(), async () => handleFilesystemAnalysisCommandResult(
+        command,
+        { commandId: id, status: 'completed', stdout: JSON.stringify({ path: PATH, summary: { filesScanned: 1 }, checkpoint: { pendingDirs } }) } as never,
+        org.id,
+        await deviceAgentId(deviceId),
+      ));
+    };
+    const scanState = async () =>
+      (await getTestDb().select().from(deviceFilesystemScanState).where(eq(deviceFilesystemScanState.deviceId, deviceId)))[0]!;
+
+    it('a cancelled scan no longer counts as the newest: the running scan of a colleague still delivers its result', async () => {
+      const { user: colleague } = await technician();
+      const { user, role } = await technician();
+      const running = await startScan(colleague.id);
+      expect(await claim()).toEqual([running]);
+      const cancelled = await startScan(user.id);
+      expect((await scanState()).scanGeneration).toBe(cancelled);
+      await revoke(role.id, EXECUTE);
+      await expectRevoked(cancelled);
+
+      expect((await scanState()).scanGeneration).toBeNull();
+      await finishScan(running);
+      expect((await scanState()).lastAppliedCommandId).toBe(running);
+    });
+
+    it('a cancelled scan leaves a newer registration alone', async () => {
+      const { user, role } = await technician();
+      const { user: colleague } = await technician();
+      const older = await startScan(user.id);
+      const newest = await startScan(colleague.id);
+      await revoke(role.id, EXECUTE);
+      expect(await claim()).toEqual([newest]);
+      expect((await stored(older)).status).toBe('cancelled');
+      expect((await scanState()).scanGeneration).toBe(newest);
+    });
+
+    it('every step carries the requester of the first one, the session scope included', async () => {
+      const { user } = await technician();
+      await orgMember(user.id, [READ, EXECUTE]);
+      let step = await startScan(user.id);
+      const { authorizationSubject } = await stored(step);
+      expect(authorizationSubject).toMatchObject({ userId: user.id, scope: 'partner' });
+      for (const attempt of [1, 2]) {
+        expect(await claim()).toEqual([step]);
+        await getTestDb().update(deviceCommands).set({ status: 'completed' }).where(eq(deviceCommands.id, step));
+        await finishScan(step, [{ path: 'C:\\deep', depth: 3 }]);
+        const [next] = await getTestDb().select().from(deviceCommands)
+          .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.status, 'pending')));
+        expect(next!.payload).toMatchObject({ resumeAttempt: attempt });
+        expect(next!.authorizationSubject).toEqual(authorizationSubject);
+        step = next!.id;
+      }
+    });
+  });
+
+  it('a sensitive-data scan whose command expired undelivered is closed too', async () => {
+    const { user } = await technician();
+    const scans = await getTestDb().insert(sensitiveDataScans).values(['open', 'finished'].map((source) => ({
+      orgId: org.id, deviceId, requestedBy: user.id, status: 'running', summary: { source },
+    }))).returning();
+    const byName = new Map(scans.map((s) => [(s.summary as { source: string }).source, s.id]));
+    const ids: string[] = [];
+    for (const scanId of byName.values()) {
+      ids.push(await queueAs(partnerContext(user.id), { type: 'sensitive_data_scan', payload: { scanId } }));
+    }
+    await getTestDb().update(sensitiveDataScans).set({ status: 'completed' }).where(eq(sensitiveDataScans.id, byName.get('finished')!));
+    await getTestDb().update(deviceCommands).set({ deliverBy: new Date(Date.now() - 60_000) }).where(eq(deviceCommands.deviceId, deviceId));
+    await withSystemDbAccessContext(() => reapStaleDeviceCommands());
+
+    for (const id of ids) expect((await stored(id)).status).toBe('failed');
+    const scanRow = async (name: string) =>
+      (await getTestDb().select().from(sensitiveDataScans).where(eq(sensitiveDataScans.id, byName.get(name)!)))[0]!;
+    expect(await scanRow('open')).toMatchObject({
+      status: 'failed', completedAt: expect.any(Date), summary: { source: 'open', dispatch: { error: expect.any(String) } },
+    });
+    expect(await scanRow('finished')).toMatchObject({ status: 'completed', summary: { source: 'finished' } });
+  });
+
   it('answers the same question for a follow-up the server pushes itself, in the agent\'s context', async () => {
     const { user, role } = await technician();
     const { authorizationSubject } = await stored(await queueAs(partnerContext(user.id)));
@@ -350,13 +444,13 @@ describe('claim-time check of the captured requester', () => {
     });
   });
 
-  describe('rows with no captured requester keep today\'s checks', () => {
+  describe('a row with no captured requester', () => {
     it.each([
-      ['queued before this shipped (no subject on the row)', async (id: string) => {
+      ['queued before the column existed', async (id: string) => {
         await getTestDb().update(deviceCommands).set({ authorizationSubject: null }).where(eq(deviceCommands.id, id));
       }, {}],
-      ['an API key, OAuth client or agent (AI origin, not the person\'s session)', async () => undefined, { aiOrigin: { kind: 'ai_assistant' as const } }],
-    ])('%s: delivered although the user it names no longer holds the permission', async (_label, prepare, input) => {
+      ['queued with an AI origin alone', async () => undefined, { aiOrigin: { kind: 'ai_assistant' as const } }],
+    ])('%s: decided by the other claim checks', async (_label, prepare, input) => {
       const { user, role } = await technician();
       const id = await queueAs(partnerContext(user.id), input);
       await prepare(id);

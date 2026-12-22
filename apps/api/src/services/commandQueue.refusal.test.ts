@@ -93,11 +93,11 @@ describe('#5137: whether the requester acts in their own session reaches the dis
     const ok = { ok: true, command: { id: 'cmd-1' }, delivery: 'queued_offline', deliverBy: null } as never;
     vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce(ok);
     vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mockResolvedValueOnce(ok);
-    const options = { userId: 'u1', expectedOrgId: 'org-1', requesterSession };
+    const options = { userId: 'u1', expectedOrgId: 'org-1', requesterSession, requesterScope: 'partner' as const };
     await queueCommandForExecution('dev-1', 'rollback_patches', {}, options);
     await queueCommandForExecutionWithSystemPrecheck('dev-1', 'rollback_patches', {}, options);
-    expect(vi.mocked(dispatchDeviceCommand).mock.lastCall![0]).toMatchObject({ requesterSession });
-    expect(vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mock.lastCall![0]).toMatchObject({ requesterSession });
+    expect(vi.mocked(dispatchDeviceCommand).mock.lastCall![0]).toMatchObject({ requesterSession, requesterScope: 'partner' });
+    expect(vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mock.lastCall![0]).toMatchObject({ requesterSession, requesterScope: 'partner' });
   });
 });
 

@@ -183,6 +183,8 @@ export interface QueueSystemCleanupListArgs {
   aiOrigin?: AiOriginRef;
   /** #5137: `requestedBy` is a person acting in their own session (console, or their own chat). */
   requesterSession?: boolean;
+  /** #5137: that session's scope; this service queues outside the request's own context. */
+  requesterScope?: 'partner';
 }
 export interface StartSystemCleanupRunArgs extends QueueSystemCleanupListArgs {
   actionIds: string[];
@@ -221,6 +223,7 @@ async function queueSystemCleanupListOutsideContext(
       expectedOrgId: args.device.orgId,
       ...(args.aiOrigin ? { aiOrigin: args.aiOrigin } : {}),
       ...(args.requesterSession !== undefined ? { requesterSession: args.requesterSession } : {}),
+      ...(args.requesterScope !== undefined ? { requesterScope: args.requesterScope } : {}),
     },
   );
   if (!queued.command) {
@@ -343,6 +346,7 @@ async function startSystemCleanupRunOutsideContext(
       expectedOrgId: args.device.orgId,
       ...(args.aiOrigin ? { aiOrigin: args.aiOrigin } : {}),
       ...(args.requesterSession !== undefined ? { requesterSession: args.requesterSession } : {}),
+      ...(args.requesterScope !== undefined ? { requesterScope: args.requesterScope } : {}),
     },
   ).catch((error: unknown): QueueCommandForExecutionResult => ({ error: error instanceof Error ? error.message : 'Failed to queue the cleanup run', command: undefined }));
 

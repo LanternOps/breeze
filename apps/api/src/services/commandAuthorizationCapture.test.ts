@@ -35,7 +35,7 @@ describe('requesterToRecheck: which commands carry a subject (#5137)', () => {
     expect(requesterToRecheck({ type: 'rollback_patches' }, QUEUE)).toBeNull();
   });
 
-  it('an AI origin that did not say it ran in the person\'s own session: none (API key, OAuth client, agent, flow)', () => {
+  it('an AI origin that did not say it ran in the person\'s own session: none', () => {
     for (const kind of ['ai_assistant', 'ai_agent', 'flow'] as const) {
       expect(requesterToRecheck({ type: 'rollback_patches', userId: USER, aiOrigin: { kind } }, QUEUE)).toBeNull();
     }

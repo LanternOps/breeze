@@ -979,8 +979,8 @@ export const deviceCommands = pgTable('device_commands', {
   redeliveredAt: timestamp('redelivered_at', { withTimezone: true }),
   // #5137 -- who queued this row in their own session and the permission it
   // needs, re-checked when the device claims it. One user id, a permission name
-  // and the session scope, nothing else; NULL = no captured requester, the other claim checks
-  // only. Written by queueCommand, read by partitionClaimable. See
+  // and the session scope, nothing else; NULL = none recorded.
+  // Written by queueCommand, read by partitionClaimable. See
   // services/commandAuthorizationSubject.ts and
   // 2027-02-28-150000-device-commands-authorization-subject.sql.
   authorizationSubject: jsonb('authorization_subject')

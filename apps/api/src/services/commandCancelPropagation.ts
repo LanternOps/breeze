@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans, sensitiveDataScans } from '../db/schema';
-import { PG_UUID_REGEX } from '../utils/uuid';
+import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
+import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
@@ -375,25 +375,26 @@ export async function propagateCancelledDeviceCommand(params: {
   }
 
   // #5137 — a cancelled sensitive_data_scan leaves its scan row `running`
-  // otherwise, and a running scan holds one of the org's and the device's scan
-  // slots (jobs/sensitiveDataJobs.ts), so later scans wait for it forever. CAS
-  // on `running`, so a result that landed first keeps its outcome. In the
-  // caller's transaction, like every branch above.
+  // otherwise, holding a scan slot. In the caller's transaction, like every
+  // branch above.
   if (type === 'sensitive_data_scan') {
-    const scanId = typeof payload?.scanId === 'string' && PG_UUID_REGEX.test(payload.scanId) ? payload.scanId : null;
-    if (scanId) {
-      const dispatch = sql`COALESCE(${sensitiveDataScans.summary}->'dispatch', '{}'::jsonb) || ${JSON.stringify({
-        failedAt: completedAt.toISOString(),
-        error: errorMessage,
-      })}::jsonb`;
-      await executor
-        .update(sensitiveDataScans)
-        .set({
-          status: 'failed',
-          completedAt,
-          summary: sql`COALESCE(${sensitiveDataScans.summary}, '{}'::jsonb) || jsonb_build_object('dispatch', ${dispatch})`,
-        })
-        .where(and(eq(sensitiveDataScans.id, scanId), eq(sensitiveDataScans.status, 'running')));
+    await failSensitiveDataScanWithoutResult(executor, { payload, error: errorMessage, completedAt });
+  }
+
+  // #5137 — a cancelled filesystem_analysis stays registered as its volume's
+  // newest scan otherwise, and an earlier scan's good result is dropped as
+  // superseded. Released only while this command still owns the registration.
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'filesystem_analysis') {
+    const [row] = await executor
+      .select({ deviceId: deviceCommands.deviceId })
+      .from(deviceCommands)
+      .where(eq(deviceCommands.id, commandId))
+      .limit(1);
+    if (row) {
+      const { releaseFilesystemScanGenerationForCommand } = await import('./filesystemScanGenerationRelease');
+      await releaseFilesystemScanGenerationForCommand({ id: commandId, deviceId: row.deviceId, payload }, 'cancelled', executor);
     }
   }
 

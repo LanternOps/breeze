@@ -1270,8 +1270,9 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
-    /** #5137 — see `DispatchDeviceCommandInput.requesterSession`. */
+    /** #5137 — see `DispatchDeviceCommandInput`. */
     requesterSession?: boolean;
+    requesterScope?: 'partner';
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
   // #8959: answered as an error, like the refusals made outside the seam.
@@ -1288,6 +1289,7 @@ export async function queueCommandForExecution(
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
     ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
+    ...(options.requesterScope !== undefined ? { requesterScope: options.requesterScope } : {}),
   });
 
   return toQueueCommandForExecutionResult(res);

@@ -1,21 +1,15 @@
 /**
  * The requester captured on a queued command, re-checked at claim (#5137).
  *
- * A command may wait up to a week for an offline device. The route that queued
- * it checked the person's permission, organization and site once. The claim
- * already refuses a requester who is disabled or has left the tenant
- * (`requester_inactive`); it did not refuse one who stayed but lost the
- * permission, the organization or the site, except for the types that carry
- * their own re-check (`REQUESTER_CHECKED_BY_TYPE`).
- *
+ * A command may wait up to a week for an offline device, and the person who
+ * queued it may lose the permission, the organization or the site meanwhile.
  * So `dispatchDeviceCommand` records on the row who asked and which permission
  * the command needs (`device_commands.authorization_subject`), and
  * `partitionClaimable` asks, in one statement for the whole batch, whether that
  * person holds it NOW for the device's organization and site.
  *
  * This module is the subject itself and the claim's half. Which commands get
- * one is commandAuthorizationCapture.ts. A row with none (NULL) keeps the claim
- * checks it had.
+ * one is commandAuthorizationCapture.ts.
  *
  * WHAT IS STORED. One user id, a permission name and whether it was a partner
  * session. Never a token, a name or an address, and never a copy of what the
@@ -66,6 +60,15 @@ export function readCommandAuthorizationSubject(raw: unknown): CommandAuthorizat
   const parsed = subjectSchema.safeParse(raw);
   if (!parsed.success) return { kind: 'unreadable' };
   return { kind: 'subject', subject: { ...parsed.data, userId: parsed.data.userId.toLowerCase() } };
+}
+
+/**
+ * The session scope a command's subject recorded, for a follow-up command
+ * queued on the strength of it (`requesterScope` on the dispatch input).
+ */
+export function capturedSessionScope(raw: unknown): 'partner' | undefined {
+  const reading = readCommandAuthorizationSubject(raw);
+  return reading.kind === 'subject' ? reading.subject.scope : undefined;
 }
 
 /** What the requesters of one claim batch hold now, for the claiming device's organization and site. */
@@ -152,9 +155,9 @@ export function subjectStillAuthorized(live: SubjectAuthorities, subject: Comman
 }
 
 /**
- * The same question for a follow-up command the server pushes on its own, on
- * the strength of an earlier command's requester. The push claim does not read
- * the subject, so such a caller asks first. True when none was captured.
+ * The same question for a follow-up command the server queues on its own, on
+ * the strength of an earlier command's requester: such a caller asks before it
+ * queues. True when none was captured.
  * Throws on a fault or a subject it cannot read: the caller must not take that
  * for an answer either way.
  */

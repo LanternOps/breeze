@@ -3,11 +3,8 @@
  * which permission. The subject itself, and the check, are
  * commandAuthorizationSubject.ts.
  *
- * Only a person acting in their own session: a request from the console, or a
- * tool call in their own chat. An API key, an OAuth client, an AI agent, a flow
- * and system work are not captured: their authority is not (only) a user's
- * role, so the check could cancel valid work. For example, a service key works
- * on after the person who last rotated it is limited to one site.
+ * A requester is a person acting in their own session: a request from the
+ * console, or a tool call in their own chat.
  */
 import type { AiOriginRef } from '@breeze/shared';
 import type { DbAccessScope } from '../db';
@@ -64,10 +61,11 @@ const NEVER_CAPTURED: ReadonlySet<string> = new Set([
  * device that is online now, on the execution clock, and backup and recovery
  * work is all of that kind and has authorization rules of its own.
  *
- * `contextScope` is the scope of the database context the caller holds. Only
- * `partner` is recorded: a request holds a partner context for a partner
- * session, but services also open organization and system contexts on a partner
- * technician's behalf, so those two say nothing about the session.
+ * `sessionScope` is what the caller said, or else the scope of the database
+ * context it holds. Only `partner` is recorded: a request holds a partner
+ * context for a partner session, but services also open organization and system
+ * contexts on a partner technician's behalf, so those two say nothing about the
+ * session.
  */
 export function requesterToRecheck(
   input: {
@@ -78,7 +76,7 @@ export function requesterToRecheck(
     requesterSession?: boolean;
   },
   policy: OfflinePolicy,
-  contextScope?: DbAccessScope,
+  sessionScope?: DbAccessScope,
 ): RequesterToRecheck | null {
   if (!input.userId || policy.kind !== 'queue') return null;
   if (!(input.requesterSession ?? !input.aiOrigin)) return null;
@@ -86,6 +84,6 @@ export function requesterToRecheck(
   const permission = Object.hasOwn(PERMISSION_BY_TYPE, input.type) ? PERMISSION_BY_TYPE[input.type]! : PERMISSIONS.DEVICES_EXECUTE;
   return {
     permission: { resource: permission.resource, action: permission.action },
-    ...(contextScope === 'partner' ? { scope: 'partner' as const } : {}),
+    ...(sessionScope === 'partner' ? { scope: 'partner' as const } : {}),
   };
 }

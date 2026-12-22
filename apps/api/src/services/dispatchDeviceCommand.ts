@@ -92,11 +92,17 @@ export type DispatchDeviceCommandInput = {
    * #5137 — is `userId` a person acting in their own session right now? Then
    * the claim re-checks their permission before delivery
    * (services/commandAuthorizationCapture.ts). Omitted: yes, unless the command
-   * has an AI origin. Pass `false` when `userId` is only recorded (an API key's
-   * creator, a schedule's owner, the starter of an earlier command), `true` for
-   * a tool call in the person's own chat. Consumed here, never forwarded.
+   * has an AI origin. Pass `false` when `userId` is there for attribution only,
+   * `true` for a tool call in the person's own chat. Consumed here, never
+   * forwarded.
    */
   requesterSession?: boolean;
+  /**
+   * #5137 — the scope of that session, for a caller that queues outside the
+   * request's own database context, or continues an earlier command. Omitted:
+   * read from the context the call holds.
+   */
+  requesterScope?: 'partner';
 };
 
 export type DispatchDeviceCommandResult =
@@ -387,7 +393,7 @@ async function prepareDeviceCommand(
   const bitlockerSuspend = bitlocker.kind === 'suspend';
 
   const deliverBy = deliverByFor(policy);
-  const requester = requesterToRecheck(input, policy, getCurrentDbAccessContext()?.scope);
+  const requester = requesterToRecheck(input, policy, input.requesterScope ?? getCurrentDbAccessContext()?.scope);
   const command = await queueCommand(input.deviceId, input.type, payload, input.userId, {
     ...(input.commandId ? { commandId: input.commandId } : {}),
     deliverBy,

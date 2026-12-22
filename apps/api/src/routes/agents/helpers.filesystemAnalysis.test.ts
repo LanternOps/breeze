@@ -90,6 +90,7 @@ vi.mock('../../services/aiRemoteToolsPolicy', () => ({
 const { requesterCheck } = vi.hoisted(() => ({ requesterCheck: vi.fn() }));
 vi.mock('../../services/commandAuthorizationSubject', () => ({
   capturedRequesterStillAuthorized: (...a: unknown[]) => requesterCheck(...a),
+  capturedSessionScope: (subject: { scope?: string } | null) => subject?.scope,
 }));
 vi.mock('../../services/filesystemAnalysisPolicyMetrics', () => ({
   recordFilesystemAutoTriggerSkipped: vi.fn(),
@@ -221,7 +222,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       AGENT_ID,
     );
 
-    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000dd');
+    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000dd', dbMock);
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(upsertFilesystemScanState).not.toHaveBeenCalled();
   });
@@ -244,7 +245,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       ORG_ID,
       AGENT_ID,
     );
-    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000ee');
+    expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000ee', dbMock);
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
   });
 
@@ -445,7 +446,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ userId: 'u', requesterSession: expected, preferHeartbeat: false });
   });
 
-  it('stops the chain when the person who started the scan lost their access; a push would not ask', async () => {
+  it('stops the chain when the person who started the scan lost their access', async () => {
     vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
     vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
     selectQueue.push([{ osType: 'windows' }], [], []);

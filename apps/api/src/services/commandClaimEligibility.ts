@@ -188,13 +188,7 @@ export type ClaimCandidate = {
   bitlockerSuspend: boolean;
   /**
    * `device_commands.authorization_subject` (#5137): who asked, and the
-   * permission the command needs, re-checked below. NULL = none was captured.
-   * Optional because the push claim (commandDispatch.ts) does not select it: it
-   * runs only for a row its own caller has just written, for a person it has
-   * just checked. The one caller that writes on an earlier requester's strength
-   * (the disk scan continuation, routes/agents/helpers.ts) asks first itself. A
-   * row a push could not deliver waits for the heartbeat claim, which selects
-   * the whole row.
+   * permission the command needs, re-checked below. NULL or absent = none.
    */
   authorizationSubject?: unknown;
 };
@@ -816,9 +810,7 @@ async function readOrgTrustSnapshot(tx: Tx, orgId: string): Promise<DeviceExecut
  *
  * The requester's CURRENT permission, org and site are re-checked for a row that
  * carries a captured requester (#5137, commandAuthorizationSubject.ts) and for
- * the types with their own requester re-check. Any other row (API key, OAuth
- * client, AI agent, automation, or queued before the capture existed) is held
- * to the requester-active check only.
+ * the types with their own requester re-check.
  *
  * NOT re-checked: script edit/delete (the payload is an immutable snapshot —
  * editing a script must never substitute the code a queued run will execute).
