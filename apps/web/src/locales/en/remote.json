@@ -393,7 +393,8 @@
       "connected": "Connected",
       "connecting": "Connecting...",
       "disconnected": "Disconnected",
-      "failed": "Failed"
+      "failed": "Failed",
+      "unread": "Status could not be read"
     },
     "target": "Target",
     "title": "Network Proxy",
@@ -872,7 +873,8 @@
       "invalidTicket": "Invalid tunnel ticket response",
       "obtainTicket": "Failed to obtain VNC tunnel ticket"
     },
-    "sessionTitle": "Session Title"
+    "sessionTitle": "Session Title",
+    "ended": {}
   },
   "quickSupport": {
     "title": "Quick Support",

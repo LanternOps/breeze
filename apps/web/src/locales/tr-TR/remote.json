@@ -393,7 +393,8 @@
       "connected": "Bağlandı",
       "connecting": "Bağlanılıyor...",
       "disconnected": "Bağlantı Kesildi",
-      "failed": "Başarısız"
+      "failed": "Başarısız",
+      "unread": "Durum okunamadı"
     },
     "target": "Hedef",
     "title": "Ağ Proxy'si",
@@ -872,7 +873,8 @@
       "invalidTicket": "Geçersiz tünel bileti yanıtı",
       "obtainTicket": "VNC tünel bileti alınamadı"
     },
-    "sessionTitle": "Oturum Başlığı"
+    "sessionTitle": "Oturum Başlığı",
+    "ended": {}
   },
   "quickSupport": {
     "title": "Hızlı Destek",

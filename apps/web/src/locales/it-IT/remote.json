@@ -393,7 +393,8 @@
       "connected": "Connesso",
       "connecting": "Connessione in corso...",
       "disconnected": "Disconnesso",
-      "failed": "Non riuscito"
+      "failed": "Non riuscito",
+      "unread": "Impossibile leggere lo stato"
     },
     "target": "Destinazione",
     "title": "Proxy di rete",
@@ -872,7 +873,8 @@
       "invalidTicket": "Risposta del ticket del tunnel non valida",
       "obtainTicket": "Impossibile ottenere il ticket del tunnel VNC"
     },
-    "sessionTitle": "Titolo sessione"
+    "sessionTitle": "Titolo sessione",
+    "ended": {}
   },
   "quickSupport": {
     "title": "Supporto rapido",

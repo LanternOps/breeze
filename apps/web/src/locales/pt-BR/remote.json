@@ -393,7 +393,8 @@
       "connected": "Conectado",
       "connecting": "Conectando...",
       "disconnected": "Desconectado",
-      "failed": "Falhou"
+      "failed": "Falhou",
+      "unread": "Não foi possível ler o status"
     },
     "target": "Destino",
     "title": "Proxy de Rede",
@@ -872,7 +873,8 @@
       "invalidTicket": "Resposta de tíquete de túnel inválida",
       "obtainTicket": "Falha ao obter o tíquete do túnel VNC"
     },
-    "sessionTitle": "Sessão VNC"
+    "sessionTitle": "Sessão VNC",
+    "ended": {}
   },
   "quickSupport": {
     "title": "Suporte rápido",

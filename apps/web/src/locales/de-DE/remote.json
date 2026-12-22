@@ -393,7 +393,8 @@
       "connected": "Verbunden",
       "connecting": "Verbinden...",
       "disconnected": "Nicht verbunden",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "unread": "Status konnte nicht gelesen werden"
     },
     "target": "Ziel",
     "title": "Netzwerk-Proxy",
@@ -872,7 +873,8 @@
       "invalidTicket": "Ungültige Antwort für Tunnel-Ticket",
       "obtainTicket": "VNC-Tunnel-Ticket konnte nicht abgerufen werden"
     },
-    "sessionTitle": "Sitzungstitel"
+    "sessionTitle": "Sitzungstitel",
+    "ended": {}
   },
   "quickSupport": {
     "title": "Schnellsupport",

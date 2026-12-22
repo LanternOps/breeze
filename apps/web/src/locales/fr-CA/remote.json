@@ -393,7 +393,8 @@
       "connected": "Connecté",
       "connecting": "En connexion...",
       "disconnected": "Déconnecté",
-      "failed": "Échec"
+      "failed": "Échec",
+      "unread": "État impossible à lire"
     },
     "target": "Cible",
     "title": "Proxy réseau",
@@ -872,7 +873,8 @@
       "invalidTicket": "Réponse de ticket de tunnel invalide",
       "obtainTicket": "Impossible d'obtenir le ticket du tunnel VNC"
     },
-    "sessionTitle": "Titre de la session"
+    "sessionTitle": "Titre de la session",
+    "ended": {}
   },
   "quickSupport": {
     "title": "Soutien rapide",
