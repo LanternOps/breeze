@@ -124,8 +124,15 @@ export function mapThreatFilterToDb(status: ThreatStatus): string[] {
   return ['removed', 'allowed'];
 }
 
-export function normalizeEncryption(encryptionStatus: string): 'encrypted' | 'partial' | 'unencrypted' {
-  const value = encryptionStatus.toLowerCase();
+/**
+ * The encryption state of a report. `unknown` is a state the agent could not
+ * read (it sends the word, or nothing): neither encrypted nor unencrypted. Any
+ * other word it sends is a reading; `unsupported` (a Windows without BitLocker)
+ * is one, and the disk is not encrypted.
+ */
+export function normalizeEncryption(encryptionStatus: string): 'encrypted' | 'partial' | 'unencrypted' | 'unknown' {
+  const value = encryptionStatus.trim().toLowerCase();
+  if (value === '' || value === 'unknown') return 'unknown';
   if (value.includes('partial')) return 'partial';
   // 'unencrypted' must be checked before 'encrypted' -- 'encrypted' is a
   // substring of 'unencrypted', so the original order classified every
@@ -148,7 +155,10 @@ export function computePosture(row: StatusRow): { status: SecurityState; riskLev
   // no penalty, but it cannot confirm protection either.
   if (row.realTimeProtection === false) riskScore += 2;
   if (row.firewallEnabled === false) riskScore += 1;
-  if (normalizeEncryption(row.encryptionStatus) === 'unencrypted') riskScore += 1;
+  // Encryption is the exception: an unknown state still adds its point, as it
+  // did when it read as unencrypted. This decision is not changed here.
+  const encryption = normalizeEncryption(row.encryptionStatus);
+  if (encryption === 'unencrypted' || encryption === 'unknown') riskScore += 1;
   riskScore += Math.min(3, row.threatCount);
 
   if (riskScore === 0) {
@@ -195,6 +205,8 @@ export function toStatusResponse(row: StatusRow) {
     deviceDisplayName: row.deviceDisplayName,
     orgId: row.orgId,
     os: row.os,
+    /** The device has a security report; without one every value below is a default, not a reading. */
+    reported: row.hasStatusRow,
     providerId: row.provider,
     provider: {
       id: providerInfo.id,
@@ -222,7 +234,7 @@ export function computeSecurityScore(statuses: ReturnType<typeof toStatusRespons
 
   const protectedPct = (statuses.filter((s) => s.status === 'protected').length / statuses.length) * 100;
   const firewallPct = (statuses.filter((s) => s.firewallEnabled === true).length / statuses.length) * 100;
-  const encryptionPct = (statuses.filter((s) => s.encryptionStatus !== 'unencrypted').length / statuses.length) * 100;
+  const encryptionPct = (statuses.filter((s) => s.encryptionStatus === 'encrypted' || s.encryptionStatus === 'partial').length / statuses.length) * 100;
   const activeThreatPenalty = Math.min(25, threatRows.filter((t) => t.status === 'active').length * 4);
 
   const rawScore = (protectedPct * 0.45) + (firewallPct * 0.25) + (encryptionPct * 0.30) - activeThreatPenalty;
@@ -582,7 +594,8 @@ export function toStringValue(value: unknown): string | null {
 
 export type EncryptionVolume = {
   drive: string;
-  encrypted: boolean;
+  /** `null`: the report does not say whether the volume is protected. */
+  encrypted: boolean | null;
   method: string;
   status: string | null;
   percentEncrypted: number | null;
@@ -642,7 +655,7 @@ export function parseEncryptionVolumes(details: unknown): EncryptionVolume[] | n
     }
     volumes.push({
       drive: toStringValue(vol.mount) ?? '-',
-      encrypted: toBoolean(vol.protected) ?? false,
+      encrypted: toBoolean(vol.protected),
       method: method ?? 'unknown',
       status,
       percentEncrypted: toNumber(vol.percentEncrypted)
@@ -653,11 +666,13 @@ export function parseEncryptionVolumes(details: unknown): EncryptionVolume[] | n
 
 // Device-level encryption method from what the agent reported (#9607) — never
 // guessed from the OS. 'none' when the device reports unencrypted; 'unknown'
-// when it reports encryption but no recognisable encryption_details source.
+// when its state is unknown, or it reports encryption but no recognisable
+// encryption_details source.
 // Linux (lsblk) reports carry the method per volume (luks, zfs), so the first
 // protected volume's method is used.
 export function deriveEncryptionMethod(details: unknown, encryptionStatus: string): string {
   if (encryptionStatus === 'unencrypted') return 'none';
+  if (encryptionStatus === 'unknown') return 'unknown';
   const obj = toObject(details);
   if (!obj) return 'unknown';
   const source = toStringValue(obj.source)?.toLowerCase();

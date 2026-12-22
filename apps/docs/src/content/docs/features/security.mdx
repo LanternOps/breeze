@@ -42,7 +42,7 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
 | **`firewallEnabled`** | Whether the host firewall is active. `null` when the agent could not read it; shown as **Unknown** |
 | **`firewallStatus`** | `enabled`, `disabled` or `unsupported`, as the agent reports it. Omitted when the read failed. The API does not store this field yet, so an `unsupported` host shows as **Unknown** |
 | **`firewallStatusReason`** | Why a host is `unsupported`: `no_firewall_tool` (ufw, firewalld, nftables and iptables are all absent) or `permission` (the agent may not read the ruleset) |
-| **`encryptionStatus`** | Disk encryption state: `encrypted`, `partial`, or `unencrypted` |
+| **`encryptionStatus`** | Disk encryption state: `encrypted`, `partial`, or `unencrypted`; `unknown` when the agent could not read it, shown as **Unknown** and never as Unencrypted |
 | **`encryptionDetails`** | Per-volume encryption breakdown (method, mount point, protection status) |
 | **`localAdminSummary`** | Local administrator account inventory with issue flags |
 | **`passwordPolicySummary`** | Password policy settings (min length, complexity, lockout, history) |
@@ -561,7 +561,7 @@ Breeze tracks disk-encryption status across your fleet and can **escrow** each d
 
 ### Encryption overview
 
-The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail), status (Encrypted, Partial, Unencrypted), and whether a recovery key has been escrowed. An **Unknown** tile counts those devices. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
+The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export uses the same words. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
 
 ### Recovery keys on a device
 

@@ -410,7 +410,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(new Set(values.map((v) => v.status))).toEqual(new Set(['protected', 'at_risk', 'unprotected', 'offline']));
     expect(new Set(values.map((v) => v.antivirusStatus))).toEqual(new Set(['protected', 'unprotected', 'unknown']));
     expect(new Set(values.map((v) => v.riskLevel))).toEqual(new Set(['low', 'medium', 'high', 'critical']));
-    expect(new Set(values.map((v) => v.encryptionStatus))).toEqual(new Set(['encrypted', 'partial', 'unencrypted']));
+    expect(new Set(values.map((v) => v.encryptionStatus))).toEqual(new Set(['encrypted', 'partial', 'unencrypted', 'unknown']));
     expect(new Set(values.map((v) => v.passwordPolicyCompliant))).toEqual(new Set([true, false]));
     expect(new Set(values.map((v) => v.recoveryKeyEscrowed))).toEqual(new Set([true, false]));
     expect(new Set(values.map((v) => v.encryptionMethod))).toEqual(new Set(['none', 'bitlocker', 'filevault', 'luks', 'luks2', 'zfs', 'unknown', '7']));
@@ -676,7 +676,7 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const STATUS_RANK: Record<string, number> = { protected: 0, offline: 1, at_risk: 2, unprotected: 3 };
 const ANTIVIRUS_RANK: Record<string, number> = { protected: 0, unknown: 1, unprotected: 2 };
 const RISK_RANK: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
-const ENCRYPTION_RANK: Record<string, number> = { unencrypted: 0, partial: 1, encrypted: 2 };
+const ENCRYPTION_RANK: Record<string, number> = { unencrypted: 0, unknown: 1, partial: 2, encrypted: 3 };
 
 /** The value each sort key orders by, `null` for a blank: every report value of a device with no report row. */
 function sortValue(key: string, v: Value): number | string | boolean | null {
@@ -733,6 +733,7 @@ const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => bo
   ['securityStatus.threatsDetected', 'greaterThan', 0, (v) => v.threatsDetected > 0],
   ['securityStatus.threatsDetected', 'lessThanOrEquals', 1, (v) => v.threatsDetected <= 1],
   ['securityStatus.encryptionStatus', 'equals', 'unencrypted', (v) => v.encryptionStatus === 'unencrypted'],
+  ['securityStatus.encryptionStatus', 'equals', 'unknown', (v) => v.encryptionStatus === 'unknown'],
   ['securityStatus.encryptionStatus', 'in', ['partial', 'encrypted'], (v) => ['partial', 'encrypted'].includes(v.encryptionStatus)],
   ['securityStatus.encryptionMethod', 'equals', 'none', (v) => v.encryptionMethod === 'none'],
   ['securityStatus.encryptionMethod', 'in', ['bitlocker', 'luks2', 'zfs'], (v) => ['bitlocker', 'luks2', 'zfs'].includes(v.encryptionMethod)],

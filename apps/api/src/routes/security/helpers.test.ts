@@ -21,9 +21,9 @@ describe('normalizeEncryption', () => {
     expect(normalizeEncryption('ENCRYPTED')).toBe('encrypted');
   });
 
-  it('treats unknown/empty as unencrypted (fail-safe default)', () => {
-    expect(normalizeEncryption('unknown')).toBe('unencrypted');
-    expect(normalizeEncryption('')).toBe('unencrypted');
+  it('keeps a state nobody read as unknown, not unencrypted', () => {
+    expect(normalizeEncryption('unknown')).toBe('unknown');
+    expect(normalizeEncryption('')).toBe('unknown');
   });
 });
 

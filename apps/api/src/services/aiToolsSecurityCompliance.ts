@@ -33,7 +33,6 @@ import {
   deriveEncryptionMethod,
   listStatusRows,
   listThreatRows,
-  normalizeEncryption,
   parseEncryptionVolumes,
   parseLocalAdminSummary,
   parsePasswordPolicySummary,
@@ -203,14 +202,15 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
       return {
         deviceId: s.deviceId, deviceName: s.deviceName, os: s.os,
         encryptionMethod: deriveEncryptionMethod(row.encryptionDetails, s.encryptionStatus),
-        encryptionStatus: s.encryptionStatus,
+        encryptionStatus: s.reported ? s.encryptionStatus : 'not_reported' as const,
         volumes: parseEncryptionVolumes(row.encryptionDetails) ?? [],
         recoveryKeyEscrowed: escrowed.has(s.deviceId),
       };
     }).filter((d) => (!filter || d.encryptionStatus === filter) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const state = (want: string) => items.filter((d) => normalizeEncryption(d.encryptionStatus) === want).length;
+    const state = (want: string) => items.filter((d) => d.encryptionStatus === want).length;
     return finish(items, {
       total: items.length, fullyEncrypted: state('encrypted'), partial: state('partial'), unencrypted: state('unencrypted'),
+      unknown: state('unknown'), notReported: state('not_reported'),
       recoveryKeysEscrowed: items.filter((d) => d.recoveryKeyEscrowed).length,
     });
   }

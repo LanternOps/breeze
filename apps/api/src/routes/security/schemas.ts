@@ -292,7 +292,7 @@ export const firewallQuerySchema = z.object({
 export const encryptionQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  status: z.enum(['encrypted', 'partial', 'unencrypted']).optional(),
+  status: z.enum(['encrypted', 'partial', 'unencrypted', 'unknown', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional(),

@@ -236,7 +236,7 @@ describe('securityStatus filter fields', () => {
     const refusals: Array<[string, string, unknown]> = [
       ['securityStatus.status', 'equals', 'healthy'], ['securityStatus.status', 'in', []], ['securityStatus.status', 'in', ['offline', 'x']],
       ['securityStatus.status', 'contains', 'off'], ['securityStatus.riskLevel', 'equals', null], ['securityStatus.provider', 'equals', 'acme'],
-      ['securityStatus.encryptionStatus', 'equals', 'unknown'], ['securityStatus.encryptionMethod', 'equals', ''],
+      ['securityStatus.encryptionStatus', 'equals', 'not_reported'], ['securityStatus.encryptionMethod', 'equals', ''],
       ['securityStatus.encryptionMethod', 'equals', 'x'.repeat(101)], ['securityStatus.firewallEnabled', 'equals', 'true'],
       ['securityStatus.firewallEnabled', 'in', [true]], ['securityStatus.recoveryKeyEscrowed', 'isNull', undefined],
       ['securityStatus.passwordPolicyCompliant', 'equals', 1], ['securityStatus.threatsDetected', 'greaterThan', -1],

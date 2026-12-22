@@ -201,12 +201,15 @@ const reportPerCandidate = (value: (report: SecurityReport) => SQL): SQL => sql`
 const rank = (value: SQL, order: readonly string[]): SQL =>
   sql`(CASE ${value} ${sql.join(order.map((name, i) => sql`WHEN ${name} THEN ${sql.raw(String(i))}`), sql` `)} END)`;
 
-/** Ascending order of each ranked value: the postures from the healthiest, encryption from none to whole. */
+/**
+ * Ascending order of each ranked value: the postures from the healthiest,
+ * encryption from none to whole, with an unread state after the known gap.
+ */
 export const SECURITY_STATE_ORDER = ['protected', 'offline', 'at_risk', 'unprotected'] as const;
 /** The antivirus status from the healthiest: an unread device sorts between protected and unprotected. */
 export const ANTIVIRUS_STATE_ORDER = ['protected', 'unknown', 'unprotected'] as const;
 export const RISK_LEVEL_ORDER = ['low', 'medium', 'high', 'critical'] as const;
-export const ENCRYPTION_STATE_ORDER = ['unencrypted', 'partial', 'encrypted'] as const;
+export const ENCRYPTION_STATE_ORDER = ['unencrypted', 'unknown', 'partial', 'encrypted'] as const;
 
 const postureRank = (field: 'status' | 'riskLevel', order: readonly string[]) => (): SQL =>
   perCandidate((row) => rank(sql`(CASE WHEN ${online} THEN ${onlinePosture(row)[field]} ELSE ${OFFLINE_POSTURE[field]} END)`, order), { deviceStatus: true });
@@ -404,5 +407,7 @@ export const securityStatusProjection: DeviceListProjection = {
   // it; a device with no report stays blank (#14388).
   exportEmpty: Object.freeze({
     firewallEnabled: (values: Readonly<Record<string, unknown>>) => (values.reported === true ? 'Unknown' : null),
+    // Empty only for a device with no report: a report always has a state, `unknown` included.
+    encryptionStatus: () => 'Not reported',
   }),
 };

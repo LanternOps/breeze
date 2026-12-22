@@ -29,7 +29,7 @@ export const SECURITY_COMPLIANCE_VIEWS = [
 export const SECURITY_COMPLIANCE_FILTERS = {
   status: ['protected', 'at_risk', 'unprotected', 'offline'],
   firewall: ['enabled', 'disabled'],
-  encryption: ['encrypted', 'partial', 'unencrypted'],
+  encryption: ['encrypted', 'partial', 'unencrypted', 'unknown', 'not_reported'],
   password_policy: ['compliant', 'non_compliant'],
   admin_audit: ['default_account', 'weak_password', 'stale_account', 'no_issues'],
 } as const;

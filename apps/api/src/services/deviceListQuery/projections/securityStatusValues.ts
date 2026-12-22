@@ -212,17 +212,17 @@ export const providerVendor = (row: SecurityRow): SQL => providerField(row, 'ven
 // Encryption
 // ---------------------------------------------------------------------------
 
-/** `normalizeEncryption`: a report row whose state is blank or `unknown` is `unencrypted`, as the endpoints treat it. */
+/** `normalizeEncryption`: a report row whose state is blank or `unknown` is `unknown`; any other unrecognised word is `unencrypted`. */
 export const encryptionState = (row: SecurityRow): SQL => {
-  const text = sql`lower(coalesce(${row.encryptionStatus}, 'unknown'))`;
-  return sql`(CASE WHEN ${text} LIKE '%partial%' THEN 'partial' WHEN ${text} LIKE '%unencrypted%' THEN 'unencrypted'
+  const text = sql`lower(${jsTrimSql(sql`coalesce(${row.encryptionStatus}, 'unknown')`)})`;
+  return sql`(CASE WHEN ${text} IN ('', 'unknown') THEN 'unknown' WHEN ${text} LIKE '%partial%' THEN 'partial' WHEN ${text} LIKE '%unencrypted%' THEN 'unencrypted'
     WHEN ${text} LIKE '%encrypted%' THEN 'encrypted' ELSE 'unencrypted' END)`;
 };
 
 /** `deriveEncryptionMethod`: the first protected volume's method for `lsblk`. `state` is the row's `encryptionState`. */
 export const encryptionMethod = (report: SecurityReport, state: SQL = encryptionState(report)): SQL => {
   const method = sql`lower(${toText(sql`v.volume -> 'method'`)})`;
-  return sql`(CASE WHEN ${state} = 'unencrypted' THEN 'none'
+  return sql`(CASE WHEN ${state} = 'unencrypted' THEN 'none' WHEN ${state} = 'unknown' THEN 'unknown'
     WHEN ${report.source} IN ('bitlocker', 'filevault') THEN ${report.source}
     WHEN ${report.source} = 'lsblk' THEN coalesce((
       SELECT ${method} FROM jsonb_array_elements(${report.volumes}) WITH ORDINALITY v(volume, n)
@@ -259,7 +259,7 @@ export const encryptionVolumes = (report: SecurityReport, os: SQL, state: SQL, r
   return sql`coalesce((
     SELECT jsonb_agg(jsonb_build_object(
         'drive', coalesce(${toText(sql`v.volume -> 'mount'`)}, '-'),
-        'encrypted', coalesce(${toBool(sql`v.volume -> 'protected'`)}, false),
+        'encrypted', ${toBool(sql`v.volume -> 'protected'`)},
         'method', coalesce(CASE WHEN ${bitLocker} THEN ${bitLockerName(method, BITLOCKER_METHODS, 'unknown')} ELSE ${method} END, 'unknown'),
         'status', CASE WHEN ${bitLocker} THEN ${bitLockerName(status, BITLOCKER_STATUSES, 'Unknown')} ELSE ${status} END,
         'percentEncrypted', ${toNumber(sql`v.volume -> 'percentEncrypted'`)}
@@ -267,7 +267,7 @@ export const encryptionVolumes = (report: SecurityReport, os: SQL, state: SQL, r
       FROM jsonb_array_elements(${report.volumes}) WITH ORDINALITY v(volume, n) WHERE jsonb_typeof(v.volume) = 'object'
   ), jsonb_build_array(jsonb_build_object(
     'drive', CASE ${os}::text WHEN 'windows' THEN 'C:' WHEN 'macos' THEN 'Macintosh HD' ELSE '/dev/sda1' END,
-    'encrypted', ${state} <> 'unencrypted',
+    'encrypted', (CASE WHEN ${state} <> 'unknown' THEN ${state} <> 'unencrypted' END),
     'method', ${fallbackMethod},
     'status', NULL::text,
     'percentEncrypted', NULL::float8)))`;
@@ -356,7 +356,7 @@ export const localAccounts = (report: SecurityReport): SQL =>
 export const onlinePosture = (row: SecurityRow, state: SQL = encryptionState(row)): { status: SQL; riskLevel: SQL } => {
   const threats = sql`coalesce(${row.threatCount}, 0)`;
   const score = sql`((CASE WHEN ${row.realTimeProtection} IS FALSE THEN 2 ELSE 0 END) + (CASE WHEN ${row.firewallEnabled} IS FALSE THEN 1 ELSE 0 END)
-    + (CASE WHEN ${state} = 'unencrypted' THEN 1 ELSE 0 END) + least(3, ${threats}))`;
+    + (CASE WHEN ${state} IN ('unencrypted', 'unknown') THEN 1 ELSE 0 END) + least(3, ${threats}))`;
   const unverified = sql`(${row.realTimeProtection} IS NULL OR ${row.firewallEnabled} IS NULL)`;
   return {
     status: sql`(CASE WHEN ${score} = 0 THEN (CASE WHEN ${unverified} THEN 'at_risk' ELSE 'protected' END)
