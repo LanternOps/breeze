@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -403,5 +403,54 @@ describe('ApiKeysPage search over every page', () => {
     expect(screen.getByTestId('api-key-org-key-1')).toHaveTextContent('Beta Ltd');
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByTestId('api-key-revoke-org')).toHaveTextContent('Beta Ltd');
+  });
+
+  it('revoking the last key of the last page shows the page before, not "no match"', async () => {
+    let revoked = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') { revoked = true; return jsonResponse({ success: true }); }
+      const params = new URLSearchParams(String(input).split('?')[1]);
+      const page = Number(params.get('page'));
+      const rows = page === 1 ? [KEY] : revoked ? [] : [{ ...KEY, id: 'key-21', name: 'Key on page two' }];
+      return jsonResponse({ data: rows, pagination: { page, limit: 20, total: revoked ? 20 : 21 } });
+    });
+    await renderPage();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'active' } });
+    await waitFor(() => expect(listUrls().at(-1)).toContain('status=active'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Key on page two');
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke Key' }));
+    expect(await screen.findByText('CI deploy key')).toBeInTheDocument();
+    expect(screen.queryByTestId('api-keys-no-match')).toBeNull();
+  });
+
+  it('does not say that there are no keys while cleared filters are read again, or when that read fails', async () => {
+    await renderPage();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } });
+    const clear = await screen.findByTestId('api-keys-no-match-clear-filters');
+    fetchMock.mockImplementation(async () => jsonResponse({}, 500));
+    fireEvent.click(clear);
+    expect(screen.queryByText('No API keys found')).toBeNull();
+    const retry = await screen.findByTestId('api-keys-retry');
+    expect(screen.queryByText('No API keys found')).toBeNull();
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [KEY], pagination: { page: 1, limit: 50, total: 1 } }));
+    fireEvent.click(retry);
+    expect(await screen.findByText('CI deploy key')).toBeInTheDocument();
+  });
+
+  it('drops the answer to an earlier search', async () => {
+    await renderPage();
+    let answerSlow: (res: Response) => void = () => {};
+    fetchMock.mockImplementation((input) => (String(input).includes('search=slow')
+      ? new Promise<Response>((resolve) => { answerSlow = resolve; })
+      : Promise.resolve(jsonResponse({ data: [page2Key], pagination: { page: 1, limit: 50, total: 1 } }))));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'slow' } });
+    await waitFor(() => expect(listUrls().at(-1)).toContain('search=slow'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'far' } });
+    await screen.findByText('Far away key');
+    await act(async () => { answerSlow(jsonResponse({ data: [{ ...KEY, name: 'Late key' }], pagination: { page: 1, limit: 50, total: 1 } })); });
+    expect(screen.queryByText('Late key')).toBeNull();
+    expect(screen.getByText('Far away key')).toBeInTheDocument();
   });
 });

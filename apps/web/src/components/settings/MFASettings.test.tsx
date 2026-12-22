@@ -116,6 +116,12 @@ describe('MFASettings — text messages as the second factor', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('says why it cannot be turned off here when the policy refuses SMS codes', () => {
+    render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" smsDisallowed />);
+    expect(screen.getByTestId('mfa-sms-not-allowed')).toHaveTextContent(/administrator/);
+    expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
+  });
+
   it('shows no phone row to somebody who does not use it and is not offered it', () => {
     render(<MFASettings enabled mfaMethod="totp" />);
     expect(screen.queryByText('SMS codes')).toBeNull();

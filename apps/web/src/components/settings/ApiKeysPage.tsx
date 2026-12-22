@@ -36,6 +36,8 @@ export default function ApiKeysPage() {
   // and an answer to an older question is dropped.
   const filterRef = useRef<{ query: string; status: ApiKeyStatusFilter }>({ query: '', status: 'all' });
   const requestRef = useRef(0);
+  // Whether the rows on screen are the answer to a search or a status.
+  const [rowsFiltered, setRowsFiltered] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   // #12429: what a key with no mode of its own is shown; an API that does not
   // say is an older one, whose only behaviour is `full`.
@@ -70,8 +72,18 @@ export default function ApiKeysPage() {
       }
       const data = await response.json();
       if (request !== requestRef.current) return;
-      setApiKeys(data.data ?? data.apiKeys ?? []);
+      const rows = data.data ?? data.apiKeys ?? [];
       const pagination = data.pagination;
+      // The page asked for is gone (its last key was revoked): show the last one there is.
+      if (rows.length === 0 && page > 1 && pagination?.total > 0) {
+        const lastPage = Math.ceil(pagination.total / pagination.limit);
+        if (lastPage < page) {
+          await fetchApiKeys(lastPage);
+          return;
+        }
+      }
+      setApiKeys(rows);
+      setRowsFiltered(search !== '' || onlyStatus !== 'all');
       if (pagination) {
         setTotalPages(Math.ceil(pagination.total / pagination.limit) || 1);
         setCurrentPage(pagination.page ?? page);
@@ -316,12 +328,16 @@ export default function ApiKeysPage() {
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+          <button type="button" onClick={() => fetchApiKeys(currentPage)} className="ml-2 font-medium underline" data-testid="api-keys-retry">
+            {t('apiKeysPage.tryAgain')}</button>
         </div>
       )}
 
       <ApiKeyList
         apiKeys={apiKeys}
         total={total}
+        rowsFiltered={rowsFiltered}
+        unsettled={refreshing || !!error}
         query={query}
         onQueryChange={setQuery}
         status={status}

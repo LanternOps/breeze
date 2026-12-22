@@ -5958,7 +5958,8 @@
     "removeTotpBackupDescription": "Geçiş anahtarınızla oturum açmaya devam edeceksiniz. Kurtarma kodlarınız aynı kalır.",
     "removeTotpPrimaryDescription": "Geçiş anahtarınız birincil oturum açma yönteminiz olur. Kurtarma kodlarınız aynı kalır.",
     "removeTotpConfirmWithPasskey": "Geçiş anahtarınızla onaylayacaksınız.",
-    "removing": "Kaldırılıyor..."
+    "removing": "Kaldırılıyor...",
+    "smsNoLongerAllowed": "Kuruluşunuz artık SMS kodlarına izin vermiyor, bu yüzden bunu kapatmak için kod gönderilemez. Bir yöneticiden iki adımlı oturum açmanızı sıfırlamasını isteyin."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Pax8'den içe aktar",

@@ -223,6 +223,26 @@ describe('api keys routes', () => {
     expect(counted.params).toEqual(expect.arrayContaining(['revoked', '%50\\%\\_%']));
   });
 
+  it('a key past its date is expired in the filter and in the row, before anybody tries it', async () => {
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const ask = async (status: string) => {
+      const countWhere = vi.fn().mockResolvedValue([{ count: 1 }]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: countWhere }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ leftJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ offset: vi.fn().mockResolvedValue([
+            { id: KEY_ID, orgId: ORG_ID, name: 'Old', scopes: [], status: 'active', expiresAt: new Date('2020-01-01T00:00:00Z') },
+          ]) }) })
+        }) }) }) } as any);
+      const res = await app.request(`/api-keys?status=${status}`, { headers: { Authorization: 'Bearer token' } });
+      return { body: await res.json(), sql: new PgDialect().sqlToQuery(countWhere.mock.calls[0]![0]).sql };
+    };
+    const expired = await ask('expired');
+    expect(expired.body.data[0].status).toBe('expired');
+    expect(expired.sql).toMatch(/ = \$\d+ or \( = \$\d+ and\s+< \$\d+/);
+    expect((await ask('active')).sql).toMatch(/is null or\s+>= \$\d+/);
+  });
+
   describe('the partner\'s Quick Support org', () => {
     function asPartnerMember() {
       vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {

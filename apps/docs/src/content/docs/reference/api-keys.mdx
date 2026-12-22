@@ -81,7 +81,8 @@ Scopes restrict which API operations a key can perform. When a route is protecte
 - These scopes open something, and Settings offers only these for a new key:
   - `ai:read`, `ai:write` and `ai:execute` for the [MCP server](/features/mcp-server/).
   - `devices:read` and `devices:write` for the custom field values of a device.
-- Other scope names on an older key stay visible there, but no endpoint uses them.
+- `ai:execute_admin` and `devices:execute` also open something, but are given only through the API. In production, Tier 3 tools need `ai:execute_admin` as well as `ai:execute`, unless `MCP_REQUIRE_EXECUTE_ADMIN` is `false`. `devices:execute` is for pushing development builds of the agent.
+- Older keys may carry other scope names, such as `scripts:read` or `users:read`. They stay visible in Settings, but no endpoint uses them.
 - There is **no wildcard scope**. Requesting `"*"` as a scope is rejected with a 400 (`Wildcard API key scopes are not supported`) — list every scope the key needs explicitly.
 
 ```json

@@ -5958,7 +5958,8 @@
     "removeTotpBackupDescription": "Sie melden sich weiterhin mit Ihrem Passkey an. Ihre Wiederherstellungscodes bleiben unverändert.",
     "removeTotpPrimaryDescription": "Ihr Passkey wird zu Ihrer primären Anmeldemethode. Ihre Wiederherstellungscodes bleiben unverändert.",
     "removeTotpConfirmWithPasskey": "Sie bestätigen mit Ihrem Passkey.",
-    "removing": "Entfernen..."
+    "removing": "Entfernen...",
+    "smsNoLongerAllowed": "Ihre Organisation lässt keine SMS-Codes mehr zu, daher kann keiner zum Ausschalten gesendet werden. Bitten Sie einen Administrator, Ihre Zwei-Faktor-Anmeldung zurückzusetzen."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import aus Pax8",

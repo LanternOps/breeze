@@ -363,7 +363,7 @@ describe('RolesPage — a clone and its parent', () => {
   const PARENT = { ...base, id: 'parent', name: 'Base', parentRoleId: null };
   const CHILD = { ...base, id: 'child', name: 'Child', parentRoleId: 'parent' };
 
-  async function cloneChild(answer: Record<string, unknown>) {
+  async function cloneChild(answer: Record<string, unknown>, own: Array<{ resource: string; action: string }> = [], edit?: () => void) {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input === '/roles/child/clone') return json({ ...CHILD, id: 'copy', name: 'Dup', permissions: [], ...answer }, true, 201);
       if (init?.method === 'PATCH') return json({});
@@ -372,15 +372,16 @@ describe('RolesPage — a clone and its parent', () => {
         return json({ permissions: [{ resource: 'devices', action: 'read' }], resourceLabels: { devices: 'Devices' }, actionLabels: { read: 'Read' } });
       }
       if (input === '/roles/child/effective-permissions') {
-        return json({ permissions: [{ resource: 'devices', action: 'read', inherited: true, sourceRoleId: 'parent', sourceRoleName: 'Base' }] });
+        return json({ permissions: [{ resource: 'devices', action: 'read', inherited: true, sourceRoleId: 'parent', sourceRoleName: 'Base' }].filter(() => own.length === 0) });
       }
-      if (input === '/roles/child') return json({ ...CHILD, permissions: [] });
+      if (input === '/roles/child') return json({ ...CHILD, permissions: own });
       return json({}, false, 404);
     });
     render(<RolesPage />);
     await screen.findByText('Child');
     fireEvent.click(screen.getAllByRole('button', { name: /clone/i })[0]!);
     fireEvent.change(await screen.findByPlaceholderText('e.g., Technician'), { target: { value: 'Dup' } });
+    edit?.();
     const submit = await waitFor(() => {
       const button = screen.getByRole('button', { name: 'Clone Role' });
       expect(button).toBeEnabled();
@@ -403,6 +404,13 @@ describe('RolesPage — a clone and its parent', () => {
     expect(notice).toHaveTextContent('Dup');
     expect(notice).toHaveTextContent('devices:read');
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('counts a permission of its own that was unticked in the clone as missing', async () => {
+    await cloneChild({ parentRoleId: null, parentRoleOmitted: true, missingPermissions: [] }, [{ resource: 'devices', action: 'read' }], () => {
+      fireEvent.click(screen.getAllByRole('checkbox').find((box) => (box as HTMLInputElement).checked)!);
+    });
+    expect(await screen.findByTestId('role-clone-notice')).toHaveTextContent('devices:read');
   });
 });
 

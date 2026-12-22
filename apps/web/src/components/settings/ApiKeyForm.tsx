@@ -16,8 +16,9 @@ export type ApiKeyScope = {
 
 /**
  * The scopes that open something: `ai:*` the MCP server, `devices:*` the custom
- * field values of devices. The API accepts other names too, and keys made
- * before may carry them, but no address asks for them.
+ * field values of devices. The API accepts other names too. Two of them open
+ * something and are given on purpose through the API only: `ai:execute_admin`
+ * and `devices:execute`; keys made before may carry others that open nothing.
  */
 export const API_KEY_SCOPES: ApiKeyScope[] = [
   { id: 'devices:read', labelKey: 'apiKeyForm.devicesRead', descriptionKey: 'apiKeyForm.readCustomFieldValues' },

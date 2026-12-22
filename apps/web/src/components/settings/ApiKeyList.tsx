@@ -44,6 +44,10 @@ type ApiKeyListProps = {
   status?: ApiKeyStatusFilter;
   onStatusChange?: (status: ApiKeyStatusFilter) => void;
   onClearFilters?: () => void;
+  /** The rows are the answer to a search or a status, whatever the controls show by now. */
+  rowsFiltered?: boolean;
+  /** A new answer is on its way, or the last read failed: no rows then means nothing yet. */
+  unsettled?: boolean;
   /** With all organizations in view: name the customer of every key. */
   showOrganization?: boolean;
   onView?: (apiKey: ApiKey) => void;
@@ -82,6 +86,8 @@ export default function ApiKeyList({
   onStatusChange,
   onClearFilters = () => {},
   showOrganization = false,
+  rowsFiltered = false,
+  unsettled = false,
   onView,
   onRotate,
   onRevoke,
@@ -111,7 +117,6 @@ export default function ApiKeyList({
     return `${scopes.slice(0, 2).join(', ')} +${scopes.length - 2}`;
   };
 
-  const filtered = query.trim().length > 0 || status !== 'all';
   const columns = showOrganization ? 9 : 8;
 
   return (
@@ -161,7 +166,7 @@ export default function ApiKeyList({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {safeApiKeys.length === 0 && filtered ? (
+            {safeApiKeys.length === 0 && unsettled ? null : safeApiKeys.length === 0 && rowsFiltered ? (
               <tr>
                 <td colSpan={columns} className="p-4">
                   <NoMatchState

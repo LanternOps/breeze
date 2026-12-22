@@ -100,6 +100,7 @@ export default function RolesPage() {
     // Only the latest request may write: an answer for a role whose window was
     // closed must not appear under another role's name.
     const seq = ++roleUsersRequestSeq.current;
+    let sessionEnded = false;
     try {
       setLoadingUsers(true);
       const response = await fetchWithAuth(`/roles/${roleId}/users`);
@@ -107,7 +108,9 @@ export default function RolesPage() {
       if (seq !== roleUsersRequestSeq.current) return;
       if (!response.ok || !Array.isArray(data?.data)) {
         setRoleUsers([]);
-        setRoleUsersError(loadErrorFromStatus(response.ok ? 500 : response.status, data));
+        const loadError = loadErrorFromStatus(response.ok ? 500 : response.status, data);
+        sessionEnded = loadError === null;
+        setRoleUsersError(loadError);
         return;
       }
       setRoleUsersError(null);
@@ -115,9 +118,12 @@ export default function RolesPage() {
     } catch (err) {
       if (seq !== roleUsersRequestSeq.current) return;
       setRoleUsers([]);
-      setRoleUsersError(loadErrorFromThrown(err));
+      const loadError = loadErrorFromThrown(err);
+      sessionEnded = loadError === null;
+      setRoleUsersError(loadError);
     } finally {
-      if (seq === roleUsersRequestSeq.current) setLoadingUsers(false);
+      // An ended session keeps the loading state until the redirect: "no users" would be a guess.
+      if (seq === roleUsersRequestSeq.current && !sessionEnded) setLoadingUsers(false);
     }
   }, []);
 
@@ -358,9 +364,12 @@ export default function RolesPage() {
 
       if (clonedRole.parentRoleOmitted && !parentRoleChanged) {
         const kept = new Set(data.permissions.map((p) => `${p.resource}:${p.action}`));
-        const missing = (clonedRole.missingPermissions ?? [])
-          .map((p) => `${p.resource}:${p.action}`)
-          .filter((key) => !kept.has(key));
+        // What the original has and the copy lacks: its parent's permissions
+        // and any of its own that were unticked here.
+        const missing = [...new Set([
+          ...originalPermSet,
+          ...(clonedRole.missingPermissions ?? []).map((p) => `${p.resource}:${p.action}`)
+        ])].filter((key) => !kept.has(key));
         setCloneNotice(missing.length > 0
           ? t('rolesPage.roleClonedWithoutParent', { name: data.name, permissions: missing.join(', ') })
           : t('rolesPage.roleClonedWithoutParentNothingMissing', { name: data.name }));

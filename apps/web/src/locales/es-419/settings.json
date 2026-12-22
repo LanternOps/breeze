@@ -5958,7 +5958,8 @@
     "removeTotpBackupDescription": "Seguirás iniciando sesión con tu clave de acceso. Tus códigos de recuperación no cambian.",
     "removeTotpPrimaryDescription": "Tu clave de acceso pasa a ser tu método principal de inicio de sesión. Tus códigos de recuperación no cambian.",
     "removeTotpConfirmWithPasskey": "Confirmarás con tu clave de acceso.",
-    "removing": "Eliminando..."
+    "removing": "Eliminando...",
+    "smsNoLongerAllowed": "Su organización ya no permite códigos por SMS, así que no se puede enviar ninguno para desactivarlo. Pida a un administrador que restablezca su inicio de sesión de dos factores."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importar desde Pax8",

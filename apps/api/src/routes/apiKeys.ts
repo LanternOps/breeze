@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { mcpDomainsInputSchema, mcpToolListModeInputSchema, normalizeMcpDomainsInput, type McpToolListMode } from '@breeze/shared';
-import { and, eq, ilike, or, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, gte, ilike, isNull, lt, or, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { apiKeys, organizations, users } from '../db/schema';
 import { escapeLike } from '../utils/sql';
@@ -361,8 +361,17 @@ apiKeyRoutes.get(
     }
 
     // Filter by status
+    // The stored status turns to 'expired' only when somebody tries the key, so
+    // the expiry date decides here as it does when the key is used.
+    const now = new Date();
     if (query.status) {
-      conditions.push(eq(apiKeys.status, query.status));
+      const past = and(eq(apiKeys.status, 'active'), lt(apiKeys.expiresAt, now));
+      const matches = query.status === 'expired'
+        ? or(eq(apiKeys.status, 'expired'), past)
+        : query.status === 'active'
+          ? and(eq(apiKeys.status, 'active'), or(isNull(apiKeys.expiresAt), gte(apiKeys.expiresAt, now)))
+          : eq(apiKeys.status, query.status);
+      if (matches) conditions.push(matches);
     }
 
     if (query.search) {
@@ -409,7 +418,10 @@ apiKeyRoutes.get(
       .offset(offset);
 
     return c.json({
-      data: keyList.map(withEffectiveToolListMode),
+      data: keyList.map((key) => withEffectiveToolListMode({
+        ...key,
+        status: key.status === 'active' && key.expiresAt && new Date(key.expiresAt) < now ? 'expired' as const : key.status
+      })),
       pagination: { page, limit, total },
       // What a key with no mode of its own is shown (#12429); the create form
       // needs it before any key exists.

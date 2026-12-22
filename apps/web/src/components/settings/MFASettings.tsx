@@ -100,6 +100,8 @@ type MFASettingsProps = {
   phoneVerified?: boolean;
   phoneLast4?: string;
   smsAllowed?: boolean;
+  /** The policy was read and refuses SMS codes; absent while that is not known. */
+  smsDisallowed?: boolean;
   qrCodeDataUrl?: string;
   /**
    * #5319: the base32 TOTP secret the `/auth/mfa/setup` response already
@@ -166,6 +168,7 @@ export default function MFASettings({
   phoneVerified = false,
   phoneLast4,
   smsAllowed = false,
+  smsDisallowed = false,
   qrCodeDataUrl,
   totpSecret,
   recoveryCodes,
@@ -956,7 +959,11 @@ export default function MFASettings({
                   : t('mFASettings.receiveVerificationCodesViaSMSAsABackup')}
               </p>
             </div>
-            {currentMethod === 'sms' ? (
+            {currentMethod === 'sms' && smsDisallowed ? (
+              // No code can be sent any more, so this factor cannot be turned off here.
+              <p className="max-w-56 text-xs text-muted-foreground" data-testid="mfa-sms-not-allowed">
+                {t('mFASettings.smsNoLongerAllowed')}</p>
+            ) : currentMethod === 'sms' ? (
               <button
                 type="button"
                 onClick={() => {
