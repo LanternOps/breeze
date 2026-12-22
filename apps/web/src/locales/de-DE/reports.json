@@ -65,7 +65,8 @@
         }
       },
       "dateRangeSelectLabel": "Zeitraum",
-      "valueNotLoaded": "Dieser Wert konnte nicht geladen werden"
+      "valueNotLoaded": "Dieser Wert konnte nicht geladen werden",
+      "nothingToMeasure": "Kein registriertes Gerät zum Messen"
     },
     "chartWidget": {
       "noData": "Keine Daten verfügbar"

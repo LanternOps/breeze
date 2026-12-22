@@ -30,6 +30,7 @@
         "unableToLoad": "Unable to load: {{sources}}"
       },
       "lastUpdated": "Updated {{time}}",
+      "nothingToMeasure": "No enrolled device to measure",
       "subtitle": "Insights across your fleet and services",
       "title": "Analytics",
       "trend": {

@@ -1776,6 +1776,11 @@ function trendBucketToIso(bucket: unknown): string {
   return parsed.toISOString();
 }
 
+/** A daily average as a whole percentage; null when nothing was measured that day. */
+function trendAverage(value: string | number | null | undefined): number | null {
+  return value === null || value === undefined ? null : Math.round(Number(value));
+}
+
 metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partner', 'system'), requireMetricsRead, async (c) => {
   // Trend metrics aggregate `metric_rollups`, which is pre-aggregated per
   // organization and carries no site axis. There is no safe site predicate to
@@ -1816,14 +1821,15 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
     const rollupRows = await dailyRollupAverages(scope, window, ['cpu_percent', 'ram_percent']);
 
     if (rollupRows.length > 0) {
-      const byBucket = new Map<string, { timestamp: string; cpu: number; memory: number }>();
+      // A day can hold one of the two only: the other is null, never 0.
+      const byBucket = new Map<string, { timestamp: string; cpu: number | null; memory: number | null }>();
       for (const row of rollupRows) {
         const timestamp = row.bucket instanceof Date ? row.bucket.toISOString() : String(row.bucket);
-        const bucket = byBucket.get(timestamp) ?? { timestamp, cpu: 0, memory: 0 };
+        const bucket = byBucket.get(timestamp) ?? { timestamp, cpu: null, memory: null };
         if (row.metricName === 'cpu_percent') {
-          bucket.cpu = Math.round(Number(row.value ?? 0));
+          bucket.cpu = trendAverage(row.value);
         } else if (row.metricName === 'ram_percent') {
-          bucket.memory = Math.round(Number(row.value ?? 0));
+          bucket.memory = trendAverage(row.value);
         }
         byBucket.set(timestamp, bucket);
       }
@@ -1836,8 +1842,8 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
       return c.json(
         rows.map((r) => ({
           timestamp: trendBucketToIso(r.bucket),
-          cpu: Math.round(Number(r.cpu ?? 0)),
-          memory: Math.round(Number(r.memory ?? 0))
+          cpu: trendAverage(r.cpu),
+          memory: trendAverage(r.memory)
         }))
       );
     }

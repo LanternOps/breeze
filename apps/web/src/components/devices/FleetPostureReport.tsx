@@ -358,7 +358,13 @@ export default function FleetPostureReport() {
               label={t("fleetPosture.neverScanned")}
               value={summary.totals.neverScanned}
               tone={summary.totals.neverScanned > 0 ? "warn" : undefined}
-              hint={summary.totals.neverScanned > 0 ? t("fleetPosture.neverScannedHint") : undefined}
+              hint={
+                summary.totals.neverScanned === 0
+                  ? undefined
+                  : competing
+                    ? t("fleetPosture.neverScannedHint")
+                    : t("fleetPosture.neverScannedNeutralHint")
+              }
             />
           </div>
 

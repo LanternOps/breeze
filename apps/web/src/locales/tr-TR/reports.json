@@ -65,7 +65,8 @@
         }
       },
       "dateRangeSelectLabel": "Tarih aralığı",
-      "valueNotLoaded": "Bu değer yüklenemedi"
+      "valueNotLoaded": "Bu değer yüklenemedi",
+      "nothingToMeasure": "Ölçülecek kayıtlı cihaz yok"
     },
     "chartWidget": {
       "noData": "Veri yok"

@@ -64,8 +64,9 @@ export default function FleetStatusCard({
     .slice(0, 5);
 
   const allOnline = stats.online === stats.total;
-  // Counts of the organization the user has just left prove nothing here.
-  const open = alerts.staleScope ? undefined : alerts.data?.openBySeverity;
+  // Counts of the organization the user has just left, or kept from before a
+  // refresh that failed, prove nothing here.
+  const open = alerts.staleScope || alerts.error ? undefined : alerts.data?.openBySeverity;
   const noSeriousAlert = open !== undefined && open.critical === 0 && open.high === 0;
 
   return (

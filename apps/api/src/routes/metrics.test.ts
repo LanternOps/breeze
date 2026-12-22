@@ -734,6 +734,26 @@ describe('metrics routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(2);
   });
 
+  it('sends null for the one of processor and memory that a day has no measurement of', async () => {
+    const { db } = await import('../db');
+    const selectMock = vi.mocked(db.select);
+    mockRollupTrendRows(selectMock, [
+      { bucket: new Date('2026-06-17T00:00:00.000Z'), metricName: 'ram_percent', value: 66.6 },
+      { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'cpu_percent', value: 0 },
+      { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'ram_percent', value: null },
+    ]);
+    const rollups = await app.request('/trends?range=7d', { headers: { Authorization: 'Bearer token' } });
+    expect(await rollups.json()).toEqual([
+      { timestamp: '2026-06-17T00:00:00.000Z', cpu: null, memory: 67 },
+      { timestamp: '2026-06-18T00:00:00.000Z', cpu: 0, memory: null },
+    ]);
+
+    mockRollupTrendRows(selectMock, []);
+    mockRawTrendRows(selectMock, [{ bucket: '2026-06-18T00:00:00.000Z', cpu: null, memory: 75.8 }]);
+    const raw = await app.request('/trends?range=7d', { headers: { Authorization: 'Bearer token' } });
+    expect(await raw.json()).toEqual([{ timestamp: '2026-06-18T00:00:00.000Z', cpu: null, memory: 76 }]);
+  });
+
   it('normalises the raw fallback bucket to ISO UTC, matching the rollup path (#11284)', async () => {
     const { db } = await import('../db');
     const selectMock = vi.mocked(db.select);

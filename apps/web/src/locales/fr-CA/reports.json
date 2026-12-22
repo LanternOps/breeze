@@ -65,7 +65,8 @@
         }
       },
       "dateRangeSelectLabel": "Plage de dates",
-      "valueNotLoaded": "Ce chiffre n'a pas pu être chargé"
+      "valueNotLoaded": "Ce chiffre n'a pas pu être chargé",
+      "nothingToMeasure": "Aucun appareil inscrit à mesurer"
     },
     "chartWidget": {
       "noData": "Aucune donnée disponible"

@@ -4004,7 +4004,8 @@
     "progressNoneDetected_other": "{{count}} sin productos detectados",
     "scanListEmpty": "Ningún dispositivo pertenece ahora a este conjunto.",
     "presetStale_one": "Último escaneo hace más de {{count}} día",
-    "presetStale_other": "Último escaneo hace más de {{count}} días"
+    "presetStale_other": "Último escaneo hace más de {{count}} días",
+    "neverScannedNeutralHint": "Breeze aún no sabe qué ejecutan estos dispositivos. Verifique que estén inscritos y en línea."
   },
   "uninstallState": {
     "pending": "Desinstalación del agente en cola — vence {{when}}",

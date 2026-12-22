@@ -65,7 +65,8 @@
         }
       },
       "dateRangeSelectLabel": "Rango de fechas",
-      "valueNotLoaded": "No se pudo cargar esta cifra"
+      "valueNotLoaded": "No se pudo cargar esta cifra",
+      "nothingToMeasure": "No hay dispositivos inscritos que medir"
     },
     "chartWidget": {
       "noData": "No hay datos disponibles"

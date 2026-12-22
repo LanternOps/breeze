@@ -65,7 +65,8 @@
         }
       },
       "dateRangeSelectLabel": "Intervalo de datas",
-      "valueNotLoaded": "Não foi possível carregar este número"
+      "valueNotLoaded": "Não foi possível carregar este número",
+      "nothingToMeasure": "Nenhum dispositivo inscrito para medir"
     },
     "chartWidget": {
       "noData": "Nenhum dado disponível"

@@ -4024,7 +4024,8 @@
     "progressNoneDetected_other": "{{count}} with none detected",
     "scanListEmpty": "No device is in this set now.",
     "presetStale_one": "Last scan more than {{count}} day ago",
-    "presetStale_other": "Last scan more than {{count}} days ago"
+    "presetStale_other": "Last scan more than {{count}} days ago",
+    "neverScannedNeutralHint": "Breeze does not know yet what these devices run. Check that they are enrolled and online."
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",

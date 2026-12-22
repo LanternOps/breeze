@@ -376,18 +376,23 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   }, []);
 
   const runsSeq = useRef(0);
+  const shownRunPages = useRef(1);
   // Always from the first page: new runs come in at the top.
   const fetchRecentRuns = useCallback(async (pages = runPages.current) => {
     const seq = ++runsSeq.current;
+    // Set before the read, so that a refresh taking its place asks for as many pages.
+    runPages.current = pages;
     try {
       const next = await readRunPages(pages);
       if (seq !== runsSeq.current) return;
-      runPages.current = pages;
+      shownRunPages.current = pages;
       setRuns(next);
       setRunsState('ready');
     } catch (err) {
       console.error('Failed to fetch recent runs:', err);
-      if (seq === runsSeq.current) setRunsState('failed');
+      if (seq !== runsSeq.current) return;
+      runPages.current = shownRunPages.current;
+      setRunsState('failed');
     }
   }, [readRunPages]);
 

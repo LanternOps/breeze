@@ -65,7 +65,8 @@
         }
       },
       "dateRangeSelectLabel": "Intervallo di date",
-      "valueNotLoaded": "Impossibile caricare questo dato"
+      "valueNotLoaded": "Impossibile caricare questo dato",
+      "nothingToMeasure": "Nessun dispositivo registrato da misurare"
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile"

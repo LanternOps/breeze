@@ -217,9 +217,9 @@ describe('words per category (F1)', () => {
     orgId: 'org-1', totalDevices: 10, neverScanned: 0, stale: 0,
     scannedNoneDetected: 7, detectedDevices: 3, freshDetectedDevices: 3, products: [],
   };
-  const open = async (category: string) => {
+  const open = async (category: string, org = ORG) => {
     window.location.hash = `#${category}`;
-    const main = summaryPayload({ totals: ORG, orgs: [ORG] });
+    const main = summaryPayload({ totals: org, orgs: [org] });
     mockSummaries({ data: { ...main.data, category } }, category === 'remoteAccess' ? { data: { ...main.data, category } } : raEmpty);
     render(<FleetPostureReport />);
     await screen.findByTestId('posture-org-section');
@@ -241,6 +241,17 @@ describe('words per category (F1)', () => {
     expect(screen.getByTestId('posture-progress-breeze-only')).toHaveTextContent('7 with none detected');
     expect(report.textContent).not.toMatch(/compet|migration|verified clean/i);
     expect(screen.getByTestId('posture-total-none-detected').className).not.toContain('amber');
+  });
+
+  it.each([
+    ['rmm', 'before uninstalling anything'],
+    ['backup', 'Breeze does not know yet what these devices run'],
+    ['siem', 'Breeze does not know yet what these devices run'],
+  ])('%s: never scanned speaks of uninstalling only where a move is meant', async (category, words) => {
+    await open(category, { ...ORG, neverScanned: 4 });
+    const card = screen.getByTestId('posture-total-never-scanned');
+    expect(card).toHaveTextContent(words);
+    expect(/uninstall/.test(card.textContent!)).toBe(category === 'rmm');
   });
 
   it.each(['endpointSecurity', 'backup'])('%s: none detected is a warning, not good news', async (category) => {

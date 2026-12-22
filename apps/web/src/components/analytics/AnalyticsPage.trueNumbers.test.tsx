@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -85,6 +85,19 @@ describe('tiles show what was measured (F1)', () => {
       expect(tile(key)).toHaveTextContent('This figure could not be loaded');
       expect(tile(key)).not.toHaveTextContent(/\d/);
     }
+  });
+
+  it.each([
+    ['there is no device', { total: 0, online: 0, pending: 0 }],
+    ['every device is still to enroll', { total: 3, online: 0, pending: 3 }],
+  ])('uptime is not a measured zero when %s', async (_name, devices) => {
+    routes['/metrics'] = { data: { uptime: 0, sessions: 0, devices } };
+    render(<AnalyticsPage />);
+    await settled();
+    expect(tile('uptime')).toHaveTextContent('No enrolled device to measure');
+    expect(tile('uptime')).not.toHaveTextContent(/\d/);
+    expect(tile('uptime').innerHTML).not.toContain('text-destructive');
+    expect(tile('sessions')).toHaveTextContent(/0$/);
   });
 
   it('a measured 0 stays a 0', async () => {
@@ -182,6 +195,24 @@ describe('SLA agreements (F6)', () => {
     routes['/analytics/sla/s-2/compliance'] = { liveUptime: 91.25, uptimeTarget: 95 };
     fireEvent.click(screen.getByTestId('analytics-sla-error-retry'));
     await waitFor(() => expect(screen.getByTestId('analytics-sla-card')).toHaveTextContent('91.25%'));
+  });
+
+  it('a refresh that fails while a figure is still read does not load for ever', async () => {
+    render(<AnalyticsPage />);
+    await settled();
+    const answer = fetchMock.getMockImplementation()!;
+    let finish!: (value: Response) => void;
+    fetchMock.mockImplementation(async (input, init) => String(input).includes('/s-2/compliance')
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : answer(input, init));
+    fireEvent.change(screen.getByTestId('analytics-sla-select'), { target: { value: 's-2' } });
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+
+    routes['/analytics/sla'] = FAIL;
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    expect(await screen.findByText('Unable to load: sla')).toBeInTheDocument();
+    await act(async () => finish(respond({ liveUptime: 91.25, uptimeTarget: 95 })));
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it('one agreement needs no choice', async () => {

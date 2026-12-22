@@ -4004,7 +4004,8 @@
     "progressNoneDetected_other": "{{count}} ohne erkanntes Produkt",
     "scanListEmpty": "Zu dieser Menge gehört derzeit kein Gerät.",
     "presetStale_one": "Letzter Scan vor mehr als {{count}} Tag",
-    "presetStale_other": "Letzter Scan vor mehr als {{count}} Tagen"
+    "presetStale_other": "Letzter Scan vor mehr als {{count}} Tagen",
+    "neverScannedNeutralHint": "Breeze weiß noch nicht, was auf diesen Geräten läuft. Prüfen Sie, ob sie registriert und online sind."
   },
   "uninstallState": {
     "pending": "Agent-Deinstallation in Warteschlange — läuft {{when}} ab",

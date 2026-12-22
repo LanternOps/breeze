@@ -133,6 +133,7 @@ describe('"Your fleet is healthy" (all devices online)', () => {
     ['a critical alert is open', loaded(openAlerts({ critical: 1 }))],
     ['a high alert is open', loaded(openAlerts({ high: 1 }))],
     ['the alert counts could not be read', { ...loaded(openAlerts({})), data: null, error: new Error('boom') }],
+    ['the last refresh of the alert counts failed', { ...loaded(openAlerts({})), error: new Error('boom') }],
     ['the viewer may not read alerts', { ...loaded(openAlerts({})), data: null, unavailable: true }],
     ['the counts are of the organization just left', { ...loaded(openAlerts({})), staleScope: true }],
   ])('is not said when %s; the devices are still all online', (_case, alerts) => {

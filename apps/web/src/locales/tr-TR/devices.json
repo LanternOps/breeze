@@ -4004,7 +4004,8 @@
     "progressNoneDetected_other": "{{count}} cihazda ürün algılanmadı",
     "scanListEmpty": "Şu anda bu kümede cihaz yok.",
     "presetStale_one": "Son tarama {{count}} günden eski",
-    "presetStale_other": "Son tarama {{count}} günden eski"
+    "presetStale_other": "Son tarama {{count}} günden eski",
+    "neverScannedNeutralHint": "Breeze bu cihazlarda ne çalıştığını henüz bilmiyor. Kayıtlı ve çevrimiçi olduklarını kontrol edin."
   },
   "uninstallState": {
     "pending": "Aracı kaldırma sıraya alındı — {{when}} sona eriyor",

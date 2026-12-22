@@ -131,6 +131,27 @@ describe('Recent Runs', () => {
     expect(screen.queryByTestId('reports-runs-cut')).toBeNull();
   });
 
+  it('a refresh that starts while older runs are still read does not drop them', async () => {
+    server.runs = range(45).map(run);
+    const answer = fetchWithAuth.getMockImplementation()!;
+    let release: (() => void) | undefined;
+    fetchWithAuth.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (url.includes('/reports/runs') && url.includes('page=2') && !release) {
+        await new Promise<void>((resolve) => { release = resolve; });
+      }
+      if (url.endsWith('/generate')) return { ok: true, status: 200, json: async () => ({}) };
+      return answer(url, init);
+    });
+    render(<ReportsList />);
+    fireEvent.click(await screen.findByTitle('Generate now'));
+    fireEvent.click(await screen.findByTestId('reports-tab-runs'));
+    fireEvent.click(await screen.findByTestId('reports-runs-cut-more'));
+    await waitFor(() => expect(release).toBeDefined());
+    // The refresh after Generate comes 1.5 s later and takes the place of that read.
+    await screen.findByTestId('report-run-row-run-40', undefined, { timeout: 4_000 });
+    release!();
+  });
+
   it('keeps the rows on screen when loading more fails', async () => {
     server.runs = range(45).map(run);
     await openRuns();

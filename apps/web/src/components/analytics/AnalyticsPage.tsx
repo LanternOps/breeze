@@ -76,6 +76,8 @@ type AlertRow = {
 /** A figure that is absent was not read: it is drawn as missing, never as 0. */
 type SummaryMetrics = {
   uptime?: number;
+  /** No enrolled device, so there is no uptime. The API answers 0 for that. */
+  nothingToMeasure?: boolean;
   uptimeChange?: number;
   uptimeChangeLabel?: string;
   sessions?: number;
@@ -642,8 +644,14 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             metricsRecord = getRecord(dataPayload);
             const metrics = getRecord(metricsRecord.metrics);
 
+            const counted = getRecord(metricsRecord.devices);
+            const deviceTotal = pickOptionalNumber(counted.total);
+            const nothingToMeasure = deviceTotal !== undefined
+              && deviceTotal - (pickOptionalNumber(counted.pending) ?? 0) <= 0;
+
             setSummaryMetrics({
-              uptime: pickOptionalNumber(metricsRecord.uptime, metrics.uptime),
+              nothingToMeasure,
+              uptime: nothingToMeasure ? undefined : pickOptionalNumber(metricsRecord.uptime, metrics.uptime),
               uptimeChange: pickOptionalNumber(metricsRecord.uptimeChange, metrics.uptimeChange),
               uptimeChangeLabel: typeof metricsRecord.uptimeChangeLabel === 'string'
                 ? metricsRecord.uptimeChangeLabel
@@ -760,11 +768,14 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             } else {
               slaSeq.current += 1;
               setSlaSummary(normalizeSla(slaData));
+              setSlaLoading(false);
               setSlaFailed(false);
             }
           } catch (err) {
             errors.push('sla');
+            // A figure still being read is dropped, and with it its loading state.
             slaSeq.current += 1;
+            setSlaLoading(false);
             setSlaAgreements([]);
             setSlaTotal(0);
             setSlaSummary(null);
@@ -866,7 +877,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         key: 'uptime',
         label: t('analytics.analyticsPage.widgets.uptime.label'),
         value: uptime === undefined
-          ? missing
+          ? summaryMetrics.nothingToMeasure
+            ? <MissingValue reason="notApplicable" hint={t('analytics.analyticsPage.nothingToMeasure')} />
+            : missing
           : formatPercent(uptime / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
         icon: Activity,
         iconTone: uptime === undefined
