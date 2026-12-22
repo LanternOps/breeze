@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Filtrar por clase de dispositivo"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "No se pudieron cargar los dispositivos",
     "failedToLoadDeviceDetails": "No se pudieron cargar los detalles del dispositivo",
     "loadingDevices": "Cargando dispositivos...",
     "deviceComparison": "Comparación de dispositivos",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Compare hardware, software, parches y configuración en toda su flota.",
     "exportPdf": "Exportar PDF",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Enlace copiado",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Obteniendo datos comparativos...",
     "specsAtAGlance": "Especificaciones de un vistazo",
     "sideBySideHardwareAndAgent": "Detalles de agente y hardware en paralelo.",
-    "devices": "dispositivos",
     "spec": "Especificación",
     "os": "OS",
     "disk": "Disco",
@@ -789,23 +786,10 @@
     "uniqueTo": "Único para",
     "noUniqueSoftware": "Ningún software único.",
     "patchStatusComparison": "Comparación del estado del parche",
-    "trackMissingAndInstalledPatchesPer": "Realice un seguimiento de los parches instalados y faltantes por dispositivo.",
     "patchesTracked": "parches rastreados",
-    "installed": "instalado",
-    "pending": "pendiente",
-    "missing": "faltantes",
-    "missing2": "Faltante:",
     "patch": "Parche",
     "noPatchDataAvailable": "No hay datos de parche disponibles.",
-    "installed2": "Instalado",
-    "missing3": "Faltante",
     "pending2": "Pendiente",
-    "unknown": "Desconocido",
-    "configurationDiff": "Diferencia de configuración",
-    "compareConfigurationValuesAcrossDevices": "Compare los valores de configuración entre dispositivos.",
-    "showAllKeys": "Mostrar todas las claves",
-    "key": "Clave",
-    "noConfigurationDifferencesDetected": "No se detectaron diferencias de configuración.",
     "performanceComparison": "Comparación de rendimiento",
     "compareCpuRamAndDiskUtilization": "Compare CPU, RAM y las tendencias de utilización del disco.",
     "noPerformanceDataAvailable": "No hay datos de rendimiento disponibles.",
@@ -818,19 +802,8 @@
     "deviceCount": "dispositivos {{count}}",
     "deviceCount_one": "dispositivo {{count}}",
     "deviceCount_other": "dispositivos {{count}}",
-    "errors": {
-      "fetchDevices": "No se pudieron recuperar los dispositivos",
-      "fetchDevice": "No se pudo recuperar el dispositivo",
-      "unexpectedResponse": "Respuesta inesperada",
-      "detailsCount": "No se pudieron cargar los detalles de los dispositivos {{count}}",
-      "detailsCount_one": "No se pudieron cargar los detalles del dispositivo {{count}}",
-      "detailsCount_other": "No se pudieron cargar los detalles de los dispositivos {{count}}"
-    },
     "values": {
-      "device": "Dispositivo",
-      "patch": "Parche",
-      "unknown": "Desconocido",
-      "none": "Ninguno"
+      "device": "Dispositivo"
     },
     "status": {
       "online": "En línea",
@@ -853,11 +826,10 @@
       "24h": "Últimas 24 horas"
     },
     "labels": {
-      "os": "OS",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disco",
-      "agentVersion": "Versión del agente"
+      "organization": "Organización"
     },
     "csv": {
       "category": "Categoría",
@@ -867,17 +839,27 @@
       "common": "Común",
       "uniqueToDevice": "Exclusivo de {{hostname}}",
       "patches": "Parches",
-      "missingForDevice": "falta {{hostname}}",
-      "configuration": "configuración",
-      "filename": "device-comparison-{{timestamp}}.csv"
+      "filename": "device-comparison-{{timestamp}}.csv",
+      "performance": "Rendimiento"
     },
     "report": {
       "title": "Informe de comparación de dispositivos",
-      "generated": "Generado",
-      "noSoftwareData": "Sin datos de software",
-      "configuration": "Configuración"
+      "generated": "Generado"
     },
-    "timeRangeSelectLabel": "Rango de tiempo"
+    "timeRangeSelectLabel": "Rango de tiempo",
+    "compareHardwareSoftwarePatchesAndPerformance": "Compare hardware, software, parches y rendimiento en toda su flota.",
+    "notReported": "No reportado",
+    "loadingSoftware": "Cargando software...",
+    "loadingPatches": "Cargando parches...",
+    "noSoftwareRecorded": "No hay software registrado para estos dispositivos.",
+    "noSoftwareRecordedOnDevice": "No hay software registrado.",
+    "deviceNotRead": "No se pudo leer {{hostname}} y queda fuera de la comparación.",
+    "tooFewDevicesRead": "Se pudieron leer menos de dos de los dispositivos seleccionados, por lo que no hay nada que comparar.",
+    "softwareNotLoaded": "No se pudo cargar el software de {{hostnames}}.",
+    "patchesNotLoaded": "No se pudieron cargar los parches de {{hostnames}}.",
+    "noDataInLast24Hours": "{{hostname}}: no hay datos en las últimas 24 horas.",
+    "noDataRecordedInRange": "{{hostname}}: no hay datos registrados en este intervalo.",
+    "dataStartsLater": "{{hostname}}: los datos disponibles comienzan el {{time}}, después del inicio de este intervalo."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "No se pudo cargar el estado de cumplimiento",
@@ -1848,7 +1830,6 @@
     "osDiskUsageUnavailable": "El agente aún no ha identificado el disco del sistema.",
     "agentOnlyBulkAction": "Solo aplica a dispositivos con agente",
     "eligibleOfSelected": "{{count}} de {{total}}",
-    "notApplicable": "No aplica",
     "tableColumns": {
       "class": "Clase",
       "type": "Tipo",
@@ -5290,6 +5271,8 @@
       "failing": "La última ejecución no finalizó. Vea abajo qué hacer.",
       "notSupported": "La herramienta del fabricante no admite este modelo.",
       "notManaged": "Ninguna política programa aquí las actualizaciones del fabricante. Aun así, puede ejecutarlas a demanda.",
+      "notManagedRestartNever": "La política asignada no ejecuta las actualizaciones de {{vendor}} porque está configurada en No reiniciar nunca.",
+      "notManagedWindowTooShort": "La política asignada no ejecuta las actualizaciones de {{vendor}} porque su ventana dura menos de {{hours}} horas.",
       "notOffered": "Las actualizaciones del fabricante no están disponibles en este dispositivo por ahora.",
       "waitingForReboot": "Las actualizaciones están instaladas y surten efecto después del próximo reinicio.",
       "rebootOverdue": "Un reinicio lleva esperando más de tres días."
@@ -5783,14 +5766,20 @@
       "hostTitle_other": "Host de VM: {{count}} VM invitadas en esta página",
       "hidden_one": "{{count}} VM invitada oculta: haga clic para expandir",
       "hidden_other": "{{count}} VM invitadas ocultas: haga clic para expandir",
-      "guestOf": "VM invitada de {{host}}"
+      "guestOf": "VM invitada de {{host}}",
+      "missing_one": "+{{count}} que no está en esta página",
+      "missing_other": "+{{count}} que no están en esta página",
+      "fullList_one": "Host de VM {{host}}: {{count}} VM invitada. Abrir la lista completa.",
+      "fullList_other": "Host de VM {{host}}: {{count}} VM invitadas. Abrir la lista completa."
     },
+    "foldedOutOfView_one": "Incluye {{formatted}} dispositivo contraído en esta página",
+    "foldedOutOfView_other": "Incluye {{formatted}} dispositivos contraídos en esta página",
     "multiboot": {
       "inactive": "· inactivo",
       "expectedOffline": "Se espera fuera de línea",
       "lastSeen": "Visto por última vez {{time}}",
       "agentVersion": "Agente v{{version}}",
-      "allOffline": "Perfil de arranque múltiple vinculado: todos los perfiles de arranque de esta máquina están fuera de línea.",
+      "allOffline": "Perfil de arranque múltiple vinculado: todos los perfiles de arranque que puede ver de esta máquina están fuera de línea.",
       "profileOf": "Perfil de arranque vinculado de {{name}}",
       "show_one": "Mostrar el perfil de {{name}} que se espera fuera de línea",
       "show_other": "Mostrar los {{count}} perfiles de {{name}} que se esperan fuera de línea",

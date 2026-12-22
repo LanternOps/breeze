@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 process.env.APP_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY || 'test-app-encryption-key-for-vitest';
@@ -22,7 +22,7 @@ import {
 import { withDeviceCommandReports } from './deviceCommandReports';
 import { db } from '../db';
 import { createAuditLogAsync } from './auditService';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { sendCommandToAgent, isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { agentReachability, dispatchCommandToAgent } from './agentCommandRelay';
 import {
   claimPendingCommandForDelivery,
@@ -98,6 +98,7 @@ vi.mock('./auditService', () => ({
 vi.mock('../routes/agentWs', () => ({
   sendCommandToAgent: vi.fn(),
   isAgentConnected: vi.fn(),
+  writeCommandToLocalSocket: vi.fn(),
 }));
 
 // #4142: commandQueue reaches agents through the relay facade. The facade mock
@@ -595,10 +596,13 @@ describe('command queue service', () => {
       rigRearm();
       vi.mocked(agentReachability).mockResolvedValueOnce('connected');
       vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' });
+      const recordUnder = new Date();
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValueOnce({ status: 'claimed', id: commandId, executedAt: recordUnder, recordUnder, agentId: 'agent-1' });
 
       await expect(rearmIdempotentCommandForDelivery({
         commandId, deviceId, type: 'desktop_stream_stop', payload,
       })).resolves.toEqual({ delivered: true });
+      expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ recordUnder }); // for its delivery record (#14621)
     });
 
     it('rearm: unreadable presence proceeds to the claim; a not-delivered answer releases', async () => {
@@ -1532,6 +1536,42 @@ describe('command queue service', () => {
       expect(db.insert).not.toHaveBeenCalled();
       expect(claimPendingCommandForDelivery).not.toHaveBeenCalled();
       expect(sendCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    // #14621 W2: these run the real facade over a mocked socket write, so the
+    // write result → outcome → retry/release chain is covered end to end.
+    async function useRealFacade() {
+      const actual = await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay');
+      const bridge = vi.mocked(dispatchCommandToAgent).getMockImplementation()!;
+      vi.mocked(dispatchCommandToAgent).mockImplementation(actual.dispatchCommandToAgent);
+      // Restored here: clearAllMocks keeps implementations.
+      onTestFinished(() => { vi.mocked(dispatchCommandToAgent).mockImplementation(bridge); });
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+    }
+
+    it('writes a command once when the local write throws, and keeps the claim', async () => {
+      setupOnlineDeviceMocks();
+      await useRealFacade();
+      vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+      const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+      expect(writeCommandToLocalSocket).toHaveBeenCalledTimes(1);
+      expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
+      // The claim is kept, so the call goes on to poll for the result.
+      expect(result.status).toBe('completed');
+    });
+
+    it('still retries and releases when the local socket is not connected', async () => {
+      setupOnlineDeviceMocks();
+      await useRealFacade();
+      vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
+
+      const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+      expect(writeCommandToLocalSocket).toHaveBeenCalledTimes(SEND_RETRY_ATTEMPTS);
+      expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+      expect(result.error).toBe(DEVICE_UNREACHABLE_ERROR);
     });
 
     // #13624 — the executeCommand lane's twin of dispatchDeviceCommand's gate.
@@ -2788,6 +2828,27 @@ describe('created_by FK guard (#3978)', () => {
     await queueCommand(DEVICE_ID, CommandTypes.LIST_PROCESSES, {}, HUMAN_ID);
 
     expect(onlyInsert(inserted).createdBy).toBe(HUMAN_ID);
+  });
+
+  it('#5137: stores the requester\'s subject for a real user, and only when the caller names a permission', async () => {
+    mockUsersProbe([HUMAN_ID]);
+    const inserted = captureCommandInsert();
+    await queueCommand(DEVICE_ID, CommandTypes.ROLLBACK_PATCHES, {}, HUMAN_ID, {
+      requester: { permission: { resource: 'devices', action: 'execute' }, scope: 'partner' },
+    });
+    expect(onlyInsert(inserted).authorizationSubject).toEqual({
+      v: 1, kind: 'user', userId: HUMAN_ID, permission: { resource: 'devices', action: 'execute' }, scope: 'partner',
+    });
+  });
+
+  it.each([
+    ['no permission named', HUMAN_ID, {}],
+    ['a requester that is not a users row', AGENT_ID, { requester: { permission: { resource: 'devices', action: 'execute' } } }],
+  ])('#5137: %s leaves the subject out', async (_label, userId, options) => {
+    mockUsersProbe([HUMAN_ID]);
+    const inserted = captureCommandInsert();
+    await queueCommand(DEVICE_ID, CommandTypes.ROLLBACK_PATCHES, {}, userId, options);
+    expect(onlyInsert(inserted)).not.toHaveProperty('authorizationSubject');
   });
 
   it('short-circuits a helper session (userId === deviceId) without probing', async () => {

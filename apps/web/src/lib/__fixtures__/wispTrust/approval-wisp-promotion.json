@@ -36,7 +36,8 @@
         "createdAt": "2026-12-05T19:41:02.199Z",
         "intentOutcome": null,
         "wispHandled": null,
-        "ticket": null
+        "ticket": null,
+        "targetDeviceList": null
       }
     ],
     "nextCursor": null

@@ -2572,6 +2572,62 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       }
     },
 
+    '/orgs/sites/{id}/applied-policies': {
+      get: {
+        operationId: 'listSiteAppliedPolicies',
+        tags: ['Organizations'],
+        summary: 'List the configuration policies that reach a site from above',
+        description: 'Active configuration policies assigned to the partner, the site\'s organization or a device group, each with the number of the site\'s devices it covers. A device group\'s policy is listed only when it covers at least one device at the site. Requires sites:read and devices:read.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The policies, partner first, then organization, then device group',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['siteId', 'deviceCount', 'rows'],
+                  properties: {
+                    siteId: { type: 'string', format: 'uuid' },
+                    deviceCount: { type: 'integer', description: 'Devices at the site' },
+                    rows: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['assignmentId', 'policy', 'level', 'group', 'roleFilter', 'osFilter', 'matchingDevices', 'features'],
+                        properties: {
+                          assignmentId: { type: 'string', format: 'uuid' },
+                          policy: {
+                            type: 'object',
+                            required: ['id', 'name'],
+                            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } }
+                          },
+                          level: { type: 'string', enum: ['partner', 'organization', 'device_group'] },
+                          group: {
+                            type: 'object',
+                            nullable: true,
+                            required: ['id', 'name'],
+                            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } }
+                          },
+                          roleFilter: { type: 'array', nullable: true, items: { type: 'string' } },
+                          osFilter: { type: 'array', nullable: true, items: { type: 'string' } },
+                          matchingDevices: { type: 'integer' },
+                          features: { type: 'array', items: { type: 'string' } }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '503': { description: 'Counting the devices took too long; try again' }
+        }
+      }
+    },
+
     // ============================================
     // DEVICE ENDPOINTS
     // ============================================
@@ -2755,7 +2811,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 schema: {
                   type: 'object',
                   properties: {
-                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
+                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, keyParked (a deploy key parked the source, now or before it was assigned out: a technician\'s hint-only reattach of it needs a full partner admin), and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
                     candidates: {
                       type: 'array',
                       items: {
@@ -2988,6 +3044,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                     lane: { type: 'string', enum: ['dell', 'surface', 'hp', 'lenovo'], nullable: true },
                     status: { type: 'object', nullable: true, additionalProperties: true, description: 'The last run; null when none has been recorded' },
                     gates: { type: 'object', additionalProperties: { type: 'string', enum: ['open', 'closed'] } },
+                    notRunReason: { type: 'string', enum: ['restart_never', 'window_too_short'], nullable: true, description: 'Why a policy that reaches the device and turns this vendor on still sends it no scheduled run, whether or not its categories are open. `restart_never`: the policy never restarts, and every category it asks for needs a restart. `window_too_short`: no run of this vendor fits the window (Dell needs at least 3 hours). Null otherwise' },
                   },
                 },
               },

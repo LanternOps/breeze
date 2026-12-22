@@ -4,17 +4,26 @@
  * the `softwareRemoval` projection of `POST /devices/query`, with a short hint
  * derived from the stored (redacted) agent reason and the reason itself as the
  * cell's title. The server keeps no hint of its own, so the hint is only
- * offered for reasons this module recognizes.
+ * offered for reasons softwareRemovalReasonHint recognizes; the server cuts a
+ * long reason so that it still gets its hint (#14839). An uninstall a software policy
+ * queued by itself (keep removing) belongs to no removal and is said on its
+ * own line of the cell (#14796); one that a maintenance window holds says so,
+ * with the time the window ends (#14841).
  */
 import {
-  SOFTWARE_REMOVAL_TARGET_STATUSES,
+  SOFTWARE_REMOVAL_AUTOMATIC_STATES,
+  SOFTWARE_REMOVAL_DEVICE_STATES,
+  softwareRemovalReasonHint,
   type DeviceListSoftwareRemovalProjection,
   type FilterFieldDefinition,
   type FilterOperator,
-  type SoftwareRemovalTargetStatus,
+  type SoftwareRemovalAutomaticState,
+  type SoftwareRemovalDeviceState,
+  type SoftwareRemovalReasonHint,
 } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { i18n } from '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { ListColumn } from '../../shared/list/types';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 
@@ -31,40 +40,23 @@ export function softwareRemovalInclude(name: string, vendor: string | null | und
 
 export function removalOf(row: DeviceRow): DeviceListSoftwareRemovalProjection | null {
   const value = row.projections?.softwareRemoval as DeviceListSoftwareRemovalProjection | undefined;
-  return value && value.status ? value : null;
+  return value && (value.status || value.automatic) ? value : null;
 }
 
-export type RemovalHint =
-  | 'noSilentUninstaller'
-  | 'accessDenied'
-  | 'unsupported'
-  | 'stillPresent'
-  | 'timedOut'
-  | 'notFound'
-  | 'deviceLeft'
-  | 'expired';
+export type RemovalHint = SoftwareRemovalReasonHint | 'deviceLeft' | 'expired';
 
-const HINT_PATTERNS: Array<[RemovalHint, RegExp]> = [
-  ['noSilentUninstaller', /refusing to guess silent switches|no QuietUninstallString/i],
-  ['stillPresent', /still present/i],
-  ['accessDenied', /access is denied|access denied|permission denied|operation not permitted/i],
-  ['unsupported', /\b(?:unsupported|not supported) on\b/i],
-  ['timedOut', /timed out|\btimeout\b/i],
-  ['notFound', /no installed package|no package found|could not find|not found/i],
-];
+const HINTED_STATUSES: ReadonlySet<SoftwareRemovalDeviceState> = new Set(['failed', 'expired', 'cancelled']);
 
-const HINTED_STATUSES: ReadonlySet<SoftwareRemovalTargetStatus> = new Set(['failed', 'expired', 'cancelled']);
-
-/** A short explanation of why a removal did not finish, or null when the reason is not one this module recognizes. */
-export function removalHint(status: SoftwareRemovalTargetStatus | null, reason: string | null): RemovalHint | null {
+/** A short explanation of why a removal did not finish, or null when the reason is not a recognized one. */
+export function removalHint(status: SoftwareRemovalDeviceState | null, reason: string | null): RemovalHint | null {
   if (!status || !HINTED_STATUSES.has(status)) return null;
   if (reason?.trim() === DEVICE_LEFT_REASON) return 'deviceLeft';
   if (status === 'expired') return 'expired';
   if (!reason) return null;
-  return HINT_PATTERNS.find(([, pattern]) => pattern.test(reason))?.[0] ?? null;
+  return softwareRemovalReasonHint(reason);
 }
 
-function hintLabel(hint: RemovalHint): string {
+export function hintLabel(hint: RemovalHint): string {
   switch (hint) {
     case 'noSilentUninstaller': return i18n.t('policies:software.removal.hints.noSilentUninstaller');
     case 'accessDenied': return i18n.t('policies:software.removal.hints.accessDenied');
@@ -78,12 +70,13 @@ function hintLabel(hint: RemovalHint): string {
 }
 
 /** The column passes the app's `i18n.t`; the filter factory passes the page's own `t`. */
-export function removalStatusLabel(status: SoftwareRemovalTargetStatus, t: TFunction): string {
+export function removalStatusLabel(status: SoftwareRemovalDeviceState, t: TFunction): string {
   switch (status) {
     case 'queued': return t('policies:software.removal.status.queued');
     case 'running': return t('policies:software.removal.status.running');
     case 'uninstalled': return t('policies:software.removal.status.uninstalled');
     case 'removed': return t('policies:software.removal.status.removed');
+    case 'found_again': return t('policies:software.removal.status.found_again');
     case 'still_present': return t('policies:software.removal.status.still_present');
     case 'failed': return t('policies:software.removal.status.failed');
     case 'expired': return t('policies:software.removal.status.expired');
@@ -92,11 +85,21 @@ export function removalStatusLabel(status: SoftwareRemovalTargetStatus, t: TFunc
   }
 }
 
-const TONE: Partial<Record<SoftwareRemovalTargetStatus, string>> = {
+function automaticLabel(state: SoftwareRemovalAutomaticState): string {
+  switch (state) {
+    case 'queued': return i18n.t('policies:software.removal.automatic.queued');
+    case 'waiting': return i18n.t('policies:software.removal.automatic.waiting');
+    case 'running': return i18n.t('policies:software.removal.automatic.running');
+    case 'failed': return i18n.t('policies:software.removal.automatic.failed');
+  }
+}
+
+const TONE: Partial<Record<SoftwareRemovalDeviceState, string>> = {
   failed: 'text-destructive',
   still_present: 'text-destructive',
   expired: 'text-destructive',
   removed: 'text-success',
+  found_again: 'text-warning',
 };
 
 export function softwareRemovalColumn(): ListColumn<DeviceRow> {
@@ -108,19 +111,27 @@ export function softwareRemovalColumn(): ListColumn<DeviceRow> {
     testId: 'device-col-software-removal',
     cell: (row) => {
       const removal = removalOf(row);
-      if (!removal?.status) {
+      if (!removal) {
         return <span data-testid="software-removal-state" className="text-muted-foreground">-</span>;
       }
-      const status = removal.status;
+      const { status, automatic } = removal;
       // A queued uninstall on an offline device waits for its next check-in.
       const label = status === 'queued' && row.status === 'offline'
         ? i18n.t('policies:software.removal.status.waiting')
-        : removalStatusLabel(status, i18n.t);
+        : status && removalStatusLabel(status, i18n.t);
       const hint = removalHint(status, removal.reason);
       return (
         <span data-testid="software-removal-state" title={removal.reason ?? undefined} className="block min-w-0">
-          <span className={`block ${TONE[status] ?? ''}`}>{label}</span>
+          {status && <span className={`block ${TONE[status] ?? ''}`}>{label}</span>}
           {hint && <span className="block text-xs text-muted-foreground">{hintLabel(hint)}</span>}
+          {automatic && (
+            <span className={`block ${automatic === 'failed' ? 'text-destructive' : ''}`}>{automaticLabel(automatic)}</span>
+          )}
+          {automatic === 'waiting' && removal.automaticUntil && (
+            <span className="block text-xs text-muted-foreground">
+              {i18n.t('policies:software.removal.automatic.windowEnds', { time: formatDateTime(removal.automaticUntil) })}
+            </span>
+          )}
         </span>
       );
     },
@@ -131,7 +142,11 @@ export function softwareRemovalColumn(): ListColumn<DeviceRow> {
 
 const STATUS_OPERATORS: FilterOperator[] = ['in', 'notIn', 'equals', 'notEquals', 'isNull', 'isNotNull'];
 
-/** The projection's filter field (`deviceListQuery/projections/softwareRemoval.ts` in the API), labelled with the page's `t`. */
+/**
+ * The projection's filter fields (`deviceListQuery/projections/softwareRemoval.ts`
+ * in the API), labelled with the page's `t`. `removed` is not offered: every
+ * device of the drawer's list reports the application.
+ */
 export function softwareRemovalFilterFields(t: TFunction<'policies'>): FilterFieldDefinition[] {
   return [{
     key: 'softwareRemoval.status',
@@ -139,7 +154,17 @@ export function softwareRemovalFilterFields(t: TFunction<'policies'>): FilterFie
     category: 'software',
     type: 'enum',
     operators: STATUS_OPERATORS,
-    enumValues: [...SOFTWARE_REMOVAL_TARGET_STATUSES],
-    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_TARGET_STATUSES.map((s) => [s, removalStatusLabel(s, t)])),
+    enumValues: SOFTWARE_REMOVAL_DEVICE_STATES.filter((s) => s !== 'removed'),
+    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_DEVICE_STATES.map((s) => [s, removalStatusLabel(s, t)])),
+  }, {
+    key: 'softwareRemoval.automatic',
+    label: t('policies:software.removal.automatic.label'),
+    category: 'software',
+    type: 'enum',
+    operators: STATUS_OPERATORS,
+    enumValues: [...SOFTWARE_REMOVAL_AUTOMATIC_STATES],
+    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_AUTOMATIC_STATES.map((s) => [
+      s, s === 'waiting' ? t('policies:software.removal.status.waitingForWindow') : removalStatusLabel(s, t),
+    ])),
   }];
 }

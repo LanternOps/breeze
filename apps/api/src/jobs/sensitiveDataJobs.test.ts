@@ -468,6 +468,7 @@ describe('processDispatchScan manual ownership fence', () => {
       payload: expect.objectContaining({ scanId: scan.id }),
       expectedOrgId: scan.orgId,
       userId: scan.requestedBy,
+      requesterSession: true,
     }));
   });
 

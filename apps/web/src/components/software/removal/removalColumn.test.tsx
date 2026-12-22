@@ -1,9 +1,11 @@
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { SOFTWARE_REMOVAL_TARGET_STATUSES, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
+import { SOFTWARE_REMOVAL_DEVICE_STATES, shortenSoftwareRemovalReason, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
 import { summary } from '../../devices/list/deviceListTestKit';
 import type { DeviceRow } from '../../../lib/deviceList/types';
+import { LONG_NO_SILENT_UNINSTALLER_REASON } from './longReason.fixture';
 import {
   SOFTWARE_REMOVAL_COLUMN_ID,
   removalHint,
@@ -48,9 +50,37 @@ describe('the Removal column', () => {
       .toBe('CancelledThe device is no longer in this organization');
   });
 
+  it('a reason the server cut for its length still gets its hint (#14839)', () => {
+    // As the API stores it (REMOVAL_RESULT_SUMMARY_MAX).
+    const stored = shortenSoftwareRemovalReason(LONG_NO_SILENT_UNINSTALLER_REASON, 500);
+    expect(stored).not.toBe(LONG_NO_SILENT_UNINSTALLER_REASON);
+
+    expect(cell(row({ status: 'failed', reason: stored })))
+      .toEqual({ text: 'FailedNo silent uninstaller: remove it by hand or with a script', title: stored });
+  });
+
   it('draws a dash for a device no removal targeted', () => {
     expect(cell(row(null)).text).toBe('-');
     expect(cell(row({ status: null })).text).toBe('-');
+  });
+
+  it('a device where the application came back reads Found again, not Removed (#14796)', () => {
+    expect(cell(row({ status: 'found_again' })).text).toBe('Found again');
+  });
+
+  it('shows the automatic uninstall, alone or under the state of a person\'s removal (#14796)', () => {
+    expect(cell(row({ status: null, automatic: 'queued' })).text).toBe('Automatic uninstall queued');
+    expect(cell(row({ status: null, automatic: 'running' })).text).toBe('Automatic uninstall running');
+    expect(cell(row({ status: 'found_again', automatic: 'failed' })).text).toBe('Found againAutomatic uninstall failed');
+  });
+
+  it('says the automatic uninstall waits for a maintenance window, and until when (#14841)', () => {
+    const automaticUntil = '2026-12-22T14:00:00.000Z';
+    expect(cell(row({ status: null, automatic: 'waiting', automaticUntil })).text)
+      .toBe(`Automatic uninstall waiting for a maintenance windowWindow ends ${formatDateTime(automaticUntil)}`);
+    expect(cell(row({ status: null, automatic: 'waiting', automaticUntil: null })).text).toBe('Automatic uninstall waiting for a maintenance window');
+    const [, automatic] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
+    expect(automatic!.enumLabels?.waiting).toBe('Waiting for a maintenance window');
   });
 
   it('derives a hint only from reasons it recognizes', () => {
@@ -73,14 +103,19 @@ describe('the Removal column', () => {
     expect(column.exportValue?.(row({ status: 'failed' }))).toBe('failed');
   });
 
-  it('offers a filter on the removal state with a label for every state', () => {
-    const [field] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
-    expect(field).toMatchObject({ key: 'softwareRemoval.status', type: 'enum', label: 'Removal' });
-    expect(field!.enumValues).toEqual([...SOFTWARE_REMOVAL_TARGET_STATUSES]);
-    for (const status of SOFTWARE_REMOVAL_TARGET_STATUSES) {
-      expect(field!.enumLabels?.[status]).toBeTruthy();
-      expect(field!.enumLabels?.[status]).not.toContain('software.removal');
+  it('offers filters on the removal state and the automatic uninstall, with a label for every value', () => {
+    const [state, automatic] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
+    expect(state).toMatchObject({ key: 'softwareRemoval.status', type: 'enum', label: 'Removal' });
+    // The list holds devices that report the application, so "removed" never matches one.
+    expect(state!.enumValues).toEqual(SOFTWARE_REMOVAL_DEVICE_STATES.filter((s) => s !== 'removed'));
+    expect(automatic).toMatchObject({ key: 'softwareRemoval.automatic', type: 'enum', label: 'Automatic uninstall' });
+    expect(automatic!.enumValues).toEqual(['queued', 'waiting', 'running', 'failed']);
+    for (const [field, values] of [[state!, SOFTWARE_REMOVAL_DEVICE_STATES], [automatic!, ['queued', 'waiting', 'running', 'failed']]] as const) {
+      for (const value of values) {
+        expect(field.enumLabels?.[value]).toBeTruthy();
+        expect(field.enumLabels?.[value]).not.toContain('software.removal');
+      }
+      expect(field.operators).toEqual(['in', 'notIn', 'equals', 'notEquals', 'isNull', 'isNotNull']);
     }
-    expect(field!.operators).toEqual(['in', 'notIn', 'equals', 'notEquals', 'isNull', 'isNotNull']);
   });
 });

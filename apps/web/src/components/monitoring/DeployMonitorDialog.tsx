@@ -6,6 +6,9 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
+import { useListLoad, type ListLoadResult } from './useListLoad';
+import ListLoadNotice from './ListLoadNotice';
 
 type ConfigPolicy = { id: string; name: string };
 type Site = { id: string; name: string };
@@ -13,6 +16,18 @@ type Group = { id: string; name: string; ownerScope?: 'organization' | 'partner'
 type MonitorOption = { id: string; name: string; orgId: string | null };
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+
+/** Every active policy: the route answers 25 by default and at most 100. */
+async function loadActivePolicies(): Promise<ListLoadResult<ConfigPolicy>> {
+  let truncated = false;
+  const data = await fetchAllPages<ConfigPolicy>(async (page, limit) => {
+    const response = await fetchWithAuth(`/configuration-policies?status=active&limit=${limit}&page=${page}`);
+    if (!response.ok) throw new ListFetchError(response.status, `Policies read failed (status ${response.status})`);
+    return response.json();
+  }, { strictShape: true, onTruncated: () => { truncated = true; } });
+  if (data === null) throw new Error('Policies response was empty');
+  return { data, truncated };
+}
 
 type TargetLevel = 'organization' | 'site' | 'device_group';
 
@@ -67,7 +82,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   const canDeployPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const organizationTargetId = monitorOrgId ?? currentOrgId ?? null;
   const [mode, setMode] = useState<'existing' | 'new'>(preselectedGroupId ? 'new' : 'existing');
-  const [policies, setPolicies] = useState<ConfigPolicy[]>([]);
+  const policies = useListLoad(loadActivePolicies, open);
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsError, setGroupsError] = useState<string>();
@@ -80,10 +95,6 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
 
   useEffect(() => {
     if (!open) return;
-    void fetchWithAuth('/configuration-policies?status=active')
-      .then((res) => (res.ok ? res.json() : { data: [] }))
-      .then((data) => setPolicies(Array.isArray(data?.data) ? data.data : []))
-      .catch(() => setPolicies([]));
     void fetchAllSites<Site>('/orgs/sites')
       .then((list) => setSites(list))
       .catch(() => setSites([]));
@@ -238,7 +249,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
             />
             {t('deploy.existingPolicy')}
           </label>
-          {mode === 'existing' && (
+          {mode === 'existing' && <>
             <select
               data-testid="deploy-monitor-existing-select"
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -246,13 +257,14 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
               onChange={(e) => setSelectedPolicyId(e.target.value)}
             >
               <option value="">{t('deploy.selectPolicy')}</option>
-              {policies.map((policy) => (
+              {policies.data.map((policy) => (
                 <option key={policy.id} value={policy.id}>
                   {policy.name}
                 </option>
               ))}
             </select>
-          )}
+            <ListLoadNotice list={policies} failedText={t('deploy.errors.loadPolicies')} testId="deploy-monitor-policies" />
+          </>}
         </div>
 
         <div className="space-y-2">

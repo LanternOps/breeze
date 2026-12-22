@@ -77,7 +77,7 @@ The **Move to Flows** column on the **Jobs** page shows how each Job would move:
 7. **Set the failure policy.** Choose what happens if an action fails:
    - **Stop Execution** -- abort immediately.
    - **Continue** -- proceed with remaining actions.
-   - **Notify & Continue** -- send a failure notification to a selected channel and continue.
+   - **Notify & Continue** -- send a failure notification to a selected channel and continue. At least one channel is required.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -124,14 +124,14 @@ An automation can target saved [device groups](/features/device-groups/). In **D
 
 ## Managing Automations
 
-The Automations list page displays all automations in a table with columns for name, trigger type, last run time, status, and an enabled toggle. Partner-wide automations show a **Partner-wide** badge next to their name.
+The Automations list page displays all automations in a table with columns for name, trigger type, last run time, and an enabled toggle. Partner-wide automations show a **Partner-wide** badge next to their name.
 
 - **Search and filter.** Use the search bar to find automations by name or description. Filter by trigger type (Schedule, Event, Webhook, Manual) or by status (Enabled / Disabled).
 - **Enable or disable.** Toggle the switch in the Enabled column. Disabled automations do not fire on schedule or in response to events.
 - **Run manually.** Click the play button next to any enabled automation to trigger it immediately.
 - **Edit.** Click the pencil icon to open the automation editor and modify triggers, conditions, actions, or failure policies.
 - **Delete.** Open the three-dot menu and select **Delete**. A confirmation dialog appears before the automation is removed.
-- **View run history.** Open the three-dot menu and select **Run History**, or click "View history" under the status column.
+- **View run history.** Open the three-dot menu and select **Run History** to see the state of each run.
 
 ---
 

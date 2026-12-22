@@ -114,7 +114,9 @@ suite alert sources apps/api/src/routes/alert*
 suite alert sources apps/api/src/jobs/alert*
 # import evidence: owned by another suite and imported by a test here
 suite alert sources apps/api/src/jobs/automationWorker.ts
+suite alert sources apps/api/src/services/deviceHierarchy.ts
 suite alert sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
+suite alert sources apps/api/src/services/devicePolicySet.ts
 suite alert sources apps/api/src/services/flows/flowExecutionContext.ts
 suite alert sources apps/api/src/services/metricAnomalyPromotion.ts
 suite alert sources apps/api/src/services/orgMerge.ts
@@ -274,6 +276,7 @@ suite network sources apps/api/src/jobs/alertWorker.ts
 suite network sources apps/api/src/routes/devices/network.ts
 suite network sources apps/api/src/services/alertConditions/handlers/networkCheck.ts
 suite network sources apps/api/src/services/alertService.ts
+suite network sources apps/api/src/services/alertSweepEligibility.ts
 suite network sources apps/api/src/services/orgMerge.ts
 suite network sources apps/api/src/services/partnerTrust.commands.ts
 suite network sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
@@ -451,6 +454,7 @@ suite software tests apps/api/src/__tests__/integration/software[!a-z0-9]*
 suite software sources apps/api/src/services/software*
 # softwareRemovalAiIntent.integration.test.ts imports it directly (the tool's permission check)
 suite software sources apps/api/src/services/aiGuardrails.ts
+suite software sources apps/api/src/services/aiTools.ts
 suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
 suite software sources apps/api/src/services/fleetDeployment*
@@ -458,6 +462,10 @@ suite software sources apps/api/src/services/fleetDeployment*
 suite software sources apps/api/src/services/aiToolsCompliance.ts
 suite software sources apps/api/src/services/aiToolsPolicyPrereqs.ts
 suite software sources apps/api/src/routes/agentWs.ts
+# softwareRemovalHeldAutomatic.integration.test.ts reads the drawer's list through it
+suite software sources apps/api/src/routes/devices.ts
+# softwareRemovalAtomicity.integration.test.ts records the pushes there
+suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts

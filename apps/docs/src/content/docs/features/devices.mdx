@@ -21,6 +21,8 @@ The page address carries the view — filters, search, device class, sort, page 
 
 The rows on the page update as devices come online or go offline. When the change affects which devices the list holds (a device enrolls, or a status filter is applied), a **The list has changed.** notice offers **Refresh** instead of moving rows under you.
 
+The guest VMs of a VM host are drawn under their host when both are on the same page, and the host says how many of its guests are not (for example **+3 not on this page**), with a link to its **Linked Profiles** tab, which lists them all.
+
 ### Columns
 
 The list shows a compact set of columns by default — hostname, class, organization, site, OS, role, status, **Attention** (v0.124.0: the device's open alerts by severity and open tickets, or **Nothing open**), CPU, RAM, and last seen. Many more columns are available but hidden until you enable them through the **Columns** chooser in the list toolbar (v0.124.0: type to filter the column list by name), including:
@@ -528,6 +530,17 @@ A queued action that reaches its deadline without the device coming back expires
 undelivered and is reported as expired — it never sits pending forever, and it
 never runs late enough to surprise someone. Self-hosters can tune all three
 deadlines; see [Environment Variables](/deploy/environment/#feature-flags).
+
+When the device picks up a queued action, Breeze checks the access of the person
+who asked for it again. This applies to scripts, restarts, software installs and
+removals, patch scans, installs and rollbacks, disk scans and cleanup, **Scan
+now**, vault sync, inventory refreshes and messages to the user. If that person
+no longer has the permission the action needs, or access to the device's
+organization or site, the action is cancelled instead of delivered. The command
+history shows the reason `authorization_revoked` (`scope_changed` for scripts,
+restarts, software and patch installs), and the cancel is in the audit log as
+`device_command.claim_cancelled`. Someone who has the permission can queue it
+again.
 
 <Aside type="note">
   Interactive work is deliberately **not** queued. Anything where you are waiting

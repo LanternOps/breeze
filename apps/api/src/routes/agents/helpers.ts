@@ -41,6 +41,7 @@ import {
   recordSoftwareRemediationDecision
 } from '../metrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { capturedRequesterStillAuthorized, capturedSessionScope } from '../../services/commandAuthorizationSubject';
 import { followUpAfterCommit } from '../../services/commandResultFollowUp';
 import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { releaseFilesystemScanGenerationForCommand } from '../../services/filesystemScanGenerationRelease';
@@ -1315,9 +1316,10 @@ export type SoftwareUninstallEndedWithoutResult = 'cancelled' | 'expired' | 'tim
 const SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress', 'failed'] as const;
 
 /**
- * #14640 W1: a policy uninstall whose command ended without a result (cancelled
- * before delivery, expired undelivered, or timed out) settles its compliance
- * row to `failed` with the reason. Otherwise nothing ever moves the row off
+ * #14640 W1: a policy uninstall whose command ended without a result (expired
+ * undelivered, or timed out) settles its compliance row to `failed` with the
+ * reason; a cancelled one goes back to `none` instead (#14794, see
+ * settleCancelledSoftwareUninstall). Otherwise nothing ever moves the row off
  * `pending`, and the compliance pass reads `pending` as in progress, so the
  * title is never queued again.
  *
@@ -1356,6 +1358,7 @@ export async function settleSoftwareUninstallWithoutResult(
   const [row] = await executor
     .select({
       id: softwareComplianceStatus.id,
+      deviceId: softwareComplianceStatus.deviceId,
       remediationStatus: softwareComplianceStatus.remediationStatus,
       remediationErrors: softwareComplianceStatus.remediationErrors,
     })
@@ -1369,6 +1372,8 @@ export async function settleSoftwareUninstallWithoutResult(
   if (!row || !(SETTLEABLE_UNINSTALL_STATUSES as readonly string[]).includes(row.remediationStatus ?? '')) {
     return false;
   }
+
+  if (input.status === 'cancelled') return settleCancelledSoftwareUninstall(executor, row, input.commandId);
 
   const existingErrors = Array.isArray(row.remediationErrors) ? row.remediationErrors : [];
   const entry = {
@@ -1393,6 +1398,59 @@ export async function settleSoftwareUninstallWithoutResult(
   if (updated.length === 0) return false;
 
   recordSoftwareRemediationDecision('command_settled_without_result');
+  return true;
+}
+
+/** The row statuses a cancel moves back to `none` (#14794). */
+const CANCEL_SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress'] as const;
+
+/**
+ * #14794: a cancel is not a failure. The command never reached the device (a
+ * policy save that stops removing, Clear, Approve, Stop removing, or a
+ * claim-time re-check), so the row goes back to `none` and the attempt the
+ * remediation worker counted when it queued the command is given back: a
+ * cancel never brings the device closer to "Gave up". Nothing is appended to
+ * `remediation_errors`; the command keeps its own cancel reason.
+ *
+ * Settled once, by the last of the row's commands: while another of its
+ * uninstalls is still queued or on the device, the row keeps waiting on that
+ * one (the remediation worker counts one attempt per job, however many titles
+ * it queued). A row a result already settled `failed` keeps its failure and
+ * its attempt. The attempt stamp is left alone, so the cooldown runs from the
+ * dispatch.
+ */
+async function settleCancelledSoftwareUninstall(
+  executor: Pick<typeof db, 'select' | 'update'>,
+  row: { id: string; deviceId: string },
+  commandId: string,
+): Promise<boolean> {
+  const [stillInFlight] = await executor
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, row.deviceId),
+      eq(deviceCommands.type, softwareUninstallCommandType),
+      inArray(deviceCommands.status, ['pending', 'sent']),
+      sql`${deviceCommands.payload} ->> 'complianceStatusId' = ${row.id}`,
+      sql`${deviceCommands.id} <> ${commandId}`,
+    ))
+    .limit(1);
+  if (stillInFlight) return false;
+
+  const updated = await executor
+    .update(softwareComplianceStatus)
+    .set({
+      remediationStatus: 'none',
+      uninstallRemediationAttempts: sql`GREATEST(${softwareComplianceStatus.uninstallRemediationAttempts} - 1, 0)`,
+    })
+    .where(and(
+      eq(softwareComplianceStatus.id, row.id),
+      inArray(softwareComplianceStatus.remediationStatus, [...CANCEL_SETTLEABLE_UNINSTALL_STATUSES]),
+    ))
+    .returning({ id: softwareComplianceStatus.id });
+  if (updated.length === 0) return false;
+
+  recordSoftwareRemediationDecision('command_cancelled');
   return true;
 }
 
@@ -2128,6 +2186,26 @@ export async function handleFilesystemAnalysisCommandResult(
     return;
   }
 
+  // #5137: the next step is queued on the strength of whoever started the scan,
+  // maybe hours ago, so their access is checked again first. If they have since
+  // lost it, the chain stops here and keeps what it found. If that cannot be
+  // read, the step waits for the heartbeat claim, which decides.
+  let requesterChecked = true;
+  try {
+    if (!(await capturedRequesterStillAuthorized(db, command.deviceId, command.authorizationSubject))) {
+      console.info('[agents] filesystem scan not continued: its requester no longer has access', {
+        commandId: command.id, deviceId: command.deviceId,
+      });
+      return;
+    }
+  } catch (err) {
+    requesterChecked = false;
+    console.error('[agents] could not re-check the requester of a filesystem scan; leaving the next step to the heartbeat', {
+      commandId: command.id, deviceId: command.deviceId, error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+
   const nextPayload: Record<string, unknown> = {
     ...(isObject(payload) ? payload : {}),
     path: scanPath,
@@ -2144,7 +2222,9 @@ export async function handleFilesystemAnalysisCommandResult(
     nextPayload,
     {
       userId: command.createdBy ?? undefined,
-      preferHeartbeat: false,
+      requesterSession: Boolean(command.authorizationSubject),
+      requesterScope: capturedSessionScope(command.authorizationSubject),
+      preferHeartbeat: !requesterChecked,
       deferDelivery: true,
     }
   );
@@ -2176,6 +2256,7 @@ export async function handleFilesystemAnalysisCommandResult(
     payload: nextPayload,
     status: 'pending',
     createdBy: command.createdBy,
+    authorizationSubject: command.authorizationSubject,
   }).returning({ id: deviceCommands.id });
 
   if (fallbackCommand) {

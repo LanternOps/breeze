@@ -12,6 +12,7 @@ import { ListCards } from './ListCards';
 import { ListPager } from './ListPager';
 import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
 import { ListTable, resolveColumns } from './ListTable';
+import { StateRegion } from '../states/StateRegion';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { ListSort } from './parts';
 import type {
@@ -131,6 +132,13 @@ export interface ObjectListProps<Row, Q = unknown> {
    * "all matching" selection is left as it is. Absent: the page as loaded.
    */
   arrangeRows?(rows: Row[]): ArrangedRow<Row>[];
+  /**
+   * The text for `count` rows of the page that `arrangeRows` left out and an
+   * "all matching" selection still includes (#14316): the server's set does not
+   * know what the browser folds away. Shown beside the "all matching" offer,
+   * and in the bulk bar once it is chosen. Absent: neither says anything.
+   */
+  hiddenMatchingNote?(count: number): string;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
   /**
@@ -190,6 +198,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     openRowOnEnter,
     liveRow,
     arrangeRows,
+    hiddenMatchingNote,
     onForbiddenChange,
     defaultSort,
     sortAllowed,
@@ -466,7 +475,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   if (orgRequired) view = { kind: 'orgRequired' };
   else if (data.error?.kind === 'forbidden') view = { kind: 'forbidden', message: data.error.message || undefined };
   else if (data.error?.kind === 'timeout') view = { kind: 'timeout', message: data.error.message };
-  else if (data.error) view = { kind: 'error', message: data.error.message };
+  else if (data.error) view = { kind: 'error', message: data.error.message, retryable: data.error.kind !== 'invalid' };
   else if (!data.loaded) view = { kind: 'loading' };
   else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
     view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
@@ -514,6 +523,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     : undefined;
 
   const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.
+  const hiddenMatching =
+    selection.selection.mode === 'matching' ? leftOut.filter((row) => selection.isSelected(getRowId(row))).length : leftOut.length;
+  const matchingNote = hiddenMatching > 0 ? hiddenMatchingNote?.(hiddenMatching) : undefined;
   const offerMatching =
     rowSelection &&
     source.kind === 'server' &&
@@ -576,6 +589,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           >
             {t('list.selection.selectAllMatching', { count: data.total ?? 0, formatted: formatNumber(data.total ?? 0) })}
           </button>
+          {matchingNote && <span data-testid={`${testId}-matching-note`}>{matchingNote}</span>}
         </p>
       )}
 
@@ -588,55 +602,58 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
+          note={selection.selection.mode === 'matching' ? matchingNote : undefined}
           inlineCount={bulkInlineCount}
           testId={`${testId}-bulk`}
         />
       )}
 
-      {view ? (
-        <ListStates
-          state={view}
-          columnCount={shown.length + 1}
-          overrides={states}
-          onRetry={data.retry}
-          onClearFilters={userFiltered ? clearFilters : undefined}
-          testId={`${testId}-state`}
-        />
-      ) : renderBody ? (
-        renderBody(drawnRows)
-      ) : (
-        <ListTable
-          label={label}
-          columns={shown}
-          rows={drawnRows}
-          getRowId={getRowId}
-          sort={sort}
-          onSort={setSort}
-          total={data.total}
-          offset={(hash.page - 1) * pageSize}
-          selection={drawnSelection}
-          renderRowActions={renderRowActions}
-          busy={dimmed}
-          rowLayout={rowLayout}
-          tbodyRef={roving.tbodyRef}
-          onBodyKeyDown={roving.onBodyKeyDown}
-          onBodyFocus={roving.onBodyFocus}
-          cards={
-            <ListCards
-              columns={shown}
-              rows={drawnRows}
-              getRowId={getRowId}
-              sort={sort}
-              onSortChange={setCardSort}
-              selection={drawnSelection}
-              renderRowActions={renderRowActions}
-              rowLayout={rowLayout}
-              testId={`${testId}-cards`}
-            />
-          }
-          testId={`${testId}-table`}
-        />
-      )}
+      <StateRegion label={label}>
+        {view ? (
+          <ListStates
+            state={view}
+            columnCount={shown.length + 1}
+            overrides={states}
+            onRetry={data.retry}
+            onClearFilters={userFiltered ? clearFilters : undefined}
+            testId={`${testId}-state`}
+          />
+        ) : renderBody ? (
+          renderBody(drawnRows)
+        ) : (
+          <ListTable
+            label={label}
+            columns={shown}
+            rows={drawnRows}
+            getRowId={getRowId}
+            sort={sort}
+            onSort={setSort}
+            total={data.total}
+            offset={(hash.page - 1) * pageSize}
+            selection={drawnSelection}
+            renderRowActions={renderRowActions}
+            busy={dimmed}
+            rowLayout={rowLayout}
+            tbodyRef={roving.tbodyRef}
+            onBodyKeyDown={roving.onBodyKeyDown}
+            onBodyFocus={roving.onBodyFocus}
+            cards={
+              <ListCards
+                columns={shown}
+                rows={drawnRows}
+                getRowId={getRowId}
+                sort={sort}
+                onSortChange={setCardSort}
+                selection={drawnSelection}
+                renderRowActions={renderRowActions}
+                rowLayout={rowLayout}
+                testId={`${testId}-cards`}
+              />
+            }
+            testId={`${testId}-table`}
+          />
+        )}
+      </StateRegion>
 
       {data.loaded && !view && (
         <ListPager

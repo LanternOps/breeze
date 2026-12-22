@@ -1,7 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { devices, discoveredAssets } from '../../db/schema';
-import { resolveMonitorsForDevice } from './monitorResolver';
+import { resolveMonitorsForDevice, type MonitorResolution } from './monitorResolver';
 
 /**
  * How many of an org's devices (most recently seen first) the monitor-aware
@@ -82,12 +83,15 @@ export async function resolveNetworkCheckAlertDevice(check: {
   return orgDevice?.id ?? null;
 }
 
+/** Reads a device's monitor resolution. The sweep passes one that resolves each device once per pass (#14572). */
+export type MonitorResolutionReader = (deviceId: string) => Promise<MonitorResolution>;
+
 /**
  * Whether `monitorId` is attached — through some configuration policy — and
  * enabled for `deviceId`. `device_missing` and a disabled winner are both "no".
  */
-async function monitorResolvesForDevice(monitorId: string, deviceId: string): Promise<boolean> {
-  const resolution = await resolveMonitorsForDevice(deviceId);
+async function monitorResolvesForDevice(monitorId: string, deviceId: string, resolve: MonitorResolutionReader): Promise<boolean> {
+  const resolution = await resolve(deviceId);
   if (resolution.kind !== 'resolved') return false;
   return resolution.monitors.some((m) => m.monitorId === monitorId && m.enabled);
 }
@@ -103,9 +107,11 @@ async function monitorResolvesForDevice(monitorId: string, deviceId: string): Pr
  * or device level reaches a subset of the org, and `getApplicableRules` only
  * evaluates a monitor rule for a device the resolver says it is enabled for.
  * Without this, an org-wide recency pick outside that subset would evaluate
- * nothing — the same silent no-alert the issue was filed for. Both the sweep
- * (which chooses where to evaluate) and the handler gate (which refuses every
- * other device) call THIS function, so they cannot disagree by construction.
+ * nothing — the same silent no-alert the issue was filed for. The sweep
+ * (which chooses where to evaluate) calls THIS function and hands its choice to
+ * the handler gate (which refuses every other device) through
+ * {@link runWithNetworkCheckAlertDevices}; outside a sweep the gate calls it
+ * itself. So they cannot disagree by construction.
  *
  * Cost: one policy resolution for the legacy pick (the common, org-level case
  * stops there); the fallback scan runs one resolution per candidate device,
@@ -115,10 +121,10 @@ export async function resolveNetworkCheckAlertDeviceForMonitor(check: {
   orgId: string;
   assetId: string | null;
   monitorId: string;
-}): Promise<string | null> {
+}, resolve: MonitorResolutionReader = (deviceId) => resolveMonitorsForDevice(deviceId)): Promise<string | null> {
   const legacyPick = await resolveNetworkCheckAlertDevice({ orgId: check.orgId, assetId: check.assetId });
   if (!legacyPick) return null;
-  if (await monitorResolvesForDevice(check.monitorId, legacyPick)) return legacyPick;
+  if (await monitorResolvesForDevice(check.monitorId, legacyPick, resolve)) return legacyPick;
 
   const candidates = await db
     .select({ id: devices.id })
@@ -129,7 +135,26 @@ export async function resolveNetworkCheckAlertDeviceForMonitor(check: {
 
   for (const candidate of candidates) {
     if (candidate.id === legacyPick) continue;
-    if (await monitorResolvesForDevice(check.monitorId, candidate.id)) return candidate.id;
+    if (await monitorResolvesForDevice(check.monitorId, candidate.id, resolve)) return candidate.id;
   }
   return null;
+}
+
+/** The alert devices one organization's sweep chose, by monitor id. */
+interface SweepAlertDevices {
+  orgId: string;
+  byMonitor: ReadonlyMap<string, string>;
+}
+
+const sweepAlertDevices = new AsyncLocalStorage<SweepAlertDevices>();
+
+/** Run `fn` with the alert devices the sweep chose for `orgId`: the verdict handler uses them instead of choosing again (#14572). */
+export function runWithNetworkCheckAlertDevices<T>(chosen: SweepAlertDevices, fn: () => Promise<T>): Promise<T> {
+  return sweepAlertDevices.run(chosen, fn);
+}
+
+/** The alert device the surrounding sweep chose; undefined outside a sweep, for another organization, or for a monitor it did not choose for. */
+export function sweepAlertDeviceFor(orgId: string, monitorId: string): string | undefined {
+  const chosen = sweepAlertDevices.getStore();
+  return chosen?.orgId === orgId ? chosen.byMonitor.get(monitorId) : undefined;
 }

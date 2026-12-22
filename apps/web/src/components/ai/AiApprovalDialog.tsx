@@ -21,7 +21,9 @@ import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
 import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
 import ApprovalContentPreview from "./ApprovalContentPreview";
-import type { AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
+import ApprovalAskReason from "./ApprovalAskReason";
+import ApprovalDeviceList from "../approvals/ApprovalDeviceList";
+import type { AiApprovalAskReason, AiApprovalDeviceList, AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { ApprovalReauthEntry } from "../approvals/ApprovalReauthField";
@@ -62,6 +64,12 @@ interface AiApprovalDialogProps {
    * subject, who a public reply emails, and the reply itself.
    */
   ticketContext?: AiApprovalTicketContext;
+  /**
+   * #14795: the devices an assistant software removal is pinned to, named by
+   * the server under the viewer's access (the rest counted), so the card lists
+   * them instead of leaving only raw ids in the collapsed parameters.
+   */
+  deviceList?: AiApprovalDeviceList;
   onApprove: () => void;
   onReject: () => void;
   /**
@@ -127,6 +135,8 @@ interface AiApprovalDialogProps {
   scriptRunContext?: AiScriptRunContext | null;
   /** W06: the call conflicts with a remembered standing instruction; shown as a red banner above the description. */
   standingInstructionConflict?: AiStandingInstructionConflict;
+  /** #11990: why a person is asked, decided by the server; shown as one line under the description. */
+  askReason?: AiApprovalAskReason;
   /** Called after a successful inline decide so the parent clears pendingApproval. */
   onIntentDecided?: () => void;
   /**
@@ -302,6 +312,7 @@ export default function AiApprovalDialog({
   input,
   deviceContext,
   ticketContext,
+  deviceList,
   onApprove,
   onReject,
   intentBacked,
@@ -312,6 +323,7 @@ export default function AiApprovalDialog({
   approvalExpiresAt,
   scriptRunContext,
   standingInstructionConflict,
+  askReason,
   onIntentDecided,
   resolution,
   policyRefusal,
@@ -672,6 +684,7 @@ export default function AiApprovalDialog({
       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
         {description}
       </p>
+      <ApprovalAskReason reason={askReason} testId={`${testIdPrefix}-ask-reason`} />
 
       {intentBacked && !canSelfDecide && !resolution && (
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -729,6 +742,10 @@ export default function AiApprovalDialog({
           or the memory Wisp will store — always visible, never only in the
           collapsed parameters below. */}
       <ApprovalContentPreview toolName={toolName} input={input} ticketContext={ticketContext} />
+
+      {deviceList && (
+        <ApprovalDeviceList list={deviceList} testId={`${testIdPrefix}-device-list`} className="mt-2 text-xs" />
+      )}
 
       {proposalId ? (
         <ScriptProposalApprovalCard

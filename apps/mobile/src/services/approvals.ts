@@ -53,6 +53,11 @@ export interface ApprovalRequest {
    * Optional: absent from older servers.
    */
   intentId?: string | null;
+  /**
+   * #14843: the devices an assistant software removal is pinned to, named for
+   * this reader. Null for every other approval; absent from older servers.
+   */
+  targetDeviceList?: ApprovalDeviceListData | null;
   status: ApprovalStatus;
   expiresAt: string;
   decidedAt: string | null;
@@ -71,6 +76,19 @@ export interface ApprovalRequest {
    */
   isRecursive: boolean;
   createdAt: string;
+}
+
+/**
+ * Mirrors `AiApprovalDeviceList` (packages/shared/src/types/ai.ts), declared
+ * here because this app takes no `@breeze/shared` dependency. `devices` holds
+ * only what the reader may see; `notViewable` and `notFound` count the rest.
+ */
+export interface ApprovalDeviceListData {
+  orgName: string | null;
+  devices: Array<{ id: string; displayName: string | null; hostname: string }>;
+  total: number;
+  notViewable: number;
+  notFound: number;
 }
 
 export type OperatorPlanProvider = 'breeze' | 'm365' | 'google';

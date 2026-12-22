@@ -91,6 +91,23 @@ describe('SoftwareRemovalDialog', () => {
     expect(lines[1]!.textContent).toContain('3');
   });
 
+  it('says how many waiting automatic uninstalls the removal replaces, over every organization (#14841)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 3), { replacesWaiting: 2 }), org(ORG_B, 'Globex', range(10, 3), { replacesWaiting: 1 }),
+    ])));
+    renderDialog({ orgId: null });
+    expect(await screen.findByTestId('software-removal-replaces-waiting')).toHaveTextContent(
+      'On 3 devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.',
+    );
+  });
+
+  it('says nothing about waiting uninstalls when there is none (#14841)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 3), { replacesWaiting: 0 })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-replaces-waiting')).toBeNull();
+  });
+
   it('organization lines use real plurals', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 1)), org(ORG_B, 'Globex', range(10, 12))])));
     renderDialog({ orgId: null });
@@ -106,6 +123,30 @@ describe('SoftwareRemovalDialog', () => {
     const more = await screen.findByTestId('software-removal-more');
     expect(more).toHaveTextContent('and 2 more devices');
     expect(more.closest('ul')).toBeNull();
+  });
+
+  it('a sample list cut by its height fades at the cut until it is scrolled to the end (#14796)', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(180);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(128);
+    try {
+      fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 12))])));
+      renderDialog();
+      const samples = await screen.findByTestId('software-removal-samples');
+      expect(screen.getByTestId('software-removal-samples-fade')).toBeInTheDocument();
+      samples.scrollTop = 52;
+      fireEvent.scroll(samples);
+      expect(screen.queryByTestId('software-removal-samples-fade')).toBeNull();
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it('a sample list that fits has no fade', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2))])));
+    renderDialog();
+    await screen.findByTestId('software-removal-samples');
+    expect(screen.queryByTestId('software-removal-samples-fade')).toBeNull();
   });
 
   it('shows count, ten samples, the offline note', async () => {
@@ -276,19 +317,46 @@ describe('SoftwareRemovalDialog', () => {
     expect(isBlocked()).toBe(true);
   });
 
-  it('says when ticked devices are past the devices one removal covers', async () => {
+  it('with a selection, asks the preview for exactly the ticked devices and reports the ones it lists nowhere (#14757)', async () => {
     fetchMock.mockResolvedValueOnce(json(preview(
-      [org(ORG_A, 'Acme', range(1, 500), { totalDevices: 640, capped: true })],
-      { totalDevices: 640, capped: true },
+      [org(ORG_A, 'Acme', [dev(601)], { skipped: { approved: 1 } })],
+      { selection: { skipped: { outside_sites: 1 }, dropped: 1 } },
     )));
-    renderDialog({ selection: { deviceIds: [dev(1), dev(600), dev(601)], rows: [] } });
-    const beyond = await screen.findByTestId('software-removal-beyond-cap');
-    expect(beyond.textContent).toContain('2');
-    expect(beyond.textContent).toContain('500');
-    expect(screen.queryByTestId('software-removal-not-in-run')).toBeNull();
+    const picked = [dev(1), dev(600), dev(601), dev(602)];
+    renderDialog({ selection: { deviceIds: picked, rows: [] } });
+    const body = await screen.findByTestId('software-removal-preview');
+    const previewCall = fetchMock.mock.calls.find(([url]) => url === '/software-inventory/remove/preview')!;
+    expect(JSON.parse(String((previewCall[1] as RequestInit).body))).toEqual({ name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, deviceIds: picked });
+    expect(dialogText()).toMatch(/from 1 device/);
+    // No cap message: the preview answered for the selection itself.
+    expect(screen.queryByTestId('software-removal-beyond-cap')).toBeNull();
+    expect(screen.getByTestId('software-removal-not-in-run').textContent).toMatch(/3 of the selected devices are not removed/);
+    // The skips describe the selection, outside-site ids included.
+    expect(within(body).getByTestId('software-removal-skip-outside_sites').textContent).toMatch(/1 device/);
+    expect(within(body).getByTestId('software-removal-skip-approved').textContent).toMatch(/1 device/);
+    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Not removed');
   });
 
-  it('with a selection, shows only hostnames and offline counts it knows, and labels skips as title-wide', async () => {
+  it('under a site, previews and removes only that site and offers no keep removing (#14786)', async () => {
+    const SITE = '33333333-3333-4333-8333-333333333333';
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), {
+      keepRemovingCoverage: { governedByDefaultBlocklist: 2, otherPolicies: [], autoUninstallAlreadyOn: false },
+    })])));
+    renderDialog({ siteId: SITE });
+    await screen.findByTestId('software-removal-preview');
+    const previewCall = fetchMock.mock.calls.find(([url]) => url === '/software-inventory/remove/preview')!;
+    expect(JSON.parse(String((previewCall[1] as RequestInit).body))).toEqual({ name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, siteId: SITE });
+    // Keep removing is an organization setting: never offered under a site.
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json({ runs: [{ runId: 'r1', orgId: ORG_A, queued: 2, skipped: 0, failed: 0 }], dropped: 0 }));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeCalls()).toHaveLength(1));
+    expect(JSON.parse(String((removeCalls()[0]![1] as RequestInit).body))).toEqual({
+      name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, siteId: SITE, deviceIds: range(1, 2),
+    });
+  });
+
+  it('with a selection, shows only hostnames and offline counts it knows, and labels skips as the selection\'s', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([
       org(ORG_A, 'Acme', range(1, 3), { samples: [], skipped: { approved: 4 } }),
     ])));
@@ -301,7 +369,7 @@ describe('SoftwareRemovalDialog', () => {
     expect(body.textContent).toContain('and 2 more devices');
     // Two selected devices were never shown in this list: their status is unknown here.
     expect(screen.queryByTestId('software-removal-offline')).toBeNull();
-    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Skipped across every device with this application');
+    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Not removed');
   });
 
   it('with a selection, removes only the selected devices the preview can remove', async () => {
@@ -444,6 +512,32 @@ describe('keep removing (#14640 W4b)', () => {
     renderDialog();
     await screen.findByTestId('software-removal-preview');
     expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+  });
+
+  const known = (over: Record<string, unknown>) => ({
+    activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
+  }) as SoftwareRemovalDialogProps['summary'];
+
+  it('says keep removing is on instead of offering it again, and does not post a tick made before it was known (#14796)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const props = { open: true, title: { name: 'Zoom', vendor: 'Zoom Video' }, orgId: ORG_A, onClose: vi.fn() };
+    const view = render(<SoftwareRemovalDialog {...props} summary={null} />);
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    view.rerender(<SoftwareRemovalDialog {...props} summary={known({ keepRemoving: true })} />);
+    expect(await screen.findByTestId('software-removal-keep-on')).toHaveTextContent('Keep removing: on');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json(queued));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeCalls()).toHaveLength(1));
+    expect(JSON.parse(String((removeCalls()[0]![1] as RequestInit).body))).not.toHaveProperty('keepRemoving');
+  });
+
+  it('does not offer keep removing for a name the server refuses it for (#14796)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog({ title: { name: 'Tool *', vendor: null }, summary: known({ refusal: 'wildcard' }) });
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    expect(confirm()).toHaveTextContent('Remove from 2 devices');
   });
 
   it('posts keepRemoving true', async () => {

@@ -565,6 +565,10 @@ softwarePoliciesRoutes.get(
           violations: softwareComplianceStatus.violations,
           lastChecked: softwareComplianceStatus.lastChecked,
           remediationStatus: softwareComplianceStatus.remediationStatus,
+          // #14794: the newest stored reason (the agent's redacted message),
+          // shown beside a failed or given-up automatic uninstall. Only the
+          // last message, not the error history.
+          lastRemediationError: sql<string | null>`${softwareComplianceStatus.remediationErrors} -> -1 ->> 'message'`,
           installRemediationStatus: softwareComplianceStatus.installRemediationStatus,
           lastInstallRemediationAttempt: softwareComplianceStatus.lastInstallRemediationAttempt,
           installRemediationAttempts: softwareComplianceStatus.installRemediationAttempts,
@@ -1034,7 +1038,7 @@ softwarePoliciesRoutes.post(
 
     let jobId: string;
     try {
-      jobId = await scheduleSoftwareComplianceCheck(policy.id, targetDeviceIds);
+      jobId = await scheduleSoftwareComplianceCheck(policy.id, targetDeviceIds, undefined, { waitForQueue: true });
     } catch (error) {
       console.error(`[softwarePolicies] Failed to schedule on-demand compliance check for policy ${id}:`, error);
       captureException(error);

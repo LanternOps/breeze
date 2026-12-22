@@ -45,7 +45,19 @@ func (c *PatchCollector) collectSystemUpdates() ([]PatchInfo, error) {
 		return nil, err
 	}
 
-	return c.parseSoftwareUpdateOutput(output), nil
+	patches := c.parseSoftwareUpdateOutput(output)
+	markMacOSMajorUpgrades(patches, installedMacOSVersion())
+	return patches, nil
+}
+
+// installedMacOSVersion is the running macOS version ("15.7.1"), or "" when
+// sw_vers fails; then no update is marked as a major upgrade.
+func installedMacOSVersion() string {
+	output, err := runCollectorOutput(collectorShortCommandTimeout, "sw_vers", "-productVersion")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
 }
 
 // parseSoftwareUpdateOutput parses the output of softwareupdate -l

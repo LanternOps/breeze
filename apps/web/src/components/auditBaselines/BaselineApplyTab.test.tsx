@@ -80,6 +80,8 @@ describe('BaselineApplyTab device options', () => {
     fireEvent.click(screen.getByRole('button', { name: /preview changes/i }));
 
     expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/device-1');
+    // The second line carries its text as a title; the device picker's row does not.
+    expect(screen.getByTitle('zzz-baseline-device')).toHaveTextContent('zzz-baseline-device');
     expect(screen.getByRole('link', { name: 'other-host' })).toHaveAttribute('href', '/devices/device-2');
   });
 

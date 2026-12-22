@@ -2,10 +2,10 @@
 // the evidence, and nothing from the candidate tree is ever executed.
 import assert from 'node:assert/strict';
 import { execFileSync as execFileSyncUnbounded } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
-import { after, test as nodeTest } from 'node:test';
+import { afterEach, test as nodeTest } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import * as gate from './ci-gate.mjs';
@@ -27,9 +27,38 @@ const test = (name, fn, options = {}) => nodeTest(name, { timeout: TEST_TIMEOUT_
 const execFileSync = (command, args, options = {}) =>
   execFileSyncUnbounded(command, args, { timeout: CHILD_TIMEOUT_MS, killSignal: 'SIGKILL', ...options });
 
+// A folder belongs to the test that made it and goes when that test ends, so a
+// run stopped early leaves only the running test's folders. None outlives its
+// test: make it inside one, never at module level or in a cross-test cache.
 const temps = [];
-after(() => temps.forEach(dir => rmSync(dir, { recursive: true, force: true })));
+afterEach(() => temps.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })));
 const tempDir = () => { const dir = mkdtempSync(join(tmpdir(), 'ci-gate-test-')); temps.push(dir); return dir; };
+// temp/remove for a fake io, which holds one folder at a time: replays ask for
+// thousands, mostly only as a child's cwd. remove empties it, so no file is left
+// for the next user of the same folder.
+const reusableTemp = () => {
+  let dir;
+  return {
+    temp: () => dir ??= tempDir(),
+    remove: used => readdirSync(used).forEach(name => rmSync(join(used, name), { recursive: true, force: true })),
+  };
+};
+
+let earlierTemp;
+test('temp folders: a test can make one', () => { earlierTemp = tempDir(); });
+test('temp folders: it is gone as soon as that test has ended', () => {
+  assert.ok(earlierTemp, 'run together with the test above');
+  assert.equal(existsSync(earlierTemp), false);
+});
+
+test('temp folders: remove empties the reused one for its next user', () => {
+  const io = reusableTemp();
+  const dir = io.temp();
+  writeFileSync(join(dir, 'left.json'), '{}');
+  io.remove(dir);
+  assert.equal(io.temp(), dir);
+  assert.deepEqual(readdirSync(dir), []);
+});
 
 // A real repository: base and head commits, head checked out in the working tree.
 function repo(baseFiles, headFiles) {
@@ -620,7 +649,7 @@ function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = n
       if (args.some(arg => unfetchable.has(arg) || unfetchable.has(arg.replace('^{commit}', '')))) throw Object.assign(Error('missing'), { status: 128 });
       return '';
     },
-    temp: () => tempDir(), remove: () => {}, read: path => readFileSync(path, 'utf8'), exists: () => true,
+    ...reusableTemp(), read: path => readFileSync(path, 'utf8'), exists: () => true,
     runIsolated: judgeIo.runIsolated, stdout: () => {}, stderr: () => {},
   };
   // prepare is replaced; everything after it (rollup, aggregator, controls) is real.
@@ -634,6 +663,13 @@ function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = n
   return { io, calls, runs, prepare, run: opts => gate.replay(io, { repository: 'o/r', limit: 50, minEvaluated: 15, widenTo: 200, prepare, ...opts }) };
 }
 const sample = (fixture, over = {}) => ({ fixture, jobs: fixture.jobs, ...over });
+
+test('temp folders: a replay reuses one, however many entries it judges', () => {
+  const { run } = fakeReplay([...Array.from({ length: 16 }, () => sample(GREEN)), sample(RED)]);
+  const before = temps.length;
+  assert.equal(run().ok, true);
+  assert.ok(temps.length - before <= 1, `folders made: ${temps.length - before}`);
+});
 
 test('replay: green and red samples agree with CI Success, every control goes red', () => {
   const { run } = fakeReplay([...Array.from({ length: 16 }, () => sample(GREEN)), sample(RED), sample(fixtures['docs-only'])]);
@@ -2177,9 +2213,9 @@ const thinCi = withThinBlock(realCi);
 const thinAggregator = gate.extractAggregator(thinCi);
 const blockOf = script => script.slice(script.indexOf('for thin_job'), script.indexOf('\ndone', script.indexOf('for thin_job')) + '\ndone'.length);
 
-test('THINNABLE: the W04 build, unit, integration and reader jobs, 28 of them; nothing always-run or never thinned', () => {
+test('THINNABLE: the W04 build, unit, integration and reader jobs, 29 of them; nothing always-run or never thinned', () => {
   const { JOB_CLASSES } = queueSelection;
-  assert.equal(thin.THINNABLE.length, 28);
+  assert.equal(thin.THINNABLE.length, 29);
   assert.deepEqual([...thin.THINNABLE].sort(), [...Object.keys(JOB_CLASSES.build), ...Object.keys(JOB_CLASSES.unit),
     ...JOB_CLASSES.integration, ...JOB_CLASSES.readers].sort());
   for (const job of [...JOB_CLASSES.always, ...JOB_CLASSES.self_gated, ...JOB_CLASSES.never_thinned]) assert.ok(!thin.THINNABLE.includes(job), job);

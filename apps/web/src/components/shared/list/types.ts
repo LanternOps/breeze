@@ -2,6 +2,7 @@
  * Types of the shared list: the generic `ObjectList` core and the presets built
  * on it. See docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, C4.
  */
+import type { LoadError } from '../states/loadError';
 import type {
   DeviceListReviewTarget,
   DeviceRowClass,
@@ -87,7 +88,10 @@ export interface Page<Row> {
   classCounts?: Record<string, number>;
 }
 
-/** What a server source rejects with, so the list can pick its state. */
+/**
+ * What a server source rejects with, so the list can pick its state. The
+ * shared `LoadError` (`shared/states/loadError.ts`) is taken as well.
+ */
 export interface ListLoadError {
   kind: 'forbidden' | 'timeout' | 'invalid' | 'network';
   message: string;
@@ -112,7 +116,7 @@ export type ListSource<Row, Q> =
       /** The page is fetching the rows. With no rows yet the list shows its loading state; otherwise it dims them. */
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
-      error?: ListLoadError | null;
+      error?: ListLoadError | LoadError | null;
       onRetry?(): void;
     };
 
@@ -147,6 +151,8 @@ export interface ObjectAction<Row, Q> {
   maxTargets?: number; // absent = no cap
   /** Shown on the bulk bar in place of the generic cap message when more than `maxTargets` rows are eligible. */
   overCapReason?: string;
+  /** With no eligible row selected, the bulk bar shows the rows' own reason when they all give the same one. */
+  explainIneligible?: boolean;
   /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
   sameOrg?: boolean;
   /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */

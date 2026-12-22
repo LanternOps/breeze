@@ -39,7 +39,9 @@ export interface CoverageRowDto {
   id: string;
   orgId: string;
   deviceId: string | null;
+  /** The display name, else the hostname. */
   deviceName: string | null;
+  deviceHostname: string | null;
   vendor: SecurityAgentStatusVendor;
   state: SecurityAgentCoverageState;
   reasonCode: string | null;
@@ -108,6 +110,7 @@ export async function readSecurityAgentCoverage(scope: EdrReadScope, q: Coverage
       orgId: t.orgId,
       deviceId: t.deviceId,
       deviceName: sql<string | null>`coalesce(${devices.displayName}, ${devices.hostname})`,
+      deviceHostname: devices.hostname,
       vendor: t.vendor,
       state: t.state,
       reasonCode: t.reasonCode,

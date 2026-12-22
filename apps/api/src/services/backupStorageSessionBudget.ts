@@ -15,7 +15,7 @@ export const STORAGE_SESSION_MAX_BATCH = 100;
  *    that would overdraw either bucket is answered 429 with a Retry-After of
  *    exactly the time until both buckets hold enough again, and consumes
  *    nothing. Sizing:
- *      objects: STORAGE_SESSION_MAX_BATCH per second sustained (6,000/min),
+ *      objects: at least STORAGE_SESSION_MAX_BATCH per second sustained (6,000/min),
  *               burst of 10 full batches. A sequential restore of small
  *               objects rarely sustains that, and a throttled one only waits
  *               (at most maxBatch / rate = 1 s per full batch) — it never fails.
@@ -51,6 +51,7 @@ export const STORAGE_SESSION_MAX_BATCH = 100;
  *    session is revoked, because waiting can never make it usable again.
  */
 export const STORAGE_SESSION_OBJECTS_PER_MINUTE = STORAGE_SESSION_MAX_BATCH * 60;
+export const STORAGE_SESSION_OBJECT_FLOOR = STORAGE_SESSION_OBJECTS_PER_MINUTE / 60;
 export const STORAGE_SESSION_OBJECT_BURST = STORAGE_SESSION_MAX_BATCH * 10;
 export const STORAGE_SESSION_CALLS_PER_MINUTE = 600;
 export const STORAGE_SESSION_CALL_BURST = STORAGE_SESSION_CALLS_PER_MINUTE;
@@ -100,6 +101,20 @@ export type StorageSessionBudgetDecision =
   | { kind: 'throttled'; retryAfterSeconds: number }
   | { kind: 'exhausted' };
 
+/** The furthest apart two calls on one session can reasonably reach the row lock out of order. */
+const REORDER_WINDOW_MS = 5_000;
+
+/**
+ * Calls can reach the row lock out of timestamp order; keeping the later time
+ * never credits the same interval twice. A larger step back is a corrected
+ * clock (or a server whose clock is behind): start again from `now`, or the
+ * session would earn nothing until the clock caught up.
+ */
+function refilledAt(previous: Date, now: Date): Date {
+  const back = previous.getTime() - now.getTime();
+  return back > 0 && back <= REORDER_WINDOW_MS ? previous : now;
+}
+
 /**
  * Decide one call against a session's budget (see the sizing notes above).
  * Pure: the store applies `next` atomically with the read it was computed from.
@@ -108,6 +123,7 @@ export function evaluateStorageSessionBudget(
   state: StorageSessionBudgetState,
   request: { calls: number; objects: number },
   now: Date,
+  objectsPerSecond = STORAGE_SESSION_OBJECT_FLOOR,
 ): StorageSessionBudgetDecision {
   if (
     state.callCount + request.calls > state.maxCalls
@@ -116,7 +132,7 @@ export function evaluateStorageSessionBudget(
     return { kind: 'exhausted' };
   }
   const callRate = STORAGE_SESSION_CALLS_PER_MINUTE / 60;
-  const objectRate = STORAGE_SESSION_OBJECTS_PER_MINUTE / 60;
+  const objectRate = Math.max(STORAGE_SESSION_OBJECT_FLOOR, objectsPerSecond);
   const elapsed = Math.max(0, (now.getTime() - state.rateRefilledAt.getTime()) / 1000);
   const calls = Math.min(STORAGE_SESSION_CALL_BURST, state.rateCallsAvailable + elapsed * callRate);
   const objects = Math.min(STORAGE_SESSION_OBJECT_BURST, state.rateObjectsAvailable + elapsed * objectRate);
@@ -128,7 +144,7 @@ export function evaluateStorageSessionBudget(
         resolvedObjectCount: state.resolvedObjectCount + request.objects,
         rateCallsAvailable: Math.max(0, calls - request.calls),
         rateObjectsAvailable: Math.max(0, objects - request.objects),
-        rateRefilledAt: now,
+        rateRefilledAt: refilledAt(state.rateRefilledAt, now),
       },
     };
   }

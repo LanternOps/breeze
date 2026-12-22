@@ -3,7 +3,8 @@ import { useFormContext, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { APPLICATION_INFO_EVENT_PROVIDERS, eventLogCollectionGap, type MonitorKind } from '@breeze/shared';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
-import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, formatIntList, parseIntList, type KindField } from './monitorKindFields';
+import { UnlistedOption } from '../automations/ActionsEditor';
+import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, NO_SCRIPT_ID, formatIntList, parseIntList, type KindField } from './monitorKindFields';
 import { CompositeConditionFields } from './MonitorAuthoringFields';
 
 /**
@@ -235,6 +236,11 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                 value={String(conditionValues[field.key] ?? '')}
               >
                 <option value="">{t('fields.scriptSelectPlaceholder')}</option>
+                {/* A stored script the list lacks stays selectable, or a blur would clear it. */}
+                <UnlistedOption
+                  value={conditionValues[field.key] === NO_SCRIPT_ID ? '' : conditionValues[field.key]}
+                  items={scripts}
+                />
                 {scripts.map((script) => (
                   <option key={script.id} value={script.id}>
                     {script.name}

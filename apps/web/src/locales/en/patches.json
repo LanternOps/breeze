@@ -789,7 +789,14 @@
   },
   "missingApps": {
     "presetLabel": "App missing after update",
-    "empty": "No devices have an app missing after an update."
+    "empty": "No devices have an app missing after an update.",
+    "columns": {
+      "missingApp": "Missing app"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} app",
+    "appCount_other": "{{count}} apps"
   },
   "brokenInstall": {
     "title": "{{name}} is missing after an update to {{failedVersion}} (was {{fromVersion}}).",
@@ -808,6 +815,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstall queued. The device will report the result.",
+      "latestQueued": "Latest version queued. The device will report the result.",
       "recheckQueued": "Re-check queued. The device will report the result.",
       "dismissed": "Dismissed."
     },

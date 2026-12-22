@@ -21,7 +21,10 @@ const PREVIEW = {
 };
 
 describe('useSoftwareRemovalPreview', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockReset();
+  });
 
   it('posts the title to the preview route pinned to the organization the user saw', async () => {
     fetchMock.mockResolvedValueOnce(json(PREVIEW));
@@ -32,6 +35,31 @@ describe('useSoftwareRemovalPreview', () => {
     expect(init).toMatchObject({ method: 'POST', orgIdOverride: ORG });
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({ name: 'Zoom', vendor: 'Zoom Video', orgId: ORG });
     expect(result.current.state).toMatchObject({ status: 'ready', preview: PREVIEW });
+  });
+
+  it('sends the site in view and the ticked devices (#14786, #14757)', async () => {
+    fetchMock.mockResolvedValueOnce(json(PREVIEW));
+    const SITE = '33333333-3333-4333-8333-333333333333';
+    const { result } = renderHook(() =>
+      useSoftwareRemovalPreview({ open: true, name: 'Zoom', vendor: null, orgId: ORG, siteId: SITE, deviceIds: ['d1', 'd2'] }));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ name: 'Zoom', orgId: ORG, siteId: SITE, deviceIds: ['d1', 'd2'] });
+  });
+
+  it('reads again for another site or another selection', async () => {
+    fetchMock.mockResolvedValueOnce(json(PREVIEW));
+    const { result, rerender } = renderHook((props: { siteId: string | null; deviceIds: string[] | null }) =>
+      useSoftwareRemovalPreview({ open: true, name: 'Zoom', vendor: null, orgId: ORG, ...props }),
+    { initialProps: { siteId: null as string | null, deviceIds: null as string[] | null } });
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    rerender({ siteId: 'site-2', deviceIds: null });
+    expect(result.current.state.status).toBe('loading');
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+    rerender({ siteId: 'site-2', deviceIds: ['d1'] });
+    expect(result.current.state.status).toBe('loading');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('sends no vendor and injects no organization for an application without a vendor in all organizations', async () => {

@@ -1426,6 +1426,7 @@
     "errorSync": "No se pudo poner en cola la sincronización.",
     "errorDelete": "No se pudo eliminar la conexión.",
     "errorMap": "No se pudo actualizar la asignación del inquilino.",
+    "errorMappedElsewhere": "Este inquilino ya está asignado a través de la conexión \"{{connection}}\". Quite primero la asignación allí.",
     "errorLink": "No se pudo vincular el endpoint.",
     "errorLoadTenants": "No se pudieron cargar los inquilinos del proveedor. Inténtelo de nuevo.",
     "errorLoadEndpoints": "No se pudieron cargar los endpoints. Inténtelo de nuevo.",

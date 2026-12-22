@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Nach Geräteklasse filtern"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Geräte konnten nicht geladen werden",
     "failedToLoadDeviceDetails": "Gerätedetails konnten nicht geladen werden",
     "loadingDevices": "Geräte werden geladen...",
     "deviceComparison": "Gerätevergleich",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Vergleichen Sie Hardware, Software, Patches und Konfiguration Ihrer gesamten Flotte.",
     "exportPdf": "PDF exportieren",
     "exportCsv": "CSV exportieren",
     "linkCopied": "Link kopiert",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Vergleichsdaten werden abgerufen...",
     "specsAtAGlance": "Spezifikationen auf einen Blick",
     "sideBySideHardwareAndAgent": "Parallele Hardware- und Agentendetails.",
-    "devices": "Geräte",
     "spec": "Spez",
     "os": "Betriebssystem",
     "disk": "Festplatte",
@@ -789,23 +786,10 @@
     "uniqueTo": "Einzigartig für",
     "noUniqueSoftware": "Keine einzigartige Software.",
     "patchStatusComparison": "Vergleich des Patch-Status",
-    "trackMissingAndInstalledPatchesPer": "Verfolgen Sie fehlende und installierte Patches pro Gerät.",
     "patchesTracked": "Patches verfolgt",
-    "installed": "installiert",
-    "pending": "ausstehend",
-    "missing": "fehlt",
-    "missing2": "Fehlt:",
     "patch": "Patch",
     "noPatchDataAvailable": "Keine Patch-Daten verfügbar.",
-    "installed2": "Installiert",
-    "missing3": "Fehlt",
     "pending2": "Ausstehend",
-    "unknown": "Unbekannt",
-    "configurationDiff": "Konfigurationsunterschied",
-    "compareConfigurationValuesAcrossDevices": "Vergleichen Sie Konfigurationswerte geräteübergreifend.",
-    "showAllKeys": "Alle Schlüssel anzeigen",
-    "key": "Schlüssel",
-    "noConfigurationDifferencesDetected": "Es wurden keine Konfigurationsunterschiede festgestellt.",
     "performanceComparison": "Leistungsvergleich",
     "compareCpuRamAndDiskUtilization": "Vergleichen Sie CPU-, RAM- und Festplattenauslastungstrends.",
     "noPerformanceDataAvailable": "Keine Leistungsdaten verfügbar.",
@@ -818,19 +802,8 @@
     "deviceCount": "{{count}} Geräte",
     "deviceCount_one": "{{count}} Gerät",
     "deviceCount_other": "{{count}} Geräte",
-    "errors": {
-      "fetchDevices": "Geräte konnten nicht abgerufen werden",
-      "fetchDevice": "Gerät konnte nicht abgerufen werden",
-      "unexpectedResponse": "Unerwartete Antwort",
-      "detailsCount": "Details für {{count}} Geräte konnten nicht geladen werden",
-      "detailsCount_one": "Details für {{count}} Gerät konnten nicht geladen werden",
-      "detailsCount_other": "Details für {{count}} Geräte konnten nicht geladen werden"
-    },
     "values": {
-      "device": "Gerät",
-      "patch": "Patch",
-      "unknown": "Unbekannt",
-      "none": "Keine"
+      "device": "Gerät"
     },
     "status": {
       "online": "Online",
@@ -853,11 +826,10 @@
       "24h": "Letzte 24 Stunden"
     },
     "labels": {
-      "os": "Betriebssystem",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Festplatte",
-      "agentVersion": "Agent-Version"
+      "organization": "Organisation"
     },
     "csv": {
       "category": "Kategorie",
@@ -867,17 +839,27 @@
       "common": "Gewöhnlich",
       "uniqueToDevice": "Einzigartig für {{hostname}}",
       "patches": "Patches",
-      "missingForDevice": "{{hostname}} fehlen",
-      "configuration": "Konfiguration",
-      "filename": "Gerätevergleich-{{timestamp}}.csv"
+      "filename": "Gerätevergleich-{{timestamp}}.csv",
+      "performance": "Leistung"
     },
     "report": {
       "title": "Gerätevergleichsbericht",
-      "generated": "Generiert",
-      "noSoftwareData": "Keine Softwaredaten",
-      "configuration": "Konfiguration"
+      "generated": "Generiert"
     },
-    "timeRangeSelectLabel": "Zeitraum"
+    "timeRangeSelectLabel": "Zeitraum",
+    "compareHardwareSoftwarePatchesAndPerformance": "Vergleichen Sie Hardware, Software, Patches und Leistung Ihrer gesamten Flotte.",
+    "notReported": "Nicht gemeldet",
+    "loadingSoftware": "Software wird geladen...",
+    "loadingPatches": "Patches werden geladen...",
+    "noSoftwareRecorded": "Für diese Geräte ist keine Software erfasst.",
+    "noSoftwareRecordedOnDevice": "Keine Software erfasst.",
+    "deviceNotRead": "{{hostname}} konnte nicht gelesen werden und bleibt beim Vergleich außen vor.",
+    "tooFewDevicesRead": "Weniger als zwei der ausgewählten Geräte konnten gelesen werden, daher gibt es nichts zu vergleichen.",
+    "softwareNotLoaded": "Die Software von {{hostnames}} konnte nicht geladen werden.",
+    "patchesNotLoaded": "Die Patches von {{hostnames}} konnten nicht geladen werden.",
+    "noDataInLast24Hours": "{{hostname}}: keine Daten in den letzten 24 Stunden.",
+    "noDataRecordedInRange": "{{hostname}}: in diesem Zeitraum keine Daten aufgezeichnet.",
+    "dataStartsLater": "{{hostname}}: Die verfügbaren Daten beginnen am {{time}}, also nach dem Anfang dieses Zeitraums."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Der Konformitätsstatus konnte nicht geladen werden",
@@ -1848,7 +1830,6 @@
     "osDiskUsageUnavailable": "Der Agent hat das Systemlaufwerk noch nicht erkannt.",
     "agentOnlyBulkAction": "Gilt nur für Agent-Geräte",
     "eligibleOfSelected": "{{count}} von {{total}}",
-    "notApplicable": "Nicht zutreffend",
     "tableColumns": {
       "class": "Klasse",
       "type": "Typ",
@@ -5290,6 +5271,8 @@
       "failing": "Der letzte Lauf wurde nicht abgeschlossen. Unten steht, was zu tun ist.",
       "notSupported": "Das Tool des Herstellers unterstützt dieses Modell nicht.",
       "notManaged": "Keine Richtlinie plant hier Herstellerupdates. Sie können sie weiterhin bei Bedarf ausführen.",
+      "notManagedRestartNever": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil sie auf „Nie neu starten“ steht.",
+      "notManagedWindowTooShort": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil ihr Fenster kürzer als {{hours}} Stunden ist.",
       "notOffered": "Herstellerupdates sind auf diesem Gerät derzeit nicht verfügbar.",
       "waitingForReboot": "Die Updates sind installiert und werden nach dem nächsten Neustart wirksam.",
       "rebootOverdue": "Ein Neustart steht seit mehr als drei Tagen aus."
@@ -5783,14 +5766,20 @@
       "hostTitle_other": "VM-Host: {{count}} Gast-VMs auf dieser Seite",
       "hidden_one": "{{count}} Gast-VM ausgeblendet – zum Einblenden klicken",
       "hidden_other": "{{count}} Gast-VMs ausgeblendet – zum Einblenden klicken",
-      "guestOf": "Gast-VM von {{host}}"
+      "guestOf": "Gast-VM von {{host}}",
+      "missing_one": "+{{count}} nicht auf dieser Seite",
+      "missing_other": "+{{count}} nicht auf dieser Seite",
+      "fullList_one": "VM-Host {{host}}: {{count}} Gast-VM. Vollständige Liste öffnen.",
+      "fullList_other": "VM-Host {{host}}: {{count}} Gast-VMs. Vollständige Liste öffnen."
     },
+    "foldedOutOfView_one": "Enthält {{formatted}} auf dieser Seite eingeklapptes Gerät",
+    "foldedOutOfView_other": "Enthält {{formatted}} auf dieser Seite eingeklappte Geräte",
     "multiboot": {
       "inactive": "· inaktiv",
       "expectedOffline": "Offline erwartet",
       "lastSeen": "Zuletzt gesehen {{time}}",
       "agentVersion": "Agent-Version {{version}}",
-      "allOffline": "Verknüpftes Multi-Boot-Profil – alle Boot-Profile dieser Maschine sind offline.",
+      "allOffline": "Verknüpftes Multi-Boot-Profil – alle Boot-Profile dieser Maschine, die Sie sehen können, sind offline.",
       "profileOf": "Verknüpftes Boot-Profil von {{name}}",
       "show_one": "Das offline erwartete Profil von {{name}} anzeigen",
       "show_other": "Die {{count}} offline erwarteten Profile von {{name}} anzeigen",

@@ -20,6 +20,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/netcache"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/offload"
 	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/systemrestore"
@@ -83,6 +84,9 @@ type Command struct {
 	ID      string         `json:"id"`
 	Type    string         `json:"type"`
 	Payload map[string]any `json:"payload"`
+	// RedeliveryOf is set only on a reconcile re-send (#14621): the requestId
+	// of the request in which this agent answered that it never accepted ID.
+	RedeliveryOf string `json:"redeliveryOf,omitempty"`
 }
 
 // CommandResult is the WS wire form of a command execution result.
@@ -114,6 +118,10 @@ type CommandResult struct {
 	// #4609 System Restore checkpoint outcome, mirrored from
 	// tools.CommandResult. Top-level, never folded into Result.
 	RestorePoint *systemrestore.Outcome `json:"restorePoint,omitempty"`
+	// Interim marks a reply that only says the work was accepted; the outcome
+	// follows under the same command id (a queued or started backup). It is set
+	// where the command type is known, and is neither sent nor stored.
+	Interim bool `json:"-"`
 }
 
 // outboundResult pairs a marshalled command-result frame with the structured
@@ -124,6 +132,9 @@ type CommandResult struct {
 type outboundResult struct {
 	data   []byte
 	result CommandResult
+	// storedGen is the generation under which the owner has exactly this result
+	// on disk (StoredResult), 0 when it has not.
+	storedGen uint64
 }
 
 // CommandHandler processes commands received via WebSocket
@@ -208,18 +219,42 @@ type Client struct {
 	// error. Without this, SendResult would have already reported success (the
 	// frame made it into the channel) yet the terminal result would be silently
 	// lost on a WS blip. The heartbeat layer sets this to re-persist the result
-	// to its backup-result outbox, which the next reconnect flushes. Runs inline
-	// on the write-pump goroutine and must not block. Set once at construction
-	// time (see SetWebSocketClient), before Start(), so it needs no lock.
+	// to its result outbox, which the next reconnect replays. It may block on a
+	// disk: calls run one at a time, in hand-over order, on a goroutine of their
+	// own (undelivered), never on a pump. Set once at construction time (see
+	// SetWebSocketClient), before Start(), so it needs no lock.
 	//
 	// NOTE: this hook fires for EVERY failed command-result write, not just
 	// backup results — writePump can't tell them apart. That is deliberately
 	// safe: the outbox re-sends via SendResult and the server tolerates a late
-	// or duplicate terminal result. The only residual loss window is a result
-	// whose WriteMessage returns nil (bytes accepted by the OS TCP buffer) but
-	// which the server never processes before the connection drops; closing
-	// that fully would need an application-level per-result ACK.
+	// or duplicate terminal result. A write the OS accepted but the server
+	// never processed does not reach this hook: OnResultAcked covers that
+	// window (#14621).
 	OnResultWriteFailed func(CommandResult)
+
+	// OnResultAcked, if set, is invoked from the read pump when the server has
+	// answered every frame sent for a command id on this connection and the
+	// last answer was an `ack`: the result is recorded, or the server does not
+	// want it. The heartbeat deletes its stored copy here and nowhere earlier
+	// (#14621). gen is the generation of the stored result those frames carried
+	// (StoredResult), 0 when they carried none. Must not block: no frame is
+	// read meanwhile. Set once before Start().
+	OnResultAcked func(commandID string, gen uint64)
+
+	// OnResultRejected is OnResultAcked for an INVALID_MESSAGE answer: the
+	// server will never accept these bytes, so sending them again is useless.
+	// Must not block. Set once before Start().
+	OnResultRejected func(commandID string, gen uint64)
+
+	// StoredResult and LoadStoredResult, if set, give access to results the
+	// owner keeps on disk until OnResultAcked. The resend record of such a
+	// result holds no copy of it; a resend reads it back. StoredResult returns
+	// the generation under which exactly this result, whose wire form is data,
+	// is stored, and 0 when it is not, when it is an interim reply, or when
+	// something else is stored under its id. It is called for each frame and
+	// must not wait for a disk; LoadStoredResult may. Set once before Start().
+	StoredResult     func(result CommandResult, data []byte) (gen uint64)
+	LoadStoredResult func(commandID string) (CommandResult, bool)
 
 	// OnResultHandedOff, if set, is invoked from processCommand once a
 	// command's result has been handed to a delivery path: accepted into
@@ -266,6 +301,12 @@ type Client struct {
 	// server may ask for again with RESULT_PROCESSING_FAILED (#7365). See
 	// result_resend.go.
 	resends *sentResultTracker
+
+	// undelivered hands results that did not go out to OnResultWriteFailed.
+	undelivered offload.Queue
+	// writerExited closes when the newest connection's write pump has ended.
+	// nil before the first one. Guarded by connMu.
+	writerExited chan struct{}
 
 	// firstWindow and startWindow pace the reconnect loop (W09, #8148): the
 	// spread after a stable socket the server closed, and the wait before the
@@ -458,25 +499,53 @@ func (c *Client) Stop() {
 		close(c.done)
 		c.stopMu.Unlock()
 		c.closeCurrentConn(true)
-		c.drainBufferedResultsToOutbox()
+		c.settleResultsAtStop()
 
 		log.Info("client stopped")
 	})
 }
 
+// settleResultsAtStop hands every result that did not go out to the outbox
+// owner, and waits, but not for ever, until the owner has stored them. Called
+// from Stop, once the connection is closed.
+func (c *Client) settleResultsAtStop() {
+	ctx, cancel := context.WithTimeout(context.Background(), stopPersistWait)
+	defer cancel()
+
+	// The write pump may hold a result it has just taken from the channel.
+	c.connMu.RLock()
+	writerExited := c.writerExited
+	c.connMu.RUnlock()
+	if writerExited != nil {
+		select {
+		case <-writerExited:
+		case <-ctx.Done():
+			log.Warn("the websocket write pump has not ended yet; a result it holds may not be stored")
+		}
+	}
+
+	c.drainBufferedResultsToOutbox()
+	select {
+	case <-c.undelivered.Flushed():
+	case <-ctx.Done():
+		if n := c.undelivered.Len(); n > 0 {
+			log.Error("command results were not stored in time; they are lost if the process exits before the disk answers",
+				"waited", stopPersistWait.String(), "pending", n)
+		}
+	}
+}
+
 // drainBufferedResultsToOutbox hands every result still queued in resultChan
-// to the outbox owner. Called from Stop, after done is closed: the pumps are
-// exiting, so nothing will ever write these, and the process is usually about
-// to exit with them (#8296). The write pump may still pop one concurrently —
-// it then writes it or, finding no connection, preserves it itself — so each
-// result is handled exactly once either way.
+// to the outbox owner. Called from Stop, after done is closed: nothing will
+// ever write these, and the process is usually about to exit with them (#8296).
 func (c *Client) drainBufferedResultsToOutbox() {
 	for {
 		select {
 		case res := <-c.resultChan:
+			c.resends.dequeued(res.result.CommandID, res.storedGen, false)
 			log.Warn("command result still queued at stop; handing it to the outbox",
 				"commandId", res.result.CommandID)
-			c.handleResultWriteFailure(res.result)
+			c.preserveUnattended(res.result)
 		default:
 			return
 		}
@@ -597,6 +666,8 @@ func (c *Client) connect() error {
 	if c.testHooks.beforeInstall != nil {
 		c.testHooks.beforeInstall()
 	}
+	// Answers to frames written on an earlier socket never arrive on this one.
+	c.resends.connectionReset()
 	// Install only if Stop has not run, checked in the same critical section
 	// Stop's closeCurrentConn takes: either Stop sees this socket and closes
 	// it, or this sees Stop and discards it. The loop's stopped() check after
@@ -697,6 +768,9 @@ func (c *Client) reconnectLoop() {
 			connStart := c.connStartedAt
 			pumpDone := make(chan struct{})
 			writerDone := make(chan struct{})
+			c.connMu.Lock()
+			c.writerExited = writerDone
+			c.connMu.Unlock()
 			go c.writePump(pumpDone, writerDone)
 			readErr := c.readPump()
 			close(pumpDone)
@@ -1054,11 +1128,12 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 			conn := c.conn
 			c.connMu.RUnlock()
 
+			c.resends.dequeued(res.result.CommandID, res.storedGen, conn != nil)
 			if conn == nil {
 				// Teardown gap: no live connection to write to. Hand the result
 				// back to the outbox owner so the next reconnect re-delivers it
 				// rather than dropping it silently. (FIX 3)
-				c.handleResultWriteFailure(res.result)
+				c.preserveUnattended(res.result)
 				continue
 			}
 
@@ -1068,7 +1143,8 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 				// The write failed with the frame in flight; preserve the result
 				// before the pump exits so the reconnect flush re-delivers it,
 				// instead of losing a terminal result on a WS blip. (FIX 3)
-				c.handleResultWriteFailure(res.result)
+				// Not waited for: the reconnect waits for this pump.
+				c.preserveUnattended(res.result)
 				return
 			}
 
@@ -1118,10 +1194,22 @@ func (c *Client) processCommand(cmd Command) {
 	result.CommandID = cmd.ID
 
 	// #11154: another process owns this result (the Windows self_uninstall
-	// helper). Not sent, not outboxed, and not handed off: the heartbeat keeps
-	// the command's journal entry for a restart to report.
+	// helper, or for a vendor update run the next agent start, #14818). Not
+	// sent, not outboxed, and not handed off: the heartbeat keeps the command's
+	// journal entry for a restart to report.
 	if result.Status == wire.ResultStatusHandedOff {
-		log.Info("command result handed to another process; not sending it", "commandId", cmd.ID, "commandType", cmd.Type)
+		log.Info("command result is reported separately; not sending one now", "commandId", cmd.ID, "commandType", cmd.Type)
+		return
+	}
+
+	// A "duplicate" marker is not a result: the server's schema has no such
+	// status, so it answered every one with INVALID_MESSAGE and logged it. That
+	// answer names only the command id, and would be read as a rejection of the
+	// real result the other delivery of this command stored (#14621).
+	if result.Status == "duplicate" {
+		if c.OnResultHandedOff != nil {
+			c.OnResultHandedOff(result)
+		}
 		return
 	}
 
@@ -1135,11 +1223,11 @@ func (c *Client) processCommand(cmd Command) {
 	// marks durable take this path (PersistResultWhileDisconnected); direct
 	// SendResult callers (tunnel, clipboard and desktop notices) keep
 	// buffering.
-	if result.Status != "duplicate" && c.OnResultWriteFailed != nil &&
+	if c.OnResultWriteFailed != nil &&
 		c.PersistResultWhileDisconnected != nil && c.PersistResultWhileDisconnected(cmd) &&
 		!c.IsConnected() && !c.stopped() {
 		log.Info("command result held for reconnect; persisting to the outbox", "commandId", cmd.ID)
-		c.handleResultWriteFailure(result)
+		<-c.preserve(result)
 		if c.IsConnected() {
 			if err := c.SendResult(result); err != nil {
 				log.Warn("direct send after outbox persist failed; the outbox keeps it",
@@ -1157,14 +1245,15 @@ func (c *Client) processCommand(cmd Command) {
 		// mid-WUA) that outlives the shutdown drain finishes after the client
 		// is torn down. Logging alone dropped the terminal result and left the
 		// server row in `sent` until the reaper (#8296); the outbox resends it
-		// on the next connect. A "duplicate" marker is not a terminal result —
-		// the server's schema rejects it — so it is not worth a resend.
-		if result.Status == "duplicate" {
-			log.Warn("failed to send duplicate-command marker", "commandId", cmd.ID, "error", err.Error())
+		// on the next connect.
+		log.Error("failed to send command result; handing it to the outbox",
+			"commandId", cmd.ID, "error", err.Error())
+		if isOrderedCommand(cmd.Type) {
+			// Waiting would hold up the lane, and through it the read pump.
+			// These commands have no journal entry the hand-off could clear.
+			c.preserveUnattended(result)
 		} else {
-			log.Error("failed to send command result; handing it to the outbox",
-				"commandId", cmd.ID, "error", err.Error())
-			c.handleResultWriteFailure(result)
+			<-c.preserve(result)
 		}
 	}
 	if c.OnResultHandedOff != nil {
@@ -1172,14 +1261,10 @@ func (c *Client) processCommand(cmd Command) {
 	}
 }
 
-// SendResult sends a command result back to the server.
-//
-// Command results travel on the dedicated resultChan (not the generic
-// sendChan) so writePump can preserve them via OnResultWriteFailed if the
-// write is dropped. A nil return means the result was accepted into the
-// channel — NOT that it reached the wire; the pump completes delivery and
-// re-persists it on failure.
-func (c *Client) SendResult(result CommandResult) error {
+// EncodeResultForWire returns the exact bytes sent to the server for result,
+// and the result they encode: a body that cannot be encoded, or is over the
+// server's budget, is replaced by a marker so the terminal status survives.
+func EncodeResultForWire(result CommandResult) (CommandResult, []byte, error) {
 	data, err := json.Marshal(result)
 	switch {
 	case err != nil:
@@ -1193,11 +1278,11 @@ func (c *Client) SendResult(result CommandResult) error {
 		bounded, dropped := boundResultFieldForServer(result)
 		if !dropped {
 			// No body to drop, so the failure is something this cannot repair.
-			return fmt.Errorf("failed to marshal result: %w", err)
+			return result, nil, fmt.Errorf("failed to marshal result: %w", err)
 		}
 		result = bounded
 		if data, err = json.Marshal(result); err != nil {
-			return fmt.Errorf("failed to marshal result after dropping its body: %w", err)
+			return result, nil, fmt.Errorf("failed to marshal result after dropping its body: %w", err)
 		}
 
 	case len(data) > wire.CommandResultBudget:
@@ -1208,10 +1293,51 @@ func (c *Client) SendResult(result CommandResult) error {
 		if bounded, dropped := boundResultFieldForServer(result); dropped {
 			result = bounded
 			if data, err = json.Marshal(result); err != nil {
-				return fmt.Errorf("failed to marshal bounded result: %w", err)
+				return result, nil, fmt.Errorf("failed to marshal bounded result: %w", err)
 			}
 		}
 	}
+	return result, data, nil
+}
+
+// SendResult sends a command result back to the server.
+//
+// Command results travel on the dedicated resultChan (not the generic
+// sendChan) so writePump can preserve them via OnResultWriteFailed if the
+// write is dropped. A nil return means the result was accepted into the
+// channel — NOT that it reached the wire; the pump completes delivery and
+// re-persists it on failure.
+func (c *Client) SendResult(result CommandResult) error {
+	return c.sendResult(result, false)
+}
+
+// ReplayResult is SendResult for a result its owner keeps until it is
+// acknowledged. It sends nothing, and returns nil, while a frame with that
+// stored result is queued or awaits its answer on the current connection.
+func (c *Client) ReplayResult(result CommandResult) error {
+	return c.sendResult(result, true)
+}
+
+func (c *Client) sendResult(result CommandResult, replay bool) error {
+	result, data, err := EncodeResultForWire(result)
+	if err != nil {
+		return err
+	}
+
+	// The frame carries the generation of the stored result it was made from,
+	// so its ack can settle that content and no other.
+	var gen uint64
+	if c.StoredResult != nil {
+		gen = c.StoredResult(result, data)
+	}
+	if replay && c.resends.onItsWay(result.CommandID, gen) {
+		return nil
+	}
+
+	// Recorded so a RESULT_PROCESSING_FAILED answer can be resent (#7365) —
+	// BEFORE the enqueue, so the server's answer can never outrun the record.
+	// A record this call created is rolled back if the result is not queued.
+	created := c.resends.record(result, len(data), gen)
 
 	// Held across the stopped check AND the enqueue so Stop cannot close done
 	// in between and then drain resultChan before this result lands in it
@@ -1225,27 +1351,19 @@ func (c *Client) SendResult(result CommandResult) error {
 	// success, so the caller never falls back to the outbox.
 	select {
 	case <-c.done:
+		c.resends.refused(result.CommandID, created)
 		return fmt.Errorf("client is stopped")
 	default:
 	}
 
-	// Recorded so a RESULT_PROCESSING_FAILED answer can be resent (#7365) —
-	// BEFORE the enqueue, so the server's answer can never outrun the record.
-	// A record this call created is rolled back if the result is not queued.
-	created := c.resends.record(result, len(data))
-
 	select {
-	case c.resultChan <- outboundResult{data: data, result: result}:
+	case c.resultChan <- outboundResult{data: data, result: result, storedGen: gen}:
 		return nil
 	case <-c.done:
-		if created {
-			c.resends.ack(result.CommandID)
-		}
+		c.resends.refused(result.CommandID, created)
 		return fmt.Errorf("client is stopped")
 	default:
-		if created {
-			c.resends.ack(result.CommandID)
-		}
+		c.resends.refused(result.CommandID, created)
 		return fmt.Errorf("send channel is full")
 	}
 }
@@ -1363,14 +1481,51 @@ type serverErrorFrame struct {
 	Details     json.RawMessage `json:"details"`
 }
 
-// handleResultWriteFailure hands a command result that writePump could not
-// deliver back to the outbox owner (if one is registered) so it can be
-// re-persisted for redelivery on the next reconnect. Safe to call with no
-// hook set.
-func (c *Client) handleResultWriteFailure(result CommandResult) {
-	if c.OnResultWriteFailed != nil {
-		c.OnResultWriteFailed(result)
+const (
+	// stopPersistWait bounds how long Stop waits for the owner to store the
+	// results it was handed. It has to fit the agent's shutdown stage for this
+	// client (websocketStopBudget in agentapp).
+	stopPersistWait = 2 * time.Second
+	// maxUndelivered bounds the results waiting to be stored while the owner's
+	// disk does not answer: all that Stop can hand over, and as much again.
+	maxUndelivered = 512
+)
+
+// preserve hands a command result that did not go out back to the outbox owner
+// (if one is registered), so it can be persisted for redelivery on the next
+// reconnect. The returned channel closes once the owner is done with it. All
+// calls go through one queue: an id can have two results, and the one handed
+// over last must also be stored last.
+func (c *Client) preserve(result CommandResult) <-chan struct{} {
+	done := make(chan struct{})
+	if c.OnResultWriteFailed == nil {
+		close(done)
+		return done
 	}
+	c.undelivered.Add(func() {
+		defer close(done)
+		c.OnResultWriteFailed(result)
+	})
+	return done
+}
+
+// preserveUnattended is preserve for a caller that must not wait for a disk: the
+// pumps, Stop, and what they depend on.
+func (c *Client) preserveUnattended(result CommandResult) {
+	if c.OnResultWriteFailed != nil && c.undelivered.Len() >= maxUndelivered {
+		log.Error("too many command results wait to be stored; not keeping an undelivered one",
+			"commandId", result.CommandID, "status", result.Status)
+		return
+	}
+	c.preserve(result)
+}
+
+// UndeliveredStored returns a channel that closes when every result handed to
+// OnResultWriteFailed so far has been dealt with. A replay waits for it: a
+// result whose write failed on the previous connection may still be on its way
+// to the disk when the next one is up.
+func (c *Client) UndeliveredStored() <-chan struct{} {
+	return c.undelivered.Flushed()
 }
 
 // SendDesktopFrame sends a binary JPEG frame to the server.

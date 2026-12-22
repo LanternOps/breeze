@@ -166,7 +166,8 @@
       "generic": "Algo salió mal",
       "invalidCondition": "Faltan valores de la condición o están fuera de rango. No se guardó nada.",
       "invalidResponses": "Faltan ajustes de respuesta o están fuera de rango. No se guardó nada.",
-      "restartServiceRequiresName": "Reiniciar el servicio requiere un nombre de servicio."
+      "restartServiceRequiresName": "Reiniciar el servicio requiere un nombre de servicio.",
+      "attachments": "No se pudo actualizar la lista de políticas."
     },
     "saved": "Monitor guardado",
     "deleted": "Monitor eliminado",
@@ -246,6 +247,18 @@
       "replaceCustom": "Reemplazar",
       "invalid": "Uno de los valores de la condición de recuperación no es válido.",
       "customUnusable": "Esta condición no se puede evaluar, así que las alertas de este monitor no se resolverán automáticamente. Reemplázala para solucionarlo."
+    },
+    "load": {
+      "notFound": "No se encontró este monitor. Es posible que se haya eliminado.",
+      "noAccess": "Usted no tiene acceso a este monitor.",
+      "reloadFailed": "No se pudo volver a cargar el monitor. Sus cambios siguen en el formulario."
+    },
+    "pickers": {
+      "scriptsFailed": "No se pudieron cargar los scripts.",
+      "softwareFailed": "No se pudieron cargar los títulos de software.",
+      "aiAgentsFailed": "No se pudieron cargar los agentes de IA.",
+      "truncated": "Solo se muestran las primeras {{shown}} entradas.",
+      "unknownPolicy": "Política de escalamiento desconocida ({{id}})"
     }
   },
   "kinds": {
@@ -422,7 +435,8 @@
       "attach": "No se pudo adjuntar el monitor",
       "detach": "No se pudo separar el monitor",
       "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
-      "loadMonitors": "No se pudieron cargar los monitores."
+      "loadMonitors": "No se pudieron cargar los monitores.",
+      "loadPolicies": "No se pudieron cargar las políticas de configuración."
     },
     "partnerWideGroups": "Todas las org. (de todo el socio)",
     "organizationGroups": "Grupos de la organización"
@@ -468,7 +482,8 @@
     "errors": {
       "fetch": "No se pudieron cargar las reglas de alerta",
       "convert": "No se pudo convertir la regla"
-    }
+    },
+    "truncated": "No se muestran todas las reglas. Convierta las reglas que aparecen aquí y vuelva a abrir esta lista para ver el resto."
   },
   "builtInRules": {
     "title": "Alertas integradas",

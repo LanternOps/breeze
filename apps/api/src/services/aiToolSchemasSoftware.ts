@@ -30,7 +30,9 @@ export const DEVICE_SOFTWARE_ACTIONS = ['update', 'uninstall'] as const;
 export const SOFTWARE_INVENTORY_ACTIONS = [
   'list', 'names', 'devices', 'approve', 'deny', 'clear',
   // #8959 W7: remove one title from the devices a preview returned; stop that title's running removals.
-  'remove_preview', 'remove', 'stop_removing',
+  'remove_preview', 'remove', 'stop_removal',
+  // #14640: turn keep removing off for one title; it stays on the Default Blocklist.
+  'keep_removing_off',
 ] as const;
 export const FLEET_FINDING_ACTIONS = ['acknowledge', 'dismiss', 'reopen'] as const;
 export const CUSTOM_FIELD_ACTIONS = ['create_definition', 'update_definition', 'delete_definition', 'set_values'] as const;

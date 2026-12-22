@@ -145,6 +145,7 @@ type RecoveryTokenRecord = {
   token?: string | null;
   deviceId?: string | null;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   snapshotId?: string | null;
   restoreType?: RecoveryTokenRestoreType;
   status?: RecoveryTokenStatus;
@@ -237,6 +238,7 @@ function readStoredTokens(): RecoveryTokenRecord[] {
           id: toText(item.id),
           deviceId: item.deviceId == null ? null : toText(item.deviceId),
           deviceName: item.deviceName == null ? null : toText(item.deviceName),
+          deviceHostname: item.deviceHostname == null ? null : toText(item.deviceHostname),
           snapshotId: item.snapshotId == null ? null : toText(item.snapshotId),
           restoreType: item.restoreType == null ? undefined : toText(item.restoreType),
           status: item.status == null ? undefined : toText(item.status),
@@ -366,6 +368,9 @@ function toTokenRecord(raw: Record<string, unknown>, fallback?: Partial<Recovery
           : toText(raw.device.hostname)
         : toText(raw.device.displayName))
       : fallback?.deviceName ?? null,
+    deviceHostname: isRecord(raw.device) && raw.device.hostname != null
+      ? toText(raw.device.hostname)
+      : fallback?.deviceHostname ?? null,
     snapshotId: raw.snapshotId == null ? fallback?.snapshotId ?? null : toText(raw.snapshotId),
     restoreType: raw.restoreType == null ? fallback?.restoreType ?? 'full' : toText(raw.restoreType),
     status: raw.status == null ? fallback?.status ?? 'active' : toText(raw.status),
@@ -1795,7 +1800,7 @@ export default function RecoveryBootstrapTab() {
                               {token.deviceId ? (
                                 // Sized and toned like the id line it sits in.
                                 <DeviceCell
-                                  device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId }}
+                                  device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId, hostname: token.deviceHostname }}
                                   showOrg={false}
                                   className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
                                 />

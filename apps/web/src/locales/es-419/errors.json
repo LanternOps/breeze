@@ -22,6 +22,8 @@
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "La actualización del inventario de software está ocupada en este momento: inténtalo de nuevo en unos instantes",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "El agente de Breeze y Breeze Assist no se pueden quitar de los dispositivos",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "Uno o más dispositivos están fuera de los sitios que puede administrar",
+  "SOFTWARE_REMOVAL_SITE_DENIED": "No puede administrar dispositivos en este sitio",
+  "SOFTWARE_REMOVAL_SITE_NOT_FOUND": "Sitio no encontrado",
   "SOFTWARE_REMOVAL_NOTHING_TO_REMOVE": "Ninguno de los dispositivos seleccionados tiene todavía esta aplicación",
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "No se encontró la eliminación",
   "KEEP_REMOVING_WILDCARD": "\"Seguir eliminando\" no se puede activar para un nombre que contiene *. En su lugar, agregue una regla a una lista de bloqueados en el editor de políticas.",

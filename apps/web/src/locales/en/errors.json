@@ -22,6 +22,8 @@
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Software inventory update is busy right now — try again shortly",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "The Breeze agent and Breeze Assist cannot be removed from devices",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "One or more devices are outside the sites you can manage",
+  "SOFTWARE_REMOVAL_SITE_DENIED": "You cannot manage devices in this site",
+  "SOFTWARE_REMOVAL_SITE_NOT_FOUND": "Site not found",
   "SOFTWARE_REMOVAL_NOTHING_TO_REMOVE": "None of the selected devices still has this application",
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Removal not found",
   "KEEP_REMOVING_WILDCARD": "Keep removing cannot be turned on for a name that contains *. Add a rule to a blocklist in the policy editor instead.",

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../../../stores/auth', async (importOriginal) => ({
@@ -23,6 +24,7 @@ import { titleRowId, type SoftwareTitleRow } from '../titles/types';
 import {
   knownTitleRemovalSummary,
   resetTitleRemovalSummaryForTests,
+  TitleRemovalSiteContext,
   TitleRemovalStatus,
 } from './TitleRemovalStatus';
 
@@ -47,7 +49,9 @@ function json(body: unknown, status = 200): Response {
 }
 
 function summary(over: Partial<SoftwareRemovalTitleSummary> = {}): SoftwareRemovalTitleSummary {
-  return { activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0, ...over };
+  return {
+    activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
+  };
 }
 
 /** Answers every summary request with `byName[title.name]` (an empty summary when absent). */
@@ -83,6 +87,25 @@ describe('TitleRemovalStatus', () => {
     useOrgStore.setState({ currentOrgId: null } as never);
   });
 
+  it('under a site, asks for that site\'s counts and keeps them apart from the organization\'s (#14786)', async () => {
+    const SITE = '00000000-0000-4000-8000-000000000051';
+    serveSummaries({ Zoom: summary({ counts: { queued: 1 } }) });
+    render(
+      <>
+        <TitleRemovalSiteContext.Provider value={SITE}>
+          <TitleRemovalStatus row={row()} />
+        </TitleRemovalSiteContext.Provider>
+        <TitleRemovalStatus row={row()} />
+      </>,
+    );
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    const bodies = summaryCalls().map(([, init]) => JSON.parse(init.body));
+    expect(bodies).toContainEqual({ orgId: ORG, siteId: SITE, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] });
+    expect(bodies).toContainEqual({ orgId: ORG, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] });
+    await waitFor(() => expect(knownTitleRemovalSummary(ORG, row(), SITE)).toBeDefined());
+    expect(knownTitleRemovalSummary(ORG, row())).toBeDefined();
+  });
+
   it('asks for a whole page of titles in one summary request', async () => {
     serveSummaries({});
     const rows = [row({ name: 'A' }), row({ name: 'B', vendor: null }), row({ name: 'C' })];
@@ -104,6 +127,16 @@ describe('TitleRemovalStatus', () => {
     const line = await screen.findByTestId(`software-title-removal-${titleRowId(row())}`);
     expect(line).toHaveTextContent('Removing:12 queued·3 running·40 removed·2 failed');
     expect(within(line).getByTestId('software-title-removal-keep')).toHaveTextContent('Keep removing: on');
+  });
+
+  it('shows the counts of a running removal it may not stop (one that also reaches devices outside the site in view), without Stop', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [], counts: { queued: 1 }, recentFailures: 4 }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const line = await screen.findByTestId(`software-title-removal-${titleRowId(row())}`);
+    expect(line).toHaveTextContent('Removing:1 queued');
+    expect(screen.queryByTestId('software-title-removal-stop')).toBeNull();
+    // Failures of the last day are the line for a title with nothing running.
+    expect(screen.queryByTestId('software-title-removal-failures')).toBeNull();
   });
 
   it('draws nothing while the summary loads, when it fails, or when there is nothing to say', async () => {
@@ -194,11 +227,79 @@ describe('TitleRemovalStatus', () => {
     });
   });
 
+  const drawerFilter = () => parseListHash(window.location.hash, { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX }).filter;
+
+  it('the removed count is text, not a link: the drawer lists only devices that report the title (#14796)', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 1, removed: 3, found_again: 1 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const removed = await screen.findByTestId('software-title-removal-count-removed');
+    expect(removed).toHaveTextContent('3 removed');
+    expect(removed.tagName).toBe('SPAN');
+    expect(within(removed).queryByRole('button')).toBeNull();
+
+    const again = screen.getByTestId('software-title-removal-count-found_again');
+    expect(again).toHaveTextContent('1 found again');
+    fireEvent.click(again);
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['found_again'] }] });
+  });
+
+  it('a stopped removal keeps its waiting devices on the line and says it was stopped (#14796)', async () => {
+    serveSummaries({ Zoom: summary({ stoppedCounts: { uninstalled: 6 }, recentFailures: 1 }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const stopped = await screen.findByTestId('software-title-removal-stopped');
+    expect(stopped).toHaveTextContent('Removal stopped:6 uninstalled, waiting for inventory');
+    expect(screen.getByTestId('software-title-removal-failures')).toHaveTextContent('1 failed in the last 24 hours');
+    expect(screen.queryByTestId('software-title-removal-stop')).toBeNull();
+    fireEvent.click(within(stopped).getByRole('button'));
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['uninstalled'] }] });
+  });
+
+  it('a finished removal keeps its devices that wait for inventory on the line (#14840)', async () => {
+    serveSummaries({ Zoom: summary({ finishedCounts: { uninstalled: 2 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const finished = await screen.findByTestId('software-title-removal-finished');
+    expect(finished).toHaveTextContent('Removal finished:2 uninstalled, waiting for inventory');
+    expect(screen.queryByTestId('software-title-removal-stopped')).toBeNull();
+    fireEvent.click(within(finished).getByRole('button'));
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['uninstalled'] }] });
+  });
+
+  it('automatic uninstalls have their own line, apart from a person\'s removal (#14796)', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 5 }, automatic: { queued: 2, running: 1, failed: 3 }, keepRemoving: true }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const automatic = await screen.findByTestId('software-title-removal-automatic');
+    expect(automatic).toHaveTextContent('Automatic:2 queued·1 running·3 failed in the last 24 hours');
+    fireEvent.click(within(automatic).getByTestId('software-title-removal-automatic-queued'));
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.automatic', operator: 'in', value: ['queued'] }] });
+  });
+
+  it('says an automatic uninstall waits for a maintenance window, and until when (#14841)', async () => {
+    const until = '2026-12-22T14:00:00.000Z';
+    serveSummaries({ Zoom: summary({ automatic: { queued: 1, waiting: 2 }, automaticWaitingUntil: until }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const waiting = await screen.findByTestId('software-title-removal-automatic-waiting');
+    expect(waiting).toHaveTextContent(`2 waiting for a maintenance window (ends ${formatDateTime(until)})`);
+    fireEvent.click(waiting);
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.automatic', operator: 'in', value: ['waiting'] }] });
+  });
+
+  it('names no end when the devices wait for different windows (#14841)', async () => {
+    serveSummaries({ Zoom: summary({ automatic: { waiting: 2 }, automaticWaitingUntil: null }) });
+    render(<TitleRemovalStatus row={row()} />);
+    expect(await screen.findByTestId('software-title-removal-automatic')).toHaveTextContent(/^Automatic:2 waiting for a maintenance window$/);
+  });
+
+  it('draws the line for automatic uninstalls alone', async () => {
+    serveSummaries({ Zoom: summary({ automatic: { queued: 2 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    expect(await screen.findByTestId(`software-title-removal-${titleRowId(row())}`)).toHaveTextContent('Automatic:2 queued');
+  });
+
   it("Stop removal asks first, then stops the row's active runs and reads the line again", async () => {
     serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 2 } }) });
     render(<TitleRemovalStatus row={row()} />);
     fireEvent.click(await screen.findByTestId('software-title-removal-stop'));
-    expect(screen.getByTestId('software-title-removal-stop-dialog')).toHaveTextContent('Stop removing "Zoom"?');
+    expect(screen.getByTestId('software-title-removal-stop-dialog')).toHaveTextContent('Stop the removal of "Zoom"?');
 
     const stop = vi.fn(async (_url: string, _init: { body: string }) => json({ runs: [{ runId: RUN, cancelled: 2, stopped: true }] }));
     const summaries = fetchMock.getMockImplementation()!;

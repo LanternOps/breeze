@@ -16,6 +16,26 @@
     "pendingApproverTitle": "Aguardando um aprovador",
     "selfApproveTitle": "Sua aprovação é necessária",
     "pendingApproverDescription": "Esta ação precisa de aprovação na área de Aprovações ou no aplicativo móvel do Breeze.",
+    "askReason": {
+      "standing_instruction": "Perguntando porque uma instrução permanente abrange um dispositivo desta solicitação",
+      "chat_paused": "Perguntando porque este chat está pausado",
+      "pause_unknown": "Perguntando porque o Breeze não conseguiu verificar se este chat está pausado",
+      "outside_plan": "Perguntando porque esta não é a próxima etapa do plano aprovado",
+      "many_devices": "Perguntando porque alcança {{count}} dispositivos",
+      "all_customers": "Perguntando porque pode afetar todas as organizações do parceiro",
+      "runs_as_admin": "Perguntando porque é executado no dispositivo como administrador",
+      "remote_control": "Perguntando porque assume o controle remoto de um dispositivo",
+      "customer_sees": "Perguntando porque pode chegar a um cliente ou usuário final",
+      "changes_access": "Perguntando porque altera contas ou acessos",
+      "affects_billing": "Perguntando porque afeta o faturamento",
+      "reads_private": "Perguntando porque pode ler dados privados no dispositivo",
+      "lowers_protection": "Perguntando porque remove uma proteção de segurança",
+      "cannot_undo": "Perguntando porque não pode ser desfeito",
+      "changes_policy": "Perguntando porque isto altera uma política",
+      "runs_on_its_own": "Perguntando porque isto altera o que é executado automaticamente",
+      "changes_alerting": "Perguntando porque isto altera alertas ou monitoramento",
+      "needs_approver": "Perguntando porque este tipo de ação precisa de um aprovador"
+    },
     "timeRemaining": "{{minutes}} minutos e {{seconds}} segundos restantes",
     "urgentWarning": "Menos de 30 segundos restantes. Esta solicitação será rejeitada automaticamente.",
     "progressLabel": "Tempo restante antes da negação automática",
@@ -86,7 +106,8 @@
     "waiting": "Aguardando resposta...",
     "placeholder": "Pergunte sobre seus dispositivos...",
     "stopResponse": "Interromper resposta",
-    "send": "Enviar mensagem"
+    "send": "Enviar mensagem",
+    "armed": "Será enviado quando esta resposta terminar. Esc para segurar."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +118,8 @@
     "unattendedRelease": "Revisado pelo revisor de scripts de IA e liberado sem um cartão de aprovação.",
     "openScriptProposal": "Abrir a proposta para ver as execuções ou salvá-la na biblioteca",
     "pauseAi": "Pausar IA",
+    "paused": "Este chat está pausado. Cada alteração pede aprovação primeiro.",
+    "resumeAi": "Retomar",
     "quickActions": {
       "serverHealth": {
         "label": "Verificar integridade dos servidores",
@@ -727,6 +750,7 @@
       "opening": "Abrindo…",
       "grantEnded": "O Wisp não está mais ativado para este escopo. Confirme que é você para ativá-lo novamente.",
       "unattendedReadsTitle": "Ativar leituras sem supervisão",
+      "eventLogsTitle": "Permitir que o Wisp leia mais logs de eventos",
       "actingTitle": "Deixar o Wisp agir dentro da política",
       "actingExplain": "Isso permite que o Wisp reinicie um serviço parado sem perguntar, mas somente onde sua política de agentes de IA permitir e duas pessoas tiverem promovido esse tipo de reinício. Você pode diminuir esse nível a qualquer momento.",
       "actingNeedsFactor": "Para ativar, é preciso uma passkey ou um app autenticador. Configure um primeiro no seu perfil.",
@@ -770,6 +794,10 @@
         "registryKey": "Ler uma chave do registro",
         "registryValue": "Ler um valor do registro",
         "securityLog": "Pesquisar no log de eventos de segurança",
+        "eventLogs": "Pesquisar nestes logs de eventos: Aplicativo, WMI, Windows Hello, entrada do Microsoft Entra, Hyper-V, impressão e tarefas agendadas, e pesquisas filtradas em Sistema e Instalação",
+        "eventLogsNote": "Os programas gravam o próprio texto nesses logs, então eles podem conter dados pessoais ou uma senha. Os logs do PowerShell sempre pedem confirmação.",
+        "eventLogsNew": "Novo: esta opção também pode abranger mais logs de eventos, como Aplicativo, Hyper-V e os de entrada. O Wisp continua pedindo confirmação antes de lê-los até você confirmar.",
+        "eventLogsConfirm": "Revisar e confirmar",
         "deviceNote": "Salvar uma nota sobre um dispositivo",
         "applies": "Aplica-se a novas conversas e a novas execuções em segundo plano."
       },
@@ -832,6 +860,8 @@
       "resumeFailed": "Não foi possível retomar o Wisp",
       "unattendedReadsOn": "Leituras sem supervisão ativadas",
       "unattendedReadsOnFailed": "Não foi possível ativar as leituras sem supervisão",
+      "eventLogsOn": "O Wisp agora pode ler estes logs de eventos sem pedir confirmação",
+      "eventLogsOnFailed": "Não foi possível adicionar estes logs de eventos",
       "unattendedReadsOff": "Leituras sem supervisão desativadas",
       "unattendedReadsOffFailed": "Não foi possível desativar as leituras sem supervisão",
       "summaryRefineOn": "Notas de sessão ativadas",
@@ -1014,7 +1044,8 @@
       },
       "cancel": "Cancelar verificação agendada",
       "cancelled": "Verificação agendada cancelada",
-      "cancelFailed": "Não foi possível cancelar a verificação agendada."
+      "cancelFailed": "Não foi possível cancelar a verificação agendada.",
+      "labelledUntil": "{{label}} · até {{time}}"
     },
     "welcome": {
       "title": "Estou dando uma olhada em {{scope}}.",
@@ -1100,6 +1131,13 @@
         "patch_install": "instalar patches",
         "any_change": "fazer qualquer alteração"
       }
+    },
+    "nextMoves": {
+      "label": "Respostas rápidas",
+      "accept": "Sim, pode fazer",
+      "acceptPrompt": "Sim, pode fazer.",
+      "about": "Mais sobre {{name}}",
+      "aboutPrompt": "Me conte mais sobre {{name}}."
     }
   },
   "wispConcerns": {

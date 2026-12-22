@@ -845,9 +845,9 @@
     },
     "search": {
       "prompt": "Search Breeze",
-      "placeholder": "Search devices, scripts, alerts, settings…",
+      "placeholder": "Search devices, tickets, scripts, alerts, settings…",
       "searching": "Searching…",
-      "startTyping": "Start typing to search across devices, scripts, alerts, and settings.",
+      "startTyping": "Start typing to search across devices, tickets, scripts, alerts, and settings.",
       "noResults": "No results found. Try a different query.",
       "navigationHint": "Use arrows to navigate, Enter to open",
       "closeHint": "Esc to close",
@@ -1107,6 +1107,11 @@
         "empty": {
           "action": "Create a monitor.",
           "prefix": "No network checks yet."
+        },
+        "emptySite": {
+          "filteredTitle": "No network checks at this site match the other filters",
+          "hint": "Checks that run for all organizations, and checks with neither a site nor an asset, are not listed here.",
+          "title": "No network checks to show at this site"
         },
         "errors": {
           "fetchMonitors": "Failed to fetch monitors",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
           "saveEntryFailed": "Failed to save entry. Retry.",
-          "loadTimesheetFailed": "Failed to load timesheet. Retry.",
+          "loadTimesheetFailed": "The timesheet could not be loaded.",
+          "refreshTimesheetFailed": "The timesheet could not be refreshed. The entries below may be out of date.",
           "deleteEntryFailed": "Failed to delete entry. Retry."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Network checks",
         "emptyAssets": "No assets found.",
+        "emptySite": {
+          "allTitle": "No network assets at this site",
+          "monitoredHint": "Assets found at this site but not monitored are left out. Show all discovered assets to see them.",
+          "monitoredTitle": "No monitored assets at this site"
+        },
         "lastSeen": "Last seen {{time}}",
         "activeRatio": "{{active}}/{{total}} active",
         "loadingDetails": "Loading monitoring details...",
@@ -2635,7 +2646,7 @@
           },
           "search": {
             "title": "Search anything",
-            "description": "Press Cmd+K to instantly find devices, scripts, alerts, or settings."
+            "description": "Press Cmd+K to instantly find devices, tickets, scripts, alerts, or settings."
           },
           "switchOrgs": {
             "title": "Switch organizations",
@@ -3155,17 +3166,11 @@
       "pageSize": "Rows per page"
     },
     "states": {
-      "loading": "Loading…",
       "emptyTitle": "Nothing here yet",
-      "noMatchTitle": "No results match",
-      "noMatchDescription": "Try a different filter or search.",
       "clearFilters": "Clear filters",
       "errorTitle": "The list could not be loaded",
-      "retry": "Retry",
       "timeoutTitle": "The list took too long to load",
-      "timeoutDescription": "Narrow the filter or retry.",
-      "orgRequiredTitle": "Choose an organization",
-      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+      "timeoutDescription": "Narrow the filter or retry."
     },
     "sort": {
       "label": "Sort by",
@@ -3199,6 +3204,32 @@
       "unchanged": "{{formatted}} already set that way",
       "unchanged_one": "{{formatted}} already set that way",
       "unchanged_other": "{{formatted}} already set that way"
+    }
+  },
+  "stateParts": {
+    "loading": "Loading…",
+    "error": {
+      "title": "This could not be loaded",
+      "timeoutTitle": "This took too long to load",
+      "timeoutHint": "Try again in a moment.",
+      "retry": "Retry"
+    },
+    "noMatch": {
+      "title": "No results match",
+      "titleFor": "No {{object}} match",
+      "description": "Try removing a filter or changing the search.",
+      "clearFilters": "Clear filters"
+    },
+    "notFound": {
+      "title": "This {{object}} was not found",
+      "description": "It may have been deleted, or the link is out of date.",
+      "home": "Go to the list"
+    },
+    "missing": {
+      "notReported": "Not reported",
+      "notApplicable": "Not applicable",
+      "unknown": "Unknown",
+      "none": "None"
     }
   }
 }

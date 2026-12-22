@@ -239,7 +239,7 @@ describe("SoftwareInventory Approve whose default list was saved but not linked"
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" })),
     );
     const toasts = showToast.mock.calls.map((c) => c[0] as { type: string; message: string });
-    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" added to allowlist') }));
+    expect(toasts).toContainEqual(expect.objectContaining({ type: "success", message: expect.stringContaining('"Zoom" approved and allowed') }));
     const warnings = toasts.filter((t) => t.type === "warning");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]!.message).toContain('"Default Allowlist"');

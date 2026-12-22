@@ -81,6 +81,9 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   "agreement_request_recipients": tablePolicy("org_id", {"included":["id","request_id","org_id","email","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "agreement_requests": tablePolicy("org_id", {"included":["id","org_id","status","template_id","template_version_id","contract_id","public_link_revoked_at","label","cover_message","client_name_snapshot","document_locale","render_locale","effective_date","expires_at","sent_at","first_viewed_at","signed_at","declined_at","voided_at","expired_at","decline_reason","void_reason","public_response_consumed_at","public_response_outcome","reminder_count","last_reminded_at","created_by","voided_by","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":["accept_token_jti","accept_token_issued_at","accept_token_expires_at","accept_token_kid","public_response_jti"],"excludedOpen":["variable_values","client_address_snapshot","seller_snapshot"]}),
   "ai_action_plans": tablePolicy("org_id", {"included":["id","session_id","org_id","status","current_step_index","approved_by","approved_at","completed_at","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["steps"]}),
+  // authorization_level (#11990) is the reviewer's explicit/implied/none
+  // reading of the technician's message, not an authorization credential.
+  "ai_action_reviews": tablePolicy("org_id", {"included":["id","org_id","session_id","execution_id","tool_name","action","eligible","risk_floor","model_risk","final_risk","would_clear","ask_rule","reason","failed_cause","model","prompt_version","latency_ms","earlier_latencies_ms","attempts","last_attempt_at","human_decision","decided_at","created_at"],"reviewedIncluded":["authorization_level"],"excludedSensitive":[],"excludedOpen":[]}),
   "ai_agent_circuit_state": tablePolicy("org_id", {"included":["org_id","agent_id","partner_id","consecutive_failures","state","opened_at","opened_reason","last_run_id","last_transition_at","reset_by","reset_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // recovery_observed_at trips SUSPICIOUS_NAME_PARTS ('recovery' substring)
   // even though it is a plain timestamp (when the triggering alert was
@@ -212,7 +215,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   "ai_script_policies": tablePolicy("org_id", {"included":["id","org_id","partner_id","proposing_enabled","unattended_allowed","unattended_enabled","max_unattended_risk_tier","unattended_allowed_classes","max_unattended_per_hour","mcp_unattended_proposal_max_risk","unattended_enabled_by","unattended_enabled_at","created_by","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["protected_resources"]}),
   // #7600 W02: offering_id / offering_partner_id are registry ids (included);
   // options is the jsonb OfferingOptions -> excludedOpen (CLAUDE.md).
-  "ai_sessions": tablePolicy("org_id", {"included":["total_compute_cents","id","org_id","user_id","device_id","status","type","title","model","system_prompt","billing_source","catalog_entry_id","catalog_revision_id","total_cost_cents","turn_count","max_turns","sdk_session_id","last_activity_at","created_at","updated_at","flagged_at","flagged_by","flag_reason","delegant_m365_connection_id","client_user_id","workbook_name","agent_id","topology_site_id","offering_id","offering_partner_id","continued_from_session_id","wisp_grant_id","wisp_grant_revision_id","transcript_purged_at"],"reviewedIncluded":["total_input_tokens","total_output_tokens"],"excludedSensitive":[],"excludedOpen":["context_snapshot","options","sdk_usage_snapshot","last_turn_model"]}),
+  "ai_sessions": tablePolicy("org_id", {"included":["total_compute_cents","id","org_id","user_id","device_id","status","type","title","model","system_prompt","billing_source","catalog_entry_id","catalog_revision_id","total_cost_cents","turn_count","max_turns","sdk_session_id","last_activity_at","created_at","updated_at","flagged_at","flagged_by","flag_reason","delegant_m365_connection_id","client_user_id","workbook_name","agent_id","topology_site_id","offering_id","offering_partner_id","continued_from_session_id","wisp_grant_id","wisp_grant_revision_id","transcript_purged_at","paused_at"],"reviewedIncluded":["total_input_tokens","total_output_tokens"],"excludedSensitive":[],"excludedOpen":["context_snapshot","options","sdk_usage_snapshot","last_turn_model"]}),
   "ai_unattended_exposure": tablePolicy("org_id", {"included":["id","org_id","partner_id","agent_id","run_id","device_id","intent_id","source","reserved_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // ai_usage_charge_* (AI chargeback W10, #7608): the *_tokens columns match
   // SUSPICIOUS_NAME_PARTS ('token') but are counters -> reviewedIncluded.
@@ -867,12 +870,9 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // customer content. Exporting it would disclose credential/status transition
   // history and invite consumers to treat an internal generation as restorable
   // identity state. Keep it with the password verifier outside tenant exports.
-  // entra_oid / entra_tenant_id (portal registration W10 #11387): retiring —
-  // excluded, may be absent. Nothing reads or writes them since release N; the
-  // drop follows one release later (an N+1 → N rollback keeps export working).
-  // The same values are exported from portal_user_identities.subject /
-  // entra_tenant_id.
-  "portal_users": tablePolicy("org_id", {"included":["id","org_id","email","name","auth_method","linked_user_id","contact_id","receive_notifications","last_login_at","status","browser_access","disabled_by","created_at","updated_at"],"reviewedIncluded":["invited_by","invited_at"],"excludedSensitive":["password_hash","auth_epoch"],"excludedOpen":[],"retiring":["entra_oid","entra_tenant_id"]}),
+  // entra_oid / entra_tenant_id were dropped by portal registration W10
+  // (#11387); external identity is exported from portal_user_identities.
+  "portal_users": tablePolicy("org_id", {"included":["id","org_id","email","name","auth_method","linked_user_id","contact_id","receive_notifications","last_login_at","status","browser_access","disabled_by","created_at","updated_at"],"reviewedIncluded":["invited_by","invited_at"],"excludedSensitive":["password_hash","auth_epoch"],"excludedOpen":[]}),
   "provision_credential_handles": tablePolicy("org_id", {"included":["id","org_id","device_id","created_by","created_at","expires_at","consumed_at","consumed_from_ip"],"reviewedIncluded":[],"excludedSensitive":["token"],"excludedOpen":["credentials"]}),
   // partner_id (epic #2135, 2026-08-17): dual ownership — org_id XOR partner_id.
   // A tenant identifier like org_id, so `included`. Note the org export only

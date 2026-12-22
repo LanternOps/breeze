@@ -1113,6 +1113,7 @@ export * from './dashboardGroups';
 
 // Site record Overview counts (#14514 W08)
 export * from './siteSummary';
+export * from './siteAppliedPolicies';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';
@@ -1124,6 +1125,10 @@ export type {
   SoftwareTitleKey,
   SoftwareTitleBulkAction,
   SoftwareTitleBulkCode,
+  SoftwareTitleApproval,
+  SoftwareTitleApprovalCounts,
+  SoftwareTitleCoveringRule,
+  SoftwareTitleStillCovered,
   ScriptBulkCode,
   FlowBulkCode,
   MonitorBulkCode,

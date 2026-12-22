@@ -370,7 +370,8 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'acknowledge_network_device', description: 'Acknowledge network device', category: 'Network & DNS' },
       { name: 'manage_dns_policy', description: 'DNS policy management', category: 'Network & DNS' },
       // Remote Access & Control
-      { name: 'execute_command (list_processes/file_list/event_logs_list)', description: 'Read-only device commands (process list, directory listings, event log channel list)', category: 'Remote Access & Control' },
+      { name: 'execute_command (list_processes/list_services/file_list/event_logs_list)', description: 'Read-only device commands (process list, service list without command lines, directory listings, event log channel list)', category: 'Remote Access & Control' },
+      { name: 'manage_monitor_definitions (describe)', description: 'Look up which kinds of monitor exist and what each one takes', category: 'Monitoring & Analytics' },
       // Files, Disk & Registry
       { name: 'file_operations (list)', description: 'List directory contents on device', category: 'Files, Disk & Registry' },
       { name: 'analyze_disk_usage (refresh)', description: 'Run a fresh filesystem scan on the device', category: 'Files, Disk & Registry' },
@@ -486,7 +487,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_startup_items (enable/disable)', description: 'Manage startup items', category: 'Services & Processes' },
       { name: 'manage_scheduled_tasks (run/disable/enable)', description: 'Mutate scheduled tasks', category: 'Services & Processes' },
       // Remote Access & Control
-      { name: 'execute_command (kill_process/start_service/stop_service/restart_service/file_read/list_services/event_logs_query)', description: 'Mutating system commands, file reads, and commands that can return unredacted credential/PII-bearing content (service binary paths, raw event log messages)', category: 'Remote Access & Control' },
+      { name: 'execute_command (kill_process/start_service/stop_service/restart_service/file_read/event_logs_query)', description: 'Mutating system commands, file reads, and commands that can return unredacted credential/PII-bearing content (raw event log messages)', category: 'Remote Access & Control' },
       { name: 'run_script', description: 'Run scripts on up to 10 devices', category: 'Remote Access & Control' },
       // #4767 — the cancel tool requests a stop on an in-flight script
       // execution. Noted as missing from this registry in #4990's PR body
@@ -624,7 +625,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_software_deployments (create/retry)', description: 'Install a catalog package on up to 100 named devices, or retry failed installs', category: 'Fleet Operations' },
       { name: 'manage_device_software (update/uninstall)', description: 'Update or uninstall an application on one device (uninstall is not offered to AI agents)', category: 'Fleet Operations' },
       { name: 'bootstrap_homebrew', description: 'Install Homebrew on one Mac (not offered to AI agents)', category: 'Fleet Operations' },
-      { name: 'manage_software_inventory (approve/deny/clear/remove/stop_removing)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist; remove uninstalls an application from devices (with keep removing set it also writes the blocklist rule); stop_removing stops the title\'s running removals and does not turn keep removing off', category: 'Fleet Operations' },
+      { name: 'manage_software_inventory (approve/deny/clear/keep_removing_off/remove/stop_removal)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist; remove uninstalls an application from devices (not offered to AI agents; with Keep removing set it also writes the blocklist rule); stop_removal (Stop removal) stops the title\'s removals that have not finished and does not end Keep removing; keep_removing_off (not offered to AI agents) ends it and leaves the application blocked, clear ends it and takes the application off the list', category: 'Fleet Operations' },
       { name: 'manage_custom_fields (delete_definition/set_values)', description: 'Delete a custom field (removes every device\'s value) or set values on a device', category: 'Other' },
       // Full-control W13 (#6783): function changes which devices dynamic groups select; a manual-asset delete is
       // permanent; a warranty refresh sends the serial number to the manufacturer.
@@ -1061,8 +1062,9 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   manage_software_inventory: {
     list: 'devices.read', names: 'devices.read', devices: 'devices.read',
     approve: 'devices.write', deny: 'devices.write', clear: 'devices.write',
+    keep_removing_off: 'devices.write + devices.execute',
     // remove with keepRemoving set also needs devices.write.
-    remove_preview: 'devices.execute', remove: 'devices.execute', stop_removing: 'devices.execute',
+    remove_preview: 'devices.execute', remove: 'devices.execute', stop_removal: 'devices.execute',
   },
   manage_fleet_findings: 'devices.write',
   manage_custom_fields: 'devices.write',

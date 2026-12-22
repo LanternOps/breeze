@@ -61,6 +61,74 @@ Re-runs reuse `$AGENTSIM_STORE`; only missing indices enroll. After
 `pnpm wt-stack down && up` the stored tokens are stale: each agent gets one 401,
 re-enrolls under a fresh hostname, and carries on (`agents.reenrolled`).
 
+## Execution ledger and command faults
+
+Every run that sees a command adds a `ledger` section to the report: per command
+id, how often it reached an agent (`deliveries`) and how often it ran
+(`executions`). With `--admin-email`/`--admin-password` the run also reads each
+command row from the admin API after it ends, and classifies it.
+
+| Field | Meaning |
+|---|---|
+| `duplicateExecutions` | Ids that ran more than once. Must be 0 |
+| `transportDuplicates` | Ids delivered more often than they ran: the transport repeated, the agent did not |
+| `conclusive` | Something was delivered, the commander ran to the end, and the final row of every command is explained by what the agent did: a timeout, the very result it had, or `not_received` for one it disowned. An uncertain row counts only behind a reinstall. Only then is `lostCommands` present |
+| `lostCommands` | `losses.neverAccepted` + `losses.resultLost`: rows the server timed out although the agent never accepted the command, or finished it |
+| `losses.uncertain` | Rows timed out after acceptance with no result. Neither lost nor a pass. A command store always ends in a result, so only `--fault-reinstall` may produce these |
+| `losses.afterReinstall` | How many of the three an injected reinstall explains. They stay in the totals |
+| `open` | The same split for rows still `sent` or `pending` when last read |
+| `rows.failedAsReported` | The row holds the failure the agent reported: interrupted by a restart, or refused by a full queue |
+| `rows.notReceived` | Ended early by the server because the agent proved it never accepted the command (`fail_fast` types). Not a loss |
+| `rows.notReceivedUnproven`, `rows.completedUnproven` | The row claims an outcome the agent did not produce. Not conclusive |
+| `rows.heldAtRunEnd` | Rows not completed although the agent still held the result when the run ended. If these are the losses, raise `--ledger-drain` |
+| `rows.otherTerminal` | Ended in a way nothing the agent did explains (cancelled, failed for another reason). Not conclusive |
+| `rows.completedNeverExecuted` | The server holds a result for a command the ledger never saw run |
+| `rows.failedAfterFinish` | The agent finished the command and the row is `failed` without a server timeout: the server did not apply the result. Not conclusive |
+| `commanderError` | The commander stopped queueing early. Not conclusive |
+| `rows.cutOffByRunEnd` | Work the run itself ended. Excluded from losses |
+| `rows.notFound`, `rows.unreadable`, `unknownDispatches`, `joinError` | What could not be joined |
+| `unfoundDispatches` | Dispatches that got no answer and left no row in the server's list: never created, or hidden by the server. Compare with the time the API was down |
+
+A gate passes only on `conclusive: true` with `lostCommands: 0` and
+`duplicateExecutions: 0`, and only for a run that carried load: check
+`ledger.commands` against the planned count, that `unfoundDispatches` fits the
+time the API was down, that `rows.cutOffByRunEnd` is small, and that
+`rows.notReceived` is 0 for a command type the server may send again.
+
+The server times a lost command out long after a short run ends. Pass
+`--ledger-wait 35m` (longer than the command type's timeout) to keep re-reading
+the rows that are still `sent`. The commander stops queueing `--ledger-drain`
+before the end so the last commands finish (default 30 s, at most a tenth of the
+run; a value you set is not capped).
+
+Faults, each a fraction from 0 to 1:
+
+| Flag | Effect |
+|---|---|
+| `--fault-drop-command` | The server wrote the command; the agent never receives it. A re-send is never dropped: the server sends one per command |
+| `--fault-drop-result` | A result send is lost, on the socket and over REST. The agent sends the stored result again on the next connect, or when the server asks; each send is a new draw |
+| `--fault-kill` | The agent restarts between acceptance and result. Its command store survives: what it held is reported interrupted |
+| `--fault-reinstall` | The same, and the command store is lost |
+
+A simulated agent keeps a command store in memory, with the answer rules of the
+real one (`agent/internal/websocket/testdata/reconcile/answers`), keeps each
+result until the server acknowledges it, names its session on the upgrade and on
+heartbeats, and answers `reconcile_request` when the server advertises
+`command_reconcile_v1`. The report's `reconcile` section has the answers,
+re-sends, `failFast`, replays, `reconnectToResolutionMs` and the size and flush
+count the store would have had on disk.
+
+A dropped command is only asked about 45 s to about 3 min later, so give the run
+a drain that covers it (`--ledger-drain 5m`), or the last ones count as lost.
+
+**What a baseline (LR0) from a simulator without the store can claim.** Before
+the store was added, a result was sent once and a killed agent reported nothing.
+Without `--fault-kill`, its `duplicateExecutions` and `losses.neverAccepted` hold
+for a real agent, except that a command refused by a full queue
+(`commands.dropped`) counts as never accepted. `losses.resultLost` and `losses.uncertain` are upper bounds:
+a real agent also posts over REST, keeps undelivered results on disk and reports
+interrupted commands. Do not compare them with a later run.
+
 ## Admission-control acceptance (W08)
 
 Spec W1c: under a storm, p95 heartbeat ≤ 1 s and the pool never below 80 % of
@@ -216,7 +284,7 @@ If `/metrics/scrape` is not reachable through the stack's base URL, pass
 | `PUT software, disks, network, connections, registry-state, config-state` | tick-gated, 15 min, concurrent | `sendInventory()` |
 | `PUT management/posture`, `PUT eventlogs` | tick-gated, 15 min | `heartbeat.go Start()`, `collectors/eventlogs.go` |
 | Agent WebSocket | control ping 54 s; pong to every app ping; reconnect as `reconnectLoop` | `internal/websocket/client.go` |
-| Command results | over the socket; `POST /commands/:id/result` without one | `heartbeat.go processCommand` |
+| Command results | from the socket: over the socket and `POST /commands/:id/result`; from a heartbeat: over REST, the socket as fallback | `heartbeat.go HandleCommand`, `processCommand` |
 
 `crawl-config` follows the real agent's back-off (the simulator calls
 `workspaceindex.ConfigPollBackoff`, so the waits cannot drift). A healthy stack

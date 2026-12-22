@@ -42,6 +42,10 @@ export const ERROR_CODES = {
   SOFTWARE_REMOVAL_PROTECTED_TITLE: 'SOFTWARE_REMOVAL_PROTECTED_TITLE',
   // A named device is outside the sites the caller can manage. 403.
   SOFTWARE_REMOVAL_OUTSIDE_SITES: 'SOFTWARE_REMOVAL_OUTSIDE_SITES',
+  // The requested site (`siteId`) is outside the sites the caller can manage. 403.
+  SOFTWARE_REMOVAL_SITE_DENIED: 'SOFTWARE_REMOVAL_SITE_DENIED',
+  // The requested site does not exist, or is not in an organization the request reaches. 404.
+  SOFTWARE_REMOVAL_SITE_NOT_FOUND: 'SOFTWARE_REMOVAL_SITE_NOT_FOUND',
   // None of the confirmed devices still has the title. 409.
   SOFTWARE_REMOVAL_NOTHING_TO_REMOVE: 'SOFTWARE_REMOVAL_NOTHING_TO_REMOVE',
   // The removal run does not exist, or is not visible to the caller. 404.

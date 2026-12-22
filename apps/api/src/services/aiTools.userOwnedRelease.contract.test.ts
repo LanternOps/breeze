@@ -113,8 +113,8 @@ const ACTION_GUARD_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
   // `apply_cis_remediation:` this file's own allowlist entry covers. Both
   // values (and the omitted/default case) reach the identical unguarded
   // `approvedBy`/`requestedBy` insert, so all three keys are required.
-  ['services/aiToolsCisBenchmark.ts:508', ['', 'apply', 'rollback']],
-  ['services/aiToolsCisBenchmark.ts:511', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:509', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:512', ['', 'apply', 'rollback']],
   // aiToolsEdr.ts (#8167 W03): edr_endpoint_action has ONE write site — the
   // `requestedBy: auth.user.id` handed to dispatchEdrAction, which writes
   // edr_actions.requested_by for EVERY action. There is no `if (action === …)`
@@ -176,13 +176,13 @@ const SAFE_WRITE_SITES: ReadonlyMap<string, string> = new Map([
   ['services/aiToolsBrowser.ts:611', 'aiDispatchDeviceCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — execute_command / registry_operations: same aiExecuteCommand ->
   // resolveCommandCreatedBy path.
-  ['services/aiToolsScripts.ts:961', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
-  ['services/aiToolsScripts.ts:2036', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsScripts.ts:962', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsScripts.ts:2037', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — cancel_script_execution: cancelScriptExecution's own comment says
   // it "probes-and-degrades [actorId] against users rather than raising
   // 23503" — the same resolver shape as resolveCommandCreatedBy, just local
   // to scriptCancellation.ts.
-  ['services/aiToolsScripts.ts:1063', 'cancelScriptExecution probes-and-degrades actorId against users, not a raw column write'],
+  ['services/aiToolsScripts.ts:1064', 'cancelScriptExecution probes-and-degrades actorId against users, not a raw column write'],
   // (c) — remediate_sensitive_data (both write sites): `updatedBy` sits
   // inside `remediationMetadata`, a `jsonb` column on `sensitive_data_findings`
   // (db/schema/sensitiveData.ts) — no FK constraint exists on a JSON key.

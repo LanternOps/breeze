@@ -6,8 +6,10 @@
  * The request is pinned to the organization the user saw when the dialog
  * opened (`orgIdOverride`; null = all organizations, no organization added),
  * so switching organizations while the dialog is open never swaps the set.
+ * Under a site (`siteId`, #14786) it covers only that site's devices; with
+ * `deviceIds` (#14757) it answers for exactly the ticked devices.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SoftwareRemovalPreview } from '@breeze/shared';
 import { extractApiError } from '@/lib/apiError';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -18,6 +20,10 @@ export interface SoftwareRemovalPreviewRequest {
   vendor: string | null;
   /** The organization the user saw; null = all organizations. */
   orgId: string | null;
+  /** The site in view (the inventory's site scope chip); absent or null = no site. */
+  siteId?: string | null;
+  /** The ticked devices; absent or null = every device in scope that has the title. */
+  deviceIds?: readonly string[] | null;
 }
 
 // Every settled state names the request it answers, so the first render after
@@ -34,27 +40,39 @@ function isPreview(value: unknown): value is SoftwareRemovalPreview {
     && v.orgs.every((o) => !!o && typeof o === 'object' && Array.isArray((o as Record<string, unknown>).deviceIds));
 }
 
-const requestKey = (r: SoftwareRemovalPreviewRequest) => JSON.stringify([r.orgId, r.name, r.vendor]);
+const requestKey = (r: SoftwareRemovalPreviewRequest) =>
+  JSON.stringify([r.orgId, r.name, r.vendor, r.siteId ?? null, r.deviceIds ?? null]);
 
 export function useSoftwareRemovalPreview(request: SoftwareRemovalPreviewRequest): {
   state: SoftwareRemovalPreviewState;
   retry: () => void;
 } {
   const { open, name, vendor, orgId } = request;
+  const siteId = request.siteId ?? null;
   const key = requestKey(request);
+  // The ids are in the key, so the read follows them; an equal selection in a new array never reads again.
+  const deviceIdsRef = useRef<readonly string[] | null>(null);
+  deviceIdsRef.current = request.deviceIds ?? null;
   const [state, setState] = useState<SoftwareRemovalPreviewState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!open || !name) return;
     let cancelled = false;
+    const deviceIds = deviceIdsRef.current;
     setState({ status: 'loading' });
     (async () => {
       try {
         const res = await fetchWithAuth('/software-inventory/remove/preview', {
           method: 'POST',
           orgIdOverride: orgId,
-          body: JSON.stringify({ name, ...(vendor ? { vendor } : {}), ...(orgId ? { orgId } : {}) }),
+          body: JSON.stringify({
+            name,
+            ...(vendor ? { vendor } : {}),
+            ...(orgId ? { orgId } : {}),
+            ...(siteId ? { siteId } : {}),
+            ...(deviceIds ? { deviceIds } : {}),
+          }),
         });
         const data: unknown = await res.json().catch(() => null);
         if (cancelled) return;
@@ -73,7 +91,7 @@ export function useSoftwareRemovalPreview(request: SoftwareRemovalPreviewRequest
     return () => {
       cancelled = true;
     };
-  }, [open, name, vendor, orgId, key, attempt]);
+  }, [open, name, vendor, orgId, siteId, key, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const current: SoftwareRemovalPreviewState = state.status !== 'loading' && state.key !== key ? { status: 'loading' } : state;

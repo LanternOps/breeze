@@ -36,7 +36,7 @@ type Props = {
 // registry; the handler only has to exist.
 const HANDLERS: Record<string, DeviceRowsHandler> = { 'deploy-software': () => undefined };
 
-/** How often the drawer re-reads the removal progress while a removal of the title runs. */
+/** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */
 const SUMMARY_POLL_MS = 15_000;
 
 /**
@@ -47,8 +47,12 @@ const SUMMARY_POLL_MS = 15_000;
  * `reads` counts successful reads, so a caller can tell a fresh answer that
  * happens to equal the last one.
  */
-function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, reloadKey: number) {
-  const [summary, setSummary] = useState<SoftwareRemovalTitleSummary | null>(null);
+function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, siteId: string | null, reloadKey: number) {
+  // Each answer names the title, organization and site it was read for, so another site's
+  // (or a refused read's) counts and runs are never shown for the one now in view.
+  const scopeKey = JSON.stringify([name, vendor, orgId, siteId]);
+  const [answer, setAnswer] = useState<{ key: string; summary: SoftwareRemovalTitleSummary | null } | null>(null);
+  const summary = answer?.key === scopeKey ? answer.summary : null;
   const [failed, setFailed] = useState(false);
   const [reads, setReads] = useState(0);
   const [poll, setPoll] = useState(0);
@@ -59,7 +63,11 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
         const res = await fetchWithAuth('/software-inventory/removals/summary', {
           method: 'POST',
           orgIdOverride: orgId,
-          body: JSON.stringify({ ...(orgId ? { orgId } : {}), titles: [{ name, ...(vendor ? { vendor } : {}) }] }),
+          body: JSON.stringify({
+            ...(orgId ? { orgId } : {}),
+            ...(siteId ? { siteId } : {}),
+            titles: [{ name, ...(vendor ? { vendor } : {}) }],
+          }),
         });
         const body = (await res.json().catch(() => null)) as { data?: SoftwareRemovalSummary } | null;
         if (cancelled) return;
@@ -68,7 +76,7 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
           setFailed(true);
           return;
         }
-        setSummary(body.data[softwareRemovalTitleKey(name, vendor)] ?? null);
+        setAnswer({ key: scopeKey, summary: body.data[softwareRemovalTitleKey(name, vendor)] ?? null });
         setFailed(false);
         setReads((n) => n + 1);
       } catch (err) {
@@ -80,9 +88,14 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
     return () => {
       cancelled = true;
     };
-  }, [name, vendor, orgId, reloadKey, poll]);
+  }, [name, vendor, orgId, siteId, scopeKey, reloadKey, poll]);
 
-  const active = (summary?.activeRunIds.length ?? 0) > 0 || failed;
+  const moving = summary
+    ? Object.values(summary.stoppedCounts ?? {}).some((n) => n > 0)
+      || Object.values(summary.finishedCounts ?? {}).some((n) => n > 0)
+      || (summary.automatic?.queued ?? 0) + (summary.automatic?.waiting ?? 0) + (summary.automatic?.running ?? 0) > 0
+    : false;
+  const active = (summary?.activeRunIds.length ?? 0) > 0 || moving || failed;
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setPoll((n) => n + 1), SUMMARY_POLL_MS);
@@ -104,7 +117,9 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
  * Removal column and its filter show each device's latest removal of the
  * title; Stop removal cancels what no device has picked up yet. While a
  * removal runs the drawer re-reads its progress and offers Refresh when it
- * moved, rather than reloading the list under the pointer.
+ * moved, rather than reloading the list under the pointer. On one site the
+ * progress, the preview and the removal cover that site only (#14786). A
+ * protected application (the Breeze agent, Breeze Assist) is offered no removal.
  */
 export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId, onClose }: Props) {
   const { t } = useTranslation('policies');
@@ -131,18 +146,29 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
 
   const [listKey, setListKey] = useState(0);
   const [summaryKey, setSummaryKey] = useState(0);
-  const { summary, failed: summaryFailed, reads: summaryReads } = useRemovalSummary(softwareName, vendorOrNull, currentOrgId, summaryKey);
+  const { summary, failed: summaryFailed, reads: summaryReads } = useRemovalSummary(
+    softwareName,
+    vendorOrNull,
+    currentOrgId,
+    siteId ?? null,
+    summaryKey,
+  );
 
   // The progress the list was last read at: a different answer offers Refresh.
   // After a reload the next successful read sets it, even when it equals the last.
   const seenProgress = useRef<string | null>(null);
-  const progress = summary ? JSON.stringify(summary.counts) : null;
+  const progress = summary ? JSON.stringify([summary.counts, summary.stoppedCounts, summary.finishedCounts, summary.automatic]) : null;
   const [progressMoved, setProgressMoved] = useState(false);
   useEffect(() => {
     if (progress === null) return;
     if (seenProgress.current === null) seenProgress.current = progress;
     else if (seenProgress.current !== progress) setProgressMoved(true);
   }, [progress, summaryReads]);
+  // Another organization or site starts the progress over: its first answer is not a move.
+  useEffect(() => {
+    seenProgress.current = null;
+    setProgressMoved(false);
+  }, [currentOrgId, siteId]);
   const reload = useCallback(() => {
     seenProgress.current = null;
     setProgressMoved(false);
@@ -167,8 +193,9 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
       },
     });
   }, [currentOrgId]);
+  const protectedTitle = summary?.refusal === 'protected';
   const pageActions = useMemo(
-    () => softwareAppDevicesPageActions((rowIds) => {
+    () => protectedTitle ? [] : softwareAppDevicesPageActions((rowIds) => {
       const rows = rowIds.map((id) => seenRows.current.get(id)).filter((row): row is DeviceRow => row !== undefined);
       if (rows.length !== rowIds.length) {
         // Every ticked row was read by this list, so this is a fault: say so rather than doing nothing.
@@ -178,7 +205,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
       }
       openRemoval(rows);
     }),
-    [openRemoval, t],
+    [openRemoval, protectedTitle, t],
   );
   const handleMatching = useCallback<DeviceMatchingHandler>((id, targets) => {
     if (id === 'software-remove') openRemoval(targets.knownRows, targets.deviceIds);
@@ -232,70 +259,74 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
         </span>
       }
     >
-      {(canStop || progressMoved || summaryFailed) && (
-        <div className="mb-3 flex flex-wrap items-center justify-end gap-2" data-testid="software-removal-bar">
-          {summaryFailed && (
-            <span data-testid="software-removal-summary-failed" className="mr-auto flex items-center gap-2 text-sm text-warning">
-              {t('software.removal.summaryFailed')}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" data-testid="software-app-devices-body">
+        {(canStop || progressMoved || summaryFailed) && (
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-2" data-testid="software-removal-bar">
+            {summaryFailed && (
+              <span data-testid="software-removal-summary-failed" className="mr-auto flex items-center gap-2 text-sm text-warning">
+                {t('software.removal.summaryFailed')}
+                <button
+                  type="button"
+                  onClick={() => setSummaryKey((n) => n + 1)}
+                  data-testid="software-removal-summary-retry"
+                  className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted"
+                >
+                  {t('common:actions.retry')}
+                </button>
+              </span>
+            )}
+            {progressMoved && (
               <button
                 type="button"
-                onClick={() => setSummaryKey((n) => n + 1)}
-                data-testid="software-removal-summary-retry"
-                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted"
+                onClick={reload}
+                data-testid="software-removal-refresh"
+                className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
               >
-                {t('common:actions.retry')}
+                {t('common:actions.refresh')}
               </button>
-            </span>
-          )}
-          {progressMoved && (
-            <button
-              type="button"
-              onClick={reload}
-              data-testid="software-removal-refresh"
-              className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
-            >
-              {t('common:actions.refresh')}
-            </button>
-          )}
-          {canStop && (
-            <button
-              type="button"
-              onClick={() => setStopOpen(true)}
-              data-testid="software-removal-stop"
-              className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10"
-            >
-              {t('software.removal.stop')}
-            </button>
-          )}
-        </div>
-      )}
-      <DeviceListView
-        key={listKey}
-        listId={SOFTWARE_APP_DEVICES_LIST_ID}
-        hashPrefix={SOFTWARE_APP_DEVICES_HASH_PREFIX}
-        context={context}
-        preset={preset}
-        include={include}
-        extraColumns={extraColumns}
-        filterFields={filterFields}
-        defaultColumns={SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS}
-        handlers={HANDLERS}
-        pageActions={pageActions}
-        onMatchingTargets={handleMatching}
-        onRowsLoaded={handleRowsLoaded}
-        messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-        emptyState={
-          <p className="px-6 py-8 text-center text-sm text-muted-foreground">
-            {t('software.deviceDrawer.noDevicesFoundWithThisSoftware')}
-          </p>
-        }
-        testId="software-app-devices-list"
-      />
+            )}
+            {canStop && (
+              <button
+                type="button"
+                onClick={() => setStopOpen(true)}
+                data-testid="software-removal-stop"
+                className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10"
+              >
+                {t('software.removal.stop')}
+              </button>
+            )}
+          </div>
+        )}
+        <DeviceListView
+          key={listKey}
+          listId={SOFTWARE_APP_DEVICES_LIST_ID}
+          hashPrefix={SOFTWARE_APP_DEVICES_HASH_PREFIX}
+          context={context}
+          preset={preset}
+          include={include}
+          extraColumns={extraColumns}
+          filterFields={filterFields}
+          defaultColumns={SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS}
+          handlers={HANDLERS}
+          pageActions={pageActions}
+          onMatchingTargets={handleMatching}
+          onRowsLoaded={handleRowsLoaded}
+          messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
+          emptyState={
+            <p className="px-6 py-8 text-center text-sm text-muted-foreground">
+              {t('software.deviceDrawer.noDevicesFoundWithThisSoftware')}
+            </p>
+          }
+          testId="software-app-devices-list"
+        />
+      </div>
       <SoftwareRemovalDialog
         open={removal !== null}
         title={{ name: softwareName, vendor: vendorOrNull }}
         orgId={removal?.orgId ?? null}
         selection={removal?.selection ?? null}
+        siteId={siteId ?? null}
+        summary={summary}
         onClose={() => setRemoval(null)}
         onQueued={reload}
       />

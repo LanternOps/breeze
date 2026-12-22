@@ -45,6 +45,7 @@
       "everyMinute": "Jede Minute",
       "everyNMinutes": "Alle {{count}} Minuten",
       "everyHourAtMinute": "Jede Stunde zur Minute {{minute}}",
+      "timezone": "Zeitzone: {{timezone}}",
       "quickPresets": "Schnellvoreinstellungen:",
       "presets": {
         "everyFifteenMin": "Alle 15 Min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Wert ist erforderlich",
       "nameRequired": "Automatisierungsname ist erforderlich",
-      "actionRequired": "Es ist mindestens eine Aktion erforderlich"
+      "actionRequired": "Es ist mindestens eine Aktion erforderlich",
+      "failureChannelRequired": "„Benachrichtigen und fortfahren“ braucht einen Kanal. Wählen Sie einen aus oder nehmen Sie oben eine andere Option."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Benachrichtigen und fortfahren",
-        "description": "Benachrichtigung senden und fortfahren"
+        "description": "Benachrichtigung senden und fortfahren",
+        "alsoNotified": "Ebenfalls benachrichtigt:",
+        "unknownChannel": "Unbekannter Kanal ({{id}})",
+        "removeChannel": "{{name}} nicht mehr benachrichtigen"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Befehl",
       "whenOffline": "Wenn das Gerät offline ist",
       "software": "Software",
+      "scheduleTimezone": "Zeitzone",
       "failureNotificationChannel": "Fehlerbenachrichtigungskanal",
       "actionType": "Aktionstyp"
     },
@@ -214,7 +220,10 @@
       "noActions": "Keine Aktionen definiert. Klicken Sie auf „Aktion hinzufügen“, um eine zu erstellen."
     },
     "partnerTargetBlocked": "Diese partnerweite Automatisierung zielt auf bestimmte Geräte oder Gerätegruppen einer Organisation, was nicht unterstützt wird. Entfernen Sie diese oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte, die Gerätegruppen des Partners oder einen erweiterten Filter.",
-    "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter."
+    "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter.",
+    "channels": {
+      "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
+    }
   },
   "automationList": {
     "elevated": "Erhöhte Rechte",
@@ -250,21 +259,12 @@
     "managedByAgentHint": "Diese Automatisierung wird von ihrem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
     "never": "Niemals",
     "actions": {
-      "viewHistory": "Verlauf anzeigen",
       "runNow": "Jetzt ausführen",
       "runHistory": "Ausführungsverlauf"
     },
     "pagination": {
       "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
       "page": "Seite {{page}} von {{total}}"
-    },
-    "status": {
-      "idle": "Leerlauf",
-      "running": "Wird ausgeführt",
-      "success": "Erfolg",
-      "failed": "Fehlgeschlagen",
-      "partial": "Teilweise",
-      "skipped": "Übersprungen"
     }
   },
   "automationRunHistory": {
@@ -429,6 +429,9 @@
     "output": {
       "emptyMarker": "(leer)",
       "noOutput": "Keine Ausgabe",
+      "loading": "Ausgabe wird geladen…",
+      "loadFailed": "Die Ausgabe konnte nicht geladen werden.",
+      "waiting": "Diese Ausführung ist noch nicht beendet. Die Ausgabe erscheint hier, sobald sie endet.",
       "purged": "Ausgabe nach Ablauf der Aufbewahrungsfrist entfernt ({{date}})",
       "title": "Ausgabe",
       "stdout": "Standardausgabe (stdout)",
@@ -706,6 +709,18 @@
     "status": {
       "maintenance": "Wartung"
     },
+    "advancedFilter": {
+      "incomplete": "Vervollständigen Sie jede Bedingung, um den Filter anzuwenden, oder schließen Sie „Erweiterte Filter“, um ohne ihn auszuwählen. Bis dahin können keine Geräte ausgewählt werden, und das Skript kann nicht ausgeführt werden.",
+      "outside": "Außerhalb der Filter",
+      "notLoaded": "Nicht unter den bisher geladenen Geräten",
+      "selectedOutside_one": "{{count}} ausgewähltes Gerät liegt außerhalb der Filter. Es bleibt ausgewählt, und das Skript wird darauf ausgeführt.",
+      "selectedOutside_other": "{{count}} ausgewählte Geräte liegen außerhalb der Filter. Sie bleiben ausgewählt, und das Skript wird darauf ausgeführt.",
+      "listChanged": "Die passenden Geräte haben sich während des Ladens geändert. Versuchen Sie es erneut.",
+      "tooLarge": "Dieser Filter hat zu viele Bedingungen oder verschachtelte Gruppen, um hier angewendet zu werden. Entfernen Sie einige davon.",
+      "removedOutside_one": "{{count}} ausgewähltes Gerät außerhalb der Filter wurde aus der Auswahl entfernt.",
+      "removedOutside_other": "{{count}} ausgewählte Geräte außerhalb der Filter wurden aus der Auswahl entfernt.",
+      "tooManyConditions": "„Erweiterte Filter“ kann hier höchstens {{left}} Bedingungen enthalten. Ein Filter hat höchstens {{max}}, und Suche, Status und Betriebssystem belegen die übrigen. Entfernen Sie einige Bedingungen."
+    },
     "matchCount": "{{count}} Übereinstimmung",
     "empty": {
       "noCompatibleDevices": "Keine kompatiblen Geräte gefunden. Dieses Skript erfordert {{os}}.",
@@ -807,7 +822,8 @@
         "partnerGroupNeedsAllOrgs": "Um ein Skript auf einer partnerweiten Gerätegruppe auszuführen, benötigen Sie Zugriff auf alle Organisationen des Partners.",
         "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diesen Lauf nicht verwendet werden."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} Geräte sind ausgewählt und überschreiten das Limit von {{max}} pro Lauf. Heben Sie die Auswahl einiger Geräte auf oder teilen Sie den Lauf auf."
   },
   "secretParameters": {
     "requiresSystemContext": "Dieses Skript verwendet geheime Variablen, die nur an Ausführungen im Systemkontext ohne Sitzungsziel übergeben werden. Unter „Angemeldeter Benutzer“ oder bei einer bestimmten Zielsitzung schlagen die Geräte mit „nicht ausgeführt“ fehl."

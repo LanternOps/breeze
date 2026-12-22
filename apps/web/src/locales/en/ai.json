@@ -16,6 +16,26 @@
     "pendingApproverTitle": "Waiting for an Approver",
     "selfApproveTitle": "Your Approval Is Required",
     "pendingApproverDescription": "This action needs approval in the Approvals area or the Breeze mobile app.",
+    "askReason": {
+      "standing_instruction": "Asking because a standing instruction covers a device in this request",
+      "chat_paused": "Asking because this chat is paused",
+      "pause_unknown": "Asking because Breeze could not check whether this chat is paused",
+      "outside_plan": "Asking because this is not the next step of the approved plan",
+      "many_devices": "Asking because it reaches {{count}} devices",
+      "all_customers": "Asking because it can affect every organization under the partner",
+      "runs_as_admin": "Asking because it runs on the device as an administrator",
+      "remote_control": "Asking because it takes remote control of a device",
+      "customer_sees": "Asking because it can reach a customer or an end user",
+      "changes_access": "Asking because it changes accounts or access",
+      "affects_billing": "Asking because it affects billing",
+      "reads_private": "Asking because it can read private data on the device",
+      "lowers_protection": "Asking because it lifts a security protection",
+      "cannot_undo": "Asking because it cannot be undone",
+      "changes_policy": "Asking because this changes a policy",
+      "runs_on_its_own": "Asking because this changes what runs automatically",
+      "changes_alerting": "Asking because this changes alerts or monitoring",
+      "needs_approver": "Asking because this kind of action needs an approver"
+    },
     "timeRemaining": "{{minutes}} minutes {{seconds}} seconds remaining",
     "urgentWarning": "Less than 30 seconds remaining. This request will be denied automatically.",
     "progressLabel": "Time left before this is denied automatically",
@@ -86,7 +106,8 @@
     "waiting": "Waiting for response...",
     "placeholder": "Ask about your devices...",
     "stopResponse": "Stop response",
-    "send": "Send message"
+    "send": "Send message",
+    "armed": "Sends when this reply is done. Esc to hold it."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +118,8 @@
     "unattendedRelease": "Reviewed by the AI script reviewer and released without an approval card.",
     "openScriptProposal": "Open the proposal to see its runs or save it to the library",
     "pauseAi": "Pause AI",
+    "paused": "This chat is paused. Every change asks first.",
+    "resumeAi": "Resume",
     "quickActions": {
       "serverHealth": {
         "label": "Check server health",
@@ -727,6 +750,7 @@
       "opening": "Opening…",
       "grantEnded": "Wisp is no longer on for this scope. Confirm it is you to turn it on again.",
       "unattendedReadsTitle": "Turn on unattended reads",
+      "eventLogsTitle": "Let Wisp read more event logs",
       "actingTitle": "Let Wisp act within policy",
       "actingExplain": "This lets Wisp restart a stopped service without asking, but only where your AI agent policy allows it and two people have promoted that kind of restart. You can lower this at any time.",
       "actingNeedsFactor": "Turning this on needs a passkey or an authenticator app. Set one up in your profile first.",
@@ -770,6 +794,10 @@
         "registryKey": "Read a registry key",
         "registryValue": "Read a registry value",
         "securityLog": "Search the Security event log",
+        "eventLogs": "Search these event logs: Application, WMI, Windows Hello, Microsoft Entra sign-in, Hyper-V, printing and scheduled tasks, and filtered searches of System and Setup",
+        "eventLogsNote": "Programs write their own text to these logs, so they can hold personal data or a password. PowerShell logs always ask.",
+        "eventLogsNew": "New: this switch can also cover more event logs, such as Application, Hyper-V and sign-in logs. Wisp still asks before reading them until you confirm.",
+        "eventLogsConfirm": "Review and confirm",
         "deviceNote": "Save a note about a device",
         "applies": "Applies to new conversations and new background runs."
       },
@@ -832,6 +860,8 @@
       "resumeFailed": "Could not resume Wisp",
       "unattendedReadsOn": "Unattended reads turned on",
       "unattendedReadsOnFailed": "Couldn't turn on unattended reads",
+      "eventLogsOn": "Wisp can now read these event logs without asking",
+      "eventLogsOnFailed": "Couldn't add these event logs",
       "unattendedReadsOff": "Unattended reads turned off",
       "unattendedReadsOffFailed": "Couldn't turn off unattended reads",
       "summaryRefineOn": "Session notes turned on",
@@ -1014,7 +1044,8 @@
       },
       "cancel": "Cancel check-in",
       "cancelled": "Check-in cancelled",
-      "cancelFailed": "Could not cancel the check-in."
+      "cancelFailed": "Could not cancel the check-in.",
+      "labelledUntil": "{{label}} · gives up {{time}}"
     },
     "welcome": {
       "title": "I'm looking around {{scope}}.",
@@ -1100,6 +1131,13 @@
         "patch_install": "install patches",
         "any_change": "make any change"
       }
+    },
+    "nextMoves": {
+      "label": "Quick replies",
+      "accept": "Yes, go ahead",
+      "acceptPrompt": "Yes, go ahead.",
+      "about": "More on {{name}}",
+      "aboutPrompt": "Tell me more about {{name}}."
     }
   },
   "wispConcerns": {

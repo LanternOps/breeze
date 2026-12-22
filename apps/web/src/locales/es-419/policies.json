@@ -26,18 +26,16 @@
       "loadingComplianceStatus": "Cargando estado de cumplimiento...",
       "complianceStatus": "Estado de cumplimiento",
       "perDeviceEvaluationOfThisPolicyS": "Evaluación por dispositivo de las reglas de cumplimiento de esta política (reevaluada automáticamente).",
-      "showingTheFirst": "Mostrando el primero",
-      "of": "de",
-      "resultsTheSummaryBelowReflectsThisPage": "resultados: el resumen a continuación refleja esta página únicamente.",
       "total": "Total",
       "compliant": "Conforme",
       "nonCompliant": "No conforme",
       "check": "Comprobar",
       "lastChecked": "Última comprobación",
       "noComplianceResultsYetAssignThisPolicy": "Aún no hay resultados de cumplimiento. Asigne esta política a dispositivos y agregue reglas de cumplimiento; El estado aparece después de la siguiente evaluación.",
-      "summary": "Mostrando el primero {{shown}} de {{total}} resultados: el resumen a continuación refleja esta página únicamente.",
+      "summary": "La lista muestra los primeros {{shown}} de {{total}} resultados. Los números abarcan todos los resultados.",
       "notCollectedProbeLimit": "No recopilado (límite de sondeos)",
-      "notCollectedProbeLimitHint": "La lista de sondeos de cumplimiento de esta organización está llena, por lo que al menos una comprobación de aquí no se recopila. No se evalúa, no genera alertas ni se corrige hasta que la lista tenga espacio."
+      "notCollectedProbeLimitHint": "La lista de sondeos de cumplimiento de esta organización está llena, por lo que al menos una comprobación de aquí no se recopila. No se evalúa, no genera alertas ni se corrige hasta que la lista tenga espacio.",
+      "notAvailableForMspManagedPolicy": "El estado de cumplimiento no está disponible aquí para una política administrada por el MSP. Para ver los resultados de un dispositivo con esta política, abra la pestaña Cumplimiento del dispositivo."
     },
     "configPolicyDetailPage": {
       "archived": "Archivado",
@@ -596,8 +594,6 @@
         "deploySoftware": "Implementar software",
         "change": "Cambiar",
         "selectARemediationScript": "Seleccione un script de corrección...",
-        "change2": "Cambiar",
-        "selectSoftwareToDeploy": "Seleccione el software para implementar...",
         "enforcementLevel": "Nivel de cumplimiento",
         "checkIntervalMinutes": "Intervalo de comprobación (minutos)",
         "untitledRuleSet": "Conjunto de reglas sin título",
@@ -605,15 +601,14 @@
         "s": "s",
         "script": "script",
         "scriptId": "scriptId",
-        "softwareDeploy": "software_deploy",
-        "catalogId": "catalogId",
         "requiredSoftware2": "required_software",
         "prohibitedSoftware2": "prohibited_software",
         "diskSpaceMinimum2": "disk_space_minimum",
         "osVersion": "os_version",
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
-        "none": "ninguno"
+        "none": "ninguno",
+        "notAvailableYetOnlyReports": "Aún no disponible, solo informa."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Eliminar permanentemente los dispositivos retirados",
@@ -771,16 +766,13 @@
         "theTimeOfDayEachWindowOpensIn": "La hora del día en que se abre cada período de mantenimiento, en la zona horaria seleccionada. El valor predeterminado es medianoche (00:00).",
         "durationHours": "Duración (horas)",
         "timezone": "Zona horaria",
-        "notifyBeforeMinutes": "Avisar antes (minutos)",
         "suppressionDuringWindow": "Supresión durante la ventana",
         "actionsDuringWindow": "Acciones durante la ventana",
-        "notifications": "Notificaciones",
         "recurrence2": "reaparición",
         "once2": "una vez",
         "windowStart": "windowStart",
         "durationHours2": "durationHours",
         "timezone2": "zona horaria",
-        "notifyBeforeMinutes2": "notifyBeforeMinutes",
         "suppressAlerts": "Suprimir alertas",
         "muteAlertNotificationsDuringWindow": "No se crean alertas nuevas durante la ventana.",
         "suppressAlerts2": "suppressAlerts",
@@ -796,12 +788,6 @@
         "rebootIfARebootIsPending": "Reinicie si hay un reinicio pendiente",
         "duringTheWindowRebootDevicesThatHave": "Durante la ventana, reinicie los dispositivos con un reinicio pendiente. El período de aviso proviene del retraso de reinicio de la política de parches del dispositivo. macOS no es compatible.",
         "rebootIfPending": "rebootIfPending",
-        "notifyOnStart": "Notificar al inicio",
-        "sendNotificationWhenWindowOpens": "Enviar notificación cuando se abra la ventana.",
-        "notifyOnStart2": "notifyOnStart",
-        "notifyOnEnd": "Notificar al final",
-        "sendNotificationWhenWindowCloses": "Enviar notificación cuando se cierre la ventana.",
-        "notifyOnEnd2": "notifyOnEnd",
         "dayOfWeek": "Día de la semana",
         "dayOfWeekHint": "El día en que se abre cada ventana semanal, en la zona horaria seleccionada.",
         "dayOfMonth": "Día del mes",
@@ -954,7 +940,8 @@
         "rebootPreviewRestartNow": "Reiniciar ahora",
         "rebootPreviewPostponeUntil": "Aplazar hasta las {{time}}",
         "rebootPreviewDeadline": "Posponer nunca retrasa el reinicio más allá de las {{time}}.",
-        "rebootPreviewOk": "Aceptar"
+        "rebootPreviewOk": "Aceptar",
+        "linkedRingKept": "Se conserva el anillo vinculado a esta política."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Política de enlace periférico",
@@ -968,7 +955,8 @@
         "noExistingPoliciesFound": "No se encontraron políticas existentes.",
         "selectAPolicy": "Seleccione una política...",
         "clearSelection": "Borrar selección",
-        "allOrgs": "Todas las orgs"
+        "allOrgs": "Todas las orgs",
+        "currentChoiceKept": "Se conserva la selección actual."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -1157,27 +1145,6 @@
         "manual2": "manual",
         "timezone2": "zona horaria",
         "enter": "Ingresar"
-      },
-      "softwareCatalogPicker": {
-        "failedToFetchSoftwareCatalog": "No se pudo recuperar el catálogo de software",
-        "failedToFetchVersions": "No se pudieron recuperar las versiones",
-        "searchSoftwareVendor": "Buscar software o proveedor...",
-        "allCategories": "Todas las categorías",
-        "latest": "Más reciente",
-        "alwaysDeployTheMostRecentVersionAvailable": "Implemente siempre la versión más reciente disponible",
-        "v": "v",
-        "latest2": "Más reciente",
-        "released": "Liberado",
-        "noSpecificVersionsAvailableSelectLatestAbove": "No hay versiones específicas disponibles. Seleccione \"Último\" arriba.",
-        "managed": "Administrado",
-        "selectSoftwarePackage": "Seleccionar paquete de software",
-        "chooseASpecificVersionOrSelectLatest": "Elija una versión específica o seleccione la última",
-        "chooseSoftwareToDeployWhenThisRule": "Elija el software para implementar cuando esta regla no se cumpla",
-        "noSoftwarePackagesAvailable": "No hay paquetes de software disponibles",
-        "noPackagesMatchYourSearch": "Ningún paquete coincide con su búsqueda",
-        "selectVersionTitle": "Seleccionar versión: {{software}}",
-        "versionsAvailable": "Versiones {{count}} disponibles",
-        "packagesAvailable": "Paquete(s) {{count}} disponibles"
       },
       "softwarePolicyTab": {
         "linkSoftwarePolicy": "Política de software de enlace",
@@ -1368,6 +1335,7 @@
         "rebootNeverHelp": "Sin un reinicio controlado por Breeze, se omiten las actualizaciones de BIOS y firmware.",
         "restartNeverVendorRestartsItself": "Con esta opción no se ejecutan las actualizaciones de {{vendor}}. La herramienta de {{vendor}} reinicia el dispositivo por su cuenta cuando nadie tiene la sesión iniciada.",
         "restartOvernightVendorRestartsItself": "Las actualizaciones de {{vendor}} reinician el dispositivo dentro de la ventana. Cuando nadie tiene la sesión iniciada, la herramienta de {{vendor}} lo reinicia pocos minutos después de la instalación, sin la cuenta regresiva.",
+        "windowTooShortForVendor": "Esta ventana es demasiado corta para las actualizaciones de {{vendor}}, por lo que no se ejecutará ninguna. Configure una ventana de al menos {{hours}} horas.",
         "weeks": {
           "first": "Primera",
           "second": "Segunda",
@@ -2463,9 +2431,15 @@
       "theWinningConfigPolicy": "la política de configuración que prevalece",
       "nowOverridesPolicies": "\"{{policy}}\" ahora prevalece sobre {{names}} en los dispositivos de esta organización.",
       "defaultListNotLinked": "\"{{policy}}\" se guardó, pero no se vinculó a la política de configuración predeterminada de esta organización: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" se agregó a la lista de permitidos",
+      "addedToAllowlist": "\"{{name}}\" aprobado y permitido",
+      "takenOffBlocklist": "\"{{name}}\" se quitó de la lista de bloqueados. No se agregó a la lista de permitidos porque otra política de software decide en los dispositivos de esta organización.",
+      "stillCovered": "Otra regla de la lista de bloqueados predeterminada todavía incluye \"{{name}}\": {{rules}}. Aún se puede eliminar.",
+      "stillBlocked": "Otra regla de la lista de bloqueados predeterminada todavía bloquea \"{{name}}\": {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" se agregó a la lista de bloqueados",
       "statusCleared": "Se borró el estado de política de \"{{name}}\"",
+      "clearKeepRemovingTitleOne": "¿Borrar el estado de \"{{name}}\"?",
+      "clearKeepRemovingTitleMany": "¿Borrar el estado de {{formatted}} aplicaciones?",
+      "clearKeepRemovingMessage": "«Seguir eliminando» termina, y se cancelan las desinstalaciones automáticas que ningún dispositivo ha recogido todavía. Un dispositivo que ya está ejecutando la desinstalación la termina.",
       "chooseOrganizationToChange": "Elige una organización para cambiar sus listas de software",
       "filterByName": "Filtrar esta lista por nombre de software...",
       "tableLabel": "Títulos de software",
@@ -2473,8 +2447,14 @@
         "codeNotFound": "no está en el inventario de esta organización",
         "codeGovernedByOtherPolicy": "sigue regido por otra política de software",
         "codeMovedFromOtherList": "quitado de la otra lista predeterminada",
+        "codeTakenOffBlocklist": "solo quitado de la lista de bloqueados predeterminada",
+        "codeAllowlistWouldNotApply": "la lista de permitidos predeterminada no se aplicaría a ningún dispositivo",
         "governedDetail": "{{formatted}} siguen regidos por otra política de software",
         "movedDetail": "{{formatted}} quitados de \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} aprobados y permitidos",
+        "takenOffBlocklistDetail": "{{formatted}} quitados de la lista de bloqueados predeterminada, sin agregarse a la lista de permitidos predeterminada",
+        "stillCovered": "Títulos aprobados que otra regla de la lista de bloqueados predeterminada todavía incluye: {{formatted}}. Reglas: {{rules}}. Estos títulos aún se pueden eliminar.",
+        "stillBlocked": "Títulos aprobados que otra regla de la lista de bloqueados predeterminada todavía bloquea: {{formatted}}. Reglas: {{rules}}.",
         "resolveFailed": "No se pudieron contar los títulos coincidentes. Inténtalo de nuevo.",
         "confirmApproveTitle": "¿Aprobar los títulos coincidentes?",
         "confirmDenyTitle": "¿Denegar los títulos coincidentes?",
@@ -2594,6 +2574,9 @@
       "keepFailed": "No se pudo activar \"Seguir eliminando\"",
       "stopFailed": "No se pudo desactivar \"Seguir eliminando\"",
       "removing": "Eliminando:",
+      "stopped": "Eliminación detenida:",
+      "finished": "Eliminación finalizada:",
+      "automatic": "Automáticas:",
       "keepRemovingOn": "Seguir eliminando: activado",
       "recentFailures": "{{formatted}} fallaron en las últimas 24 horas",
       "counts": {
@@ -2601,11 +2584,14 @@
         "running": "{{formatted}} en ejecución",
         "uninstalled": "{{formatted}} desinstaladas, esperando el inventario",
         "removed": "{{formatted}} eliminadas",
+        "found_again": "{{formatted}} encontradas de nuevo",
         "still_present": "{{formatted}} siguen presentes",
         "failed": "{{formatted}} fallaron",
         "expired": "{{formatted}} vencidas",
         "cancelled": "{{formatted}} canceladas"
-      }
+      },
+      "waitingForWindow": "{{formatted}} esperando una ventana de mantenimiento",
+      "waitingForWindowUntil": "{{formatted}} esperando una ventana de mantenimiento (termina: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insertar una variable de tiempo de implementación",
@@ -2732,7 +2718,6 @@
       "offline_one": "{{count}} dispositivo está sin conexión ahora. Se quita cuando se conecte de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
       "offline_other": "{{count}} dispositivos están sin conexión ahora. Se quitan cuando se conecten de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
       "skippedHeading": "No eliminados",
-      "skippedHeadingTitleWide": "Omitidos en todos los dispositivos con esta aplicación",
       "skipReasons": {
         "outside_sites": "Fuera de sus sitios",
         "protected": "Aplicación protegida",
@@ -2745,8 +2730,6 @@
       },
       "notInRun_one": "{{count}} de los dispositivos seleccionados no se elimina: se omite o ya no tiene la aplicación.",
       "notInRun_other": "{{count}} de los dispositivos seleccionados no se eliminan: se omiten o ya no tienen la aplicación.",
-      "beyondCap_one": "{{count}} dispositivo seleccionado puede quedar después de los primeros {{max}} dispositivos que abarca una eliminación. Elimine estos y luego repita para el resto.",
-      "beyondCap_other": "{{count}} dispositivos seleccionados pueden quedar después de los primeros {{max}} dispositivos que abarca una eliminación. Elimine estos y luego repita para el resto.",
       "keepRemoving": "Seguir eliminándola cuando se vuelva a encontrar",
       "keepRemovingHelp": "Activa Desinstalar al encontrar para esta aplicación en la lista de bloqueados predeterminada de la organización, de modo que se quite de cada dispositivo que rige esa lista siempre que se encuentre.",
       "keepRemovingPartial_one": "La lista de bloqueados predeterminada rige {{governed}} de {{count}} dispositivo con esta aplicación.",
@@ -2775,11 +2758,21 @@
         "running": "Eliminando",
         "uninstalled": "Desinstalada, esperando el inventario",
         "removed": "Eliminada",
+        "found_again": "Encontrada de nuevo",
         "still_present": "Sigue presente",
         "failed": "Falló",
         "expired": "Venció",
         "cancelled": "Cancelada",
-        "skipped": "Omitida"
+        "skipped": "Omitida",
+        "waitingForWindow": "Esperando una ventana de mantenimiento"
+      },
+      "automatic": {
+        "label": "Desinstalación automática",
+        "queued": "Desinstalación automática en cola",
+        "running": "Desinstalación automática en ejecución",
+        "failed": "Falló la desinstalación automática",
+        "waiting": "Desinstalación automática esperando una ventana de mantenimiento",
+        "windowEnds": "La ventana termina: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sin desinstalador silencioso: quítela manualmente o con un script",
@@ -2797,7 +2790,9 @@
       "stopped_one": "Eliminación detenida: {{count}} desinstalación cancelada.",
       "stopped_other": "Eliminación detenida: {{count}} desinstalaciones canceladas.",
       "stopFailed": "No se pudo detener la eliminación",
-      "summaryFailed": "No se pudo leer el progreso de la eliminación."
+      "summaryFailed": "No se pudo leer el progreso de la eliminación.",
+      "replacesWaiting_one": "En {{count}} dispositivo, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
+      "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera."
     }
   }
 }

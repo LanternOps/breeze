@@ -89,6 +89,13 @@ describe('ThreatDetail', () => {
 
   // #6267 W04-5: the selected threat comes from /details, so a threat beyond
   // the first 100 list items (or absent from the list) still renders.
+  it('names the device by its display name with the hostname beside it (#14760)', async () => {
+    detailsFor({ ...quarantinedThreat, deviceDisplayName: 'Front desk' });
+    render(<ThreatDetail threatId="t1" />);
+    expect(await screen.findByText('Front desk (Workstation 1)')).toBeInTheDocument();
+    expect(screen.getByText('Emotet was detected on Front desk.')).toBeInTheDocument();
+  });
+
   it('renders a threat that is not in the first 100 list items, with its rule panel', async () => {
     const others = Array.from({ length: 100 }, (_, i) => ({ ...quarantinedThreat, id: `other-${i}`, name: `Other ${i}` }));
     route({ details: ok({ data: { threat: quarantinedThreat, rule: yaraRule } }), list: ok({ data: others }) });

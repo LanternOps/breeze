@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { loadErrorFromThrown } from '../states/loadError';
 import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
 
 /** Filter and search wait this long after the last change before they reach the server. */
@@ -25,7 +26,8 @@ export interface ListData<Row, Q> {
 
 const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout', 'invalid', 'network']);
 
-function toLoadError(err: unknown): ListLoadError {
+/** The list's error for what its source gave; null when there is nothing to show (`loadErrorFromThrown`). */
+function toLoadError(err: unknown): ListLoadError | null {
   if (typeof err === 'object' && err !== null) {
     const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
     if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
@@ -36,9 +38,12 @@ function toLoadError(err: unknown): ListLoadError {
       };
     }
   }
-  // Not a typed load error: a fault in the source itself, so keep a trace of it.
-  console.error('[list] the list source rejected with an unexpected error', err);
-  return { kind: 'network', message: err instanceof Error ? err.message : '' };
+  const shared = loadErrorFromThrown(err);
+  if (shared === null) return null;
+  const { kind, retryable, message } = shared;
+  if (kind === 'forbidden' || kind === 'timeout') return { kind, message: message ?? '' };
+  if (!retryable) return { kind: 'invalid', message: message ?? '' };
+  return { kind: 'network', message: message ?? (err instanceof Error ? err.message : '') };
 }
 
 function isAbort(err: unknown): boolean {
@@ -156,7 +161,8 @@ export function useListData<Row, Q>({
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
-        setFailure({ error: toLoadError(err), state: settled });
+        const failed = toLoadError(err);
+        setFailure(failed && { error: failed, state: settled });
         setLoading(false);
       },
     );
@@ -209,7 +215,7 @@ export function useListData<Row, Q>({
 
   if (staticPage && source.kind === 'static') {
     const staticLoading = source.loading === true;
-    const staticError = source.error ?? null;
+    const staticError = source.error ? toLoadError(source.error) : null;
     return {
       rows: staticPage.rows,
       total: staticPage.total,

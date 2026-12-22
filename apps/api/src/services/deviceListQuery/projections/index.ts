@@ -9,11 +9,13 @@
  * exclusions, filter and search all apply first), and its filter fields compile
  * to conditions on that same device.
  */
+import type { DeviceListQueryInput } from '@breeze/shared';
 import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
 import type { DeviceListAuth, DeviceListPermissions } from '../scope';
 import { admissionProjection } from './admission';
+import { brokenInstallProjection } from './brokenInstall';
 import { managementPostureProjection } from './managementPosture';
 import { onedriveProjection } from './onedrive';
 import { fleetFindingProjection } from './fleetFinding';
@@ -126,7 +128,7 @@ export interface DeviceListProjection {
    * when the caller may not read what the args name, the projection compiles to
    * its empty value and its filter fields to FALSE.
    */
-  resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
+  resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions, scope: DeviceListQueryInput['scope']): Promise<unknown>;
   /** The review list this projection reads, for the group decisions of the targets endpoint. */
   review?(args: unknown): DeviceListReview;
   /**
@@ -136,6 +138,12 @@ export interface DeviceListProjection {
    * "Unknown" for a report without a reading, as the page shows it (#14388).
    */
   exportEmpty?: Readonly<Record<string, (values: Readonly<Record<string, unknown>>) => string | null>>;
+  /**
+   * The CSV cell for a field whose column draws more than that one value, read
+   * from the row's whole `projections.<name>` and written in place of the
+   * field's own value. The Removal column adds the automatic uninstall (#14840).
+   */
+  exportCell?: Readonly<Record<string, (values: Readonly<Record<string, unknown>>) => string | null>>;
 }
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
@@ -149,4 +157,5 @@ export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjecti
   fleetFinding: fleetFindingProjection,
   securityStatus: securityStatusProjection,
   oemUpdate: oemUpdateProjection,
+  brokenInstall: brokenInstallProjection,
 });

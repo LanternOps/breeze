@@ -789,7 +789,14 @@
   },
   "missingApps": {
     "presetLabel": "Application manquante après une mise à jour",
-    "empty": "Aucun appareil n'a d'application manquante après une mise à jour."
+    "empty": "Aucun appareil n'a d'application manquante après une mise à jour.",
+    "columns": {
+      "missingApp": "Application manquante"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} application",
+    "appCount_other": "{{count}} applications"
   },
   "brokenInstall": {
     "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (c'était {{fromVersion}}).",
@@ -808,6 +815,7 @@
     },
     "toasts": {
       "repairQueued": "Réinstallation mise en file d'attente. L'appareil signalera le résultat.",
+      "latestQueued": "Dernière version mise en file d'attente. L'appareil signalera le résultat.",
       "recheckQueued": "Revérification mise en file d'attente. L'appareil signalera le résultat.",
       "dismissed": "Ignorée."
     },

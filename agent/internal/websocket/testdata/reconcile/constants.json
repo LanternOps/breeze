@@ -1,0 +1,14 @@
+{
+  "capability": "command_reconcile_v1",
+  "sessionHeader": "X-Breeze-Agent-Session",
+  "protocol": 1,
+  "states": ["running", "finished", "never_accepted", "indeterminate"],
+  "limits": {
+    "commandsPerRequest": 100,
+    "requestsPerConnection": 5,
+    "answerTtlMs": 30000,
+    "inFlightWindowMs": 45000,
+    "lostHeartbeatAskAfterMs": 120000,
+    "lineageSessions": 256
+  }
+}

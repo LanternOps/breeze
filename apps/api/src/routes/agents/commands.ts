@@ -35,6 +35,8 @@ import {
   redeliverFailedDeviceRemoveUninstall,
 } from '../../services/deviceUninstallDrain';
 import { lockDeviceForAuditApplyResult } from '../../services/auditApplyResultLock';
+import { AGENT_SESSION_HEADER } from '@breeze/shared';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -246,10 +248,11 @@ commandsRoutes.get('/:id/commands', async (c) => {
   // outside the closure those would be contextless bare-pool queries (#1375).
   // Unlike the heartbeat there is no capability report on this path, so the
   // gate reads the stored column.
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
   const deliverableCommands = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
       const commands = await claimPendingCommandsForDevice(
-        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
         10,
         agent.role,
         // #2774 / #3986 — drain narrowing (tenant offboarding OR device

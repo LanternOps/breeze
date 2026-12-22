@@ -1,7 +1,9 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { HostedDeviceList } from '../devices/DevicesPage';
 import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
+import { MISSING_APPS_DEFAULT_COLUMNS, MISSING_APPS_INCLUDE, missingAppsColumns } from './missingAppsList';
 
 const LIST_ID = 'patches-missing-apps';
 /** Prefix of this list's hash keys: its own, so the tabs never share a filter. */
@@ -16,11 +18,13 @@ const MISSING_APPS_FILTER: FilterConditionGroup = {
 
 /**
  * The Missing apps tab (#14129): the fleet view of devices with an app missing
- * after an update, on the shared device list with a locked preset. Reinstall,
+ * after an update, on the shared device list with a locked preset, and the
+ * Missing app column naming the app and versions (#14618). Reinstall,
  * Re-check and Dismiss live on the device's Patches tab, where the record is.
  */
 export default function MissingAppsTab() {
   const { t } = useTranslation('patches');
+  const columns = useMemo(() => missingAppsColumns(t), [t]);
   const empty = <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('missingApps.empty')}</p>;
   return (
     <DeviceListScopeGate empty={empty}>
@@ -32,6 +36,9 @@ export default function MissingAppsTab() {
             hashPrefix: MISSING_APPS_LIST_HASH_PREFIX,
             label: t('missingApps.presetLabel'),
             preset: { filter: MISSING_APPS_FILTER, label: t('missingApps.presetLabel') },
+            include: MISSING_APPS_INCLUDE,
+            extraColumns: columns,
+            defaultColumns: MISSING_APPS_DEFAULT_COLUMNS,
             emptyState: empty,
             testId: LIST_TEST_ID,
           }}

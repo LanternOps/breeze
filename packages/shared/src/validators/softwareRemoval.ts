@@ -12,11 +12,28 @@ const titleFields = {
 
 const unique = (values: string[]) => new Set(values).size === values.length;
 
-export const softwareRemovalPreviewSchema = z.object(titleFields).strict();
+/**
+ * Only devices whose current site is this one (#14786): the site scope chip of
+ * the inventory. A site the caller cannot reach is refused, never ignored.
+ */
+const siteField = { siteId: z.string().uuid().optional() };
+
+export const softwareRemovalPreviewSchema = z
+  .object({
+    ...titleFields,
+    ...siteField,
+    // The devices the person ticked (#14757): the preview answers for exactly
+    // these, so a device past the first SOFTWARE_REMOVAL_MAX_DEVICES by
+    // hostname is still previewed. Absent = every device in scope.
+    deviceIds: z.array(z.string().uuid()).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES).optional(),
+  })
+  .strict()
+  .refine((v) => !v.deviceIds || unique(v.deviceIds), { message: 'deviceIds must be unique', path: ['deviceIds'] });
 
 export const softwareRemovalRunSchema = z
   .object({
     ...titleFields,
+    ...siteField,
     deviceIds: z.array(z.string().uuid()).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES),
     // Also keep removing the title (#8959 W4a): sets autoRemove on its
     // Default Blocklist rule first. One organization only.
@@ -51,6 +68,7 @@ export const softwareRemovalListQuerySchema = z.object(titleFields);
 export const softwareRemovalSummarySchema = z
   .object({
     orgId: z.string().uuid().optional(),
+    ...siteField,
     titles: z
       .array(z.object({ name: titleFields.name, vendor: titleFields.vendor }).strict())
       .min(1)

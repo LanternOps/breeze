@@ -14,6 +14,7 @@ import {
 } from './schemas';
 import {
   getPagination,
+  deviceNameMatches,
   paginate,
   parseDateRange,
   matchDateRange,
@@ -71,7 +72,7 @@ threatsRoutes.get(
       threats = threats.filter((threat) => {
         return (
           threat.threatName.toLowerCase().includes(term) ||
-          threat.deviceName.toLowerCase().includes(term) ||
+          deviceNameMatches(threat, term) ||
           threat.filePath.toLowerCase().includes(term)
         );
       });

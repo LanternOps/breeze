@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Parti",
+    "loadFailed": "Impossibile caricare le parti.",
+    "refreshFailed": "Impossibile aggiornare le parti. L’elenco potrebbe non essere aggiornato.",
     "empty": "Nessuna parte.",
     "nonBillableSuffix": " · non fatturabile",
     "marginTitle": "Margine",
@@ -292,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Tempo e fatturazione",
+    "loadFailed": "Impossibile caricare tempo e fatturazione.",
+    "refreshFailed": "Impossibile caricare una parte di tempo e fatturazione. I dati mostrati potrebbero essere incompleti o non aggiornati.",
     "totalTime": "Tempo totale",
     "billable": "Fatturabile",
     "timeAmount": "Quantità di tempo",
@@ -559,6 +563,8 @@
     },
     "invoice": {
       "create": "Crea fattura",
+      "totalsLoading": "I totali di tempo e fatturazione del ticket sono ancora in caricamento.",
+      "totalsNotLoaded": "Impossibile caricare i totali di tempo e fatturazione del ticket. Prima riprova qui sopra.",
       "creating": "Creazione...",
       "createFailed": "Impossibile creare una fattura da questo ticket.",
       "created": "Bozza di fattura creata",

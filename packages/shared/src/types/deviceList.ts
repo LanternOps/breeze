@@ -1,7 +1,7 @@
 import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
-import type { SoftwareRemovalTargetStatus } from '../constants/softwareRemoval';
+import type { SoftwareRemovalAutomaticState, SoftwareRemovalDeviceState } from '../constants/softwareRemoval';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -45,14 +45,19 @@ export interface DeviceListSoftwareRemovalProjectionArgs {
   vendor?: string;
 }
 
-/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device; all null when no run targeted it. */
+/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device (all null when no run targeted it), and its automatic uninstall. */
 export interface DeviceListSoftwareRemovalProjection {
-  status: SoftwareRemovalTargetStatus | null;
+  /** `found_again`: the latest target is removed, and the device reports the title now. */
+  status: SoftwareRemovalDeviceState | null;
   runId: string | null;
   /** The target's redacted result summary. */
   reason: string | null;
   /** When the target finished (ISO 8601, UTC). */
   completedAt: string | null;
+  /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
+  automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
@@ -108,6 +113,26 @@ export interface DeviceListQuarantineProjection {
   reason: string | null;
   /** The device's agent id, whatever its status; null on a row with no agent. */
   agentId: string | null;
+}
+
+/**
+ * `projections.brokenInstall` of a row (#14618): the apps a winget update left
+ * missing on the device, from its open `device_broken_installs` records, for the
+ * Patches page's Missing apps list. The projection takes no args. A device with
+ * no open record, and every network or manual row, has `count: 0` and every
+ * other field null.
+ */
+export interface DeviceListBrokenInstallProjection {
+  /** Open records of the device: one per missing package. */
+  count: number;
+  /** Every open record's package id, sorted case-insensitively and joined with ", ". */
+  packages: string | null;
+  /** The newest open record's package id (for example `Zoom.Zoom`). */
+  packageId: string | null;
+  /** The version the newest open record's app had before the update; null when unknown. */
+  fromVersion: string | null;
+  /** The version the update to the newest open record's app was meant to install. */
+  failedVersion: string | null;
 }
 
 /**
@@ -282,6 +307,12 @@ export interface DeviceSummary {
   hardwareHealth: string | null;
   linkGroupId: string | null;
   linkGroupRole: string | null;
+  /**
+   * Agent rows only. For a VM host (`linkGroupRole` 'host'): how many of its
+   * guest VMs the caller may read, on this page or not and whatever the
+   * request filters; 0 when none. Null for any other agent row.
+   */
+  vmGuestTotal?: number | null;
   /** Only with `fields: ['disks']`. */
   disks?: Array<{
     id: string;

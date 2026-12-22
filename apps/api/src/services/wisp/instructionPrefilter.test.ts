@@ -10,6 +10,9 @@ describe('prefilterInstruction', () => {
     'Don’t reboot Mickey',
     'From now on, ping me first',
     'make sure to snapshot first',
+    'leave HL-DC-01 alone',
+    "don't reboot the server until Friday",
+    'never patch the lab machines',
   ])('hits: %s', (msg) => {
     expect(prefilterInstruction(msg).hit).toBe(true);
   });
@@ -22,6 +25,8 @@ describe('prefilterInstruction', () => {
     ['neverland', 'the neverland server is down'],
     ['stopwatch', 'stopwatch app crashed'],
     ['unclosed fence', '``` \n never do X'],
+    ['a refusal of the script on the table', "don't un the script"],
+    ['a bare stop', 'stop'],
   ])('misses: %s', (_n, msg) => {
     expect(prefilterInstruction(msg).hit).toBe(false);
   });

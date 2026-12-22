@@ -789,7 +789,14 @@
   },
   "missingApps": {
     "presetLabel": "Güncellemeden sonra eksik uygulama",
-    "empty": "Güncellemeden sonra uygulaması eksik olan cihaz yok."
+    "empty": "Güncellemeden sonra uygulaması eksik olan cihaz yok.",
+    "columns": {
+      "missingApp": "Eksik uygulama"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} uygulama",
+    "appCount_other": "{{count}} uygulama"
   },
   "brokenInstall": {
     "title": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik (önceki sürüm {{fromVersion}}).",
@@ -808,6 +815,7 @@
     },
     "toasts": {
       "repairQueued": "Yeniden yükleme sıraya alındı. Cihaz sonucu bildirecek.",
+      "latestQueued": "En son sürüm sıraya alındı. Cihaz sonucu bildirecek.",
       "recheckQueued": "Yeniden denetleme sıraya alındı. Cihaz sonucu bildirecek.",
       "dismissed": "Yoksayıldı."
     },

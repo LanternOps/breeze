@@ -52,9 +52,13 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     let eligible = 0;
     const orgs = new Set<string | null>();
     let withoutFacts = 0;
+    const refusals = new Set<string>();
     for (const { row, facts } of input.rows.values()) {
       const verdict = action.appliesToFacts && facts ? action.appliesToFacts(facts) : action.appliesTo(row);
-      if (verdict !== true) continue;
+      if (verdict !== true) {
+        refusals.add(verdict.reason);
+        continue;
+      }
       eligible += 1;
       if (!action.sameOrg) continue;
       if (facts) orgs.add(facts.orgId);
@@ -62,6 +66,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     }
     const selected = input.rows.size;
     if (action.blockedReason) return { eligible, selected, reason: action.blockedReason };
+    if (eligible === 0 && action.explainIneligible && refusals.size === 1) return { eligible, selected, reason: [...refusals][0]! };
     if (eligible === 0) return { eligible, selected, reason: i18n.t('common:list.bulk.noneEligible', { action: action.label }) };
     if (withoutFacts > 0 && import.meta.env.DEV && !warnedSameOrgWithoutFacts.has(action.id)) {
       warnedSameOrgWithoutFacts.add(action.id);
@@ -104,6 +109,8 @@ export interface BulkBarProps<Row, Q> {
   unavailable?: string | null;
   /** Shown beside the count when `actions` is empty: why the bar offers nothing. */
   emptyHint?: string;
+  /** Shown beside the count: what an "all matching" selection includes that the list does not draw (#14316). */
+  note?: string;
   /** Actions shown as buttons; the rest go to the overflow menu. */
   inlineCount?: number;
   testId: string;
@@ -121,7 +128,7 @@ const DESTRUCTIVE_BUTTON =
  * the top of the scrolling page, so the count stays in view while rows below
  * the fold are ticked (#14316).
  */
-export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
+export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, note, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
   const { t } = useTranslation('common');
   const barRef = useRef<HTMLDivElement>(null);
   const reasonIdBase = useId();
@@ -203,6 +210,11 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
       <span className="mr-1 text-sm font-medium tabular-nums" data-testid={`${testId}-count`}>
         {selectedLabel}
       </span>
+      {note && (
+        <span className="text-sm text-muted-foreground" data-testid={`${testId}-note`}>
+          {note}
+        </span>
+      )}
       {actions.length === 0 && emptyHint && (
         <span className="text-sm text-muted-foreground" data-testid={`${testId}-empty-hint`}>
           {emptyHint}

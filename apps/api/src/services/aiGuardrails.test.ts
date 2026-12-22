@@ -325,6 +325,7 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       'event_logs_list',
       'file_list',
       'list_processes',
+      'list_services',
     ];
 
     it.each(readOnlyTypes.map((t) => [t]))(
@@ -348,11 +349,9 @@ describe('checkGuardrails — fleet tool tier escalation', () => {
       // file_read is a read but stays Tier 3 deliberately (privileged-read rule: arbitrary
       // file contents off a root/LocalSystem agent are exfiltratable).
       'file_read',
-      // list_services and event_logs_query are reads but stay Tier 3: both
-      // can return unredacted credential/PII-bearing content (service binary
-      // paths with embedded secrets; free-form-logName event queries whose
-      // raw Message can include a mistyped password from a failed logon).
-      'list_services',
+      // event_logs_query is a read but stays Tier 3: it can return unredacted
+      // credential/PII-bearing content (a free-form logName, and a raw Message
+      // that can include a mistyped password from a failed logon).
       'event_logs_query',
     ];
 
