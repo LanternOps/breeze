@@ -624,7 +624,11 @@
     "copyCommand": "Copier la commande",
     "noRecoveryTokensFound": "Aucun jeton de récupération trouvé",
     "tokensLoadedCount_one": "{{count}} jeton chargé",
-    "tokensLoadedCount_other": "{{count}} jetons chargés"
+    "tokensLoadedCount_other": "{{count}} jetons chargés",
+    "tokensShownOfTotal": "{{shown}} jetons chargés sur {{total}}",
+    "listIsCut": "Cette liste n’est pas complète. La recherche et les filtres ne portent que sur les jetons déjà chargés.",
+    "loadMoreTokens": "Charger d’autres jetons",
+    "failedToLoadMoreTokens": "Impossible de charger d’autres jetons de récupération"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Chargement des options de restauration...",

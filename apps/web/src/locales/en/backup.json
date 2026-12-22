@@ -624,7 +624,11 @@
     "copyCommand": "Copy command",
     "noRecoveryTokensFound": "No recovery tokens found",
     "tokensLoadedCount_one": "{{count}} token loaded",
-    "tokensLoadedCount_other": "{{count}} tokens loaded"
+    "tokensLoadedCount_other": "{{count}} tokens loaded",
+    "tokensShownOfTotal": "{{shown}} of {{total}} tokens loaded",
+    "listIsCut": "This list is not complete. Search and filters only cover the tokens loaded so far.",
+    "loadMoreTokens": "Load more tokens",
+    "failedToLoadMoreTokens": "Failed to load more recovery tokens"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Loading restore options...",

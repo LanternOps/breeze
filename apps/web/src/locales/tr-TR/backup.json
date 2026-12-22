@@ -624,7 +624,11 @@
     "copyCommand": "Kopyala komutu",
     "noRecoveryTokensFound": "Kurtarma belirteci bulunamadı",
     "tokensLoadedCount_one": "{{count}} jetonu yüklendi",
-    "tokensLoadedCount_other": "{{count}} jetonları yüklendi"
+    "tokensLoadedCount_other": "{{count}} jetonları yüklendi",
+    "tokensShownOfTotal": "{{total}} belirteçten {{shown}} tanesi yüklendi",
+    "listIsCut": "Bu liste tam değil. Arama ve filtreler yalnızca şimdiye kadar yüklenen belirteçleri kapsar.",
+    "loadMoreTokens": "Daha fazla belirteç yükle",
+    "failedToLoadMoreTokens": "Daha fazla kurtarma belirteci yüklenemedi"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Geri yükleme seçenekleri yükleniyor...",

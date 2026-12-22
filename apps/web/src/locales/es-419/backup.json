@@ -624,7 +624,11 @@
     "copyCommand": "comando copiar",
     "noRecoveryTokensFound": "No se encontraron tokens de recuperación",
     "tokensLoadedCount_one": "token {{count}} cargado",
-    "tokensLoadedCount_other": "tokens {{count}} cargados"
+    "tokensLoadedCount_other": "tokens {{count}} cargados",
+    "tokensShownOfTotal": "{{shown}} de {{total}} tokens cargados",
+    "listIsCut": "Esta lista no está completa. La búsqueda y los filtros solo abarcan los tokens cargados hasta ahora.",
+    "loadMoreTokens": "Cargar más tokens",
+    "failedToLoadMoreTokens": "No se pudieron cargar más tokens de recuperación"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Cargando opciones de restauración...",

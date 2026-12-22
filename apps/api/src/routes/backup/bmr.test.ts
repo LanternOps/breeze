@@ -804,6 +804,16 @@ describe('bmr routes', () => {
     });
   });
 
+  describe('GET /bmr/tokens total', () => {
+    it('sends how many tokens there are beside the page', async () => {
+      selectMock.mockImplementation(((columns?: Record<string, unknown>) =>
+        chainMock(columns && 'total' in columns ? [{ total: 205 }] : [])) as any);
+      const res = await app.request('/backup/bmr/tokens?limit=100&offset=100', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      expect((await res.json()).pagination).toEqual({ limit: 100, offset: 100, count: 0, total: 205 });
+    });
+  });
+
   describe('recovery token second factor', () => {
     const post = (body: Record<string, unknown> = {}) => app.request('/backup/bmr/tokens', {
       method: 'POST',

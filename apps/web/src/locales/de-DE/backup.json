@@ -624,7 +624,11 @@
     "copyCommand": "Befehl kopieren",
     "noRecoveryTokensFound": "Keine Wiederherstellungstoken gefunden",
     "tokensLoadedCount_one": "{{count}} Token geladen",
-    "tokensLoadedCount_other": "{{count}} Token geladen"
+    "tokensLoadedCount_other": "{{count}} Token geladen",
+    "tokensShownOfTotal": "{{shown}} von {{total}} Token geladen",
+    "listIsCut": "Diese Liste ist nicht vollständig. Suche und Filter erfassen nur die bisher geladenen Token.",
+    "loadMoreTokens": "Weitere Token laden",
+    "failedToLoadMoreTokens": "Weitere Wiederherstellungstoken konnten nicht geladen werden"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Wiederherstellungsoptionen werden geladen...",

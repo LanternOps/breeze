@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs,
@@ -628,6 +628,7 @@ bmrRoutes.get(
           limit: query.limit,
           offset: query.offset,
           count: 0,
+          total: 0,
         },
       });
     }
@@ -642,11 +643,20 @@ bmrRoutes.get(
           limit: query.limit,
           offset: query.offset,
           count: 0,
+          total: 0,
         },
       });
     }
     await expireTokenArtifacts(orgId);
 
+    const listed = and(
+      eq(recoveryTokens.orgId, orgId),
+      query.status ? eq(recoveryTokens.status, query.status) : undefined,
+      query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
+      query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
+      allowedDeviceIds ? inArray(recoveryTokens.deviceId, allowedDeviceIds) : undefined,
+      allowedSnapshotIds ? inArray(recoveryTokens.snapshotId, allowedSnapshotIds) : undefined
+    );
     const rows = await db
       .select({
         id: recoveryTokens.id,
@@ -664,19 +674,11 @@ bmrRoutes.get(
       })
       .from(recoveryTokens)
       .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
-      .where(
-        and(
-          eq(recoveryTokens.orgId, orgId),
-          query.status ? eq(recoveryTokens.status, query.status) : undefined,
-          query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
-          query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,
-          allowedDeviceIds ? inArray(recoveryTokens.deviceId, allowedDeviceIds) : undefined,
-          allowedSnapshotIds ? inArray(recoveryTokens.snapshotId, allowedSnapshotIds) : undefined
-        )
-      )
+      .where(listed)
       .orderBy(desc(recoveryTokens.createdAt), desc(recoveryTokens.id))
       .limit(query.limit)
       .offset(query.offset);
+    const [counted] = await db.select({ total: count() }).from(recoveryTokens).where(listed);
 
     return c.json({
       data: rows.map(toTokenSummary),
@@ -684,6 +686,7 @@ bmrRoutes.get(
         limit: query.limit,
         offset: query.offset,
         count: rows.length,
+        total: Number(counted?.total ?? rows.length),
       },
     });
   }
