@@ -343,8 +343,8 @@ matches. `resetId` identifies the reset in audit reports.
 - **Reset counter.** Each device persists a `resetCounter`, starting at 0. Every action and
   `time-reset` entry carries the device's current value, and the agent refuses an entry whose value
   is not equal to its own. Each reset (`time-reset` or local `reset-time`) adds 1, sets the mark and
-  clears the stored ids in one atomic write. Every envelope signed before the reset, used or not,
-  then fails on the counter, so moving the mark back revives nothing.
+  clears the stored ids in one atomic write. Every envelope the device could have accepted before
+  the reset then fails on the counter, so moving the mark back makes no used approval valid again.
 
 There is no separate replay floor. Between resets it could refuse only what the mark already
 refuses as expired, and across a reset the counter does its work. So approvals work again as soon as
@@ -494,8 +494,8 @@ keeps running (Goals 3 and 4).
 
 1. **Audit-only agent core:** canonical format freeze with golden vectors (Go + TS), tier table,
    pin with local fingerprint anchor, bundle chain walk, gate in `audit`, high-water time with its
-   slack budget, replay store, reset counter and recovery, identity pin, updater floor and watchdog check in
-   report-only form; wired for `script` first. Until wave 8, a bundle whose mode is `enforce` is
+   slack budget, replay store, reset counter and recovery, identity pin, updater floor and watchdog
+   check in report-only form; wired for `script` first. Until wave 8, a bundle whose mode is `enforce` is
    pinned but run as `audit`, and the agent says so in its audit report (§6 step 6). Until wave 3
    stores audit reports on the server, they go to the agent's local log only. Tests include:
    - Phone and device clocks both a year ahead: an approval verifies, the mark jumps, the approval is
