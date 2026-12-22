@@ -14,10 +14,12 @@ import (
 
 // SeedResult is local bookkeeping. Only the command builder writes wire scalars.
 type SeedResult struct {
+	Fit                                          bool
 	Block                                        *SeedBlock
 	BytesRemaining                               int64
 	adoptErrors                                  int
 	adoptPartial                                 bool
+	adoptEmptyRoot                               string
 	StopReason                                   string
 	Coverage                                     *SeedCoverage
 	FilesCovered, BytesCovered                   int64
@@ -28,6 +30,10 @@ type SeedResult struct {
 }
 
 func (r *SeedResult) finish(job *BackupJob, c *seedCheckpoint) {
+	if c.autoSlice() && job.Snapshot != nil && job.Snapshot.CoverageKind == "" && (job.Status == jobStatusPartial || job.Status == jobStatusCompleted) {
+		r.Fit = true
+		return
+	}
 	r.FilesInventoried, r.BytesInventoried = c.inventoried, c.inventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = c.unknownCount, c.outstandingCount
 	if job.Snapshot == nil || job.Snapshot.CoverageKind == "" {
