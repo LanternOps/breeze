@@ -15,6 +15,8 @@ import { getJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ErrorState } from "../shared/states/ErrorState";
+import { StateRegion } from "../shared/states/StateRegion";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
 
@@ -51,12 +53,27 @@ type OrgNameSource = {
 const TENANT_GUID_REGEX =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
-export default function M365Integration({
+/**
+ * One card per organization: with another one in the store the card starts
+ * over, so a connection never stays on screen (or gets saved, or disconnected)
+ * under another organization's name.
+ */
+export default function M365Integration(props: M365IntegrationProps = {}) {
+  const currentOrgId = useOrgStore((value) => value.currentOrgId);
+  const { t } = useTranslation("integrations");
+  return (
+    <StateRegion key={currentOrgId ?? "none"} label={t("m365Integration.legacyHeading")}>
+      <M365ConnectionCard {...props} />
+    </StateRegion>
+  );
+}
+
+function M365ConnectionCard({
   onStatusChange,
   legacyBadge = false,
   showPrecedenceNote = false,
   consentAvailable = false,
-}: M365IntegrationProps = {}) {
+}: M365IntegrationProps) {
   const { t } = useTranslation("integrations");
   const fieldId = useId();
   const currentOrgId = useOrgStore((value) => value.currentOrgId);
@@ -98,11 +115,17 @@ export default function M365Integration({
   }, [status]);
   const tenantIdInvalid =
     tenantId.trim().length > 0 && !TENANT_GUID_REGEX.test(tenantId.trim());
+  // The stored secret belongs to the tenant and app it was entered for: with
+  // either one edited it has to be entered again (the server refuses otherwise).
+  const same = (value: string, stored?: string | null) =>
+    value.trim().toLowerCase() === (stored ?? "").trim().toLowerCase();
+  const keepsStoredSecret =
+    isConnected && same(tenantId, connection?.tenantId) && same(clientId, connection?.clientId);
   const canSave =
     tenantId.trim().length > 0 &&
     !tenantIdInvalid &&
     clientId.trim().length > 0 &&
-    (clientSecret.trim().length > 0 || isConnected);
+    (clientSecret.trim().length > 0 || keepsStoredSecret);
 
   const fetchConnection = useCallback(async () => {
     try {
@@ -124,6 +147,7 @@ export default function M365Integration({
       }
       const data = (await res.json()) as Connection;
       setConnection(data);
+      setLoadError(null);
       if (data.connected) {
         setTenantId(data.tenantId ?? "");
         setClientId(data.clientId ?? "");
@@ -136,14 +160,15 @@ export default function M365Integration({
     }
   }, []);
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      await fetchConnection();
-      setLoading(false);
-    };
-    load();
+  const load = useCallback(async () => {
+    setLoading(true);
+    await fetchConnection();
+    setLoading(false);
   }, [fetchConnection]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
@@ -153,7 +178,8 @@ export default function M365Integration({
         body: JSON.stringify({
           tenantId: tenantId.trim(),
           clientId: clientId.trim(),
-          clientSecret: clientSecret.trim(),
+          // Left out when blank: the server then keeps the stored secret.
+          ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -218,7 +244,7 @@ export default function M365Integration({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
+      <div className="flex items-center justify-center py-20" data-state-loading="">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -286,7 +312,7 @@ export default function M365Integration({
             {t("m365Integration.legacyScopeSummary")}
           </p>
         </div>
-        {isConnected ? (
+        {loadError ? null : isConnected ? (
           <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
@@ -332,12 +358,17 @@ export default function M365Integration({
         )}
       </div>
 
-      {loadError && (
-        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {loadError}
-        </div>
-      )}
-
+      {/* Without a successful read there is no form: a connection may be stored
+          behind the failure. */}
+      {loadError ? (
+        <ErrorState
+          title={t("m365Integration.loadFailed")}
+          message={loadError}
+          onRetry={() => void load()}
+          testId="m365-load-error"
+        />
+      ) : (
+      <>
       {/* Connection card */}
       <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h3 className="text-base font-semibold">
@@ -464,8 +495,13 @@ export default function M365Integration({
             <label htmlFor={`${fieldId}-secret`} className="mb-1 block text-sm font-medium">
               {t("m365Integration.clientSecret")}
               {isConnected && (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  {t("m365Integration.leaveBlankToKeepTheStoredSecret")}
+                <span
+                  className="ml-1 text-xs text-muted-foreground"
+                  data-testid={keepsStoredSecret ? undefined : "m365-secret-required"}
+                >
+                  {keepsStoredSecret
+                    ? t("m365Integration.leaveBlankToKeepTheStoredSecret")
+                    : t("m365Integration.enterTheSecretAgain")}
                 </span>
               )}
             </label>
@@ -476,7 +512,7 @@ export default function M365Integration({
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
-                  isConnected
+                  keepsStoredSecret
                     ? t("m365Integration.clientSecretStoredPlaceholder")
                     : t("m365Integration.clientSecretPlaceholder")
                 }
@@ -589,6 +625,8 @@ export default function M365Integration({
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

@@ -21,6 +21,7 @@ import (
 // synchronous resume traversal can write evidence. The lookahead traversal
 // reads the same ordered inputs but never touches the current visit.
 type streamPass struct {
+	resumePlain  bool
 	checked      func()
 	seed         *seedCheckpoint
 	dir          *extsort.Dir
@@ -320,7 +321,10 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 	}
 	return v.visitJoinedReplay(ctx, p.provider, ahead, drive, func(line journalEntryLine) error {
 		checkCtx := ctx
-		if p.seed != nil && p.seed.dispatch != nil && v.seed && v.seedCandidate(journalLookupKey(visiting.file), line.SnapshotFile) {
+		// Same-job ordinary replay hashes the local file only. An exhausted
+		// storage budget must not turn a local match into another upload.
+		if p.seed != nil && p.seed.dispatch != nil && (p.seed.autoSlice() && v.verifyStored ||
+			v.plainReconcile(line.SnapshotFile) || v.seed && v.seedCandidate(journalLookupKey(visiting.file), line.SnapshotFile)) {
 			run := p.seed.dispatch
 			if run.reason != "" {
 				return nil
@@ -353,7 +357,7 @@ func (w *joinWalk) resume(ctx context.Context, p streamPass, s *decisionSpool) (
 		if checked && p.markVerified != nil {
 			p.markVerified(visiting.file.size)
 		}
-		if reuse && (p.seed == nil || s.seedReceiptMatches(visiting.file, line)) {
+		if reuse && (p.seed == nil || p.seed.autoSlice() || s.seedReceiptMatches(visiting.file, line)) {
 			if !w.resumed.has(visiting.group) {
 				s.resumedCount++
 			}
@@ -410,6 +414,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	s.joinSpilled = w.sorted.Spilled()
 	if p.journal != nil && p.journal.replay != nil {
 		s.verifier = newResumeVerifier(p.journal, p.provider, p.id)
+		s.verifier.resumePlain = p.resumePlain && p.seed != nil && p.seed.reconcile != nil
 		if err := w.resume(ctx, p, s); err != nil {
 			return nil, err
 		}
@@ -439,9 +444,9 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 		switch {
 		case f.kind != "":
 			d.kind = slotContentless
-		case w.resumed.has(group) && (p.seed == nil || line != nil && s.seedReceiptMatches(f, *line)):
+		case w.resumed.has(group) && (p.seed == nil || p.seed.autoSlice() || line != nil && s.seedReceiptMatches(f, *line)):
 			d.kind = slotResumed
-			if p.seed == nil && line != nil && (line.SeedRoot != "" || line.CapturedLive) {
+			if (p.seed == nil || p.seed.autoSlice()) && line != nil && (line.SeedRoot != "" || line.CapturedLive) {
 				// A seed receipt can outlive the series. Keep its capture
 				// metadata out of an ordinary manifest.
 				receipt := *line
@@ -457,13 +462,18 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 				}
 			}
 			// Reconciliation requires capture even for a timestamp-only change.
-			if p.seed != nil && d.base != nil && (!d.base.HasContent() || !d.base.ModTime.Equal(f.modTime)) {
+			if p.seed != nil && !p.seed.autoSlice() && d.base != nil && (!d.base.HasContent() || !d.base.ModTime.Equal(f.modTime)) {
 				d.base = nil
 			}
 			if s.planner != nil || p.seed != nil {
 				d.decide()
 				if d.kind == slotUpload {
 					s.plannedBytes += max(0, f.size)
+					if p.seed.autoSlice() {
+						// The replayable tail now distinguishes actual uploads from
+						// references. Do not hash a changed file again at emission.
+						d.base = nil
+					}
 				}
 			}
 		}
@@ -497,6 +507,7 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
+	resumePlain  bool                              // exercise cross-mode journal replay before rollout
 	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
 	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
 	dropSeed     bool
@@ -517,6 +528,16 @@ type streamRun struct {
 	shadows      map[string]string
 	spilled      bool
 	oldLimit     int64
+
+	takenOverID   string     // reservation continued from a different job in this run
+	priorAttempt  *BackupJob // only the job identity, start and transfer total carry over
+	retryOrdinary bool       // discard this trial before delivering any result
+}
+
+// Tests exercise the rollout behavior on continuations too, where the
+// dispatch block no longer carries AutoSlice.
+func (r *streamRun) autoSliceEnabled() bool {
+	return SeedAutoSliceEnabled || r.resumePlain
 }
 
 func (r *streamRun) spill() {
@@ -557,6 +578,9 @@ func (r *streamRun) close() (err error) {
 	return err
 }
 
+var errAutoCheckpointBase = errors.New("base_unavailable: the previous backup is still in progress. Retry after it completes")
+var errTrialUnavailable = errors.New("could not prepare the backup manifest. The backup was not published. Check free space and permissions in the local work folder, then retry")
+
 func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root) error {
 	var size, count uint64
 	// Estimate replay without opening, consuming or modifying a checkpoint.
@@ -569,7 +593,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 	if len(m.config.Paths) > 0 {
 		opts := r.workspace.baseOptions(r.budget)
 		var err error
-		if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		if cfg := m.config.Seed; !r.dropSeed && cfg != nil && cfg.Block != nil {
 			block := cfg.Block
 			if block.BaseSnapshotID != nil {
 				// Validate before probing the destination. Even a later decline
@@ -579,12 +603,16 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 					return errors.New("base_unavailable: inconsistent seed base attestation")
 				}
 				opts.checkpoint = true
+				opts.ordinaryOrder = block.AutoSlice
 				if block.SeriesID == nil {
 					opts.ordinaryFallback = &r.dropSeed
 				}
 				r.base, r.reason, err = opts.server(ctx, m.config.Provider, *block.BaseSnapshotID, m.runBackupIdentity(), m.config.BaseAttestation)
 				if err != nil {
 					return fmt.Errorf("base_unavailable: %w", err)
+				}
+				if block.AutoSlice && r.base != nil && r.base.metadata.CoverageKind == checkpointKind {
+					return errAutoCheckpointBase
 				}
 				if r.base == nil && !r.dropSeed {
 					return errors.New("base_unavailable: seed manifest missing or invalid")

@@ -4,6 +4,7 @@ import type { FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze
 import { useTranslation } from 'react-i18next';
 import { dateInputValue, dateTimeInputValue, heldDateTimeFromInput } from '../../lib/filterDateTime';
 import { filterValueLabel, titleCaseValue, yesNoValue } from './filterValueLabels';
+import { fieldBaseKey } from './fieldBaseKey';
 
 interface ValueInputProps {
   value: FilterValue;
@@ -31,7 +32,7 @@ export function ValueInput({
     );
   }
 
-  if (field?.key === 'software.version') {
+  if (field && fieldBaseKey(field) === 'software.version') {
     const software = value && typeof value === 'object' && 'name' in value && 'version' in value
       ? value
       : { name: '', version: '' };
@@ -421,7 +422,7 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
 function enumLabel(field: FilterFieldDefinition | undefined, value: string, t: (key: string) => string): string {
   if (field?.enumLabels) {
     if (Object.hasOwn(field.enumLabels, value)) return field.enumLabels[value];
-    return field.key === 'siteId' ? t('filters.value.unknownSite') : t('filters.value.unknownGroup');
+    return fieldBaseKey(field) === 'siteId' ? t('filters.value.unknownSite') : t('filters.value.unknownGroup');
   }
   return filterValueLabel(field, value, 'none') ?? formatEnumValue(value, t);
 }
@@ -437,16 +438,17 @@ function getPlaceholder(field: FilterFieldDefinition | undefined, operator: Filt
   if (operator === 'matches') {
     return t('filters.value.regex');
   }
-  if (field?.key.includes('ip')) {
+  const key = field ? fieldBaseKey(field) : undefined;
+  if (key?.includes('ip')) {
     return t('filters.value.ipExample');
   }
-  if (field?.key.includes('mac')) {
+  if (key?.includes('mac')) {
     return t('filters.value.macExample');
   }
-  if (field?.key === 'hostname') {
+  if (key === 'hostname') {
     return t('filters.value.hostnameExample');
   }
-  if (field?.key === 'software.installed' || field?.key === 'software.notInstalled') {
+  if (key === 'software.installed' || key === 'software.notInstalled') {
     return t('filters.value.softwareExample');
   }
   return t('filters.value.enterValue');

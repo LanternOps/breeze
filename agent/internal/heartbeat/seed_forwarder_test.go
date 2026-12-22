@@ -98,3 +98,40 @@ func TestSeedUpdateEcho(t *testing.T) {
 		t.Fatal("deferral persisted after offer withdrawn")
 	}
 }
+
+// The helper decides whether a normal incremental needs a checkpoint only
+// after admission. Keep it on the ordinary update and reboot paths throughout.
+func TestAutoSliceMaintenanceAdmission(t *testing.T) {
+	for _, state := range []string{"update offered", "updating", "restart pending", "handoff"} {
+		t.Run(state, func(t *testing.T) {
+			h := &Heartbeat{}
+			broker := newFakeBackupForwarder()
+			h.backupForwarderOverride = seedHandoffBroker{broker, func() {
+				if n := h.seedForwarding.Load(); n != 0 {
+					t.Errorf("counted %d seed commands during ordinary forwarding", n)
+				}
+			}}
+			cmd := Command{Type: tools.CmdBackupRun, Payload: map[string]any{"seed": map[string]any{
+				"autoSlice": true, "ordinal": 1, "seriesId": nil, "sliceKind": "reconcile",
+			}}}
+			switch state {
+			case "update offered":
+				cmd.upgradeOffered = true
+			case "updating":
+				h.upgradeInProgress.Store(true)
+			case "restart pending":
+				seams := tempRebootSeams(t)
+				now := time.Unix(1000, 0)
+				seams.Now = func() time.Time { return now }
+				h.rebootMgr = patching.NewRebootManagerWithSeams(func(string, string, string) {}, nil, 3, seams)
+				t.Cleanup(h.rebootMgr.Stop)
+				if err := h.rebootMgr.Schedule(time.Hour, now.Add(2*time.Hour), "patch", "patch_job"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := handleBackupRun(h, cmd); got.Status != "completed" || broker.forwardCount() != 1 {
+				t.Fatalf("ordinary admission: %+v, forwarded %d", got, broker.forwardCount())
+			}
+		})
+	}
+}

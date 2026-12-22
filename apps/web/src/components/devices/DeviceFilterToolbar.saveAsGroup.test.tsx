@@ -172,7 +172,7 @@ describe('Groups menu through the toolbar', () => {
     const { onChange } = renderToolbar({ value: null });
     fireEvent.click(screen.getByTestId('device-group-menu-button'));
     fireEvent.click(await screen.findByTestId('device-group-menu-edit-rule-g-1'));
-    expect(onChange).toHaveBeenLastCalledWith(stored);
+    expect(onChange).toHaveBeenLastCalledWith(stored, { stored: true });
   });
 });
 

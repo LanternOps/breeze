@@ -1398,7 +1398,8 @@
           "saveConnection": "Failed to save connection",
           "startSync": "Failed to start sync",
           "testFailed": "Test failed",
-          "updateStatus": "Failed to update connection status"
+          "updateStatus": "Failed to update connection status",
+          "loadDetails": "The details of {{name}} could not be loaded, so it cannot be edited"
         },
         "loading": "Loading PSA connections...",
         "modal": {
@@ -3248,6 +3249,38 @@
       "notApplicable": "Not applicable",
       "unknown": "Unknown",
       "none": "None"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Add filter",
+    "advanced": "Advanced",
+    "clear": "Clear filters",
+    "filters": "Filters",
+    "filtersActive_one": "Filters ({{formatted}} active)",
+    "filtersActive_other": "Filters ({{formatted}} active)",
+    "quickFilters": "Quick filters",
+    "scrollLeft": "Scroll filters left",
+    "scrollRight": "Scroll filters right",
+    "remove": "Remove filter: {{filter}}",
+    "operator": "How {{field}} is compared",
+    "or": "or",
+    "values_one": "{{formatted}} value",
+    "values_other": "{{formatted}} values",
+    "nested_one": "Group with {{formatted}} condition",
+    "nested_other": "Group with {{formatted}} conditions",
+    "openInAdvanced": "Open in Advanced",
+    "notApplied": "{{field}}: no value yet",
+    "unknownField": "Unknown field: {{field}}",
+    "refused": "Not available here:",
+    "announce": {
+      "added": "Filter added: {{filter}}",
+      "removed": "Filter removed",
+      "cleared": "Filters cleared"
+    },
+    "unreadable": {
+      "title": "This link's filter cannot be applied here",
+      "description": "Nothing was loaded, so you don't see rows the filter leaves out. Clear it to load the list, or set a new filter.",
+      "chip": "Filter cannot be read"
     }
   },
   "recordPage": {

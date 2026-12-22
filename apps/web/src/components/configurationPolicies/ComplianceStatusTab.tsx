@@ -181,6 +181,17 @@ export default function ComplianceStatusTab({
           )}
         </p>
 
+        {overall && (
+          <p
+            data-testid="compliance-status-coverage"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {i18n.t(
+              "policies:configurationPolicies.complianceStatusTab.coverageNote",
+            )}
+          </p>
+        )}
+
         {overall && total > rows.length && (
           <p
             data-testid="compliance-status-partial"

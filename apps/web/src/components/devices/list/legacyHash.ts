@@ -1,7 +1,8 @@
 // Adopts the hash keys the old Devices page wrote (`filtersV2`,
 // `deviceClass`, bare `sort`) into the shared list's keys (`<prefix>.filters`,
 // `<prefix>.class`, `<prefix>.sort`). Malformed input never throws; fragments
-// this module does not own are kept in their original order.
+// this module does not own are kept in their original order. A `filtersV2` that
+// cannot be read becomes a `filters` that cannot be read: the list holds.
 import {
   filterConditionGroupSchema,
   isDeviceListSortKey,
@@ -84,6 +85,8 @@ function migrate(hash: string, p: string): Part[] | null {
   const c8Filters = hasValid(`${p}filters`, decodeFilter);
   const c8Class = hasValid(`${p}class`, parseClass);
   const c8Sort = hasValid(`${p}sort`, parseSort);
+  // Without a filter that can be read, a damaged one is handed on for the list to hold on.
+  const damaged = !c8Filters && !hasValid('filtersV2', decodeFilter) && !parts.some((x) => x.key === `${p}filters` && x.value);
   let doneFilters = c8Filters;
   let doneClass = c8Class;
   let doneSort = p === '' ? false : c8Sort;
@@ -94,6 +97,10 @@ function migrate(hash: string, p: string): Part[] | null {
       if (!doneFilters && decodeFilter(part.value)) {
         doneFilters = true;
         emit(`${p}filters`, part.value!);
+      } else if (!doneFilters && damaged && part.value) {
+        doneFilters = true;
+        // A value of commas alone reads as no value in the list's grammar: written encoded, it stays one.
+        emit(`${p}filters`, part.value.replace(/,/g, '') ? part.value : encodeURIComponent(part.value));
       }
     } else if (part.key === 'deviceClass') {
       if (!doneClass && parseClass(part.value)) {

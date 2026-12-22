@@ -825,11 +825,13 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 		if raw := obj["seedSeriesId"]; len(raw) > 0 && len(raw) <= 38 && (raw[0] == '"' || string(raw) == "null") {
 			minimal["seedSeriesId"] = raw
 		}
-		if string(obj["seedDeclinedReason"]) == `"unsupported_destination"` {
-			minimal["seedDeclinedReason"] = "unsupported_destination"
+		for _, reason := range []string{backup.SeedDeclineUnsupportedDestination, backup.SeedDeclineOrdinaryRun} {
+			if string(obj["seedDeclinedReason"]) == `"`+reason+`"` {
+				minimal["seedDeclinedReason"] = reason
+			}
 		}
 		for _, key := range []string{
-			"seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
+			"seedFit", "seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
 			"seedCaptureStartedAt", "seedCaptureEndedAt", "seedCutoffAt",
 			"seedFilesCovered", "seedFilesCoveredOnly", "seedBytesCovered", "seedBytesCoveredCumulative", "seedFilesInventoried", "seedBytesInventoried",
 			"seedFilesCarried", "seedFilesReplaced", "seedFilesDroppedByFilter", "seedFilesDroppedDeleted",
