@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { FilterCondition, FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze/shared';
 import { FieldSelector } from './FieldSelector';
@@ -16,6 +16,8 @@ interface ConditionRowProps {
   canRemove?: boolean;
   /** One control per line, for a narrow drawer. */
   stacked?: boolean;
+  /** The page's own editor for a condition, in place of the operator and value inputs; undefined for those. */
+  conditionEditor?: (field: FilterFieldDefinition, condition: FilterCondition, onChange: (next: FilterCondition) => void) => ReactNode | undefined;
 }
 
 export function ConditionRow({
@@ -24,7 +26,8 @@ export function ConditionRow({
   onRemove,
   filterFields,
   canRemove = true,
-  stacked = false
+  stacked = false,
+  conditionEditor
 }: ConditionRowProps) {
   const { t } = useTranslation('common');
   const selectedField = useMemo(() => {
@@ -67,6 +70,8 @@ export function ConditionRow({
     onChange({ ...value, value: newValue });
   };
 
+  const ownEditor = selectedField && conditionEditor?.(selectedField, value, onChange);
+
   return (
     <div className={`flex gap-2 rounded-md border bg-background p-2 ${stacked ? 'flex-col items-stretch' : 'items-center'}`}>
       <FieldSelector
@@ -75,21 +80,27 @@ export function ConditionRow({
         fields={filterFields}
       />
 
-      <OperatorSelector
-        value={value.operator}
-        onChange={handleOperatorChange}
-        operators={selectedField?.operators || []}
-        fieldType={selectedField?.type || 'string'}
-      />
+      {ownEditor ? (
+        <div className="min-w-0 flex-1">{ownEditor}</div>
+      ) : (
+        <>
+          <OperatorSelector
+            value={value.operator}
+            onChange={handleOperatorChange}
+            operators={selectedField?.operators || []}
+            fieldType={selectedField?.type || 'string'}
+          />
 
-      <div className="flex-1">
-        <ValueInput
-          value={value.value}
-          onChange={handleValueChange}
-          field={selectedField}
-          operator={value.operator}
-        />
-      </div>
+          <div className="flex-1">
+            <ValueInput
+              value={value.value}
+              onChange={handleValueChange}
+              field={selectedField}
+              operator={value.operator}
+            />
+          </div>
+        </>
+      )}
 
       <button
         type="button"

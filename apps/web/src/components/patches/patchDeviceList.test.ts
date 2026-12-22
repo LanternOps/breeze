@@ -12,6 +12,8 @@ import {
   patchFilterFields,
   patchInclude,
 } from './patchDeviceList';
+import { PATCHES_TABS } from './patchesHash';
+import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 
 const t = i18n.getFixedT('en', 'patches');
 
@@ -53,15 +55,38 @@ describe('patch device list contract with the API', () => {
 });
 
 describe('adoptStatusLink', () => {
-  it('leaves a hash without a known status alone', () => {
+  const OLD = encodeListFilter({ operator: 'AND', conditions: [{ field: 'patch.failed', operator: 'greaterThan', value: 5 }] });
+  const heldIn = (hash: string) => parseListHash(hash, { hashPrefix: 'devices', knownTabs: PATCHES_TABS }).unreadableFilter;
+
+  it('leaves a hash that names no status alone', () => {
     expect(adoptStatusLink('#compliance&devices.page=2')).toBeNull();
-    expect(adoptStatusLink('#compliance&status=bogus')).toBeNull();
+    expect(adoptStatusLink('#compliance&status=all')).toBeNull();
     expect(adoptStatusLink('')).toBeNull();
   });
 
+  it('leaves a link into another tab alone', () => {
+    expect(adoptStatusLink('#patches&status=failed')).toBeNull();
+    expect(adoptStatusLink('#rings&status=bogus')).toBeNull();
+  });
+
   it('replaces the list filter, returns to page 1 and keeps the other keys', () => {
-    const next = adoptStatusLink('#compliance&status=failed&devices.page=4&devices.size=100&devices.filters=old');
+    const next = adoptStatusLink(`#compliance&status=failed&devices.page=4&devices.size=100&devices.filters=${OLD}`);
     expect(next).toMatch(/^#compliance&devices\.size=100&devices\.filters=[\w-]+$/);
-    expect(next).not.toContain('filters=old');
+    expect(next).not.toContain(OLD);
+  });
+
+  it.each(['#compliance&status=bogus', '#status=bogus', '#compliance&status=failed,critical', `#compliance&status=bogus&devices.filters=${OLD}`])(
+    'a status it does not know holds the list (%s)',
+    (hash) => {
+      const next = adoptStatusLink(hash)!;
+      expect(next).not.toMatch(/[#&]status=/);
+      expect(heldIn(next)).toMatch(/^old:status=/);
+      // Adopted once: the held value is not a status any more.
+      expect(adoptStatusLink(next)).toBeNull();
+    },
+  );
+
+  it.each(['failed', 'bogus'])('status=%s does not replace a list filter that cannot be read', (status) => {
+    expect(heldIn(adoptStatusLink(`#compliance&status=${status}&devices.filters=damaged`)!)).toBe('damaged');
   });
 });

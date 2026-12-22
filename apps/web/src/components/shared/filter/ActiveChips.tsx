@@ -9,7 +9,8 @@ import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
 import { isAnyOf, isGroup, refusals, removeAt, replaceAt } from './filterGroup';
-import type { FilterSupports } from './types';
+import type { PartId } from './partId';
+import type { ConditionEditorSlot, FilterSupports, PresetChip } from './types';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const EDITOR_WIDTH = 288;
@@ -20,12 +21,13 @@ export interface ActiveChipsProps {
   supports?: FilterSupports;
   /** A field just added whose condition has no value yet; drawn last, with its editor open. */
   draft: FilterCondition | null;
-  presetChip?: { label: string };
+  presetChip?: PresetChip;
   /** The link's filter cannot be read. */
   unreadable: boolean;
   /** What a condition reads as, when a quick filter names it. */
   labelFor?(condition: FilterCondition): string | undefined;
-  valueFooter?(field: FilterFieldDefinition): ReactNode;
+  valueFooter?(field: FilterFieldDefinition, condition: FilterCondition): ReactNode;
+  conditionEditor?: ConditionEditorSlot;
   onEdit(next: FilterConditionGroup): void;
   onRemove(next: FilterConditionGroup | null): void;
   /** The draft's editor closed: `condition` when it holds a value and was not cancelled. */
@@ -35,7 +37,7 @@ export interface ActiveChipsProps {
   /** Focus goes here when no chip is left to take it. */
   focusFallback(): void;
   onClear?(): void;
-  testId: string;
+  idOf: PartId;
 }
 
 const CHIP = 'inline-flex items-center gap-1 rounded-full border pl-2.5 text-xs max-sm:min-h-10';
@@ -49,7 +51,7 @@ const REMOVE = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded
  * leaves the condition as it was.
  */
 export function ActiveChips(props: ActiveChipsProps) {
-  const { filter, lookup, supports, draft, presetChip, unreadable, labelFor, valueFooter, testId } = props;
+  const { filter, lookup, supports, draft, presetChip, unreadable, labelFor, valueFooter, conditionEditor, idOf } = props;
   const { t } = useTranslation('common');
   const rowRef = useRef<HTMLDivElement>(null);
   const reasonId = useId();
@@ -85,12 +87,12 @@ export function ActiveChips(props: ActiveChipsProps) {
   if (!presetChip && !unreadable && !filter && !draft && !props.onClear) return null;
   return (
     <div className="space-y-1.5">
-      <div ref={rowRef} className="flex flex-wrap items-center gap-2" data-testid={`${testId}-active`}>
+      <div ref={rowRef} className="flex flex-wrap items-center gap-2" data-testid={idOf('active')}>
         {presetChip && (
           <span
             className={`${CHIP} bg-muted py-1 pr-2.5 font-medium`}
             title={t('list.preset.locked')}
-            data-testid={`${testId}-preset`}
+            data-testid={presetChip.testId ?? idOf('preset')}
           >
             <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
             {presetChip.label}
@@ -100,7 +102,7 @@ export function ActiveChips(props: ActiveChipsProps) {
         {unreadable && (
           <span
             className={`${CHIP} border-warning/30 bg-warning/15 py-1 pr-2.5 font-medium text-warning-ink`}
-            data-testid={`${testId}-unreadable`}
+            data-testid={idOf('unreadable')}
           >
             <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
             {t('filterBar.unreadable.chip')}
@@ -120,7 +122,7 @@ export function ActiveChips(props: ActiveChipsProps) {
             <Fragment key={`${index}-${JSON.stringify(entry)}`}>
               {index > 0 && isAnyOf(filter) && <span className="text-xs text-muted-foreground">{t('filterBar.or')}</span>}
               {isGroup(entry) ? (
-                <GroupChip {...shared} group={entry} onOpen={props.onOpenAdvanced} testId={`${testId}-chip-${index}`} />
+                <GroupChip {...shared} group={entry} onOpen={props.onOpenAdvanced} part={`chip-${index}`} idOf={idOf} />
               ) : (
                 <ConditionChip
                   {...shared}
@@ -134,7 +136,9 @@ export function ActiveChips(props: ActiveChipsProps) {
                     if (byKeyboard) focusNext.current = index;
                     props.onEdit(replaceAt(filter, [index], next));
                   }}
-                  testId={`${testId}-chip-${entry.field}`}
+                  conditionEditor={conditionEditor}
+                  part={`chip-${entry.field}`}
+                  idOf={idOf}
                 />
               )}
             </Fragment>
@@ -160,14 +164,16 @@ export function ActiveChips(props: ActiveChipsProps) {
               else if (byKeyboard) focusFallback();
               props.onDraftDone(next);
             }}
-            testId={`${testId}-chip-${draft.field}`}
+            conditionEditor={conditionEditor}
+            part={`chip-${draft.field}`}
+            idOf={idOf}
           />
         )}
         {props.onClear && (
           <button
             type="button"
             onClick={props.onClear}
-            data-testid={`${testId}-clear`}
+            data-testid={idOf('clear')}
             className="ml-auto inline-flex min-h-6 items-center rounded-md px-1 text-xs font-medium text-muted-foreground hover:text-foreground max-sm:min-h-10"
           >
             {t('filterBar.clear')}
@@ -175,7 +181,7 @@ export function ActiveChips(props: ActiveChipsProps) {
         )}
       </div>
       {reasons.length > 0 && (
-        <p id={`${reasonId}-reasons`} className="text-xs text-warning-ink" data-testid={`${testId}-reasons`}>
+        <p id={`${reasonId}-reasons`} className="text-xs text-warning-ink" data-testid={idOf('reasons')}>
           {reasons.join(' ')}
         </p>
       )}
@@ -188,7 +194,9 @@ interface SharedChipProps {
   reason: string | null;
   reasonId: string;
   onRemove(): void;
-  testId: string;
+  /** The chip's name for `idOf`. */
+  part: string;
+  idOf: PartId;
 }
 
 const toneOf = (reason: string | null, applied = true) =>
@@ -209,7 +217,7 @@ function RefusedMark({ reason }: { reason: string | null }) {
   );
 }
 
-function GroupChip({ index, group, reason, reasonId, onRemove, onOpen, testId }: SharedChipProps & { index: number; group: FilterConditionGroup; onOpen?: () => void }) {
+function GroupChip({ index, group, reason, reasonId, onRemove, onOpen, part, idOf }: SharedChipProps & { index: number; group: FilterConditionGroup; onOpen?: () => void }) {
   const { t } = useTranslation('common');
   const count = countConditions(group);
   const text = t('filterBar.nested', { count, formatted: formatNumber(count) });
@@ -221,7 +229,7 @@ function GroupChip({ index, group, reason, reasonId, onRemove, onOpen, testId }:
           type="button"
           onClick={onOpen}
           data-chip={index}
-          data-testid={testId}
+          data-testid={idOf(part)}
           aria-describedby={reason ? reasonId : undefined}
           title={t('filterBar.openInAdvanced')}
           className={CHIP_BUTTON}
@@ -229,14 +237,14 @@ function GroupChip({ index, group, reason, reasonId, onRemove, onOpen, testId }:
           {text}
         </button>
       ) : (
-        <span className="py-1" data-testid={testId}>{text}</span>
+        <span className="py-1" data-testid={idOf(part)}>{text}</span>
       )}
       <button
         type="button"
         onClick={onRemove}
         aria-label={t('filterBar.remove', { filter: text })}
         data-chip={onOpen ? undefined : index}
-        data-testid={`${testId}-remove`}
+        data-testid={idOf(`${part}-remove`)}
         className={REMOVE}
       >
         <X className="h-3 w-3" aria-hidden="true" />
@@ -255,13 +263,14 @@ interface ConditionChipProps extends SharedChipProps {
   field: FilterFieldDefinition | undefined;
   label?: string;
   editorField(field: FilterFieldDefinition, condition: FilterCondition): FilterFieldDefinition;
-  valueFooter?(field: FilterFieldDefinition): ReactNode;
+  valueFooter?(field: FilterFieldDefinition, condition: FilterCondition): ReactNode;
+  conditionEditor?: ConditionEditorSlot;
   startOpen?: boolean;
   /** The editor closed; `next` is null when nothing is to be applied. */
   onDone(next: FilterCondition | null, byKeyboard: boolean): void;
 }
 
-function ConditionChip({ index, condition, field, label, reason, reasonId, editorField, valueFooter, startOpen = false, onRemove, onDone, testId }: ConditionChipProps) {
+function ConditionChip({ index, condition, field, label, reason, reasonId, editorField, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(startOpen);
   const [edited, setEdited] = useState(condition);
@@ -320,13 +329,14 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
             aria-haspopup="dialog"
             aria-describedby={reason ? reasonId : undefined}
             data-chip={index ?? 'draft'}
-            data-testid={testId}
+            data-applied={applied}
+            data-testid={idOf(part)}
             className={CHIP_BUTTON}
           >
             {shown}
           </button>
         ) : (
-          <span className="py-1" data-testid={testId}>{shown}</span>
+          <span className="py-1" data-testid={idOf(part)}>{shown}</span>
         )}
         <button
           type="button"
@@ -336,7 +346,7 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
           }}
           aria-label={t('filterBar.remove', { filter: shown })}
           data-chip={field ? undefined : index}
-          data-testid={`${testId}-remove`}
+          data-testid={idOf(`${part}-remove`)}
           className={REMOVE}
         >
           <X className="h-3 w-3" aria-hidden="true" />
@@ -348,7 +358,7 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
           role="dialog"
           aria-label={editing.label}
           onKeyDown={onKeyDown}
-          data-testid={`${testId}-editor`}
+          data-testid={idOf(`${part}-editor`)}
           className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 shadow-lg max-sm:fixed max-sm:inset-x-4 max-sm:top-auto max-sm:w-auto ${alignRight ? 'right-0' : 'left-0'}`}
         >
           <ConditionEditor
@@ -356,9 +366,11 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
             condition={edited}
             onChange={setEdited}
             onApply={() => close('apply')}
-            ready={conditionIsReady(edited, field)}
-            footer={valueFooter?.(editing)}
-            testId={testId}
+            // On a field just added, Apply without a value takes it away again.
+            ready={startOpen || conditionIsReady(edited, field)}
+            footer={valueFooter?.(editing, edited)}
+            editor={conditionEditor?.(editing, edited, setEdited)}
+            testId={idOf(`${part}-apply`)}
           />
         </div>
       )}

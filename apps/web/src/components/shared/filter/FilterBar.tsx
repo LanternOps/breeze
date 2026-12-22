@@ -11,11 +11,13 @@ import { AdvancedFilter } from './AdvancedFilter';
 import { ChipStrip } from './ChipStrip';
 import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
+import { unreadableValue } from '../list/listFilterCodec';
 import { fieldLookup, fieldsToAdd } from './fieldLookup';
 import { dropOrphans, mayOffer, mergeChoices, quickFilterOn, toggleQuickFilter, withCondition } from './filterGroup';
 import { FilterDrawer } from './FilterDrawer';
+import type { PartId } from './partId';
 import { SearchBox } from './SearchBox';
-import type { FilterBarProps, QuickFilter } from './types';
+import type { FilterBarProps, QuickFilter, SetListFilter } from './types';
 
 const NO_CHIPS: readonly QuickFilter[] = [];
 
@@ -36,13 +38,18 @@ export function FilterBar({
   groups,
   advanced = true,
   presetChip,
+  conditionEditor,
+  describe,
   valueFooter,
+  filterFooter,
   end,
   testId,
+  testIds,
 }: FilterBarProps): JSX.Element {
   const { t } = useTranslation('common');
   const narrow = useMediaQuery('(max-width: 639.98px)');
   const { filter } = state;
+  const idOf: PartId = (part) => testIds?.(part) ?? `${testId}-${part}`;
   const lookup = useMemo(() => fieldLookup(fields, deviceFields, hiddenFields), [fields, deviceFields, hiddenFields]);
   const addable = useMemo(() => fieldsToAdd(lookup, filter, supports), [lookup, filter, supports]);
   // A chip on a field the list pins says nothing; one the page cannot send stays only while it is on, to turn off.
@@ -73,7 +80,7 @@ export function FilterBar({
     mergeChoices(next, (key) => lookup.get(key)?.operators.includes('in') === true);
   const textOf = (condition: FilterCondition): string => {
     const field = lookup.get(condition.field);
-    return field ? conditionText(field, condition) : condition.field;
+    return field ? (describe?.(field, condition) ?? conditionText(field, condition)) : condition.field;
   };
 
   const add = (condition: FilterCondition) => {
@@ -104,14 +111,36 @@ export function FilterBar({
   const activeCount = (filter?.conditions.length ?? 0) + (state.unreadable ? 1 : 0);
   const clearable = activeCount > 0 || state.search !== '';
 
+  // A dialog the page opens from here must not have the drawer over it.
+  const closingDrawer = (run: () => void) => () => {
+    setDrawerOpen(false);
+    run();
+  };
+  const create = groups?.create;
+  const onSaveAsGroup = groups?.onSaveAsGroup;
+  // As it is, not merged: a group's rule and a reference to it mean what they say.
+  const applyFromGroups: SetListFilter = (next, opts) => {
+    state.setFilter(next, opts);
+    // A rule with a part that cannot be read is held, not applied: Advanced says which part.
+    if (!advanced || !opts?.stored || unreadableValue(next) === null) return;
+    setAdvancedOpen(true);
+    if (narrow) setDrawerOpen(true);
+  };
+
   const addFilter = (
-    <AddFilter fields={addable} onSelect={startAdding} triggerRef={addRef} inline={narrow} testId={testId} />
+    <AddFilter
+      fields={addable}
+      onSelect={startAdding}
+      triggerRef={addRef}
+      inline={narrow}
+      create={create && { ...create, onSelect: closingDrawer(create.onSelect) }}
+      idOf={idOf}
+    />
   );
   const groupMenu = groups?.menu({
     value: filter,
-    // As it is, not merged: a group's rule and a reference to it mean what they say.
-    onApply: state.setFilter,
-    onSaveAsGroup: groups.onSaveAsGroup,
+    onApply: applyFromGroups,
+    onSaveAsGroup: onSaveAsGroup && closingDrawer(onSaveAsGroup),
     ruleBlockedReason: groups.ruleBlockedReason,
     unreadable: state.unreadable,
   });
@@ -120,7 +149,7 @@ export function FilterBar({
       type="button"
       aria-expanded={advancedOpen}
       onClick={() => setAdvancedOpen((open) => !open)}
-      data-testid={`${testId}-advanced`}
+      data-testid={idOf('advanced')}
       className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors ${narrow ? 'min-h-10' : 'min-h-6'} ${
         advancedOpen ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
       }`}
@@ -132,26 +161,30 @@ export function FilterBar({
   const advancedPanel = advanced && advancedOpen && (
     <AdvancedFilter
       filter={filter}
+      unreadableFilter={state.unreadableFilter}
       lookup={lookup}
       supports={supports}
       normalize={normalize}
       onChange={state.setFilter}
+      conditionEditor={conditionEditor}
+      footer={filterFooter}
       stacked={narrow}
-      testId={testId}
+      testId={idOf('advanced-panel')}
     />
   );
 
   return (
-    <div className="min-w-0 space-y-2" data-testid={testId}>
-      <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
+    // Beside a page's own buttons it takes its own line before it gets too narrow, and shrinks instead of overflowing.
+    <div className="min-w-0 grow basis-3xl space-y-2" data-testid={testId}>
+      <div role="status" aria-live="polite" className="sr-only" data-testid={idOf('live')}>
         <span key={said.n}>{said.text}</span>
       </div>
       <div className="space-y-2 rounded-lg border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} testId={testId} />}
+          {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} wait={search.wait} testId={idOf('search')} />}
           {search && chips.length > 0 && <div className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />}
           {chips.length > 0 ? (
-            <ChipStrip chips={chips} filter={filter} onToggle={toggle} testId={testId} />
+            <ChipStrip chips={chips} filter={filter} onToggle={toggle} idOf={idOf} />
           ) : (
             <div className="hidden flex-1 sm:block" />
           )}
@@ -163,7 +196,7 @@ export function FilterBar({
                 aria-haspopup="dialog"
                 aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen(true)}
-                data-testid={`${testId}-filters`}
+                data-testid={idOf('filters')}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted"
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -188,11 +221,15 @@ export function FilterBar({
           draft={draft}
           presetChip={presetChip}
           unreadable={state.unreadable}
-          labelFor={(condition) =>
-            quickFilters.find((chip) => chip.activeLabel && !chip.requires?.length && JSON.stringify(chip.condition) === JSON.stringify(condition))
-              ?.activeLabel
-          }
+          labelFor={(condition) => {
+            const quick = quickFilters.find(
+              (chip) => chip.activeLabel && !chip.requires?.length && JSON.stringify(chip.condition) === JSON.stringify(condition),
+            );
+            const field = lookup.get(condition.field);
+            return quick?.activeLabel ?? (field && describe?.(field, condition));
+          }}
           valueFooter={valueFooter}
+          conditionEditor={conditionEditor}
           onEdit={(next) => state.setFilter(normalize(next))}
           onRemove={(next) => {
             state.setFilter(next);
@@ -212,12 +249,12 @@ export function FilterBar({
           }
           focusFallback={focusFallback}
           onClear={clearable ? clear : undefined}
-          testId={testId}
+          idOf={idOf}
         />
       </div>
       {!narrow && advancedPanel}
       {narrow && (
-        <FilterDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} testId={testId}>
+        <FilterDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} testId={idOf('drawer')}>
           {addFilter}
           {groupMenu}
           {advancedToggle}

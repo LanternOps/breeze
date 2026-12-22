@@ -117,14 +117,16 @@ function orgAgnosticVendorListFilter(hash: string): FilterConditionGroup | null 
  * A filter that cannot be read is kept as it is, so the list goes on holding.
  */
 export function orgAgnosticPatchesHash(hash: string): string | null {
-  const { tab, status } = parsePatchesHash(hash);
+  const { tab } = parsePatchesHash(hash);
   if (tab === null || tab === 'compliance') {
     const unreadable = unreadableSegment(hash, COMPLIANCE_LIST_HASH_PREFIX);
     if (unreadable) return `compliance&${unreadable}`;
   }
   const listFilter = tab === null || tab === 'compliance' ? orgAgnosticListFilter(hash) : null;
   if (listFilter) return `compliance&${COMPLIANCE_LIST_HASH_PREFIX}.filters=${encodeListFilter(listFilter)}`;
-  const keptTab = tab ?? (status ? 'compliance' : null);
+  // A status link the list has not adopted yet; one it does not know is kept too, so the list goes on holding.
+  const linked = parseHashGrammar(hash, PATCHES_TABS).params.status?.filter((value) => value !== 'all') ?? [];
+  const keptTab = tab ?? (linked.length > 0 ? 'compliance' : null);
   if (!keptTab) return null;
   if (keptTab === 'vendor-updates') {
     const unreadable = unreadableSegment(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
@@ -136,7 +138,8 @@ export function orgAgnosticPatchesHash(hash: string): string | null {
     return writeHashKeys(`#${keptTab}`, { state: params.state ?? null, lane: params.lane ?? null }, PATCHES_TABS).slice(1);
   }
   // The status is a compliance-tab filter; on any other tab it means nothing.
-  return status && keptTab === 'compliance' ? `${keptTab}&status=${status}` : keptTab;
+  if (keptTab !== 'compliance' || linked.length === 0) return keptTab;
+  return writeHashKeys('#compliance', { status: linked }, PATCHES_TABS).slice(1);
 }
 
 /** A standalone compliance-tab hash for a link: `#compliance[&status=…]`. */

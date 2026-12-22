@@ -33,6 +33,7 @@ vi.mock('../shared/Toast', () => ({
 vi.mock('./DeviceGroupMenu', () => ({
   DeviceGroupMenu: () => null,
 }));
+vi.mock('./useDeviceGroupMenuState', () => ({ useDeviceGroupMenuState: () => ({}) }));
 
 describe('DeviceFilterToolbar — device search', () => {
   it('labels the quick search as device search and writes into listFilters.search', () => {

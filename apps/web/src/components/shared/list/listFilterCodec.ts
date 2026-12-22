@@ -77,3 +77,50 @@ export function decodeListFilter(raw: string): FilterConditionGroup | null {
     return null;
   }
 }
+
+/** What a filter that cannot be read holds, for an editor that says so. */
+export interface DamagedFilter {
+  /** The filter without the parts below; null when nothing of it can be read. */
+  rest: FilterConditionGroup | null;
+  /** What could not be read. A condition's field and operator are there when it names them. */
+  parts: DamagedPart[];
+}
+
+export type DamagedPart = { kind: 'condition'; field?: string; operator?: string } | { kind: 'group' };
+
+/**
+ * Splits the link value of a filter that cannot be read into what can and what
+ * cannot. Only to show: `rest` is not what the filter says, so nothing is
+ * loaded with it until the person takes it over by editing it. A value that is
+ * no filter at all (a cut-off link) has no parts to name.
+ */
+export function readDamagedFilter(raw: string): DamagedFilter {
+  let value: unknown;
+  try {
+    value = JSON.parse(fromBase64Url(raw));
+  } catch {
+    return { rest: null, parts: [] };
+  }
+  const parts: DamagedPart[] = [];
+  const read = (entry: unknown): FilterCondition | FilterConditionGroup | null => {
+    const e = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    if (!Array.isArray(e.conditions)) {
+      if (isLinkable(entry as FilterCondition)) return entry as FilterCondition;
+      parts.push({
+        kind: 'condition',
+        ...(typeof e.field === 'string' && e.field !== '' ? { field: e.field } : {}),
+        ...(typeof e.operator === 'string' ? { operator: e.operator } : {}),
+      });
+      return null;
+    }
+    if (e.conditions.length === 0 || (e.operator !== 'AND' && e.operator !== 'OR')) {
+      parts.push({ kind: 'group' });
+      return null;
+    }
+    const conditions = e.conditions.flatMap((c) => read(c) ?? []);
+    return conditions.length > 0 ? { operator: e.operator, conditions } : null;
+  };
+  if (!Array.isArray((value as Partial<FilterConditionGroup> | null)?.conditions)) return { rest: null, parts };
+  const rest = read(value) as FilterConditionGroup | null;
+  return { rest: rest && filterConditionGroupSchema.safeParse(rest).success ? rest : null, parts };
+}

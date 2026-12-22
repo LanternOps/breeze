@@ -5663,6 +5663,7 @@
     "saveAsGroupTitle": "Salvar o filtro atual como grupo de dispositivos",
     "buildFilterFirst": "Crie um filtro primeiro",
     "listShowsGroup": "A lista mostra um grupo. Para criar um novo grupo a partir dele, edite primeiro a regra do grupo.",
+    "waitForList": "Aguarde até que a lista mostre este filtro e então salve-o em um grupo.",
     "notSaved": {
       "search": "Texto de busca",
       "vpn": "Filtro de VPN",

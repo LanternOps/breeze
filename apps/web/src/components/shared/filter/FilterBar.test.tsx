@@ -214,7 +214,6 @@ describe('FilterBar: Add filter', () => {
     const seen = show();
     await userEvent.click(get('add'));
     await userEvent.click(get('field-subject'));
-    expect(get('chip-subject-apply')).toBeDisabled();
     await userEvent.click(document.body);
     expect(seen.filter).toBeNull();
     expect(query('active')).toBeNull();

@@ -80,9 +80,14 @@ describe('orgAgnosticPatchesHash', () => {
     expect(orgAgnosticPatchesHash('#patches/3f0c2b7e-1111-4111-8111-111111111111')).toBe('patches');
   });
 
-  it('drops keys it does not own and a status it does not know', () => {
+  it('drops keys it does not own', () => {
     expect(orgAgnosticPatchesHash('#compliance&status=failed&device=dev-1')).toBe('compliance&status=failed');
-    expect(orgAgnosticPatchesHash('#compliance&status=bogus')).toBe('compliance');
+  });
+
+  it('keeps a status it does not know, so the list goes on holding', () => {
+    expect(orgAgnosticPatchesHash('#compliance&status=bogus')).toBe('compliance&status=bogus');
+    expect(orgAgnosticPatchesHash('#status=bogus')).toBe('compliance&status=bogus');
+    expect(orgAgnosticPatchesHash('#compliance&status=all')).toBe('compliance');
   });
 
   it('keeps the status only on the compliance tab, where it is a filter', () => {

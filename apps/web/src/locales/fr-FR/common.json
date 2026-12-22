@@ -3271,6 +3271,7 @@
     "openInAdvanced": "Ouvrir dans Avancé",
     "notApplied": "{{field}} : aucune valeur pour le moment",
     "unknownField": "Champ inconnu : {{field}}",
+    "noValue": "Cette condition n'a pas de valeur",
     "refused": "Non disponible ici :",
     "announce": {
       "added": "Filtre ajouté : {{filter}}",
@@ -3280,7 +3281,11 @@
     "unreadable": {
       "title": "Le filtre de ce lien ne peut pas être appliqué ici",
       "description": "Rien n'a été chargé, afin de ne pas afficher des lignes que le filtre exclut. Effacez-le pour charger la liste, ou définissez un nouveau filtre.",
-      "chip": "Filtre illisible"
+      "chip": "Filtre illisible",
+      "notice": "Ce filtre contient des parties illisibles. Rien n'est chargé ni enregistré tant que vous ne le modifiez pas ou ne l'effacez pas.",
+      "missing": "Impossible à lire :",
+      "condition": "Une condition",
+      "group": "Un groupe de conditions"
     }
   },
   "recordPage": {

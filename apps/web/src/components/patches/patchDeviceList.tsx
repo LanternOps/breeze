@@ -15,11 +15,11 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
-import { writeHashKeys } from '@/lib/hashParams';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import type { ListColumn } from '../shared/list/types';
-import { encodeListFilter } from '../shared/list/useListHashState';
+import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
 import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
@@ -114,18 +114,27 @@ export function patchFilterFields(t: T): FilterFieldDefinition[] {
 
 /**
  * The hash with a link's `status=` turned into the list's own filter, or null
- * when the hash names no status. The link's filter replaces one the list had
- * (and its page); every other key stays.
+ * when the hash names no status (or `all`). The link's filter replaces one the
+ * list had (and its page); every other key stays. A status it does not know,
+ * and a list filter that cannot be read, stay unreadable: the list holds.
  */
 export function adoptStatusLink(hash: string): string | null {
+  const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
+  // Only a link into this tab: a hash change towards another tab is that tab's.
+  if (tab !== null && tab !== 'compliance') return null;
+  if (params.status === undefined || params.status.every((value) => value === 'all')) return null;
   const { status } = parsePatchesHash(hash);
-  if (!status) return null;
-  const filter: FilterConditionGroup = { operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] };
+  const { unreadableFilter } = parseListHash(hash, { hashPrefix: COMPLIANCE_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
+  const filters =
+    params.status.length === 1 && status !== null
+      ? encodeListFilter({ operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] })
+      : // `old:` is no filter value, so the list reads it as one it cannot read (`legacyFilterKeys.ts`).
+        `old:status=${params.status.join(',')}`;
   return writeHashKeys(
     hash,
     {
       status: null,
-      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [encodeListFilter(filter)],
+      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [unreadableFilter ?? filters],
       [`${COMPLIANCE_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,

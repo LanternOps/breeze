@@ -85,8 +85,9 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    // In the capture phase: before the list reads a hash whose status is not its filter yet.
+    window.addEventListener('hashchange', onHashChange, true);
+    return () => window.removeEventListener('hashchange', onHashChange, true);
   }, []);
 
   // --- Summary strip: totals over every device in scope, not the loaded page.

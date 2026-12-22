@@ -5663,6 +5663,7 @@
     "saveAsGroupTitle": "Geçerli filtreyi cihaz grubu olarak kaydet",
     "buildFilterFirst": "Önce bir filtre oluşturun",
     "listShowsGroup": "Liste bir grubu gösteriyor. Ondan yeni bir grup oluşturmak için önce grubun kuralını düzenleyin.",
+    "waitForList": "Liste bu filtreyi gösterene kadar bekleyin, ardından bir gruba kaydedin.",
     "notSaved": {
       "search": "Arama metni",
       "vpn": "VPN filtresi",
