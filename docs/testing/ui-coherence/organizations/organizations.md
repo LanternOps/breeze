@@ -87,7 +87,7 @@
 - Belongs to: this area.
 - Fix: names a technician knows, such as devices, tickets and invoices. Filed: . Fixed: .
 
-### F10. If the preview of a merge fails, only a passing message says so: the dialog shows the choice of organization again, without Retry.
+### F10. If the preview of a merge fails, only a passing message says so: the dialog then holds only the choice of organization, without Retry.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/settings/MergeOrgModal.tsx:210-217`, verified in code.
 - Cost: B. Size: S.

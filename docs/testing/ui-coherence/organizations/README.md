@@ -50,7 +50,7 @@ Read from each component at `345ef930c0`. They match the types the plan inferred
 | 23 | [`/organizations`](organizations.md) F3 | 15 | An organization that the check did not return reads "Unavailable", with no notice above the list and no Retry. | B | S | |
 | 24 | [`/organizations`](organizations.md) F4 | 4 | The line under the list says "active accounts" but counts every listed organization, also trial ones and, for system users, suspended and churned ones. | B | S | |
 | 25 | [`/organizations`](organizations.md) F7 | 9 | After a merge the organization switcher in the header still lists the organization that is gone, and after an import it lacks the new ones. | B | S | |
-| 26 | [`/organizations`](organizations.md) F10 | 15 | If the preview of a merge fails, only a passing message says so: the dialog shows the choice of organization again, without Retry. | B | S | |
+| 26 | [`/organizations`](organizations.md) F10 | 15 | If the preview of a merge fails, only a passing message says so: the dialog then holds only the choice of organization, without Retry. | B | S | |
 | 27 | [`/organizations`](organizations.md) F12 | 12 | The search is lost on reload, and the search and the sorting are not in a shared link. | B | S | |
 | 28 | [`/organizations`](organizations.md) F15 | 5 | The numbers of devices, sites and open tickets in a row are plain text. | B | S | |
 | 29 | [`/organizations`](organizations.md) F16 | 2 | An integration in a row is not a link, and why it needs attention is only in a hover title. | B | S | |
