@@ -4940,9 +4940,11 @@ export function buildApprovalDescription(
     case 'file_operations':
       // #9853: a permanent delete cannot be restored from the agent trash; the
       // approver must see that before approving.
-      parts.push(action === 'delete' && input.permanent === true
-        ? `File delete (permanent, cannot be restored): ${input.path}`
-        : `File ${action}: ${input.path}`);
+      // A rename moves the file, and the agent replaces whatever is at the new
+      // path, so the approver sees both.
+      if (action === 'delete' && input.permanent === true) parts.push(`File delete (permanent, cannot be restored): ${input.path}`);
+      else if (action === 'rename') parts.push(`File rename: ${input.path} to ${input.newPath} (replaces any file already there)`);
+      else parts.push(`File ${action}: ${input.path}`);
       break;
 
     case 'diagnose_connectivity':

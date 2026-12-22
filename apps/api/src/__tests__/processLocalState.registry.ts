@@ -1010,6 +1010,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/aiOperator/effectProbes/index.ts#PROBES': CODE_REGISTRY,
   'apps/api/src/services/aiSdkToolArgGuard.ts#advertisedSchemas': { kind: 'per-process-ok', reason: 'WeakMap keyed by an in-process SDK server object; entries die with the object' },
   'apps/api/src/services/aiSdkToolArgGuard.ts#advertisedTools': { kind: 'per-process-ok', reason: 'WeakMap keyed by an in-process SDK server object; entries die with the object' },
+  'apps/api/src/services/aiSessionPause.ts#madeHere': aiPinned('counts pauses made here so a session build that one overlapped reads again; the pause route and the build of a chat run on the same process, and the stored pause is on ai_sessions'),
   'apps/api/src/services/aiToolActions.ts#toolDefinitionsByName': { kind: 'constant', reason: 'lazy index of the code-defined tool definitions' },
   'apps/api/src/services/aiToolEnvGates.ts#aiToolFeatureIndex': TEST_SEAM,
   'apps/api/src/services/aiToolEnvGates.ts#aiToolFeatureIndexGeneration': TEST_SEAM,
