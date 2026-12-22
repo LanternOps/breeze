@@ -234,3 +234,85 @@ func TestLogForwarderPumpStopsOnDone(t *testing.T) {
 		t.Fatal("Pump did not exit when done closed")
 	}
 }
+
+// slowLogSender takes a while for each record, like a busy pipe.
+type slowLogSender struct {
+	*fakeLogSender
+	delay time.Duration
+}
+
+func (s slowLogSender) SendTyped(id, msgType string, payload any) error {
+	time.Sleep(s.delay)
+	return s.fakeLogSender.SendTyped(id, msgType, payload)
+}
+
+// A helper that is about to exit waits until what it logged is on the
+// connection, the record being sent included.
+func TestLogForwarderFlushWaitsForTheQueue(t *testing.T) {
+	f := NewLogForwarder(8)
+	sender := slowLogSender{newFakeLogSender(), 20 * time.Millisecond}
+	done := make(chan struct{})
+	defer close(done)
+	go f.Pump(sender, done)
+	waitForPump(t, f)
+
+	for range 3 {
+		f.Offer(entry("error", "helper panic"))
+	}
+	f.Flush(5 * time.Second)
+	if got := len(sender.records()); got != 3 {
+		t.Fatalf("records on the connection after Flush = %d, want 3", got)
+	}
+}
+
+func waitForPump(t *testing.T, f *LogForwarder) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); f.pumps.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the pump did not start")
+		}
+	}
+}
+
+// Flush must never keep a dying helper alive: nobody drains the queue without
+// a connection, and an agent that does not read is given up on.
+func TestLogForwarderFlushIsBounded(t *testing.T) {
+	t.Run("no connection", func(t *testing.T) {
+		f := NewLogForwarder(8)
+		f.Offer(entry("error", "helper panic"))
+		start := time.Now()
+		f.Flush(time.Minute)
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("Flush took %v with nothing to drain the queue", took)
+		}
+	})
+	t.Run("agent not reading", func(t *testing.T) {
+		f := NewLogForwarder(8)
+		sender := slowLogSender{newFakeLogSender(), 500 * time.Millisecond}
+		done := make(chan struct{})
+		defer close(done)
+		go f.Pump(sender, done)
+		waitForPump(t, f)
+		f.Offer(entry("error", "helper panic"))
+		f.Flush(20 * time.Millisecond)
+		if got := len(sender.records()); got != 0 {
+			t.Fatalf("Flush waited past its limit (records sent = %d)", got)
+		}
+	})
+	t.Run("failed send", func(t *testing.T) {
+		f := NewLogForwarder(8)
+		sender := newFakeLogSender()
+		sender.failing = true
+		done := make(chan struct{})
+		defer close(done)
+		go f.Pump(sender, done)
+		waitForPump(t, f)
+		f.Offer(entry("error", "one"))
+		f.Offer(entry("error", "two"))
+		start := time.Now()
+		f.Flush(time.Minute)
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("Flush took %v after the connection broke", took)
+		}
+	})
+}
