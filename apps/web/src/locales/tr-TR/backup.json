@@ -13,7 +13,7 @@
     "disabled": "Parçalar halinde yedekleme kapalı. Normal yedeklemeler devam ediyor.",
     "stalled": "Parçalar halinde yapılan bu yedekleme artık ilerlemiyor. Normal yedeklemeler devam ediyor. Yedeklemeyi inceleyin ve hazır olduğunuzda sürdürün.",
     "unsupported": "Breeze bu yedeği bu hedefe parçalar halinde kaydedemiyor. Normal yedeklemeler devam ediyor.",
-    "window": "Sonraki yedekleme aralığı bekleniyor. Normal yedeklemeler devam ediyor.",
+    "window": "Sonraki yedekleme aralığı bekleniyor.",
     "helper": "Yüklü yedekleme yardımcısı bu yedeği parçalar halinde kaydedemiyor. Normal yedeklemeler devam ediyor.",
     "pause": "Parçalar halinde yedeklemeyi duraklat",
     "resume": "Parçalar halinde yedeklemeye devam et",

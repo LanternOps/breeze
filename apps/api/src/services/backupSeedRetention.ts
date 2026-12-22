@@ -11,10 +11,11 @@ import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupChains } from '../db/schema/applicationBackup';
 import { resolveBackupPublishMarginMs, resolveBackupRestorePinLingerMs } from './backupGcKnobs';
 import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
+import { laterSeriesSql } from './backupSeedBlock';
 
 type Checkpoint = Pick<typeof backupSnapshots.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'configId' | 'jobId' | 'seedSeriesId' | 'seedOrdinal' |
-  'seedPromotedAt' | 'seedDroppedAt' | 'fileIndexStatus' | 'captureEndedAt'
+  'seedPromotedAt' | 'seedDroppedAt' | 'fileIndexStatus' | 'captureEndedAt' | 'coverageKind'
 > & Pick<typeof backupJobs.$inferSelect, 'featureLinkId' | 'backupMode'>;
 
 export type SeedRetentionReason = 'notDue' | 'olderCheckpoint' | 'droppedPointer'
@@ -42,7 +43,9 @@ export async function checkpointRetentionReason(
   readableRoot: (row: { keyLayout: unknown; keyPrefix: unknown }) => boolean,
 ): Promise<SeedRetentionReason | null> {
   if (row.seedSeriesId) {
+    const unconfirmedPart = row.coverageKind === 'seed_checkpoint' && !row.seedPromotedAt && !row.seedDroppedAt;
     const [series] = await db.select({
+      laterSeries: unconfirmedPart ? laterSeriesSql() : sql<boolean>`false`,
       base: backupSeedSeries.baseSnapshotDbId,
       pending: backupSeedSeries.pendingSnapshotDbId,
       closedAt: backupSeedSeries.closedAt,
@@ -55,7 +58,13 @@ export async function checkpointRetentionReason(
     if (row.seedDroppedAt) {
       return series.base === row.id || series.pending === row.id ? warnRetained(row, 'droppedPointer') : null;
     }
-    if (series.pending === row.id || !row.seedPromotedAt) return 'notDue';
+    if (series.pending === row.id) return 'notDue';
+    // Ordinary completion can displace a part still awaiting verification.
+    // Only that part can retire without promotion. Complete snapshots can
+    // still receive a late verdict, and the caller still checks every pin.
+    if (!row.seedPromotedAt) {
+      return unconfirmedPart && series.closedAt && series.laterSeries && series.base !== row.id ? null : 'notDue';
+    }
     // A closed series may already have lost its base to ordinary retention.
     // Every promoted checkpoint has its own independent release date.
     if (series.closedAt && await closedCheckpointDue(row, now, resolveConfig, readableRoot)) return null;

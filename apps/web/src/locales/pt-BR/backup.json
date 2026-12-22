@@ -13,7 +13,7 @@
     "disabled": "Os backups em partes estão desativados. Os backups normais continuam.",
     "stalled": "Este backup em partes parou de avançar. Os backups normais continuam. Revise o backup e retome quando estiver pronto.",
     "unsupported": "O Breeze não pode salvar este backup em partes neste destino. Os backups normais continuam.",
-    "window": "Aguardando a próxima janela de backup. Os backups normais continuam.",
+    "window": "Aguardando a próxima janela de backup.",
     "helper": "O auxiliar de backup instalado não pode salvar este backup em partes. Os backups normais continuam.",
     "pause": "Pausar backup em partes",
     "resume": "Retomar backup em partes",

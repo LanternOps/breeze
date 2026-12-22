@@ -1238,7 +1238,7 @@ runDb('opens and resolves both SLA events using the verified capture, without wa
   }
 });
 
-runDb.each(['open', 'layout_changed', 'older', 'same capture', 'early job', 'dropped', 'storage', 'verified'])(
+runDb.each(['open', 'layout_changed', 'selection_changed', 'older', 'same capture', 'early job', 'dropped', 'storage', 'verified'])(
   'checks the replacement before releasing the base (%s)', async scenario => {
     const f = await laterBackup();
     const next = await verifiedOrdinary(f, {...f.selection, storageIdentity:
@@ -1250,7 +1250,7 @@ runDb.each(['open', 'layout_changed', 'older', 'same capture', 'early job', 'dro
       }
       if (scenario !== 'open') await db.update(backupSeedSeries).set({
         closedAt: new Date(), pendingSnapshotDbId: null, phase: 'superseded',
-        closeReason: scenario === 'layout_changed' ? 'layout_changed' : 'base_lost',
+        closeReason: scenario === 'layout_changed' || scenario === 'selection_changed' ? scenario : 'base_lost',
       }).where(eq(backupSeedSeries.id, f.seedSeriesId));
       if (scenario === 'early job') await db.update(backupJobs).set({completedAt: new Date(+f.time + 1000)})
         .where(eq(backupJobs.id, next.jobId));
@@ -1475,18 +1475,23 @@ runDb('never reads jobs for health when the device has no series', async () => {
   });
 });
 
-runDb.each(['destination', 'bucket', 'removed mode', 'both modes', 'legacy to profile'])('reports verified captures after a change to %s', async change => {
+runDb.each(['destination', 'org default', 'legacy destination', 'bucket', 'removed mode', 'both modes', 'legacy to profile'])('reports verified captures after a change to %s', async change => {
   const f = await laterBackup();
   const {orgId, configId, featureLinkId} = f.selection;
   const {backupProfiles} = await import('../../db/schema');
   const selection = await withSystemDbAccessContext(async () => {
-    await db.update(backupSeedSeries).set({closedAt: new Date(), closeReason: 'selection_complete', phase: 'protected',
-      pendingSnapshotDbId: null}).where(eq(backupSeedSeries.id, f.seedSeriesId));
-    if (change === 'destination') {
+    // Exercise the period before the monitor closes an obsolete series.
+    await db.update(backupJobs).set({startedAt: f.time}).where(eq(backupJobs.deviceId, f.selection.deviceId));
+    if (change === 'destination' || change === 'org default' || change === 'legacy destination') {
       const [config] = await db.insert(backupConfigs).values({orgId, name: 'Second', provider: 's3', type: 'file',
-        providerConfig: {bucket: 'next'}}).returning();
-      await db.update(configPolicyBackupSettings).set({destinationConfigId: config!.id})
+        isDefault: change === 'org default', providerConfig: {bucket: 'next'}}).returning();
+      if (change === 'destination') await db.update(configPolicyBackupSettings).set({destinationConfigId: config!.id})
         .where(eq(configPolicyBackupSettings.featureLinkId, featureLinkId));
+      if (change === 'legacy destination') {
+        await db.delete(configPolicyBackupSettings).where(eq(configPolicyBackupSettings.featureLinkId, featureLinkId));
+        await db.update(configPolicyFeatureLinks).set({featurePolicyId: config!.id})
+          .where(eq(configPolicyFeatureLinks.id, featureLinkId));
+      }
       return {...f.selection, configId: config!.id, storageIdentity: 's3::::next'};
     }
     if (change === 'bucket') {
@@ -1509,8 +1514,14 @@ runDb.each(['destination', 'bucket', 'removed mode', 'both modes', 'legacy to pr
   });
   const next = await verifiedOrdinary(f, selection);
   await withSystemDbAccessContext(async () => {
-    const {rows} = await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}});
-    expect(rows[0]?.lastSuccessAt).toBe((change === 'both modes' ? f.time : next.timestamp).toISOString());
+    const completedAt = new Date(+next.timestamp + 1000);
+    await db.update(backupJobs).set({startedAt: next.timestamp, completedAt}).where(eq(backupJobs.id, next.jobId));
+    const health = async () => (await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}})).rows[0]?.lastSuccessAt;
+    const obsolete = selection.configId !== configId || change === 'removed mode';
+    expect(await health()).toBe((change === 'both modes' ? f.time : obsolete ? completedAt : next.timestamp).toISOString());
+    await db.update(backupSeedSeries).set({closedAt: new Date(), closeReason: 'selection_complete', phase: 'protected',
+      pendingSnapshotDbId: null}).where(eq(backupSeedSeries.id, f.seedSeriesId));
+    expect(await health()).toBe(completedAt.toISOString());
   });
 });
 
@@ -1543,3 +1554,74 @@ runDb('waits for a verified and indexed replacement after the bucket changes in 
   await f.cleanup();
   expect(await f.retained()).toBe(false);
 });
+
+runDb.each(['inventorying', 'reconciling'])('retires an unconfirmed part after ordinary completion (%s)', async phase => {
+  const {closeSeriesForOrdinaryBackup} = await import('../../services/backupSeedPromotion');
+  const f = await laterBackup();
+  const {deviceId, storageIdentity} = f.selection;
+  const part = () => withSystemDbAccessContext(() =>
+    db.select().from(backupSnapshots).where(eq(backupSnapshots.id, f.checkpoint.id)));
+  await withSystemDbAccessContext(async () => {
+    // Earlier servers published the first part without private checkpoint metadata.
+    if (phase === 'inventorying') await db.update(backupSnapshots).set({metadata: {}})
+      .where(eq(backupSnapshots.id, f.checkpoint.id));
+    await db.update(backupSeedSeries).set({phase, pendingSince: new Date(), createdAt: new Date(Date.now() - 60_000)})
+      .where(eq(backupSeedSeries.id, f.seedSeriesId));
+  });
+  await f.cleanup();
+  expect(await part()).toHaveLength(1);
+  const next = await verifiedOrdinary(f);
+  const [run] = await withSystemDbAccessContext(() => db.insert(backupJobs).values({
+    ...f.selection, status: 'running', baseSnapshotId: f.checkpoint.snapshotId,
+  }).returning());
+  await closeSeriesForOrdinaryBackup(next.id, deviceId, storageIdentity);
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.id, f.seedSeriesId)))
+      .toMatchObject([{pendingSnapshotDbId: null, closeReason: 'selection_complete'}]);
+  });
+  await f.cleanup();
+  expect(await part()).toHaveLength(1);
+  await withSystemDbAccessContext(() => db.update(backupJobs).set({status: 'cancelled'})
+    .where(eq(backupJobs.id, run!.id)));
+  await f.cleanup();
+  expect(await part()).toEqual([]);
+});
+
+runDb.each(['local', 'hyperv', 'mssql', 'no proof'] as const)(
+  'uses normal job times after a later series ends (%s)', async change => {
+    const f = await laterBackup();
+    const {orgId, deviceId} = f.selection;
+    const {backupSlaConfigs} = await import('../../db/schema');
+    const {checkCompliance} = await import('../../jobs/backupSlaWorker');
+    const previous = await verifiedOrdinary(f);
+    const verifiedTime = new Date(Date.now() - 3 * 86_400_000);
+    await withSystemDbAccessContext(async () => {
+      await db.update(backupSnapshots).set({timestamp: verifiedTime}).where(eq(backupSnapshots.id, previous.id));
+      await db.update(backupJobs).set({startedAt: f.time, completedAt: f.time}).where(eq(backupJobs.deviceId, deviceId));
+      const completedAt = new Date();
+      const [job] = await db.insert(backupJobs).values({
+        ...f.selection, status: 'completed', startedAt: new Date(+completedAt - 60_000), completedAt,
+        backupMode: change === 'hyperv' || change === 'mssql' ? change : 'file',
+        storageIdentity: change === 'local' ? 'local::/backups' : f.selection.storageIdentity,
+      }).returning();
+      const [snapshot] = await db.insert(backupSnapshots).values({
+        orgId, deviceId, configId: job!.configId, jobId: job!.id, snapshotId: crypto.randomUUID(),
+        storageIdentity: job!.storageIdentity, timestamp: job!.startedAt!,
+      }).returning();
+      if (change === 'local') await db.insert(backupSnapshotAttestations).values({
+        orgId, deviceId, jobId: job!.id, snapshotDbId: snapshot!.id, providerSnapshotId: snapshot!.snapshotId,
+        storageIdentity: job!.storageIdentity!, keyLayout: 'legacy_flat', verificationMode: 'producer_only',
+        acceptedVia: 'agent_result', resultReceivedAt: completedAt, formatVersion: 1, statement: '{}',
+        statementSha256: 'a'.repeat(64), manifestKey: `snapshots/${snapshot!.snapshotId}/manifest.json`,
+        manifestSha256: 'c'.repeat(64), manifestSize: 42, status: 'producer_only',
+      });
+      const health = async () => (await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}})).rows[0]?.lastSuccessAt;
+      if (change === 'no proof') expect(await health()).toBe(verifiedTime.toISOString());
+      await db.update(backupSeedSeries).set({phase: 'protected', closedAt: completedAt, closeReason: 'selection_complete',
+        baseSnapshotDbId: previous.id, pendingSnapshotDbId: null}).where(eq(backupSeedSeries.id, f.seedSeriesId));
+      expect(await health()).toBe(completedAt.toISOString());
+      await db.insert(backupSlaConfigs).values({orgId, name: 'Daily', targetDevices: [deviceId],
+        rpoTargetMinutes: 60, rtoTargetMinutes: 60, alertOnBreach: false});
+      expect(await checkCompliance()).toMatchObject({checked: 1, breaches: 0});
+    });
+  });

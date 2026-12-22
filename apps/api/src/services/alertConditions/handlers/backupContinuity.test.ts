@@ -66,6 +66,17 @@ describe('backupContinuityHandler', () => {
     expect(backupContinuityHandler.type).toBe('backup_continuity');
   });
 
+  it.each(['no_successful_backup', 'consecutive_failures', 'completed_with_errors'])(
+    'computes the protected date only for the newest row of the age check (%s)', async check => {
+      setJobs([{status: 'completed', completedAt: hoursAgo(2)}]);
+      await backupContinuityHandler.evaluate({type: 'backup_continuity', check}, DEVICE_ID);
+      const {sql} = new PgDialect().sqlToQuery(mockDb.select.mock.calls[0]![0].protectedAt);
+      if (check === 'no_successful_backup') {
+        expect(sql).toMatch(/case when row_number\(\) over \(order by .*?\) = 1 then/i);
+        expect(sql).toContain('backup_seed_series');
+      } else expect(sql).not.toContain('backup_seed_series');
+    });
+
   describe('no_successful_backup', () => {
     it('passes when the newest successful backup is older than maxAgeHours', async () => {
       setJobs([{ status: 'completed', startedAt: hoursAgo(30), completedAt: hoursAgo(30) }]);

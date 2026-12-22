@@ -272,3 +272,61 @@ it.each([true, false])('keeps an inactive assignment open and handles its remova
   await db.delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, policy!.id));
   expect((await tick()).closeReason).toBe(later ? 'policy_changed' : null);
 });
+
+it.each(['stalled', 'attempts used up', 'manual during backoff', 'helper downgrade', 'no seed support',
+  'organization off', 'switch off', 'epoch zero', 'closed', 'other policy', 'other mode', 'other bucket', 'other parent', 'first backup'])(
+  'checks the expired complete parent for an ordinary run (%s)', async state => {
+    const db = getTestDb();
+    const t = await retry();
+    const {orgId, deviceId, configId, seriesId, jobId} = t;
+    const base = t.base!;
+    await db.update(backupSnapshots).set({expiresAt: new Date(0)}).where(eq(backupSnapshots.id, base.id));
+    const [origin] = await db.insert(backupJobs).values({
+      ...fileSelection, orgId, deviceId, configId, seedSeriesId: seriesId, seedOrdinal: 1,
+      status: 'checkpointed', storageIdentity: WRITE_IDENTITY,
+      baseSnapshotId: state === 'first backup' ? null : state === 'other parent' ? randomUUID() : base.snapshotId,
+    }).returning();
+    const [part] = await db.insert(backupSnapshots).values({
+      orgId, deviceId, configId, jobId: origin!.id, snapshotId: randomUUID(), storageIdentity: WRITE_IDENTITY,
+      coverageKind: 'seed_checkpoint', seedOrdinal: 1, seedSeriesId: seriesId, seedPromotedAt: new Date(),
+    }).returning();
+    await db.update(backupSeedSeries).set({
+      epoch: 1, nextOrdinal: 2, baseSnapshotDbId: part!.id,
+      hold: state === 'stalled' ? 'stalled' : null,
+      reconcileAttempts: state === 'attempts used up' ? 3 : 0,
+      nextEligibleAt: state === 'manual during backoff' ? new Date(Date.now() + 900_000) : null,
+      ...(state === 'closed' ? {closedAt: new Date(), phase: 'superseded'} : {}),
+      ...(state === 'other mode' ? {backupMode: null} : {}),
+      ...(state === 'other bucket' ? {storageIdentity: 's3::::other'} : {}),
+    }).where(eq(backupSeedSeries.id, seriesId));
+    if (state === 'epoch zero') {
+      await db.update(backupSeedSeries).set({epoch: 0, nextOrdinal: 1, baseSnapshotDbId: base.id})
+        .where(eq(backupSeedSeries.id, seriesId));
+      await db.update(backupSnapshots).set({seedPromotedAt: null, seedDroppedAt: new Date()})
+        .where(eq(backupSnapshots.id, part!.id));
+    }
+    if (state === 'other policy') {
+      const {configurationPolicies, configPolicyFeatureLinks} = await import('../../db/schema');
+      const [policy] = await db.insert(configurationPolicies).values({orgId, name: 'Other'}).returning();
+      const [link] = await db.insert(configPolicyFeatureLinks).values({
+        configPolicyId: policy!.id, featureType: 'backup',
+      }).returning();
+      await db.update(backupSeedSeries).set({featureLinkId: link!.id}).where(eq(backupSeedSeries.id, seriesId));
+      await db.update(backupJobs).set({featureLinkId: link!.id}).where(eq(backupJobs.id, origin!.id));
+    }
+    await db.update(backupJobs).set({
+      type: state === 'manual during backoff' ? 'manual' : 'scheduled',
+      seedSeriesId: state === 'attempts used up' ? seriesId : null,
+    }).where(eq(backupJobs.id, jobId));
+    if (state === 'organization off') vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'off');
+    if (state === 'helper downgrade' || state === 'no seed support') {
+      await db.update(devices).set({backupSeedProtocolVersion: state === 'helper downgrade' ? 1 : 0})
+        .where(eq(devices.id, deviceId));
+    }
+    const {payload, job} = await dispatch(t, state !== 'switch off');
+    const eligible = !['closed', 'other policy', 'other mode', 'other bucket', 'other parent', 'first backup'].includes(state);
+    expect(payload.seed).toBeUndefined();
+    expect(payload.baseSnapshotId).toBe(eligible ? base.snapshotId : '');
+    expect(job).toMatchObject({...ordinary, baseSnapshotId: eligible ? base.snapshotId : null,
+      publishLeaseExpiresAt: expect.any(Date)});
+  });

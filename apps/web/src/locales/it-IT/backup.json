@@ -13,7 +13,7 @@
     "disabled": "I backup in più parti sono disattivati. I backup ordinari continuano.",
     "stalled": "Il backup in più parti non avanza più. I backup ordinari continuano. Controlla il backup e riprendilo quando sei pronto.",
     "unsupported": "Breeze non può salvare questo backup in più parti in questa destinazione. I backup ordinari continuano.",
-    "window": "In attesa della prossima finestra di backup. I backup ordinari continuano.",
+    "window": "In attesa della prossima finestra di backup.",
     "helper": "L’assistente di backup installato non può salvare questo backup in più parti. I backup ordinari continuano.",
     "pause": "Sospendi il backup in più parti",
     "resume": "Riprendi il backup in più parti",

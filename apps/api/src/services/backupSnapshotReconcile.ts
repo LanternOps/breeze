@@ -696,6 +696,12 @@ async function loadUnattributedJobs(params: {
   return rows.filter((row) => !claimedJobIds.has(row.id));
 }
 
+// Apply the same clock allowance to explicit snapshot IDs and time matches.
+// Some storage listings do not include a last-modified time.
+function predatesJob(writtenAt: Date | null, createdAt: Date | null): boolean {
+  return !!writtenAt && !!createdAt && writtenAt.getTime() < createdAt.getTime() - RECONCILE_TIME_WINDOW_SKEW_MS;
+}
+
 /**
  * True when `writtenAt` falls inside the job's run window (both ends widened
  * by RECONCILE_TIME_WINDOW_SKEW_MS). The manifest is uploaded LAST, so its
@@ -703,7 +709,7 @@ async function loadUnattributedJobs(params: {
  */
 function jobCoversWriteTime(job: AdoptableJob, writtenAt: Date, now: Date): boolean {
   const start = job.startedAt ?? job.createdAt;
-  if (!start) {
+  if (!start || predatesJob(writtenAt, job.createdAt)) {
     return false;
   }
   // An open-ended (still `running`) window is capped so an old hung job cannot
@@ -1147,7 +1153,8 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         skip('late-result-fenced');
         continue;
       }
-      if (allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) {
+      if ((allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) ||
+          predatesJob(writtenAt, claimingJob.createdAt)) {
         skip('no-matching-job');
         continue;
       }

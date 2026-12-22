@@ -13,7 +13,7 @@
     "disabled": "Les sauvegardes en plusieurs parties sont désactivées. Les sauvegardes ordinaires continuent.",
     "stalled": "Cette sauvegarde en plusieurs parties ne progresse plus. Les sauvegardes ordinaires continuent. Vérifiez la sauvegarde et reprenez-la dès que possible.",
     "unsupported": "Breeze ne peut pas enregistrer cette sauvegarde en plusieurs parties à cet emplacement. Les sauvegardes ordinaires continuent.",
-    "window": "En attente de la prochaine période de sauvegarde. Les sauvegardes ordinaires continuent.",
+    "window": "En attente de la prochaine période de sauvegarde.",
     "helper": "L’assistant de sauvegarde installé ne peut pas enregistrer cette sauvegarde en plusieurs parties. Les sauvegardes ordinaires continuent.",
     "pause": "Suspendre la sauvegarde en plusieurs parties",
     "resume": "Reprendre la sauvegarde en plusieurs parties",

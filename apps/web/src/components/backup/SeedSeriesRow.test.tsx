@@ -59,7 +59,12 @@ describe('large backups in parts', () => {
     expect(screen.getByTestId('seed-next')).toHaveTextContent('Jan 3');
   });
 
-  it.each(['paused', 'stalled', 'unsupported_destination', 'helper_downgraded', 'waiting_for_window'] as const)(
+  it('reports only the wait when the backup window is closed', () => {
+    render(row({laterSeries: true, hold: 'waiting_for_window'}));
+    expect(screen.getByTestId('seed-hold')).toHaveTextContent(/^Waiting for the backup window\.$/);
+  });
+
+  it.each(['paused', 'stalled', 'unsupported_destination', 'helper_downgraded'] as const)(
     'explains ordinary backups during %s', hold => {
       render(row({laterSeries: true, hold}));
       expect(screen.getByTestId('seed-hold')).toHaveTextContent('Ordinary backups continue.');

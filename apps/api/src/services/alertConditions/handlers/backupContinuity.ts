@@ -56,17 +56,22 @@ export const backupContinuityHandler: ConditionHandler = {
 
   async evaluate(condition: unknown, deviceId: string): Promise<ConditionResult> {
     const cond = condition as BackupContinuityCondition;
+    const byTime = sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`;
+    // Give the age check a stable first row even when two jobs finish together.
+    const order = cond.check === 'no_successful_backup' ? sql`${byTime}, ${backupJobs.id} DESC` : byTime;
 
     const jobs = await db
       .select({
         status: backupJobs.status,
-        protectedAt: protectedBackupTime('backup_jobs'),
+        protectedAt: cond.check === 'no_successful_backup'
+          ? sql<Date | string | null>`case when row_number() over (order by ${order}) = 1 then ${protectedBackupTime('backup_jobs')} end`
+          : sql<null>`null`,
         startedAt: backupJobs.startedAt,
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
       .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`))
-      .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+      .orderBy(order)
       .limit(jobLimit(cond));
 
     // A device that has never had a backup job at all is a "no backup

@@ -11,9 +11,10 @@ it('applies the private checkpoint predicate inside the file index read', () => 
   expect(dialect.sqlToQuery(readableIndexCondition()).sql).toContain(`not ${predicate.sql}`);
 });
 
-it('keeps reporting independent of retention, indexing and series state', () => {
+it('only overrides the normal date for open owners, independent of retention and indexing', () => {
   const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
-  expect(sql).not.toMatch(/file_index|closed_at|close_reason|for share/i);
+  expect(sql).toContain('series.closed_at is null');
+  expect(sql).not.toMatch(/file_index|close_reason|for share/i);
   expect(sql).toContain("proof.status = 'verified'");
   expect(sql).toContain('max(successor.timestamp)');
   expect(sql).toContain('successor.seed_dropped_at is null');
@@ -26,6 +27,7 @@ it('only waives the missing index after seven days, never the newer capture or v
   expect(sql).toContain("series.close_reason = 'policy_changed'");
   expect(sql).toContain('series.closed_at is not null');
   expect(sql).toContain("series.close_reason is distinct from 'layout_changed'");
+  expect(sql).toContain("series.close_reason is distinct from 'selection_changed'");
   expect(sql).toContain('replacement.completed_at >= series.created_at');
   expect(sql).toContain('successor.storage_identity = series.storage_identity');
 });
@@ -42,6 +44,9 @@ it.each(['devices', 'backup_jobs', {orgId: 'org', deviceId: 'device'}] as const)
 it('checks the current profile before counting another mode and follows bucket changes', () => {
   const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
   expect(sql).toContain('backup_profiles');
+  expect(sql).toContain('feature_policy_id');
+  expect(sql).toContain('is_default');
+  expect(sql).toContain('is_active');
   expect(sql).toContain("destination.provider = 's3'");
   expect(sql).toContain('replacement.storage_identity = successor.storage_identity');
   expect(sql).toContain('proof.storage_identity = successor.storage_identity');

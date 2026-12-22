@@ -177,8 +177,15 @@ export function protectedBackupTime(scope: 'devices' | 'backup_jobs' | {orgId: s
   // Only file backups can create a series. Older jobs have no explicit
   // mode. A profile can replace files with another mode, or keep both.
   const history = sql`history.org_id = ${orgId} and history.device_id = ${deviceId}`;
+  // A former selection can still be waiting for verification. Follow the
+  // resolver's explicit, legacy and org-default destinations for linked jobs.
+  // If the destination is unknown, keep the current series' protection.
+  const currentDestination = sql`coalesce(current_settings.destination_config_id,
+    case when current_settings.backup_profile_id is null then link.feature_policy_id end,
+    (select d.id from backup_configs d where d.org_id = series.org_id and d.is_default and d.is_active),
+    series.config_id)`;
   return sql<Date | string | null>`case when exists (
-    select 1 from backup_seed_series history where ${history}
+    select 1 from backup_seed_series history where ${history} and history.closed_at is null
   ) then (select min(greatest(modes.base_time, (
       select max(successor.timestamp) from ${completeSnapshot}
       left join config_policy_backup_settings settings on settings.feature_link_id = replacement.feature_link_id
@@ -214,13 +221,20 @@ export function protectedBackupTime(scope: 'devices' | 'backup_jobs' | {orgId: s
           and pin.org_id = history.org_id and pin.device_id = history.device_id and ${origin}
         offset 0
       ) first_part
-      left join backup_seed_series series on series.id = first_part.owner_id
-        and series.org_id = history.org_id and series.device_id = history.device_id
+      join backup_seed_series series on series.id = first_part.owner_id
+        and series.org_id = history.org_id and series.device_id = history.device_id and series.closed_at is null
+      left join config_policy_feature_links link on link.id = series.feature_link_id
+      left join config_policy_backup_settings current_settings on current_settings.feature_link_id = series.feature_link_id
+      left join backup_profiles current_profile on current_profile.id = current_settings.backup_profile_id
       left join backup_snapshots base on base.snapshot_id = first_part.base_snapshot_id
         and base.org_id = history.org_id and base.device_id = history.device_id and base.config_id = first_part.config_id
         and base.storage_identity = first_part.storage_identity and base.coverage_kind is distinct from 'seed_checkpoint'
         and base.seed_dropped_at is null and base.integrity_status <> 'attestation_failed'
       where ${history}
+        and (series.feature_link_id is null or ${currentDestination} = series.config_id)
+        and (current_settings.id is null or case when current_settings.backup_profile_id is null
+          then current_settings.backup_mode = coalesce(series.backup_mode, 'file')
+          else current_profile.selections->(coalesce(series.backup_mode::text, 'file'))->'enabled' = 'true'::jsonb end)
       group by first_part.backup_mode, first_part.feature_link_id, first_part.config_id,
         coalesce(series.storage_identity, first_part.storage_identity)
     ) modes) end`;

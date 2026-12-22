@@ -13,7 +13,7 @@
     "disabled": "Sicherungen in mehreren Teilen sind deaktiviert. Reguläre Sicherungen laufen weiter.",
     "stalled": "Diese Sicherung in mehreren Teilen macht keinen Fortschritt mehr. Reguläre Sicherungen laufen weiter. Prüfen Sie die Sicherung und setzen Sie sie fort, sobald Sie bereit sind.",
     "unsupported": "Breeze kann diese Sicherung am gewählten Ziel nicht in mehreren Teilen speichern. Reguläre Sicherungen laufen weiter.",
-    "window": "Warten auf das nächste Sicherungszeitfenster. Reguläre Sicherungen laufen weiter.",
+    "window": "Warten auf das nächste Sicherungszeitfenster.",
     "helper": "Der installierte Sicherungshelfer kann diese Sicherung nicht in mehreren Teilen speichern. Reguläre Sicherungen laufen weiter.",
     "pause": "Sicherung in mehreren Teilen pausieren",
     "resume": "Sicherung in mehreren Teilen fortsetzen",

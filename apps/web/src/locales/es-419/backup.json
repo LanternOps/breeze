@@ -13,7 +13,7 @@
     "disabled": "Las copias de seguridad en partes están desactivadas. Las copias de seguridad habituales continúan.",
     "stalled": "Esta copia de seguridad en partes dejó de avanzar. Las copias de seguridad habituales continúan. Revise la copia y reanúdela cuando esté listo.",
     "unsupported": "Breeze no puede guardar esta copia de seguridad en partes en este destino. Las copias de seguridad habituales continúan.",
-    "window": "En espera del próximo período de copia de seguridad. Las copias de seguridad habituales continúan.",
+    "window": "En espera del próximo período de copia de seguridad.",
     "helper": "El asistente de copia de seguridad instalado no puede guardar esta copia en partes. Las copias de seguridad habituales continúan.",
     "pause": "Pausar la copia de seguridad en partes",
     "resume": "Reanudar la copia de seguridad en partes",

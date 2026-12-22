@@ -142,6 +142,36 @@ export function laterSeriesSql() {
   ))`;
 }
 
+// An ordinary start need not join the series or even pass through the seed
+// planner. Match the dispatch job and the candidate's job to the open owner.
+// After promotion its base pointer names a part, so follow the original pin.
+export function openSeriesParentSql(orgId: string, jobId: string) {
+  return sql<boolean>`exists (
+    select 1 from backup_seed_series active
+    join backup_jobs demand on demand.id = ${jobId} and demand.org_id = active.org_id
+      and demand.device_id = active.device_id and demand.config_id = active.config_id
+      and demand.feature_link_id is not distinct from active.feature_link_id
+      and demand.backup_mode is not distinct from active.backup_mode
+    where active.org_id = ${orgId} and active.closed_at is null
+      and active.org_id = ${backupSnapshots.orgId} and active.device_id = ${backupSnapshots.deviceId}
+      and active.config_id = ${backupSnapshots.configId} and active.storage_identity = ${backupSnapshots.storageIdentity}
+      and active.org_id = ${backupJobs.orgId} and active.device_id = ${backupJobs.deviceId}
+      and active.config_id = ${backupJobs.configId}
+      and active.feature_link_id is not distinct from ${backupJobs.featureLinkId}
+      and active.backup_mode is not distinct from ${backupJobs.backupMode}
+      and ((active.epoch = 0 and active.phase = 'reconciling' and active.base_snapshot_db_id = ${backupSnapshots.id})
+        or exists (
+          select 1 from backup_jobs pin
+          where pin.org_id = active.org_id and pin.device_id = active.device_id and pin.config_id = active.config_id
+            and pin.storage_identity = active.storage_identity and pin.base_snapshot_id = ${backupSnapshots.snapshotId}
+            and pin.feature_link_id is not distinct from active.feature_link_id
+            and pin.backup_mode is not distinct from active.backup_mode
+            and pin.status = 'checkpointed' and pin.seed_ordinal = 1 and pin.seed_series_id is not null
+            and coalesce(pin.seed_result->>'protectedSeriesId', pin.seed_series_id::text) = active.id::text
+        ))
+  )`;
+}
+
 async function priorComplete(tx: Tx, selection: Selection, since?: Date, previousBase?: string | null) {
   const [prior] = await tx.select({id: backupSnapshots.id}).from(backupSnapshots)
     .innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(

@@ -13,7 +13,7 @@
     "disabled": "Backups in parts are turned off. Ordinary backups continue.",
     "stalled": "This backup stopped making progress in parts. Ordinary backups continue. Review the backup and resume it when ready.",
     "unsupported": "Breeze can’t save this backup in parts at this destination. Ordinary backups continue.",
-    "window": "Waiting for the backup window. Ordinary backups continue.",
+    "window": "Waiting for the backup window.",
     "helper": "The installed backup helper can’t save this backup in parts. Ordinary backups continue.",
     "pause": "Pause backup in parts",
     "resume": "Resume backup in parts",
