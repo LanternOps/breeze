@@ -784,6 +784,11 @@ describe('stampTerminalShell', () => {
       sqlToText(query).includes('breeze_partner_export_lock_orgs_exclusive'));
     expect(exportLockIndex).toBeGreaterThanOrEqual(0);
     expect(groupLocks.mock.invocationCallOrder[0]).toBeLessThan(execute.mock.invocationCallOrder[exportLockIndex]!);
+    // #12444: the loser's flow rows too, before the export locks a flow write takes after its row.
+    const flowLockIndex = execute.mock.calls.findIndex(([query]) =>
+      /select id from flows where org_id = .*for update/i.test(sqlToText(query).replace(/\s+/g, ' ')));
+    expect(flowLockIndex).toBeGreaterThanOrEqual(0);
+    expect(flowLockIndex).toBeLessThan(exportLockIndex);
   });
 
   // Portal registration W4 (plan D8 / OD7): FOR UPDATE on the mapping rows

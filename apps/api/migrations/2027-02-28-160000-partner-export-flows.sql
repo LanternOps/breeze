@@ -25,10 +25,10 @@
 
 SELECT set_config('breeze.scope', 'system', true);
 
--- Every table this file locks, up front and in one order. An organization insert
--- and a configuration write both reach the state table last, so taking the state
--- table before organizations or flows could deadlock with either.
-LOCK TABLE public.organizations, public.flow_versions, public.flows IN SHARE ROW EXCLUSIVE MODE;
+-- Every table this file locks, up front and in the writers' order: an enable, a
+-- draft delete and an org merge write flows before flow_versions, and an
+-- organization insert and a configuration write both reach the state table last.
+LOCK TABLE public.organizations, public.flows, public.flow_versions IN SHARE ROW EXCLUSIVE MODE;
 
 ALTER TABLE public.partner_export_configuration_org_state
   DROP CONSTRAINT IF EXISTS partner_export_configuration_org_state_resource_check;

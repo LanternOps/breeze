@@ -11,6 +11,7 @@ const dbh = vi.hoisted(() => ({
   results: [] as unknown[],
   inserts: [] as unknown[],
   locks: [] as string[],
+  contexts: [] as string[],
 }));
 
 vi.mock('../../../db', () => {
@@ -34,6 +35,7 @@ vi.mock('../../../db', () => {
     withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
     runOutsideDbContext: (fn: () => unknown) => fn(),
     withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
+    withDbAccessContext: async (ctx: { scope: string }, fn: () => Promise<unknown>) => { dbh.contexts.push(ctx.scope); return fn(); },
   };
 });
 vi.mock('./context', () => ({ loadConversionContext: vi.fn() }));
@@ -95,6 +97,7 @@ beforeEach(() => {
   dbh.results.length = 0;
   dbh.inserts.length = 0;
   dbh.locks.length = 0;
+  dbh.contexts.length = 0;
   vi.mocked(loadConversionContext).mockReset().mockResolvedValue(ctx());
   vi.mocked(saveDraftFlow).mockReset();
 });
@@ -250,6 +253,8 @@ describe('createConversionsForOwner', () => {
     );
     const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
     expect(r).toEqual({ ok: true, created: 1, skipped: { managed_row: 1, conversion_exists: 1 } });
+    // One caller-scoped transaction per Job, never one for the whole list (#12444).
+    expect(dbh.contexts).toEqual(['organization', 'organization', 'organization']);
   });
 
   it('a partner-wide bulk needs the partner-wide capability', async () => {

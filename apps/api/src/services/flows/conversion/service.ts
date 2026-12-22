@@ -37,9 +37,9 @@ import {
   type FlowConversionSwitchBlocker,
   type FlowValidationResult,
 } from '@breeze/shared';
-import { db, withDbTransaction } from '../../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction } from '../../../db';
 import { automations, flowAutomationConversions, type FlowAutomationConversionRow } from '../../../db/schema';
-import { isInteractiveUserSession, type AuthContext } from '../../../middleware/auth';
+import { dbAccessContextFromAuth, isInteractiveUserSession, type AuthContext } from '../../../middleware/auth';
 import { isPgUniqueViolation } from '../../../utils/pgErrors';
 import { resolveWritableToolOrgId } from '../../aiToolWriteOrg';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../../auditEvents';
@@ -349,12 +349,14 @@ function skipReason(r: Exclude<CreateConversionResult, { ok: true }>): string {
 
 /**
  * "Convert all convertible" for one owner (plan Decision 2): creates shadow
- * conversions only, never switches. Each Job is its own savepoint, so one
- * refusal never undoes another Job's conversion. Retired Jobs are not listed.
+ * conversions only, never switches. Retired Jobs are not listed.
  *
- * Every listed Job is locked before the first draft is written (#12444): a
- * flow or Job write holds the partner-export locks until commit, and a Job edit
- * takes its row first, so locking a Job after the first draft could deadlock.
+ * Each Job is its own transaction under the caller's RLS context, as in
+ * POST /flows/bulk, so one refusal never undoes another Job's conversion. A
+ * draft write holds the partner-export locks until its transaction commits
+ * (#12444): one transaction for the whole list would block the partner's other
+ * exported writes for as long as it runs, and could deadlock with a Job edit,
+ * which locks its row first.
  */
 export async function createConversionsForOwner(
   auth: AuthContext,
@@ -382,9 +384,9 @@ export async function createConversionsForOwner(
     .from(automations)
     .where(and(ownerCondition, isNull(automations.retiredAt)))
     .orderBy(automations.createdAt, automations.id)
-    .limit(BULK_CONVERSION_LIMIT + 1)
-    .for('no key update');
+    .limit(BULK_CONVERSION_LIMIT + 1);
 
+  const ctx = dbAccessContextFromAuth(auth);
   let created = 0;
   const skipped: Record<string, number> = {};
   for (const [i, row] of rows.entries()) {
@@ -392,7 +394,8 @@ export async function createConversionsForOwner(
       skipped.bulk_limit = (skipped.bulk_limit ?? 0) + 1;
       continue;
     }
-    const r = await createConversion(auth, row.id, { expectedSourceDigest: automationSourceDigest(row) });
+    const r = await runOutsideDbContext(() => withDbAccessContext(ctx, () =>
+      createConversion(auth, row.id, { expectedSourceDigest: automationSourceDigest(row) })));
     if (r.ok) {
       created += 1;
       continue;

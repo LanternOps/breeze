@@ -152,7 +152,7 @@ describe('partner flows export (real Postgres, #12444)', () => {
     expect(theirs.data.map((r) => r.id).sort()).toEqual([foreign, foreignWide].sort());
     // Even a principal carrying another partner's organization id gets no row of it.
     const crossed = await exportFor(partner.id, [org.id, foreignOrg.id]).full();
-    expect(crossed.data.every((r) => r.orgId === org.id)).toBe(true);
+    expect(crossed.data.map((r) => [r.id, r.orgId]).sort()).toEqual([[mine, org.id], [wide, org.id]].sort());
   });
 
   runDb('a partner-wide flow appears exactly as a partner-wide automation does', async () => {
@@ -170,6 +170,16 @@ describe('partner flows export (real Postgres, #12444)', () => {
     expect(automation).toHaveLength(2);
     expect(shape(await api.full(), flowId)).toEqual(automation);
     expect(automation.every((r) => r.sourceScope === 'partner')).toBe(true);
+
+    // A key limited to one organization, and an incremental read after a change to each.
+    const limited = exportFor(partner.id, [orgs[0]!.id]);
+    const { snapshotAt } = await limited.full();
+    await getTestDb().update(flows).set({ name: 'Renamed' }).where(eq(flows.id, flowId));
+    await getTestDb().update(automations).set({ name: 'Renamed' }).where(eq(automations.id, job!.id));
+    const since = `?updatedSince=${encodeURIComponent(snapshotAt)}`;
+    const oneOrg = [{ orgId: orgs[0]!.id, sourceScope: 'partner' }];
+    expect(shape(await limited.get(`/automations${since}`), job!.id)).toEqual(oneOrg);
+    expect(shape(await limited.get(`/flows${since}`), flowId)).toEqual(oneOrg);
   });
 
   runDb('a draft edit, an enable, a disable and a delete each show up in an incremental read', async () => {
@@ -281,6 +291,15 @@ describe('partner flows export (real Postgres, #12444)', () => {
     await moves('definition_version', update({ definitionVersion: 2 }));
     await moves('enabled_at', update({ enabledAt: new Date('2026-07-01T00:00:00.000Z') }));
     await moves('status', update({ status: 'disabled' }));
+    // The live pointer alone: republished from publication 1 to 2.
+    const { flowId: live } = await seedEnabledFlow({
+      partnerId: f.partner.id, orgId: f.org.id, delegatorUserId: f.user.id, definition: documentOf('Live'), pins: [],
+    });
+    await getTestDb().insert(flowVersions).values({
+      flowId: live, orgId: f.org.id, publicationSeq: 2, definitionVersion: 1, definition: documentOf('Live'), effectiveTier: 1,
+      stepPins: [], enabledByUserId: f.user.id,
+    });
+    await moves('enabled_publication_seq', () => getTestDb().update(flows).set({ enabledPublicationSeq: 2 }).where(eq(flows.id, live)));
   });
 
   runDb('only the live publication moves the clock', async () => {

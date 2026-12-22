@@ -117,9 +117,9 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
     expect(orgFlows).toEqual([]);
   });
 
-  // #12444: a created draft holds the partner-export locks until the request
-  // commits, and so does a Job edit. The bulk run therefore locks every Job it
-  // will read before it writes its first draft.
+  // #12444: a created draft holds the partner-export locks until its
+  // transaction commits, and so does a Job edit. The bulk run therefore commits
+  // each Job on its own.
   runDb('a bulk conversion and a concurrent Job edit never deadlock', async () => {
     const t = await tenant();
     const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];

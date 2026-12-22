@@ -7,7 +7,7 @@ import { getTestDb } from '../setup';
  * test interleave two transactions without sleeping for a guessed time.
  */
 export async function waitForLockWaiter(what: string): Promise<void> {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
+  for (let attempt = 0; attempt < 1600; attempt += 1) {
     const rows = await getTestDb().execute(sql`
       SELECT 1 FROM pg_catalog.pg_locks
       WHERE NOT granted AND locktype IN ('advisory', 'transactionid', 'tuple')

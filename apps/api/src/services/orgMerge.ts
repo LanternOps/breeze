@@ -879,6 +879,15 @@ export async function lockMergePartnerGroupRows(partnerId: string): Promise<void
 }
 
 /**
+ * Step 1b of the Phase B lock order: the loser's flow rows, which the walk's
+ * flows executor locks and moves later. FOR UPDATE, as there.
+ */
+export async function lockMergeFlowRows(loserOrgId: string): Promise<void> {
+  await dbModule.db.execute(sql`
+    SELECT id FROM flows WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR UPDATE`);
+}
+
+/**
  * Re-read both orgs inside the merge transaction, `FOR NO KEY UPDATE`, and re-assert
  * the pair is still mergeable (I2). Must run after the advisory locks and
  * before any row write.
@@ -1443,6 +1452,10 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    under the export locks, which come after. The cost is that a
         //    delete (or owner change) of any of the partner's groups queues
         //    behind the merge.
+        // 1b. The loser's flow rows (lockMergeFlowRows, #12444). An enable,
+        //    disable, pause or draft save locks its flow row and then, through
+        //    the flows export triggers, the export locks; the walk needs those
+        //    rows after step 2.
         // 2. Both orgs' exclusive partner-export locks, UUID-ascending:
         //    breeze_partner_export_lock_orgs_exclusive raises P0001 on
         //    out-of-order acquisition (migrations/2026-07-22-partner-export-lock-
@@ -1484,6 +1497,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         await dbModule.db.execute(sql`SELECT set_config('breeze.org_merge', 'on', true)`);
         await lockPortalEntraOrgMappings([loser.id, survivor.id]);
         await self.lockMergePartnerGroupRows(input.partnerId);
+        await self.lockMergeFlowRows(loser.id);
         const locked = [loser.id, survivor.id].sort();
         await dbModule.db.execute(
           sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${sql.join(
