@@ -3,7 +3,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import { AlertTriangle, Loader2, MoreHorizontal } from 'lucide-react';
 import '../../../lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError, ActionError } from '../../../lib/runAction';
+import { runAction, handleActionError, mayHaveHappened, ActionError } from '../../../lib/runAction';
+import ReadFailed from '../../shared/ReadFailed';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { parseAddressList, MAX_RECIPIENTS } from '../shared/addressList';
 import { scheduleQuoteSend, cancelScheduledSend } from '../../../lib/api/quotes';
@@ -210,8 +211,9 @@ function linkOriginNotice(
 
 interface Props {
   detail: QuoteDetailData;
-  /** Reads the quote again; `'done'` = after an action that succeeded. */
-  onChanged?: (outcome?: 'done') => void;
+  /** Reads the quote again; `'done'` = after an action that succeeded. A promise
+   *  is awaited, so the actions stay off until the page has its answer. */
+  onChanged?: (outcome?: 'done') => unknown;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -236,6 +238,9 @@ interface Props {
    *  deferred work immediately (the editor's undo-grace deletions) so the held
    *  Send opens as soon as those land instead of waiting out a grace window. */
   onSendWhilePending?: () => void;
+  /** The page could not be read again. Issuing and sending are held until a read
+   *  succeeds: the customer may be another one, and it may have been sent already. */
+  stale?: boolean;
 }
 
 /**
@@ -244,7 +249,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onSendWhilePending }: Props) {
+export default function QuoteActions({ detail, onChanged, variant, savePending = false, unsavedFieldLabel = null, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -306,7 +311,8 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
   const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
   // Why Send is held, if it is. 'saving' resolves on its own and a click queues
   // behind it; 'unsaved' never will, so a click refuses and names the field.
-  const heldReason: 'saving' | 'unsaved' | null = savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
+  // 'stale' comes first: nothing is sent before a successful read.
+  const heldReason: 'stale' | 'saving' | 'unsaved' | null = stale ? 'stale' : savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
   // A Send click that lands while edits are settling queues the composer to
   // open on quiescence (see the header Send onClick). It captures the failure
   // nonce it was created at, so "did a save fail while I waited?" is a data
@@ -395,7 +401,10 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
   // `prefillTo` is the known-good recipient list for a RE-send (who the quote
   // already went to). When it's empty — a first send, or a legacy send with no
   // recorded recipients — we fall back to looking up the org's billing contact.
+  const composerSeq = useRef(0);
   const openComposer = useCallback((opts: { resend: boolean; prefillTo: string[] }) => {
+    // A contact read for an earlier opening (or customer) must not land in this one.
+    const seq = ++composerSeq.current;
     setResendMode(opts.resend);
     setSendTo(opts.prefillTo.join(', '));
     setSendCc('');
@@ -411,6 +420,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           const res = await fetchWithAuth(`/orgs/organizations/${quote.orgId}`);
           if (!res.ok) return;
           const org = (await res.json()) as { billingContact?: { email?: string | null } | null };
+          if (seq !== composerSeq.current) return;
           const email = org.billingContact?.email?.trim();
           // Functional update so a slow response never clobbers a typed address.
           if (email) setSendTo((cur) => cur || email);
@@ -477,6 +487,10 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
     showToast({ type: 'warning', message: t('quotes.actions.sendBlockedUnsaved', { field: unsavedFieldLabel }) });
   }, [unsavedFieldLabel, t]);
 
+  const refuseForStale = useCallback(() => {
+    showToast({ type: 'warning', message: stableT('quotes.actions.staleHint') });
+  }, [stableT]);
+
   // Resolve the queued Send in strict priority: failed → cancel; still working
   // → wait; otherwise open. Cancelling on a CHANGED failure nonce (captured at
   // click time) is what makes quiescence safe to trust — a failed blur-save
@@ -491,6 +505,10 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
     }
     if (savePending) return;
     setQueued(null);
+    if (stale) {
+      refuseForStale();
+      return;
+    }
     // The unsaved-field refusal is re-checked here too: the click gate tests
     // savePending FIRST, so a click during a deferred delete queues even while
     // an earlier failed save (its nonce bump already captured at click time)
@@ -502,7 +520,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       return;
     }
     openSend();
-  }, [queued, saveFailureNonce, savePending, unsavedFieldLabel, refuseForUnsaved, openSend, stableT]);
+  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, openSend, stableT]);
 
   // Escape hatch for a hung save: the queued-open above normally fires within a
   // blur-save round-trip. If the editor is still not quiescent after 10s the
@@ -527,7 +545,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
   const [lastSendOpts, setLastSendOpts] = useState<SendQuoteOptions | null>(null);
   const [sendingNow, setSendingNow] = useState(false);
   const sendNow = useCallback(async () => {
-    if (sendingNow || !lastSendOpts) return;
+    if (sendingNow || stale || !lastSendOpts) return;
     setSendingNow(true);
     try {
       // Cancel first — only a confirmed cancellation may re-dispatch, so the
@@ -553,7 +571,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
         // (BullMQ's delayed-job scan), and a silently re-armed "Send
         // proposal" button in that gap reads as a dead click.
         showToast({ message: t('quotes.actions.sendNowAlready'), type: 'success' });
-        refresh();
+        await refresh();
         return;
       }
       const result = await runAction<{ data?: { deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
@@ -565,16 +583,16 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       // The refresh lands the draft→sent flip; the post-flip effect below
       // surfaces the same honest delivered/not-delivered outcome as a
       // window-expiry send.
-      refresh('done');
+      await refresh('done');
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
       // draft — refresh restores the plain Send button for a retry.
       handleActionError(err, t('quotes.actions.sendError'));
-      refresh();
+      await refresh();
     } finally {
       setSendingNow(false);
     }
-  }, [sendingNow, lastSendOpts, quote.id, refresh, t]);
+  }, [sendingNow, stale, lastSendOpts, quote.id, refresh, t]);
 
   const toParsed = useMemo(() => parseAddressList(sendTo), [sendTo]);
   const ccParsed = useMemo(() => parseAddressList(sendCc), [sendCc]);
@@ -602,7 +620,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
   const toInputRef = useRef<HTMLInputElement>(null);
 
   const send = useCallback(async () => {
-    if (sending) return;
+    if (sending || stale) return;
     // The prerequisite IS the click's job: no valid recipients → focus the To
     // field and say why, rather than sitting disabled with no explanation.
     if (!composerValid) {
@@ -635,7 +653,6 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
         });
         setSendOpen(false);
         setSendMessage('');
-        refresh('done');
         // Honest outcome, in two independent dimensions:
         //  1. Did an email actually go out? The server swallows delivery
         //     failures, so the request succeeds even when nothing was sent —
@@ -655,6 +672,9 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             ? { message: linkNotice, type: 'warning', duration: 12000 }
             : { message: t('quotes.actions.resendSuccess', { orgName }), type: 'success' });
         }
+        // Re-send stays off until the page has its answer. No mail = nothing
+        // that could be said to have gone through.
+        await refresh(result?.data?.emailed === true ? 'done' : undefined);
         return;
       }
       // Undo-send window: the composer confirm SCHEDULES the dispatch ~30s out
@@ -669,14 +689,18 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       setLastSendOpts(opts);
       setSendOpen(false);
       setSendMessage('');
-      refresh('done');
       showToast({ message: t('quotes.actions.sendScheduled', { orgName }), type: 'success' });
+      // Send stays off until the page has its answer.
+      await refresh('done');
     } catch (err) {
       handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
+      // Read first whether it was sent after all, before the same button is
+      // offered again.
+      if (mayHaveHappened(err)) await refresh();
     } finally {
       setSending(false);
     }
-  }, [sending, composerValid, resendMode, quote.id, toParsed, ccParsed, sendSubject, sendMessage, includePdf, orgName, refresh, t]);
+  }, [sending, stale, composerValid, resendMode, quote.id, toParsed, ccParsed, sendSubject, sendMessage, includePdf, orgName, refresh, t]);
 
   // Copy the customer-facing accept link without emailing anything — for
   // pasting into a chat/SMS/reply by hand.
@@ -870,6 +894,8 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
     const previousOrgId = prevOrgIdRef.current;
     prevOrgIdRef.current = quote.orgId;
     if (previousOrgId === quote.orgId) return;
+    // An open message was addressed to the former customer: address it again.
+    if (sendOpen) openComposer({ resend: false, prefillTo: [] });
     const retargeted = lines
       .filter((line) => line.contractLineType && line.descriptorUnresolved)
       .map<QuoteDeviceSetDrift>((line) => ({
@@ -880,7 +906,20 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
         reason: 'org_retargeted',
       }));
     showDeviceSetDriftWarning(t, retargeted, 'retarget');
-  }, [quote.orgId, lines, t]);
+  }, [quote.orgId, lines, t, sendOpen, openComposer]);
+
+  // The read after a send without an answer found that it was sent: close the
+  // open message, so that the next press is not a second one.
+  const sentAlready = !isDraft || scheduleLive;
+  const sentAlreadyRef = useRef(sentAlready);
+  useEffect(() => {
+    const before = sentAlreadyRef.current;
+    sentAlreadyRef.current = sentAlready;
+    if (before || !sentAlready || !sendOpen || resendMode) return;
+    setSendOpen(false);
+    setSendMessage('');
+    showToast({ type: 'warning', message: stableT('quotes.actions.sentMeanwhile') });
+  }, [sentAlready, sendOpen, resendMode, stableT]);
 
   const [undoing, setUndoing] = useState(false);
   const undoSend = useCallback(async () => {
@@ -964,7 +1003,9 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
               <button
                 type="button"
                 onClick={() => void sendNow()}
-                disabled={sendingNow || undoing}
+                disabled={sendingNow || undoing || stale}
+                aria-describedby={stale ? `quote-send-held-hint-${variant}` : undefined}
+                title={stale ? t('quotes.actions.staleHint') : undefined}
                 data-testid="quote-send-now"
                 className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50`}
               >
@@ -1003,7 +1044,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
               if (unsavedFieldLabel) { refuseForUnsaved(); return; }
               openSend();
             }}
-            disabled={sending || isEmpty}
+            disabled={sending || stale || isEmpty}
             // Tie the disabled button to the visible hint below (rendered in both
             // variants) so AT announces the reason when the button takes focus.
             aria-describedby={
@@ -1013,6 +1054,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             }
             title={
               isEmpty ? t('quotes.actions.emptyHint')
+                : heldReason === 'stale' ? t('quotes.actions.staleHint')
                 : heldReason === 'saving' ? t('quotes.actions.savingTitle')
                 : heldReason === 'unsaved' ? t('quotes.actions.unsavedTitle', { field: unsavedFieldLabel })
                 : undefined
@@ -1047,8 +1089,10 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             // An item-less quote has nothing to accept (#9963): the server
             // refuses it (422 QUOTE_EMPTY) rather than issue a $0 invoice, so
             // say why here instead of opening a dialog that can only fail.
-            disabled={isEmpty}
-            title={!isEmpty ? undefined
+            // Held on an old page too: it issues an invoice for the customer shown.
+            disabled={isEmpty || stale}
+            aria-describedby={!isEmpty && stale ? `quote-send-held-hint-${variant}` : undefined}
+            title={!isEmpty ? (stale ? t('quotes.actions.staleHint') : undefined)
               : isDraft ? t('quotes.actions.acceptOnBehalf.emptyDraftTitle')
               : t('quotes.actions.acceptOnBehalf.emptySentTitle')}
             data-testid="quote-accept-on-behalf"
@@ -1079,7 +1123,9 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           <button
             type="button"
             onClick={openResend}
-            disabled={sending}
+            disabled={sending || stale}
+            aria-describedby={stale ? `quote-send-held-hint-${variant}` : undefined}
+            title={stale ? t('quotes.actions.staleHint') : undefined}
             data-testid="quote-resend"
             className={`${btnBase} border hover:bg-muted disabled:opacity-50`}
           >
@@ -1242,18 +1288,18 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
             {t('quotes.actions.emptyHint')}
           </p>
         )}
-        {canSend && !isEmpty && heldReason && (
+        {(stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : canSend && !isEmpty && heldReason) && (
           // Same placement rules as the empty-quote hint above: the user must be
           // able to SEE why the money-button is held, not just hover for it.
           // Two reasons, two messages — "Saving changes…" over a field that
           // already gave up is advice the user can follow indefinitely.
           <p
             id={`quote-send-held-hint-${variant}`}
-            data-testid={heldReason === 'saving' ? 'quote-send-saving-hint' : 'quote-send-unsaved-hint'}
+            data-testid={heldReason === 'stale' ? 'quote-actions-stale-hint' : heldReason === 'saving' ? 'quote-send-saving-hint' : 'quote-send-unsaved-hint'}
             className={header ? 'basis-full text-xs text-muted-foreground text-right' : 'text-center text-xs text-muted-foreground'}
           >
-            {heldReason === 'saving'
-              ? t('quotes.actions.savingHint')
+            {heldReason === 'stale' ? t('quotes.actions.staleHint')
+              : heldReason === 'saving' ? t('quotes.actions.savingHint')
               : t('quotes.actions.unsavedHint', { field: unsavedFieldLabel })}
           </p>
         )}
@@ -1523,6 +1569,12 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           </div>
         )}
 
+        {stale && !sending && (
+          <div className="mt-4" id="quote-send-stale-reason">
+            <ReadFailed variant="warning" testId="quote-send-stale" message={t('quotes.actions.staleHint')} onRetry={() => refresh()} />
+          </div>
+        )}
+
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
@@ -1535,8 +1587,8 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           <button
             type="button"
             onClick={() => void send()}
-            disabled={sending}
-            aria-describedby={toMissing ? 'quote-send-to-missing' : toError ? 'quote-send-to-error' : undefined}
+            disabled={sending || stale}
+            aria-describedby={stale ? 'quote-send-stale-reason' : toMissing ? 'quote-send-to-missing' : toError ? 'quote-send-to-error' : undefined}
             data-testid="quote-send-confirm"
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
           >

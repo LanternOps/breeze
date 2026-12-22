@@ -1542,7 +1542,9 @@
         "submit": "Als abgelehnt markieren",
         "success": "Angebot als abgelehnt markiert.",
         "error": "Die Ablehnung konnte nicht erfasst werden."
-      }
+      },
+      "staleHint": "Angehalten, bis dieses Angebot erneut gelesen werden kann: Kunde oder Status haben sich möglicherweise geändert, oder es wurde bereits gesendet.",
+      "sentMeanwhile": "Dieses Angebot wird bereits gesendet oder wurde gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
     },
     "detail": {
       "addContentInEditor": "Fügen Sie Inhalte im Editor hinzu",

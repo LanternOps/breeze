@@ -126,7 +126,7 @@ export function QuoteHeaderMeta({ detail, onChanged, onPendingChange, onUnsavedC
 
 export function QuoteCustomerSwitcher({ detail, onChanged, onPendingChange }: Omit<Props, 'onChanged'> & {
   /** Also called after a refusal, to read the truth: only `'done'` means that the change went through. */
-  onChanged: (outcome?: 'done') => void;
+  onChanged: (outcome?: 'done') => unknown;
 }) {
   const { t } = useTranslation('billing');
   const { quote } = detail;
@@ -180,8 +180,9 @@ export function QuoteCustomerSwitcher({ detail, onChanged, onPendingChange }: Om
         // landed, so snap back and re-pull rather than asserting a rollback.
         setCustomerOrgId(quote.orgId);
       } finally {
-        setCustomerBusy(false);
-        onChanged(done ? 'done' : undefined);
+        // Pending until the page has its answer: a Send that came in between
+        // would fill in the former customer's contact.
+        try { await onChanged(done ? 'done' : undefined); } finally { setCustomerBusy(false); }
       }
     })();
   }, [quote.id, quote.orgId, orgOptions, onChanged, t]);

@@ -1542,7 +1542,9 @@
         "submit": "Marquer comme refusée",
         "success": "Proposition marquée comme refusée.",
         "error": "Impossible de consigner le refus."
-      }
+      },
+      "staleHint": "En attente jusqu'à ce que ce devis puisse être relu : le client ou le statut a peut-être changé, ou il a peut-être déjà été envoyé.",
+      "sentMeanwhile": "Ce devis est déjà en cours d'envoi ou a été envoyé. Le message a été fermé et rien n'a été envoyé de nouveau."
     },
     "detail": {
       "addContentInEditor": "Ajouter du contenu dans l'Éditeur",

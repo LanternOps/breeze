@@ -1542,7 +1542,9 @@
         "submit": "Reddedildi olarak işaretle",
         "success": "Teklif reddedildi olarak işaretlendi.",
         "error": "Ret kaydedilemedi."
-      }
+      },
+      "staleHint": "Bu teklif yeniden okunana kadar beklemede: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
+      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
     },
     "detail": {
       "addContentInEditor": "Editör'e içerik ekleyin",

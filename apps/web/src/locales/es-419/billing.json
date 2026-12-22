@@ -1542,7 +1542,9 @@
         "submit": "Marcar como rechazada",
         "success": "Propuesta marcada como rechazada.",
         "error": "No se pudo registrar el rechazo."
-      }
+      },
+      "staleHint": "En espera hasta que se pueda volver a leer esta cotización: es posible que el cliente o el estado hayan cambiado, o que ya se haya enviado.",
+      "sentMeanwhile": "Esta cotización ya se está enviando o ya se envió, así que se cerró el mensaje y no se volvió a enviar nada."
     },
     "detail": {
       "addContentInEditor": "Agregar contenido en el Editor",

@@ -1542,7 +1542,9 @@
         "submit": "Mark declined",
         "success": "Quote marked declined.",
         "error": "Could not record the decline."
-      }
+      },
+      "staleHint": "On hold until this quote can be read again: its customer or status may have changed, or it may already have been sent.",
+      "sentMeanwhile": "This quote is already being sent or was sent, so the message was closed and nothing was sent again."
     },
     "detail": {
       "addContentInEditor": "Add content in the Editor",

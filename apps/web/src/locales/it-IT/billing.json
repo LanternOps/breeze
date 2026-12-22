@@ -1542,7 +1542,9 @@
         "submit": "Segna come rifiutato",
         "success": "Preventivo segnato come rifiutato.",
         "error": "Impossibile registrare il rifiuto."
-      }
+      },
+      "staleHint": "In sospeso finché non sarà possibile rileggere questo preventivo: il cliente o lo stato potrebbero essere cambiati, oppure potrebbe essere già stato inviato.",
+      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
     },
     "detail": {
       "addContentInEditor": "Aggiungi contenuto nell'Editor",
