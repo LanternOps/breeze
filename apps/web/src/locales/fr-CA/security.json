@@ -448,7 +448,9 @@
     "status": "Statut",
     "totalDevices": "Nombre total d’appareils",
     "windows": "Windows",
-    "details": "Détails"
+    "details": "Détails",
+    "unknown": "Inconnu",
+    "unknownFilterChip": "Conformité est Inconnu"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossible de mettre à jour la recommandation.",
@@ -490,7 +492,10 @@
     "categoryFilterLabel": "Catégorie",
     "statusFilterLabel": "État de la recommandation",
     "remediationSteps_one": "{{count}} étape de correction",
-    "remediationSteps_other": "{{count}} étapes de correction"
+    "remediationSteps_other": "{{count}} étapes de correction",
+    "noData": "Aucune donnée : {{value}}",
+    "noDataByCategory": "Appareils sans données, par catégorie : {{list}}",
+    "noDataDevices": "Appareils sans données"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Un nouveau mot de passe de récupération BitLocker sera généré et mis en séquestre ; l’ancienne est retirée une fois la nouvelle clé en place.",
@@ -1304,7 +1309,8 @@
       "load": "Impossible de charger les règles",
       "updateRule": "Impossible de mettre à jour la règle",
       "deleteRule": "Impossible de supprimer la règle",
-      "reapproveRule": "Échec de la réapprobation de la règle"
+      "reapproveRule": "Échec de la réapprobation de la règle",
+      "loadDefaultVerdict": "Impossible de charger le verdict par défaut"
     },
     "toasts": {
       "defaultVerdictSet": "Verdict par défaut fixé à {{verdict}}",
@@ -1325,7 +1331,8 @@
       "label": "Verdict par défaut",
       "requireApproval": "Besoin d’approbation",
       "autoDeny": "Refus automatique",
-      "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle."
+      "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
+      "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
     "loading": "Règles de chargement...",
     "empty": {
@@ -1594,10 +1601,12 @@
       "placeholder": "Saisissez le deuxième jeton d’approbation"
     },
     "result": {
+      "failedList": "Échecs :",
+      "nothingQueued": "Rien n’a été mis en file d’attente.",
+      "partial": "La remédiation n’a été lancée qu’en partie.",
+      "queuedOf": "En file d’attente : {{queued}} sur {{total}}",
       "success": "La remédiation a été lancée avec succès.",
-      "updated": "{{count}} constat(s) mis à jour",
-      "queued": "{{count}} commande(s) en file d’attente",
-      "failed": "{{count}} échoué"
+      "updated": "{{count}} constat(s) mis à jour"
     }
   },
   "sensitiveDataScansTab": {
@@ -1754,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Impossible de charger la vue d’ensemble"
+      "countsFailed": "Impossible de charger les nombres de requêtes.",
+      "loadFailed": "Impossible de charger la vue d’ensemble",
+      "topBlockedFailed": "Impossible de charger les domaines les plus bloqués."
     },
     "stats": {
       "totalQueries": "Requêtes totales",

@@ -448,7 +448,9 @@
     "status": "Status",
     "totalDevices": "Gesamtzahl der Geräte",
     "windows": "Windows",
-    "details": "Einzelheiten"
+    "details": "Einzelheiten",
+    "unknown": "Unbekannt",
+    "unknownFilterChip": "Compliance ist Unbekannt"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Die Empfehlung konnte nicht aktualisiert werden.",
@@ -490,7 +492,10 @@
     "categoryFilterLabel": "Kategorie",
     "statusFilterLabel": "Bearbeitungsstatus",
     "remediationSteps_one": "{{count}} Abhilfeschritt",
-    "remediationSteps_other": "{{count}} Abhilfeschritte"
+    "remediationSteps_other": "{{count}} Abhilfeschritte",
+    "noData": "Keine Daten: {{value}}",
+    "noDataByCategory": "Geräte ohne Daten nach Kategorie: {{list}}",
+    "noDataDevices": "Geräte ohne Daten"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Es wird ein neues BitLocker-Wiederherstellungskennwort generiert und hinterlegt; Der alte wird entfernt, nachdem der neue Schlüssel angebracht wurde.",
@@ -1304,7 +1309,8 @@
       "load": "Regeln konnten nicht geladen werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "reapproveRule": "Regel konnte nicht erneut genehmigt werden"
+      "reapproveRule": "Regel konnte nicht erneut genehmigt werden",
+      "loadDefaultVerdict": "Das Standardurteil konnte nicht geladen werden"
     },
     "toasts": {
       "defaultVerdictSet": "Standardurteil auf {{verdict}} gesetzt",
@@ -1325,7 +1331,8 @@
       "label": "Standardurteil",
       "requireApproval": "Genehmigung erforderlich",
       "autoDeny": "Automatische Ablehnung",
-      "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht."
+      "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
+      "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
     "loading": "Regeln werden geladen…",
     "empty": {
@@ -1594,10 +1601,12 @@
       "placeholder": "Geben Sie das zweite Genehmigungstoken ein"
     },
     "result": {
+      "failedList": "Fehlgeschlagen:",
+      "nothingQueued": "Es wurde nichts in die Warteschlange gestellt.",
+      "partial": "Die Behebung wurde nur teilweise eingeleitet.",
+      "queuedOf": "In der Warteschlange: {{queued}} von {{total}}",
       "success": "Die Behebung wurde erfolgreich eingeleitet.",
-      "updated": "{{count}} Befund(e) aktualisiert",
-      "queued": "{{count}} Befehl(e) in der Warteschlange",
-      "failed": "{{count}} fehlgeschlagen"
+      "updated": "{{count}} Befund(e) aktualisiert"
     }
   },
   "sensitiveDataScansTab": {
@@ -1754,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Die Übersicht konnte nicht geladen werden"
+      "countsFailed": "Die Abfragezahlen konnten nicht geladen werden.",
+      "loadFailed": "Die Übersicht konnte nicht geladen werden",
+      "topBlockedFailed": "Die am häufigsten blockierten Domains konnten nicht geladen werden."
     },
     "stats": {
       "totalQueries": "Gesamtzahl der Abfragen",

@@ -48,21 +48,36 @@ export function securityTilesRequest<K extends string>(context: DeviceListContex
   };
 }
 
+/** The requests that read every tile, in the tiles' order: one per `MAX_TILES_PER_REQUEST` of them. */
+export function securityTilesRequests<K extends string>(context: DeviceListContext, tiles: TileConditions<K>): DeviceListCountsRequest[] {
+  const entries = Object.entries(tiles) as Array<[K, FilterCondition | null]>;
+  const requests: DeviceListCountsRequest[] = [];
+  for (let i = 0; i < entries.length; i += MAX_TILES_PER_REQUEST) {
+    requests.push(securityTilesRequest(context, Object.fromEntries(entries.slice(i, i + MAX_TILES_PER_REQUEST)) as TileConditions<string>));
+  }
+  return requests;
+}
+
 /**
  * The page's tiles for the switcher's scope. `tiles` must be stable (a
  * module-level constant). As every summary read: null until it loads and after
  * a failure (a tile then shows an em dash), cleared when the organization
- * changes, kept while a reload reads; a 403 is `denied`.
+ * changes, kept while a reload reads; a 403 is `denied`. A page with more tiles
+ * than one request takes reads them together: one that fails fails them all, so
+ * a sum of tiles never mixes counts with gaps.
  */
 export function useSecurityTiles<K extends string>(
   tiles: TileConditions<K>,
   logTag: string,
 ): SecuritySummaryState<Record<K, number>> {
   const context = useSecurityListContext();
-  const request = useMemo(() => securityTilesRequest(context, tiles), [context, tiles]);
+  const requests = useMemo(() => securityTilesRequests(context, tiles), [context, tiles]);
   const read = useCallback(
-    async (signal: AbortSignal) => (await loadDeviceListCounts(request, signal)) as Record<K, number>,
-    [request],
+    async (signal: AbortSignal) => {
+      const counts = await Promise.all(requests.map((request) => loadDeviceListCounts(request, signal)));
+      return Object.assign({}, ...counts) as Record<K, number>;
+    },
+    [requests],
   );
   const scope = context.scope === 'org' ? context.orgId : '';
   return useSummaryRead<Record<K, number>>(`${logTag}-tiles|${scope}`, read, logTag);

@@ -157,3 +157,55 @@ describe('RecommendationsPage card labels (#9643)', () => {
     expect(screen.getByTestId('recommendation-card-many')).toBeInTheDocument();
   });
 });
+
+describe('RecommendationsPage: devices with no data', () => {
+  const rec = {
+    id: 'rec-enable-firewall', title: 'Enable firewall', description: 'd', priority: 'high', category: 'firewall', status: 'open',
+    impact: 'high', effort: 'low', affectedDevices: 3, noDataDevices: 4, steps: [],
+  };
+  const serve = (body: unknown) => {
+    fetchWithAuth.mockReset();
+    fetchWithAuth.mockImplementation((async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => body })) as never);
+  };
+
+  it('shows the number apart from the affected devices, on the card and in the summary', async () => {
+    serve({
+      data: [rec],
+      summary: {
+        total: 1, open: 1, completed: 0, dismissed: 0, criticalAndHigh: 1, noDataDevices: 6,
+        noData: [{ category: 'firewall', devices: 4 }, { category: 'patch_compliance', devices: 6 }],
+      },
+    });
+    render(<RecommendationsPage />);
+    const card = await screen.findByTestId('recommendation-card-rec-enable-firewall');
+    expect(card).toHaveTextContent('Devices: 3');
+    expect(screen.getByTestId('recommendation-no-data-rec-enable-firewall')).toHaveTextContent('No data: 4');
+    expect(screen.getByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data6');
+    // A category with nothing to recommend still says what was not measured.
+    const list = screen.getByTestId('recommendations-no-data');
+    expect(list).toHaveTextContent('Firewall: 4');
+    expect(list).toHaveTextContent('Patch Compliance: 6');
+  });
+
+  it('says nothing about missing data when every device was measured', async () => {
+    serve({ data: [{ ...rec, noDataDevices: 0 }], summary: { total: 1, open: 1, completed: 0, dismissed: 0, criticalAndHigh: 1, noDataDevices: 0, noData: [] } });
+    render(<RecommendationsPage />);
+    await screen.findByTestId('recommendation-card-rec-enable-firewall');
+    expect(screen.queryByTestId('recommendation-no-data-rec-enable-firewall')).toBeNull();
+    expect(screen.queryByTestId('recommendations-no-data')).toBeNull();
+    expect(screen.getByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data0');
+  });
+
+  it('a failed read shows a dash, never 0 devices with no data', async () => {
+    fetchWithAuth.mockReset();
+    fetchWithAuth.mockImplementation((async () => ({ ok: false, status: 500, statusText: 'x', json: async () => ({}) })) as never);
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
+  });
+
+  it('a fleet with no posture reading at all shows a dash, never 0 devices with no data', async () => {
+    serve({ data: [], summary: { total: 0, open: 0, completed: 0, dismissed: 0, criticalAndHigh: 0, noDataDevices: null, noData: [] } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
+  });
+});

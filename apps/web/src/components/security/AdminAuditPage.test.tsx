@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
@@ -40,5 +40,36 @@ describe('AdminAuditPage device name (#14760)', () => {
     expect(screen.getByText('pc-01')).toHaveAttribute('title', 'pc-01');
     expect(screen.getByRole('link', { name: 'pc-02' })).toHaveAttribute('href', '/devices/d2');
     expect(screen.getAllByText('pc-02')).toHaveLength(1);
+  });
+});
+
+describe('AdminAuditPage: a device that never sent its administrators', () => {
+  const row = { os: 'windows', adminAccounts: [], totalAdmins: 0, hasIssues: false, issueTypes: [] };
+  const serve = () => vi.mocked(fetchWithAuth).mockResolvedValue({
+    ok: true, status: 200, statusText: 'OK',
+    json: vi.fn().mockResolvedValue({
+      data: [{ ...row, reported: false, deviceId: 'd1', deviceName: 'pc-01' }, { ...row, reported: true, deviceId: 'd2', deviceName: 'pc-02' }],
+      summary: { totalDevices: 2, devicesWithIssues: 0, notReported: 1, totalAdmins: 0, defaultAccounts: 0, weakPasswords: 0, staleAccounts: 0 },
+    }),
+  } as unknown as Response);
+
+  it('is Not reported in the row and the tile, never 0 administrators and no issues', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    expect(await screen.findByTestId('admin-audit-admins-d1')).toHaveTextContent('—');
+    expect(screen.getByTestId('admin-audit-issues-d1')).toHaveTextContent('Not reported');
+    expect(screen.getByTestId('admin-audit-admins-d2')).toHaveTextContent('0');
+    expect(screen.getByTestId('admin-audit-issues-d2')).toHaveTextContent('None');
+    expect(screen.getByTestId('admin-audit-stat-not-reported')).toHaveTextContent('Not reported1');
+    fireEvent.click(screen.getByTestId('admin-audit-admins-d1'));
+    expect(screen.getByTestId('admin-audit-details-not-reported-d1')).toBeInTheDocument();
+  });
+
+  it('has its own filter', async () => {
+    serve();
+    render(<AdminAuditPage />);
+    await screen.findByTestId('admin-audit-admins-d1');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Issue filter' }), { target: { value: 'not_reported' } });
+    await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.lastCall?.[0]).toContain('issue=not_reported'));
   });
 });

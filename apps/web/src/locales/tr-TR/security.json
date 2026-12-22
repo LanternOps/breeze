@@ -448,7 +448,9 @@
     "status": "Durum",
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows",
-    "details": "Ayrıntılar"
+    "details": "Ayrıntılar",
+    "unknown": "Bilinmiyor",
+    "unknownFilterChip": "Uyumluluk Bilinmiyor"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Öneri güncellenemedi.",
@@ -490,7 +492,10 @@
     "categoryFilterLabel": "Kategori",
     "statusFilterLabel": "Öneri durumu",
     "remediationSteps_one": "{{count}} düzeltme adımı",
-    "remediationSteps_other": "{{count}} düzeltme adımı"
+    "remediationSteps_other": "{{count}} düzeltme adımı",
+    "noData": "Veri yok: {{value}}",
+    "noDataByCategory": "Kategoriye göre verisi olmayan cihazlar: {{list}}",
+    "noDataDevices": "Verisi olmayan cihazlar"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Yeni bir BitLocker kurtarma şifresi oluşturulacak ve emanet edilecektir; yeni anahtar yerleştirildikten sonra eskisi çıkarılır.",
@@ -1304,7 +1309,8 @@
       "load": "Kurallar yüklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "reapproveRule": "Kural yeniden onaylanamadı"
+      "reapproveRule": "Kural yeniden onaylanamadı",
+      "loadDefaultVerdict": "Varsayılan karar yüklenemedi"
     },
     "toasts": {
       "defaultVerdictSet": "Varsayılan karar {{verdict}} olarak ayarlandı",
@@ -1325,7 +1331,8 @@
       "label": "Varsayılan karar",
       "requireApproval": "Onay gerektir",
       "autoDeny": "Otomatik reddet",
-      "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin."
+      "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
+      "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
     "loading": "Kurallar yükleniyor…",
     "empty": {
@@ -1594,10 +1601,12 @@
       "placeholder": "İkinci onay jetonunu girin"
     },
     "result": {
+      "failedList": "Başarısız olanlar:",
+      "nothingQueued": "Hiçbir şey sıraya alınmadı.",
+      "partial": "Düzeltmenin yalnızca bir kısmı başlatıldı.",
+      "queuedOf": "Sıraya alınan: {{queued}} / {{total}}",
       "success": "Düzeltme başarıyla başlatıldı.",
-      "updated": "{{count}} bulgu(lar) güncellendi",
-      "queued": "{{count}} komutları sıraya alındı",
-      "failed": "{{count}} başarısız oldu"
+      "updated": "{{count}} bulgu(lar) güncellendi"
     }
   },
   "sensitiveDataScansTab": {
@@ -1754,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Genel bakış yüklenemedi"
+      "countsFailed": "Sorgu sayıları yüklenemedi.",
+      "loadFailed": "Genel bakış yüklenemedi",
+      "topBlockedFailed": "En çok engellenen alan adları yüklenemedi."
     },
     "stats": {
       "totalQueries": "Toplam sorgu",

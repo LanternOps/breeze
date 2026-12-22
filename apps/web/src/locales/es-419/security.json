@@ -448,7 +448,9 @@
     "status": "Estado",
     "totalDevices": "Dispositivos totales",
     "windows": "Windows",
-    "details": "Detalles"
+    "details": "Detalles",
+    "unknown": "Desconocido",
+    "unknownFilterChip": "Cumplimiento es Desconocido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "No se pudo actualizar la recomendación.",
@@ -490,7 +492,10 @@
     "categoryFilterLabel": "Categoría",
     "statusFilterLabel": "Estado de la recomendación",
     "remediationSteps_one": "{{count}} paso de corrección",
-    "remediationSteps_other": "{{count}} pasos de corrección"
+    "remediationSteps_other": "{{count}} pasos de corrección",
+    "noData": "Sin datos: {{value}}",
+    "noDataByCategory": "Dispositivos sin datos, por categoría: {{list}}",
+    "noDataDevices": "Dispositivos sin datos"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Se generará y custodiará una nueva contraseña de recuperación de BitLocker; la antigua se retira una vez colocada la nueva.",
@@ -1304,7 +1309,8 @@
       "load": "No se pudieron cargar las reglas",
       "updateRule": "No se pudo actualizar la regla",
       "deleteRule": "No se pudo eliminar la regla",
-      "reapproveRule": "No se pudo volver a aprobar la regla"
+      "reapproveRule": "No se pudo volver a aprobar la regla",
+      "loadDefaultVerdict": "No se pudo cargar el veredicto predeterminado"
     },
     "toasts": {
       "defaultVerdictSet": "Veredicto predeterminado establecido en {{verdict}}",
@@ -1325,7 +1331,8 @@
       "label": "Veredicto predeterminado",
       "requireApproval": "Requerir aprobación",
       "autoDeny": "Denegación automática",
-      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla."
+      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
+      "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
     "loading": "Cargando reglas…",
     "empty": {
@@ -1594,10 +1601,12 @@
       "placeholder": "Ingrese el segundo token de aprobación"
     },
     "result": {
+      "failedList": "Con error:",
+      "nothingQueued": "No se puso nada en cola.",
+      "partial": "Solo se inició una parte de la corrección.",
+      "queuedOf": "En cola: {{queued}} de {{total}}",
       "success": "La corrección se inició correctamente.",
-      "updated": "Hallazgos {{count}} actualizados",
-      "queued": "Comando(s) {{count}} en cola",
-      "failed": "{{count}} falló"
+      "updated": "Hallazgos {{count}} actualizados"
     }
   },
   "sensitiveDataScansTab": {
@@ -1754,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "No se pudo cargar la descripción general"
+      "countsFailed": "No se pudieron cargar los recuentos de consultas.",
+      "loadFailed": "No se pudo cargar la descripción general",
+      "topBlockedFailed": "No se pudieron cargar los principales dominios bloqueados."
     },
     "stats": {
       "totalQueries": "Consultas totales",

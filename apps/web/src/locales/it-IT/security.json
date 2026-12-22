@@ -448,7 +448,9 @@
     "status": "Stato",
     "totalDevices": "Dispositivi totali",
     "windows": "Windows",
-    "details": "Dettagli"
+    "details": "Dettagli",
+    "unknown": "Sconosciuto",
+    "unknownFilterChip": "Conformità è Sconosciuto"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossibile aggiornare la raccomandazione.",
@@ -490,7 +492,10 @@
     "categoryFilterLabel": "Categoria",
     "statusFilterLabel": "Stato del suggerimento",
     "remediationSteps_one": "{{count}} passaggio di correzione",
-    "remediationSteps_other": "{{count}} passaggi di correzione"
+    "remediationSteps_other": "{{count}} passaggi di correzione",
+    "noData": "Nessun dato: {{value}}",
+    "noDataByCategory": "Dispositivi senza dati, per categoria: {{list}}",
+    "noDataDevices": "Dispositivi senza dati"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Verrà generata e depositata una nuova password di ripristino BitLocker; quella precedente verrà rimossa dopo l'attivazione della nuova chiave.",
@@ -1304,7 +1309,8 @@
       "load": "Impossibile caricare le regole",
       "updateRule": "Impossibile aggiornare la regola",
       "deleteRule": "Impossibile eliminare la regola",
-      "reapproveRule": "Impossibile riapprovare la regola"
+      "reapproveRule": "Impossibile riapprovare la regola",
+      "loadDefaultVerdict": "Impossibile caricare il verdetto predefinito"
     },
     "toasts": {
       "defaultVerdictSet": "Verdetto predefinito impostato su {{verdict}}",
@@ -1325,7 +1331,8 @@
       "label": "Verdetto predefinito",
       "requireApproval": "Richiedi approvazione",
       "autoDeny": "Nega automaticamente",
-      "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola."
+      "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
+      "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
     "loading": "Caricamento regole…",
     "empty": {
@@ -1594,10 +1601,12 @@
       "placeholder": "Inserisci secondo token di approvazione"
     },
     "result": {
+      "failedList": "Non riusciti:",
+      "nothingQueued": "Nulla è stato accodato.",
+      "partial": "La remediation è stata avviata solo in parte.",
+      "queuedOf": "Accodati: {{queued}} di {{total}}",
       "success": "Remediation avviata correttamente.",
-      "updated": "{{count}} rilevamento/i aggiornati",
-      "queued": "{{count}} comando/i accodati",
-      "failed": "{{count}} falliti"
+      "updated": "{{count}} rilevamento/i aggiornati"
     }
   },
   "sensitiveDataScansTab": {
@@ -1754,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Impossibile caricare la panoramica"
+      "countsFailed": "Impossibile caricare i conteggi delle query.",
+      "loadFailed": "Impossibile caricare la panoramica",
+      "topBlockedFailed": "Impossibile caricare i domini bloccati principali."
     },
     "stats": {
       "totalQueries": "Query totali",
