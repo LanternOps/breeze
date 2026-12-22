@@ -364,4 +364,16 @@ describe('GET /admin-audit device name (#14760)', () => {
       expect.objectContaining({ deviceName: 'pc-02', deviceDisplayName: null }),
     ]);
   });
+
+  it.each([
+    ['the display name, in any case', 'FRONT', [DEV_ESCROWED]],
+    ['the hostname', 'pc-01', [DEV_ESCROWED]],
+    ['the hostname of a device with no display name', 'PC-02', [DEV_BARE]],
+    ['neither name', 'nowhere', []],
+    ['a wildcard character, taken literally', '%', []],
+  ])('search matches %s', async (_label, search, expected) => {
+    const res = await buildApp().request(`/admin-audit?search=${encodeURIComponent(search)}`);
+    const body = await res.json() as { data: Array<{ deviceId: string }> };
+    expect(body.data.map((row) => row.deviceId)).toEqual(expected);
+  });
 });

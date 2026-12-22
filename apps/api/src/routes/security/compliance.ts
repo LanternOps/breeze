@@ -16,6 +16,7 @@ import {
 } from './schemas';
 import {
   getPagination,
+  deviceNameMatches,
   paginate,
   resolveScopedOrgIds,
   listStatusRows,
@@ -361,7 +362,7 @@ complianceRoutes.get(
     if (query.search) {
       const term = query.search.toLowerCase();
       rows = rows.filter((row) => {
-        return row.deviceName.toLowerCase().includes(term) || row.adminAccounts.some((account) => account.username.toLowerCase().includes(term));
+        return deviceNameMatches(row, term) || row.adminAccounts.some((account) => account.username.toLowerCase().includes(term));
       });
     }
 
