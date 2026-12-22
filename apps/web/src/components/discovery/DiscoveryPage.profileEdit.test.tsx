@@ -209,4 +209,47 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
     expect(await screen.findByText('This profile may have been deleted. Please refresh the page.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Profile name')).toBeNull();
   });
+
+  const V3 = { version: 'v3', username: 'monitor', authProtocol: 'sha', authPassphrase: MASK };
+
+  it.each([
+    ['privacy', 'Privacy passphrase', V3, { privacyPassphrase: 'typed-one', privacyProtocol: 'aes' }],
+    ['auth', 'Auth passphrase', { version: 'v3', username: 'monitor' }, { authPassphrase: 'typed-one', authProtocol: 'sha' }],
+  ])('a first %s passphrase is sent with the protocol the form shows', async (_name, label, login, added) => {
+    await openEditor({ snmpCommunities: [], snmpCredentials: login });
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'typed-one' } });
+    expect(await save()).toEqual({ snmpCredentials: { ...login, ...added } });
+  });
+
+  it.each([
+    ['the usual names', { privacyProtocol: 'aes', privacyPassphrase: MASK }],
+    ['the other names', { privProtocol: 'aes', privPassword: MASK }],
+  ])('a removed privacy passphrase takes its protocol along, stored under %s', async (_name, privacy) => {
+    await openEditor({ snmpCommunities: [], snmpCredentials: { ...V3, ...privacy } });
+    fireEvent.click(screen.getByTestId('discovery-profile-privacy-passphrase-remove'));
+    expect(await save()).toEqual({ snmpCredentials: V3 });
+  });
+
+  it('says that stored communities are still tried beside a v3 login', async () => {
+    await openEditor();
+    expect(screen.queryByTestId('discovery-profile-communities-with-v3')).toBeNull();
+    fireEvent.change(screen.getByLabelText('SNMP version'), { target: { value: 'v3' } });
+    expect(screen.getByTestId('discovery-profile-communities-with-v3')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('discovery-profile-community-remove'));
+    expect(screen.queryByTestId('discovery-profile-communities-with-v3')).toBeNull();
+  });
+
+  it('a stored subnet that the form would refuse does not hold another edit', async () => {
+    await openEditor({ subnets: ['10.0.0.0/8'], deepScan: true });
+    rename();
+    expect(await save()).toEqual({ name: 'Renamed' });
+  });
+
+  it('keeps the keyboard in the field when a stored secret is replaced or kept', async () => {
+    await openEditor();
+    fireEvent.click(screen.getByTestId('discovery-profile-community-replace'));
+    expect(screen.getByLabelText(/communit/i)).toHaveFocus();
+    fireEvent.click(screen.getByTestId('discovery-profile-community-keep'));
+    expect(screen.getByTestId('discovery-profile-community-replace')).toHaveFocus();
+  });
 });

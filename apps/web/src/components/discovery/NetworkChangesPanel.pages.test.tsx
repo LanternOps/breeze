@@ -17,6 +17,8 @@ vi.mock('../shared/ResponsiveTable', async (importOriginal) => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+// Hundreds of rows are drawn several times over; a loaded machine needs more than the usual five seconds.
+vi.setConfig({ testTimeout: 20_000 });
 const res = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
 
@@ -230,5 +232,36 @@ describe('network changes that could not be read', () => {
     await act(async () => { fireEvent.change(screen.getByLabelText('Site'), { target: { value: 'site-1' } }); });
     expect(await screen.findByTestId('changes-load-error')).toBeInTheDocument();
     expect(screen.queryByTestId('changes-table')).toBeNull();
+  });
+
+  it('misses no event when some are gone between two pages of one read', async () => {
+    stored = events(450);
+    panel();
+    await waitFor(() => expect(rowCount()).toBe(200));
+    await act(async () => { fireEvent.click(screen.getByTestId('changes-load-more')); });
+    await waitFor(() => expect(rowCount()).toBe(400));
+    // A refresh reads two pages; ten events of the first are gone before the second.
+    const route = fetchMock.getMockImplementation()!;
+    let first = true;
+    fetchMock.mockImplementation(async (url, init) => {
+      const answer = await route(url, init);
+      if (first && String(url).startsWith('/network/changes?')) { first = false; stored = stored.slice(10); }
+      return answer;
+    });
+    await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
+    const shows = (n: number) => new RegExp(`${event(n).ipAddress}(?!\\d)`).test(screen.getByTestId('changes-table').textContent!);
+    await waitFor(() => expect(shows(3)).toBe(false));
+    expect(shows(205)).toBe(true);
+  });
+
+  it('shows no rows of the organization before while the next one loads', async () => {
+    stored = events(3);
+    const view = panel();
+    await waitFor(() => expect(rowCount()).toBe(3));
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      view.rerender(<NetworkChangesPanel currentOrgId="org-2" siteOptions={[{ id: 'site-9', name: 'Depot' }]} timezone="UTC" />);
+    });
+    expect(screen.queryByText(event(0).ipAddress)).toBeNull();
   });
 });

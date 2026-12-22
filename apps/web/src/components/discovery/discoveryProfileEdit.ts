@@ -261,6 +261,15 @@ function changedLogin(stored: Login | null, initial: SnmpSettings, next: SnmpSet
     if (value === '') delete login[field];
     else login[field] = value;
   }
+  if (next.version === 'v3') {
+    // The agent needs a passphrase and its protocol together: one without the other fails on every host.
+    if (next.authPassphrase && !read(login, 'authProtocol')) login.authProtocol = next.authProtocol;
+    if (next.privacyPassphrase && !read(login, 'privacyProtocol')) login.privacyProtocol = next.privacyProtocol;
+    if (next.privacyPassphrase === '' && (isNewV3 || changed.includes('privacyPassphrase'))) {
+      delete login.privacyProtocol;
+      delete login[ALIASES.privacyProtocol];
+    }
+  }
   return login;
 }
 

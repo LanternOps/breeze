@@ -345,7 +345,8 @@
       "remove": "Rimuovi",
       "keep": "Mantieni ciò che è salvato",
       "willBeRemoved": "Ciò che è salvato verrà rimosso al salvataggio.",
-      "onePerLine": "Una per riga. Ogni scansione le prova in questo ordine."
+      "onePerLine": "Una per riga. Ogni scansione le prova in questo ordine.",
+      "communitiesWithV3": "La scansione prova ancora queste community dopo l'accesso SNMPv3. Rimuovile se deve usare solo SNMPv3."
     },
     "kept": {
       "title": "Impostazioni non mostrate in questo modulo",

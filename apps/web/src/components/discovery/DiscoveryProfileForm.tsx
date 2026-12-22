@@ -303,7 +303,9 @@ export default function DiscoveryProfileForm({
       return;
     }
 
-    const errors = validateSubnets(subnetsText, t);
+    // Stored subnets passed the API's own rules (a deep scan may be larger), so only edited ones are checked.
+    const subnetsEdited = !initialValues || JSON.stringify(subnets) !== JSON.stringify(knownSubnets);
+    const errors = subnetsEdited ? validateSubnets(subnetsText, t) : [];
     if (errors.length > 0) {
       setSubnetErrors(errors);
       return;
@@ -737,6 +739,11 @@ export default function DiscoveryProfileForm({
                   help={t('discoveryProfileForm.secret.onePerLine')}
                   testId="discovery-profile-community"
                 />
+                {formValues.snmp.version === 'v3' && formValues.snmp.community === null && (
+                  <p className="mt-1 text-xs text-warning" data-testid="discovery-profile-communities-with-v3">
+                    {t('discoveryProfileForm.secret.communitiesWithV3')}
+                  </p>
+                )}
               </div>
             )}
             {formValues.snmp.version === 'v3' && !stored?.severalLogins && (

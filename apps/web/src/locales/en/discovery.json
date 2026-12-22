@@ -345,7 +345,8 @@
       "remove": "Remove",
       "keep": "Keep what is stored",
       "willBeRemoved": "What is stored will be removed when you save.",
-      "onePerLine": "One per line. Each scan tries them in this order."
+      "onePerLine": "One per line. Each scan tries them in this order.",
+      "communitiesWithV3": "The scan still tries these communities after the SNMPv3 login. Remove them if it should use SNMPv3 only."
     },
     "kept": {
       "title": "Settings this form does not show",

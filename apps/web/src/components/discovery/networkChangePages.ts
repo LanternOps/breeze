@@ -21,8 +21,15 @@ function uniqueById(rows: NetworkChangeEvent[]): NetworkChangeEvent[] {
   return [...new Map(rows.map((row) => [row.id, row])).values()];
 }
 
-/** Reads the events from `from` to `until`, page by page. Throws a `LoadError`, or null for an ended session. */
-async function readPages(key: string, from: number, until: number): Promise<LoadedChanges> {
+/** How often a read starts again because the list changed under it. After that the last answer stands. */
+const MAX_RESTARTS = 2;
+
+/**
+ * Reads the events from `from` to `until`, page by page. Null when the total
+ * moved between two pages: they do not join up then, and an event could be
+ * missed. Throws a `LoadError`, or null for an ended session.
+ */
+async function readPages(key: string, from: number, until: number, mayMove: boolean): Promise<LoadedChanges | null> {
   const rows: NetworkChangeEvent[] = [];
   let read = from;
   let total: number | null = null;
@@ -42,15 +49,20 @@ async function readPages(key: string, from: number, until: number): Promise<Load
       if (row) rows.push(row);
     }
     read += page.length;
+    const before = total;
     total = typeof payload?.pagination?.total === 'number' ? payload.pagination.total : null;
+    if (!mayMove && read > from + page.length && total !== before) return null;
     more = page.length > 0 && (total === null ? page.length === CHANGES_PAGE_SIZE : read < total);
   }
   return { key, rows: uniqueById(rows), read, total, more };
 }
 
 /** The list from its start, at least `length` events long when there are as many. */
-export function readChanges(key: string, length = CHANGES_PAGE_SIZE): Promise<LoadedChanges> {
-  return readPages(key, 0, Math.max(length, CHANGES_PAGE_SIZE));
+export async function readChanges(key: string, length = CHANGES_PAGE_SIZE): Promise<LoadedChanges> {
+  for (let restarts = 0; ; restarts++) {
+    const changes = await readPages(key, 0, Math.max(length, CHANGES_PAGE_SIZE), restarts >= MAX_RESTARTS);
+    if (changes) return changes;
+  }
 }
 
 /**
@@ -59,7 +71,7 @@ export function readChanges(key: string, length = CHANGES_PAGE_SIZE): Promise<Lo
  */
 export async function readMoreChanges(loaded: LoadedChanges): Promise<LoadedChanges> {
   const until = loaded.read + CHANGES_PAGE_SIZE;
-  const next = await readPages(loaded.key, loaded.read, until);
-  if (next.total !== loaded.total) return readChanges(loaded.key, until);
+  const next = await readPages(loaded.key, loaded.read, until, false);
+  if (!next || next.total !== loaded.total) return readChanges(loaded.key, until);
   return { ...next, rows: uniqueById([...loaded.rows, ...next.rows]) };
 }

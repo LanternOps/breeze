@@ -141,4 +141,15 @@ describe('baselines that could not be read', () => {
     expect(screen.queryByText(/No network baselines yet/)).toBeNull();
     expect(await screen.findAllByText(/No network baselines yet/)).not.toHaveLength(0);
   });
+
+  it('shows no rows of the organization before while the next one loads', async () => {
+    routeFetch({ status: 200, payload: {} });
+    const view = panel();
+    await screen.findAllByText('192.0.2.0/24');
+    vi.mocked(fetchWithAuth).mockImplementation(() => new Promise(() => {}));
+    view.rerender(
+      <NetworkBaselinesPanel currentOrgId="org-2" currentSiteId={null} siteOptions={[{ id: 'site-9', name: 'Depot' }]} onViewChanges={vi.fn()} />,
+    );
+    await waitFor(() => expect(screen.queryByText('192.0.2.0/24')).toBeNull());
+  });
 });

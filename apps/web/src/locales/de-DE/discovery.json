@@ -345,7 +345,8 @@
       "remove": "Entfernen",
       "keep": "Gespeichertes beibehalten",
       "willBeRemoved": "Das Gespeicherte wird beim Speichern entfernt.",
-      "onePerLine": "Eine pro Zeile. Jeder Scan probiert sie in dieser Reihenfolge."
+      "onePerLine": "Eine pro Zeile. Jeder Scan probiert sie in dieser Reihenfolge.",
+      "communitiesWithV3": "Der Scan versucht diese Communitys weiterhin nach der SNMPv3-Anmeldung. Entfernen Sie sie, wenn nur SNMPv3 verwendet werden soll."
     },
     "kept": {
       "title": "Einstellungen, die dieses Formular nicht zeigt",

@@ -88,7 +88,7 @@ export default function NetworkChangesPanel({
   readsHeld = false
 }: NetworkChangesPanelProps) {
   const { t } = useTranslation('discovery');
-  // Null until a read of the present filters answered.
+  // Null until a read of this organization and site answered.
   const [loaded, setLoaded] = useState<LoadedChanges | null>(null);
   const loadedRef = useRef<LoadedChanges | null>(null);
   const changes = loaded?.rows ?? NO_CHANGES;
@@ -199,6 +199,8 @@ export default function NetworkChangesPanel({
     setSelectedEventIds((previous) => new Set([...previous].filter((id) => valid.has(id))));
   }, []);
 
+  const rowsScope = useRef(`${currentOrgId}|${siteFilter}`);
+
   const fetchChanges = useCallback(async () => {
     // Only the latest request may set rows: an answer for an earlier filter
     // (another site) must not land after the filter moved on.
@@ -215,6 +217,13 @@ export default function NetworkChangesPanel({
       return;
     }
 
+    // Rows of another organization or site do not stay while this one's load.
+    const scope = `${currentOrgId}|${siteFilter}`;
+    if (rowsScope.current !== scope) {
+      rowsScope.current = scope;
+      showChanges(null);
+    }
+
     // The same list again (a refresh, or after an action) comes back as long as it was.
     const shown = loadedRef.current?.key === changesKey ? loadedRef.current : null;
     try {
@@ -229,7 +238,7 @@ export default function NetworkChangesPanel({
     } finally {
       if (request === changesRequest.current) setLoading(false);
     }
-  }, [changesKey, readsHeld, showChanges]);
+  }, [changesKey, currentOrgId, siteFilter, readsHeld, showChanges]);
 
   const loadMore = async () => {
     if (!loaded || loading || loadingMore) return;

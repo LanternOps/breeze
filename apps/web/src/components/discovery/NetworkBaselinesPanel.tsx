@@ -104,6 +104,8 @@ export default function NetworkBaselinesPanel({
     if (currentSiteId) params.set('siteId', currentSiteId);
     params.set('limit', '200');
     const query = params.toString();
+    // Rows of another organization or site never stand in for this one's, not even while they load.
+    setLoaded((previous) => (previous?.query === query ? previous : null));
     try {
       const response = await fetchWithAuth(`/network/baselines?${query}`);
       const payload = await response.json().catch(() => null);
@@ -117,8 +119,6 @@ export default function NetworkBaselinesPanel({
       if (request === baselinesRequest.current) setLoaded({ query, rows });
     } catch (fetchError) {
       if (request !== baselinesRequest.current) return;
-      // Rows of another organization or site never stand in for the ones that failed.
-      setLoaded((previous) => (previous?.query === query ? previous : null));
       setLoadError(loadErrorFromThrown(fetchError));
     }
   }, [currentOrgId, currentSiteId]);
