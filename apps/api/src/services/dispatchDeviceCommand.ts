@@ -11,6 +11,7 @@ import {
   hasOlderPendingCommandOfType,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
+import { requesterToRecheck } from './commandAuthorizationCapture';
 import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './commandOfflinePolicy';
 import { queueCommand, type CommandPayload, type QueuedCommand } from './commandQueue';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
@@ -87,6 +88,15 @@ export type DispatchDeviceCommandInput = {
    * transaction commits.
    */
   deferDelivery?: boolean;
+  /**
+   * #5137 — is `userId` a person acting in their own session right now? Then
+   * the claim re-checks their permission before delivery
+   * (services/commandAuthorizationCapture.ts). Omitted: yes, unless the command
+   * has an AI origin. Pass `false` when `userId` is only recorded (an API key's
+   * creator, a schedule's owner, the starter of an earlier command), `true` for
+   * a tool call in the person's own chat. Consumed here, never forwarded.
+   */
+  requesterSession?: boolean;
 };
 
 export type DispatchDeviceCommandResult =
@@ -377,12 +387,14 @@ async function prepareDeviceCommand(
   const bitlockerSuspend = bitlocker.kind === 'suspend';
 
   const deliverBy = deliverByFor(policy);
+  const requester = requesterToRecheck(input, policy, getCurrentDbAccessContext()?.scope);
   const command = await queueCommand(input.deviceId, input.type, payload, input.userId, {
     ...(input.commandId ? { commandId: input.commandId } : {}),
     deliverBy,
     submittedOrgId: device.orgId,
     ...(input.aiOrigin ? { aiOrigin: input.aiOrigin } : {}),
     ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
+    ...(requester ? { requester } : {}),
   });
 
   return {

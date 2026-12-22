@@ -41,6 +41,7 @@ import {
   recordSoftwareRemediationDecision
 } from '../metrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { capturedRequesterStillAuthorized } from '../../services/commandAuthorizationSubject';
 import { followUpAfterCommit } from '../../services/commandResultFollowUp';
 import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { releaseFilesystemScanGenerationForCommand } from '../../services/filesystemScanGenerationRelease';
@@ -2185,6 +2186,26 @@ export async function handleFilesystemAnalysisCommandResult(
     return;
   }
 
+  // #5137: the next step is pushed on the strength of whoever started the scan,
+  // maybe hours ago, and a push does not re-check them. If they have since lost
+  // access, the chain stops here and keeps what it found. If that cannot be
+  // read, the step is queued without a push and the heartbeat claim decides.
+  let requesterChecked = true;
+  try {
+    if (!(await capturedRequesterStillAuthorized(db, command.deviceId, command.authorizationSubject))) {
+      console.info('[agents] filesystem scan not continued: its requester no longer has access', {
+        commandId: command.id, deviceId: command.deviceId,
+      });
+      return;
+    }
+  } catch (err) {
+    requesterChecked = false;
+    console.error('[agents] could not re-check the requester of a filesystem scan; leaving the next step to the heartbeat', {
+      commandId: command.id, deviceId: command.deviceId, error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+
   const nextPayload: Record<string, unknown> = {
     ...(isObject(payload) ? payload : {}),
     path: scanPath,
@@ -2201,7 +2222,8 @@ export async function handleFilesystemAnalysisCommandResult(
     nextPayload,
     {
       userId: command.createdBy ?? undefined,
-      preferHeartbeat: false,
+      requesterSession: Boolean(command.authorizationSubject),
+      preferHeartbeat: !requesterChecked,
       deferDelivery: true,
     }
   );
@@ -2233,6 +2255,7 @@ export async function handleFilesystemAnalysisCommandResult(
     payload: nextPayload,
     status: 'pending',
     createdBy: command.createdBy,
+    authorizationSubject: command.authorizationSubject,
   }).returning({ id: deviceCommands.id });
 
   if (fallbackCommand) {

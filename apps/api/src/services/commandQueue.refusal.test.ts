@@ -88,6 +88,19 @@ describe.each(entryPoints)('$name refusal class (#8022)', ({ seam, call }) => {
   });
 });
 
+describe('#5137: whether the requester acts in their own session reaches the dispatch seam', () => {
+  it.each([true, false])('requesterSession %s, from both entry points', async (requesterSession) => {
+    const ok = { ok: true, command: { id: 'cmd-1' }, delivery: 'queued_offline', deliverBy: null } as never;
+    vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce(ok);
+    vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mockResolvedValueOnce(ok);
+    const options = { userId: 'u1', expectedOrgId: 'org-1', requesterSession };
+    await queueCommandForExecution('dev-1', 'rollback_patches', {}, options);
+    await queueCommandForExecutionWithSystemPrecheck('dev-1', 'rollback_patches', {}, options);
+    expect(vi.mocked(dispatchDeviceCommand).mock.lastCall![0]).toMatchObject({ requesterSession });
+    expect(vi.mocked(dispatchDeviceCommandWithSystemPrecheck).mock.lastCall![0]).toMatchObject({ requesterSession });
+  });
+});
+
 describe('queueCommandForExecution with a deferred push', () => {
   it('asks the seam to defer and hands back its deliver continuation unrun', async () => {
     const command = { id: 'cmd-1', status: 'pending' };

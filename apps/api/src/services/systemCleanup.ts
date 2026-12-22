@@ -181,6 +181,8 @@ export interface QueueSystemCleanupListArgs {
    * `aiDispatch.contract.test.ts`'s AI_FILE scan, so nothing else enforces it.
    */
   aiOrigin?: AiOriginRef;
+  /** #5137: `requestedBy` is a person acting in their own session (console, or their own chat). */
+  requesterSession?: boolean;
 }
 export interface StartSystemCleanupRunArgs extends QueueSystemCleanupListArgs {
   actionIds: string[];
@@ -218,6 +220,7 @@ async function queueSystemCleanupListOutsideContext(
       userId: args.requestedBy ?? undefined,
       expectedOrgId: args.device.orgId,
       ...(args.aiOrigin ? { aiOrigin: args.aiOrigin } : {}),
+      ...(args.requesterSession !== undefined ? { requesterSession: args.requesterSession } : {}),
     },
   );
   if (!queued.command) {
@@ -339,6 +342,7 @@ async function startSystemCleanupRunOutsideContext(
       userId: args.requestedBy ?? undefined,
       expectedOrgId: args.device.orgId,
       ...(args.aiOrigin ? { aiOrigin: args.aiOrigin } : {}),
+      ...(args.requesterSession !== undefined ? { requesterSession: args.requesterSession } : {}),
     },
   ).catch((error: unknown): QueueCommandForExecutionResult => ({ error: error instanceof Error ? error.message : 'Failed to queue the cleanup run', command: undefined }));
 

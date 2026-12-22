@@ -87,6 +87,10 @@ vi.mock('../metrics', () => ({ recordSoftwareRemediationDecision: vi.fn() }));
 vi.mock('../../services/aiRemoteToolsPolicy', () => ({
   checkDeviceRemoteToolsPolicy: vi.fn(async () => ({ allowed: true })),
 }));
+const { requesterCheck } = vi.hoisted(() => ({ requesterCheck: vi.fn() }));
+vi.mock('../../services/commandAuthorizationSubject', () => ({
+  capturedRequesterStillAuthorized: (...a: unknown[]) => requesterCheck(...a),
+}));
 vi.mock('../../services/filesystemAnalysisPolicyMetrics', () => ({
   recordFilesystemAutoTriggerSkipped: vi.fn(),
 }));
@@ -135,6 +139,7 @@ beforeEach(() => {
   vi.mocked(parseFilesystemAnalysisStdout).mockReturnValue({ ok: true });
   vi.mocked(getFilesystemScanState).mockResolvedValue(null as never);
   vi.mocked(checkDeviceRemoteToolsPolicy).mockResolvedValue({ allowed: true });
+  requesterCheck.mockResolvedValue(true);
 });
 
 describe('handleFilesystemAnalysisCommandResult — baseline completion', () => {
@@ -423,6 +428,56 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     expect(outcome).toMatchObject({ kind: 'afterCommit' });
     await outcome!.run();
     expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  // #5137: the server continues the scan on the starter's behalf. The next step
+  // is re-checked for that person only when the first one was.
+  const SUBJECT = { v: 1, kind: 'user', userId: 'u', permission: { resource: 'devices', action: 'execute' } };
+  it.each([
+    ['captured', SUBJECT, true],
+    ['none', null, false],
+  ])('a continuation of a scan whose requester was %s is queued the same way', async (_label, subject, expected) => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: subject }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ userId: 'u', requesterSession: expected, preferHeartbeat: false });
+  });
+
+  it('stops the chain when the person who started the scan lost their access; a push would not ask', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    requesterCheck.mockResolvedValue(false);
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: SUBJECT }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(requesterCheck).toHaveBeenCalledWith(dbMock, DEVICE_ID, SUBJECT);
+    expect(queueCommandForExecution).not.toHaveBeenCalled();
+    expect(insertValuesMock.mock.calls.filter(([v]) => (v as { type?: string }).type === 'filesystem_analysis')).toEqual([]);
+    // What the scan found so far is kept.
+    expect(saveFilesystemSnapshot).toHaveBeenCalled();
+  });
+
+  it('leaves the answer to the heartbeat claim when it cannot be read: queued, not pushed', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    requesterCheck.mockRejectedValue(new Error('connection reset'));
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: SUBJECT }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ requesterSession: true, preferHeartbeat: true });
+  });
+
+  it('the raw fallback row keeps the captured requester of the scan it continues', async () => {
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'refused' } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+    const command = Object.assign({}, windowsCommand('D:\\', true), { createdBy: 'u', authorizationSubject: SUBJECT }) as never;
+    await handleFilesystemAnalysisCommandResult(command, result(), ORG_ID, AGENT_ID);
+    const inserted = insertValuesMock.mock.calls.map(([v]) => v as { type?: string }).filter((v) => v.type === 'filesystem_analysis');
+    expect(inserted).toEqual([expect.objectContaining({ createdBy: 'u', authorizationSubject: SUBJECT })]);
   });
 
   it('owes no delivery when the device is not online: the row waits for its heartbeat', async () => {

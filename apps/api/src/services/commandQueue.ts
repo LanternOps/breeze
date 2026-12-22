@@ -33,6 +33,7 @@ import {
   agentBinaryUpdateDispatchRefusal,
 } from './agentEditionCompat';
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
+import { authorizationSubjectFor, type RequesterToRecheck } from './commandAuthorizationSubject';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
 import {
   assertNoRestartSuspendKey,
@@ -821,6 +822,13 @@ export async function queueCommand(
      * onto it (contract: __tests__/restartSuspendKey.contract.test.ts).
      */
     bitlockerSuspend?: boolean;
+    /**
+     * #5137 — what `userId` is re-checked on when the device claims this row.
+     * Set by `prepareDeviceCommand` for a person acting in their own session
+     * (services/commandAuthorizationCapture.ts). Stored with the resolved user
+     * id; ignored when the id is not a `users` row.
+     */
+    requester?: RequesterToRecheck;
   } = {}
 ): Promise<QueuedCommand> {
   // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
@@ -896,6 +904,9 @@ export async function queueCommand(
         ...(options.submittedOrgId ? { submittedOrgId: options.submittedOrgId } : {}),
         ...aiOriginColumns(options.aiOrigin),
         ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
+        ...(options.requester && safeUserId
+          ? { authorizationSubject: authorizationSubjectFor(safeUserId, options.requester) }
+          : {}),
       })
       .returning();
   });
@@ -1259,6 +1270,8 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
+    /** #5137 — see `DispatchDeviceCommandInput.requesterSession`. */
+    requesterSession?: boolean;
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
   // #8959: answered as an error, like the refusals made outside the seam.
@@ -1274,6 +1287,7 @@ export async function queueCommandForExecution(
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
+    ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
   });
 
   return toQueueCommandForExecutionResult(res);

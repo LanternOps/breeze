@@ -147,6 +147,19 @@ describe('systemCleanup service — AI origin passthrough', () => {
     expect(seam.insertedRuns[0]).toMatchObject({ kind: 'system', status: 'running' });
   });
 
+  it('#5137: forwards whether the requester acts in their own session, for the list and the run', async () => {
+    for (const requesterSession of [true, false]) {
+      seam.queueCalls = [];
+      await queueSystemCleanupList({ device: DEVICE, requestedBy: 'u1', aiOrigin: AI_ORIGIN, requesterSession });
+      await startSystemCleanupRun({
+        device: DEVICE, requestedBy: 'u1', actionIds: ['linux_pkg_cache_clean'], aiOrigin: AI_ORIGIN, requesterSession,
+      });
+      expect(seam.queueCalls.map((c) => [c.type, c.options.requesterSession])).toEqual([
+        ['system_cleanup_list', requesterSession], ['system_cleanup_run', requesterSession],
+      ]);
+    }
+  });
+
   it('omits aiOrigin entirely on the human route path (no synthetic origin)', async () => {
     await queueSystemCleanupList({ device: DEVICE, requestedBy: 'user-1' });
     expect(seam.queueCalls[0]!.options).not.toHaveProperty('aiOrigin');
