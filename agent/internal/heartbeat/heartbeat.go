@@ -50,6 +50,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/mtls"
 	"github.com/breeze-rmm/agent/internal/networkdiagnostic"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/offload"
 	"github.com/breeze-rmm/agent/internal/onedrivehelper"
 	"github.com/breeze-rmm/agent/internal/pamdecline"
 	"github.com/breeze-rmm/agent/internal/pamlifetime"
@@ -626,9 +627,11 @@ type Heartbeat struct {
 	// Replayed on every WS connect (see SetWebSocketClient). Never nil in
 	// production — always constructed in NewWithVersion.
 	resultOutbox *resultOutbox
-	// replayCancel stops the replay of the previous connection. Guarded by
-	// replayMu.
+	// replays runs the replays of stored results, one at a time. replayCtx is
+	// the context of the newest and replayCancel ends it; replayMu guards both.
+	replays      offload.Queue
 	replayMu     sync.Mutex
+	replayCtx    context.Context
 	replayCancel context.CancelFunc
 	// commandJournal records, on disk, which server-tracked commands are
 	// executing, so a restart can report one that died with no result as
@@ -1857,7 +1860,7 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 		if h.resultOutbox != nil {
 			ws.OnResultAcked = h.onResultAcked
 			ws.OnResultRejected = h.onResultRejected
-			ws.HasStoredResult = h.resultOutbox.offer
+			ws.StoredResult = h.resultOutbox.Stored
 			ws.LoadStoredResult = h.resultOutbox.Get
 		}
 		// Clear a command's in-flight journal entry only once its result is
@@ -2043,16 +2046,16 @@ func (h *Heartbeat) requestRevocationLeaseRenew(sessionID string) {
 }
 
 // preserveUndeliveredResult persists a command result whose WS write failed,
-// for the replay on the next reconnect. Invoked from the websocket write pump
-// (see Client.OnResultWriteFailed) for every failed result write. The result
-// of a server-tracked command is normally stored already and stays as it is;
-// this stores the rest, and one whose first write to disk failed.
+// for the replay on the next reconnect. Invoked by the websocket client, off its
+// pumps (see Client.OnResultWriteFailed), for every failed result write. The
+// result of a server-tracked command is normally stored already and stays as it
+// is; this stores the rest, and one whose first write to disk failed.
 //
 // If the result cannot be persisted, its in-flight journal entry is pinned so
 // the hand-off that follows does not clear it: the next start then reports
 // the command failed instead of the result vanishing with no trace (#8296).
 func (h *Heartbeat) preserveUndeliveredResult(result websocket.CommandResult) {
-	if isUUID(result.CommandID) && isBackupAdmissionReply(result) {
+	if result.Interim {
 		log.Info("not keeping an undelivered backup admission reply; the outcome follows under the same id",
 			"commandId", result.CommandID)
 		return
@@ -2113,8 +2116,7 @@ func (h *Heartbeat) refusalOrStored(cmd Command, refusal websocket.CommandResult
 // journal entry is pinned: unless the server acknowledges the result, the next
 // start reports the command interrupted.
 func (h *Heartbeat) storeResult(cmd Command, result websocket.CommandResult, executed bool) resultReceipt {
-	if h.resultOutbox == nil || !journalable(cmd) ||
-		(backupipc.IsQueuedWorkload(cmd.Type) && isBackupAdmissionReply(result)) {
+	if h.resultOutbox == nil || !journalable(cmd) || result.Interim {
 		return resultReceipt{}
 	}
 	gen, err := h.resultOutbox.put(cmd.Type, result, executed)
@@ -2132,33 +2134,46 @@ func (h *Heartbeat) storeResult(cmd Command, result websocket.CommandResult, exe
 	return resultReceipt{failed: true}
 }
 
+// wsResultOf is toWSCommandResult for the result of cmd, marked as interim when
+// it only says that a backup was queued or started.
+func wsResultOf(cmd Command, result tools.CommandResult) websocket.CommandResult {
+	r := toWSCommandResult(cmd.ID, result)
+	r.Interim = isBackupAdmissionReply(cmd.Type, r)
+	return r
+}
+
 // isBackupAdmissionReply reports whether result only says that a backup was
 // queued or started ({"queued":true} / {"started":true}). The outcome arrives
 // later under the same command id (backupipc.TypeBackupResult), so this reply
-// is not stored: nothing about it may stand in for, or settle, the outcome.
-func isBackupAdmissionReply(result websocket.CommandResult) bool {
+// is not stored: nothing about it may stand in for, or settle, the outcome. The
+// command type decides, not the body alone: a script may print the same JSON.
+func isBackupAdmissionReply(cmdType string, result websocket.CommandResult) bool {
+	if !backupipc.IsQueuedWorkload(cmdType) || result.Status != "completed" {
+		return false
+	}
 	body, ok := result.Result.(map[string]any)
-	return ok && len(body) == 1 && result.Status == "completed" && (body["queued"] == true || body["started"] == true)
+	return ok && len(body) == 1 && (body["queued"] == true || body["started"] == true)
 }
 
-// onResultAcked drops the stored copy of a result the server has answered for.
-// Runs on the websocket read pump.
-func (h *Heartbeat) onResultAcked(commandID string) {
-	h.resultOutbox.Ack(commandID)
+// onResultAcked drops the stored copy of a result the server has answered for,
+// if the answered frames carried the content of generation gen. Runs on the
+// websocket read pump, so nothing here waits for the disk.
+func (h *Heartbeat) onResultAcked(commandID string, gen uint64) {
+	h.resultOutbox.Ack(commandID, gen)
 	h.commandJournal.Acked(commandID)
 }
 
 // onResultRejected ends a stored result the server will not accept in any
 // later attempt either.
-func (h *Heartbeat) onResultRejected(commandID string) {
-	h.resultOutbox.Reject(commandID)
+func (h *Heartbeat) onResultRejected(commandID string, gen uint64) {
+	h.resultOutbox.Reject(commandID, gen)
 	h.commandJournal.Acked(commandID)
 }
 
 // onResultAcceptedOverREST is onResultAcked for a 2xx answer to a REST submit.
 func (h *Heartbeat) onResultAcceptedOverREST(commandID string, receipt resultReceipt) {
 	if receipt.gen > 0 {
-		h.resultOutbox.AckGeneration(commandID, receipt.gen)
+		h.resultOutbox.Ack(commandID, receipt.gen)
 	}
 	if receipt.gen > 0 || receipt.failed {
 		h.commandJournal.Acked(commandID)
@@ -2176,29 +2191,47 @@ func (h *Heartbeat) keepBackupOutcome(result websocket.CommandResult) {
 // replayUnacknowledgedResults sends every stored result again, paced, on its
 // own goroutine: it is called from the read pump on every WS (re)connect
 // (Client.OnConnected), which must not block. A replay still running for the
-// previous connection is stopped first.
+// previous connection is stopped first; one that waits for the disk ends when
+// that answers. However often the socket comes back meanwhile, one replay waits
+// behind it.
 func (h *Heartbeat) replayUnacknowledgedResults() {
-	if h.resultOutbox == nil || h.wsClient == nil {
+	ws := h.wsClient
+	if h.resultOutbox == nil || ws == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	h.replayMu.Lock()
+	defer h.replayMu.Unlock()
 	if h.replayCancel != nil {
 		h.replayCancel()
 	}
-	h.replayCancel = cancel
-	h.replayMu.Unlock()
+	h.replayCtx, h.replayCancel = context.WithCancel(context.Background())
+	// With two in the queue the second has not begun: it takes the context just
+	// made when it does (replayMu).
+	if h.replays.Len() < 2 {
+		h.replays.Add(func() { h.replayTo(ws) })
+	}
+}
 
-	go func() {
-		defer cancel()
-		defer observability.Recoverer("heartbeat.replayUnacknowledgedResults")
-		h.resultOutbox.Replay(func(r websocket.CommandResult) error {
-			if !h.wsClient.IsConnected() {
-				return errReplayStopped
-			}
-			return h.wsClient.SendResult(r)
-		}, newReplayPacer(ctx.Done(), h.stopChan))
-	}()
+func (h *Heartbeat) replayTo(ws *websocket.Client) {
+	h.replayMu.Lock()
+	ctx, cancel := h.replayCtx, h.replayCancel
+	h.replayMu.Unlock()
+	defer cancel()
+	// What the previous connection failed to write may still be on its way to
+	// the disk, and would otherwise wait for the next reconnect.
+	select {
+	case <-ws.UndeliveredStored():
+	case <-ctx.Done():
+		return
+	case <-h.stopChan:
+		return
+	}
+	h.resultOutbox.Replay(func(r websocket.CommandResult) error {
+		if !ws.IsConnected() {
+			return errReplayStopped
+		}
+		return ws.ReplayResult(r)
+	}, newReplayPacer(ctx.Done(), h.stopChan))
 }
 
 // flushOutboxIfConnected sends pending results over a live socket instead of
@@ -8273,7 +8306,7 @@ func (h *Heartbeat) processCommand(cmd Command) {
 		return
 	}
 
-	wsResult := toWSCommandResult(cmd.ID, result)
+	wsResult := wsResultOf(cmd, result)
 	receipt := h.storeResult(cmd, wsResult, true)
 
 	// Submit result back to API
@@ -8453,7 +8486,7 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		h.commandJournal.ExpectHandOff(cmd)
 	}
 
-	wsResult := toWSCommandResult(cmd.ID, result)
+	wsResult := wsResultOf(cmd, result)
 	var receipt resultReceipt
 	switch {
 	case result.Status == "duplicate" || handedOff:

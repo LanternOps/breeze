@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/atomicrename"
 	"github.com/breeze-rmm/agent/internal/config"
+	"github.com/breeze-rmm/agent/internal/offload"
 	"github.com/breeze-rmm/agent/internal/securefs"
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
@@ -68,6 +71,9 @@ type resultOutboxEntry struct {
 	Result     websocket.CommandResult `json:"result"`
 }
 
+// contentDigest identifies the wire form of a result.
+type contentDigest = [sha256.Size]byte
+
 // outboxMeta is what the outbox remembers of an entry without holding its
 // content in memory.
 type outboxMeta struct {
@@ -76,12 +82,16 @@ type outboxMeta struct {
 	// stripped: the entry has no stdout, stderr or result body to drop.
 	stripped bool
 	// gen tells two contents stored for one command id apart, so an
-	// acknowledgement for the first cannot delete the second (AckGeneration).
+	// acknowledgement for the first cannot delete the second.
 	gen uint64
-	// offered: this content has been handed to the websocket client since it
-	// was stored or loaded. An acknowledgement on the socket names only the
-	// command id; before this it can only be for an earlier frame.
-	offered bool
+	// original is the wire form of the result as it was handed in, before any
+	// body was dropped from the stored copy; read that of the entry as Get last
+	// returned it (a body decoded from disk can encode differently). A frame
+	// with either content carries this entry (Stored). Zero when not known.
+	original, read contentDigest
+	// final: an undelivered result does not replace this one. It was stored
+	// before its hand-off, or by an earlier process, which left no word on it.
+	final bool
 }
 
 // resultOutbox keeps command results on disk until the server acknowledges
@@ -95,6 +105,16 @@ type outboxMeta struct {
 // the server and superseded by the next poll or session) are not kept this
 // way. They reach the outbox only when their send failed (Enqueue), and leave
 // it as soon as a replay queues them.
+//
+// Two locks, taken in this order. disk serialises all work on the directory
+// and is held while that waits for the disk, which has no upper bound. mu
+// guards the index and is never held across disk work. Whatever keeps the
+// websocket alive (its pumps, its reconnect, its stop) takes mu at most: Stored,
+// Ack and Reject.
+//
+// An entry joins the index when it is safely on disk, and leaves it at once
+// when its answer arrives; the file goes later, under disk (settled). So while
+// disk is held, a file whose id is in neither is one that could not be read.
 type resultOutbox struct {
 	dir string
 	// durable is false when there is no durable root, or the directory could
@@ -104,30 +124,50 @@ type resultOutbox struct {
 	maxBytes   int64
 	maxAge     time.Duration
 
-	mu       sync.Mutex
+	// disk also guards the fields up to mu. Take it with lockDisk.
+	disk     sync.Mutex
 	prepared bool
 	loaded   bool
-	// unreadable: the last load skipped an entry it could not read.
+	// unreadable: the last scan skipped an entry it could not read.
 	unreadable bool
-	index      map[string]*outboxMeta
-	total      int64
-	nextGen    uint64
+
+	mu      sync.Mutex
+	index   map[string]*outboxMeta
+	total   int64
+	nextGen uint64
+	// settled holds the ids whose entry was answered for and whose file is
+	// still there, and what to do with it.
+	settled map[string]settlement
 	// statusOnlyIDs remembers commands of a statusOnlyAtRestTypes type whose
 	// Put failed, so a later Enqueue (which is not told the type) does not
 	// write the body either.
 	statusOnlyIDs map[string]struct{}
 
+	// cleaner removes the files of settled entries for callers that must not
+	// wait for the disk.
+	cleaner offload.Queue
+
 	droppedUnknown atomic.Uint64
 	evicted        atomic.Uint64
 
 	// Test seams. faultFn runs before each step of an entry write and can fail
-	// it, or stop the process there.
+	// it, or stop the process there; evictFn sees each entry a limit removed.
 	nowFn            func() time.Time
 	faultFn          func(step string) error
+	evictFn          func(commandID string, gen uint64)
 	syncFile         func(*os.File) error
 	syncDir          func(dir string) error
 	statusOnlyAtRest map[string]bool
 }
+
+// settlement is what is left to do with the file of an answered entry.
+type settlement int
+
+const (
+	settledAccepted settlement = iota // delete it
+	settledRejected                   // move it aside for diagnosis
+	settledStuck                      // delete it; that failed before, and was logged
+)
 
 // newResultOutbox returns a durable outbox that persists results as JSON files
 // under dir. dir is created on first use.
@@ -139,6 +179,7 @@ func newResultOutbox(dir string) *resultOutbox {
 		maxBytes:         resultOutboxMaxBytes,
 		maxAge:           resultOutboxMaxAge,
 		index:            make(map[string]*outboxMeta),
+		settled:          make(map[string]settlement),
 		statusOnlyIDs:    make(map[string]struct{}),
 		nowFn:            time.Now,
 		syncFile:         (*os.File).Sync,
@@ -161,10 +202,9 @@ func openResultOutbox() *resultOutbox {
 	dir, durable := resultOutboxDir()
 	o := newResultOutbox(dir)
 	defer func() {
-		// Now, not under the first connection's traffic.
-		o.mu.Lock()
-		defer o.mu.Unlock()
-		o.ensureLoadedLocked()
+		// Now: Stored and Ack know only what is loaded.
+		o.lockDisk()
+		o.disk.Unlock()
 	}()
 	if !durable {
 		log.Warn("no durable directory for command results; they are sent without being kept until acknowledged", "path", dir)
@@ -237,7 +277,8 @@ func (o *resultOutbox) awaitsAck(commandID string) bool {
 	return o.durable && isUUID(commandID)
 }
 
-func (o *resultOutbox) expiredLocked(commandID string, meta *outboxMeta) bool {
+// expired must be called with o.disk held (nowFn).
+func (o *resultOutbox) expired(commandID string, meta outboxMeta) bool {
 	maxAge := o.maxAge
 	if !isUUID(commandID) && maxAge > legacyOutboxMaxAge {
 		maxAge = legacyOutboxMaxAge
@@ -262,14 +303,44 @@ func decodeOutboxEntry(raw []byte) (resultOutboxEntry, error) {
 	return entry, err
 }
 
-// loadLocked builds the index from the directory. An entry that cannot be
-// decoded, or that names another command than its file does, is moved aside.
-// One that cannot be read is left alone (it may be a transient problem) and
-// picked up by a later load. Must be called with o.mu held.
-func (o *resultOutbox) loadLocked() {
-	previous := o.index
-	o.index = make(map[string]*outboxMeta, len(previous))
-	o.total = 0
+// lockDisk takes o.disk, loads the directory on first use, and finishes what
+// earlier answers left to do there.
+func (o *resultOutbox) lockDisk() {
+	o.disk.Lock()
+	if !o.loaded {
+		o.scan()
+	}
+	o.finishSettled()
+}
+
+// finishSettled removes the files of answered entries. Such an id is not in the
+// index, and only a holder of o.disk can store something for it again, so the
+// file is the answered one. Must be called with o.disk held.
+func (o *resultOutbox) finishSettled() {
+	o.mu.Lock()
+	settled := o.settled
+	o.settled = make(map[string]settlement)
+	o.mu.Unlock()
+	rejected := false
+	for id, how := range settled {
+		if how == settledRejected {
+			rejected = true
+			o.setAside(id, errors.New("the server rejected the result as invalid"))
+			continue
+		}
+		o.removeFile(id, how == settledStuck)
+	}
+	if rejected {
+		o.pruneDamaged()
+	}
+}
+
+// scan adds the entries of the directory to the index that are not in it yet.
+// An entry that cannot be decoded, or that names another command than its file
+// does, is moved aside. One that cannot be read is left alone (it may be a
+// transient problem) and picked up by a later scan. Must be called with o.disk
+// held.
+func (o *resultOutbox) scan() {
 	o.loaded = true
 	o.unreadable = false
 
@@ -290,51 +361,102 @@ func (o *resultOutbox) loadLocked() {
 		return
 	}
 	for _, path := range matches {
+		commandID := strings.TrimSuffix(filepath.Base(path), ".json")
+		if o.known(commandID) {
+			continue
+		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			log.Warn("skipping unreadable result outbox entry", "path", path, "error", err.Error())
 			o.unreadable = true
 			continue
 		}
-		commandID := strings.TrimSuffix(filepath.Base(path), ".json")
 		entry, err := decodeOutboxEntry(raw)
 		if err == nil && entry.Result.CommandID != commandID {
 			err = fmt.Errorf("entry holds the result of command %q", entry.Result.CommandID)
 		}
 		if err != nil {
-			o.setAsideLocked(path, err)
+			o.setAside(commandID, err)
 			continue
 		}
-		meta := &outboxMeta{enqueuedAt: entry.EnqueuedAt, size: int64(len(raw)), stripped: !hasBodies(entry.Result)}
-		if old, ok := previous[commandID]; ok {
-			meta.gen, meta.offered = old.gen, old.offered
-		} else {
-			o.nextGen++
-			meta.gen = o.nextGen
-		}
-		o.index[commandID] = meta
-		o.total += meta.size
+		o.publish(commandID, outboxMeta{
+			enqueuedAt: entry.EnqueuedAt, size: int64(len(raw)), stripped: !hasBodies(entry.Result), final: true,
+		})
 	}
-	o.pruneDamagedLocked()
+	o.pruneDamaged()
 }
 
-func (o *resultOutbox) ensureLoadedLocked() {
-	if !o.loaded {
-		o.loadLocked()
-	}
+// known reports whether commandID has an entry, or one whose file is about to
+// go. With o.disk held, only the first of these can become the second.
+func (o *resultOutbox) known(commandID string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	_, stored := o.index[commandID]
+	_, settled := o.settled[commandID]
+	return stored || settled
 }
 
-func (o *resultOutbox) setAsideLocked(path string, cause error) {
+// publish enters an entry that is on disk into the index, in place of any
+// earlier one for the id, and returns its generation. Must be called with
+// o.disk held.
+func (o *resultOutbox) publish(commandID string, meta outboxMeta) uint64 {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if old, ok := o.index[commandID]; ok {
+		o.total -= old.size
+	}
+	// An answer to the earlier entry left a file to remove: this one replaced it.
+	delete(o.settled, commandID)
+	o.nextGen++
+	meta.gen = o.nextGen
+	o.index[commandID] = &meta
+	o.total += meta.size
+	return meta.gen
+}
+
+// lookup returns a copy of what the index says about commandID.
+func (o *resultOutbox) lookup(commandID string) (outboxMeta, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	meta, ok := o.index[commandID]
+	if !ok {
+		return outboxMeta{}, false
+	}
+	return *meta, true
+}
+
+// unindex takes the entry of generation gen out of the index and reports
+// whether it was still there.
+func (o *resultOutbox) unindex(commandID string, gen uint64) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.unindexLocked(commandID, gen)
+}
+
+func (o *resultOutbox) unindexLocked(commandID string, gen uint64) bool {
+	meta, ok := o.index[commandID]
+	if !ok || meta.gen != gen {
+		return false
+	}
+	o.total -= meta.size
+	delete(o.index, commandID)
+	return true
+}
+
+// setAside moves the file of an entry that is not in the index out of the way.
+// Must be called with o.disk held.
+func (o *resultOutbox) setAside(commandID string, cause error) {
+	path := o.entryPath(commandID)
 	log.Error("moving a damaged result outbox entry aside", "path", path, "error", cause.Error())
 	if err := atomicrename.Replace(path, path+damagedEntrySuffix); err != nil {
 		log.Warn("could not move a damaged result outbox entry aside; removing it", "path", path, "error", err.Error())
-		_ = os.Remove(path)
+		o.removeFile(commandID, false)
 	}
 }
 
-// pruneDamagedLocked bounds the entries moved aside: they can hold command
-// output, so they follow the outbox's own age limit.
-func (o *resultOutbox) pruneDamagedLocked() {
+// pruneDamaged bounds the entries moved aside: they can hold command output, so
+// they follow the outbox's own age limit.
+func (o *resultOutbox) pruneDamaged() {
 	paths, err := filepath.Glob(filepath.Join(o.dir, "*"+damagedEntrySuffix))
 	if err != nil || len(paths) == 0 {
 		return
@@ -379,31 +501,30 @@ func (o *resultOutbox) put(cmdType string, result websocket.CommandResult, repla
 	if !o.durable {
 		return 0, errOutboxNotDurable
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if !replace {
-		o.ensureLoadedLocked()
-		if o.existsLocked(result.CommandID) {
-			return 0, nil
-		}
+	o.lockDisk()
+	defer o.disk.Unlock()
+	if !replace && o.exists(result.CommandID) {
+		return 0, nil
 	}
-	earlier := o.index[result.CommandID]
-	gen, err := o.storeLocked(cmdType, result)
-	if err != nil && earlier != nil && o.index[result.CommandID] == earlier {
+	earlier, hadEarlier := o.lookup(result.CommandID)
+	gen, err := o.store(cmdType, result, true)
+	if err != nil && hadEarlier && o.unindex(result.CommandID, earlier.gen) {
 		// What is stored is not this command's result. Left there, it would
 		// pass for it: in Enqueue, in a resend, and at the next start.
-		o.removeLocked(result.CommandID)
+		o.removeFile(result.CommandID, false)
 	}
 	return gen, err
 }
 
-// existsLocked reports whether a result for commandID is on disk, including an
-// entry that could not be read when the directory was loaded.
-func (o *resultOutbox) existsLocked(commandID string) bool {
-	if _, ok := o.index[commandID]; ok {
+// exists reports whether a result for commandID is on disk, including an entry
+// that could not be read when the directory was scanned. Must be called with
+// o.disk held.
+func (o *resultOutbox) exists(commandID string) bool {
+	if _, ok := o.lookup(commandID); ok {
 		return true
 	}
-	if !safeOutboxFilenameID(commandID) {
+	// Answered since lockDisk: its file is as good as gone.
+	if o.known(commandID) || !safeOutboxFilenameID(commandID) {
 		return false
 	}
 	_, err := os.Lstat(o.entryPath(commandID))
@@ -411,55 +532,111 @@ func (o *resultOutbox) existsLocked(commandID string) bool {
 }
 
 // Enqueue persists a result whose delivery failed, so a later Replay retries
-// it, even across a restart. A result Put already stored is left as it is.
-// Reports whether the result is on disk.
+// it, even across a restart. A result Put already stored is left as it is; one
+// that an earlier failed delivery stored gives way to this one. Reports whether
+// a result is on disk.
 func (o *resultOutbox) Enqueue(result websocket.CommandResult) bool {
 	return o.enqueue("", result)
 }
 
 func (o *resultOutbox) enqueue(cmdType string, result websocket.CommandResult) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
+	if o.keepsStored(result) {
+		return true // the usual case, and it does not wait for the disk
+	}
+	o.lockDisk()
+	defer o.disk.Unlock()
 	if o.awaitsAck(result.CommandID) {
-		o.ensureLoadedLocked()
-		if o.existsLocked(result.CommandID) {
+		_, stored := o.lookup(result.CommandID)
+		if o.keepsStored(result) || (!stored && o.exists(result.CommandID)) {
 			return true
 		}
 	}
-	if _, err := o.storeLocked(cmdType, result); err != nil {
+	if _, err := o.store(cmdType, result, false); err != nil {
 		log.Warn("failed to persist a command result to the outbox", "commandId", result.CommandID, "error", err.Error())
 		return false
 	}
 	return true
 }
 
-func (o *resultOutbox) storeLocked(cmdType string, result websocket.CommandResult) (uint64, error) {
+// keepsStored reports whether the entry of an undelivered result's id stays as
+// it is: it is final, or the same result.
+func (o *resultOutbox) keepsStored(result websocket.CommandResult) bool {
+	if !o.awaitsAck(result.CommandID) {
+		return false
+	}
+	meta, ok := o.lookup(result.CommandID)
+	if !ok || meta.final {
+		return ok
+	}
+	result.Type = "command_result"
+	_, data, err := websocket.EncodeResultForWire(result)
+	return err == nil && meta.holds(sha256.Sum256(data))
+}
+
+func (m *outboxMeta) holds(content contentDigest) bool {
+	return content == m.original || content == m.read
+}
+
+// store writes result and applies the limits. The entry is in the index even
+// when it returns an error, if only the flush of the directory failed: the file
+// is in place then. Must be called with o.disk held.
+func (o *resultOutbox) store(cmdType string, result websocket.CommandResult, final bool) (uint64, error) {
 	id := result.CommandID
 	if !safeOutboxFilenameID(id) {
 		return 0, fmt.Errorf("refusing to store a result with an empty or unsafe command id %q", id)
 	}
-	if err := o.prepareDirLocked(); err != nil {
+	if err := o.prepareDir(); err != nil {
 		return 0, err
 	}
-	o.ensureLoadedLocked()
 
-	_, statusOnly := o.statusOnlyIDs[id]
-	if statusOnly || (cmdType != "" && o.statusOnlyAtRest[cmdType]) {
-		o.statusOnlyIDs[id] = struct{}{}
-		result.Stdout, result.Stderr, result.Result = "", "", nil
-	}
+	// The bytes stored are the bytes SendResult would send, so a body that
+	// cannot be encoded, or is over the wire budget, costs the body here too
+	// and never the terminal status.
 	result.Type = "command_result"
-
-	gen, err := o.writeEntryLocked(o.nowFn(), result)
+	result, encoded, err := websocket.EncodeResultForWire(result)
 	if err != nil {
 		return 0, err
 	}
-	delete(o.statusOnlyIDs, id)
-	o.enforceBoundsLocked(id)
+	meta := outboxMeta{enqueuedAt: o.nowFn(), original: sha256.Sum256(encoded), final: final}
+	if o.statusOnly(id, cmdType) {
+		result.Stdout, result.Stderr, result.Result = "", "", nil
+		if result, encoded, err = websocket.EncodeResultForWire(result); err != nil {
+			return 0, err
+		}
+	}
+	meta.stripped = !hasBodies(result)
+
+	size, err := o.writeEntry(id, meta.enqueuedAt, encoded)
+	if size == 0 {
+		return 0, err
+	}
+	meta.size = size
+	gen := o.publish(id, meta)
+	if err == nil {
+		o.mu.Lock()
+		delete(o.statusOnlyIDs, id)
+		o.mu.Unlock()
+	}
+	o.enforceBounds(id)
+	if err != nil {
+		return 0, err
+	}
 	return gen, nil
 }
 
-func (o *resultOutbox) prepareDirLocked() error {
+// statusOnly reports whether the output of this result may not be stored, and
+// remembers it until the result is.
+func (o *resultOutbox) statusOnly(commandID, cmdType string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if _, ok := o.statusOnlyIDs[commandID]; !ok && (cmdType == "" || !o.statusOnlyAtRest[cmdType]) {
+		return false
+	}
+	o.statusOnlyIDs[commandID] = struct{}{}
+	return true
+}
+
+func (o *resultOutbox) prepareDir() error {
 	if o.prepared {
 		if _, err := os.Stat(o.dir); err == nil {
 			return nil
@@ -478,16 +655,11 @@ func (o *resultOutbox) prepareDirLocked() error {
 	return nil
 }
 
-// writeEntryLocked writes one entry so that it is on stable storage when it
-// returns: temporary file, fsync, rename, fsync of the directory.
-func (o *resultOutbox) writeEntryLocked(enqueuedAt time.Time, result websocket.CommandResult) (uint64, error) {
-	// The bytes stored are the bytes SendResult would send, so a body that
-	// cannot be encoded, or is over the wire budget, costs the body here too
-	// and never the terminal status.
-	result, encoded, err := websocket.EncodeResultForWire(result)
-	if err != nil {
-		return 0, err
-	}
+// writeEntry writes one entry so that it is on stable storage when it returns:
+// temporary file, fsync, rename, fsync of the directory. It returns the size of
+// the entry, or 0 if it was not renamed into place. Must be called with o.disk
+// held, and not with o.mu.
+func (o *resultOutbox) writeEntry(commandID string, enqueuedAt time.Time, encoded []byte) (int64, error) {
 	payload, err := json.Marshal(struct {
 		EnqueuedAt time.Time       `json:"enqueuedAt"`
 		Result     json.RawMessage `json:"result"`
@@ -496,13 +668,12 @@ func (o *resultOutbox) writeEntryLocked(enqueuedAt time.Time, result websocket.C
 		return 0, fmt.Errorf("encode result outbox entry: %w", err)
 	}
 
-	id := result.CommandID
-	path := o.entryPath(id)
+	path := o.entryPath(commandID)
 	tmp := path + ".tmp"
 	// O_EXCL after a remove: a leftover (or planted) temporary is never
 	// written through, and the new file gets its own mode.
 	_ = os.Remove(tmp)
-	if err := o.writeTempLocked(tmp, payload); err != nil {
+	if err := o.writeTemp(tmp, payload); err != nil {
 		_ = os.Remove(tmp)
 		return 0, fmt.Errorf("write result outbox entry: %w", err)
 	}
@@ -515,24 +686,17 @@ func (o *resultOutbox) writeEntryLocked(enqueuedAt time.Time, result websocket.C
 		return 0, fmt.Errorf("publish result outbox entry: %w", err)
 	}
 
-	if old, ok := o.index[id]; ok {
-		o.total -= old.size
-	}
-	o.nextGen++
-	meta := &outboxMeta{enqueuedAt: enqueuedAt, size: int64(len(payload)), stripped: !hasBodies(result), gen: o.nextGen}
-	o.index[id] = meta
-	o.total += meta.size
-
+	size := int64(len(payload))
 	if err := o.fault("fsync-dir"); err != nil {
-		return 0, err
+		return size, err
 	}
 	if err := o.syncDir(o.dir); err != nil {
-		return 0, fmt.Errorf("flush result outbox directory: %w", err)
+		return size, fmt.Errorf("flush result outbox directory: %w", err)
 	}
-	return meta.gen, nil
+	return size, nil
 }
 
-func (o *resultOutbox) writeTempLocked(tmp string, payload []byte) error {
+func (o *resultOutbox) writeTemp(tmp string, payload []byte) error {
 	if err := o.fault("write"); err != nil {
 		return err
 	}
@@ -565,93 +729,132 @@ func syncOutboxDir(dir string) error {
 	return errors.Join(d.Sync(), d.Close())
 }
 
-// oldestFirstLocked returns the stored command ids, oldest first.
-func (o *resultOutbox) oldestFirstLocked() []string {
-	ids := make([]string, 0, len(o.index))
-	for id := range o.index {
-		ids = append(ids, id)
+// storedEntry is one line of a snapshot of the index.
+type storedEntry struct {
+	id string
+	outboxMeta
+}
+
+// oldestFirst returns the entries as they are now, oldest first.
+func (o *resultOutbox) oldestFirst() []storedEntry {
+	o.mu.Lock()
+	entries := make([]storedEntry, 0, len(o.index))
+	for id, meta := range o.index {
+		entries = append(entries, storedEntry{id, *meta})
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		a, b := o.index[ids[i]], o.index[ids[j]]
+	o.mu.Unlock()
+	sort.Slice(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
 		if !a.enqueuedAt.Equal(b.enqueuedAt) {
 			return a.enqueuedAt.Before(b.enqueuedAt)
 		}
 		return a.gen < b.gen
 	})
-	return ids
+	return entries
 }
 
-func (o *resultOutbox) removeLocked(commandID string) {
-	meta, ok := o.index[commandID]
-	if !ok {
+// load returns the number of entries and their size.
+func (o *resultOutbox) load() (pending int, bytes int64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return len(o.index), o.total
+}
+
+// removeFile deletes the file of an entry that is not in the index. If that
+// fails (a scanner holds the file open), the id stays settled: the next user of
+// the disk tries again, and until then the file does not pass for an entry that
+// could not be read. If the process ends first, the next one sends the result
+// once more, which the server acknowledges without recording anything. Must be
+// called with o.disk held.
+func (o *resultOutbox) removeFile(commandID string, again bool) {
+	err := os.Remove(o.entryPath(commandID))
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	if err := os.Remove(o.entryPath(commandID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		// Still on disk: the next start replays it once more, which the
-		// server acknowledges without recording anything.
-		log.Warn("failed to remove a result outbox entry", "commandId", commandID, "error", err.Error())
+	if !again {
+		log.Warn("failed to remove a result outbox entry; trying again later", "commandId", commandID, "error", err.Error())
 	}
-	o.total -= meta.size
-	delete(o.index, commandID)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.settled[commandID] = settledStuck
 }
 
-// enforceBoundsLocked applies the age, count and size limits after justStored
-// was written. Over the count, results for ids the server does not track go
-// first, then the oldest (#8296: a burst of monitor results must not push out
-// an install_patches result). Over the size, the oldest entries lose their
-// bodies but keep their terminal status.
-func (o *resultOutbox) enforceBoundsLocked(justStored string) {
-	for id, meta := range o.index {
-		if id != justStored && o.expiredLocked(id, meta) {
-			log.Warn("dropping an expired command result", "commandId", id, "enqueuedAt", meta.enqueuedAt.Format(time.RFC3339))
-			o.evicted.Add(1)
-			o.removeLocked(id)
+// enforceBounds applies the age, count and size limits after justStored was
+// written. Over the count, results for ids the server does not track go first,
+// then the oldest (#8296: a burst of monitor results must not push out an
+// install_patches result). Over the size, the oldest entries lose their bodies
+// but keep their terminal status. Must be called with o.disk held.
+func (o *resultOutbox) enforceBounds(justStored string) {
+	order := o.oldestFirst()
+	for _, e := range order {
+		if e.id != justStored && o.expired(e.id, e.outboxMeta) {
+			o.dropExpired(e)
 		}
 	}
 
-	if len(o.index) > o.maxPending {
-		order := o.oldestFirstLocked()
-		sort.SliceStable(order, func(i, j int) bool { return !isUUID(order[i]) && isUUID(order[j]) })
-		for _, id := range order {
-			if len(o.index) <= o.maxPending {
+	if pending, _ := o.load(); pending > o.maxPending {
+		byRank := slices.Clone(order)
+		sort.SliceStable(byRank, func(i, j int) bool { return !isUUID(byRank[i].id) && isUUID(byRank[j].id) })
+		for _, e := range byRank {
+			if pending, _ := o.load(); pending <= o.maxPending {
 				break
 			}
-			if id == justStored {
-				continue
+			if e.id != justStored {
+				o.evict(e, "too many results pending")
 			}
-			o.evictLocked(id, "too many results pending")
 		}
 	}
 
-	if o.maxBytes <= 0 || o.total <= o.maxBytes {
-		return
+	overSize := func() bool {
+		_, bytes := o.load()
+		return o.maxBytes > 0 && bytes > o.maxBytes
 	}
-	order := o.oldestFirstLocked()
-	for _, id := range order {
-		if o.total <= o.maxBytes {
+	for _, e := range order {
+		if !overSize() {
 			return
 		}
-		if err := o.stripLocked(id); err != nil {
-			log.Warn("could not drop the detail of a stored command result", "commandId", id, "error", err.Error())
+		if err := o.strip(e); err != nil {
+			log.Warn("could not drop the detail of a stored command result", "commandId", e.id, "error", err.Error())
 		}
 	}
 	// Only when stripping could not write (a full disk) or did not free
 	// enough: the bound still holds.
-	for _, id := range order {
-		if o.total <= o.maxBytes {
+	for _, e := range order {
+		if !overSize() {
 			return
 		}
-		if id != justStored {
-			o.evictLocked(id, "stored results exceed the size limit")
+		if e.id != justStored {
+			o.evict(e, "stored results exceed the size limit")
 		}
 	}
 }
 
-func (o *resultOutbox) evictLocked(commandID, reason string) {
-	total := o.evicted.Add(1)
-	log.Warn("evicting an unacknowledged command result", "commandId", commandID, "reason", reason,
-		"pending", len(o.index), "pendingBytes", o.total, "result_evicted_total", total)
-	o.removeLocked(commandID)
+// drop removes an entry over a limit, unless it was answered or replaced since
+// the snapshot e is from. Must be called with o.disk held.
+func (o *resultOutbox) drop(e storedEntry) bool {
+	if !o.unindex(e.id, e.gen) {
+		return false
+	}
+	o.evicted.Add(1)
+	if o.evictFn != nil {
+		o.evictFn(e.id, e.gen)
+	}
+	o.removeFile(e.id, false)
+	return true
+}
+
+func (o *resultOutbox) dropExpired(e storedEntry) {
+	if o.drop(e) {
+		log.Warn("dropping an expired command result", "commandId", e.id, "enqueuedAt", e.enqueuedAt.Format(time.RFC3339))
+	}
+}
+
+func (o *resultOutbox) evict(e storedEntry, reason string) {
+	if o.drop(e) {
+		pending, bytes := o.load()
+		log.Warn("evicted an unacknowledged command result", "commandId", e.id, "reason", reason,
+			"pending", pending, "pendingBytes", bytes, "result_evicted_total", o.evicted.Load())
+	}
 }
 
 func hasBodies(r websocket.CommandResult) bool {
@@ -679,12 +882,13 @@ func stripBodies(r websocket.CommandResult) websocket.CommandResult {
 	return r
 }
 
-func (o *resultOutbox) stripLocked(commandID string) error {
-	meta := o.index[commandID]
-	if meta == nil || meta.stripped {
+// strip drops the bodies of a stored result. It stays the same result: its age
+// and generation do not change. Must be called with o.disk held.
+func (o *resultOutbox) strip(e storedEntry) error {
+	if meta, ok := o.lookup(e.id); !ok || meta.gen != e.gen || meta.stripped {
 		return nil
 	}
-	raw, err := os.ReadFile(o.entryPath(commandID))
+	raw, err := os.ReadFile(o.entryPath(e.id))
 	if err != nil {
 		return err
 	}
@@ -692,14 +896,26 @@ func (o *resultOutbox) stripLocked(commandID string) error {
 	if err != nil {
 		return err
 	}
-	gen, offered := meta.gen, meta.offered
-	if _, err := o.writeEntryLocked(entry.EnqueuedAt, stripBodies(entry.Result)); err != nil {
+	_, encoded, err := websocket.EncodeResultForWire(stripBodies(entry.Result))
+	if err != nil {
 		return err
 	}
-	// Still the same result: an acknowledgement on its way settles it.
-	o.index[commandID].gen, o.index[commandID].offered = gen, offered
+	size, err := o.writeEntry(e.id, entry.EnqueuedAt, encoded)
+	if size == 0 {
+		return err
+	}
+	// A failed flush of the directory does not matter here: a power loss can
+	// only bring back the same result with its output.
+	o.mu.Lock()
+	// Gone if it was answered during the write: then its file is removed as
+	// any other's (settled).
+	if meta, ok := o.index[e.id]; ok && meta.gen == e.gen {
+		o.total += size - meta.size
+		meta.size, meta.stripped, meta.read = size, true, contentDigest{}
+	}
+	o.mu.Unlock()
 	log.Warn("dropped the output of a stored command result to stay within the outbox size limit; its status is kept",
-		"commandId", commandID)
+		"commandId", e.id)
 	return nil
 }
 
@@ -707,121 +923,114 @@ func (o *resultOutbox) stripLocked(commandID string) error {
 // uses it at startup: a real result on disk must not be contradicted by a
 // synthetic "interrupted" failure.
 func (o *resultOutbox) has(commandID string) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.ensureLoadedLocked()
-	return o.existsLocked(commandID)
+	o.lockDisk()
+	defer o.disk.Unlock()
+	return o.exists(commandID)
 }
 
-// offer notes that the stored result of commandID is being handed to the
-// websocket client, so that Ack may delete it from now on. It reports whether
-// there is one that stays stored until then. For any other id it takes no
-// lock: the client asks for every terminal, tunnel and monitor result.
-func (o *resultOutbox) offer(commandID string) bool {
-	if !o.awaitsAck(commandID) {
-		return false
+// Stored returns the generation of the entry that holds exactly this result,
+// whose wire form is data, if it is one that stays until it is acknowledged,
+// and 0 otherwise: nothing is stored for the id, or something else, or this is
+// an interim reply. The websocket client asks for every frame, terminal output
+// included, so an id that is never kept costs no lock, and none waits for the
+// disk.
+func (o *resultOutbox) Stored(result websocket.CommandResult, data []byte) uint64 {
+	if result.Interim || !o.awaitsAck(result.CommandID) {
+		return 0
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.ensureLoadedLocked()
-	meta, ok := o.index[commandID]
-	if ok {
-		meta.offered = true
+	if meta, ok := o.lookup(result.CommandID); ok && meta.holds(sha256.Sum256(data)) {
+		return meta.gen
 	}
-	return ok
+	return 0
 }
 
 // Get returns the stored result of commandID.
 func (o *resultOutbox) Get(commandID string) (websocket.CommandResult, bool) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.ensureLoadedLocked()
-	return o.getLocked(commandID)
+	o.lockDisk()
+	defer o.disk.Unlock()
+	result, _, ok := o.readEntry(commandID)
+	return result, ok
 }
 
-func (o *resultOutbox) getLocked(commandID string) (websocket.CommandResult, bool) {
-	if _, ok := o.index[commandID]; !ok {
-		return websocket.CommandResult{}, false
+// readEntry returns the stored result of commandID and its generation. Must be
+// called with o.disk held.
+func (o *resultOutbox) readEntry(commandID string) (websocket.CommandResult, uint64, bool) {
+	none := websocket.CommandResult{}
+	meta, ok := o.lookup(commandID)
+	if !ok {
+		return none, 0, false
 	}
 	path := o.entryPath(commandID)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		log.Warn("stored command result cannot be read", "commandId", commandID, "error", err.Error())
-		return websocket.CommandResult{}, false
+		if errors.Is(err, fs.ErrNotExist) {
+			o.unindex(commandID, meta.gen) // somebody else removed it
+		}
+		return none, 0, false
 	}
 	entry, err := decodeOutboxEntry(raw)
 	if err != nil || entry.Result.CommandID != commandID {
 		if err == nil {
 			err = errors.New("entry holds another command's result")
 		}
-		o.setAsideLocked(path, err)
-		o.total -= o.index[commandID].size
-		delete(o.index, commandID)
-		return websocket.CommandResult{}, false
+		if o.unindex(commandID, meta.gen) {
+			o.setAside(commandID, err)
+		}
+		return none, 0, false
 	}
-	return entry.Result, true
+	_, data, err := websocket.EncodeResultForWire(entry.Result)
+	if err != nil {
+		log.Warn("stored command result cannot be sent again", "commandId", commandID, "error", err.Error())
+		return none, 0, false
+	}
+	digest := sha256.Sum256(data)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	current, ok := o.index[commandID]
+	if !ok {
+		return none, 0, false // answered while it was read
+	}
+	current.read = digest
+	return entry.Result, current.gen, true
 }
 
-// Ack deletes the entry of commandID: the server has answered on the socket
-// that it recorded the result, or does not want it. An entry not yet offered
-// to the socket stays: the answer is for an earlier frame with the same id.
-//
-// It runs on the websocket read pump for every acknowledged frame, so an id
-// that is never kept costs no lock.
-func (o *resultOutbox) Ack(commandID string) {
-	if meta := o.lockOffered(commandID); meta != nil {
-		o.removeLocked(commandID)
-		o.mu.Unlock()
-	}
+// Ack deletes the entry of commandID if it is still the one of generation gen:
+// the server has answered that it recorded that result, or does not want it.
+// Neither this nor Reject waits for the disk; the file goes soon after. If the
+// process ends before that, the next one sends the result once more.
+func (o *resultOutbox) Ack(commandID string, gen uint64) {
+	o.settle(commandID, gen, settledAccepted)
 }
 
 // Reject is Ack for a result the server refuses to parse. Sending it again
 // would be refused again, so it is moved aside for diagnosis.
-func (o *resultOutbox) Reject(commandID string) {
-	meta := o.lockOffered(commandID)
-	if meta == nil {
-		return
-	}
-	defer o.mu.Unlock()
-	o.setAsideLocked(o.entryPath(commandID), errors.New("the server rejected the result as invalid"))
-	o.total -= meta.size
-	delete(o.index, commandID)
-	o.pruneDamagedLocked()
+func (o *resultOutbox) Reject(commandID string, gen uint64) {
+	o.settle(commandID, gen, settledRejected)
 }
 
-// lockOffered returns the entry of commandID with o.mu held, or nil with o.mu
-// not held if there is none that was offered to the socket.
-func (o *resultOutbox) lockOffered(commandID string) *outboxMeta {
-	if !o.awaitsAck(commandID) {
-		return nil
-	}
+func (o *resultOutbox) settle(commandID string, gen uint64, how settlement) {
 	o.mu.Lock()
-	o.ensureLoadedLocked()
 	delete(o.statusOnlyIDs, commandID)
-	if meta, ok := o.index[commandID]; ok && meta.offered {
-		return meta
+	answered := o.unindexLocked(commandID, gen)
+	if answered {
+		o.settled[commandID] = how
 	}
 	o.mu.Unlock()
-	return nil
-}
-
-// AckGeneration is Ack for one stored content: it leaves alone an entry
-// written for the same id since put returned gen.
-func (o *resultOutbox) AckGeneration(commandID string, gen uint64) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if meta, ok := o.index[commandID]; ok && meta.gen == gen {
-		o.removeLocked(commandID)
+	if answered {
+		o.cleaner.Add(func() {
+			o.lockDisk()
+			o.disk.Unlock()
+		})
 	}
 }
 
-// DropUnknown is AckGeneration for a result whose command no longer exists on
-// the server.
+// DropUnknown is Ack for a result whose command no longer exists on the server.
 func (o *resultOutbox) DropUnknown(commandID string, gen uint64) {
 	total := o.droppedUnknown.Add(1)
 	log.Warn("the server does not know this command; dropping its result",
 		"commandId", commandID, "result_dropped_unknown_total", total)
-	o.AckGeneration(commandID, gen)
+	o.Ack(commandID, gen)
 }
 
 // pacer spaces replayed results. wait blocks until a result of size bytes may
@@ -836,54 +1045,43 @@ var errReplayStopped = errors.New("replay stopped")
 
 // Replay sends every stored result again, oldest first, spaced by p (nil: not
 // spaced). A sent entry stays until Ack, except where no acknowledgement is
-// awaited (see awaitsAck). The lock is not held while waiting or sending, so
-// new results are stored, and acknowledgements handled, during a replay.
+// awaited (see awaitsAck). No lock is held while waiting or sending, so new
+// results are stored, and acknowledgements handled, during a replay.
 func (o *resultOutbox) Replay(send func(websocket.CommandResult) error, p pacer) {
-	o.mu.Lock()
+	o.lockDisk()
 	if o.unreadable {
-		o.loaded = false // try the skipped entries again
+		o.scan() // try the skipped entries again
 	}
-	o.ensureLoadedLocked()
-	ids := o.oldestFirstLocked()
-	o.mu.Unlock()
-	if len(ids) == 0 {
+	entries := o.oldestFirst()
+	o.disk.Unlock()
+	if len(entries) == 0 {
 		return
 	}
 	sent := 0
 	defer func() {
-		log.Info("replayed stored command results", "sent", sent, "stored", len(ids))
+		log.Info("replayed stored command results", "sent", sent, "stored", len(entries))
 	}()
 
-	for _, id := range ids {
-		o.mu.Lock()
-		meta, ok := o.index[id]
-		if ok && o.expiredLocked(id, meta) {
-			log.Warn("dropping an expired command result", "commandId", id)
-			o.evicted.Add(1)
-			o.removeLocked(id)
+	for _, e := range entries {
+		o.lockDisk()
+		meta, ok := o.lookup(e.id)
+		if ok && o.expired(e.id, meta) {
+			o.dropExpired(storedEntry{e.id, meta})
 			ok = false
 		}
-		var size int64
-		if ok {
-			size = meta.size
-		}
-		o.mu.Unlock()
+		o.disk.Unlock()
 		if !ok {
 			continue
 		}
-		if p != nil && !p.wait(size) {
+		if p != nil && !p.wait(meta.size) {
 			return
 		}
 
 		// Read after the wait: the entry may have been acknowledged or
 		// replaced meanwhile.
-		o.mu.Lock()
-		result, ok := o.getLocked(id)
-		var gen uint64
-		if ok {
-			gen = o.index[id].gen
-		}
-		o.mu.Unlock()
+		o.lockDisk()
+		result, gen, ok := o.readEntry(e.id)
+		o.disk.Unlock()
 		if !ok {
 			continue
 		}
@@ -891,12 +1089,12 @@ func (o *resultOutbox) Replay(send func(websocket.CommandResult) error, p pacer)
 			if errors.Is(err, errReplayStopped) {
 				return
 			}
-			log.Warn("failed to replay a stored command result", "commandId", id, "error", err.Error())
+			log.Warn("failed to replay a stored command result", "commandId", e.id, "error", err.Error())
 			continue
 		}
 		sent++
-		if !o.awaitsAck(id) {
-			o.AckGeneration(id, gen)
+		if !o.awaitsAck(e.id) {
+			o.Ack(e.id, gen)
 		}
 	}
 }

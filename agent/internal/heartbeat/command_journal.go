@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/breeze-rmm/agent/internal/offload"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
@@ -77,8 +78,15 @@ type commandJournalEntry struct {
 //
 // Only commands whose id is a UUID and whose type is not session-ephemeral
 // are journaled — see journalable.
+//
+// Two locks, taken in this order. disk serialises the work on the files, which
+// can wait for a slow disk without bound (RecoverOne also stores a result under
+// it). mu guards the maps and is never held across disk work: HandedOff runs on
+// the terminal lane and Acked on the websocket read pump (#14621).
 type commandJournal struct {
 	dir string
+
+	disk sync.Mutex
 
 	mu sync.Mutex
 	// active mirrors the files this process wrote, so End is a map lookup for
@@ -95,6 +103,9 @@ type commandJournal struct {
 	// kept holds ids whose file End left behind for a pin. The result was
 	// still sent directly, so an acknowledgement can yet arrive and clear it.
 	kept map[string]struct{}
+
+	// cleaner removes files for Acked, which must not wait for the disk.
+	cleaner offload.Queue
 
 	nowFn func() time.Time
 }
@@ -142,8 +153,8 @@ func (j *commandJournal) Begin(cmd Command) {
 	if j == nil || !journalable(cmd) {
 		return
 	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
+	j.disk.Lock()
+	defer j.disk.Unlock()
 
 	if err := os.MkdirAll(j.dir, 0700); err != nil {
 		log.Warn("failed to create command journal directory", "dir", j.dir, "error", err.Error())
@@ -165,7 +176,11 @@ func (j *commandJournal) Begin(cmd Command) {
 		log.Warn("failed to persist command journal entry", "commandId", cmd.ID, "error", err.Error())
 		return
 	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	j.active[cmd.ID] = struct{}{}
+	// The file is this execution's now, whatever an earlier one left it for.
+	delete(j.kept, cmd.ID)
 }
 
 // Running reports whether this process journaled commandID and its result has
@@ -187,13 +202,17 @@ func (j *commandJournal) End(commandID string) {
 		return
 	}
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.endLocked(commandID)
+	done := j.endLocked(commandID)
+	j.mu.Unlock()
+	if done {
+		j.removeEntry(commandID)
+	}
 }
 
-func (j *commandJournal) endLocked(commandID string) {
+// endLocked reports whether the file of commandID is to be removed.
+func (j *commandJournal) endLocked(commandID string) bool {
 	if _, ok := j.active[commandID]; !ok {
-		return
+		return false
 	}
 	delete(j.active, commandID)
 	delete(j.handOffExpected, commandID)
@@ -201,12 +220,23 @@ func (j *commandJournal) endLocked(commandID string) {
 		// The result never reached the outbox: keep the file for Recover.
 		delete(j.pinned, commandID)
 		j.kept[commandID] = struct{}{}
-		return
+		return false
 	}
-	j.removeEntryLocked(commandID)
+	return true
 }
 
-func (j *commandJournal) removeEntryLocked(commandID string) {
+// removeEntry deletes the file of an execution that is over, unless the same
+// command has been started again since.
+func (j *commandJournal) removeEntry(commandID string) {
+	j.disk.Lock()
+	defer j.disk.Unlock()
+	j.mu.Lock()
+	_, running := j.active[commandID]
+	_, kept := j.kept[commandID]
+	j.mu.Unlock()
+	if running || kept {
+		return
+	}
 	// A failed remove leaves a file Recover will turn into a synthetic
 	// failure for a command that finished. That is harmless: by then the
 	// server row is terminal, and a terminal row ignores a second result
@@ -239,11 +269,12 @@ func (j *commandJournal) HandedOff(commandID string) {
 		return
 	}
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	if _, ok := j.handOffExpected[commandID]; !ok {
-		return
+	_, expected := j.handOffExpected[commandID]
+	done := expected && j.endLocked(commandID)
+	j.mu.Unlock()
+	if done {
+		j.removeEntry(commandID)
 	}
-	j.endLocked(commandID)
 }
 
 // Pin records that commandID's result could not be persisted, so the End
@@ -261,7 +292,8 @@ func (j *commandJournal) Pin(commandID string) {
 }
 
 // Acked notes that the server has commandID's result. A pin is then no longer
-// needed: the entry goes now, or with the End that is still to come.
+// needed: the entry goes soon, or with the End that is still to come. Does not
+// wait for the disk.
 func (j *commandJournal) Acked(commandID string) {
 	if j == nil {
 		return
@@ -271,7 +303,7 @@ func (j *commandJournal) Acked(commandID string) {
 	delete(j.pinned, commandID)
 	if _, ok := j.kept[commandID]; ok {
 		delete(j.kept, commandID)
-		j.removeEntryLocked(commandID)
+		j.cleaner.Add(func() { j.removeEntry(commandID) })
 	}
 }
 
@@ -288,8 +320,8 @@ func (j *commandJournal) Recover(outbox *resultOutbox) int {
 	if j == nil || outbox == nil {
 		return 0
 	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
+	j.disk.Lock()
+	defer j.disk.Unlock()
 
 	// A crash between Begin's write and its rename leaves a .tmp the glob
 	// below never matches; clear them so they cannot accumulate.
@@ -310,7 +342,7 @@ func (j *commandJournal) Recover(outbox *resultOutbox) int {
 
 	reported := 0
 	for _, path := range matches {
-		if j.recoverEntryLocked(path, outbox, true) {
+		if j.recoverEntry(path, outbox, true) {
 			reported++
 		}
 	}
@@ -324,21 +356,22 @@ func (j *commandJournal) RecoverOne(commandID string, outbox *resultOutbox) bool
 	if j == nil || outbox == nil || !safeOutboxFilenameID(commandID) {
 		return false
 	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if _, live := j.active[commandID]; live {
-		return false // this process is running it; its own result will come
+	j.disk.Lock()
+	defer j.disk.Unlock()
+	if j.Running(commandID) {
+		return false // its own result will come
 	}
 	path := j.entryPath(commandID)
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	return j.recoverEntryLocked(path, outbox, false)
+	return j.recoverEntry(path, outbox, false)
 }
 
-// recoverEntryLocked reports one entry left by a previous process. With
-// honorDefer, an entry whose type defers its result is left in place.
-func (j *commandJournal) recoverEntryLocked(path string, outbox *resultOutbox, honorDefer bool) bool {
+// recoverEntry reports one entry left by a previous process. With honorDefer,
+// an entry whose type defers its result is left in place. Must be called with
+// j.disk held.
+func (j *commandJournal) recoverEntry(path string, outbox *resultOutbox, honorDefer bool) bool {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		log.Warn("skipping unreadable command journal entry", "path", path, "error", err.Error())

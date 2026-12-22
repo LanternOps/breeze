@@ -64,6 +64,7 @@ func TestResultOutbox_EnqueueFlushRoundTrip_SendSucceeds(t *testing.T) {
 		t.Fatalf("Flush delivered %v, want [cmd-1]", delivered)
 	}
 
+	settleDisk(o)
 	entries, err = os.ReadDir(o.dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("expected file removed after successful send, got %v (err=%v)", entries, err)
@@ -98,6 +99,7 @@ func TestResultOutbox_SendFails_EntryRetainedForNextFlush(t *testing.T) {
 		t.Fatalf("retried Flush delivered %v, want [cmd-retry]", delivered)
 	}
 
+	settleDisk(o)
 	entries, err = os.ReadDir(o.dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("expected entry removed after eventual success, got %v (err=%v)", entries, err)
@@ -272,6 +274,7 @@ func TestResultOutbox_FlushDeliversOldestFirst(t *testing.T) {
 	if !reflect.DeepEqual(order, want) {
 		t.Fatalf("flush delivery order = %v, want %v", order, want)
 	}
+	settleDisk(o)
 	if entries, err := os.ReadDir(o.dir); err != nil || len(entries) != 0 {
 		t.Fatalf("expected all entries removed after successful flush, got %v (err=%v)", entries, err)
 	}
@@ -297,6 +300,7 @@ func TestResultOutbox_FlushMixedSuccessFailSuccess(t *testing.T) {
 		return nil
 	}, nil)
 
+	settleDisk(o)
 	if want := []string{"cmd-1", "cmd-2", "cmd-3"}; !reflect.DeepEqual(attempted, want) {
 		t.Fatalf("flush attempted %v, want all three oldest-first %v", attempted, want)
 	}
@@ -336,8 +340,23 @@ func mustPut(t *testing.T, o *resultOutbox, r websocket.CommandResult) {
 
 // ackOnSocket is the server's ack for a frame that carried the stored result.
 func ackOnSocket(o *resultOutbox, id string) {
-	o.offer(id)
-	o.Ack(id)
+	meta, _ := o.lookup(id)
+	o.Ack(id, meta.gen)
+	settleDisk(o)
+}
+
+// settleDisk waits until the files of answered entries are gone.
+func settleDisk(o *resultOutbox) { o.lockDisk(); o.disk.Unlock() }
+
+// storedGen is what the websocket client learns when it sends r.
+func storedGen(t *testing.T, o *resultOutbox, r websocket.CommandResult) uint64 {
+	t.Helper()
+	r.Type = "command_result"
+	_, data, err := websocket.EncodeResultForWire(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o.Stored(r, data)
 }
 
 func replayedIDs(o *resultOutbox) []string {
@@ -418,7 +437,7 @@ func TestAckDeletesEntry(t *testing.T) {
 	mustPut(t, o, testResult(testUUID(1)))
 	mustPut(t, o, testResult(testUUID(2)))
 	ackOnSocket(o, testUUID(1))
-	o.Ack("never-stored")
+	o.Ack("never-stored", 1)
 	if got := replayedIDs(o); !reflect.DeepEqual(got, []string{testUUID(2)}) {
 		t.Fatalf("replay sent %v, want only the unacknowledged result", got)
 	}
@@ -439,12 +458,12 @@ func TestAckGenerationLeavesANewerEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o.loadLocked() // a replay's rescan keeps generations
-	o.AckGeneration(testUUID(1), first)
+	o.scan() // a replay's rescan keeps generations
+	o.Ack(testUUID(1), first)
 	if !o.has(testUUID(1)) {
 		t.Fatal("an answer to the first content deleted the second")
 	}
-	o.AckGeneration(testUUID(1), second)
+	o.Ack(testUUID(1), second)
 	if o.has(testUUID(1)) {
 		t.Fatal("the entry survived its own acknowledgement")
 	}
@@ -574,12 +593,13 @@ func TestNoDurableRootKeepsTodaysBehaviour(t *testing.T) {
 	if o.maxPending != 20 || o.maxAge != 48*time.Hour {
 		t.Fatalf("limits = %d / %v, want 20 / 48h", o.maxPending, o.maxAge)
 	}
-	if !o.Enqueue(testResult(testUUID(1))) || o.offer(testUUID(1)) {
+	if !o.Enqueue(testResult(testUUID(1))) || storedGen(t, o, testResult(testUUID(1))) != 0 {
 		t.Fatal("a failed send must still reach the outbox, and not count as kept until acknowledged")
 	}
 	if got := replayedIDs(o); len(got) != 1 {
 		t.Fatalf("replay sent %v", got)
 	}
+	settleDisk(o)
 	if left := jsonFilesIn(t, o.dir); len(left) != 0 {
 		t.Fatalf("%v left after a successful send", left)
 	}
@@ -685,12 +705,12 @@ func TestDamagedEntryMovedAsideOthersReplayed(t *testing.T) {
 		return len(m)
 	}
 	reopened.nowFn = time.Now
-	reopened.loadLocked()
+	reopened.scan()
 	if n := count(); n != damagedEntryMax {
 		t.Fatalf("%d damaged entries kept, want %d", n, damagedEntryMax)
 	}
 	reopened.nowFn = func() time.Time { return time.Now().Add(resultOutboxMaxAge + time.Hour) }
-	reopened.loadLocked()
+	reopened.scan()
 	if n := count(); n != 0 {
 		t.Fatalf("%d damaged entries kept past the age limit", n)
 	}
@@ -808,24 +828,64 @@ func TestReplayDoesNotHoldTheLock(t *testing.T) {
 	}
 }
 
-// An ack names only the command id. One that arrives before the stored result
-// was handed to the socket is for an earlier frame (a backup's "started").
-func TestAckBeforeTheResultWasOfferedKeepsIt(t *testing.T) {
+// An ack names only the command id. The websocket client settles an entry only
+// with the generation its answered frames carried, which it gets here by
+// content: other content under the same id carries none.
+func TestStoredKnowsAnEntryByItsContent(t *testing.T) {
 	o := newTestResultOutbox(t)
-	mustPut(t, o, testResult(testUUID(1)))
-	o.Ack(testUUID(1))
-	o.Reject(testUUID(1))
-	if !o.has(testUUID(1)) {
-		t.Fatal("an answer to an earlier frame deleted a result that was never sent")
+	id := testUUID(1)
+	// A struct encodes in field order, and decoded from disk in key order.
+	body := struct{ B, A int }{1, 2}
+	first := testResult(id)
+	first.Result = body
+	if n := storedGen(t, o, first); n != 0 {
+		t.Fatalf("generation %d for a result that is not stored", n)
 	}
-	o.offer(testUUID(1))
-	mustPut(t, o, testResult(testUUID(1))) // new content, not offered yet
-	o.Ack(testUUID(1))
-	if !o.has(testUUID(1)) {
+	mustPut(t, o, first)
+	gen := storedGen(t, o, first)
+	if gen == 0 {
+		t.Fatal("the stored result is not known by its content")
+	}
+	fromDisk, ok := o.Get(id)
+	if !ok || storedGen(t, o, fromDisk) != gen {
+		t.Fatal("the result as a replay sends it is not known as the stored one")
+	}
+	if storedGen(t, o, first) != gen {
+		t.Fatal("reading the entry made the original unknown")
+	}
+
+	started := testResult(id)
+	started.Result = map[string]any{"started": true}
+	interim := first
+	interim.Interim = true
+	if storedGen(t, o, started) != 0 || storedGen(t, o, interim) != 0 {
+		t.Fatal("other content, or an interim reply, passes for the stored result")
+	}
+
+	// New content: the answer to the previous one is not its answer.
+	mustPut(t, o, testResult(id))
+	if storedGen(t, o, first) != 0 {
+		t.Fatal("the replaced content still counts as stored")
+	}
+	o.Ack(id, gen)
+	o.Reject(id, gen)
+	o.Ack(id, 0)
+	if !o.has(id) {
 		t.Fatal("the answer to the previous content deleted the new one")
 	}
-	ackOnSocket(o, testUUID(1))
-	if o.has(testUUID(1)) {
+
+	// Without its output it is still the same result, sent either way.
+	gen = storedGen(t, o, testResult(id))
+	o.maxBytes = 1
+	o.lockDisk()
+	o.enforceBounds(id)
+	o.disk.Unlock()
+	stripped, ok := o.Get(id)
+	if !ok || stripped.Result != nil || storedGen(t, o, stripped) != gen || storedGen(t, o, testResult(id)) != gen {
+		t.Fatalf("stripped entry = %+v (%v), no longer known", stripped, ok)
+	}
+	o.Ack(id, gen)
+	if o.has(id) {
 		t.Fatal("its own ack left it")
 	}
 }
@@ -833,9 +893,9 @@ func TestAckBeforeTheResultWasOfferedKeepsIt(t *testing.T) {
 func TestRejectedResultIsMovedAside(t *testing.T) {
 	o := newTestResultOutbox(t)
 	mustPut(t, o, testResult(testUUID(1)))
-	o.offer(testUUID(1))
+	settleDisk(o)
 	o.nowFn = time.Now
-	o.Reject(testUUID(1))
+	o.Reject(testUUID(1), storedGen(t, o, testResult(testUUID(1))))
 	if o.has(testUUID(1)) || o.total != 0 {
 		t.Fatal("a result the server cannot parse would be replayed on every connect")
 	}

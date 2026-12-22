@@ -67,13 +67,14 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 			return
 		}
 		defer func() { _ = conn.Close() }()
+		// mu also keeps the writes to a connection apart.
 		f.mu.Lock()
-		f.conns = append(f.conns, conn)
-		f.mu.Unlock()
 		_ = conn.WriteJSON(map[string]any{"type": "connected"})
 		for _, frame := range f.send {
 			_ = conn.WriteJSON(frame)
 		}
+		f.conns = append(f.conns, conn)
+		f.mu.Unlock()
 		for {
 			_, raw, err := conn.ReadMessage()
 			if err != nil {
@@ -86,15 +87,14 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 			f.mu.Lock()
 			f.wsFrames = append(f.wsFrames, res)
 			f.wsAt = append(f.wsAt, time.Now())
-			acks, reject := f.acks, f.reject
-			f.mu.Unlock()
-			if acks {
+			if f.acks {
 				_ = conn.WriteJSON(map[string]any{"type": "ack", "commandId": res.CommandID})
 			}
-			if reject {
+			if f.reject {
 				_ = conn.WriteJSON(map[string]any{"type": "error", "code": "INVALID_MESSAGE",
 					"messageType": "command_result", "commandId": res.CommandID})
 			}
+			f.mu.Unlock()
 		}
 	}))
 	t.Cleanup(f.Close)
@@ -158,19 +158,27 @@ func newDeliveryHeartbeat(t *testing.T, url, root string, run func() tools.Comma
 	}
 	h := newResultSubmitHeartbeat(url)
 	h.resultOutbox = newResultOutbox(root)
+	settleDisk(h.resultOutbox) // load it, as openResultOutbox does
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
 	h.seenCommands = make(map[string]time.Time)
 	h.accepting.Store(true)
 	return h
 }
 
-// connectWS starts a real websocket client for h and waits for the socket.
-func connectWS(t *testing.T, h *Heartbeat, url string) *websocket.Client {
-	t.Helper()
+// newDeliveryClient returns a real websocket client for h that dials url without
+// delay once started.
+func newDeliveryClient(h *Heartbeat, url string) *websocket.Client {
 	window := time.Duration(0)
 	ws := websocket.New(&websocket.Config{ServerURL: url, AgentID: "a", AuthToken: secmem.NewSecureString("t"),
 		StartDialWindow: noStartDialJitter(), FirstReconnectWindow: &window}, h.HandleCommand)
 	h.SetWebSocketClient(ws)
+	return ws
+}
+
+// connectWS starts a real websocket client for h and waits for the socket.
+func connectWS(t *testing.T, h *Heartbeat, url string) *websocket.Client {
+	t.Helper()
+	ws := newDeliveryClient(h, url)
 	go ws.Start()
 	t.Cleanup(ws.Stop)
 	awaitCond(t, "the websocket to connect", ws.IsConnected)
@@ -211,8 +219,7 @@ func TestResultIsStoredBeforeAnyHandOff(t *testing.T) {
 	}
 
 	// The same for a command from a heartbeat response.
-	h.resultOutbox.offer(testUUID(1))
-	h.resultOutbox.Ack(testUUID(1))
+	ackOnSocket(h.resultOutbox, testUUID(1))
 	delete(h.seenCommands, testUUID(1))
 	h.processCommand(Command{ID: testUUID(1), Type: deliveryTestType})
 	if !<-stored {
@@ -314,6 +321,7 @@ func TestRest404DeletesAndCounts(t *testing.T) {
 	api := newFakeAPI(t, false, restStatus(404, `{"error":"Command not found"}`))
 	h := newDeliveryHeartbeat(t, api.URL, filepath.Join(t.TempDir(), "outbox"), completed)
 	h.processCommand(Command{ID: testUUID(1), Type: deliveryTestType})
+	settleDisk(h.resultOutbox)
 	if left := jsonFilesIn(t, h.resultOutbox.dir); len(left) != 0 {
 		t.Fatalf("outbox = %v, want the unknown command's result dropped", left)
 	}
@@ -358,8 +366,8 @@ func TestRestTwin404KeepsEntryUntilTheWebsocketAck(t *testing.T) {
 	if !h.resultOutbox.has(testUUID(1)) {
 		t.Fatal("a REST 404 deleted a result the websocket had not acknowledged")
 	}
-	h.resultOutbox.offer(testUUID(1))
-	h.onResultAcked(testUUID(1))
+	meta, _ := h.resultOutbox.lookup(testUUID(1))
+	h.onResultAcked(testUUID(1), meta.gen)
 	if h.resultOutbox.has(testUUID(1)) {
 		t.Fatal("the websocket ack did not delete it")
 	}
@@ -442,10 +450,9 @@ func TestDiskFullOnResultWrite_DeliveredDirectly_JournalKept(t *testing.T) {
 	if left := jsonFilesIn(t, journal); len(left) != 1 {
 		t.Fatalf("journal = %v, want the entry kept while nothing proves delivery", left)
 	}
-	h.onResultAcked(testUUID(1))
-	if left := jsonFilesIn(t, journal); len(left) != 0 {
-		t.Fatalf("journal = %v after the ack; the next start would report a finished command interrupted", left)
-	}
+	h.onResultAcked(testUUID(1), 0)
+	awaitCond(t, "the journal entry to go; else the next start reports a finished command interrupted",
+		func() bool { return len(jsonFilesIn(t, journal)) == 0 })
 }
 
 // The same, with the acknowledgement overtaking the hand-off.
@@ -516,7 +523,7 @@ func TestBackupAdmissionReplyDoesNotStandInForTheOutcome(t *testing.T) {
 			t.Run(cmdType+stdout, func(t *testing.T) {
 				h := newDeliveryHeartbeat(t, "http://127.0.0.1:1", filepath.Join(t.TempDir(), "outbox"), nil)
 				cmd := Command{ID: testUUID(1), Type: cmdType}
-				reply := toWSCommandResult(cmd.ID, tools.CommandResult{Status: "completed", Stdout: stdout})
+				reply := wsResultOf(cmd, tools.CommandResult{Status: "completed", Stdout: stdout})
 				receipt := h.storeResult(cmd, reply, true)
 				if h.resultOutbox.has(cmd.ID) {
 					t.Fatal("an admission reply was stored as a result")
@@ -534,7 +541,7 @@ func TestBackupAdmissionReplyDoesNotStandInForTheOutcome(t *testing.T) {
 					t.Fatalf("stored = %+v (%v), want the outcome kept", got, ok)
 				}
 
-				outcome := toWSCommandResult(cmd.ID, tools.CommandResult{Status: "completed", Stdout: `{"snapshotId":"s1"}`})
+				outcome := wsResultOf(cmd, tools.CommandResult{Status: "completed", Stdout: `{"snapshotId":"s1"}`})
 				if r := h.storeResult(cmd, outcome, true); r.gen == 0 {
 					t.Fatal("a synchronous outcome was not stored")
 				}

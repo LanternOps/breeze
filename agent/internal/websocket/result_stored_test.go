@@ -2,7 +2,11 @@ package websocket
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,39 +16,56 @@ import (
 // until OnResultAcked (#14621).
 type fakeResultStore struct {
 	mu       sync.Mutex
-	entries  map[string]CommandResult
+	entries  map[string]storedForTest
+	nextGen  uint64
 	loads    int
 	acked    []string
 	rejected []string
 }
 
+type storedForTest struct {
+	result CommandResult
+	gen    uint64
+}
+
 func attachStore(c *Client, results ...CommandResult) *fakeResultStore {
-	s := &fakeResultStore{entries: map[string]CommandResult{}}
+	s := &fakeResultStore{entries: map[string]storedForTest{}}
 	for _, r := range results {
-		s.entries[r.CommandID] = r
+		s.put(r)
 	}
-	drop := func(id string, list *[]string) {
+	settle := func(id string, gen uint64, list *[]string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		*list = append(*list, id)
-		delete(s.entries, id)
+		if s.entries[id].gen == gen {
+			delete(s.entries, id)
+		}
 	}
-	c.OnResultAcked = func(id string) { drop(id, &s.acked) }
-	c.OnResultRejected = func(id string) { drop(id, &s.rejected) }
-	c.HasStoredResult = func(id string) bool {
+	c.OnResultAcked = func(id string, gen uint64) { settle(id, gen, &s.acked) }
+	c.OnResultRejected = func(id string, gen uint64) { settle(id, gen, &s.rejected) }
+	c.StoredResult = func(r CommandResult, _ []byte) uint64 {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		_, ok := s.entries[id]
-		return ok
+		if e, ok := s.entries[r.CommandID]; ok && reflect.DeepEqual(e.result, r) {
+			return e.gen
+		}
+		return 0
 	}
 	c.LoadStoredResult = func(id string) (CommandResult, bool) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.loads++
-		r, ok := s.entries[id]
-		return r, ok
+		e, ok := s.entries[id]
+		return e.result, ok
 	}
 	return s
+}
+
+func (s *fakeResultStore) put(r CommandResult) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextGen++
+	s.entries[r.CommandID] = storedForTest{r, s.nextGen}
 }
 
 func (s *fakeResultStore) holds(id string) bool {
@@ -60,7 +81,7 @@ func transmit(c *Client) []CommandResult {
 	for {
 		select {
 		case res := <-c.resultChan:
-			c.resends.dequeued(res.result.CommandID, true)
+			c.resends.dequeued(res.result.CommandID, res.storedGen, true)
 			out = append(out, res.result)
 		default:
 			return out
@@ -85,10 +106,8 @@ func TestTrackerResendsFromDiskEntry(t *testing.T) {
 		t.Fatalf("the tracker holds a copy of a stored result: %+v, %d bytes", e.result, total)
 	}
 
-	s.mu.Lock()
 	r.Stdout = "as stored"
-	s.entries["cmd-1"] = r
-	s.mu.Unlock()
+	s.put(r)
 	c.handleServerErrorFrame(processingFailedFrame("cmd-1"))
 	waitFor(t, "the resend", func() bool { return len(c.resultChan) == 1 })
 	if got := transmit(c); got[0].Stdout != "as stored" {
@@ -160,12 +179,12 @@ func TestAckClearsTrackerAndOutbox(t *testing.T) {
 	if c.resends.tracked("cmd-1") || s.holds("cmd-1") {
 		t.Fatal("the ack left the record or the stored entry behind")
 	}
-	// An ack with no record (aged out, or sent by the previous process) still
-	// reaches the owner.
-	s.entries["cmd-2"] = CommandResult{CommandID: "cmd-2"}
+	// An ack with no record (aged out) is no proof of what it answers. The next
+	// connect sends the result again, and its ack counts then.
+	s.put(CommandResult{CommandID: "cmd-2"})
 	c.handleAckFrame(ackFrame("cmd-2"))
-	if s.holds("cmd-2") {
-		t.Fatal("an ack for an untracked id did not reach the owner")
+	if !s.holds("cmd-2") {
+		t.Fatal("an ack for a frame this client has no record of deleted a stored result")
 	}
 }
 
@@ -197,7 +216,7 @@ func TestAckForAnEarlierFrameDoesNotSettleALaterOne(t *testing.T) {
 
 	// Both written before the first answer; the server answers one with an
 	// error, one with an ack.
-	s.entries["cmd-1"] = outcome
+	s.put(outcome)
 	send(outcome)
 	send(outcome)
 	transmit(c)
@@ -211,7 +230,7 @@ func TestAckForAnEarlierFrameDoesNotSettleALaterOne(t *testing.T) {
 	}
 
 	// Frames written to a socket that is gone are never answered.
-	s.entries["cmd-1"] = outcome
+	s.put(outcome)
 	send(outcome)
 	transmit(c)
 	c.resends.connectionReset()
@@ -251,5 +270,302 @@ func TestDuplicateMarkerIsNotSent(t *testing.T) {
 	}
 	if handed != 1 {
 		t.Fatalf("handed off %d times, want 1", handed)
+	}
+}
+
+// Whatever became of the outcome's own frame, the answer to the "started" reply
+// under the same id must not delete the stored outcome.
+func TestAnswerToAnotherFrameNeverSettlesTheStoredResult(t *testing.T) {
+	reply := CommandResult{Type: "command_result", CommandID: "cmd-1", Status: "completed", Stdout: "started"}
+	outcome := CommandResult{Type: "command_result", CommandID: "cmd-1", Status: "failed"}
+	invalid := []byte(`{"type":"error","code":"INVALID_MESSAGE","messageType":"command_result","commandId":"cmd-1"}`)
+	budget := []byte(`{"type":"error","code":"MESSAGE_RATE_BUDGET_EXCEEDED","messageType":"command_result","commandId":"cmd-1"}`)
+	send := func(t *testing.T, c *Client, r CommandResult) {
+		t.Helper()
+		if err := c.SendResult(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bothWritten := func(t *testing.T, c *Client) {
+		send(t, c, reply)
+		send(t, c, outcome)
+		transmit(c)
+	}
+	for name, run := range map[string]func(t *testing.T, c *Client){
+		"the outcome was refused by a full channel": func(t *testing.T, c *Client) {
+			send(t, c, reply)
+			transmit(c)
+			for len(c.resultChan) < cap(c.resultChan) {
+				c.resultChan <- outboundResult{}
+			}
+			if c.SendResult(outcome) == nil {
+				t.Fatal("setup: the channel is not full")
+			}
+		},
+		"the outcome was written to an earlier connection": func(t *testing.T, c *Client) {
+			send(t, c, outcome)
+			transmit(c)
+			c.resends.connectionReset()
+			send(t, c, reply)
+			transmit(c)
+		},
+		"nothing was written to this connection": func(t *testing.T, c *Client) {
+			send(t, c, outcome)
+			transmit(c)
+			c.resends.connectionReset()
+		},
+		"the outcome never went out": func(t *testing.T, c *Client) {
+			send(t, c, outcome)
+			res := <-c.resultChan
+			c.resends.dequeued("cmd-1", res.storedGen, false)
+			send(t, c, reply)
+			transmit(c)
+		},
+		"the record of the reply gave way to other results": func(t *testing.T, c *Client) {
+			send(t, c, reply)
+			transmit(c)
+			for i := range 17 { // past the byte cap
+				send(t, c, CommandResult{Type: "command_result", CommandID: fmt.Sprintf("http-req-%d", i), Status: "completed", Stdout: strings.Repeat("x", 1<<20)})
+			}
+			send(t, c, outcome)
+			transmit(c)
+		},
+		"the attempts were used up while the reply waits for its answer": func(t *testing.T, c *Client) {
+			send(t, c, reply)
+			transmit(c)
+			for range resultResendMaxAttempts + 1 {
+				send(t, c, reply)
+				transmit(c)
+				c.handleServerErrorFrame(processingFailedFrame("cmd-1"))
+				c.resends.mu.Lock()
+				if e := c.resends.entries["cmd-1"]; e != nil && e.timer != nil {
+					e.timer.Stop() // the test sends in its place
+					e.timer = nil
+				}
+				c.resends.mu.Unlock()
+			}
+			send(t, c, outcome)
+			transmit(c)
+		},
+		"one of the two could not be recorded": func(t *testing.T, c *Client) {
+			bothWritten(t, c)
+			c.handleServerErrorFrame(processingFailedFrame("cmd-1"))
+		},
+		"one of the two was dropped": func(t *testing.T, c *Client) {
+			bothWritten(t, c)
+			c.handleServerErrorFrame(budget)
+		},
+		"one of the two was refused": func(t *testing.T, c *Client) {
+			bothWritten(t, c)
+			c.handleServerErrorFrame(invalid)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newUnconnectedResendClient(time.Hour)
+			s := attachStore(c, outcome)
+			run(t, c)
+			c.handleAckFrame(ackFrame("cmd-1"))
+			if !s.holds("cmd-1") {
+				t.Fatal("the outcome is gone without an answer of its own")
+			}
+			for len(c.resultChan) > 0 {
+				<-c.resultChan
+			}
+			c.resends.connectionReset()
+			send(t, c, outcome)
+			transmit(c)
+			c.handleAckFrame(ackFrame("cmd-1"))
+			if s.holds("cmd-1") {
+				t.Fatal("its own ack did not settle it")
+			}
+		})
+	}
+}
+
+// No answer comes for a frame that was never written, so none is waited for.
+func TestUnwrittenFrameDoesNotBlockTheAck(t *testing.T) {
+	c := newUnconnectedResendClient(time.Hour)
+	r := CommandResult{Type: "command_result", CommandID: "cmd-1", Status: "completed"}
+	s := attachStore(c, r)
+	for _, written := range []bool{false, true} {
+		if err := c.SendResult(r); err != nil {
+			t.Fatal(err)
+		}
+		res := <-c.resultChan
+		c.resends.dequeued("cmd-1", res.storedGen, written)
+	}
+	c.handleAckFrame(ackFrame("cmd-1"))
+	if s.holds("cmd-1") {
+		t.Fatal("the ack of the frame that went out did not settle the result")
+	}
+}
+
+// The outcome went into the channel before the "started" reply, and its write
+// failed. The reply still queued is no reason to skip the outcome's replay.
+func TestReplaySendsAnOutcomeWhoseFrameWasLost(t *testing.T) {
+	c := newUnconnectedResendClient(time.Hour)
+	outcome := CommandResult{Type: "command_result", CommandID: "cmd-1", Status: "failed"}
+	attachStore(c, outcome)
+	for _, r := range []CommandResult{outcome, {Type: "command_result", CommandID: "cmd-1", Status: "completed", Stdout: "started"}} {
+		if err := c.SendResult(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res := <-c.resultChan
+	c.resends.dequeued("cmd-1", res.storedGen, true)
+	c.resends.connectionReset()
+	if err := c.ReplayResult(outcome); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range transmit(c) {
+		if r.Status == "failed" {
+			return
+		}
+	}
+	t.Fatal("the outcome was not sent on the new connection")
+}
+
+// Random orders of sends, writes, answers and reconnects for one id that has an
+// interim reply and up to three results. A stored result never goes before it
+// was answered for, and a reconnect always puts it on its way again.
+func TestAnswersInAnyOrderNeverLoseAStoredResult(t *testing.T) {
+	invalid := []byte(`{"type":"error","code":"INVALID_MESSAGE","messageType":"command_result","commandId":"cmd-1"}`)
+	budget := []byte(`{"type":"error","code":"MESSAGE_RATE_BUDGET_EXCEEDED","messageType":"command_result","commandId":"cmd-1"}`)
+	type answer struct {
+		frame   []byte
+		final   bool
+		content int
+	}
+	run := func(t *testing.T, seed uint64, maxBytes int) {
+		rng := rand.New(rand.NewPCG(seed, 7))
+		c := newUnconnectedResendClient(time.Hour)
+		c.resends.maxBytes = maxBytes
+		s := attachStore(c)
+		content := func(n int) CommandResult { // 0 is the interim reply
+			return CommandResult{Type: "command_result", CommandID: "cmd-1", Status: "completed", ExitCode: n, Interim: n == 0}
+		}
+		var steps []string
+		var written []int // unanswered on this connection
+		var answers []answer
+		answered := map[int]bool{}
+		last := 0
+		for range 30 {
+			step := rng.IntN(11)
+			steps = append(steps, fmt.Sprint(step))
+			switch step {
+			case 0:
+				_ = c.SendResult(content(0))
+			case 1:
+				if last < 3 {
+					last++
+					s.put(content(last))
+					_ = c.SendResult(content(last))
+				}
+			case 2:
+				if last > 0 && s.holds("cmd-1") {
+					_ = c.ReplayResult(content(last))
+				}
+			case 3, 4: // the write pump
+				if len(c.resultChan) > 0 {
+					res := <-c.resultChan
+					c.resends.dequeued(res.result.CommandID, res.storedGen, true)
+					if res.result.CommandID == "cmd-1" {
+						written = append(written, res.result.ExitCode)
+					}
+				}
+			case 5, 6: // the server, in any order
+				if len(written) > 0 {
+					i := rng.IntN(len(written))
+					n := written[i]
+					written = slices.Delete(written, i, i+1)
+					switch rng.IntN(6) {
+					case 0, 1:
+						answers = append(answers, answer{ackFrame("cmd-1"), true, n})
+					case 2:
+						answers = append(answers, answer{processingFailedFrame("cmd-1"), false, n})
+					case 3:
+						answers = append(answers, answer{invalid, true, n})
+					case 4:
+						answers = append(answers, answer{budget, false, n})
+					}
+				}
+			case 7, 8: // the read pump
+				if len(answers) > 0 {
+					a := answers[0]
+					answers = answers[1:]
+					answered[a.content] = answered[a.content] || a.final
+					if strings.Contains(string(a.frame), `"ack"`) {
+						c.handleAckFrame(a.frame)
+					} else {
+						c.handleServerErrorFrame(a.frame)
+					}
+				}
+			case 9: // a reconnect and its replay
+				written, answers = nil, nil
+				c.resends.connectionReset()
+				if last > 0 && s.holds("cmd-1") {
+					_ = c.ReplayResult(content(last))
+					onItsWay := false
+					for range len(c.resultChan) {
+						res := <-c.resultChan
+						onItsWay = onItsWay || (res.result.CommandID == "cmd-1" && res.result.ExitCode == last)
+						c.resultChan <- res
+					}
+					if !onItsWay {
+						t.Fatalf("seed %d: result %d is not sent on the new connection (steps %v)", seed, last, steps)
+					}
+				}
+			case 10:
+				_ = c.SendResult(CommandResult{Type: "command_result", CommandID: "mon-1", Status: "completed"})
+			}
+			if last > 0 && !answered[last] && !s.holds("cmd-1") {
+				t.Fatalf("seed %d: result %d is gone without an answer (steps %v)", seed, last, steps)
+			}
+		}
+	}
+	for name, maxBytes := range map[string]int{"plenty of memory": resultResendMaxBytes, "no memory for copies": 1} {
+		t.Run(name, func(t *testing.T) {
+			for seed := range uint64(3_000) {
+				run(t, seed, maxBytes)
+			}
+		})
+	}
+}
+
+// A replay on a live connection skips what is already on its way there.
+func TestReplayResultSkipsAFrameStillUnanswered(t *testing.T) {
+	c := newUnconnectedResendClient(time.Hour)
+	r := CommandResult{Type: "command_result", CommandID: "cmd-1", Status: "completed"}
+	s := attachStore(c, r)
+	replay := func(want int, when string) {
+		t.Helper()
+		if err := c.ReplayResult(r); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(transmit(c)); n != want {
+			t.Fatalf("%s: %d frames, want %d", when, n, want)
+		}
+	}
+	replay(1, "first")
+	replay(0, "unanswered")
+	c.resends.dropped("cmd-1")
+	replay(1, "dropped by the server")
+	c.resends.connectionReset()
+	replay(1, "on a new connection")
+	r.Stdout = "new content"
+	s.put(r)
+	replay(1, "other content")
+
+	if err := c.ReplayResult(r); err != nil || len(c.resultChan) != 0 {
+		t.Fatalf("sent again: %v", err)
+	}
+	unstored := CommandResult{Type: "command_result", CommandID: "mon-1", Status: "completed"}
+	for range 2 {
+		if err := c.ReplayResult(unstored); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(c.resultChan) != 2 {
+		t.Fatal("a result that is not kept until acknowledged was skipped")
 	}
 }

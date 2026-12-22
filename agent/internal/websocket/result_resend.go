@@ -54,8 +54,12 @@ const (
 	// Memory bounds. A record normally lives for one round-trip (the ack
 	// clears it), so the caps only matter when acks stop arriving. A single
 	// result frame is at most ~wire.CommandResultBudget (≈1 MB), so the byte
-	// cap, not the entry cap, is the binding one for large results.
-	resultResendMaxEntries = 256
+	// cap, not the entry cap, is the binding one for large results. It costs
+	// the oldest records their copy of the result, not the record: that also
+	// counts the frames an answer is still to come for, and forgetting one of
+	// those would let its ack pass for that of a later frame. A record without
+	// a copy is tiny, so the entry cap is out of the way of any real load.
+	resultResendMaxEntries = 4096
 	resultResendMaxBytes   = 16 << 20
 	// resultResendTTL is measured from the most recent send, so a record in
 	// the middle of its resend schedule (≤ ~80s) never ages out.
@@ -86,10 +90,13 @@ func resultResendDelay(attempt int) time.Duration {
 // sentResult is one command result the agent sent and has not yet seen
 // acknowledged.
 type sentResult struct {
-	// result and size are zero when stored is true.
-	result   CommandResult
-	size     int
+	// result and size are zero when stored or copyGone is true.
+	result CommandResult
+	size   int
+	// stored: the owner has the result on disk. copyGone: this held a copy, and
+	// dropped it to stay within the byte cap or after the last attempt.
 	stored   bool
+	copyGone bool
 	lastSent time.Time
 	// queued and written count the frames for this id that wait in the send
 	// channel, and that went out on the current connection with no answer yet.
@@ -98,6 +105,14 @@ type sentResult struct {
 	// answer to the first must not settle the second.
 	queued  int
 	written int
+	// queuedGen and writtenGen are the newest generation of the owner's stored
+	// result (Client.StoredResult) that those frames carry, 0 when none does.
+	// Only frames written on this connection and answered with an ack settle
+	// it. mixed: the written frames do not all carry the same one, so an
+	// answer other than an ack may be for any of them.
+	queuedGen  uint64
+	writtenGen uint64
+	mixed      bool
 	// resends counts resends already scheduled for this command id. Kept across
 	// re-records (the resend itself, an outbox flush) so the cap holds.
 	resends int
@@ -139,8 +154,10 @@ func newSentResultTracker() *sentResultTracker {
 // record notes that result (size bytes on the wire) is being queued for
 // sending, and reports whether it created a new record (false when it
 // refreshed an existing one). Re-recording an id refreshes its result and send
-// time but keeps its resend count and any scheduled resend.
-func (t *sentResultTracker) record(result CommandResult, size int) (created bool) {
+// time but keeps its resend count and any scheduled resend. gen is the
+// generation under which the owner has this result on disk; then no copy is
+// held here, and a resend reads it from there. 0: it has not.
+func (t *sentResultTracker) record(result CommandResult, size int, gen uint64) (created bool) {
 	id := result.CommandID
 	if t == nil || id == "" {
 		return false
@@ -151,51 +168,78 @@ func (t *sentResultTracker) record(result CommandResult, size int) (created bool
 	now := t.now()
 	t.pruneExpiredLocked(now)
 
-	if e, ok := t.entries[id]; ok {
-		t.totalBytes += size - e.size
-		e.result = result
-		e.size = size
-		e.stored = false
-		e.lastSent = now
-		e.queued++
-	} else {
-		t.entries[id] = &sentResult{result: result, size: size, lastSent: now, queued: 1}
-		t.totalBytes += size
-		created = true
+	if gen > 0 {
+		result, size = CommandResult{}, 0
 	}
+	e, ok := t.entries[id]
+	if !ok {
+		e, created = &sentResult{}, true
+		t.entries[id] = e
+	}
+	t.totalBytes += size - e.size
+	e.result, e.size, e.stored, e.copyGone = result, size, gen > 0, false
+	e.lastSent = now
+	e.queued++
+	e.queuedGen = max(e.queuedGen, gen)
 
-	for len(t.entries) > 1 && (len(t.entries) > t.maxEntries || t.totalBytes > t.maxBytes) {
-		oldestID := ""
-		var oldest *sentResult
-		for k, e := range t.entries {
-			if k == id {
-				continue
-			}
-			if oldest == nil || e.lastSent.Before(oldest.lastSent) {
-				oldestID, oldest = k, e
-			}
+	for t.totalBytes > t.maxBytes {
+		oldest := t.oldestLocked(func(k string, e *sentResult) bool { return k != id && e.size > 0 })
+		if oldest == "" {
+			break // the newest alone; it is kept
 		}
-		if oldest.timer != nil {
-			log.Warn("dropping a scheduled command result resend to stay within the resend buffer bounds",
-				"commandId", oldestID)
-		}
-		t.removeLocked(oldestID)
+		t.dropCopyLocked(oldest)
+	}
+	for len(t.entries) > max(t.maxEntries, 1) {
+		oldest := t.oldestLocked(func(k string, _ *sentResult) bool { return k != id })
+		t.warnResendLost(oldest)
+		t.removeLocked(oldest)
 	}
 	return created
 }
 
-// releaseCopy drops the in-memory copy of id's result: its owner has it on
-// disk, and a resend reads it from there.
-func (t *sentResultTracker) releaseCopy(id string) {
-	if t == nil {
-		return
+// oldestLocked returns the id of the record sent longest ago among those that
+// match, or "".
+func (t *sentResultTracker) oldestLocked(match func(id string, e *sentResult) bool) string {
+	oldestID := ""
+	var oldest *sentResult
+	for id, e := range t.entries {
+		if match(id, e) && (oldest == nil || e.lastSent.Before(oldest.lastSent)) {
+			oldestID, oldest = id, e
+		}
+	}
+	return oldestID
+}
+
+// dropCopyLocked gives up the resends of id's result but keeps count of its
+// frames.
+func (t *sentResultTracker) dropCopyLocked(id string) {
+	t.warnResendLost(id)
+	e := t.entries[id]
+	if e.timer != nil {
+		e.timer.Stop()
+		e.timer = nil
+	}
+	t.totalBytes -= e.size
+	e.result, e.size, e.copyGone = CommandResult{}, 0, true
+}
+
+func (t *sentResultTracker) warnResendLost(id string) {
+	if t.entries[id].timer != nil {
+		log.Warn("dropping a scheduled command result resend to stay within the resend buffer bounds",
+			"commandId", id)
+	}
+}
+
+// onItsWay reports whether a frame with the stored result of generation gen
+// waits in the send channel, or for its answer on the current connection.
+func (t *sentResultTracker) onItsWay(id string, gen uint64) bool {
+	if t == nil || gen == 0 {
+		return false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if e, ok := t.entries[id]; ok {
-		t.totalBytes -= e.size
-		e.result, e.size, e.stored = CommandResult{}, 0, true
-	}
+	e, ok := t.entries[id]
+	return ok && ((e.queued > 0 && e.queuedGen == gen) || (e.written > 0 && e.writtenGen == gen))
 }
 
 // refused undoes record for a result that could not be queued.
@@ -209,12 +253,14 @@ func (t *sentResultTracker) refused(id string, created bool) {
 		t.removeLocked(id)
 	} else if e, ok := t.entries[id]; ok && e.queued > 0 {
 		e.queued--
+		e.queuedGen = 0 // as in dequeued
 	}
 }
 
-// dequeued notes that a queued frame for id left the send channel: about to be
-// written to the current connection, or not.
-func (t *sentResultTracker) dequeued(id string, written bool) {
+// dequeued notes that a queued frame for id, carrying the stored result of
+// generation gen, left the send channel: about to be written to the current
+// connection, or not.
+func (t *sentResultTracker) dequeued(id string, gen uint64, written bool) {
 	if t == nil {
 		return
 	}
@@ -227,9 +273,20 @@ func (t *sentResultTracker) dequeued(id string, written bool) {
 	if e.queued > 0 {
 		e.queued--
 	}
-	if written {
-		e.written++
+	if e.queued == 0 || gen == e.queuedGen {
+		// It may have been the only frame with that content; a replay may send
+		// it once more.
+		e.queuedGen = 0
 	}
+	if !written {
+		return
+	}
+	if e.written == 0 {
+		e.writtenGen, e.mixed = gen, false
+	} else if gen != e.writtenGen {
+		e.writtenGen, e.mixed = max(gen, e.writtenGen), true
+	}
+	e.written++
 }
 
 // connectionReset forgets which frames await an answer: none will arrive on a
@@ -241,31 +298,56 @@ func (t *sentResultTracker) connectionReset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, e := range t.entries {
-		e.written = 0
+		e.written, e.writtenGen, e.mixed = 0, 0, false
 	}
 }
 
-// ack handles a final answer to one frame for id (an acknowledgement, or a
-// definitive rejection). It reports whether the id is settled: no other frame
-// for it is queued or awaits an answer. A settled id is forgotten.
-func (t *sentResultTracker) ack(id string) (settled bool) {
+// ack handles an acknowledgement of one frame for id. It reports whether the id
+// is settled: no other frame for it is queued or awaits an answer. A settled id
+// is forgotten. gen is then the generation of the owner's stored result that
+// the acknowledged frames carried, 0 when none did, or when this has no record
+// of them: a result is deleted only on proof that it arrived.
+func (t *sentResultTracker) ack(id string) (gen uint64, settled bool) {
+	return t.finalAnswer(id, true)
+}
+
+// rejected is ack for a definitive refusal of one frame's content.
+func (t *sentResultTracker) rejected(id string) (gen uint64, settled bool) {
+	return t.finalAnswer(id, false)
+}
+
+func (t *sentResultTracker) finalAnswer(id string, recorded bool) (gen uint64, settled bool) {
 	if t == nil {
-		return true
+		return 0, true
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e, ok := t.entries[id]
 	if !ok {
-		return true
+		return 0, true
 	}
 	if e.written > 0 {
 		e.written--
 	}
 	if e.queued > 0 || e.written > 0 {
-		return false
+		if !recorded && e.mixed {
+			e.writtenGen = 0 // it may be the stored result that was refused
+		}
+		return 0, false
 	}
+	gen = e.writtenGen
 	t.removeLocked(id)
-	return true
+	return gen, true
+}
+
+// notRecorded notes an answer that says the server did not record one frame.
+func (e *sentResult) notRecorded() {
+	if e.written > 0 {
+		e.written--
+	}
+	if e.written == 0 || e.mixed {
+		e.writtenGen = 0
+	}
 }
 
 // dropped notes that the server discarded one frame for id without looking at
@@ -276,8 +358,8 @@ func (t *sentResultTracker) dropped(id string) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if e, ok := t.entries[id]; ok && e.written > 0 {
-		e.written--
+	if e, ok := t.entries[id]; ok {
+		e.notRecorded()
 	}
 }
 
@@ -322,8 +404,9 @@ func (t *sentResultTracker) onProcessingFailed(id string, resend resendFunc) boo
 		t.removeLocked(id)
 		return false
 	}
-	if e.written > 0 {
-		e.written-- // this answers one of them
+	e.notRecorded()
+	if e.copyGone {
+		return false // nothing left to send
 	}
 	if e.timer != nil {
 		// A resend is already scheduled (e.g. the same result also went out via
@@ -336,7 +419,11 @@ func (t *sentResultTracker) onProcessingFailed(id string, resend resendFunc) boo
 			"resends", e.resends,
 			"keptForNextConnect", e.stored,
 		)
-		t.removeLocked(id)
+		if e.queued > 0 || e.written > 0 {
+			t.dropCopyLocked(id)
+		} else {
+			t.removeLocked(id)
+		}
 		return true
 	}
 
@@ -398,8 +485,8 @@ func (c *Client) handleAckFrame(raw []byte) {
 	if err := json.Unmarshal(raw, &frame); err != nil || frame.CommandID == "" {
 		return
 	}
-	if c.resends.ack(frame.CommandID) && c.OnResultAcked != nil {
-		c.OnResultAcked(frame.CommandID)
+	if gen, settled := c.resends.ack(frame.CommandID); settled && c.OnResultAcked != nil {
+		c.OnResultAcked(frame.CommandID, gen)
 	}
 }
 
@@ -424,8 +511,8 @@ func (c *Client) handleServerErrorFrame(raw []byte) {
 				"commandId", frame.CommandID)
 		}
 	case invalidMessageCode:
-		if c.resends.ack(frame.CommandID) && c.OnResultRejected != nil {
-			c.OnResultRejected(frame.CommandID)
+		if gen, settled := c.resends.rejected(frame.CommandID); settled && c.OnResultRejected != nil {
+			c.OnResultRejected(frame.CommandID, gen)
 		}
 	default:
 		c.resends.dropped(frame.CommandID)
@@ -451,6 +538,6 @@ func (c *Client) resendResult(id string, result CommandResult, stored bool) {
 	if err := c.SendResult(result); err != nil {
 		log.Warn("could not queue a command result resubmission; handing it to the outbox",
 			"commandId", result.CommandID, "error", err.Error())
-		c.handleResultWriteFailure(result)
+		c.preserveUnattended(result)
 	}
 }
