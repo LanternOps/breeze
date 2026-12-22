@@ -269,6 +269,19 @@ describe('OrgTicketSettingsEditor', () => {
       expect(screen.getByTestId('org-approval-enforcement-source')).toHaveTextContent(/partner/i);
     });
 
+    it('keeps an approval field edited while the save runs', async () => {
+      mockApi();
+      const onSaving = vi.fn();
+      render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSaving={onSaving} onSave={onSave} />);
+      const ttl = (await screen.findByTestId('org-approval-ttl')) as HTMLInputElement;
+      fireEvent.change(ttl, { target: { value: '72' } });
+      fireEvent.click(screen.getByTestId('org-ticket-save'));
+      expect(onSaving).toHaveBeenCalledTimes(1);
+      fireEvent.change(ttl, { target: { value: '96' } });
+      await waitFor(() => expect(onSave).toHaveBeenCalled());
+      expect(ttl.value).toBe('96');
+    });
+
     it('clearing an override sends null for that field only', async () => {
       mockApi();
       render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);

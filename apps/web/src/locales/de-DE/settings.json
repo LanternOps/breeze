@@ -247,7 +247,18 @@
       "ai_write": "MCP-Tools, die Daten ändern.",
       "ai_execute": "MCP-Tools, die Aktionen auf Geräten ausführen.",
       "ai_execute_admin": "MCP-Tools, die administrative Aktionen ausführen. Nur an einen Client vergeben, dem Sie voll vertrauen."
-    }
+    },
+    "enable": "Aktivieren",
+    "enabled": "Dienstprinzipal aktiviert",
+    "enableFailed": "Dienstprinzipal konnte nicht aktiviert werden",
+    "ownerOnlyEnableTooltip": "Nur {{owner}} kann ihn wieder aktivieren",
+    "disableTitle": "Dienstprinzipal deaktivieren?",
+    "disableConfirm": "Alles, was „{{name}}“ verwendet, verliert den Zugriff, bis der Besitzer ihn wieder aktiviert. Schlüssel, die nicht mehr funktionieren: {{keys}}.",
+    "disableConfirmNoKeys": "„{{name}}“ hat keine aktiven Schlüssel. Bis der Besitzer ihn wieder aktiviert, kann kein Schlüssel ausgestellt werden.",
+    "rotateTitle": "Schlüssel rotieren?",
+    "rotateConfirm": "Der Schlüssel „{{name}}“ von {{principal}} funktioniert sofort nicht mehr. Alles, was ihn verwendet, braucht den neuen Schlüssel, der nur einmal angezeigt wird.",
+    "revokeTitle": "Schlüssel widerrufen?",
+    "revokeConfirm": "Der Schlüssel „{{name}}“ von {{principal}} funktioniert sofort nicht mehr, und alles, was ihn verwendet, verliert den Zugriff. Dies kann nicht rückgängig gemacht werden."
   },
   "language": {
     "title": "Sprache",
@@ -1675,10 +1686,28 @@
     "deleting": "Löschen...",
     "deleteKey": "Schlüssel löschen",
     "rotateTitle": "Registrierungsschlüssel rotieren",
-    "rotateConfirm": "„{{name}}“ jetzt rotieren? Bestehende Registrierungen funktionieren weiterhin, neue Registrierungen müssen jedoch den neuen Schlüssel verwenden.",
+    "rotateConfirm": "„{{name}}“ jetzt rotieren? Bereits registrierte Geräte sind nicht betroffen. Für alles andere gilt:",
     "rotateKey": "Schlüssel rotieren",
     "deleteExpiredTitle": "Abgelaufene Registrierungsschlüssel löschen",
-    "deleteExpiredConfirm": "Alle abgelaufenen Registrierungsschlüssel löschen? Schlüssel, die noch einen aktiven Installer-Downloadlink versorgen, bleiben erhalten. Dies kann nicht rückgängig gemacht werden."
+    "validUntil": "Gültig bis {{date}}",
+    "rotateStopsKey": "Der aktuelle Schlüssel funktioniert für neue Registrierungen nicht mehr.",
+    "rotateStopsInstallers": "Daraus erstellte, noch nicht verwendete Installer funktionieren nicht mehr. Laden Sie sie danach erneut herunter.",
+    "rotateStopsLink": "Der Kurzlink erhält eine neue Adresse. Der bereits geteilte Link funktioniert nicht mehr.",
+    "rotateResetsUses": "Die Anzahl der Verwendungen beginnt wieder bei 0.",
+    "rotateExpired": "Dieser Schlüssel ist abgelaufen. Der neue erhält ein neues Enddatum, das mit dem neuen Schlüssel angezeigt wird.",
+    "deleteExpiredKept": "Schlüssel, von denen noch ein Installer-Link abhängt, bleiben erhalten. Dies kann nicht rückgängig gemacht werden.",
+    "deleteExpiredScope": "Wessen abgelaufene Schlüssel gelöscht werden",
+    "deleteExpiredScopeOne": "Nur {{organization}}",
+    "deleteExpiredScopeAll": "Alle Organisationen",
+    "deleteExpiredCounting": "Abgelaufene Schlüssel werden gezählt …",
+    "deleteExpiredCountFailed": "Die abgelaufenen Schlüssel konnten nicht gezählt werden, daher kann noch nichts gelöscht werden.",
+    "deleteExpiredNone": "Es gibt keine abgelaufenen Registrierungsschlüssel zu löschen.",
+    "deleteExpiredCountOne": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
+    "deleteExpiredCountOne_one": "{{count}} abgelaufenen Registrierungsschlüssel von {{organization}} löschen?",
+    "deleteExpiredCountOne_other": "{{count}} abgelaufene Registrierungsschlüssel von {{organization}} löschen?",
+    "deleteExpiredCountAll": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
+    "deleteExpiredCountAll_one": "{{count}} abgelaufenen Registrierungsschlüssel löschen?",
+    "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?"
   },
   "emailTemplates": {
     "title": "E-Mail-Vorlagen",
@@ -1779,13 +1808,15 @@
       "invoice_autopay": "Rechnung mit Benachrichtigung zur automatischen Zahlung",
       "payment_reminder": "Zahlungserinnerung",
       "payment_overdue": "Erinnerung an überfällige Zahlung"
-    }
+    },
+    "resetConfirm": "Ihr Betreff, Ihre Überschrift, Ihre Schaltflächenbeschriftung und Ihr Text für diese E-Mail werden gelöscht, und Kunden erhalten die Standardtexte. Dies kann nicht rückgängig gemacht werden.",
+    "resetConfirmNoButton": "Ihr Betreff, Ihre Überschrift und Ihr Text für diese E-Mail werden gelöscht, und Kunden erhalten die Standardtexte. Dies kann nicht rückgängig gemacht werden."
   },
   "inboundEmail": {
     "saveError": "Die Einstellungen für eingehende E-Mails konnten nicht gespeichert werden – Ihre Sitzung erfordert möglicherweise eine erneute Bestätigung für MFA. Wiederholen.",
     "orgNotAccessible": "Diese Organisation ist bei Ihrem Partner nicht verfügbar.",
     "saved": "Einstellungen für eingehende E-Mails gespeichert",
-    "changeAddressConfirm": "Kunden, die Ihre aktuelle Adresse verwenden, werden Sie weiterhin erreichen. Neue Antworten werden von der neuen Adresse gesendet. Ändern?",
+    "changeAddressConfirm": "Kunden, die {{current}} verwenden, erreichen Sie weiterhin. Neue Antworten werden von {{next}} gesendet.",
     "addressUpdated": "Eingehende Adresse aktualisiert",
     "addressCopied": "Eingehende Adresse kopiert",
     "loadFailed": "Die Einstellungen für eingehende E-Mails konnten nicht geladen werden.",
@@ -1837,7 +1868,10 @@
       "ticketSubject": "E-Mail wird nicht synchronisiert",
       "requesterName": "Beispiel-Anfragender",
       "partnerName": "Ihr Unternehmen"
-    }
+    },
+    "changeAddressTitle": "Eingangsadresse ändern?",
+    "changeAddress": "Adresse ändern",
+    "changeAddressStops": "E-Mails an {{current}} erreichen Sie nicht mehr, sobald Sie die Adresse ändern. Informieren Sie vorher die Kunden, die sie verwenden. {{permanent}} funktioniert immer weiter. Neue Antworten werden von {{next}} gesendet."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Zustimmung nicht abgeschlossen",
@@ -2023,7 +2057,6 @@
       "help": "Wird im Kundenportal dieser Organisation sowie auf ihren Angeboten, Rechnungen und Berichten angezeigt. Leer lassen, um das Logo des Partners zu verwenden.",
       "inheritedSource": "Logo des Partners",
       "remove": "Entfernen",
-      "loadError": "Das gespeicherte Logo konnte nicht geladen werden. Das Hochladen ist deaktiviert, bis es geladen ist.",
       "legacyNotice": "Dieses Logo wurde früher gespeichert, Kunden aber nie angezeigt. Speichern Sie, um es zu verwenden, oder entfernen Sie es."
     },
     "colors": {
@@ -2032,17 +2065,14 @@
       "primaryInheritedSource": "Markenfarbe des Partners",
       "primaryHelp": "Akzentfarbe auf Angeboten, Rechnungen und anderen Kundendokumenten dieser Organisation. Leer lassen, um die Markenfarbe des Partners zu verwenden.",
       "primaryInvalid": "Geben Sie eine Hex-Farbe wie #2563eb ein.",
-      "primaryLoadError": "Die gespeicherte Primärfarbe konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis sie geladen ist.",
       "secondaryInheritedSource": "Sekundärfarbe des Partners",
-      "secondaryHelp": "Überschriftenfarbe in den Angebots-PDFs dieser Organisation, sofern dunkel genug zum Lesen, und Akzentfarbe in ihren Berichts-PDFs. Leer lassen, um die Sekundärfarbe des Partners zu verwenden.",
-      "secondaryLoadError": "Die gespeicherte Sekundärfarbe konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis sie geladen ist."
+      "secondaryHelp": "Überschriftenfarbe in den Angebots-PDFs dieser Organisation, sofern dunkel genug zum Lesen, und Akzentfarbe in ihren Berichts-PDFs. Leer lassen, um die Sekundärfarbe des Partners zu verwenden."
     },
     "customCss": {
       "title": "Benutzerdefiniertes CSS (erweitert)",
-      "description": "Verwenden Sie benutzerdefinierte Stile, um Abstände, Typografie oder Layout zu optimieren.",
-      "loadError": "Das aktuell gespeicherte benutzerdefinierte CSS konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis dies geladen ist.",
-      "saveBlockedByLoadError": "Benutzerdefiniertes CSS wurde nicht gespeichert: Der aktuelle Wert konnte nicht überprüft werden. Laden Sie die Seite neu und versuchen Sie es erneut."
-    }
+      "description": "Verwenden Sie benutzerdefinierte Stile, um Abstände, Typografie oder Layout zu optimieren."
+    },
+    "loadError": "Die Branding-Einstellungen konnten nicht geladen werden"
   },
   "orgDefaultsEditor": {
     "title": "Standardeinstellungen",
@@ -2162,6 +2192,7 @@
     },
     "errors": {
       "loadForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht geladen werden",
+      "load": "Die Einstellungen konnten nicht geladen werden",
       "saveForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht gespeichert werden",
       "save": "Einstellungen konnten nicht gespeichert werden"
     }
@@ -2179,12 +2210,10 @@
       "smtpHost": "SMTP-Host",
       "port": "Port",
       "username": "Benutzername",
-      "password": "Passwort",
       "encryption": "Verschlüsselung",
       "tls": "TLS",
       "ssl": "SSL",
-      "managedSmtp": "Durch die Verwendung von Breeze wurden SMTP für eine schnellere Zustellbarkeit verwaltet.",
-      "passwordNotStored": "Ein Passwort kann hier nicht gespeichert werden."
+      "managedSmtp": "Durch die Verwendung von Breeze wurden SMTP für eine schnellere Zustellbarkeit verwaltet."
     },
     "slack": {
       "title": "Slack-Integration",
@@ -6382,7 +6411,8 @@
     "providerUpdated": "Anbieter aktualisiert",
     "providerDeleted": "Anbieter gelöscht",
     "providerEnabled": "Anbieter aktiviert",
-    "providerDisabled": "Anbieter deaktiviert"
+    "providerDisabled": "Anbieter deaktiviert",
+    "loadDetailsFailed": "Die Einstellungen von {{name}} konnten nicht geladen werden"
   },
   "ssoCallbackAddress": {
     "title": "Weiterleitungs-URI",
@@ -6600,7 +6630,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Dies sind Ihre partnerweiten SLA-Standardwerte. Jedes Ticket verwendet den spezifischsten SLA, der gilt – eine Überschreibung pro Ticket, dann seine Kategorie, dann eine Überschreibung der Organisation – und greift ansonsten auf diese Standardwerte zurück. Lassen Sie ein Feld leer, um die integrierte Standardeinstellung zu verwenden (nur „Dringend“ und „Hoch“).",
     "couldnTSavePrioritiesAndSLAsRetry": "Prioritäten und SLAs konnten nicht gespeichert werden. Wiederholen.",
     "saving": "Speichern…",
-    "save": "Speichern"
+    "save": "Speichern",
+    "slaTimeFormat": "Geben Sie Ziele in Minuten oder mit Stunden an, z. B. 4h oder 1h 30m.",
+    "slaTimeInvalid": "Keine Zeitangabe. Geben Sie Minuten oder Stunden und Minuten ein, z. B. 4h oder 1h 30m, höchstens ein Jahr."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status aktualisiert",

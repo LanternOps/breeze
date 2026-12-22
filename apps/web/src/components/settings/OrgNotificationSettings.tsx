@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Bell, Mail, MessageSquare, Plus, Save, Trash2, Webhook } from 'lucide-react';
 import { isMaskedListEntry } from '@/lib/redactedSecret';
 import NotificationSettingsUnusedNote from './NotificationSettingsUnusedNote';
 import SavedSecretInput from './SavedSecretInput';
+import { useSettingsDraft, type SettingsPatch } from './useSettingsDraft';
 
 type NotificationsData = {
   fromAddress?: string;
@@ -24,7 +25,8 @@ type NotificationsData = {
 type OrgNotificationSettingsProps = {
   notifications?: NotificationsData;
   onDirty?: () => void;
-  onSave?: (data: NotificationsData) => void;
+  /** Saves the edited fields; `false` when they were not stored. */
+  onSave?: (changes: SettingsPatch<NotificationsData>) => Promise<boolean> | boolean | void;
   locked?: string[];
   /** The merged settings: for a locked field, the partner's value. */
   effective?: NotificationsData;
@@ -46,6 +48,9 @@ const channelOptions = [
   { id: 'webhook', labelKey: 'orgNotificationSettings.preferences.channels.webhook' },
 ];
 
+// Nothing applies where nothing is stored, so a setting nobody chose stays empty.
+const NO_DEFAULTS: NotificationsData = {};
+
 export default function OrgNotificationSettings({
   notifications,
   onDirty,
@@ -55,40 +60,23 @@ export default function OrgNotificationSettings({
 }: OrgNotificationSettingsProps) {
   const { t } = useTranslation('settings');
   const isLocked = (field: string) => locked?.includes(`notifications.${field}`) ?? false;
-  // Only what the person changed. Everything else is drawn from what is stored,
-  // so a setting nobody chose stays empty and is not written by a save.
-  const [draft, setDraft] = useState<NotificationsData>({});
-  const [newWebhook, setNewWebhook] = useState('');
-
-  // After a save the page re-reads the org: start over from what is stored, so
-  // values typed here show as saved and a second save sends the new markers.
-  useEffect(() => {
-    setDraft({});
-  }, [notifications]);
-
-  const stored = <K extends keyof NotificationsData>(field: K): NotificationsData[K] =>
-    isLocked(field) ? effective?.[field] : field in draft ? draft[field] : notifications?.[field];
-  const change = (patch: NotificationsData) => {
-    setDraft(prev => ({ ...prev, ...patch }));
-    onDirty?.();
-  };
-
-  const fromAddress = stored('fromAddress') ?? '';
-  const replyTo = stored('replyTo') ?? '';
-  const useCustomSmtp = stored('useCustomSmtp') ?? false;
-  const smtpEncryption = stored('smtpEncryption') ?? '';
-  const slackWebhookUrl = stored('slackWebhookUrl') || '';
-  const slackChannel = stored('slackChannel') ?? '';
-  const webhooks = stored('webhooks') ?? [];
-  const preferences = stored('preferences') ?? {};
+  const form = useSettingsDraft<NotificationsData>(notifications, NO_DEFAULTS, onDirty);
+  // A locked field shows the partner's value, which is the one that applies.
+  const value = <K extends keyof NotificationsData>(field: K): NotificationsData[K] =>
+    isLocked(field) ? effective?.[field] : form.shown[field];
+  const slackWebhookUrl = value('slackWebhookUrl');
+  const slackChannel = value('slackChannel') ?? '';
+  const webhooks = value('webhooks') ?? [];
+  const preferences = value('preferences') ?? {};
   // A stored channel may be any text (the partner types it), so keep it selectable.
   const channelChoices = slackChannel && !slackChannels.includes(slackChannel) ? [slackChannel, ...slackChannels] : slackChannels;
+  const [newWebhook, setNewWebhook] = useState('');
 
   const handleAddWebhook = () => {
     if (!newWebhook.trim()) {
       return;
     }
-    change({ webhooks: [...webhooks, newWebhook.trim()] });
+    form.edit({ webhooks: [...webhooks, newWebhook.trim()] });
     setNewWebhook('');
   };
 
@@ -96,20 +84,12 @@ export default function OrgNotificationSettings({
   // keeps that saved entry and leaving it out removes it, so removal is just
   // dropping the entry from the list.
   const handleRemoveWebhook = (index: number) => {
-    change({ webhooks: webhooks.filter((_, i) => i !== index) });
+    form.edit({ webhooks: webhooks.filter((_, i) => i !== index) });
   };
 
-  const handleSave = () => {
-    const data: NotificationsData = { ...notifications };
-    for (const field of Object.keys(draft) as Array<keyof NotificationsData>) {
-      // The partner's value applies there: what the organization has stored goes back unchanged.
-      if (!isLocked(field)) Object.assign(data, { [field]: draft[field] });
-    }
-    // A partner-managed secret is left out: the API keeps whatever the org has stored.
-    if (isLocked('slackWebhookUrl')) delete data.slackWebhookUrl;
-    if (isLocked('webhooks')) delete data.webhooks;
-    onSave?.(data);
-  };
+  const handleSave = () => form.save((changes) =>
+    // The partner can lock a field after it was edited here; its value applies then.
+    onSave?.(Object.fromEntries(Object.entries(changes).filter(([field]) => !isLocked(field)))));
 
   const smtpFields = [
     { label: t('orgNotificationSettings.email.smtpHost'), field: 'smtpHost' },
@@ -128,8 +108,9 @@ export default function OrgNotificationSettings({
         </div>
         <button
           type="button"
-          onClick={handleSave}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          onClick={() => void handleSave()}
+          disabled={!form.hasEdits}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {t('orgNotificationSettings.save')}
@@ -150,9 +131,11 @@ export default function OrgNotificationSettings({
                 <label className="text-sm font-medium">{t('orgNotificationSettings.email.fromAddress')}</label>
                 <input
                   type="email"
-                  value={fromAddress}
+                  value={value('fromAddress') ?? ''}
                   disabled={isLocked('fromAddress')}
-                  onChange={event => change({ fromAddress: event.target.value })}
+                  onChange={event => {
+                    form.edit({ fromAddress: event.target.value });
+                  }}
                   className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('fromAddress') ? 'opacity-60' : ''}`}
                 />
                 {isLocked('fromAddress') && (
@@ -163,9 +146,11 @@ export default function OrgNotificationSettings({
                 <label className="text-sm font-medium">{t('orgNotificationSettings.email.replyTo')}</label>
                 <input
                   type="email"
-                  value={replyTo}
+                  value={value('replyTo') ?? ''}
                   disabled={isLocked('replyTo')}
-                  onChange={event => change({ replyTo: event.target.value })}
+                  onChange={event => {
+                    form.edit({ replyTo: event.target.value });
+                  }}
                   className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('replyTo') ? 'opacity-60' : ''}`}
                 />
                 {isLocked('replyTo') && (
@@ -178,9 +163,11 @@ export default function OrgNotificationSettings({
               <span>{t('orgNotificationSettings.email.useCustomSmtp')}</span>
               <input
                 type="checkbox"
-                checked={useCustomSmtp}
+                checked={value('useCustomSmtp') ?? false}
                 disabled={isLocked('useCustomSmtp')}
-                onChange={event => change({ useCustomSmtp: event.target.checked })}
+                onChange={event => {
+                  form.edit({ useCustomSmtp: event.target.checked });
+                }}
                 className="h-4 w-4"
               />
             </label>
@@ -188,16 +175,18 @@ export default function OrgNotificationSettings({
               <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgNotificationSettings.managedByPartner')}</span>
             )}
 
-            {useCustomSmtp ? (
+            {value('useCustomSmtp') ? (
               <div className="grid gap-4 md:grid-cols-2">
                 {smtpFields.map(field => (
                   <div key={field.label} className="space-y-2">
                     <label className="text-sm font-medium">{field.label}</label>
                     <input
                       type="text"
-                      value={stored(field.field) ?? ''}
+                      value={value(field.field) ?? ''}
                       disabled={isLocked(field.field)}
-                      onChange={event => change({ [field.field]: event.target.value })}
+                      onChange={event => {
+                        form.edit({ [field.field]: event.target.value });
+                      }}
                       className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked(field.field) ? 'opacity-60' : ''}`}
                     />
                     {isLocked(field.field) && (
@@ -206,21 +195,13 @@ export default function OrgNotificationSettings({
                   </div>
                 ))}
                 <div className="space-y-2">
-                  <label htmlFor="org-notifications-smtp-password" className="text-sm font-medium">{t('orgNotificationSettings.email.password')}</label>
-                  <input
-                    id="org-notifications-smtp-password"
-                    type="password"
-                    disabled
-                    className="h-10 w-full rounded-md border bg-background px-3 text-sm opacity-60"
-                  />
-                  <p className="text-xs text-muted-foreground">{t('orgNotificationSettings.email.passwordNotStored')}</p>
-                </div>
-                <div className="space-y-2">
                   <label className="text-sm font-medium">{t('orgNotificationSettings.email.encryption')}</label>
                   <select
-                    value={smtpEncryption}
+                    value={value('smtpEncryption') ?? ''}
                     disabled={isLocked('smtpEncryption')}
-                    onChange={event => change({ smtpEncryption: event.target.value })}
+                    onChange={event => {
+                      form.edit({ smtpEncryption: event.target.value });
+                    }}
                     className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('smtpEncryption') ? 'opacity-60' : ''}`}
                   >
                     <option value="">{t('orgNotificationSettings.notSet')}</option>
@@ -250,7 +231,11 @@ export default function OrgNotificationSettings({
               // so the field's "saved" state follows it.
               key={(isLocked('slackWebhookUrl') ? effective : notifications)?.slackWebhookUrl ? 'saved' : 'unset'}
               value={slackWebhookUrl}
-              onChange={next => change({ slackWebhookUrl: next })}
+              saved={Boolean((isLocked('slackWebhookUrl') ? effective : notifications)?.slackWebhookUrl)}
+              onChange={next => {
+                // `undefined`: the field was emptied again, with nothing stored to keep.
+                form.edit({ slackWebhookUrl: next ?? '' });
+              }}
               label={t('orgNotificationSettings.slack.webhookUrl')}
               testId="org-notifications-slack-webhook"
               disabled={isLocked('slackWebhookUrl')}
@@ -265,7 +250,9 @@ export default function OrgNotificationSettings({
                 <select
                   value={slackChannel}
                   disabled={isLocked('slackChannel')}
-                  onChange={event => change({ slackChannel: event.target.value })}
+                  onChange={event => {
+                    form.edit({ slackChannel: event.target.value });
+                  }}
                   className={`h-10 w-full rounded-md border bg-background px-3 text-sm ${isLocked('slackChannel') ? 'opacity-60' : ''}`}
                 >
                   <option value="">{t('orgNotificationSettings.notSet')}</option>
@@ -368,14 +355,9 @@ export default function OrgNotificationSettings({
                           checked={preferences[alert.id]?.[channel.id] ?? false}
                           data-testid={`org-notifications-preference-${alert.id}-${channel.id}`}
                           disabled={isLocked('preferences')}
-                          onChange={event =>
-                            change({
-                              preferences: {
-                                ...preferences,
-                                [alert.id]: { ...preferences[alert.id], [channel.id]: event.target.checked }
-                              }
-                            })
-                          }
+                          onChange={event => {
+                            form.edit({ preferences: { [alert.id]: { [channel.id]: event.target.checked } } });
+                          }}
                           className="h-4 w-4"
                         />
                       </td>

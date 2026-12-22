@@ -1395,7 +1395,8 @@
           "saveConnection": "Failed to save connection",
           "startSync": "Failed to start sync",
           "testFailed": "Test failed",
-          "updateStatus": "Failed to update connection status"
+          "updateStatus": "Failed to update connection status",
+          "loadDetails": "The details of {{name}} could not be loaded, so it cannot be edited"
         },
         "loading": "Loading PSA connections...",
         "modal": {

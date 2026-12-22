@@ -247,7 +247,18 @@
       "ai_write": "Strumenti MCP che modificano i dati.",
       "ai_execute": "Strumenti MCP che eseguono azioni sui dispositivi.",
       "ai_execute_admin": "Strumenti MCP che eseguono azioni amministrative. Concedi solo a un client di cui ti fidi completamente."
-    }
+    },
+    "enable": "Abilita",
+    "enabled": "Entità servizio abilitata",
+    "enableFailed": "Impossibile abilitare l’entità servizio",
+    "ownerOnlyEnableTooltip": "Solo {{owner}} può riabilitarla",
+    "disableTitle": "Disabilitare l’entità servizio?",
+    "disableConfirm": "Tutto ciò che usa \"{{name}}\" perde l’accesso finché il proprietario non la riabilita. Chiavi che smettono di funzionare: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" non ha chiavi attive. Non è possibile emettere chiavi finché il proprietario non la riabilita.",
+    "rotateTitle": "Ruotare la chiave?",
+    "rotateConfirm": "La chiave \"{{name}}\" di {{principal}} smette subito di funzionare. Tutto ciò che la usa ha bisogno della nuova chiave, mostrata una sola volta.",
+    "revokeTitle": "Revocare la chiave?",
+    "revokeConfirm": "La chiave \"{{name}}\" di {{principal}} smette subito di funzionare e tutto ciò che la usa perde l’accesso. L’operazione non può essere annullata."
   },
   "language": {
     "title": "Lingua",
@@ -1675,10 +1686,28 @@
     "deleting": "Eliminazione in corso...",
     "deleteKey": "Elimina chiave",
     "rotateTitle": "Ruota chiave di registrazione",
-    "rotateConfirm": "Ruotare \"{{name}}\" ora? Le registrazioni esistenti continueranno a funzionare, ma le nuove registrazioni dovranno usare la nuova chiave.",
+    "rotateConfirm": "Ruotare \"{{name}}\" ora? I dispositivi già registrati non sono interessati. Per tutto il resto:",
     "rotateKey": "Ruota chiave",
     "deleteExpiredTitle": "Elimina chiavi di registrazione scadute",
-    "deleteExpiredConfirm": "Eliminare tutte le chiavi di registrazione scadute? Le chiavi che alimentano ancora un link di download del programma di installazione attivo vengono conservate. Questa operazione non può essere annullata."
+    "validUntil": "Valida fino a {{date}}",
+    "rotateStopsKey": "La chiave attuale smette di funzionare per le nuove registrazioni.",
+    "rotateStopsInstallers": "I programmi di installazione creati con essa e non ancora usati smettono di funzionare. Scaricali di nuovo in seguito.",
+    "rotateStopsLink": "Il link breve riceve un nuovo indirizzo. Quello già condiviso smette di funzionare.",
+    "rotateResetsUses": "Il conteggio degli utilizzi torna a 0.",
+    "rotateExpired": "Questa chiave è scaduta. La nuova riceve una nuova data di scadenza, mostrata insieme alla chiave.",
+    "deleteExpiredKept": "Le chiavi da cui dipende ancora un link di installazione vengono conservate. L’operazione non può essere annullata.",
+    "deleteExpiredScope": "Di chi eliminare le chiavi scadute",
+    "deleteExpiredScopeOne": "Solo {{organization}}",
+    "deleteExpiredScopeAll": "Tutte le organizzazioni",
+    "deleteExpiredCounting": "Conteggio delle chiavi scadute…",
+    "deleteExpiredCountFailed": "Non è stato possibile contare le chiavi scadute, quindi per ora non si può eliminare nulla.",
+    "deleteExpiredNone": "Non ci sono chiavi di registrazione scadute da eliminare.",
+    "deleteExpiredCountOne": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
+    "deleteExpiredCountOne_one": "Eliminare {{count}} chiave di registrazione scaduta di {{organization}}?",
+    "deleteExpiredCountOne_other": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
+    "deleteExpiredCountAll": "Eliminare {{count}} chiavi di registrazione scadute?",
+    "deleteExpiredCountAll_one": "Eliminare {{count}} chiave di registrazione scaduta?",
+    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?"
   },
   "emailTemplates": {
     "title": "Modelli e-mail",
@@ -1779,13 +1808,15 @@
       "invoice_autopay": "Fattura con avviso di pagamento automatico",
       "payment_reminder": "Promemoria di pagamento",
       "payment_overdue": "Promemoria di pagamento scaduto"
-    }
+    },
+    "resetConfirm": "L’oggetto, l’intestazione, l’etichetta del pulsante e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata.",
+    "resetConfirmNoButton": "L’oggetto, l’intestazione e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata."
   },
   "inboundEmail": {
     "saveError": "Impossibile salvare le impostazioni email in ingresso: la sessione potrebbe richiedere una nuova verifica MFA. Riprova.",
     "orgNotAccessible": "Questa organizzazione non è disponibile sotto il tuo partner.",
     "saved": "Impostazioni email in ingresso salvate",
-    "changeAddressConfirm": "I clienti che usano il tuo indirizzo attuale continueranno a raggiungerti. Le nuove risposte verranno inviate dal nuovo indirizzo. Vuoi cambiarlo?",
+    "changeAddressConfirm": "I clienti che usano {{current}} continueranno a raggiungerti. Le nuove risposte verranno inviate da {{next}}.",
     "addressUpdated": "Indirizzo in ingresso aggiornato",
     "addressCopied": "Indirizzo in ingresso copiato",
     "loadFailed": "Impossibile caricare le impostazioni email in ingresso.",
@@ -1837,7 +1868,10 @@
       "ticketSubject": "email non sincronizzata",
       "requesterName": "Richiedente di esempio",
       "partnerName": "La tua azienda"
-    }
+    },
+    "changeAddressTitle": "Cambiare l’indirizzo di ricezione?",
+    "changeAddress": "Cambia indirizzo",
+    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consenso non completato",
@@ -2023,7 +2057,6 @@
       "help": "Viene mostrato nel portale clienti di questa organizzazione e su preventivi, fatture e report. Lascia vuoto per usare il logo del partner.",
       "inheritedSource": "Logo del partner",
       "remove": "Rimuovi",
-      "loadError": "Impossibile caricare il logo salvato. Il caricamento è disabilitato finché non viene caricato.",
       "legacyNotice": "Questo logo è stato salvato in precedenza, ma non è mai stato mostrato ai clienti. Salva per iniziare a usarlo oppure rimuovilo."
     },
     "colors": {
@@ -2032,17 +2065,14 @@
       "primaryInheritedSource": "Colore del brand del partner",
       "primaryHelp": "Colore di accento su preventivi, fatture e altri documenti per i clienti di questa organizzazione. Lascia vuoto per usare il colore del brand del partner.",
       "primaryInvalid": "Inserisci un colore esadecimale, ad esempio #2563eb.",
-      "primaryLoadError": "Impossibile caricare il colore primario salvato. La modifica è disabilitata finché non viene caricato.",
       "secondaryInheritedSource": "Colore secondario del partner",
-      "secondaryHelp": "Colore dei titoli nei PDF dei preventivi di questa organizzazione, se abbastanza scuro da essere leggibile, e colore di accento nei PDF dei report. Lascia vuoto per usare il colore secondario del partner.",
-      "secondaryLoadError": "Impossibile caricare il colore secondario salvato. La modifica è disabilitata finché non viene caricato."
+      "secondaryHelp": "Colore dei titoli nei PDF dei preventivi di questa organizzazione, se abbastanza scuro da essere leggibile, e colore di accento nei PDF dei report. Lascia vuoto per usare il colore secondario del partner."
     },
     "customCss": {
       "title": "CSS personalizzato (avanzato)",
-      "description": "Usa stili personalizzati per rifinire spaziatura, tipografia o layout.",
-      "loadError": "Impossibile caricare il CSS personalizzato attualmente salvato. La modifica è disabilitata finché non viene caricato.",
-      "saveBlockedByLoadError": "Il CSS personalizzato non è stato salvato: impossibile verificare il valore attuale. Ricarica la pagina e riprova."
-    }
+      "description": "Usa stili personalizzati per rifinire spaziatura, tipografia o layout."
+    },
+    "loadError": "Impossibile caricare le impostazioni del marchio"
   },
   "orgDefaultsEditor": {
     "title": "Impostazioni predefinite",
@@ -2162,6 +2192,7 @@
     },
     "errors": {
       "loadForwarding": "Caricamento impostazioni di inoltro log non riuscito",
+      "load": "Caricamento impostazioni non riuscito",
       "saveForwarding": "Salvataggio impostazioni di inoltro log non riuscito",
       "save": "Salvataggio impostazioni non riuscito"
     }
@@ -2179,12 +2210,10 @@
       "smtpHost": "Host SMTP",
       "port": "Porta",
       "username": "Nome utente",
-      "password": "Password",
       "encryption": "Crittografia",
       "tls": "TLS",
       "ssl": "SSL",
-      "managedSmtp": "Uso dell'SMTP gestito da Breeze per una consegna più rapida.",
-      "passwordNotStored": "Qui non è possibile salvare una password."
+      "managedSmtp": "Uso dell'SMTP gestito da Breeze per una consegna più rapida."
     },
     "slack": {
       "title": "Integrazione Slack",
@@ -6372,7 +6401,8 @@
     "providerUpdated": "Provider aggiornato",
     "providerDeleted": "Provider eliminato",
     "providerEnabled": "Provider abilitato",
-    "providerDisabled": "Provider disabilitato"
+    "providerDisabled": "Provider disabilitato",
+    "loadDetailsFailed": "Impossibile caricare le impostazioni di {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI di reindirizzamento",
@@ -6653,7 +6683,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Questi sono gli SLA predefiniti a livello partner. Ogni ticket usa lo SLA più specifico applicabile — una sovrascrittura per-ticket, poi la sua categoria, poi una sovrascrittura dell'organizzazione — e altrimenti usa questi valori predefiniti. Lascia un campo vuoto per usare il valore predefinito integrato (solo Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Impossibile salvare priorità e SLA. Riprova.",
     "saving": "Salvataggio in corso…",
-    "save": "Salva"
+    "save": "Salva",
+    "slaTimeFormat": "Inserisci gli obiettivi in minuti o con le ore, ad esempio 4h o 1h 30m.",
+    "slaTimeInvalid": "Non è una durata. Inserisci i minuti, oppure ore e minuti come 4h o 1h 30m, al massimo un anno."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Stato aggiornato",

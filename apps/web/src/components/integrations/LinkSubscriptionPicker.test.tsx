@@ -386,3 +386,26 @@ describe("LinkSubscriptionPicker", () => {
     });
   });
 });
+
+it("pressing Link again after a failed link retries only the link: one contract line in all", async () => {
+  const onDone = vi.fn();
+  fetchWithAuth.mockResolvedValueOnce(new Response(JSON.stringify({ error: "no" }), { status: 500 }));
+  render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={onDone} onCancel={vi.fn()} />);
+  fireEvent.change(await screen.findByRole("combobox"), { target: { value: "" } });
+  await screen.findByRole("option", { name: "Acme Monthly" });
+  fireEvent.change(screen.getByTestId("pax8-link-contract"), { target: { value: "c1" } });
+  fireEvent.change(await screen.findByTestId("pax8-link-line"), { target: { value: "__new__" } });
+  fireEvent.change(screen.getByTestId("pax8-link-new-price"), { target: { value: "36.00" } });
+  fireEvent.change(screen.getByTestId("pax8-link-new-quantity"), { target: { value: "7" } });
+  fireEvent.click(screen.getByTestId("pax8-link-submit"));
+
+  // The line exists now and is what the picker points at.
+  expect(await screen.findByTestId("pax8-link-line-created")).toBeInTheDocument();
+  expect(screen.getByTestId("pax8-link-line")).toHaveValue("line-new");
+  await waitFor(() => expect(screen.getByTestId("pax8-link-submit")).toBeEnabled());
+  fireEvent.click(screen.getByTestId("pax8-link-submit"));
+
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  expect(addContractLine).toHaveBeenCalledTimes(1);
+  expect(fetchWithAuth.mock.calls.map(([, init]) => JSON.parse(init.body).contractLineId)).toEqual(["line-new", "line-new"]);
+});

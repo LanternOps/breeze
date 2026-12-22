@@ -2724,7 +2724,17 @@
       "summaryBillableUnpriced": "Faturalandırılabilir · fiyatsız",
       "summaryIncluded": "Dahil",
       "summaryNotBilled": "Faturalandırılmaz"
-    }
+    },
+    "archiveTitle": "Faturalandırma profili arşivlensin mi?",
+    "archiveConfirm": "\"{{name}}\" listeden kaldırılır ve artık seçilemez.",
+    "archiveUnused": "Hiçbir kuruluş kullanmıyor.",
+    "archiveUsageFailed": "Bu profili kullanan kuruluşlar okunamadı, bu nedenle henüz arşivlenemez.",
+    "archiveUsedBy": "{{count}} kuruluş bunu kullanıyor ve varsayılan ücretlere geçecek:",
+    "archiveUsedBy_one": "{{count}} kuruluş bunu kullanıyor ve varsayılan ücretlere geçecek:",
+    "archiveUsedBy_other": "{{count}} kuruluş bunu kullanıyor ve varsayılan ücretlere geçecek:",
+    "archiveUnnamed": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış olanlar",
+    "archiveUnnamed_one": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış bir kuruluş",
+    "archiveUnnamed_other": "{{count}} kuruluş burada adıyla gösterilmiyor, örneğin askıya alınmış olanlar"
   },
   "autopay": {
     "chargeConfirmTitle": "Otomatik ödemeyi onayla",

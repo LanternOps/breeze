@@ -1395,7 +1395,8 @@
           "saveConnection": "Impossible d’enregistrer la connexion",
           "startSync": "Impossible de démarrer la synchronisation",
           "testFailed": "Test échoué",
-          "updateStatus": "Impossible de mettre à jour le statut de la connexion"
+          "updateStatus": "Impossible de mettre à jour le statut de la connexion",
+          "loadDetails": "Impossible de charger les détails de {{name}}, la modification n’est donc pas possible"
         },
         "loading": "Chargement des connexions PSA...",
         "modal": {

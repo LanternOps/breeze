@@ -1068,3 +1068,91 @@ describe("UnifiIntegration collector agent location default", () => {
     expect(siteSelect().value).toBe("site-int");
   });
 });
+
+describe("UnifiIntegration: mappings that were not read, and disconnect", () => {
+  const SAVED = {
+    id: "map-1", unifiHostId: "h1", unifiSiteId: "s1", unifiHostName: "Console",
+    unifiSiteName: "Main", siteId: "site-1", orgId: "org-1",
+  };
+  const putBodies = () =>
+    fetchMock.mock.calls
+      .filter((c) => c[0] === "/unifi/mappings" && (c[1] as RequestInit | undefined)?.method === "PUT")
+      .map((c) => JSON.parse((c[1] as RequestInit).body as string));
+
+  function route(connectionType: "cloud" | "self_hosted", mappings: () => Response | Promise<Response>) {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/unifi")
+        return Promise.resolve(res({ connected: true, status: "connected", connectionType }));
+      if (url.startsWith("/orgs/sites"))
+        return Promise.resolve(res({ data: [{ id: "site-1", name: "HQ", orgId: "org-1" }] }));
+      if (url.startsWith("/orgs/organizations"))
+        return Promise.resolve(res({ data: [{ id: "org-1", name: "Acme" }] }));
+      if (url === "/unifi/mappings" && init?.method === "PUT") return Promise.resolve(res({ success: true }));
+      if (url === "/unifi/mappings") return Promise.resolve(mappings());
+      if (url === "/unifi/collectors") return Promise.resolve(res({ collectors: [] }));
+      if (url === "/unifi/sync-runs") return Promise.resolve(res({ runs: [] }));
+      if (url.startsWith("/devices")) return Promise.resolve(res(devicesBody([])));
+      if (url === "/unifi/hosts")
+        return Promise.resolve(res({ hosts: [{ id: "h1", name: "Console", sites: [{ id: "s1", name: "Main" }] }] }));
+      if (url === "/unifi/controller-sites")
+        return Promise.resolve(res({ sites: [
+          { collectorId: "h1", localSiteId: "s1", name: "Main", mapped: true },
+          { collectorId: "h1", localSiteId: "s2", name: "Annex", mapped: false },
+        ] }));
+      return Promise.resolve(res({ success: true }));
+    });
+  }
+
+  it.each([
+    ["cloud", "unifi-mapping"],
+    ["self_hosted", "unifi-controller-mapping"],
+  ] as const)("%s: a failed read shows the error with Retry, no picker and no Save", async (type, prefix) => {
+    let mappings = () => res({ error: "boom" }, false, 500);
+    route(type, () => mappings());
+    render(<UnifiIntegration />);
+    expect(await screen.findByTestId(`${prefix}-load-error`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${prefix}-save`)).toBeNull();
+    expect(screen.queryAllByTestId(`${prefix}-select`)).toHaveLength(0);
+
+    mappings = () => res({ mappings: [SAVED] });
+    fireEvent.click(screen.getByTestId(`${prefix}-load-error-retry`));
+    const selects = await screen.findAllByTestId(`${prefix}-select`);
+    expect(selects[0]).toHaveValue("site-1");
+    expect(putBodies()).toEqual([]);
+  });
+
+  it("a network failure of the reads leaves no mapping form either", async () => {
+    route("self_hosted", () => Promise.reject(new Error("down")));
+    render(<UnifiIntegration />);
+    expect(await screen.findByTestId("unifi-controller-mapping-load-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("unifi-controller-mapping-save")).toBeNull();
+  });
+
+  it("self-hosted: Save names the mapping that was cleared and nothing else", async () => {
+    const other = { ...SAVED, id: "map-gone", unifiSiteId: "not-listed" };
+    route("self_hosted", () => res({ mappings: [SAVED, other] }));
+    render(<UnifiIntegration />);
+    const selects = await screen.findAllByTestId("unifi-controller-mapping-select");
+    await waitFor(() => expect(selects[0]).toHaveValue("site-1"));
+    fireEvent.change(selects[0]!, { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("unifi-controller-mapping-save"));
+    await waitFor(() => expect(putBodies()).toHaveLength(1));
+    expect(putBodies()[0]).toEqual({ mappings: [], removeMappingIds: ["map-1"] });
+  });
+
+  it("Disconnect asks first and names what is deleted", async () => {
+    route("cloud", () => res({ mappings: [SAVED] }));
+    const posts = () => fetchMock.mock.calls.filter((c) => c[0] === "/unifi/disconnect");
+    render(<UnifiIntegration />);
+    fireEvent.click(await screen.findByTestId("unifi-disconnect"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/API keys/i);
+    expect(dialog).toHaveTextContent(/site mappings/i);
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("unifi-disconnect"));
+    fireEvent.click(await screen.findByTestId("unifi-disconnect-confirm"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+});

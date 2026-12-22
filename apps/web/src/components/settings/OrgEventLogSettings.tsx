@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Database, Save, Key, Link, ScrollText, Info } from 'lucide-react';
@@ -6,7 +6,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
-import { ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { MASKED_SECRET, isMaskedSecret } from '@/lib/redactedSecret';
 
 type LogForwardingData = {
@@ -24,14 +26,18 @@ type OrgEventLogSettingsProps = {
   /** The org being edited — the settings page's, never the header switcher's. */
   orgId: string;
   onDirty?: () => void;
-  /** Fired after log forwarding saved through its own route, so the page can
-   *  refresh the settings blob its section saves re-post wholesale. */
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
+  /** Fired after log forwarding saved through its own route. */
   onSaved?: () => void;
   locked?: string[];
 };
 
-export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }: OrgEventLogSettingsProps) {
+export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked }: OrgEventLogSettingsProps) {
   const { t } = useTranslation('settings');
+  // Effects use the stable translator so a locale change does not re-run them
+  // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
+  const stableT = useStableT(t);
   const isLocked = (field: string) => locked?.includes(`eventLogs.${field}`) ?? false;
   const allFieldsLocked = ['enabled', 'elasticsearchUrl', 'elasticsearchApiKey', 'elasticsearchUsername', 'elasticsearchPassword', 'indexPrefix'].every(f => isLocked(f));
 
@@ -51,46 +57,50 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  // While the settings are not known there is no form: its start values ("off",
-  // no address) would read as the saved ones, and Save would write them.
-  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  // Set while the stored settings were not read. No form then: the PATCH writes
+  // the whole set-up, so Save over unread values would switch forwarding off.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    // An answer for the organization shown before must not fill this form.
+    const seq = ++loadSeq.current;
     try {
+      setLoading(true);
+      setLoadError(null);
+      setError(undefined);
       const response = await fetchWithAuth(`/agents/org/${orgId}/settings/log-forwarding`);
+      if (seq !== loadSeq.current) return;
       if (response.status === 401) {
         void navigateTo('/login', { replace: true });
         return;
       }
-      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
-      const data = await response.json();
-      const lf = data.settings?.logForwarding as LogForwardingData | undefined;
-      if (lf) {
-        setEnabled(lf.enabled ?? false);
-        setElasticsearchUrl(lf.elasticsearchUrl || '');
-        setIndexPrefix(lf.indexPrefix || 'breeze-logs');
-        setHasSavedApiKey(isMaskedSecret(lf.elasticsearchApiKey));
-        setHasSavedPassword(isMaskedSecret(lf.elasticsearchPassword));
-        if (lf.elasticsearchUsername) {
-          setAuthMethod('basic');
-          setElasticsearchUsername(lf.elasticsearchUsername);
-        } else {
-          setAuthMethod('apiKey');
-        }
-      }
-      setLoadError(null);
-      setLoading(false);
+      const data = await response.json().catch(() => null);
+      if (seq !== loadSeq.current) return;
+      if (!response.ok) throw new Error(extractApiError(data, stableT('orgEventLogSettings.errors.load')));
+      if (!data?.settings) throw new Error(stableT('orgEventLogSettings.errors.load'));
+      const lf = data.settings.logForwarding as LogForwardingData | undefined;
+      setEnabled(lf?.enabled ?? false);
+      setElasticsearchUrl(lf?.elasticsearchUrl || '');
+      setIndexPrefix(lf?.indexPrefix || 'breeze-logs');
+      setHasSavedApiKey(isMaskedSecret(lf?.elasticsearchApiKey));
+      setHasSavedPassword(isMaskedSecret(lf?.elasticsearchPassword));
+      setElasticsearchApiKey('');
+      setElasticsearchPassword('');
+      setElasticsearchUsername(lf?.elasticsearchUsername || '');
+      setAuthMethod(lf?.elasticsearchUsername ? 'basic' : 'apiKey');
     } catch (err) {
-      const failure = loadErrorFromThrown(err);
-      // Null: the session has ended, and the page is about to change.
-      if (!failure) return;
-      setLoadError(failure);
-      setLoading(false);
+      if (seq !== loadSeq.current) return;
+      setLoadError(err instanceof Error ? err.message : stableT('orgEventLogSettings.errors.load'));
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, stableT]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { loadSeq.current++; };
+  }, [load]);
 
   const markDirty = () => {
     onDirty?.();
@@ -98,6 +108,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
 
   const handleSave = async () => {
     setSaving(true);
+    onSaving?.();
     setError(undefined);
 
     try {
@@ -129,8 +140,9 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
       if (savedForwarding) {
         setHasSavedApiKey(isMaskedSecret(savedForwarding.elasticsearchApiKey));
         setHasSavedPassword(isMaskedSecret(savedForwarding.elasticsearchPassword));
-        setElasticsearchApiKey('');
-        setElasticsearchPassword('');
+        // Clears what was sent; a value typed while the save ran stays.
+        setElasticsearchApiKey(current => (current === elasticsearchApiKey ? '' : current));
+        setElasticsearchPassword(current => (current === elasticsearchPassword ? '' : current));
       }
 
       showToast({ message: t('orgEventLogSettings.toasts.saved'), type: 'success' });
@@ -142,8 +154,27 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
     }
   };
 
+  if (loading || loadError !== null) {
+    return (
+      <StateRegion key="region" label={t('orgEventLogSettings.title')}>
+        {loading ? (
+          <div className="flex items-center justify-center py-12" data-state-loading="">
+            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          </div>
+        ) : (
+          <ErrorState
+            title={t('orgEventLogSettings.errors.loadForwarding')}
+            message={loadError ?? undefined}
+            onRetry={() => void load()}
+            testId="org-log-forwarding-load-error"
+          />
+        )}
+      </StateRegion>
+    );
+  }
+
   return (
-    <div className="space-y-6">
+    <StateRegion key="region" label={t('orgEventLogSettings.title')} className="space-y-6">
       {/* Log Forwarding Section */}
       <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -156,7 +187,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
               {t('orgEventLogSettings.description')}
             </p>
           </div>
-          {!loading && !loadError && <button
+          <button
             type="button"
             onClick={handleSave}
             disabled={saving || allFieldsLocked}
@@ -164,22 +195,9 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
           >
             <Save className="h-4 w-4" />
             {saving ? t('common:states.saving') : t('orgEventLogSettings.save')}
-          </button>}
+          </button>
         </div>
 
-        <StateRegion label={t('orgEventLogSettings.title')} className="space-y-6">
-        {loadError ? (
-          <ErrorState
-            size="md"
-            testId="org-event-log-error"
-            title={t('orgEventLogSettings.errors.loadForwarding')}
-            message={loadError.message}
-            busy={loading}
-            onRetry={loadError.retryable ? () => void load() : undefined}
-          />
-        ) : loading ? (
-          <LoadingState layout="block" testId="org-event-log-loading" />
-        ) : <>
         {error ? (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {error}
@@ -370,8 +388,6 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
             {t('orgEventLogSettings.disabledDescription')}
           </p>
         )}
-        </>}
-        </StateRegion>
       </section>
 
       {/* Event Log Collection Info */}
@@ -393,6 +409,6 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
           </div>
         </div>
       </section>
-    </div>
+    </StateRegion>
   );
 }
