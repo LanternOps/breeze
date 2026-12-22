@@ -15,6 +15,16 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: (...args: unknown[]) => mockFetch(...args),
 }));
 
+describe('purgeTrash', () => {
+  it('says so when the whole trash is meant, and never with an empty list', async () => {
+    mockFetch.mockImplementation(async () => new Response('{"success":true}'));
+    await purgeTrash('d', 'all', 'not known');
+    await purgeTrash('d', ['1'], 'not known');
+    expect(mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([{ purgeAll: true }, { trashIds: ['1'] }]);
+    mockFetch.mockReset();
+  });
+});
+
 describe('UnverifiedOperationError', () => {
   it('has name "UnverifiedOperationError"', () => {
     const err = new UnverifiedOperationError('boom');

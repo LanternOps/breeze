@@ -167,7 +167,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
         const ids = Array.from(selected);
         await purgeTrash(deviceId, ids, t('trashView.errors.unverified'));
       } else {
-        await purgeTrash(deviceId, undefined, t('trashView.errors.unverified'));
+        await purgeTrash(deviceId, 'all', t('trashView.errors.unverified'));
       }
       await fetchTrash();
     } catch (err) {

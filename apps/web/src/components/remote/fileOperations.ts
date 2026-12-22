@@ -81,12 +81,12 @@ export async function restoreFromTrash(
 
 export async function purgeTrash(
   deviceId: string,
-  trashIds: string[] | undefined,
+  trashIds: string[] | 'all',
   unknown: string,
 ): Promise<{ success: boolean; purged?: number }> {
   const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/purge`, {
     method: 'POST',
-    body: JSON.stringify({ trashIds }),
+    body: JSON.stringify(trashIds === 'all' ? { purgeAll: true } : { trashIds }),
   }, unknown);
   if (!response.ok) throw await writeError(response, 'Purge failed', unknown);
   return response.json();

@@ -1,15 +1,15 @@
 import { Hono } from 'hono';
-import { ERROR_CODES } from '@breeze/shared';
 import { basename } from 'node:path';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
-import { executeCommand, CommandTypes } from '../../services/commandQueue';
+import { executeCommand, CommandTypes, type CommandResult } from '../../services/commandQueue';
 import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { auditSensitiveRead } from '../../services/sensitiveReadAudit';
 import { getDeviceWithOrgAndSiteCheck, requireDevicesExecute, SITE_ACCESS_DENIED } from './helpers';
 import { targetRefusal } from './devicePaths';
+import { captureException } from '../../services/sentry';
 import { isAgentConfigPath } from './sensitiveTargets';
 import {
   isCommandFailure,
@@ -22,6 +22,21 @@ import {
 import { deviceIdParamSchema, fileListQuerySchema, fileDownloadQuerySchema, fileCopyBodySchema, fileMoveBodySchema, fileMkdirBodySchema, fileDeleteBodySchema, fileTrashRestoreBodySchema, fileTrashPurgeBodySchema, fileUploadBodySchema } from './schemas';
 
 export const fileBrowserRoutes = new Hono();
+
+/**
+ * Runs a command that changes something on the device. An exception does not say
+ * whether the command was written before it, so it becomes an outcome that is
+ * not known (`classifyCommandFailure`), never a plain failure.
+ */
+async function executeWrite(...args: Parameters<typeof executeCommand>): Promise<CommandResult> {
+  try {
+    return await executeCommand(...args);
+  } catch (err) {
+    console.error(`[fileBrowser] ${args[1]} for device ${args[0]} ended without an answer:`, err instanceof Error ? err.message : err);
+    captureException(err);
+    return { status: 'failed', error: 'The answer of the device was lost', provenance: 'server_outcome' };
+  }
+}
 
 // Upload, copy, move and mkdir write to the device with the agent's own
 // privileges, so they need the grant script execution needs (scripts:execute)
@@ -245,7 +260,7 @@ fileBrowserRoutes.post(
     const sizeBytes = Buffer.byteLength(body.content, 'utf8');
     const timeoutMs = sizeBytes > 1024 * 1024 ? 120000 : 30000;
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_WRITE, {
+    const result = await executeWrite(deviceId, CommandTypes.FILE_WRITE, {
       path: body.path,
       content: body.content,
       encoding: body.encoding
@@ -267,7 +282,7 @@ fileBrowserRoutes.post(
       ipAddress: getTrustedClientIpOrUndefined(c),
       result: isCommandFailure(result) ? 'failure' : 'success',
       errorMessage: isCommandFailure(result) ? auditErrorMessage(result) : undefined,
-    });
+    }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
 
     if (isCommandFailure(result)) {
       const body = buildSingleItemUploadBody(result, 'Failed to write file.');
@@ -336,47 +351,37 @@ fileBrowserRoutes.post(
         results.push({ sourcePath: item.sourcePath, destPath: item.destPath, status: 'failure', ...refusal });
         continue;
       }
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_COPY, {
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-        }, { userId: auth.user?.id, timeoutMs: 60000 });
+      const result = await executeWrite(deviceId, CommandTypes.FILE_COPY, {
+        sourcePath: item.sourcePath,
+        destPath: item.destPath,
+      }, { userId: auth.user?.id, timeoutMs: 60000 });
 
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: success ? 'success' : 'failure',
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      results.push({
+        sourcePath: item.sourcePath,
+        destPath: item.destPath,
+        status: success ? 'success' : 'failure',
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
 
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_copy',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
-      }
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_copy',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     // Always 200: the batch itself was processed, and `results` carries each
@@ -427,47 +432,37 @@ fileBrowserRoutes.post(
         results.push({ sourcePath: item.sourcePath, destPath: item.destPath, status: 'failure', ...refusal });
         continue;
       }
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_RENAME, {
-          oldPath: item.sourcePath,
-          newPath: item.destPath,
-        }, { userId: auth.user?.id, timeoutMs: 60000 });
+      const result = await executeWrite(deviceId, CommandTypes.FILE_RENAME, {
+        oldPath: item.sourcePath,
+        newPath: item.destPath,
+      }, { userId: auth.user?.id, timeoutMs: 60000 });
 
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: success ? 'success' : 'failure',
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      results.push({
+        sourcePath: item.sourcePath,
+        destPath: item.destPath,
+        status: success ? 'success' : 'failure',
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
 
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_move',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
-      }
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_move',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { sourcePath: item.sourcePath, destPath: item.destPath, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     // Always 200: the batch itself was processed, and `results` carries each
@@ -506,7 +501,7 @@ fileBrowserRoutes.post(
       return c.json({ error: 'Access to this path is not permitted', code: 'sensitive_path_denied' }, 403);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_MKDIR, { path }, {
+    const result = await executeWrite(deviceId, CommandTypes.FILE_MKDIR, { path }, {
       userId: auth.user?.id,
       timeoutMs: 30000,
     });
@@ -582,47 +577,38 @@ fileBrowserRoutes.post(
         });
         continue;
       }
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_DELETE, {
-          path,
-          permanent,
-          recursive: true,
-          deletedBy: auth.user?.email || auth.user?.id,
-        }, { userId: auth.user?.id, timeoutMs: 30000 });
+      const result = await executeWrite(deviceId, CommandTypes.FILE_DELETE, {
+        path,
+        permanent,
+        recursive: true,
+        deletedBy: auth.user?.email || auth.user?.id,
+      }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        results.push({
-          path,
-          status: success ? 'success' : 'failure',
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      results.push({
+        path,
+        status: success ? 'success' : 'failure',
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
 
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_delete',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { path, permanent, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          path,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
-      }
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_delete',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { path, permanent, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     // Always 200: the batch itself was processed, and `results` carries each
@@ -691,55 +677,46 @@ fileBrowserRoutes.post(
 
     const results = [];
     for (const trashId of trashIds) {
-      try {
-        const result = await executeCommand(deviceId, CommandTypes.FILE_TRASH_RESTORE, {
-          trashId,
-        }, { userId: auth.user?.id, timeoutMs: 30000 });
+      const result = await executeWrite(deviceId, CommandTypes.FILE_TRASH_RESTORE, {
+        trashId,
+      }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-        const success = !isCommandFailure(result);
-        const failure = success ? null : buildBulkItemFailure(result);
-        let restoredPath: string | undefined;
-        if (success) {
-          try {
-            const data = JSON.parse(result.stdout || '{}');
-            restoredPath = data.restoredPath;
-          } catch (parseErr) {
-            console.error(`[fileBrowser] failed to parse restore response for device ${deviceId}:`, parseErr instanceof Error ? parseErr.message : parseErr);
-          }
+      const success = !isCommandFailure(result);
+      const failure = success ? null : buildBulkItemFailure(result);
+      let restoredPath: string | undefined;
+      if (success) {
+        try {
+          const data = JSON.parse(result.stdout || '{}');
+          restoredPath = data.restoredPath;
+        } catch (parseErr) {
+          console.error(`[fileBrowser] failed to parse restore response for device ${deviceId}:`, parseErr instanceof Error ? parseErr.message : parseErr);
         }
-
-        results.push({
-          trashId,
-          status: success ? 'success' : 'failure',
-          restoredPath,
-          error: failure?.message,
-          // Stable discriminant so a caller can tell an agent refusal from a
-          // device fault without matching on English prose.
-          code: failure?.code,
-          unverified: failure?.unverified || undefined,
-        });
-
-        await createAuditLog({
-          orgId: device.orgId,
-          actorId: auth.user.id,
-          actorEmail: auth.user.email,
-          action: 'file_restore',
-          resourceType: 'device',
-          resourceId: deviceId,
-          resourceName: device.hostname ?? device.id,
-          details: { trashId, restoredPath, unverified: failure?.unverified || undefined },
-          ipAddress: getTrustedClientIpOrUndefined(c),
-          result: success ? 'success' : 'failure',
-          errorMessage: success ? undefined : auditErrorMessage(result),
-        }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
-      } catch (err) {
-        results.push({
-          trashId,
-          status: 'failure',
-          error: err instanceof Error ? err.message : 'Unexpected error',
-          code: ERROR_CODES.AGENT_EXECUTION_FAILED,
-        });
       }
+
+      results.push({
+        trashId,
+        status: success ? 'success' : 'failure',
+        restoredPath,
+        error: failure?.message,
+        // Stable discriminant so a caller can tell an agent refusal from a
+        // device fault without matching on English prose.
+        code: failure?.code,
+        unverified: failure?.unverified || undefined,
+      });
+
+      await createAuditLog({
+        orgId: device.orgId,
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        action: 'file_restore',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname ?? device.id,
+        details: { trashId, restoredPath, unverified: failure?.unverified || undefined },
+        ipAddress: getTrustedClientIpOrUndefined(c),
+        result: success ? 'success' : 'failure',
+        errorMessage: success ? undefined : auditErrorMessage(result),
+      }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
     }
 
     return c.json({ results });
@@ -766,11 +743,13 @@ fileBrowserRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.FILE_TRASH_PURGE, {
-      trashIds: body.trashIds || [],
+    const result = await executeWrite(deviceId, CommandTypes.FILE_TRASH_PURGE, {
+      // The agent takes an empty list as "everything"; the schema lets it pass only with `purgeAll`.
+      trashIds: body.trashIds ?? [],
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
     const success = !isCommandFailure(result);
+    const failure = success ? null : buildCommandFailureResponse(result, 'Failed to purge trash.', { mutating: true });
 
     await createAuditLog({
       orgId: device.orgId,
@@ -782,18 +761,15 @@ fileBrowserRoutes.post(
       resourceName: device.hostname ?? device.id,
       details: {
         trashIds: body.trashIds,
-        purgeAll: !body.trashIds,
-        unverified: result.status === 'timeout' ? true : undefined,
+        purgeAll: body.purgeAll === true,
+        unverified: failure?.body.unverified,
       },
       ipAddress: getTrustedClientIpOrUndefined(c),
       result: success ? 'success' : 'failure',
       errorMessage: success ? undefined : auditErrorMessage(result),
     }).catch(auditErr => console.error(`[fileBrowser] audit log failed for device ${deviceId}:`, auditErr instanceof Error ? auditErr.message : auditErr));
 
-    if (isCommandFailure(result)) {
-      const { message, status, code } = mapCommandFailure(result, 'Failed to purge trash.', { mutating: true });
-      return c.json({ error: message, code }, status);
-    }
+    if (failure) return c.json(failure.body, failure.status);
 
     try {
       const data = JSON.parse(result.stdout || '{}');

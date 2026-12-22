@@ -128,4 +128,14 @@ describe('TrashView restore outcomes', () => {
       expect(screen.queryByText(/unverified/i)).toBeNull();
     });
   });
+
+  it('names the whole trash when it is emptied', async () => {
+    mockListTrash.mockResolvedValue({ items: twoItems, truncated: false });
+    mockPurgeTrash.mockResolvedValue({ success: true });
+    render(<TrashView deviceId="dev-1" onRestore={vi.fn()} />);
+    fireEvent.click(await screen.findByText('Empty Trash'));
+    const buttons = await screen.findAllByRole('button', { name: /Empty Trash/ });
+    fireEvent.click(buttons.at(-1)!);
+    await waitFor(() => expect(mockPurgeTrash).toHaveBeenCalledWith('dev-1', 'all', expect.any(String)));
+  });
 });

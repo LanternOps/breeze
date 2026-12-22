@@ -1781,6 +1781,96 @@ describe('system tools routes', () => {
       expect(body.success).toBe(true);
       expect(body.purged).toBe(3);
     });
+
+    const purge = (body: unknown) => app.request(`/system-tools/devices/${deviceId}/files/trash/purge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    // An empty list is what the agent takes as "everything".
+    it.each([
+      ['an empty list', { trashIds: [] }],
+      ['nothing said', {}],
+      ['a list and everything', { trashIds: ['trash-1'], purgeAll: true }],
+      ['purgeAll: false', { purgeAll: false }],
+    ])('refuses %s and sends nothing', async (_case, body) => {
+      mockDeviceSelect();
+      expect((await purge(body)).status).toBe(400);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('empties the whole trash only when that is said', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ purged: 9 }) });
+      const res = await purge({ purgeAll: true });
+      expect(await res.json()).toMatchObject({ success: true, purged: 9 });
+      expect(mockExecuteCommand.mock.calls[0]!.slice(1, 3)).toEqual(['file_trash_purge', { trashIds: [] }]);
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({ details: { purgeAll: true } });
+    });
+
+    it('is unverified when it ran into the time limit', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'timeout', error: 'Command timed out after 30000ms' });
+      const res = await purge({ trashIds: ['trash-1'] });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'AGENT_TIMEOUT', unverified: true });
+    });
+  });
+
+  // The command may be on its way when something fails here.
+  describe('a file action whose answer is lost', () => {
+    const post = (path: string, body: unknown) => {
+      mockDeviceSelect();
+      return app.request(`/system-tools/devices/${deviceId}/files/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    };
+    const items = [{ sourcePath: '/srv/a.txt', destPath: '/srv/x/a.txt' }];
+
+    it.each([
+      ['copy', { items }],
+      ['move', { items }],
+      ['delete', { paths: ['/srv/a.txt'] }],
+      ['trash/restore', { trashIds: ['trash-1'] }],
+    ])('%s: the item is unverified, and the reason inside is not told', async (path, body) => {
+      mockExecuteCommand.mockRejectedValue(new Error('internal detail'));
+      const res = await post(path, body);
+      expect(res.status).toBe(200);
+      const { results } = await res.json();
+      expect(results).toEqual([expect.objectContaining({ status: 'failure', unverified: true, code: 'AGENT_EXECUTION_FAILED' })]);
+      expect(JSON.stringify(results)).not.toContain('internal detail');
+      expect(vi.mocked(createAuditLog).mock.calls[0]![0]).toMatchObject({
+        result: 'failure', details: { unverified: true }, errorMessage: expect.stringMatching(/^\[unverified\]/),
+      });
+    });
+
+    it.each([
+      ['upload', { path: '/srv/a.txt', content: 'x' }],
+      ['mkdir', { path: '/srv/new' }],
+      ['trash/purge', { trashIds: ['trash-1'] }],
+    ])('%s: the answer is unverified', async (path, body) => {
+      mockExecuteCommand.mockRejectedValue(new Error('connection lost'));
+      const res = await post(path, body);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ unverified: true, code: 'AGENT_EXECUTION_FAILED' });
+    });
+
+    it.each([
+      ['upload', { path: '/srv/a.txt', content: 'x' }, { size: 1 }],
+      ['mkdir', { path: '/srv/new' }, { path: '/srv/new' }],
+      ['copy', { items }, {}],
+      ['trash/purge', { trashIds: ['trash-1'] }, { purged: 1 }],
+    ])('%s: what the device did is told although the audit entry failed', async (path, body, stdout) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(stdout) });
+      vi.mocked(createAuditLog).mockRejectedValueOnce(new Error('audit down'));
+      const res = await post(path, body);
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.success ?? json.results[0].status === 'success').toBe(true);
+    });
   });
 
   // Issue #4025. Every systemTools route outside the File Browser tested

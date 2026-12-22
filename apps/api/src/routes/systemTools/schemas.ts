@@ -155,7 +155,11 @@ export const fileTrashRestoreBodySchema = z.object({
 });
 
 export const fileTrashPurgeBodySchema = z.object({
-  trashIds: z.array(trashIdString).optional(),
+  trashIds: z.array(trashIdString).min(1).optional(),
+  /** Empties the whole trash. Never read out of a list that is missing or empty. */
+  purgeAll: z.literal(true).optional(),
+}).refine((body) => (body.trashIds === undefined) !== (body.purgeAll === undefined), {
+  message: 'Send either trashIds or purgeAll: true',
 });
 
 // The agent rejects file_write payloads over 4MB decoded
