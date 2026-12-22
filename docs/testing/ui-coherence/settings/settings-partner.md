@@ -99,13 +99,13 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: keep the text as typed and read it at Save. Filed: . Fixed: .
 
-### F7. Date format and time format are saved, but no page, e-mail or document uses them.
+### F7. Date format and time format change only the PDF of a report; no page and no e-mail was found that uses them, and the tab does not say so.
 
 - Rule: 9. Mark: Fail.
-- Evidence: `components/settings/PartnerRegionalTab.tsx:55-76`; `apps/api/src/routes/orgs.ts:842-843`; `components/settings/ThemingSettings.tsx:78-82`. Verified in code.
-- Cost: A. Size: M.
+- Evidence: `components/settings/PartnerRegionalTab.tsx:55-76`; `packages/shared/src/reportPdf/reportLocale.ts:96-112`; `apps/api/src/services/reportBranding.ts:120-135`; `components/reports/reportExport.ts:185-188`; `components/settings/ThemingSettings.tsx:78-82`. Verified in code.
+- Cost: B. Size: M.
 - Belongs to: this area.
-- Fix: make them the default for people without a choice, or remove them. Filed: . Fixed: .
+- Fix: say so on the tab, or make them the default for people without a choice. Filed: . Fixed: .
 
 ### F8. A wrong remote tool, AI limit or number of devices does not stop Save; the server then refuses all ten tabs at once.
 
@@ -123,10 +123,10 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: send only the changed tabs. Filed: . Fixed: .
 
-### F10. Any Save writes UTC, MM/DD/YYYY, 12 hours and English as chosen values, though nobody chose them.
+### F10. Any Save writes UTC, MM/DD/YYYY, 12 hours and English as chosen values, though nobody chose them; the PDFs of reports then change their date format.
 
 - Rule: 9. Mark: Fail.
-- Evidence: `components/settings/partnerSettings/usePartnersMeUnit.ts:116-119,136-140`. Verified in code.
+- Evidence: `components/settings/partnerSettings/usePartnersMeUnit.ts:116-119,136-140`; `packages/shared/src/reportPdf/reportPdf.ts:180-183`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: send only chosen values. Filed: . Fixed: .

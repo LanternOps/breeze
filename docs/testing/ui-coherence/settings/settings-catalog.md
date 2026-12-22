@@ -68,7 +68,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: search, sort and pages on the server. Filed: . Fixed: .
 
-### F5. When an item's details cannot be read, the editor says no organization has its own price: "every organization is billed the base price" (shared fault 7).
+### F5. When an item's details cannot be read, a short message appears, but the editor goes on to say no organization has its own price: "every organization is billed the base price" (shared fault 7).
 
 - Rule: 15. Mark: Fail.
 - Evidence: `components/settings/CatalogItemEditorDrawer.tsx:191-202,1076-1078`. Verified in code.
@@ -111,7 +111,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 ### F10. In the item editor, prices for an organization and the image save at once while everything else waits for Save.
 
 - Rule: 14. Mark: Partial.
-- Evidence: `components/settings/CatalogItemEditorDrawer.tsx:132-134,341-384`. Verified in code.
+- Evidence: `components/settings/CatalogItemEditorDrawer.tsx:132-134,341-384,387-441`. Verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: one Save for the drawer. Filed: . Fixed: .

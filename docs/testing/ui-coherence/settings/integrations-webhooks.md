@@ -49,7 +49,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 - Rule: 2. Mark: Partial.
 - Evidence: `components/webhooks/WebhookDeliveryHistory.tsx:158-161`; `apps/api/src/routes/webhooks.ts:250-287`. Verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: return the name and use `EntityLink`. Filed: . Fixed: .
 

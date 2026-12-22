@@ -28,7 +28,7 @@
 | Tab | Where it differs |
 |---|---|
 | Defaults, Documents, Agreements | One Save for the three: F8, F9, F10. |
-| Rates | Billing profiles with a drawer, and work types that save themselves: F1, F2, F5, F6, F7. |
+| Rates | Billing profiles with a drawer, and work types that save themselves: F1, F2, F5, F6, F7, F12, F13. |
 | Payments | A Save of its own, after a second factor: F3, F4, F11. |
 | Connections | Only links, without the state of a connection. |
 
@@ -59,7 +59,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 - Rule: 5. Mark: Partial.
 - Evidence: `components/billing/BillingRatesTab.tsx:184-190`; `locales/en/billing.json:2673`. Verified in code.
-- Cost: A. Size: M.
+- Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: show the organizations that use it, or remove the line. Filed: . Fixed: .
 
@@ -75,7 +75,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 - Rule: 9. Mark: Fail.
 - Evidence: `components/billing/PaymentsSettingsTab.tsx:189-202`; `locales/en/billing.json:2988-2989`. Verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: "Payment settings saved". Filed: . Fixed: .
 

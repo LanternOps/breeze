@@ -117,13 +117,13 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: read the policy in force, or remove the block. Filed: . Fixed: .
 
-### F8. In the AI budget, setting "AI enabled" back to Default or clearing a limit says "saved", but the old value returns.
+### F8. In the AI budget, setting "AI enabled" or the approval mode back to Default, or clearing the limit on turns or messages, says "saved", but the old value returns; only the two amounts of money can be cleared.
 
 - Rule: 9. Mark: Fail.
 - Evidence: `components/settings/OrgAiBudgetSettings.tsx:223-280,470-476`; `apps/api/src/routes/ai.ts:1785-1796,1836`. Verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: the server accepts an empty value. Filed: . Fixed: .
+- Fix: the server accepts an empty value for every field. Filed: . Fixed: .
 
 ### F9. "Resend" and "Invite pending" always say the invitation was sent, also when no e-mail went out or people were skipped.
 
@@ -165,13 +165,13 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: read all pages, with a search. Filed: . Fixed: .
 
-### F14. The "Contract" card on General says "No contract dates set" although the customer has contracts, and "Unlimited devices" comes from a field nothing checks.
+### F14. The "Contract" card on General says "No contract dates set" although the customer has contracts.
 
 - Rule: 1. Mark: Partial.
-- Evidence: `components/settings/OrgSettingsPage.tsx:915-933`. Verified in code.
+- Evidence: `components/settings/OrgSettingsPage.tsx:921-933`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: link to the contracts of the record, and drop the line. Filed: . Fixed: .
+- Fix: link to the contracts of the record. Filed: . Fixed: .
 
 ### F15. Disabling a portal user, an allow rule's Delete and closing a tunnel happen on one click, without a question.
 

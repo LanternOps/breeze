@@ -38,10 +38,10 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 ## Findings
 
-### F1. "Delete expired" deletes the expired keys of every customer the person can reach, also when one customer is selected and only its keys are listed; the question does not say so, and it cannot be undone.
+### F1. "Delete expired" deletes the expired keys of every customer the person can reach, also when one customer is selected and only its keys are listed; the question does not say so, and it cannot be undone. Only keys behind a working installer link are kept.
 
 - Rule: 5. Mark: Fail.
-- Evidence: `components/settings/EnrollmentKeyManager.tsx:470-482,1185-1200`; `apps/api/src/routes/enrollmentKeys.ts:1128-1134,1712-1719`. Verified in code.
+- Evidence: `components/settings/EnrollmentKeyManager.tsx:470-482,1185-1200`; `apps/api/src/routes/enrollmentKeys.ts:1128-1134,1712-1719,1740-1755`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: follow the selected customer, and name the customer or their number in the question. Filed: . Fixed: .

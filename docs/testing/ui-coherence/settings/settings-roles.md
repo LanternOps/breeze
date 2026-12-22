@@ -38,7 +38,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 ## Findings
 
-### F1. Cloning a role that inherits from another says "Role cloned", but the copy has no parent and lacks the inherited permissions the window showed.
+### F1. Cloning a role that inherits from another, with nothing changed but the name, says "Role cloned", but the copy has no parent and lacks the inherited permissions the window showed.
 
 - Rule: 9. Mark: Fail.
 - Evidence: `components/settings/RolesPage.tsx:318-332`; `apps/api/src/routes/roles.ts:980-993,1027-1050`. Verified in code.

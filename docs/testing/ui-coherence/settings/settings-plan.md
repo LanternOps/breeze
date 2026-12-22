@@ -29,7 +29,7 @@
 
 - Rule: 4. Mark: Partial.
 - Evidence: `components/settings/PlanAndFeaturesPage.tsx:81-92,276-285`; `packages/shared/src/entitlements/registry.ts:90-94,126-129`. Verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: translated names, and amounts as money. Filed: . Fixed: .
 

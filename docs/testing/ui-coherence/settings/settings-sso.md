@@ -58,7 +58,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: hide both for a partner-wide provider and say that people must be invited. Filed: . Fixed: .
 
-### F3. When the details of a provider cannot be read, Edit still opens, as an empty form with default values, and Save writes them over the stored settings.
+### F3. When the details of a provider cannot be read, Edit still opens, as an empty form with default values; once a name is typed, Save writes them over the stored settings.
 
 - Rule: 15. Mark: Fail.
 - Evidence: `components/settings/SsoProvidersPage.tsx:177-188,209-214`; `components/settings/SsoProviderForm.tsx:200-222`; `apps/api/src/routes/sso.ts:1488-1496`. Verified in code.
@@ -76,7 +76,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 ### F5. The test answers "Connection successful. Provider configuration is valid" though it only reads the issuer's public document; client id, secret and callback address are not tried.
 
-- Rule: 15. Mark: Fail.
+- Rule: 9. Mark: Fail.
 - Evidence: `components/settings/SsoProvidersPage.tsx:739-743`; `apps/api/src/routes/sso.ts:2045-2082`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
@@ -97,11 +97,3 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: hide it, or disable it with "save first". Filed: . Fixed: .
-
-### F8. "Groups attribute", explained as "Used for group-based role mapping", is saved, but no sign-in uses it.
-
-- Rule: 9. Mark: Fail.
-- Evidence: `components/settings/SsoProviderForm.tsx:558-571`; `apps/api/src/services/sso.ts:893-896`. Verified in code.
-- Cost: B. Size: S.
-- Belongs to: this area.
-- Fix: remove the field. Filed: . Fixed: .

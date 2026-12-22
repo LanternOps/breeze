@@ -68,7 +68,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 - Rule: 4. Mark: Partial.
 - Evidence: `components/settings/TicketChecklistTemplatesPage.tsx:328-335`. Verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: an "Inactive" label. Filed: . Fixed: .
 

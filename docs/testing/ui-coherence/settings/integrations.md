@@ -227,13 +227,13 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 - Belongs to: this area.
 - Fix: row actions with `ConfirmDialog`. Filed: . Fixed: .
 
-### F22. Pax8 cannot be disconnected or switched off anywhere. A search for a delete route or a button found none.
+### F22. The page has no way to disconnect Pax8 or switch it off; the server can store it as inactive, but no route deletes it.
 
 - Rule: 3. Mark: Fail.
-- Evidence: `components/integrations/Pax8Integration.tsx:684-702`; `apps/api/src/routes/pax8.ts:275-311`. Verified in code.
+- Evidence: `components/integrations/Pax8Integration.tsx:684-702`; `apps/api/src/routes/pax8.ts:77-85,245-256`. Verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
-- Fix: Disconnect with `ConfirmDialog`. Filed: . Fixed: .
+- Fix: Switch off, and Disconnect with `ConfirmDialog`. Filed: . Fixed: .
 
 ### F23. After "Sync now" the SentinelOne tab turns into a spinner, resets typed fields and never says how the sync ended; UniFi says "started" and keeps showing the old one.
 

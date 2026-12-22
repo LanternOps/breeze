@@ -16,7 +16,7 @@
 | 7 | A view before a page | Partial | code |
 | 8 | One action, one dialog | Pass | code |
 | 9 | Every action answers | Fail | code |
-| 10 | The customer is the spine | Pass | code |
+| 10 | The customer is the spine | Partial | code |
 | 11 | One home, reachable by search | Pass | code |
 | 12 | State lives in the URL | Fail | code |
 | 13 | One skeleton per page type | Partial | code |
@@ -57,7 +57,7 @@ Described, with cost and fix, in the [area README](README.md#shared-faults) unde
 
 ### F3. The choice "Scope" changes nothing: an MSP user always gets a review of MSP staff, never of the selected customer.
 
-- Rule: 9. Mark: Fail.
+- Rule: 10. Mark: Partial.
 - Evidence: `components/settings/AccessReviewForm.tsx:184-199`; `components/settings/AccessReviewPage.tsx:359`; `apps/api/src/routes/accessReviews.ts:54-59,70-80`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
