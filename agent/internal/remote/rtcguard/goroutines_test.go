@@ -1,7 +1,6 @@
 package rtcguard
 
 import (
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -131,6 +130,6 @@ func good() {
 	}
 	got := unguardedGoroutines(fset, f)
 	if len(got["bad"]) != 6 || len(got["good"]) != 0 {
-		t.Fatal(fmt.Sprintf("found %v, want 6 in bad and none in good", got))
+		t.Fatalf("found %v, want 6 in bad and none in good", got)
 	}
 }
