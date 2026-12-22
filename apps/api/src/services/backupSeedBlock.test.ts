@@ -169,6 +169,14 @@ it.each([null, 'unsupported_destination'])('supersedes layout changes, including
   expect(plan).toMatchObject({seriesId: 'opened', ordinal: 1, baseEpoch: 0, sliceKind: 'seed'});
 });
 
+it('transfers the original protection to the restarted series before dispatch', async () => {
+  const {tx, set} = fakeTx([{...openSeries, storageIdentity: 'old'}], [], {seedSeriesId: 'series'});
+  await prepareSeedDispatch(tx, input);
+  const transfer = set.mock.calls.map(([v]) => v.seedResult).find(Boolean);
+  expect(transfer).toBeDefined();
+  expect(new PgDialect().sqlToQuery(transfer).params).toContain('opened');
+});
+
 it('updates only filters and keeps the existing checkpoint', async () => {
   const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}], [], {seedSeriesId: 'series'});
   expect(await prepareSeedDispatch(tx, input)).toMatchObject({seriesId: 'series', ordinal: 2, baseEpoch: 1});

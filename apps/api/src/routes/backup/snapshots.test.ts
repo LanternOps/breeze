@@ -318,6 +318,17 @@ describe('snapshot routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['', '/browse', '/search?q=report', '/file-index/rebuild'])('explains private checkpoint requests at %s', async suffix => {
+    selectMock.mockReturnValueOnce(chainMock([makeSnapshot({ coverageKind: 'seed_checkpoint',
+      metadata: { privateSeedCheckpoint: true } })]));
+    const res = await app.request(`/backup/snapshots/${SNAPSHOT_ID}${suffix}`, {
+      method: suffix.endsWith('rebuild') ? 'POST' : 'GET', headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('complete backup');
+    expect(enqueueHydrationMock).not.toHaveBeenCalled();
+  });
+
   it.each(['seed_checkpoint', 'selection_complete', null])('includes coverage %s on list and detail without a series lookup', async (coverageKind) => {
     const row = makeSnapshot({ coverageKind: coverageKind ?? undefined });
     selectMock.mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(chainMock([row]));

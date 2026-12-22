@@ -235,6 +235,17 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
       openedAt: series.openedAt,
     }).returning({id: backupSeedSeries.id});
     if (!opened) throw new Error('base_unavailable');
+    // Move responsibility for replacing the original restore point in the
+    // same transaction. Keep the old job's lineage intact across restarts.
+    await tx.update(backupJobs).set({
+      seedResult: sql`coalesce(${backupJobs.seedResult}, '{}'::jsonb)
+        || jsonb_build_object('protectedSeriesId', ${opened.id}::text)`,
+    }).where(and(
+      eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), eq(backupJobs.configId, configId),
+      eq(backupJobs.seedOrdinal, 1), eq(backupJobs.status, 'checkpointed'),
+      sql`${backupJobs.baseSnapshotId} is not null`,
+      sql`coalesce(${backupJobs.seedResult}->>'protectedSeriesId', ${backupJobs.seedSeriesId}::text) = ${series.id}`,
+    ));
     return {...first, seriesId: opened.id};
   }
   if (recovered || series.filterFingerprint !== fingerprints.filterFingerprint) {

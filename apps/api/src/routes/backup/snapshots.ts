@@ -1,7 +1,8 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and, desc, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupConfigs, backupSnapshots, organizations } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
@@ -287,7 +288,7 @@ snapshotsRoutes.get(
     }
 
     const query = c.req.valid('query');
-    const conditions = [eq(backupSnapshots.orgId, orgId)];
+    const conditions = [eq(backupSnapshots.orgId, orgId), sql`not ${isPrivateCheckpoint()}`];
     const allowedDeviceIds = await resolveRouteAuthorizedDeviceIds(c, orgId);
 
     if (query.deviceId) {
@@ -348,6 +349,7 @@ snapshotsRoutes.get('/snapshots/:id', requirePermission(PERMISSIONS.BACKUP_READ.
     return c.json({ error: 'Snapshot not found' }, 404);
   }
 
+  if (isPrivateCheckpoint(row)) return c.json(PRIVATE_CHECKPOINT, 409);
   return c.json(await snapshotResponseWithBlockers(orgId, row));
 });
 
@@ -366,6 +368,7 @@ snapshotsRoutes.get('/snapshots/:id/browse', requirePermission(PERMISSIONS.BACKU
   if (!authorization.ok) return authorization.response;
 
   const index = await readSnapshotIndexView(snapshotId, orgId);
+  if (index?.privateCheckpoint) return c.json(PRIVATE_CHECKPOINT, 409);
   if (!index) {
     return c.json({ error: 'Snapshot not found' }, 404);
   }
@@ -430,6 +433,7 @@ snapshotsRoutes.get('/snapshots/:id/search', requirePermission(PERMISSIONS.BACKU
   if (!authorization.ok) return authorization.response;
 
   const index = await readSnapshotIndexView(snapshotId, orgId);
+  if (index?.privateCheckpoint) return c.json(PRIVATE_CHECKPOINT, 409);
   if (!index) {
     return c.json({ error: 'Snapshot not found' }, 404);
   }
@@ -475,6 +479,7 @@ snapshotsRoutes.post(
     if (!authorization.ok) return authorization.response;
 
     const index = await readSnapshotIndexView(snapshotId, orgId);
+    if (index?.privateCheckpoint) return c.json(PRIVATE_CHECKPOINT, 409);
     if (!index) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }

@@ -162,3 +162,28 @@ it('skips pauses before limiting the failure streak and keeps real failures on e
   ].map((row, i) => ({...row, completedAt: at(28 + i)})));
   expect(await evaluate(14)).toMatchObject({passed: false, actualValue: 13});
 });
+
+it('reports the RPO breach while another selection completes during a later series', async () => {
+  const {admin, series, orgId, deviceId} = await createSeedFixture();
+  const {backupSnapshots} = await import('../../db/schema');
+  const key = {orgId, deviceId, configId: series!.configId, storageIdentity: series!.storageIdentity};
+  const time = new Date(Date.now() - 3 * 86_400_000);
+  const [job] = await admin.insert(backupJobs).values({...key, status: 'completed', completedAt: time}).returning();
+  await admin.insert(backupSnapshots).values({...key, jobId: job!.id, snapshotId: 'previous', timestamp: time});
+  await admin.insert(backupJobs).values([
+    {...key, status: 'checkpointed', seedSeriesId: series!.id, seedOrdinal: 1, baseSnapshotId: 'previous'},
+    {...key, status: 'completed', backupMode: 'system_image', completedAt: new Date()},
+  ]);
+  const publish = vi.spyOn(getEventBus(), 'publish').mockResolvedValue(series!.id);
+  try {
+    await withSystemDbAccessContext(checkCompliance);
+    const events = await admin.select().from(backupSlaEvents);
+    expect(events.find(e => e.eventType === 'rpo_breach')).toMatchObject({
+      details: {lastBackupAt: time.toISOString()}, notificationHeld: false, resolvedAt: null,
+    });
+    expect(publish).toHaveBeenCalledWith('backup.sla_breach', orgId,
+      expect.objectContaining({deviceId, eventType: 'rpo_breach'}), 'backup-sla-worker', expect.anything());
+  } finally {
+    publish.mockRestore();
+  }
+});

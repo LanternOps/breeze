@@ -1,3 +1,4 @@
+import { protectedBackupTime } from '../services/backupSeedProtection';
 /**
  * Backup SLA Worker
  *
@@ -232,7 +233,8 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
       try {
         // RPO check: time since last successful backup
         const [lastSuccess] = await db
-          .select({ completedAt: backupJobs.completedAt })
+          .select({ completedAt: sql<Date | null>`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt})`
+            .mapWith(backupJobs.completedAt) })
           .from(backupJobs)
           .where(
             and(
@@ -297,7 +299,7 @@ export async function checkCompliance(): Promise<{ checked: number; breaches: nu
                 eq(backupJobs.orgId, config.orgId),
                 eq(backupJobs.deviceId, deviceId),
                 inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-                sql`${backupJobs.completedAt} >= ${windowStart.toISOString()}::timestamptz`
+                sql`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt}) >= ${windowStart.toISOString()}::timestamptz`
               )
             )
             .limit(1);
@@ -533,7 +535,7 @@ async function resolveEvents(): Promise<{ resolved: number }> {
                 eq(backupJobs.orgId, event.orgId),
                 eq(backupJobs.deviceId, event.deviceId),
                 inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
-                sql`${backupJobs.completedAt} >= ${windowStart.toISOString()}::timestamptz`
+                sql`coalesce(${protectedBackupTime('backup_jobs')}, ${backupJobs.completedAt}) >= ${windowStart.toISOString()}::timestamptz`
               )
             )
             .limit(1);

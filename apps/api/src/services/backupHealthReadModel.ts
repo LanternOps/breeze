@@ -1,3 +1,4 @@
+import { protectedBackupTime } from './backupSeedProtection';
 // apps/api/src/services/backupHealthReadModel.ts
 /**
  * The unified backup read model.
@@ -307,7 +308,7 @@ function buildBreezeLeg(
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
-      lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
+      lastSuccessAt: sql<Date | null>`coalesce(${protectedBackupTime('devices')}, ${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       totalSize: latest.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
@@ -681,7 +682,7 @@ export async function getFirstPartyCoverageForDevices(
       deviceId: devices.id,
       seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
-      lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
+      lastSuccessAt: sql<Date | null>`coalesce(${protectedBackupTime('devices')}, ${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       errorsCount: latest.errorCount,
     })
     .from(devices)

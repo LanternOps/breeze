@@ -1,3 +1,4 @@
+import { protectedBaseQuery } from '../services/backupSeedProtection';
 /**
  * Backup Retention — GFS tagging and legal-hold-aware cleanup
  *
@@ -490,6 +491,12 @@ async function deleteSnapshotRow(params: {
   // margin").
   const backupPin = await findBackupBasePin(params.snapshotId, storageIdentity, publishMarginCutoff);
   if (backupPin) return 'pinned';
+  // Publication takes a share lock on this same row. Once the running
+  // job releases its lease, the ordinal-one job carries the protection.
+  if (!usesSeedRetention(locked)) {
+    const [protectedBase] = await db.execute(protectedBaseQuery({snapshotId: locked.id}));
+    if (protectedBase) return 'pinned';
+  }
 
   // Restore pin (section 3.2, F8): scoped by the row's own uuid
   // (backupSnapshots.id) -- unambiguous already, no storageIdentity scoping

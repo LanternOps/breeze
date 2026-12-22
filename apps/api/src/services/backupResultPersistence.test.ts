@@ -3247,6 +3247,13 @@ describe('snapshot key root at publish (#7081)', () => {
 
   const written = () => (vi.mocked(db.insert).mock.results[0]?.value?.values as any).mock.calls[0][0];
 
+  it('drops a reported private checkpoint marker on ordinary publication', async () => {
+    arrange();
+    await publish({ metadata: { privateSeedCheckpoint: true, other: 123 } });
+    expect(written().metadata).not.toHaveProperty('privateSeedCheckpoint');
+    expect(written().metadata.other).toBe(123);
+  });
+
   it.each([4, '4', 5, null])('keeps only numeric v4 in snapshot metadata (%j)', async manifestFormatVersion => {
     arrange();
     await publish({ metadata: { manifestFormatVersion, other: 123 } });

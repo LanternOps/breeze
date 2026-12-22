@@ -392,6 +392,48 @@ describe('mounted recovery route site authorization against real PostgreSQL', ()
     const checkpoint = { id: f.snapshotA, coverageKind: 'seed_checkpoint' };
     expect(await list.json()).toMatchObject({ data: [checkpoint] });
     expect(await detail.json()).toMatchObject(checkpoint);
+    const {sumStoredSnapshotBytes} = await import('../../services/backupStoredBytes');
+    expect(await withSystemDbAccessContext(() => sumStoredSnapshotBytes(eq(backupSnapshots.id, f.snapshotA))))
+      .toMatchObject({count: 1});
+  });
+
+  runDb('keeps a private checkpoint out of restore, search, downloads and recovery media', async () => {
+    const f = await seedFixture();
+    allowedSiteIds = [f.siteA];
+    const app = makeApp(f);
+    await getTestDb().update(backupSnapshots).set({ coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      metadata: {privateSeedCheckpoint: true} }).where(eq(backupSnapshots.id, f.snapshotA));
+    for (const path of ['/snapshots', '/bmr/media', '/bmr/tokens']) {
+      const res = await request(app, {name: path, method: 'GET', path});
+      expect(await res.json(), path).toMatchObject({data: []});
+    }
+    await withSystemDbAccessContext(async () => {
+      const {sumStoredSnapshotBytes} = await import('../../services/backupStoredBytes');
+      const {runBackupVerification} = await import('../../routes/backup/verificationService');
+      expect(await sumStoredSnapshotBytes(eq(backupSnapshots.id, f.snapshotA))).toMatchObject({count: 0});
+      const {resolveStorageSessionObjects, renewStorageSession} = await import('../../services/backupStorageSessions');
+      const session = {id: crypto.randomUUID(), scope: 'snapshot_read', snapshotId: f.snapshotA} as Parameters<typeof renewStorageSession>[0];
+      const refusal = {status: 410, error: expect.stringContaining('complete backup')};
+      expect(await resolveStorageSessionObjects(session, ['manifest.json'])).toMatchObject(refusal);
+      expect(await renewStorageSession(session)).toMatchObject(refusal);
+      const [snapshot] = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.id, f.snapshotA));
+      await getTestDb().update(backupJobs).set({snapshotId: snapshot!.snapshotId, status: 'checkpointed'})
+        .where(eq(backupJobs.id, snapshot!.jobId));
+      for (const target of [{snapshotId: f.snapshotA}, {backupJobId: snapshot!.jobId}]) {
+        await expect(runBackupVerification({...target, orgId: f.orgId, deviceId: f.sourceA,
+          source: 'manual', verificationType: 'test_restore'})).rejects.toThrow('complete backup');
+      }
+    });
+    const cases = deniedRouteCases({...f, snapshotB: f.snapshotA, tokenB: f.tokenA, mediaB: f.mediaA});
+    for (const item of cases.filter(c => ['snapshot by ID', 'snapshot browse', 'snapshot search',
+      'snapshot file index rebuild', 'restore create source', 'restore as VM source', 'instant boot source',
+      'VM estimate source', 'MSSQL restore source', 'BMR token create source', 'BMR token by ID',
+      'BMR media create', 'BMR media by ID',
+      'BMR media download', 'BMR media signature', 'MSSQL verify source'].includes(c.name))) {
+      const res = await request(app, item);
+      expect(res.status, item.name).toBe(409);
+      expect(await res.json()).toMatchObject({error: expect.stringContaining('complete backup')});
+    }
   });
 
   runDb('allows same-site controls, requires an explicit cross-site grant, and fixes cancel device/site resolution', async () => {

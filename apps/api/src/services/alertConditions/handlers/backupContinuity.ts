@@ -1,3 +1,4 @@
+import { protectedBackupTime } from '../../backupSeedProtection';
 /**
  * Backup continuity condition handler (#5291 W04).
  *
@@ -59,6 +60,7 @@ export const backupContinuityHandler: ConditionHandler = {
     const jobs = await db
       .select({
         status: backupJobs.status,
+        protectedAt: protectedBackupTime('backup_jobs'),
         startedAt: backupJobs.startedAt,
         completedAt: backupJobs.completedAt,
       })
@@ -93,7 +95,8 @@ export const backupContinuityHandler: ConditionHandler = {
       const maxAgeHours = cond.maxAgeHours ?? 24;
       const lastSuccess = jobs.find((j) => SUCCESS_STATUSES.has(j.status));
 
-      if (!lastSuccess) {
+      const protectedAt = jobs[0]?.protectedAt;
+      if (!lastSuccess && !protectedAt) {
         // Jobs exist but none succeeded — distinct from "never backed up".
         return {
           passed: true,
@@ -101,14 +104,14 @@ export const backupContinuityHandler: ConditionHandler = {
         };
       }
 
-      const successAt = lastSuccess.completedAt ?? lastSuccess.startedAt;
+      const successAt = protectedAt ?? lastSuccess?.completedAt ?? lastSuccess?.startedAt;
       if (!successAt) {
         // Defensive: a 'completed' job with neither timestamp has no age to
         // measure — don't fire on data we can't interpret.
         return { passed: false, description: 'Last successful backup has no timestamp' };
       }
 
-      const ageHours = Math.floor((Date.now() - successAt.getTime()) / MS_PER_HOUR);
+      const ageHours = Math.floor((Date.now() - new Date(successAt).getTime()) / MS_PER_HOUR);
       const passed = ageHours > maxAgeHours;
       return {
         passed,

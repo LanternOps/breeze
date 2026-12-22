@@ -24,6 +24,7 @@ function renderSql(node: unknown): string {
   if (node === null || node === undefined) return '';
   if (typeof node !== 'object') return String(node);
   if (Array.isArray(node)) return node.map(renderSql).join('');
+  if ('name' in node && typeof node.name === 'string') return node.name;
   const chunks = (node as { queryChunks?: unknown[] }).queryChunks;
   if (Array.isArray(chunks)) return chunks.map(renderSql).join('');
   const value = (node as { value?: unknown }).value;
@@ -138,6 +139,7 @@ describe('resolveVaultSyncSource', () => {
     });
     expect(renderSql(chain.where.mock.calls[0]![0])).toBe(
       `(backup_snapshots.device_id = ${DEVICE_ID} and backup_snapshots.org_id = ${ORG_ID} ` +
+      `and not coalesce(coverage_kind = 'seed_checkpoint'\n    and metadata->'privateSeedCheckpoint' = 'true'::jsonb, false) ` +
       `and (backup_snapshots.backup_type = file or backup_snapshots.backup_type is null))`,
     );
     expect(renderSql(chain.orderBy.mock.calls[0]![0])).toBe('backup_snapshots.timestamp desc');

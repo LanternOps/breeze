@@ -1,3 +1,4 @@
+import { protectedBackupTime } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
@@ -824,7 +825,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   const deviceId = c.req.valid('param').deviceId;
 
   const [device] = await db
-    .select({ id: devices.id, siteId: devices.siteId })
+    .select({ id: devices.id, siteId: devices.siteId, protectedAt: protectedBackupTime('devices') })
     .from(devices)
     .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
     .limit(1);
@@ -932,7 +933,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             ...backupFailureFields(lastFinishedJob),
           }
         : null,
-      lastSuccessAt: lastSuccess?.completedAt?.toISOString() ?? null,
+      lastSuccessAt: device.protectedAt ? new Date(device.protectedAt).toISOString() : lastSuccess?.completedAt?.toISOString() ?? null,
       lastFailureAt: lastFailure?.completedAt?.toISOString() ?? null,
       lastFailureError: lastFailureDetail?.cause === 'helper_stopped' ? HELPER_STOPPED.backup : lastFailure?.errorLog ?? null,
       ...(lastFailureDetail?.cause === 'helper_stopped' ? { lastFailureDetail: lastFailure?.errorLog } : {}),

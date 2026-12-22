@@ -1,3 +1,4 @@
+import { privateSeriesQuery } from './backupSeedProtection';
 import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
 import { and, eq, isNotNull, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
@@ -119,6 +120,17 @@ export async function publishSeedSnapshot(
         seriesId = opened.id;
       }
 
+      const metadata = { ...values.metadata as Record<string, unknown> };
+      delete metadata.privateSeedCheckpoint;
+      if (checkpoint && seriesId) {
+        // At ordinal one the publishing job is still running. For later
+        // slices and restarts the original checkpoint job is durable.
+        const startingWithBase = job.seedOrdinal === 1 && !!job.baseSnapshotId;
+        const [origin] = startingWithBase ? [] : await db.execute<{privateSeries: boolean}>(
+          privateSeriesQuery(seriesId, orgId, deviceId));
+        if (startingWithBase || origin?.privateSeries) metadata.privateSeedCheckpoint = true;
+      }
+
       // Coverage already includes carried files. Never add the base again.
       // Older helpers may report only the slice. A first slice can start
       // from an unrelated ordinary snapshot, so only floor later ordinals.
@@ -135,7 +147,7 @@ export async function publishSeedSnapshot(
         eq(backupJobs.seedBaseEpoch, job.seedBaseEpoch), guard))
         .returning({id: backupJobs.id}).getSQL();
       const insert = db.insert(backupSnapshots).values({
-        ...values, size: covered, seedSeriesId: seriesId, seedOrdinal: job.seedOrdinal, coverageKind: result.seedCoverageKind,
+        ...values, metadata, size: covered, seedSeriesId: seriesId, seedOrdinal: job.seedOrdinal, coverageKind: result.seedCoverageKind,
         captureStartedAt: new Date(result.seedCaptureStartedAt), captureEndedAt: new Date(result.seedCaptureEndedAt),
         cutoffAt: result.seedCutoffAt ? new Date(result.seedCutoffAt) : null,
         parentSnapshotId: base?.id ?? null, integrityStatus: 'unattested',

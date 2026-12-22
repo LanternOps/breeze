@@ -89,6 +89,13 @@ it('pairs like units for current and legacy series', async () => {
   ]);
 });
 
+it('keeps the working checkpoint id private while reporting series progress', async () => {
+  rows([{ ...series, privateBase: true }, { ...series, privateBase: false }]);
+  const { data } = await read(status);
+  expect(data[0].baseSnapshotDbId).toBeNull();
+  expect(data[1].baseSnapshotDbId).toBe(series.baseSnapshotDbId);
+});
+
 it('limits open series and projects progress and stall details without storage internals', async () => {
   const q = rows([series, series]);
   const result = await read({ ...status, limit: 1 });

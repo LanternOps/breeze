@@ -1,8 +1,9 @@
+import { isPrivateCheckpoint } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { checkpointRestoreRefusal, type AuditResult } from '@breeze/shared';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, not } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs,
@@ -663,10 +664,12 @@ bmrRoutes.get(
         deviceDisplayName: devices.displayName,
       })
       .from(recoveryTokens)
+      .leftJoin(backupSnapshots, eq(backupSnapshots.id, recoveryTokens.snapshotId))
       .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
       .where(
         and(
           eq(recoveryTokens.orgId, orgId),
+          not(isPrivateCheckpoint()),
           query.status ? eq(recoveryTokens.status, query.status) : undefined,
           query.deviceId ? eq(recoveryTokens.deviceId, query.deviceId) : undefined,
           query.snapshotId ? eq(recoveryTokens.snapshotId, query.snapshotId) : undefined,

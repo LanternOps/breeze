@@ -1164,6 +1164,15 @@ describe('backup dashboard routes', () => {
       };
     }
 
+    it('keeps the protected backup time when another selection completes', async () => {
+      const protectedAt = new Date('2026-02-02T00:00:00Z');
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A, protectedAt }]))
+        .mockReturnValueOnce(chainMock([makeJob()]));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastSuccessAt).toBe(protectedAt.toISOString());
+    });
+
     it('labels a terminal checkpoint without advancing last success', async () => {
       mockStatusQueries(makeJob({ status: 'checkpointed' }));
       const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();

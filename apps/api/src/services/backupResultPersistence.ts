@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 import { clearBackupWriterPhase } from './backupWriterPhase';
 import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { safeErrorMessage } from './aiModels/safeDbError';
@@ -1059,6 +1060,7 @@ async function applyBackupCommandResult(params: {
     captureException(new Error(msg));
   }
   const metadata = normalizeMetadata(result.metadata);
+  delete metadata.privateSeedCheckpoint;
   const now = new Date();
   // #11026: a file list too big to send with the result is not lost, it is in
   // the snapshot's manifest, so the helper's note about it is not a job problem
@@ -1737,6 +1739,7 @@ async function applyBackupCommandResult(params: {
       id: backupSnapshots.id,
       deviceId: backupSnapshots.deviceId,
       resultProvenance: backupSnapshots.resultProvenance,
+      coverageKind: backupSnapshots.coverageKind, metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
     .where(
@@ -1759,6 +1762,10 @@ async function applyBackupCommandResult(params: {
       status: 'failed', publishLeaseExpiresAt: null, errorLog: 'seed_epoch_conflict', errorCount: 1, updatedAt: now, completedAt: now,
       seedResult: updateData.seedResult,
     }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
+    return { applied: true, snapshotDbId: null, providerSnapshotId };
+  }
+
+  if (existingSnapshot && isPrivateCheckpoint(existingSnapshot)) {
     return { applied: true, snapshotDbId: null, providerSnapshotId };
   }
 
@@ -1928,6 +1935,7 @@ async function applyBackupCommandResult(params: {
     ));
   }
   // The protection update below also replaces metadata.
+  if (snapshot && isPrivateCheckpoint(snapshot)) snapshotMetadata.privateSeedCheckpoint = true;
   const recordedFormat = (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion;
   if (existingSnapshot && typeof recordedFormat === 'number') {
     snapshotMetadata.manifestFormatVersion = recordedFormat;
