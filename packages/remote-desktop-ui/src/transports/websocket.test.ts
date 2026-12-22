@@ -294,6 +294,20 @@ describe('connectWebSocket — established session (post-open behaviour preserve
     expect(ws.closeCalls).toBeGreaterThan(0);
   });
 
+  it('says whether an input event was sent, and that a closed socket takes none', async () => {
+    const pending = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = latestSocket();
+    ws.fireOpen();
+    const { inputChannel } = (await pending)!;
+    expect(inputChannel.readyState).toBe('open');
+    expect(inputChannel.send(JSON.stringify({ type: 'mouse_down' }))).toBe(true);
+    ws.readyState = MockWebSocket.CLOSING;
+    expect(inputChannel.readyState).toBe('closed');
+    expect(inputChannel.send(JSON.stringify({ type: 'mouse_up' }))).toBe(false);
+    expect(ws.sent).toHaveLength(1);
+  });
+
   it('keeps the session open on a server notice', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const deps = makeDeps();

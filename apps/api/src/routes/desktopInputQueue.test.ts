@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DESKTOP_INPUT_BUCKET_CAPACITY,
+  DESKTOP_INPUT_MAX_AGE_MS,
   DESKTOP_INPUT_MAX_WAITING,
   DESKTOP_INPUT_MAX_EXTRA_RELEASES,
   DESKTOP_INPUT_PER_SEC,
@@ -172,6 +173,93 @@ describe('DesktopInputQueue', () => {
       expect(sent).toHaveLength(before);
       expect(vi.getTimerCount()).toBe(0);
     }
+  });
+
+  describe('how old input may get', () => {
+    const click = (x: number): Ev[] => [
+      { type: 'mouse_down', button: 'left', x }, { type: 'mouse_up', button: 'left', x },
+    ];
+
+    it('a pause that ends before the limit loses nothing', () => {
+      const { queue, sent, link, onRefusing } = setup();
+      link.state = 'paused';
+      for (const event of click(1)) queue.offer(event);
+      vi.advanceTimersByTime(DESKTOP_INPUT_MAX_AGE_MS - 100);
+      link.state = 'ready';
+      vi.advanceTimersByTime(50);
+      expect(sent).toEqual(click(1));
+      expect(onRefusing).not.toHaveBeenCalled();
+    });
+
+    it('a longer pause drops all but the releases, refuses presses until it ends, and says so once', () => {
+      const { queue, sent, link, onRefusing } = setup();
+      link.state = 'paused';
+      for (const event of [{ type: 'key_down', key: 'a' }, ...click(1), { type: 'key_up', key: 'a' }, { type: 'mouse_move', x: 5 }]) {
+        queue.offer(event);
+      }
+      vi.advanceTimersByTime(DESKTOP_INPUT_MAX_AGE_MS + 100);
+      expect(onRefusing).toHaveBeenCalledTimes(1);
+      expect(queue.offer({ type: 'mouse_down', button: 'left' })).toBe('refused');
+      expect(queue.offer({ type: 'key_down', key: 'b' })).toBe('refused');
+      expect(queue.offer({ type: 'mouse_move', x: 6 })).toBe('refused');
+      expect(queue.offer({ type: 'key_up', key: 'shift' })).toBe('taken');
+      vi.advanceTimersByTime(8_000);
+      link.state = 'ready';
+      // At once, not only at the queue's next look at the link.
+      expect(queue.offer({ type: 'key_down', key: 'c' })).toBe('taken');
+      vi.advanceTimersByTime(100);
+      expect(sent.map((e) => `${e.type}:${e.key ?? e.button}`)).toEqual([
+        'mouse_up:left', 'key_up:a', 'key_up:shift', 'key_down:c',
+      ]);
+      expect(onRefusing).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('still refuses when nothing was left waiting, and measures the next pause from its own start', () => {
+      const { queue, sent, link, onRefusing } = setup();
+      link.state = 'paused';
+      queue.offer(press(1));
+      vi.advanceTimersByTime(DESKTOP_INPUT_MAX_AGE_MS + 1_000);
+      expect(queue.offer(press(2))).toBe('refused');
+      link.state = 'ready';
+      vi.advanceTimersByTime(100);
+      link.state = 'paused';
+      vi.advanceTimersByTime(5_000);
+      expect(queue.offer(press(3))).toBe('taken');
+      link.state = 'ready';
+      vi.advanceTimersByTime(100);
+      expect(sent).toEqual([press(3)]);
+      expect(onRefusing).toHaveBeenCalledTimes(1);
+    });
+
+    it('a pause on a full line does not tell the viewer a second time', () => {
+      const { queue, link, onRefusing } = setup();
+      fill(queue);
+      queue.offer(press(-1));
+      link.state = 'paused';
+      vi.advanceTimersByTime(DESKTOP_INPUT_MAX_AGE_MS + 100);
+      expect(onRefusing).toHaveBeenCalledTimes(1);
+      link.state = 'ready';
+      expect(queue.offer(press(-2))).toBe('taken');
+    });
+
+    it.each(['mouse_down', 'mousedown', 'click', 'dblclick', 'wheel', 'mouse_scroll'])(
+      'skips a %s that waited too long behind a paste, and keeps the paste whole', (type) => {
+        const { queue, sent } = setup();
+        for (let i = 0; i < 500; i++) queue.offer(press(i));
+        queue.offer({ type, x: 1 });
+        queue.offer({ type: 'mouse_up', x: 1 });
+        vi.advanceTimersByTime(20_000);
+        expect(sent).toEqual([...Array.from({ length: 500 }, (_, i) => press(i)), { type: 'mouse_up', x: 1 }]);
+      });
+
+    it('sends a click that waited less than the limit', () => {
+      const { queue, sent } = setup();
+      for (let i = 0; i < DESKTOP_INPUT_BUCKET_CAPACITY + 60; i++) queue.offer(press(i));
+      for (const event of click(1)) queue.offer(event);
+      vi.advanceTimersByTime(3_000);
+      expect(sent.slice(-2)).toEqual(click(1));
+    });
   });
 
   it('hands an error from a timed send to onError instead of throwing it into the process', () => {

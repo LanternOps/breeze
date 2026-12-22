@@ -159,6 +159,7 @@ import {
   createDesktopWsRoutes,
   isDesktopSessionOwnedByAgent,
   getActiveDesktopSessionCount,
+  __activeDesktopSessionsForTest,
   __resetDesktopWsForTest,
   settleDesktopStreamStart,
 } from './desktopWs';
@@ -736,6 +737,71 @@ describe('desktopWs', () => {
       finish();
       await vi.advanceTimersByTimeAsync(100);
       expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+    });
+
+    it('with slots, a click made during a long reconnect of the agent never lands', async () => {
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      try {
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(false);
+        await input({ type: 'mouse_down', button: 'left', x: 1, y: 1 });
+        await input({ type: 'mouse_up', button: 'left', x: 1, y: 1 });
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(viewerFrames()).toEqual([expect.objectContaining({ type: 'notice', code: 'INPUT_OVERFLOW' })]);
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['mouse_up']);
+      } finally {
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(true);
+        vi.unstubAllEnvs();
+      }
+    });
+
+    // Each condition is put back after a moment: input that met a closed gate
+    // must be gone for good, not only late.
+    describe('the relay gate', () => {
+      const live = () => __activeDesktopSessionsForTest().get(SESSION_ID)!;
+      const set = (field: string, value: unknown) => () => {
+        const session = live() as unknown as Record<string, unknown>;
+        const before = session[field];
+        session[field] = value;
+        return () => { session[field] = before; };
+      };
+      const conditions: [string, () => () => void][] = [
+        ['the authorization was withdrawn', set('continuationAuthorized', false)],
+        ['the relay is closing', set('state', 'closing')],
+        ['another socket took the relay over', set('userWs', wsMock())],
+        ['the connection id changed', set('connectionId', 'other')],
+        ['the generation changed', set('generation', -1)],
+        ['the instance changed', set('instanceId', 'other')],
+        ['the lease token changed', set('leaseToken', 'other')],
+      ];
+
+      it.each(conditions)('takes no input when %s', async (_name, close) => {
+        const reopen = close();
+        await press(1);
+        reopen();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(delivered()).toEqual([]);
+      });
+
+      it.each([
+        ...conditions,
+        // Not possible for input that is offered: it is offered to the registered relay.
+        ['another relay is registered', () => {
+          const sessions = __activeDesktopSessionsForTest();
+          const before = live();
+          sessions.set(SESSION_ID, { ...before });
+          return () => { sessions.set(SESSION_ID, before); };
+        }],
+      ] as typeof conditions)('drops the input that waits when %s', async (_name, close) => {
+        for (let i = 0; i < 200; i++) await press(i);
+        const before = delivered().length;
+        const reopen = close();
+        await vi.advanceTimersByTimeAsync(100);
+        reopen();
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(delivered()).toHaveLength(before);
+      });
     });
 
     it('drops the waiting input with the session itself, not only at the next step', async () => {

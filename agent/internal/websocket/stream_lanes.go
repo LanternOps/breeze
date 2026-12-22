@@ -37,6 +37,10 @@ const (
 	streamFailureLogEvery = 10 * time.Second
 )
 
+// maxDesktopInputAge is how old input may get in a lane. A click that lands late
+// hits whatever is under the pointer by then, which is worse than a lost click.
+const maxDesktopInputAge = 2 * time.Second
+
 // tunnelCloseGrace is how long tunnel_close waits for the pieces that arrived
 // before it. A stuck lane is passed after that.
 var tunnelCloseGrace = time.Second
@@ -50,10 +54,18 @@ const (
 	cmdStopDesktop       = "stop_desktop"
 )
 
+type laneItem struct {
+	cmd     Command
+	arrived time.Time
+}
+
 type streamLane struct {
 	key   string
-	queue []Command
+	queue []laneItem
 	bytes int
+	// stuckUntil is when a handler last returned that had run longer than
+	// maxDesktopInputAge.
+	stuckUntil time.Time
 	// refusing: a desktop lane was full. Until it is empty again it takes
 	// releases only, so that no fragments of the input are typed.
 	refusing bool
@@ -70,12 +82,34 @@ type streamLanes struct {
 	endedTunnels map[string]struct{}
 	endedOrder   []string
 	failures     streamFailureLog
+	// clock is replaced by tests.
+	clock func() time.Time
 }
 
 func (s *streamLanes) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.lanes)
+}
+
+func (s *streamLanes) now() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
+}
+
+// tooLate reports whether an input event waited so long that it is skipped. A
+// release never is. A key is only skipped when a stuck handler held it up:
+// without one, a long line is a paste on a slow device, and stays whole. The
+// caller holds mu.
+func (s *streamLanes) tooLate(lane *streamLane, item laneItem) bool {
+	eventType := inputEventType(item.cmd)
+	if item.cmd.Type != cmdDesktopInput || isReleaseEvent(eventType) ||
+		s.now().Sub(item.arrived) <= maxDesktopInputAge {
+		return false
+	}
+	return isPointerPress(eventType) || !item.arrived.After(lane.stuckUntil)
 }
 
 // end takes the lane out of use. The caller holds mu.
@@ -164,7 +198,7 @@ func (c *Client) queueTunnelCommand(cmd Command, id string) {
 		c.endTunnel(id, "too much data is waiting for the target")
 		return
 	}
-	lane.queue = append(lane.queue, cmd)
+	lane.queue = append(lane.queue, laneItem{cmd, s.now()})
 	lane.bytes += size
 	s.mu.Unlock()
 }
@@ -178,14 +212,14 @@ func (c *Client) queueDesktopInput(cmd Command, id string) {
 	case lane == nil:
 		refused = true
 	case !lane.refusing && len(lane.queue) > 0 && isMoveEvent(eventType) &&
-		isMoveEvent(inputEventType(lane.queue[len(lane.queue)-1])):
-		lane.queue[len(lane.queue)-1] = cmd // only the newest position matters
+		isMoveEvent(inputEventType(lane.queue[len(lane.queue)-1].cmd)):
+		lane.queue[len(lane.queue)-1] = laneItem{cmd, s.now()} // only the newest position matters
 	default:
 		lane.refusing = lane.refusing || len(lane.queue) >= maxDesktopQueued
 		refused = lane.refusing &&
 			(!isReleaseEvent(eventType) || len(lane.queue) >= maxDesktopQueued+maxDesktopExtraReleases)
 		if !refused {
-			lane.queue = append(lane.queue, cmd)
+			lane.queue = append(lane.queue, laneItem{cmd, s.now()})
 		}
 	}
 	s.mu.Unlock()
@@ -224,12 +258,22 @@ func (c *Client) runLane(lane *streamLane) {
 			s.mu.Unlock()
 			return
 		}
-		cmd := lane.queue[0]
-		lane.queue[0] = Command{} // let go of the payload
+		item := lane.queue[0]
+		lane.queue[0] = laneItem{} // let go of the payload
 		lane.queue = lane.queue[1:]
-		lane.bytes -= len(payloadString(cmd, "data"))
+		lane.bytes -= len(payloadString(item.cmd, "data"))
+		tooLate, started := s.tooLate(lane, item), s.now()
 		s.mu.Unlock()
-		c.runInLane(lane, cmd)
+		if tooLate {
+			c.noteStreamFailure(item.cmd, "skipped: it waited too long")
+			continue
+		}
+		c.runInLane(lane, item.cmd)
+		s.mu.Lock()
+		if now := s.now(); now.Sub(started) > maxDesktopInputAge {
+			lane.stuckUntil = now
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -353,6 +397,15 @@ func inputEventType(cmd Command) string {
 
 func isMoveEvent(eventType string) bool {
 	return eventType == "mouse_move" || eventType == "mousemove"
+}
+
+// isPointerPress reports whether an event acts on what is under the pointer.
+func isPointerPress(eventType string) bool {
+	switch eventType {
+	case "mouse_down", "mousedown", "mouse_click", "click", "dblclick", "mouse_scroll", "wheel":
+		return true
+	}
+	return false
 }
 
 func isReleaseEvent(eventType string) bool {

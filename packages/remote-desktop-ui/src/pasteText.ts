@@ -26,6 +26,7 @@
  */
 
 import { textToKeyEvents, type PasteKeyEvent } from './paste';
+import { runPacedPaste } from './pasteHold';
 
 /**
  * Max UTF-16 code units per `type_text` message.
@@ -51,9 +52,6 @@ export const WEBSOCKET_KEY_INTERVAL_MS = 20;
 
 /** How far a late timer (a background tab) may be caught up at once. */
 const MAX_CATCH_UP_MS = 1000;
-
-/** The paced paste under way; the next one waits, or their characters would mix. */
-let pacedPaste: Promise<void> = Promise.resolve();
 
 /**
  * Turn the agent's `type_text_result` failure report into something an MSP
@@ -167,9 +165,12 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
 
   const events = textToKeyEvents(text);
   if (sendControl === null) {
-    const run = pacedPaste.then(() => typePaced(deps, events, now, sleep));
-    pacedPaste = run.catch(() => {});
-    return run;
+    // One paste at a time, or their characters would mix.
+    return runPacedPaste<PasteKeyEvent>(
+      (send) => typePaced({ ...deps, sendInput: send }, events, now, sleep),
+      sendInput,
+      () => sleep(WEBSOCKET_KEY_INTERVAL_MS),
+    );
   }
 
   onProgress({ current: 0, total: events.length });

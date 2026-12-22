@@ -1647,13 +1647,15 @@ function createDesktopInputQueue(
       }
       return sent;
     },
-    onRefusing: () => {
-      console.warn(`Desktop session ${sessionId} input refused: too many events are waiting`);
+    onRefusing: (reason) => {
+      console.warn(`[DesktopWs] Input of session ${sessionId} refused: ${reason}`);
       // Not an `error`: a viewer takes any error frame as the end of the session.
       tellViewer({
         type: 'notice',
         code: 'INPUT_OVERFLOW',
-        message: 'Input is arriving faster than it can be sent to the remote device. Some of it was not delivered.',
+        message: reason === 'paused'
+          ? 'The remote device cannot be reached at the moment. Some input was not delivered.'
+          : 'Input is arriving faster than it can be sent to the remote device. Some of it was not delivered.',
       });
     },
     onError: (error) => {
@@ -2614,6 +2616,11 @@ export function __resetDesktopWsForTest(): void {
   }
   activeDesktopSessions.clear();
   desktopFrameCallbacks.clear();
+}
+
+/** The live relays, for tests that change one condition of the relay gate. */
+export function __activeDesktopSessionsForTest(): Map<string, DesktopSession> {
+  return activeDesktopSessions;
 }
 
 export function __createDesktopSharedLeasesForTest(): RemoteWsSharedLeaseManager {

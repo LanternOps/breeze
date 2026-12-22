@@ -229,6 +229,10 @@ func TestStopsPassAStuckLane(t *testing.T) {
 
 // Bytes that arrived before a close still go out when the lane is healthy.
 func TestTunnelCloseLetsAHealthyLaneFinish(t *testing.T) {
+	// The lane decides here, not the clock of a busy machine.
+	grace := tunnelCloseGrace
+	tunnelCloseGrace = time.Hour
+	t.Cleanup(func() { tunnelCloseGrace = grace })
 	r := &laneRecorder{delay: 100 * time.Microsecond}
 	c := newLaneClient(t, r)
 	for i := range 100 {
@@ -385,6 +389,72 @@ func TestFullDesktopLaneKeepsReleasesAndMergesMoves(t *testing.T) {
 	}
 	if len(got) != 1+maxDesktopQueued+1 || got[len(got)-1] != "x-9999" {
 		t.Fatalf("ran %d events, last %s; want %d, last the release", len(got), got[len(got)-1], maxDesktopQueued+2)
+	}
+}
+
+// laneClock is a clock that a test moves by hand.
+type laneClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (l *laneClock) Now() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.now
+}
+
+func (l *laneClock) advance(d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.now = l.now.Add(d)
+}
+
+func TestInputThatWaitedBehindAStuckHandlerIsSkipped(t *testing.T) {
+	gate := make(chan struct{})
+	r := &laneRecorder{block: map[string]chan struct{}{"x-0": gate}}
+	c := newLaneClient(t, r)
+	clock := &laneClock{now: time.Unix(1000, 0)}
+	c.streams.clock = clock.Now
+	c.dispatchCommand(inputCmd("x", 0, "key_down"))
+	eventually(t, "the lane is stuck", func() bool { return r.count("desktop_input") == 1 })
+	for i, eventType := range []string{"key_up", "mouse_down", "mouse_up", "key_down", "key_press", "mouse_scroll", "mouse_move"} {
+		c.dispatchCommand(inputCmd("x", i+1, eventType))
+	}
+	clock.advance(maxDesktopInputAge)
+	c.dispatchCommand(inputCmd("x", 20, "mouse_down"))
+	c.dispatchCommand(inputCmd("x", 21, "key_press"))
+	clock.advance(time.Millisecond)
+	close(gate)
+	eventually(t, "the lane is empty", func() bool { return c.streams.count() == 0 })
+	if got, want := r.ids("desktop_input"), []string{"x-0", "x-1", "x-3", "x-20", "x-21"}; !slices.Equal(got, want) {
+		t.Fatalf("ran %v, want %v: the releases and what is fresh", got, want)
+	}
+}
+
+// Without a stuck handler a long line is a paste on a slow device. Its keys
+// stay; a click behind it is still too late.
+func TestKeysBehindASlowHandlerAreKeptButNoLateClick(t *testing.T) {
+	clock := &laneClock{now: time.Unix(1000, 0)}
+	r := &laneRecorder{}
+	gate := make(chan struct{})
+	c := New(&Config{}, func(cmd Command) CommandResult {
+		<-gate
+		clock.advance(100 * time.Millisecond)
+		return r.handle(cmd)
+	})
+	defer c.Stop()
+	c.streams.clock = clock.Now
+	for i := range 50 {
+		c.dispatchCommand(inputCmd("x", i, "key_press"))
+	}
+	c.dispatchCommand(inputCmd("x", 50, "mouse_down"))
+	c.dispatchCommand(inputCmd("x", 51, "mouse_up"))
+	close(gate)
+	eventually(t, "the lane is empty", func() bool { return c.streams.count() == 0 })
+	got := r.ids("desktop_input")
+	if len(got) != 51 || slices.Contains(got, "x-50") || got[50] != "x-51" {
+		t.Fatalf("ran %d events, last %s; want the 50 keys and the release", len(got), got[len(got)-1])
 	}
 }
 
