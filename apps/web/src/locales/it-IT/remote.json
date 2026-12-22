@@ -410,7 +410,6 @@
       "deleteValue": "Impossibile eliminare il valore di registro",
       "deleteValueDetail": "Impossibile eliminare il valore del registro: {{message}}",
       "invalidFormat": "Formato del valore non valido",
-      "invalidNumber": "Valore numerico non valido",
       "keyNameBackslash": "Il nome della chiave non può contenere una barra rovesciata",
       "keyNameRequired": "Il nome della chiave è obbligatorio",
       "keyProvider": "Il provider delle chiavi di registro non è configurato",
@@ -418,6 +417,7 @@
       "loadKeysDetail": "Impossibile caricare le chiavi del registro: {{message}}",
       "loadValues": "Impossibile caricare i valori di registro",
       "loadValuesDetail": "Impossibile caricare i valori del registro: {{message}}",
+      "numberRange": "Inserisci un numero intero senza segno che stia in {{bits}} bit.",
       "saveValue": "Impossibile salvare il valore di registro",
       "saveValueDetail": "Impossibile salvare il valore del registro: {{message}}",
       "valueNameRequired": "Il nome del valore è obbligatorio",
@@ -440,7 +440,9 @@
     "valueName": "Nome valore",
     "valueNotSet": "Valore non impostato",
     "valueCount_one": "{{count}} valore",
-    "valueCount_other": "{{count}} valori"
+    "valueCount_other": "{{count}} valori",
+    "notExact": "Non letto con esattezza",
+    "notExactReason": "Non è stato possibile leggere questo valore con esattezza, quindi qui non si può modificare. Salvandolo cambierebbe."
   },
   "remoteDeviceLauncherPage": {
     "action": "Azione",
@@ -546,6 +548,7 @@
       "processDetails": "Impossibile ottenere i dettagli del processo",
       "queryEvents": "Impossibile interrogare gli eventi",
       "registryKeys": "Impossibile caricare le chiavi di registro",
+      "registryValueChanged": "Il valore sul dispositivo è cambiato da quando l'hai aperto. Non è stato salvato nulla. Aggiorna e modificalo di nuovo.",
       "registryValues": "Impossibile caricare i valori di registro",
       "restartService": "Impossibile riavviare il servizio",
       "runTask": "Impossibile eseguire l'attività",

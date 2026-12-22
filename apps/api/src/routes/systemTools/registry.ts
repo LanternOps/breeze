@@ -19,132 +19,15 @@ import {
   buildCommandFailureResponse,
   auditErrorMessage,
 } from './fileBrowserHelpers';
+import {
+  mapRegistryValueFromAgent,
+  registryDataForDevice,
+  registryValueUnchanged,
+} from './registryValues';
 import type { RegistryKey, RegistryValue } from './types';
-
-function parseNumericLike(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = /^0x/i.test(trimmed)
-    ? Number.parseInt(trimmed.slice(2), 16)
-    : Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : null;
-}
 
 function normalizeRegistryValueName(name: string): string {
   return name === '(Default)' ? '' : name;
-}
-
-function presentRegistryValueName(name: string): string {
-  return name === '' ? '(Default)' : name;
-}
-
-function parseBinaryString(value: string): number[] {
-  const compact = value.replace(/[^0-9a-fA-F]/g, '');
-  if (!compact) return [];
-  const padded = compact.length % 2 === 0 ? compact : `0${compact}`;
-  const bytes: number[] = [];
-  for (let i = 0; i < padded.length; i += 2) {
-    const parsed = Number.parseInt(padded.slice(i, i + 2), 16);
-    if (!Number.isFinite(parsed)) continue;
-    bytes.push(parsed);
-  }
-  return bytes;
-}
-
-function parseBinaryObject(value: Record<string, unknown>): number[] {
-  const sorted = Object.entries(value)
-    .filter(([key, val]) => /^\d+$/.test(key) && typeof val === 'number')
-    .sort((a, b) => Number.parseInt(a[0], 10) - Number.parseInt(b[0], 10))
-    .map(([, val]) => Number(val))
-    .filter((num) => Number.isFinite(num) && num >= 0 && num <= 255);
-  return sorted;
-}
-
-function normalizeRegistryValueData(type: string, data: unknown): string | number | string[] | number[] {
-  switch (type) {
-    case 'REG_DWORD':
-    case 'REG_QWORD': {
-      if (typeof data === 'number') return data;
-      if (typeof data === 'string') {
-        const parsed = parseNumericLike(data);
-        return parsed ?? data;
-      }
-      return String(data ?? '');
-    }
-    case 'REG_MULTI_SZ': {
-      if (Array.isArray(data)) {
-        return data.map((entry) => String(entry));
-      }
-      if (typeof data === 'string') {
-        return data
-          .split(/\r?\n|\u0000/g)
-          .map((entry) => entry.trim())
-          .filter(Boolean);
-      }
-      return [];
-    }
-    case 'REG_BINARY': {
-      if (Array.isArray(data)) {
-        return data
-          .map((entry) => (typeof entry === 'number' ? entry : Number(entry)))
-          .filter((num) => Number.isFinite(num) && num >= 0 && num <= 255);
-      }
-      if (typeof data === 'string') {
-        return parseBinaryString(data);
-      }
-      const record = asRecord(data);
-      if (record) return parseBinaryObject(record);
-      return [];
-    }
-    default:
-      if (typeof data === 'string') return data;
-      if (typeof data === 'number') return String(data);
-      return String(data ?? '');
-  }
-}
-
-function toRegistryCommandData(type: string, data: unknown): string {
-  switch (type) {
-    case 'REG_DWORD':
-    case 'REG_QWORD': {
-      if (typeof data === 'number' && Number.isFinite(data)) return String(Math.trunc(data));
-      if (typeof data === 'string') {
-        const parsed = parseNumericLike(data);
-        return parsed !== null ? String(Math.trunc(parsed)) : data;
-      }
-      return String(data ?? '');
-    }
-    case 'REG_MULTI_SZ':
-      if (Array.isArray(data)) return data.map((entry) => String(entry)).join('\n');
-      return String(data ?? '');
-    case 'REG_BINARY':
-      if (Array.isArray(data)) {
-        return data
-          .map((entry) => (typeof entry === 'number' ? entry : Number(entry)))
-          .filter((num) => Number.isFinite(num) && num >= 0 && num <= 255)
-          .map((num) => num.toString(16).padStart(2, '0'))
-          .join(' ')
-          .toUpperCase();
-      }
-      if (typeof data === 'string') {
-        return data;
-      }
-      if (data instanceof Uint8Array) {
-        return Array.from(data).map((num) => num.toString(16).padStart(2, '0')).join(' ').toUpperCase();
-      }
-      {
-        const record = asRecord(data);
-        if (record) {
-          return parseBinaryObject(record)
-            .map((num) => num.toString(16).padStart(2, '0'))
-            .join(' ')
-            .toUpperCase();
-        }
-      }
-      return '';
-    default:
-      return String(data ?? '');
-  }
 }
 
 function mapRegistryKeyFromAgent(key: unknown): RegistryKey | null {
@@ -161,21 +44,6 @@ function mapRegistryKeyFromAgent(key: unknown): RegistryKey | null {
     subKeyCount: asNumber(record.subKeyCount) ?? 0,
     valueCount: asNumber(record.valueCount) ?? 0,
     lastModified: asString(record.lastModified) ?? ''
-  };
-}
-
-function mapRegistryValueFromAgent(value: unknown): RegistryValue | null {
-  const record = asRecord(value);
-  if (!record) return null;
-
-  const name = asString(record.name);
-  const type = asString(record.type);
-  if (name === undefined || !type) return null;
-
-  return {
-    name: presentRegistryValueName(name),
-    type: type as RegistryValue['type'],
-    data: normalizeRegistryValueData(type, record.data)
   };
 }
 
@@ -375,7 +243,7 @@ registryRoutes.put(
   zValidator('json', registryValueBodySchema),
   async (c) => {
     const { deviceId } = c.req.valid('param');
-    const { hive, path, name, type, data } = c.req.valid('json');
+    const { hive, path, name, type, data, expected } = c.req.valid('json');
     const auth = c.get('auth');
 
     const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
@@ -395,16 +263,13 @@ registryRoutes.put(
     }
 
     const normalizedName = normalizeRegistryValueName(name);
-    const commandData = toRegistryCommandData(type, data);
-    const result = await executeCommand(deviceId, CommandTypes.REGISTRY_SET, {
-      hive,
-      path,
-      name: normalizedName,
-      type,
-      data: commandData
-    }, { userId: auth.user?.id, timeoutMs: 30000 });
-
-    await createAuditLog({
+    // The agent stores 0 for a number it cannot parse, so anything that is not
+    // exactly the value the caller meant is refused here, before the device.
+    const commandData = registryDataForDevice(type, data);
+    if (commandData === null) {
+      return c.json({ error: `The data is not a valid ${type} value`, code: 'invalid_registry_data' }, 400);
+    }
+    const auditWrite = (outcome: { result: 'success' | 'failure'; errorMessage?: string }) => createAuditLog({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -420,6 +285,39 @@ registryRoutes.put(
         data: commandData.substring(0, 200)
       },
       ipAddress: getTrustedClientIpOrUndefined(c),
+      ...outcome
+    });
+
+    // An edit says which value it started from. The agent has no compare-and-set,
+    // so the value is read again right before the write.
+    if (expected) {
+      const current = await executeCommand(deviceId, CommandTypes.REGISTRY_GET, {
+        hive,
+        path,
+        name: normalizedName
+      }, { userId: auth.user?.id, timeoutMs: 30000 });
+      if (isCommandFailure(current)) {
+        await auditWrite({ result: 'failure', errorMessage: auditErrorMessage(current) });
+        // Not `mutating`: nothing was written.
+        const failure = buildCommandFailureResponse(current, 'Failed to read the registry value before writing it');
+        return c.json(failure.body, failure.status);
+      }
+      if (!registryValueUnchanged(current.stdout, expected)) {
+        const message = 'The value on the device is no longer the one that was opened. Nothing was written.';
+        await auditWrite({ result: 'failure', errorMessage: message });
+        return c.json({ error: message, code: 'registry_value_changed' }, 409);
+      }
+    }
+
+    const result = await executeCommand(deviceId, CommandTypes.REGISTRY_SET, {
+      hive,
+      path,
+      name: normalizedName,
+      type,
+      data: commandData
+    }, { userId: auth.user?.id, timeoutMs: 30000 });
+
+    await auditWrite({
       result: isCommandFailure(result) ? 'failure' : 'success',
       errorMessage: auditErrorMessage(result)
     });
@@ -435,9 +333,7 @@ registryRoutes.put(
       data: {
         hive,
         path,
-        name: name || '(Default)',
-        type,
-        data: normalizeRegistryValueData(type, data)
+        ...mapRegistryValueFromAgent({ name: normalizedName, type, data: commandData })
       }
     });
   }

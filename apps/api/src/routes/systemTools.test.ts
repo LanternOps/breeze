@@ -666,6 +666,159 @@ describe('system tools routes', () => {
     expect(createAuditLog).toHaveBeenCalled();
   });
 
+  describe('registry 64-bit numbers and exact values', () => {
+    const TWO_53_PLUS_1 = '9007199254740993';
+    const MAX_U64 = '18446744073709551615';
+    const readValues = async (values: unknown[]) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ values }) });
+      const res = await app.request(
+        `/system-tools/devices/${deviceId}/registry/values?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE`
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()).data;
+    };
+    const put = async (body: Record<string, unknown>) => {
+      mockDeviceSelect();
+      return app.request(`/system-tools/devices/${deviceId}/registry/value`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE', name: 'Counter', ...body })
+      });
+    };
+    const writes = () => mockExecuteCommand.mock.calls.filter((call) => call[1] === 'REGISTRY_SET');
+
+    beforeEach(() => {
+      mockExecuteCommand.mockReset();
+      vi.mocked(createAuditLog).mockClear();
+    });
+
+    it.each([TWO_53_PLUS_1, MAX_U64, '0'])('reads REG_QWORD %s without losing a digit', async (digits) => {
+      const [value] = await readValues([{ name: 'Counter', type: 'REG_QWORD', data: digits }]);
+      expect(value).toMatchObject({ dataText: digits, exact: true });
+      // `data` never holds a rounded number either.
+      expect(String(value.data)).toBe(digits);
+    });
+
+    it('marks a REG_QWORD the agent sent as an unsafe number as not read exactly', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({
+        status: 'completed',
+        stdout: `{"values":[{"name":"Counter","type":"REG_QWORD","data":${TWO_53_PLUS_1}}]}`
+      });
+      const res = await app.request(
+        `/system-tools/devices/${deviceId}/registry/values?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE`
+      );
+      const [value] = (await res.json()).data;
+      expect(value).toMatchObject({ exact: false, dataText: null, data: '' });
+    });
+
+    it.each([
+      ['a cut string', 'REG_SZ', `${'a'.repeat(4093)}...`],
+      ['cut binary', 'REG_BINARY', `${'AB '.repeat(1364)}A...`],
+      ['a value the agent left out', 'REG_SZ', '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>'],
+      ['binary the agent left out', 'REG_BINARY', '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>'],
+      ['a type that cannot be written', 'REG_TYPE_0', '[0 1]'],
+      ['text the agent could not decode', 'REG_SZ', 'a\uFFFDb'],
+      ['a multi-string whose spaces are lost', 'REG_MULTI_SZ', ' a\nb'],
+    ])('marks %s as not read exactly', async (_label, type, data) => {
+      const [value] = await readValues([{ name: 'V', type, data }]);
+      expect(value.exact).toBe(false);
+    });
+
+    it.each([
+      ['cut binary shows only its whole bytes', 'AB CD E...', [0xab, 0xcd]],
+      ['binary that was left out shows no bytes', '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>', []],
+    ])('%s', async (_label, data, shown) => {
+      const [value] = await readValues([{ name: 'V', type: 'REG_BINARY', data }]);
+      expect(value).toMatchObject({ data: shown, exact: false });
+    });
+
+    it.each([
+      [TWO_53_PLUS_1, TWO_53_PLUS_1],
+      [MAX_U64, MAX_U64],
+      ['0xFFFFFFFFFFFFFFFF', MAX_U64],
+      ['0x20000000000001', TWO_53_PLUS_1],
+      ['0', '0'],
+      [0, '0'],
+      [42, '42'],
+    ])('writes REG_QWORD %s as the digits %s', async (data, sent) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: '{"success":true}' });
+      const res = await put({ type: 'REG_QWORD', data });
+      expect(res.status).toBe(200);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]![2]).toMatchObject({ type: 'REG_QWORD', data: sent });
+      expect((await res.json()).data.dataText).toBe(sent);
+    });
+
+    it.each([
+      ['REG_QWORD', '18446744073709551616'],
+      ['REG_QWORD', '0x10000000000000000'],
+      ['REG_QWORD', '-1'],
+      ['REG_QWORD', '1.5'],
+      ['REG_QWORD', '1e3'],
+      ['REG_QWORD', '12abc'],
+      ['REG_QWORD', ''],
+      ['REG_QWORD', 9007199254740992],
+      ['REG_QWORD', 1.5],
+      ['REG_DWORD', '4294967296'],
+      ['REG_DWORD', -1],
+      ['REG_DWORD', 'abc'],
+      ['REG_BINARY', '1g'],
+      ['REG_BINARY', 'ABC'],
+      ['REG_BINARY', [1, 256]],
+    ])('refuses %s %j and sends nothing to the device', async (type, data) => {
+      const res = await put({ type, data });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('invalid_registry_data');
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('writes only when the device still holds the value the edit started from', async () => {
+      mockExecuteCommand
+        .mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', type: 'REG_QWORD', data: TWO_53_PLUS_1 }) })
+        .mockResolvedValueOnce({ status: 'completed', stdout: '{"success":true}' });
+      const res = await put({ type: 'REG_QWORD', data: MAX_U64, expected: { type: 'REG_QWORD', data: TWO_53_PLUS_1 } });
+      expect(res.status).toBe(200);
+      expect(mockExecuteCommand.mock.calls.map((call) => call[1])).toEqual(['REGISTRY_GET', 'REGISTRY_SET']);
+    });
+
+    it.each([
+      ['a neighbouring number', { type: 'REG_QWORD', data: '9007199254740992' }],
+      ['another type', { type: 'REG_SZ', data: TWO_53_PLUS_1 }],
+      ['a value it cannot read exactly', { type: 'REG_QWORD', data: '[1 2]' }],
+    ])('does not write when the device now holds %s', async (_label, current) => {
+      mockExecuteCommand.mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', ...current }) });
+      const res = await put({ type: 'REG_QWORD', data: '1', expected: { type: 'REG_QWORD', data: TWO_53_PLUS_1 } });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_changed');
+      expect(writes()).toHaveLength(0);
+      expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'set_registry_value', result: 'failure' }));
+    });
+
+    it('does not write, and does not call the write unverified, when the check itself fails', async () => {
+      mockExecuteCommand.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+      const res = await put({ type: 'REG_QWORD', data: '1', expected: { type: 'REG_QWORD', data: '0' } });
+      expect(res.status).toBe(503);
+      expect((await res.json()).unverified).toBeUndefined();
+      expect(writes()).toHaveLength(0);
+    });
+
+    it.each([
+      ['REG_SZ', 'old text', 'old text'],
+      ['REG_MULTI_SZ', ['a', 'b'], 'a\nb'],
+      ['REG_BINARY', [0, 171], '00 AB'],
+      ['REG_DWORD', 7, '7'],
+    ])('compares %s as the agent writes it', async (type, expected, agentData) => {
+      mockExecuteCommand
+        .mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', type, data: agentData }) })
+        .mockResolvedValueOnce({ status: 'completed', stdout: '{"success":true}' });
+      const res = await put({ type, data: expected, expected: { type, data: expected } });
+      expect(res.status).toBe(200);
+      expect(writes()).toHaveLength(1);
+    });
+  });
+
   it('deletes a registry value and logs audit', async () => {
     mockDeviceSelect();
     mockExecuteCommand.mockResolvedValue({
@@ -1296,6 +1449,17 @@ describe('system tools routes', () => {
         },
         mutating: true,
         audit: 'set_registry_value',
+      },
+      {
+        // The read that precedes a write: nothing was written, so it is not `mutating`.
+        label: 'registry:value:check',
+        path: '/registry/value',
+        init: {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE', name: 'TestValue', type: 'REG_SZ', data: 'Hello', expected: { type: 'REG_SZ', data: 'Old' } }),
+        },
+        mutating: false,
       },
       { label: 'registry:value:delete', path: `/registry/value?${registryQs}&name=TestValue`, init: { method: 'DELETE' }, mutating: true, audit: 'delete_registry_value' },
       { label: 'registry:key:create', path: '/registry/key', init: jsonPost({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze' }), mutating: true, audit: 'create_registry_key' },

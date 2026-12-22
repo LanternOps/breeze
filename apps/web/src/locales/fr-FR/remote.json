@@ -410,7 +410,6 @@
       "deleteValue": "Impossible de supprimer la valeur du registre",
       "deleteValueDetail": "Impossible de supprimer la valeur du registre : {{message}}",
       "invalidFormat": "Format de valeur invalide",
-      "invalidNumber": "Valeur numérique invalide",
       "keyNameBackslash": "Le nom de la clé ne peut pas contenir de barre oblique inversée",
       "keyNameRequired": "Le nom de la clé est requis",
       "keyProvider": "Le fournisseur de clés de registre n'est pas configuré",
@@ -418,6 +417,7 @@
       "loadKeysDetail": "Impossible de charger les clés du registre : {{message}}",
       "loadValues": "Impossible de charger les valeurs du registre",
       "loadValuesDetail": "Impossible de charger les valeurs du registre : {{message}}",
+      "numberRange": "Saisissez un nombre entier sans signe qui tient sur {{bits}} bits.",
       "saveValue": "Impossible d'enregistrer la valeur du registre",
       "saveValueDetail": "Impossible d’enregistrer la valeur du registre : {{message}}",
       "valueNameRequired": "Le nom de la valeur est requis",
@@ -440,7 +440,9 @@
     "valueName": "Nom de la valeur",
     "valueNotSet": "Valeur non définie",
     "valueCount_one": "{{count}} valeur",
-    "valueCount_other": "{{count}} valeurs"
+    "valueCount_other": "{{count}} valeurs",
+    "notExact": "Lecture inexacte",
+    "notExactReason": "Cette valeur n'a pas pu être lue exactement et ne peut donc pas être modifiée ici. L'enregistrer la changerait."
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -546,6 +548,7 @@
       "processDetails": "Impossible d'obtenir les détails du processus",
       "queryEvents": "Impossible d’interroger les événements",
       "registryKeys": "Impossible de charger les clés du registre",
+      "registryValueChanged": "La valeur sur l'appareil a changé depuis que vous l'avez ouverte. Rien n'a été enregistré. Actualisez et modifiez-la de nouveau.",
       "registryValues": "Impossible de charger les valeurs du registre",
       "restartService": "Impossible de relancer le service",
       "runTask": "Impossible d’exécuter la tâche",

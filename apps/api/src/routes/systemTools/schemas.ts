@@ -24,18 +24,25 @@ export const registryValueQuerySchema = registryQuerySchema.extend({
   name: z.string().min(0).max(256)
 });
 
+const registryTypeSchema = z.enum(['REG_SZ', 'REG_EXPAND_SZ', 'REG_BINARY', 'REG_DWORD', 'REG_QWORD', 'REG_MULTI_SZ']);
+
+const registryDataSchema = z.union([
+  z.string(),
+  z.number(),
+  z.array(z.string()),
+  z.array(z.number()),
+  z.record(z.string(), z.number())
+]);
+
 export const registryValueBodySchema = z.object({
   hive: z.enum(['HKEY_LOCAL_MACHINE', 'HKEY_CURRENT_USER', 'HKEY_CLASSES_ROOT', 'HKEY_USERS', 'HKEY_CURRENT_CONFIG']),
   path: z.string().min(0).max(1024),
   name: z.string().min(0).max(256),
-  type: z.enum(['REG_SZ', 'REG_EXPAND_SZ', 'REG_BINARY', 'REG_DWORD', 'REG_QWORD', 'REG_MULTI_SZ']),
-  data: z.union([
-    z.string(),
-    z.number(),
-    z.array(z.string()),
-    z.array(z.number()),
-    z.record(z.string(), z.number())
-  ])
+  type: registryTypeSchema,
+  /** A REG_QWORD goes as decimal or 0x text: a JSON number is exact only up to 2^53 and refused above it. */
+  data: registryDataSchema,
+  /** The value an edit started from. When given, the write is refused unless the device still holds it. */
+  expected: z.object({ type: registryTypeSchema, data: registryDataSchema }).optional()
 });
 
 export const registryKeyBodySchema = z.object({

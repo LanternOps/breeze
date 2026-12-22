@@ -410,7 +410,6 @@
       "deleteValue": "Failed to delete registry value",
       "deleteValueDetail": "Failed to delete registry value: {{message}}",
       "invalidFormat": "Invalid value format",
-      "invalidNumber": "Invalid number value",
       "keyNameBackslash": "Key name cannot contain backslash",
       "keyNameRequired": "Key name is required",
       "keyProvider": "Registry key provider is not configured",
@@ -418,6 +417,7 @@
       "loadKeysDetail": "Failed to load registry keys: {{message}}",
       "loadValues": "Failed to load registry values",
       "loadValuesDetail": "Failed to load registry values: {{message}}",
+      "numberRange": "Enter a whole number that fits in {{bits}} bits, without a sign.",
       "saveValue": "Failed to save registry value",
       "saveValueDetail": "Failed to save registry value: {{message}}",
       "valueNameRequired": "Value name is required",
@@ -440,7 +440,9 @@
     "valueName": "Value Name",
     "valueNotSet": "(value not set)",
     "valueCount_one": "{{count}} value",
-    "valueCount_other": "{{count}} values"
+    "valueCount_other": "{{count}} values",
+    "notExact": "Not read exactly",
+    "notExactReason": "This value could not be read exactly, so it cannot be edited here. Saving it would change it."
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -546,6 +548,7 @@
       "processDetails": "Failed to get process details",
       "queryEvents": "Failed to query events",
       "registryKeys": "Failed to load registry keys",
+      "registryValueChanged": "The value on the device has changed since you opened it. Nothing was saved. Refresh and edit it again.",
       "registryValues": "Failed to load registry values",
       "restartService": "Failed to restart service",
       "runTask": "Failed to run task",

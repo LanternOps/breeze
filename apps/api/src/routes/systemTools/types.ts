@@ -33,7 +33,12 @@ export interface RegistryKey {
 export interface RegistryValue {
   name: string;
   type: 'REG_SZ' | 'REG_EXPAND_SZ' | 'REG_BINARY' | 'REG_DWORD' | 'REG_QWORD' | 'REG_MULTI_SZ';
+  /** Never a rounded number: a REG_QWORD above 2^53 is its decimal digits as text. */
   data: string | number | string[] | number[];
+  /** False when the agent could not send the whole value (cut, left out, unknown type). It must not be written back. */
+  exact: boolean;
+  /** REG_QWORD only: the exact decimal digits, or null when they are not known. */
+  dataText?: string | null;
 }
 
 export interface EventLogInfo {

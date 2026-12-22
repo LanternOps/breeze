@@ -25,6 +25,7 @@ import { cn, paddingLeftPxClass } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
 
 // ============================================================================
 // Types
@@ -42,7 +43,14 @@ export type RegistryValue = {
   name: string;
   type: RegistryValueType;
   data: string | number | string[] | Uint8Array;
+  /** REG_QWORD: the exact decimal digits; null when they were lost on the way. */
+  dataText?: string | null;
+  /** False when the device did not send the whole value: writing it back would change it. */
+  exact?: boolean;
 };
+
+/** The value an edit started from. The device is asked again before anything is written. */
+export type RegistryExpectedValue = { type: RegistryValueType; data: unknown };
 
 export type RegistryKey = {
   name: string;
@@ -63,7 +71,7 @@ export type RegistryEditorProps = {
   onNavigate?: (hive: string, path: string) => void;
   onGetKeys?: (hive: string, path: string) => Promise<RegistryKey[]>;
   onGetValues?: (hive: string, path: string) => Promise<RegistryValue[]>;
-  onSetValue?: (hive: string, path: string, name: string, type: RegistryValueType, data: unknown) => Promise<void>;
+  onSetValue?: (hive: string, path: string, name: string, type: RegistryValueType, data: unknown, expected?: RegistryExpectedValue) => Promise<void>;
   onDeleteValue?: (hive: string, path: string, name: string) => Promise<void>;
   onCreateKey?: (hive: string, path: string) => Promise<void>;
   onDeleteKey?: (hive: string, path: string) => Promise<void>;
@@ -100,13 +108,24 @@ function formatBinaryData(data: Uint8Array | number[]): string {
   return bytes.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
 }
 
-function parseBinaryData(hex: string): Uint8Array {
+/** Null for anything but whole bytes: a wrong character must not be saved as some other byte. */
+function parseBinaryData(hex: string): Uint8Array | null {
   const cleaned = hex.replace(/\s+/g, '');
-  const bytes: number[] = [];
-  for (let i = 0; i < cleaned.length; i += 2) {
-    bytes.push(parseInt(cleaned.substr(i, 2), 16));
+  if (!/^([0-9a-f]{2})*$/i.test(cleaned)) return null;
+  return new Uint8Array((cleaned.match(/../g) ?? []).map((byte) => parseInt(byte, 16)));
+}
+
+/** A DWORD or QWORD as the device holds it, or null when that is not known. */
+function numberOf(value: RegistryValue): bigint | null {
+  if (value.type === 'REG_QWORD') {
+    return typeof value.dataText === 'string' ? parseRegistryNumber(value.dataText, false, 'REG_QWORD') : null;
   }
-  return new Uint8Array(bytes);
+  return value.type === 'REG_DWORD' ? parseRegistryNumber(String(value.data), false, 'REG_DWORD') : null;
+}
+
+function wasReadExactly(value: RegistryValue): boolean {
+  if (value.exact === false || !(value.type in VALUE_TYPE_CONFIG)) return false;
+  return (value.type !== 'REG_QWORD' && value.type !== 'REG_DWORD') || numberOf(value) !== null;
 }
 
 function formatValueData(value: RegistryValue): string {
@@ -118,9 +137,8 @@ function formatValueData(value: RegistryValue): string {
     return (value.data as string[]).join(', ');
   }
   if (value.type === 'REG_DWORD' || value.type === 'REG_QWORD') {
-    const num = value.data as number;
-    const padLen = value.type === 'REG_DWORD' ? 8 : 16;
-    return '0x' + num.toString(16).padStart(padLen, '0').toUpperCase() + ' (' + num + ')';
+    const number = numberOf(value);
+    return number === null ? '' : formatRegistryNumber(number, value.type);
   }
   return String(value.data);
 }
@@ -264,8 +282,8 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
       if (value.type === 'REG_SZ' || value.type === 'REG_EXPAND_SZ') {
         setStringValue(String(value.data));
       } else if (value.type === 'REG_DWORD' || value.type === 'REG_QWORD') {
-        const num = value.data as number;
-        setNumberValue(isHex ? num.toString(16) : num.toString());
+        // The dialog opens only for a value that was read exactly (`wasReadExactly`).
+        setNumberValue(numberOf(value)?.toString(isHex ? 16 : 10) ?? '');
       } else if (value.type === 'REG_BINARY') {
         setBinaryValue(formatBinaryData(value.data as Uint8Array));
       } else if (value.type === 'REG_MULTI_SZ') {
@@ -296,15 +314,22 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
           data = stringValue;
           break;
         case 'REG_DWORD':
-        case 'REG_QWORD':
-          data = isHex ? parseInt(numberValue, 16) : parseInt(numberValue, 10);
-          if (isNaN(data as number)) {
-            setError(t('registryEditor.errors.invalidNumber'));
+        case 'REG_QWORD': {
+          const number = parseRegistryNumber(numberValue, isHex, type);
+          if (number === null) {
+            setError(t('registryEditor.errors.numberRange', { bits: registryNumberBits(type) }));
             return;
           }
+          // As text: a JSON number cannot carry 64 bits.
+          data = type === 'REG_QWORD' ? number.toString() : Number(number);
           break;
+        }
         case 'REG_BINARY':
           data = parseBinaryData(binaryValue);
+          if (data === null) {
+            setError(t('registryEditor.errors.invalidFormat'));
+            return;
+          }
           break;
         case 'REG_MULTI_SZ':
           data = multiValue.split('\n').filter(line => line.length > 0);
@@ -314,6 +339,14 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
     } catch (e) {
       setError(t('registryEditor.errors.invalidFormat'));
     }
+  };
+
+  const changeBase = (toHex: boolean) => {
+    if (toHex === isHex || (type !== 'REG_DWORD' && type !== 'REG_QWORD')) return;
+    const number = parseRegistryNumber(numberValue, isHex, type);
+    setIsHex(toHex);
+    // Text that is no number stays as typed; Save says what is wrong with it.
+    if (number !== null) setNumberValue(number.toString(toHex ? 16 : 10));
   };
 
   if (!isOpen) return null;
@@ -336,7 +369,7 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
 
         <div className="p-4 space-y-4">
           {error && (
-            <div className="flex items-center gap-2 text-sm text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded">
+            <div role="alert" className="flex items-center gap-2 text-sm text-red-500 bg-red-50 dark:bg-red-900/20 p-2 rounded">
               <AlertCircle className="h-4 w-4" />
               {error}
             </div>
@@ -348,7 +381,8 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              disabled={!isNew && value?.name === '(Default)'}
+              // Saving under another name would write a second value and keep this one.
+              disabled={!isNew}
               className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
               placeholder={t('registryEditor.enterValueName')}
             />
@@ -388,11 +422,7 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
                     <input
                       type="radio"
                       checked={isHex}
-                      onChange={() => {
-                        const num = isHex ? parseInt(numberValue, 16) : parseInt(numberValue, 10);
-                        setIsHex(true);
-                        setNumberValue(num.toString(16));
-                      }}
+                      onChange={() => changeBase(true)}
                     />
                     {t('registryEditor.hexadecimal')}
                   </label>
@@ -400,17 +430,14 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
                     <input
                       type="radio"
                       checked={!isHex}
-                      onChange={() => {
-                        const num = isHex ? parseInt(numberValue, 16) : parseInt(numberValue, 10);
-                        setIsHex(false);
-                        setNumberValue(num.toString(10));
-                      }}
+                      onChange={() => changeBase(false)}
                     />
                     {t('registryEditor.decimal')}
                   </label>
                 </div>
                 <input
                   type="text"
+                  data-testid="registry-number-input"
                   value={numberValue}
                   onChange={(e) => setNumberValue(e.target.value)}
                   className="w-full px-3 py-2 border rounded-md bg-background font-mono focus:outline-hidden focus:ring-2 focus:ring-primary/50"
@@ -806,6 +833,7 @@ export default function RegistryEditor({
 
   // Value operations
   const handleEditValue = (value: RegistryValue) => {
+    if (!wasReadExactly(value)) return;
     setEditingValue(value);
     setIsNewValue(false);
     setShowValueEditor(true);
@@ -820,7 +848,10 @@ export default function RegistryEditor({
   const handleSaveValue = async (name: string, type: RegistryValueType, data: unknown) => {
     try {
       if (onSetValue) {
-        await onSetValue(currentHive, currentPath, name, type, data);
+        const expected = !isNewValue && editingValue
+          ? { type: editingValue.type, data: editingValue.type === 'REG_QWORD' ? editingValue.dataText : editingValue.data }
+          : undefined;
+        await onSetValue(currentHive, currentPath, name, type, data, expected);
       }
       setLoadError(null);
       setShowValueEditor(false);
@@ -1092,7 +1123,9 @@ export default function RegistryEditor({
                   </tr>
                 ) : (
                   filteredValues.map((value) => {
-                    const typeConfig = VALUE_TYPE_CONFIG[value.type];
+                    // A type outside the table (REG_NONE, REG_LINK) is listed, not edited.
+                    const typeConfig = VALUE_TYPE_CONFIG[value.type] ?? { icon: Binary, color: 'text-muted-foreground' };
+                    const exact = wasReadExactly(value);
                     const TypeIcon = typeConfig.icon;
 
                     return (
@@ -1120,15 +1153,22 @@ export default function RegistryEditor({
                           </span>
                         </td>
                         <td className="px-4 py-2 text-sm text-muted-foreground font-mono truncate max-w-md">
-                          {formatValueData(value) || t('registryEditor.valueNotSet')}
+                          {formatValueData(value) || (exact ? t('registryEditor.valueNotSet') : null)}
+                          {!exact && (
+                            <span className="ml-1 font-sans italic" title={t('registryEditor.notExactReason')}>
+                              {t('registryEditor.notExact')}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => handleEditValue(value)}
-                              className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted"
-                              title={t('common:actions.edit')}
+                              // Not `disabled`, which would hide the reason from the keyboard.
+                              aria-disabled={!exact || undefined}
+                              className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                              title={exact ? t('common:actions.edit') : t('registryEditor.notExactReason')}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>

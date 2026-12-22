@@ -410,7 +410,6 @@
       "deleteValue": "Kayıt defteri değeri silinemedi",
       "deleteValueDetail": "Kayıt değeri silinemedi: {{message}}",
       "invalidFormat": "Geçersiz değer biçimi",
-      "invalidNumber": "Geçersiz sayı değeri",
       "keyNameBackslash": "Anahtar adı ters eğik çizgi içeremez",
       "keyNameRequired": "Anahtar adı gereklidir",
       "keyProvider": "Kayıt defteri anahtar sağlayıcısı yapılandırılmamış",
@@ -418,6 +417,7 @@
       "loadKeysDetail": "Kayıt defteri anahtarları yüklenemedi: {{message}}",
       "loadValues": "Kayıt defteri değerleri yüklenemedi",
       "loadValuesDetail": "Kayıt defteri değerleri yüklenemedi: {{message}}",
+      "numberRange": "{{bits}} bite sığan, işaretsiz bir tam sayı girin.",
       "saveValue": "Kayıt defteri değeri kaydedilemedi",
       "saveValueDetail": "Kayıt değeri kaydedilemedi: {{message}}",
       "valueNameRequired": "Değer adı gereklidir",
@@ -440,7 +440,9 @@
     "valueName": "Değer Adı",
     "valueNotSet": "Değer Ayarlanmadı",
     "valueCount_one": "{{count}} değeri",
-    "valueCount_other": "{{count}} değerleri"
+    "valueCount_other": "{{count}} değerleri",
+    "notExact": "Tam olarak okunamadı",
+    "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir."
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -546,6 +548,7 @@
       "processDetails": "İşlem ayrıntıları alınamadı",
       "queryEvents": "Etkinlikler sorgulanamadı",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
+      "registryValueChanged": "Cihazdaki değer siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi. Yenileyip tekrar düzenleyin.",
       "registryValues": "Kayıt defteri değerleri yüklenemedi",
       "restartService": "Hizmet yeniden başlatılamadı",
       "runTask": "Görev çalıştırılamadı",

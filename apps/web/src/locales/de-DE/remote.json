@@ -410,7 +410,6 @@
       "deleteValue": "Registrierungswert konnte nicht gelöscht werden",
       "deleteValueDetail": "Registrierungswert konnte nicht gelöscht werden: {{message}}",
       "invalidFormat": "Ungültiges Wertformat",
-      "invalidNumber": "Ungültiger Zahlenwert",
       "keyNameBackslash": "Der Schlüsselname darf keinen Backslash enthalten",
       "keyNameRequired": "Schlüsselname ist erforderlich",
       "keyProvider": "Der Registrierungsschlüssel-Provider ist nicht konfiguriert",
@@ -418,6 +417,7 @@
       "loadKeysDetail": "Registrierungsschlüssel konnten nicht geladen werden: {{message}}",
       "loadValues": "Registrierungswerte konnten nicht geladen werden",
       "loadValuesDetail": "Registrierungswerte konnten nicht geladen werden: {{message}}",
+      "numberRange": "Geben Sie eine ganze Zahl ohne Vorzeichen ein, die in {{bits}} Bit passt.",
       "saveValue": "Registrierungswert konnte nicht gespeichert werden",
       "saveValueDetail": "Registrierungswert konnte nicht gespeichert werden: {{message}}",
       "valueNameRequired": "Wertname ist erforderlich",
@@ -440,7 +440,9 @@
     "valueName": "Wertname",
     "valueNotSet": "Wert nicht festgelegt",
     "valueCount_one": "{{count}} Wert",
-    "valueCount_other": "{{count}} Werte"
+    "valueCount_other": "{{count}} Werte",
+    "notExact": "Nicht genau gelesen",
+    "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert."
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -546,6 +548,7 @@
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
+      "registryValueChanged": "Der Wert auf dem Gerät hat sich seit dem Öffnen geändert. Es wurde nichts gespeichert. Aktualisieren Sie und bearbeiten Sie ihn erneut.",
       "registryValues": "Registrierungswerte konnten nicht geladen werden",
       "restartService": "Der Dienst konnte nicht neu gestartet werden",
       "runTask": "Aufgabe konnte nicht ausgeführt werden",

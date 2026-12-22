@@ -25,7 +25,7 @@ import ProcessManager, { type Process, type ProcessStatus } from './ProcessManag
 import ServicesManager, { type WindowsService, type ServiceStatus, type StartupType, isAgentService } from './ServicesManager';
 import EventViewer, { type EventFilter, type EventLog, type EventLogEntry, type EventLevel } from './EventViewer';
 import ScheduledTasks, { type ScheduledTask, type TaskDetails, type TaskHistory, type TaskStatus } from './ScheduledTasks';
-import RegistryEditor from './RegistryEditor';
+import RegistryEditor, { type RegistryExpectedValue } from './RegistryEditor';
 import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
 import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
@@ -964,13 +964,14 @@ export default function RemoteToolsPage({
     return Array.isArray(json.data) ? json.data : [];
   }, [deviceId]);
 
-  const handleSetRegistryValue = useCallback(async (hive: string, path: string, name: string, type: string, data: unknown) => {
+  const handleSetRegistryValue = useCallback(async (hive: string, path: string, name: string, type: string, data: unknown, expected?: RegistryExpectedValue) => {
     await runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value`, {
         method: 'PUT',
-        body: JSON.stringify({ hive, path, name, type, data })
+        body: JSON.stringify({ hive, path, name, type, data, expected })
       }),
       errorFallback: t('remoteToolsPage.errors.setRegistryValue'),
+      friendly: (code) => code === 'registry_value_changed' ? t('remoteToolsPage.errors.registryValueChanged') : undefined,
       onUnauthorized: handleSessionExpired,
     });
   }, [deviceId]);
