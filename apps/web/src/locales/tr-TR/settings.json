@@ -4945,6 +4945,7 @@
           "clear": "Bir yazılım kararını temizle",
           "deny": "Yazılımı engelle",
           "devices": "Yazılım bulunan cihazlar",
+          "keep_removing_off": "\"Kaldırmaya devam et\" seçeneğini kapat",
           "list": "Yazılım envanterini listele",
           "names": "Yazılım adlarında ara",
           "remove": "Yazılımı cihazlardan kaldır",

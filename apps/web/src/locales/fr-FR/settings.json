@@ -4945,6 +4945,7 @@
           "clear": "Effacer une décision sur un logiciel",
           "deny": "Bloquer un logiciel",
           "devices": "Postes disposant du logiciel",
+          "keep_removing_off": "Désactiver « Continuer à supprimer »",
           "list": "Lister l'inventaire logiciel",
           "names": "Rechercher des noms de logiciels",
           "remove": "Supprimer un logiciel des appareils",
