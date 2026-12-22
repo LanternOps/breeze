@@ -8,7 +8,10 @@ import {
   Trash2,
   Wrench,
   X,} from "lucide-react";
-import { SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from "@breeze/shared";
+import {
+  SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS,
+  SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
+} from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
@@ -546,10 +549,12 @@ export default function ComplianceDashboard({
     setSubmitting(true);
     const isEdit = modalMode === "edit" && selectedPolicy;
     const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
-    // An edit of a policy with no grace period writes one only when the person
-    // changed what the field showed (#14840). A new policy gets it explicitly.
+    // An edit of an enforced policy with no grace period writes one only when
+    // the person changed what the field showed (#14840). A new policy, and one
+    // whose enforcement is turned on here, gets it explicitly.
     const graceStaysUnset =
       isEdit &&
+      selectedPolicy.enforceMode &&
       storedOptions?.gracePeriod == null &&
       values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     const body = {
@@ -1234,10 +1239,13 @@ export default function ComplianceDashboard({
                   modalMode === "edit" && selectedPolicy
                     ? {
                         ...policyToFormDefaults(selectedPolicy),
-                        // What the compliance worker applies, unset included (#14840).
+                        // What the compliance worker applies, unset included;
+                        // before enforcement, a new policy's default (#14840).
                         gracePeriod:
                           selectedPolicy.remediationOptions?.gracePeriod ??
-                          SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
+                          (selectedPolicy.enforceMode
+                            ? SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS
+                            : SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS),
                       }
                     : modalMode === "create" && selectedPolicy
                       ? {

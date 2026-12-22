@@ -152,11 +152,26 @@ describe("ComplianceDashboard: remediation options (#14840)", () => {
     expect(options).not.toHaveProperty("autoInstall");
   });
 
-  it("turning enforcement on shows the 0 hours that will apply, and writes none", async () => {
-    await openEditor(policy(null, { enforceMode: false }));
+  // Put under enforcement for the first time: the default a new policy gets.
+  it.each([
+    ["no remediation options", null, null, { gracePeriod: 24 }],
+    ["options without a grace period", { cooldownMinutes: 1 }, null, { gracePeriod: 24, cooldownMinutes: 1 }],
+    ["a typed value", null, "12", { gracePeriod: 12 }],
+    ["a typed 0", null, "0", { gracePeriod: 0 }],
+  ])("turning enforcement on shows 24 hours and writes what the field says: %s", async (_what, options, typed, expected) => {
+    await openEditor(policy(options, { enforceMode: false }));
+    fireEvent.click(screen.getByLabelText("Enforce (auto-remediate)"));
+    expect(grace()).toHaveValue(24);
+    fireEvent.click(screen.getByLabelText("Auto-uninstall"));
+    if (typed !== null) fireEvent.change(grace(), { target: { value: typed } });
+    expect(await save()).toEqual({ autoUninstall: true, ...expected });
+  });
+
+  it("turning enforcement on keeps a stored grace period", async () => {
+    await openEditor(policy({ gracePeriod: 0 }, { enforceMode: false }));
     fireEvent.click(screen.getByLabelText("Enforce (auto-remediate)"));
     expect(grace()).toHaveValue(0);
-    expect(await save()).toEqual({ autoUninstall: false });
+    expect(await save()).toMatchObject({ gracePeriod: 0 });
   });
 
   it("a policy created with enforcement off stores the 24 hours for when it is turned on", async () => {
