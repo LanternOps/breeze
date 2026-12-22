@@ -141,6 +141,35 @@ it('a record that opens after a navigation keeps its own steps', () => {
   expect(router).not.toHaveBeenCalled();
 });
 
+describe('an entry of another page that the router ignored: the record stays under its address', () => {
+  const learn = () => act(() => void window.dispatchEvent(new Event(URL_CHANGE_EVENT)));
+
+  it.each([
+    ['a render', (hook: { rerender(): void }) => hook.rerender()],
+    ['a change of the address', learn],
+    ['a header that mounts then', () => void render(HEADER)],
+  ])('%s does not make that address the record, and the next step back is the router\'s', (_name, happens) => {
+    const hook = renderHook(() => useRecordHash());
+    step('/things#x', null);
+    happens(hook);
+    router.mockClear();
+    step('/things');
+    expect(router).toHaveBeenCalledTimes(1);
+  });
+
+  it('the way forward to the record is a step on it again', () => {
+    const hook = renderHook(() => useRecordHash());
+    step('/things#x', null);
+    hook.rerender();
+    router.mockClear();
+    step('/things/a');
+    expect(router).not.toHaveBeenCalled();
+    act(() => replaceUrl('/things/a?view=2')); // and its address is learned again
+    step('/things/a?view=2#runs');
+    expect(router).not.toHaveBeenCalled();
+  });
+});
+
 it('ends with the page', () => {
   renderHook(() => useRecordHash()).unmount();
   step('/things/a#runs');
