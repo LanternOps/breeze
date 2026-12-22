@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { i18n } from '../../lib/i18n';
 
@@ -18,7 +18,28 @@ function save() {
 }
 
 describe('OrgNotificationSettings: saved channel secrets', () => {
-  it('keeps a saved Slack URL out of the field and sends the marker back to keep it', () => {
+  it('sends only the field that was edited, and nothing before that', async () => {
+    const onSave = vi.fn(async () => true);
+    render(<OrgNotificationSettings notifications={{ ...savedNotifications, fromAddress: 'a@example.com' }} onSave={onSave} />);
+    const button = screen.getByText(i18n.t('settings:orgNotificationSettings.save')).closest('button')!;
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByDisplayValue('a@example.com'), { target: { value: 'b@example.com' } });
+    fireEvent.click(button);
+    expect(onSave).toHaveBeenCalledWith({ fromAddress: 'b@example.com' });
+    await waitFor(() => expect(button).toBeDisabled());
+  });
+
+  it('shows a cleared field as cleared, as it is sent', () => {
+    const onSave = vi.fn();
+    render(<OrgNotificationSettings notifications={{ useCustomSmtp: true }} onSave={onSave} />);
+    const port = screen.getByDisplayValue('587');
+    fireEvent.change(port, { target: { value: '' } });
+    expect(port).toHaveValue('');
+    save();
+    expect(onSave).toHaveBeenLastCalledWith({ smtpPort: '' });
+  });
+
+  it('keeps a saved Slack URL out of the field, and does not send it with another edit', () => {
     const onSave = vi.fn();
     render(<OrgNotificationSettings notifications={savedNotifications} onSave={onSave} />);
 
@@ -26,8 +47,9 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     expect(input).toHaveValue('');
     expect(input).toHaveAttribute('placeholder', i18n.t('settings:savedSecret.savedPlaceholder'));
 
+    fireEvent.click(screen.getAllByTestId('org-notifications-webhook-remove')[0]!);
     save();
-    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ slackWebhookUrl: '********' }));
+    expect(onSave).toHaveBeenLastCalledWith({ webhooks: [SAVED_B] });
   });
 
   it('shows the Slack field as unset once a removal has been saved', () => {
@@ -79,8 +101,8 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     }));
   });
 
-  it('starts from the saved list after a save, so a typed webhook is not sent again', () => {
-    const onSave = vi.fn();
+  it('starts from the saved list after a save, so a typed webhook is not sent again', async () => {
+    const onSave = vi.fn(async () => true);
     const { rerender } = render(<OrgNotificationSettings notifications={savedNotifications} onSave={onSave} />);
 
     fireEvent.change(screen.getByTestId('org-notifications-webhook-new'), { target: { value: 'https://c.example' } });
@@ -90,10 +112,11 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
 
     // The page re-reads the org after saving: the typed URL is now saved too.
     const savedC = '********:3333333333333333';
+    await act(async () => {});
     rerender(<OrgNotificationSettings notifications={{ ...savedNotifications, webhooks: [SAVED_A, SAVED_B, savedC] }} onSave={onSave} />);
     save();
 
-    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ webhooks: [SAVED_A, SAVED_B, savedC] }));
+    expect(onSave).toHaveBeenCalledTimes(1);
     expect(screen.getAllByTestId('org-notifications-webhook-saved')).toHaveLength(3);
   });
 
@@ -122,6 +145,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     );
 
     expect(screen.getByTestId('org-notifications-slack-webhook')).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     save();
 
     const payload = onSave.mock.calls.at(-1)![0];

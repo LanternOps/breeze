@@ -493,8 +493,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.queryByText(/saved at/i)).toBeNull();
     expect(screen.getByText(/^unsaved changes$/i)).not.toBeNull();
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/orgs/organizations/org-1', expect.objectContaining({
-      method: 'PATCH', body: JSON.stringify({ settings: { security: { allowedMethods: { totp: false, sms: false } } } }),
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/orgs/organizations/org-1/settings/security', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ allowedMethods: { totp: false, sms: false } }),
     }));
   });
 
@@ -559,7 +559,7 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       expect(brandingProps.at(-1)!.legacyLogoUrl).toBe(LEGACY_LOGO);
     });
 
-    it('clears the blob when one exists, keeping the other settings categories', async () => {
+    it('clears the blob when one exists, by naming its fields', async () => {
       window.location.hash = '#branding';
       mockOrg(withLegacy);
       render(<OrgSettingsPage orgId="org-1" />);
@@ -569,9 +569,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       expect(result).toBe(true);
       const patches = orgPatches();
       expect(patches).toHaveLength(1);
-      const body = JSON.parse(String(patches[0]![1]!.body));
-      expect(body.settings.branding).toEqual({});
-      expect(Object.keys(body.settings).sort()).toEqual(Object.keys(withLegacy.settings).sort());
+      expect(patches[0]![0]).toBe('/orgs/organizations/org-1/settings/branding');
+      expect(JSON.parse(String(patches[0]![1]!.body))).toEqual({ logoUrl: null, theme: null, portalSubdomain: null });
       expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     });
 
@@ -672,15 +671,12 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
   );
 
   // The mTLS card and the Event Logs tab write organizations.settings.<key>
-  // through their own routes, while every page-level section save re-posts the
-  // WHOLE settings blob from the page's loaded copy (the org PATCH replaces
-  // `settings` wholesale). Without a refresh after those writes, the next
-  // section save silently reverted them.
+  // through their own routes, so a section save never carries their values.
   it.each([
     ['#security', 'mtls', 'onMtlsSaved', securityProps, { certLifetimeDays: 90 }, { certLifetimeDays: 30 }],
     ['#event-logs', 'logForwarding', 'onSaved', eventLogProps, { enabled: false }, { enabled: true, elasticsearchUrl: 'https://es.new:9200' }],
   ] as const)(
-    'after a %s self-save, the next section save carries the fresh %s value, not the stale one',
+    'after a %s self-save, the next section save does not touch the %s value',
     async (hash, key, callback, captured, before, after) => {
       captured.length = 0;
       window.location.hash = hash;
@@ -706,8 +702,8 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
         expect(fetchWithAuthMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(true),
       );
       const patch = fetchWithAuthMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')!;
-      const sent = JSON.parse(String((patch[1] as RequestInit).body)) as { settings: Record<string, unknown> };
-      expect(sent.settings[key]).toEqual(after);
+      expect(patch[0]).toBe('/orgs/organizations/org-1/settings/security');
+      expect(JSON.parse(String((patch[1] as RequestInit).body))).toEqual({ allowedMethods: { totp: false, sms: false } });
     },
   );
 
@@ -877,10 +873,8 @@ describe('OrgSettingsPage — partner agent version pins (#9762)', () => {
   });
 });
 
-// #6475: the interactive AI-approval timeout card saves through the same
-// wholesale settings PATCH every other 'ai' tab uses — so a save that only
-// touches aiApprovals must preserve whatever else is already in
-// orgDetails.settings, and a failed save must surface an error the same way
+// #6475: the interactive AI-approval timeout card saves through the page's
+// shared section save, and a failed save must surface an error the same way
 // the security tab's does above.
 describe('OrgSettingsPage — AI approval timeout (#6475)', () => {
   const orgDetails = {
@@ -922,7 +916,7 @@ describe('OrgSettingsPage — AI approval timeout (#6475)', () => {
     });
   });
 
-  it('saving 30 minutes PATCHes the full settings object with aiApprovals set and notifications preserved', async () => {
+  it('saving 30 minutes PATCHes the aiApprovals section alone', async () => {
     fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url.endsWith('/effective-settings')) return Promise.resolve(makeJsonResponse({ locked: [] }));
       if (init?.method === 'PATCH') return Promise.resolve(makeJsonResponse(orgDetails));
@@ -933,16 +927,8 @@ describe('OrgSettingsPage — AI approval timeout (#6475)', () => {
     await userEvent.click(await screen.findByTestId('ai-approval-timeout'));
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(
-      '/orgs/organizations/org-1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({
-          settings: {
-            notifications: { fromAddress: 'alerts@acme.example' },
-            aiApprovals: { interactiveTimeoutMinutes: 30 },
-          },
-        }),
-      }),
+      '/orgs/organizations/org-1/settings/aiApprovals',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ interactiveTimeoutMinutes: 30 }) }),
     ));
   });
 
@@ -1194,9 +1180,10 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     useOrgStoreMock.mockReturnValue({ currentOrgId: 'org-1', organizations: [] } as never);
     fetchWithAuthMock.mockImplementation(async (url, init) => {
       if (init?.method === 'PATCH') {
-        // The route replaces `settings` wholesale.
-        settings = (JSON.parse(String(init.body)) as { settings?: Record<string, unknown> }).settings ?? settings;
-        return makeJsonResponse({ id: 'org-1' });
+        // The route merges the fields into the one section it names.
+        const section = /\/settings\/(\w+)$/.exec(url)?.[1];
+        if (section) settings = { ...settings, [section]: { ...(settings[section] as object), ...JSON.parse(String(init.body)) } };
+        return makeJsonResponse({ id: 'org-1', settings });
       }
       if (url === '/orgs/organizations/org-1') {
         if (refreshFails && reads() > 1) return makeJsonResponse({ error: 'x' }, false, 500);
@@ -1210,8 +1197,7 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
   it.each([
-    // One more read: a section save reads the stored settings first.
-    ['a section save', 'security', 3],
+    ['a section save', 'security', 2],
     ['a card that saves itself', 'toggle-saved', 2],
   ])('%s refreshes the page without a remount', async (_name, button, expectedReads) => {
     window.location.hash = '#security';
@@ -1232,7 +1218,7 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
     await act(async () => { card().onSave({ policyDefaults: {} }); });
     await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
-    expect(patches()[0].settings).toMatchObject({ notifications: { slackWebhookUrl: 'keep' }, defaults: { policyDefaults: {} } });
+    expect(patches()[0]).toEqual({ policyDefaults: {} });
   });
 
   it('saving the name keeps the chosen, unsaved type, and the other way round', async () => {
@@ -1255,39 +1241,9 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
   });
   const SECURITY = { allowedMethods: { totp: false, sms: false } };
 
-  it('a section save keeps what another card stored by its own route, also when the refresh after it failed', async () => {
-    window.location.hash = '#security';
-    const user = userEvent.setup();
-    render(<OrgSettingsPage orgId="org-1" />);
-    await screen.findByTestId('security');
-    settings = { ...settings, mtls: { certLifetimeDays: 30 } };
-    refreshFails = true;
-    await user.click(screen.getByTestId('toggle-saved'));
-    await waitFor(() => expect(reads()).toBe(2));
-    refreshFails = false;
-    await user.click(screen.getByTestId('security'));
-    await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0].settings).toEqual({
-      notifications: { slackWebhookUrl: 'keep' }, mtls: { certLifetimeDays: 30 }, security: SECURITY,
-    });
-  });
-
-  it('saves nothing when the stored settings cannot be read before the save', async () => {
-    window.location.hash = '#security';
-    const user = userEvent.setup();
-    render(<OrgSettingsPage orgId="org-1" />);
-    await screen.findByTestId('security');
-    refreshFails = true;
-    await user.click(screen.getByTestId('security'));
-    expect(await screen.findByText('Failed to save settings')).toBeInTheDocument();
-    expect(patches()).toHaveLength(0);
-  });
-
-  it('a second section save waits for the first and keeps it', async () => {
-    window.location.hash = '#security';
-    const user = userEvent.setup();
-    render(<OrgSettingsPage orgId="org-1" />);
-    await screen.findByTestId('security');
+  const sectionUrls = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
+  /** Holds the next PATCH until the returned function is called. */
+  const holdPatch = () => {
     const base = fetchWithAuthMock.getMockImplementation()!;
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -1295,15 +1251,80 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
       if (init?.method === 'PATCH' && patches().length === 1) await held;
       return base(url, init);
     });
+    return () => release();
+  };
+  const unsaved = () => screen.queryAllByText('Unsaved changes').length > 0;
+
+  it('shows the stored section after a save, also when the refresh after it failed', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    // Stored by another person since the page was opened.
+    settings = { ...settings, security: { minLength: 20 } };
+    refreshFails = true;
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(securityProps.at(-1)!.security).toEqual({ minLength: 20, ...SECURITY }));
+    expect(patches()).toEqual([SECURITY]);
+  });
+
+  it('a second section save waits for the first, and each sends its own section', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const release = holdPatch();
     await user.click(screen.getByTestId('security'));
     await waitFor(() => expect(patches()).toHaveLength(1));
     await openTab('ai');
     await user.click(await screen.findByTestId('ai-approval-timeout'));
     await settle();
+    expect(patches()).toHaveLength(1);
     release();
     await waitFor(() => expect(patches()).toHaveLength(2));
-    expect(patches()[1].settings).toEqual({
-      notifications: { slackWebhookUrl: 'keep' }, security: SECURITY, aiApprovals: { interactiveTimeoutMinutes: 30 },
-    });
+    expect(sectionUrls()).toEqual(['/orgs/organizations/org-1/settings/security', '/orgs/organizations/org-1/settings/aiApprovals']);
+    expect(patches()).toEqual([SECURITY, { interactiveTimeoutMinutes: 30 }]);
+  });
+
+  it('the AI feature switches go through the same save', async () => {
+    window.location.hash = '#ai';
+    settings = { ml: { anomalies: { enabled: false, create_alerts: true } } };
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await user.selectOptions(await screen.findByTestId('org-ml-anomalies-enabled'), 'on');
+    await waitFor(() => expect(patches()).toEqual([{ anomalies: { enabled: true } }]));
+    expect(sectionUrls()).toEqual(['/orgs/organizations/org-1/settings/ml']);
+  });
+
+  it('an edit typed while a section save runs stays unsaved', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const release = holdPatch();
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    act(() => (securityProps.at(-1)!.onDirty as () => void)());
+    release();
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(unsaved()).toBe(true);
+
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it('an edit typed while a card saves itself stays unsaved', async () => {
+    window.location.hash = '#event-logs';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('event-logs');
+    const card = () => eventLogProps.at(-1) as unknown as Record<'onDirty' | 'onSaving' | 'onSaved', () => void>;
+    act(() => { card().onDirty(); card().onSaving(); card().onDirty(); });
+    await act(async () => { card().onSaved(); });
+    await settle();
+    expect(unsaved()).toBe(true);
+    act(() => card().onSaving());
+    await act(async () => { card().onSaved(); });
+    await waitFor(() => expect(unsaved()).toBe(false));
   });
 });

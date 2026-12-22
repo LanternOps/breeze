@@ -26,13 +26,14 @@ type OrgEventLogSettingsProps = {
   /** The org being edited — the settings page's, never the header switcher's. */
   orgId: string;
   onDirty?: () => void;
-  /** Fired after log forwarding saved through its own route, so the page can
-   *  refresh the settings blob its section saves re-post wholesale. */
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
+  /** Fired after log forwarding saved through its own route. */
   onSaved?: () => void;
   locked?: string[];
 };
 
-export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }: OrgEventLogSettingsProps) {
+export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved, locked }: OrgEventLogSettingsProps) {
   const { t } = useTranslation('settings');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
@@ -107,6 +108,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
 
   const handleSave = async () => {
     setSaving(true);
+    onSaving?.();
     setError(undefined);
 
     try {
@@ -138,8 +140,9 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
       if (savedForwarding) {
         setHasSavedApiKey(isMaskedSecret(savedForwarding.elasticsearchApiKey));
         setHasSavedPassword(isMaskedSecret(savedForwarding.elasticsearchPassword));
-        setElasticsearchApiKey('');
-        setElasticsearchPassword('');
+        // Clears what was sent; a value typed while the save ran stays.
+        setElasticsearchApiKey(current => (current === elasticsearchApiKey ? '' : current));
+        setElasticsearchPassword(current => (current === elasticsearchPassword ? '' : current));
       }
 
       showToast({ message: t('orgEventLogSettings.toasts.saved'), type: 'success' });

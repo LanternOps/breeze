@@ -236,12 +236,60 @@ const VISIBILITY_TOGGLES: Array<{
 type OrgPortalSettingsEditorProps = {
   orgId: string;
   onDirty: () => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   onSave: () => void;
 };
 
-export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgPortalSettingsEditorProps) {
+/** The values as the route takes them. */
+function toPayload(settings: PortalSettings) {
+  return {
+    enableTickets: settings.enableTickets,
+    enableAssetCheckout: settings.enableAssetCheckout,
+    enableSelfService: settings.enableSelfService,
+    enablePasswordReset: settings.enablePasswordReset,
+    enableDevices: settings.enableDevices,
+    enableDashboard: settings.enableDashboard,
+    enableSecurity: settings.enableSecurity,
+    enableBackups: settings.enableBackups,
+    enableReports: settings.enableReports,
+    enableSupportUsage: settings.enableSupportUsage,
+    enableService: settings.enableService,
+    enableDocuments: settings.enableDocuments,
+    enableLifecycle: settings.enableLifecycle,
+    enableHardwareHealth: settings.enableHardwareHealth,
+    enableHardwareInventory: settings.enableHardwareInventory,
+    enablePerformanceMetrics: settings.enablePerformanceMetrics,
+    enableSoftwareInventory: settings.enableSoftwareInventory,
+    enableNetworkVisibility: settings.enableNetworkVisibility,
+    enableEdrVisibility: settings.enableEdrVisibility,
+    enableNetworkAlerts: settings.enableNetworkAlerts,
+    enableHourBlock: settings.enableHourBlock && settings.enableSupportUsage,
+    enablePatchDetail: settings.enablePatchDetail,
+    enableVulnerabilityDetail: settings.enableVulnerabilityDetail,
+    enablePhysicalPlacement: settings.enablePhysicalPlacement,
+    enableTrustPageEditing: settings.enableTrustPageEditing,
+    supportEmail: settings.supportEmail?.trim() || null,
+    supportPhone: settings.supportPhone?.trim() || null,
+    welcomeMessage: settings.welcomeMessage?.trim() || null,
+    footerText: settings.footerText?.trim() || null,
+    chromeAccent:
+      settings.chromeAccent === PORTAL_CHROME_ACCENT_DEFAULT ? null : settings.chromeAccent
+  };
+}
+
+/** The fields of `draft` that differ from what is stored. */
+function changedFields(draft: PortalSettings, stored: PortalSettings) {
+  // The raw flag: toPayload switches Support hours off with Support usage.
+  const before: Record<string, unknown> = { ...toPayload(stored), enableHourBlock: stored.enableHourBlock };
+  return Object.fromEntries(Object.entries(toPayload(draft)).filter(([field, value]) => value !== before[field]));
+}
+
+export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSave }: OrgPortalSettingsEditorProps) {
   const { t } = useTranslation('settings');
   const [draft, setDraft] = useState<PortalSettings | null>(null);
+  // The stored values the draft started from: a save sends the difference.
+  const [stored, setStored] = useState<PortalSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -257,16 +305,16 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgP
       }
       if (!res.ok) throw new Error(`portal settings load failed: ${res.status}`);
       const data = (await res.json()).data ?? null;
-      setDraft(
-        data
-          ? {
-              ...data,
-              chromeAccent: isPortalChromeAccent(data.chromeAccent)
-                ? data.chromeAccent
-                : PORTAL_CHROME_ACCENT_DEFAULT,
-            }
-          : null
-      );
+      const settings = data
+        ? {
+            ...data,
+            chromeAccent: isPortalChromeAccent(data.chromeAccent)
+              ? data.chromeAccent
+              : PORTAL_CHROME_ACCENT_DEFAULT,
+          }
+        : null;
+      setDraft(settings);
+      setStored(settings);
     } catch (err) {
       console.warn('[OrgPortalSettingsEditor] load failed', err);
       setLoadError(true);
@@ -303,50 +351,21 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgP
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
 
   const save = useCallback(async () => {
-    if (!draft || saving) return;
+    if (!draft || !stored || saving) return;
+    const changes = changedFields(draft, stored);
     setSaving(true);
+    onSaving?.();
     try {
       await runAction({
         request: () => fetchWithAuth(`/orgs/organizations/${orgId}/portal-settings`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            enableTickets: draft.enableTickets,
-            enableAssetCheckout: draft.enableAssetCheckout,
-            enableSelfService: draft.enableSelfService,
-            enablePasswordReset: draft.enablePasswordReset,
-            enableDevices: draft.enableDevices,
-            enableDashboard: draft.enableDashboard,
-            enableSecurity: draft.enableSecurity,
-            enableBackups: draft.enableBackups,
-            enableReports: draft.enableReports,
-            enableSupportUsage: draft.enableSupportUsage,
-            enableService: draft.enableService,
-            enableDocuments: draft.enableDocuments,
-            enableLifecycle: draft.enableLifecycle,
-            enableHardwareHealth: draft.enableHardwareHealth,
-            enableHardwareInventory: draft.enableHardwareInventory,
-            enablePerformanceMetrics: draft.enablePerformanceMetrics,
-            enableSoftwareInventory: draft.enableSoftwareInventory,
-            enableNetworkVisibility: draft.enableNetworkVisibility,
-            enableEdrVisibility: draft.enableEdrVisibility,
-            enableNetworkAlerts: draft.enableNetworkAlerts,
-            enableHourBlock: draft.enableHourBlock && draft.enableSupportUsage,
-            enablePatchDetail: draft.enablePatchDetail,
-            enableVulnerabilityDetail: draft.enableVulnerabilityDetail,
-            enablePhysicalPlacement: draft.enablePhysicalPlacement,
-            enableTrustPageEditing: draft.enableTrustPageEditing,
-            supportEmail: draft.supportEmail?.trim() || null,
-            supportPhone: draft.supportPhone?.trim() || null,
-            welcomeMessage: draft.welcomeMessage?.trim() || null,
-            footerText: draft.footerText?.trim() || null,
-            chromeAccent:
-              draft.chromeAccent === PORTAL_CHROME_ACCENT_DEFAULT ? null : draft.chromeAccent
-          })
+          body: JSON.stringify(changes)
         }),
         errorFallback: t('orgPortalSettingsEditor.errors.save'),
         successMessage: t('orgPortalSettingsEditor.toasts.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      setStored(draft);
       setPreviewRefreshKey((k) => k + 1);
       onSave();
     } catch (err) {
@@ -354,7 +373,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgP
     } finally {
       setSaving(false);
     }
-  }, [draft, saving, orgId, onSave, t]);
+  }, [draft, stored, saving, orgId, onSaving, onSave, t]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgPortalSettingsEditor.loading')}</p>;
@@ -574,7 +593,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSave }: OrgP
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving}
+          disabled={saving || !stored || Object.keys(changedFields(draft, stored)).length === 0}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           data-testid="org-portal-save"
         >

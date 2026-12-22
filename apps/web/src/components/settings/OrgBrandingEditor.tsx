@@ -34,6 +34,8 @@ type OrgBrandingEditorProps = {
    *  old hard-coded defaults, so they are not carried over). */
   legacyLogoUrl?: string;
   onDirty?: () => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   /** Called, with no data, after portal-settings saved. Return false if the
    *  page could not finish the save, so no success is reported. */
   onSave?: () => boolean | void | Promise<boolean | void>;
@@ -52,7 +54,7 @@ const DEFAULT_SECONDARY_COLOR = '#14b8a6';
 
 const CUSTOM_CSS_PLACEHOLDER = '/* Add custom portal styling here */\n.portal-header {\n  letter-spacing: 0.04em;\n}';
 
-export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoUrl, onDirty, onSave, locked, saveBlockedMessage }: OrgBrandingEditorProps) {
+export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoUrl, onDirty, onSaving, onSave, locked, saveBlockedMessage }: OrgBrandingEditorProps) {
   const { t } = useTranslation('settings');
   const isLocked = (field: string) => locked?.includes(`branding.${field}`) ?? false;
   const [customCss, setCustomCss] = useState('');
@@ -218,6 +220,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
     }
 
     setSavingCustomCss(true);
+    onSaving?.();
     try {
       // portal-settings first, then the page's own step (onSave). Neither
       // should announce success for a partial save.
@@ -245,7 +248,8 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
         // is now the org's own (or, if removed, must not be offered again).
         if (logoToSend !== null) {
           setStoredLogoUrl(logoToSend);
-          setLogoEdit(logoToSend === '' ? '' : null);
+          // A logo picked while the save ran stays an edit.
+          setLogoEdit(current => (current === logoEdit ? (logoToSend === '' ? '' : null) : current));
         }
       }
       if (await onSave?.() === false) return;

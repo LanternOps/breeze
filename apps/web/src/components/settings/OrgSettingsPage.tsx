@@ -320,7 +320,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [partnerMaxEnrollmentTtl, setPartnerMaxEnrollmentTtl] = useState<number | undefined>(undefined);
   // Issue #2752: the merged `defaults` category. OrgDefaultsEditor seeds its
   // partner-locked fields from this so a disabled control shows the value that is
-  // actually in force (and re-posts it unchanged, which the API accepts).
+  // actually in force.
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
@@ -384,11 +384,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
   }, [activeTab, effectiveOrgId]);
 
-  // `silent`: refresh after any save — the page's copy of `settings` must pick
-  // that write up, since every section save re-posts the whole blob and the org
-  // PATCH replaces it wholesale. Silent skips the loading screen, so every card
-  // of the open tab stays mounted with its drafts, and leaves the name/type
-  // drafts alone.
+  // `silent`: refresh after any save, so the page shows what is stored. Silent
+  // skips the loading screen, so every card of the open tab stays mounted with
+  // its drafts, and leaves the name/type drafts alone.
   const fetchOrgDetails = useCallback(async ({ silent = false, savedName }: { silent?: boolean; savedName?: string } = {}) => {
     if (!effectiveOrgId) {
       setLoading(false);
@@ -473,17 +471,30 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     fetchOrgDetails();
   }, [fetchOrgDetails]);
 
-  const markSaved = useCallback((card: string) => {
-    setDirtyCards(prev => {
-      const next = new Set(prev);
-      next.delete(card);
-      return next;
-    });
+  // How often each card was edited, now and when its running save started: an
+  // edit made while a save runs is not part of it, so the card stays unsaved.
+  const editCounts = useRef(new Map<string, number>());
+  const savingCounts = useRef(new Map<string, number>());
+  const editCount = (card: string) => editCounts.current.get(card) ?? 0;
+  const markSaving = useCallback((card: string) => {
+    savingCounts.current.set(card, editCount(card));
+  }, []);
+  const markSaved = useCallback((card: string, savedEdits = savingCounts.current.get(card) ?? editCount(card)) => {
+    if (savedEdits === editCount(card)) {
+      setDirtyCards(prev => {
+        const next = new Set(prev);
+        next.delete(card);
+        return next;
+      });
+    }
     setSaveState({ lastSavedAt: formatTime(new Date()) });
   }, []);
 
+  // The shared save of every card that edits one section of the organization's
+  // settings: only the changed fields go out (`null` removes one), one save
+  // after the other, and the route merges them into what is stored.
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const handleSaveSettings = useCallback(async (section: string, data: Record<string, unknown>) => {
+  const handleSaveSettings = useCallback(async (section: string, changes: object, savedEdits = editCount(section)) => {
     if (!effectiveOrgId) return false;
     if (isArchived) {
       setError(t('orgSettingsPage.archived.saveBlocked'));
@@ -491,37 +502,24 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
 
     try {
-      // The org PATCH replaces `settings` wholesale, and cards also store parts
-      // of it through routes of their own. So each save reads the stored blob
-      // first and changes one section of it, one save after the other.
-      const save = async () => {
-        const stored = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`);
-        if (stored.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return false;
-        }
-        const current = stored.ok ? ((await stored.json().catch(() => null)) as OrgDetails | null) : null;
-        if (!current) throw new Error(t('orgSettingsPage.errors.saveSettings'));
-        await runAction({
+      const saving = saveQueue.current.then(() =>
+        runAction<{ settings?: OrgDetails['settings'] }>({
           request: () =>
-            fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`, {
+            fetchWithAuth(`/orgs/organizations/${effectiveOrgId}/settings/${section}`, {
               method: 'PATCH',
-              body: JSON.stringify({ settings: { ...current.settings, [section]: data } })
+              body: JSON.stringify(changes)
             }),
           successMessage: section === 'branding' ? undefined : t('orgSettingsPage.toasts.settingsSaved'),
           errorFallback: t('orgSettingsPage.errors.saveSettings'),
           onUnauthorized: () => void navigateTo('/login', { replace: true })
-        });
-        return true;
-      };
-      const saving = saveQueue.current.then(save);
+        }));
       saveQueue.current = saving.catch(() => undefined);
-      if (!(await saving)) return false;
+      const stored = (await saving)?.settings;
 
-      // Show this write even if the refresh below fails.
-      setOrgDetails(prev => (prev ? { ...prev, settings: { ...prev.settings, [section]: data } } : prev));
+      // Show the stored settings even if the refresh below fails.
+      if (stored) setOrgDetails(prev => (prev?.id === effectiveOrgId ? { ...prev, settings: stored } : prev));
       await fetchOrgDetails({ silent: true });
-      markSaved(section);
+      markSaved(section, savedEdits);
       return true;
     } catch (err) {
       // runAction already toasts non-401 ActionErrors; only surface unexpected errors.
@@ -538,7 +536,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const handleBrandingSaved = useCallback(async () => {
     const legacy = orgDetails?.settings?.branding;
     if (legacy && Object.keys(legacy).length > 0) {
-      return handleSaveSettings('branding', {});
+      const cleared = Object.fromEntries(Object.keys(legacy).map(field => [field, null]));
+      return handleSaveSettings('branding', cleared, savingCounts.current.get('branding'));
     }
     markSaved('branding');
     return true;
@@ -625,11 +624,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
     if (isArchived) return;
+    editCounts.current.set(card, editCount(card) + 1);
     setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));
-  };
-
-  const handleSave = (section: string, data: Record<string, unknown>) => {
-    void handleSaveSettings(section, data);
   };
 
   // Loading state
@@ -684,6 +680,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             orgId={effectiveOrgId}
             legacyLogoUrl={orgDetails?.settings?.branding?.logoUrl}
             onDirty={handleDirty('branding')}
+            onSaving={() => markSaving('branding')}
             onSave={handleBrandingSaved}
             saveBlockedMessage={isArchived ? t('orgSettingsPage.archived.saveBlocked') : undefined}
             locked={locked}
@@ -703,6 +700,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <OrgPortalSettingsEditor
               orgId={effectiveOrgId}
               onDirty={handleDirty('portal')}
+              onSaving={() => markSaving('portal')}
               onSave={() => markSaved('portal')}
             />
             {/* Sign-in & registration (portal registration W3): the org override of the
@@ -710,6 +708,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <OrgSignInRegistrationCard
               orgId={effectiveOrgId}
               onDirty={handleDirty('sign-in')}
+              onSaving={() => markSaving('sign-in')}
               onSave={() => markSaved('sign-in')}
             />
             <OrgPortalUsersEditor orgId={effectiveOrgId} />
@@ -720,7 +719,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <OrgNotificationSettings
             notifications={orgDetails?.settings?.notifications}
             onDirty={handleDirty('notifications')}
-            onSave={(data) => handleSave('notifications', data)}
+            onSave={(changes) => handleSaveSettings('notifications', changes)}
             locked={locked}
           />
         );
@@ -732,7 +731,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               security={orgDetails?.settings?.security}
               mtls={orgDetails?.settings?.mtls}
               onDirty={handleDirty('security')}
-              onSave={(data) => handleSave('security', data)}
+              onSave={(changes) => handleSaveSettings('security', changes)}
               onMtlsSaved={() => void fetchOrgDetails({ silent: true })}
               locked={locked}
             />
@@ -773,21 +772,19 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <OrgAiBudgetSettings orgId={effectiveOrgId} section="approvals" />
             {/* #6475 — a separate card, not folded into OrgAiBudgetSettings:
                 that one saves through PUT /ai/budget with different
-                semantics (touched-fields-only, its own lock model). This
-                goes through the page's wholesale settings PATCH instead, via
-                handleSave('aiApprovals', ...) below. */}
+                semantics (its own lock model). This goes through the page's
+                section save instead. */}
             <OrgAiApprovalTimeoutCard
               initialData={orgDetails?.settings?.aiApprovals}
               effective={aiApprovalTimeout}
-              onSave={(data: AiApprovalSettings) => handleSave('aiApprovals', data)}
+              onSave={(changes) => void handleSaveSettings('aiApprovals', changes)}
             />
-            {/* Self-saving like OrgAiProcessingToggle: outside the page's
-                dirty/save cycle. Home for the org-level ML override; the
+            {/* A choice saves at once, so there is no unsaved state. Home for the org-level ML override; the
                 partner default lives on Partner settings → AI Features. */}
             <OrgMlFeaturesCard
               orgId={effectiveOrgId}
               settings={(orgDetails?.settings ?? {}) as Record<string, unknown>}
-              onSaved={() => void fetchOrgDetails({ silent: true })}
+              onSave={(changes) => handleSaveSettings('ml', changes)}
             />
             <OrgAiDataPolicyCard orgId={effectiveOrgId} />
           </>
@@ -797,6 +794,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <OrgEventLogSettings
             orgId={effectiveOrgId}
             onDirty={handleDirty('event-logs')}
+            onSaving={() => markSaving('event-logs')}
             onSaved={() => {
               markSaved('event-logs');
               void fetchOrgDetails({ silent: true });
@@ -809,6 +807,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <OrgAuditRetentionSettings
             orgId={effectiveOrgId}
             onDirty={handleDirty('audit-retention')}
+            onSaving={() => markSaving('audit-retention')}
             onSave={() => markSaved('audit-retention')}
           />
         ) : null;
@@ -823,6 +822,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <OrgTicketSettingsEditor
             orgId={effectiveOrgId}
             onDirty={handleDirty('ticketing')}
+            onSaving={() => markSaving('ticketing')}
             onSave={() => markSaved('ticketing')}
           />
         ) : null;
@@ -981,10 +981,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               organizationId={effectiveOrgId ?? undefined}
               defaults={orgDetails?.settings?.defaults}
               onDirty={handleDirty('defaults')}
-              // The editor now emits the shared `InheritableDefaultSettings`
-              // interface, which (unlike a type alias) has no implicit index
-              // signature — spread it into a plain record for the save helper.
-              onSave={(data) => handleSave('defaults', { ...data })}
+              onSave={(changes) => handleSaveSettings('defaults', changes)}
               pinnableVersions={pinnableVersions}
               partnerPins={partnerPins}
               locked={locked}

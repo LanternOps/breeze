@@ -80,6 +80,20 @@ describe('OrgEventLogSettings: saved credentials', () => {
     await waitFor(() => expect(patchBody().elasticsearchApiKey).toBe('new-typed-key'));
   });
 
+  it('keeps a key typed while the save runs', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', elasticsearchApiKey: '********', indexPrefix: 'breeze-logs' });
+    const onSaving = vi.fn();
+    const onSaved = vi.fn();
+    render(<OrgEventLogSettings orgId={PAGE_ORG} onSaving={onSaving} onSaved={onSaved} />);
+    const input = await screen.findByPlaceholderText(SAVED_PLACEHOLDER());
+    fireEvent.change(input, { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: 'second' } });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(input).toHaveValue('second');
+  });
+
   it('keeps a saved basic-auth password when left untouched', async () => {
     loadWith({
       enabled: true,

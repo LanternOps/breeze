@@ -24,7 +24,7 @@ vi.mock('../../stores/orgStore', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 
 describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
-  it('allows up to 720 and clamps a legacy over-ceiling stored value before saving', () => {
+  it('allows up to 720 and clamps a value over the ceiling, stored or typed', () => {
     const onSave = vi.fn();
     const { container } = render(
       <OrgSecuritySettings orgId={PAGE_ORG} security={{ sessionTimeout: 1440 }} onSave={onSave} />,
@@ -32,8 +32,9 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
     const input = container.querySelector('input[type="number"][max="720"]') as HTMLInputElement;
     expect(input).not.toBeNull();
     expect(input.value).toBe('720');
+    fireEvent.change(input, { target: { value: '900' } });
     fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ sessionTimeout: 720 }));
+    expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 720 });
   });
 
   it('never submits 0 when the timeout input is cleared', () => {
@@ -42,7 +43,39 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
     const input = container.querySelector('input[type="number"][max="720"]') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ sessionTimeout: 60 }));
+    expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 60 });
+  });
+});
+
+describe('OrgSecuritySettings: saves only what was edited', () => {
+  const stored = { minLength: 12, maxSessions: 4, ipAllowlist: '10.0.0.0/8' };
+  const field = (value: string) => screen.getByDisplayValue(value);
+  const button = () => screen.getByRole('button', { name: /^save security$/i });
+
+  it('has nothing to save until a field is edited, then sends that field alone', async () => {
+    const onSave = vi.fn(async () => true);
+    const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+    expect(button()).toBeDisabled();
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    // Another person stored this one since the page was opened.
+    rerender(<OrgSecuritySettings orgId={PAGE_ORG} security={{ ...stored, maxSessions: 7 }} onSave={onSave} />);
+    expect(field('7')).toBeInTheDocument();
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
+    await waitFor(() => expect(button()).toBeDisabled());
+  });
+
+  it('keeps a field that was edited while the save ran', async () => {
+    let finish!: (ok: boolean) => void;
+    const onSave = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    fireEvent.click(button());
+    fireEvent.change(field('4'), { target: { value: '9' } });
+    finish(true);
+    await waitFor(() => expect(button()).toBeEnabled());
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenLastCalledWith({ maxSessions: 9 });
   });
 });
 
