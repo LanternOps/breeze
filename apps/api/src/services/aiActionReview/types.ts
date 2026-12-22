@@ -34,7 +34,11 @@ export type ActionReviewOutcome =
       authorization: ActionAuthorization; wouldClear: boolean; askRule: AskRule | null; reason: string;
       model: string; promptVersion: string; latencyMs: number;
     }
-  | { kind: 'failed'; cause: 'no_model' | 'budget' | 'timeout' | 'provider' | 'unreadable'; latencyMs: number };
+  | {
+      kind: 'failed'; cause: 'no_model' | 'budget' | 'timeout' | 'provider' | 'unreadable'; latencyMs: number;
+      /** The model that was asked and gave no usable answer; absent when none was asked. */
+      model?: string; promptVersion?: string;
+    };
 
 // The contract's one function: `reviewAction(input, { partnerId, orgId, idempotencyKey })`.
 export { reviewAction } from './review';

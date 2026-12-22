@@ -50,10 +50,11 @@ vi.mock('../aiModels/settleInvocation', () => ({ settleInvocation: h.settleInvoc
 vi.mock('../aiModels/turnBinding', () => ({ turnBindingFrom: h.turnBindingFrom }));
 vi.mock('../sentry', () => ({ captureException: h.captureException }));
 
+import { SEEDED_PLATFORM_MODELS } from '../aiModels/__fixtures__/seededPlatformModels';
 import { MessageDispatchError } from '../aiModels/connectionFactory';
 import { LlmUnavailableError } from '../llm/llmConfigResolver';
 import { ACTION_REVIEW_PROMPT_VERSION, buildActionReviewPrompt } from './prompt';
-import { ACTION_REVIEW_MAX_HOLD_CENTS } from './review';
+import { ACTION_REVIEW_MAX_OUTPUT_TOKENS, reviewHoldCents } from './review';
 import { reviewAction, type ActionReviewInput } from './types';
 
 const input: ActionReviewInput = {
@@ -63,6 +64,10 @@ const input: ActionReviewInput = {
   targets: { deviceNames: ['LAB-WS-042'], deviceCount: 1, orgNames: ['Northwind Dental'], orgCount: 1 },
 };
 const ctx = { partnerId: PARTNER, orgId: ORG, idempotencyKey: 'action-review:1' };
+const RATES = { inputCentsPerM: 100, outputCentsPerM: 500, cacheReadCentsPerM: 10, cacheWriteCentsPerM: 125 };
+const SMALL = { ok: true, funding: 'platform', wireModel: 'small-1', rateSnapshot: { source: 'platform', standard: RATES }, options: {} };
+/** What a call that reached the model says about it. */
+const ASKED = { model: 'small-1', promptVersion: ACTION_REVIEW_PROMPT_VERSION, latencyMs: expect.any(Number) };
 const GOOD = { authorization: 'explicit', risk: 'low', reason: 'Asked for in the message.' };
 
 function modelReply(json: unknown, stop_reason = 'end_turn') {
@@ -72,10 +77,10 @@ function modelReply(json: unknown, stop_reason = 'end_turn') {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.resolveModel.mockResolvedValue({ ok: true, funding: 'platform', wireModel: 'small-1' });
+  h.resolveModel.mockResolvedValue(SMALL);
   h.anthropicClientFor.mockReturnValue({ client: true });
   h.checkBudgetDetailed.mockResolvedValue(null);
-  h.reserveAiBudget.mockResolvedValue({ kind: 'reserved', reservationId: 'res-1' });
+  h.reserveAiBudget.mockImplementation(async (i: { maxHoldCents: number }) => ({ kind: 'reserved', reservationId: 'res-1', reservedCostCents: i.maxHoldCents }));
   h.isAiBudgetLockTimeout.mockReturnValue(false);
   h.createMessage.mockResolvedValue(modelReply(GOOD));
   h.settleInvocation.mockResolvedValue({ unrecorded: false });
@@ -107,7 +112,7 @@ describe('reviewAction', () => {
     expect(h.anthropicClientFor).toHaveBeenCalledWith(expect.anything(), { surface: 'one_shot_wisp_instruction_extract', orgId: ORG });
     // Without a ceiling the hold is the org's whole remaining budget, and a live chat turn would be refused meanwhile.
     expect(h.reserveAiBudget).toHaveBeenCalledWith({
-      orgId: ORG, idempotencyKey: ctx.idempotencyKey, billingSource: 'platform', binding: { binding: true }, maxHoldCents: ACTION_REVIEW_MAX_HOLD_CENTS,
+      orgId: ORG, idempotencyKey: ctx.idempotencyKey, billingSource: 'platform', binding: { binding: true }, maxHoldCents: expect.any(Number),
     });
     expect(h.createMessage).toHaveBeenCalledTimes(1);
     const [, , body, options] = h.createMessage.mock.calls[0]! as [unknown, unknown, Record<string, unknown>, Record<string, unknown>];
@@ -144,6 +149,18 @@ describe('reviewAction', () => {
     expect(h.createMessage).not.toHaveBeenCalled();
   });
 
+  it('a hold that would take the last of the budget is given back unused: a person\'s chat comes first', async () => {
+    h.reserveAiBudget.mockImplementation(async (i: { maxHoldCents: number }) => ({ kind: 'reserved', reservationId: 'res-1', reservedCostCents: i.maxHoldCents - 0.01 }));
+    expect(await reviewAction(input, ctx)).toEqual({ kind: 'failed', cause: 'budget', latencyMs: 0 });
+    expect(h.releaseUnusedAiBudgetReservation).toHaveBeenCalledWith({ orgId: ORG, reservationId: 'res-1' });
+    expect(h.createMessage).not.toHaveBeenCalled();
+  });
+
+  it('a customer without a budget cap has nothing to keep free', async () => {
+    h.reserveAiBudget.mockResolvedValue({ kind: 'unlimited', reservationId: 'res-1' });
+    expect((await reviewAction(input, ctx)).kind).toBe('reviewed');
+  });
+
   it('an unexpected error before the call is reported, a plain refusal is not', async () => {
     h.reserveAiBudget.mockRejectedValue(new Error('already settled'));
     await reviewAction(input, ctx);
@@ -160,7 +177,7 @@ describe('reviewAction', () => {
     ['a DOM timeout', () => new DOMException('timed out', 'TimeoutError')],
   ])('%s: failed as timeout, and the hold is kept because the request may have run', async (_name, error) => {
     h.createMessage.mockRejectedValue(error());
-    expect(await reviewAction(input, ctx)).toEqual({ kind: 'failed', cause: 'timeout', latencyMs: expect.any(Number) });
+    expect(await reviewAction(input, ctx)).toEqual({ kind: 'failed', cause: 'timeout', ...ASKED });
     expect(h.markAiBudgetReservationIndeterminate).toHaveBeenCalledWith({ orgId: ORG, reservationId: 'res-1' });
     expect(h.releaseUnusedAiBudgetReservation).not.toHaveBeenCalled();
   });
@@ -194,7 +211,7 @@ describe('reviewAction', () => {
     ['no text at all', { message: { content: [], stop_reason: 'end_turn' }, attempts: [] }, 'unreadable'],
   ])('%s: failed after the call was billed', async (_name, reply, cause) => {
     h.createMessage.mockResolvedValue(reply);
-    expect(await reviewAction(input, ctx)).toEqual({ kind: 'failed', cause, latencyMs: expect.any(Number) });
+    expect(await reviewAction(input, ctx)).toEqual({ kind: 'failed', cause, ...ASKED });
     expect(h.settleInvocation).toHaveBeenCalledTimes(1);
   });
 
@@ -220,5 +237,53 @@ describe('reviewAction', () => {
     const logged = JSON.stringify([vi.mocked(console.warn).mock.calls, vi.mocked(console.error).mock.calls]);
     expect(logged).toContain(ctx.idempotencyKey);
     for (const theirs of ['LAB-WS-042', 'Northwind', 'slow', 'not json']) expect(logged).not.toContain(theirs);
+  });
+});
+
+/**
+ * The hold is the most this one call can cost on the model that serves it:
+ * all of its prompt, counted high, and every output token it may use.
+ */
+describe('reviewHoldCents', () => {
+  const model = (id: string) => {
+    const { rates } = SEEDED_PLATFORM_MODELS.find((m) => m.modelId === id)!;
+    return { rateSnapshot: { source: 'platform' as const, standard: rates! }, options: {} };
+  };
+  const longest: ActionReviewInput = {
+    ...input,
+    currentMessage: 'word '.repeat(4_000), earlierMessages: Array.from({ length: 5 }, () => 'word '.repeat(400)),
+    toolInput: { ...input.toolInput, reason: 'word '.repeat(2_000), params: { deviceId: DEV1, goal: 'word '.repeat(2_000) } },
+    targets: { deviceNames: Array.from({ length: 20 }, () => 'N'.repeat(100)), deviceCount: 20, orgNames: Array.from({ length: 20 }, () => 'N'.repeat(100)), orgCount: 20 },
+  };
+
+  it.each([
+    ['claude-haiku-4-5', 1.3, 2.1],
+    ['claude-sonnet-5-5', 2.5, 4.2],
+    ['claude-fable-5-1', 12.6, 20.7],
+  ])('%s: about %s cents for an ordinary call, never more than %s', (id, ordinary, most) => {
+    const small = reviewHoldCents(model(id), buildActionReviewPrompt(input));
+    const large = reviewHoldCents(model(id), buildActionReviewPrompt(longest));
+    expect(small).toBeGreaterThan(ordinary * 0.8);
+    expect(small).toBeLessThan(ordinary * 1.2);
+    expect(large).toBeGreaterThan(small);
+    expect(large).toBeLessThanOrEqual(most);
+  });
+
+  it('covers the call: a full answer, and a prompt with a third more tokens than ordinary English has', () => {
+    const prompt = buildActionReviewPrompt(longest);
+    const tokens = Math.ceil((prompt.system.length + prompt.user.length) / 4);
+    const real = (tokens * RATES.inputCentsPerM + ACTION_REVIEW_MAX_OUTPUT_TOKENS * RATES.outputCentsPerM) / 1_000_000;
+    const { rateSnapshot, options } = SMALL as never as ReturnType<typeof model>;
+    const hold = reviewHoldCents({ rateSnapshot, options }, prompt);
+    expect(hold).toBeGreaterThan(real);
+    expect(hold - (ACTION_REVIEW_MAX_OUTPUT_TOKENS * RATES.outputCentsPerM) / 1_000_000)
+      .toBeGreaterThanOrEqual((4 / 3) * tokens * RATES.inputCentsPerM / 1_000_000);
+  });
+
+  it('counts the second model a refusal is sent to', () => {
+    const small = model('claude-haiku-4-5');
+    const prompt = buildActionReviewPrompt(input);
+    const both = reviewHoldCents({ ...small, refusalFallback: model('claude-sonnet-5-5') as never }, prompt);
+    expect(both).toBeCloseTo(reviewHoldCents(small, prompt) + reviewHoldCents(model('claude-sonnet-5-5'), prompt), 1);
   });
 });
