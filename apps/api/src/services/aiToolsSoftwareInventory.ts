@@ -30,7 +30,8 @@
  *    #14640): the AI twin of POST /software-inventory/stop-removing ("Stop
  *    removing" on the Titles list), calling the same service. It clears the
  *    title's keep removing flag on the org's Default Blocklist and cancels the
- *    list's queued automatic uninstalls of it; the title stays blocked.
+ *    list's queued automatic uninstalls of it; the title stays blocked. Also
+ *    AGENT_HUMAN_ONLY_ACTIONS.
  *
  * Approve permits a title (an allowlist rule marked permitted, not required)
  * and takes it off the default blocklist; deny takes it off the default
@@ -43,11 +44,12 @@ import type { AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
 import { ERROR_CODES } from '@breeze/shared';
+import { normalizeTitleKey } from '@breeze/shared/validators';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { commandAuditDetails } from './commandAudit';
 import { CommandTypes } from './commandTypes';
-import { keepRemovingTitles, stopRemovingTitles } from './softwareKeepRemoving';
+import { keepRemovingTitles, rulesStillKeepRemoving, stopRemovingTitles } from './softwareKeepRemoving';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 import { buildRemovalPreview } from './softwareRemoval/preview';
 import { createRemovalRuns, type KeepRemovingStep, type QueueFn } from './softwareRemoval/run';
@@ -218,37 +220,57 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
   });
 }
 
+const titleText = (title: { name: string; vendor?: string | null }) =>
+  `"${title.name}" (${title.vendor ? `vendor "${title.vendor}"` : 'no vendor'})`;
+
 /**
  * keep_removing_off (#14640), after the shared governance, organization and managed-organization checks. The answer
- * never claims a change the service did not make: a title off the list, with the flag already off, or listed under
- * another vendor all read "had no keep removing".
+ * never says off, or never on, while a rule on the list still keeps removing the title.
  */
 async function turnKeepRemovingOff(params: {
   auth: AuthContext; orgId: string; softwareName: string; vendor: string | undefined;
   actorUserId: string | null; audit: (event: RouteAuditInput) => void;
 }): Promise<string> {
-  const { auth, orgId, softwareName, vendor, actorUserId, audit } = params;
+  const { auth, orgId, actorUserId, audit } = params;
+  if (!actorUserId) return jsonError('Keep removing must be turned off by a person', 'ACCESS_DENIED');
+  // Trimmed, as the route's schema does.
+  const title = normalizeTitleKey({ name: params.softwareName, vendor: params.vendor });
+  if (!title.name) return jsonError('softwareName is required for keep_removing_off', 'VALIDATION_ERROR');
   // Its own savepoint, as for approve / deny / clear: a failure undoes the flag and the cancels together.
-  const outcome = await withDbTransactionIfHeld(() => stopRemovingTitles({
-    auth, orgId, titles: [{ name: softwareName, vendor: vendor ?? null }], actorUserId, audit,
-  }));
+  const { outcome, still } = await withDbTransactionIfHeld(async () => {
+    const result = await stopRemovingTitles({ auth, orgId, titles: [title], actorUserId, audit });
+    const policyId = result.ok ? result.result.policyId : null;
+    return { outcome: result, still: policyId ? await rulesStillKeepRemoving(orgId, policyId, title) : [] };
+  });
   if (!outcome.ok) return serviceRefusal(outcome.status, outcome.body);
   const { policyId, titles, autoUninstallAlreadyOn, warning } = outcome.result;
   const cancelled = outcome.result.cancelled ?? 0;
-  const turnedOff = titles.some((title) => title.outcome === 'changed');
-  const message = [
-    turnedOff
-      ? `Keep removing is off for "${softwareName}"; it stays on the Default Blocklist.`
-      : `"${softwareName}" (${vendor ? `vendor "${vendor}"` : 'no vendor'}) had no keep removing on the Default Blocklist of this organization.`,
-    ...(!turnedOff && !vendor ? ['If the inventory shows a vendor for it, pass that vendor.'] : []),
-    cancelled > 0
-      ? `${cancelled} queued automatic ${cancelled === 1 ? 'uninstall was' : 'uninstalls were'} cancelled.`
-      : 'No automatic uninstall was queued.',
-    ...(autoUninstallAlreadyOn
-      ? ['Auto-uninstall is on for the Default Blocklist, so while it is enforced every application on it is still uninstalled when found.']
-      : []),
-  ].join(' ');
-  return bounded({ policyId, turnedOff, cancelled, message, ...(warning ? { warning } : {}) });
+  const turnedOff = titles.some((entry) => entry.outcome === 'changed');
+
+  const parts: string[] = [];
+  if (still.length > 0) {
+    parts.push(
+      turnedOff ? `Keep removing was turned off on the rule for ${titleText(title)}.` : `Nothing was turned off for ${titleText(title)}.`,
+      `It is still removed by the rule ${still.map(titleText).join(', ')} on the Default Blocklist.`,
+    );
+    if (still.some((rule) => !rule.wildcard)) parts.push('To end that too, repeat with exactly that name and vendor.');
+    if (still.some((rule) => rule.wildcard)) parts.push('A rule with * in its name is changed in the policy editor.');
+  } else if (turnedOff) {
+    parts.push(`Keep removing is off for "${title.name}"; it stays on the Default Blocklist.`);
+  } else {
+    parts.push(`${titleText(title)} had no keep removing on the Default Blocklist of this organization.`);
+  }
+  parts.push(cancelled > 0
+    ? `${cancelled} queued automatic ${cancelled === 1 ? 'uninstall was' : 'uninstalls were'} cancelled; one a device has already started still finishes.`
+    : 'No waiting automatic uninstall had to be cancelled; one a device has already started still finishes.');
+  if (autoUninstallAlreadyOn) {
+    parts.push('Auto-uninstall is on for the Default Blocklist, so while it is enforced every application on it is still uninstalled when found.');
+  }
+  return bounded({
+    policyId, turnedOff, cancelled, message: parts.join(' '),
+    ...(still.length > 0 ? { stillKeepsRemoving: still } : {}),
+    ...(warning ? { warning } : {}),
+  });
 }
 
 export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): void {

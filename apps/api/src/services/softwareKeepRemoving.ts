@@ -28,7 +28,7 @@ import {
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
 import { db, withDbTransaction } from '../db';
-import { softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
+import { softwarePolicies, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
 import { bumpApprovalGeneration } from './approvalGeneration';
@@ -42,7 +42,7 @@ import {
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
-import { readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
@@ -62,9 +62,6 @@ export interface KeepRemovingParams {
   actorUserId: string;
   audit: (event: RouteAuditInput) => void;
 }
-
-/** Stop removing also runs for an approved AI agent proposal, whose caller is no `users` row (#14640). */
-export type StopRemovingParams = Omit<KeepRemovingParams, 'actorUserId'> & { actorUserId: string | null };
 
 export type KeepRemovingOutcome =
   | { ok: true; result: KeepRemovingResult; extras: Record<string, unknown> }
@@ -163,7 +160,7 @@ async function queueComplianceCheck(policyId: string, generation: number): Promi
 }
 
 function writeAudits(
-  params: StopRemovingParams,
+  params: KeepRemovingParams,
   policy: { id: string; name: string },
   titles: SoftwareTitleKey[],
   on: boolean,
@@ -176,7 +173,7 @@ function writeAudits(
       orgId: params.orgId,
       policyId: policy.id,
       action: on ? KEEP_REMOVING_AUDIT_ACTIONS.on : KEEP_REMOVING_AUDIT_ACTIONS.off,
-      actor: params.actorUserId ? 'user' : 'ai',
+      actor: 'user',
       actorId: params.actorUserId,
       details,
     }));
@@ -400,7 +397,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   };
 }
 
-export async function stopRemovingTitles(params: StopRemovingParams): Promise<KeepRemovingOutcome> {
+export async function stopRemovingTitles(params: KeepRemovingParams): Promise<KeepRemovingOutcome> {
   const titles = distinctTitles(params.titles);
 
   const cleared = await db.transaction(async (tx) => {
@@ -491,4 +488,39 @@ export async function stopRemovingTitles(params: StopRemovingParams): Promise<Ke
     },
     extras: {},
   };
+}
+
+export interface KeepRemovingRuleRef {
+  name: string;
+  vendor: string | null;
+  /** The name is a pattern, so no title key names this rule; it is edited in the policy editor. */
+  wildcard: boolean;
+}
+
+/**
+ * The list's rules that still carry the keep removing flag and reach this
+ * title (#14640). Stop removing clears only the rule with the title's exact
+ * name and vendor, while the workers also match a rule with no vendor and a
+ * wildcard rule. A title given without a vendor is compared by name alone.
+ */
+export async function rulesStillKeepRemoving(
+  orgId: string,
+  policyId: string,
+  title: SoftwareTitleKey,
+): Promise<KeepRemovingRuleRef[]> {
+  const [row] = await db
+    .select({ rules: softwarePolicies.rules })
+    .from(softwarePolicies)
+    .where(and(eq(softwarePolicies.id, policyId), eq(softwarePolicies.orgId, orgId)))
+    .limit(1);
+  return readRules(row?.rules).software.flatMap((rule) => {
+    if (rule.autoRemove !== true || typeof rule.name !== 'string') return [];
+    const vendor = typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null;
+    // Any version: a rule limited to some versions still keeps removing those.
+    const pattern = {
+      ...rule, minVersion: undefined, maxVersion: undefined, vendor: title.vendor ? vendor ?? undefined : undefined,
+    } as unknown as SoftwarePolicyRuleDefinition;
+    if (!matchesSoftwareRule({ name: title.name, vendor: title.vendor, version: null, catalogId: null }, pattern)) return [];
+    return [{ name: rule.name, vendor, wildcard: rule.name.includes('*') && rule.literalName !== true }];
+  });
 }

@@ -25,7 +25,7 @@ describe('tierConfig lists the manage_software_inventory removal actions', () =>
     const entry = TIER_DEFINITIONS.find((t) => t.tier === 3)!.tools
       .find((tool) => tool.name.startsWith('manage_software_inventory'))!;
     expect(entry.description).toMatch(/stop_removal \(Stop removal\) stops the title's removals that have not finished/);
-    expect(entry.description).toMatch(/does not end Keep removing; keep_removing_off ends it and leaves the application blocked, clear ends it and takes the application off the list/);
+    expect(entry.description).toMatch(/does not end Keep removing; keep_removing_off \(not offered to AI agents\) ends it and leaves the application blocked, clear ends it and takes the application off the list/);
     expect(entry.description).not.toMatch(/stop_removing/);
   });
 

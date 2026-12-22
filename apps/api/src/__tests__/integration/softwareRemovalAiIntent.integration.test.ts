@@ -30,7 +30,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { permissions, rolePermissions } from '../../db/schema';
 import {
   actionIntents, approvalRequests, deviceCommands, devices, softwareInventory, softwarePolicies,
@@ -40,8 +40,9 @@ import { getTestDb } from './setup';
 import { createActionIntent } from '../../services/actionIntents/intentService';
 import { canonicalizeArguments, computeArgumentDigest } from '../../services/actionIntents/canonicalize';
 import { checkToolPermission } from '../../services/aiGuardrails';
+import { executeTool } from '../../services/aiTools';
 import { clearPermissionCache, PERMISSIONS } from '../../services/permissions';
-import { buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
+import { buildDbAccessContext, buildOrgAccessClosures, type AuthContext } from '../../middleware/auth';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import {
   assignUserToOrganization, createOrganization, createPartner, createRole, createSite, createUser,
@@ -399,6 +400,32 @@ describe('AI keep_removing_off: approve and release (#14640, real Postgres, real
     // The other organization's list and queue are untouched.
     expect((await rulesOf(second.policyId))[0]).toHaveProperty('autoRemove', true);
     expect(await statusOf(second.automatic)).toBe('pending');
+  });
+
+  runDb('through another vendor nothing is turned off, and the answer names the rule that still removes the title', async () => {
+    const { policyId } = await seedKept(f.orgId, f.d1);
+    const setRules = (software: unknown[]) => getTestDb().update(softwarePolicies)
+      .set({ rules: { software } as typeof softwarePolicies.$inferInsert.rules }).where(eq(softwarePolicies.id, policyId));
+    const off = async (vendor?: string) => {
+      const auth = authFor(f, f.full);
+      const ctx = buildDbAccessContext({ scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], partnerId: f.partnerId, userId: f.full.id });
+      const raw = await withDbAccessContext(ctx, () => executeTool(TOOL, { ...offInput(), vendor }, auth));
+      return JSON.parse(raw) as { message: string; turnedOff: boolean; stillKeepsRemoving?: unknown[] };
+    };
+
+    // The rule has no vendor, so it covers every vendor; the inventory's vendor does not name it.
+    await setRules([{ name: TITLE, autoRemove: true }]);
+    const missed = await off(VENDOR);
+    expect(missed).toMatchObject({ turnedOff: false, stillKeepsRemoving: [{ name: TITLE, vendor: null, wildcard: false }] });
+    expect(await rulesOf(policyId)).toEqual([{ name: TITLE, autoRemove: true }]);
+    // The rule has a vendor and the caller gave none.
+    await setRules([{ name: TITLE, vendor: VENDOR, autoRemove: true }, { name: 'Other Tool', autoRemove: true }]);
+    expect(await off()).toMatchObject({ turnedOff: false, stillKeepsRemoving: [{ name: TITLE, vendor: VENDOR, wildcard: false }] });
+    // A wildcard rule beside the title's own; a rule for another vendor is another title.
+    await setRules([
+      { name: TITLE, vendor: VENDOR, autoRemove: true }, { name: 'Zoo*', autoRemove: true }, { name: TITLE, vendor: 'Someone Else', autoRemove: true },
+    ]);
+    expect(await off(VENDOR)).toMatchObject({ turnedOff: true, stillKeepsRemoving: [{ name: 'Zoo*', vendor: null, wildcard: true }] });
   });
 
   runDb('a caller without devices.write or devices.execute is refused; the full caller is admitted', async () => {
