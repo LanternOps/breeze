@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import AccessDenied from '../AccessDenied';
 import { EmptyState } from '../EmptyState';
+import { UnreadableFilterState } from '../filter/UnreadableFilterState';
 import { OrgRequiredState } from '../OrgRequiredState';
 import { ErrorState } from '../states/ErrorState';
 import { LoadingState } from '../states/LoadingState';
@@ -14,6 +15,8 @@ export type ListViewState =
   | { kind: 'loading' }
   | { kind: 'empty' }
   | { kind: 'noMatch' }
+  /** The filter cannot be read, or the source cannot send it; nothing was loaded. */
+  | { kind: 'unreadable' }
   /** `retryable: false`: the server refused the request itself, so the same one fails again. */
   | { kind: 'error'; message: string; retryable?: boolean }
   | { kind: 'timeout'; message: string }
@@ -66,6 +69,14 @@ export function ListStates({
             />
           )}
         </>
+      );
+    case 'unreadable':
+      return (
+        <UnreadableFilterState
+          onClear={onClearFilters}
+          testId={`${testId}-unreadable`}
+          clearTestId={`${testId}-clear-filters`}
+        />
       );
     case 'error':
       return (
