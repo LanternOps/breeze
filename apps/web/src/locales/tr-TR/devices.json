@@ -5498,7 +5498,26 @@
   },
   "deviceAssetRecord": {
     "title": "Varlık kaydı",
-    "description": "Kime ulaşılacağı, nerede durduğu ve ücretini kimin ödediği."
+    "description": "Kime ulaşılacağı, hangi cihaz gruplarında olduğu, nerede durduğu ve ücretini kimin ödediği."
+  },
+  "deviceGroupsCard": {
+    "title": "Cihaz grupları",
+    "empty": "Gösterilecek cihaz grubu yok",
+    "openPage": "Cihaz gruplarını aç",
+    "showAll": "{{count}} grubun tümünü göster",
+    "siteLimited": "Yalnızca sitelerinizin grupları gösterilir.",
+    "loadError": "Cihaz grupları yüklenemedi",
+    "selectAllOrgs": "Grubu açın, ardından incelemek için Tüm kuruluşlar’ı seçin",
+    "line": {
+      "run": "Bu gruptaki işler bu cihazda çalışır.",
+      "proposed": "Bir kişinin incelemesi bekleniyor. Bu gruptaki işler bu cihazda çalışmaz.",
+      "removalProposed": "Kural artık eşleşmiyor. Bir kişi cihazı çıkarana kadar bu gruptaki işler bu cihazda çalışmaya devam eder.",
+      "dismissed": "Bir kişi reddetti. Bu gruptaki işler bu cihazda çalışmaz.",
+      "pinnedUnmatched": "Gruba sabitlendi ancak kural eşleşmiyor. Bir kişi cihazı kabul edene kadar bu gruptaki işler bu cihazda çalışmaz.",
+      "notAdmitted": "Bu gruptaki işler bu cihazda çalışmaz.",
+      "refused": "Yapılandırması nedeniyle bu grupta işler çalışmaz.",
+      "managedByPartner": "Hizmet sağlayıcınız tarafından yönetilir; işlerinin bu cihazda çalışıp çalışmayacağına o karar verir."
+    }
   },
   "tpmKeyPanel": {
     "title": "TPM anahtarı",

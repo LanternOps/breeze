@@ -47,7 +47,7 @@ func TestPatchScanResultCarriesThirdPartyScanFailure(t *testing.T) {
 			}))
 			defer ts.Close()
 
-			h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+			h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 			h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 			winget := patching.NewSystemWingetProvider(`C:\wg\winget.exe`,
 				func(string, []string, time.Duration) (string, string, int, error) {
@@ -90,7 +90,7 @@ func TestPatchScanResultOmitsThirdPartyScanFailureOnSuccess(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer ts.Close()
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 	h.patchMgr = patching.NewPatchManager(patching.NewSystemWingetProvider(`C:\wg\winget.exe`,
 		func(string, []string, time.Duration) (string, string, int, error) {
