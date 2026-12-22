@@ -105,6 +105,7 @@ Lab checks owed before the next tag:
 
 ## Features / API
 
+- **Device groups on the device record** (#14588). The device record's Details tab lists the device groups the device is in. It says whether jobs on each group run on the device and, for a group that needs review, the device's admission state. API: `GET /devices/:id/groups`. `groups` on `GET /devices/:id` is unchanged.
 - **Policies that reach a site from above** (#14513). A site's Policies tab now also lists the configuration policies that reach the site from the partner, the organization and device groups, with the number of devices each one covers there.
 - **Vendor updates: Dell runs need a restart Breeze controls** (#14673, part of #11065). The Dell tool restarts a device by itself after an install when nobody is signed in, so a policy with "Never restart" sends no Dell run and Run now on a Dell has no "Leave reboot to me". HP and Surface are unchanged. Dell gates stay closed.
 - **Vendor updates: scheduled Dell runs start at least 2 hours before the window closes** (#14713, part of #11065). A policy window under 3 hours sends no Dell run, and the policy editor and the device page say so; a Dell that already restarted by itself is not restarted a second time. Other makers are unchanged. All Dell gates are closed, so nothing changes on a real device yet.

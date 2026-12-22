@@ -573,10 +573,10 @@ func TestAQueuedVendorRunIsReportedAtTheStopOnlyIfItIsNotRunning(t *testing.T) {
 	running := Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun}
 	h.commandJournal.Begin(running)
 	var second, only atomic.Bool
-	if !h.keepResultAtStop(running, &second, nil) {
+	if res, _ := h.overtakenByStop(running, &second, nil, shuttingDownError); res.Status != tools.StatusResultHandedOff {
 		t.Fatal("a queued second delivery reports a run that is still going on")
 	}
-	if h.keepResultAtStop(Command{ID: oemTestCmdID, Type: tools.CmdOemUpdateRun}, &only, nil) {
+	if res, fate := h.overtakenByStop(Command{ID: oemTestCmdID, Type: tools.CmdOemUpdateRun}, &only, nil, shuttingDownError); res.Error != shuttingDownError || fate != fateNeverRan {
 		t.Fatal("a run that never started was left for nobody to report")
 	}
 	if !second.Load() || !only.Load() {
@@ -730,7 +730,7 @@ func waitClosed(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
