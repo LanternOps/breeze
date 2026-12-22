@@ -199,8 +199,11 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
         )}
       </header>
       {spec.banners && spec.banners.length > 0 && (
-        <div data-testid={slot('banners', 'banners')} className="space-y-3">
-          {keyed(spec.banners)}
+        // A banner may draw nothing: its box then goes, and with the last box the whole block, gap included.
+        <div data-testid={slot('banners', 'banners')} className="flex flex-col gap-3 [&:not(:has(>:not(:empty)))]:hidden">
+          {spec.banners.map((banner, i) => (
+            <div key={i} className="empty:hidden">{banner}</div>
+          ))}
         </div>
       )}
       {confirming && (
