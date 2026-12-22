@@ -226,7 +226,7 @@
     "highReadiness": "Alta preparación",
     "lowReadiness": "Baja preparación",
     "recentFailures": "Fallos recientes",
-    "failedVerificationChecksAcrossAllDevices": "Comprobaciones fallidas que ninguna comprobación posterior superada del mismo dispositivo y tipo ha reemplazado.",
+    "failedVerificationChecksAcrossAllDevices": "Comprobaciones fallidas que ninguna comprobación posterior superada de la misma copia de seguridad, o de una más reciente de los mismos datos, ha reemplazado.",
     "noFailedVerificationsAllChecksPassing": "No hay verificaciones fallidas. Todos los controles pasan.",
     "device": "Dispositivo",
     "type": "Tipo",

@@ -226,7 +226,7 @@
     "highReadiness": "Alta prontidão",
     "lowReadiness": "Baixa prontidão",
     "recentFailures": "Falhas recentes",
-    "failedVerificationChecksAcrossAllDevices": "Verificações com falha que nenhuma verificação posterior aprovada do mesmo dispositivo e tipo substituiu.",
+    "failedVerificationChecksAcrossAllDevices": "Verificações com falha que nenhuma verificação posterior aprovada do mesmo backup, ou de um backup mais recente dos mesmos dados, substituiu.",
     "noFailedVerificationsAllChecksPassing": "Nenhuma verificação com falha. Todas as verificações passaram.",
     "device": "Dispositivo",
     "type": "Tipo",

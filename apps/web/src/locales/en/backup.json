@@ -226,7 +226,7 @@
     "highReadiness": "High Readiness",
     "lowReadiness": "Low Readiness",
     "recentFailures": "Recent Failures",
-    "failedVerificationChecksAcrossAllDevices": "Failed checks that no later passed check of the same device and kind has replaced.",
+    "failedVerificationChecksAcrossAllDevices": "Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced.",
     "noFailedVerificationsAllChecksPassing": "No failed verifications. All checks passing.",
     "device": "Device",
     "type": "Type",

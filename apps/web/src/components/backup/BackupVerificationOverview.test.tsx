@@ -111,7 +111,7 @@ describe('BackupVerificationOverview', () => {
     expect(screen.getAllByText('Low Device').length).toBeGreaterThan(0);
     expect(screen.getByText('Devices scoring below the 70-point readiness threshold.')).toBeTruthy();
     expect(screen.queryByText('High Device')).toBeNull();
-    expect(screen.getByText('Failed checks that no later passed check of the same device and kind has replaced.')).toBeTruthy();
+    expect(screen.getByText('Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced.')).toBeTruthy();
   });
 
   it('shows why a verification failed (#7213)', async () => {

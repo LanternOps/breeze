@@ -69,7 +69,7 @@ describe('backup verification current-site visibility', () => {
     expect(await listRecoveryReadiness(org.id, [siteA])).toEqual([]);
   });
 
-  it('drops a failure that a later passed check of the same device and kind replaces', async () => {
+  it('drops a failure that a later passed check of the same job replaces', async () => {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner.id });
     const [site, otherSite, dev, otherDev, configId, job, otherJob] = Array.from({ length: 7 }, () => randomUUID());
@@ -131,5 +131,99 @@ describe('backup verification current-site visibility', () => {
     expect(await current()).toEqual(['b:integrity:failed', 'a:integrity:partial']);
     expect(await current([site!])).toEqual(['a:integrity:partial']);
     expect(await current([])).toEqual([]);
+  });
+
+  it('replaces a failure only by a check of the same backup, or of a later one of the same thing', async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const otherOrg = await createOrganization({ partnerId: partner.id });
+    const [site, otherSite, dev, configId, policy, link, otherLink] = Array.from({ length: 7 }, () => randomUUID());
+    const db = getTestDb();
+    await db.execute(sql`INSERT INTO sites (id, org_id, name) VALUES (${site}, ${org.id}, 'A'), (${otherSite}, ${otherOrg.id}, 'B')`);
+    await db.execute(sql`
+      INSERT INTO devices (id, org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version) VALUES
+        (${dev}, ${org.id}, ${site}, ${`agent-${randomUUID()}`}, 'a', 'windows', '11', 'amd64', '2.0.0')`);
+    await db.execute(sql`
+      INSERT INTO backup_configs (id, org_id, name, type, provider, provider_config)
+        VALUES (${configId}, ${org.id}, 'C', 'file', 'local', '{}'::jsonb)`);
+    await db.execute(sql`INSERT INTO configuration_policies (id, org_id, name) VALUES (${policy}, ${org.id}, 'P')`);
+    const policy2 = randomUUID();
+    await db.execute(sql`INSERT INTO configuration_policies (id, org_id, name) VALUES (${policy2}, ${org.id}, 'P2')`);
+    await db.execute(sql`INSERT INTO config_policy_feature_links (id, config_policy_id, feature_type) VALUES
+      (${link}, ${policy}, 'backup'), (${otherLink}, ${policy2}, 'backup')`);
+
+    type Job = { mode?: string | null; type?: string; targets?: object | null; feature?: string | null; doneDaysAgo?: number | null };
+    const files = { paths: ['C:\\Data'], excludes: [] };
+    const addJob = async ({ mode = 'file', type = 'file', targets = files, feature = link, doneDaysAgo = 20 }: Job = {}) => {
+      const id = randomUUID();
+      await db.execute(sql`
+        INSERT INTO backup_jobs (id, org_id, config_id, device_id, status, type, backup_mode, backup_type, mode_targets, feature_link_id, completed_at)
+          VALUES (${id}, ${org.id}, ${configId}, ${dev}, 'completed', 'scheduled', ${mode}, ${type},
+            ${targets && JSON.stringify(targets)}::jsonb, ${feature}, now() - make_interval(days => ${doneDaysAgo}))`);
+      return id;
+    };
+    const check = (job: string, status: string, daysAgo: number) => db.execute(sql`
+      INSERT INTO backup_verifications (org_id, device_id, backup_job_id, verification_type, status, started_at)
+        VALUES (${org.id}, ${dev}, ${job}, 'integrity', ${status}, now() - make_interval(days => ${daysAgo}))`);
+    const isCurrent = async (failed: string) => {
+      const rows = await listBackupVerifications(org.id, { currentFailures: true });
+      expect(await countBackupVerifications(org.id, { currentFailures: true })).toBe(rows.length);
+      return rows.some((row) => row.backupJobId === failed);
+    };
+    /** Whether a failed check of `failed` is still current after `later` passed. */
+    const survives = async (failed: Job, later: Job) => {
+      const [a, b] = [await addJob(failed), await addJob(later)];
+      await check(a, 'failed', 10);
+      await check(b, 'passed', 5);
+      return isCurrent(a);
+    };
+
+    // A newer job of the same thing replaces, also one that finished at the same time, whatever the key order.
+    expect(await survives({}, { doneDaysAgo: 8 })).toBe(false);
+    expect(await survives({ targets: { a: 1, b: 2 } }, { targets: { b: 2, a: 1 }, doneDaysAgo: 8 })).toBe(false);
+    const imaged = { mode: 'system_image', type: 'system_image', targets: { wholeMachine: true }, feature: null };
+    expect(await survives(imaged, { ...imaged, doneDaysAgo: 1 })).toBe(false);
+
+    // Two kinds on one device, other files, another policy.
+    const fresh = { paths: ['E:\\'] };
+    expect(await survives({ targets: fresh }, { ...imaged, doneDaysAgo: 1 })).toBe(true);
+    expect(await survives({ mode: 'mssql', type: 'database', targets: { backupType: 'full' } }, { targets: fresh, doneDaysAgo: 1 })).toBe(true);
+    expect(await survives({ targets: { paths: ['F:\\'] } }, { targets: { paths: ['G:\\'] }, doneDaysAgo: 1 })).toBe(true);
+    expect(await survives({ targets: { paths: ['H:\\'] } }, { targets: { paths: ['H:\\'] }, feature: otherLink, doneDaysAgo: 1 })).toBe(true);
+    expect(await survives({ targets: { paths: ['I:\\'] } }, { targets: { paths: ['I:\\'] }, type: 'application', doneDaysAgo: 1 })).toBe(true);
+
+    // An older job that is checked later says nothing about the newest restore point; nor does one without an end.
+    const older = { targets: { paths: ['J:\\'] } };
+    expect(await survives({ ...older, doneDaysAgo: 12 }, { ...older, doneDaysAgo: 19 })).toBe(true);
+    const open = { targets: { paths: ['K:\\'] } };
+    expect(await survives(open, { ...open, doneDaysAgo: null })).toBe(true);
+    expect(await survives({ ...open, doneDaysAgo: null }, { ...open, doneDaysAgo: 1 })).toBe(true);
+
+    // Jobs that do not say what they backed up: two VMs of one host, on demand or from
+    // a policy (its job names the selection, not the machine), and an older kind of job.
+    const vm = { mode: null, type: 'application', targets: null };
+    expect(await survives(vm, { ...vm, doneDaysAgo: 1 })).toBe(true);
+    const policyVms = { mode: 'hyperv', type: 'application', targets: { excludeVms: [] } };
+    expect(await survives(policyVms, { ...policyVms, doneDaysAgo: 1 })).toBe(true);
+    const policyDbs = { mode: 'mssql', type: 'database', targets: { backupType: 'full', excludeDatabases: [] } };
+    expect(await survives(policyDbs, { ...policyDbs, doneDaysAgo: 1 })).toBe(true);
+    const legacy = { mode: null, targets: null };
+    expect(await survives(legacy, { ...legacy, doneDaysAgo: 1 })).toBe(true);
+    expect(await survives({ mode: 'file', targets: null }, { mode: 'file', targets: null, doneDaysAgo: 1 })).toBe(true);
+
+    // A pass of the same job replaces, whatever the job recorded.
+    const again = await addJob(vm);
+    await check(again, 'failed', 10);
+    expect(await isCurrent(again)).toBe(true);
+    await check(again, 'passed', 5);
+    expect(await isCurrent(again)).toBe(false);
+    expect((await listBackupVerifications(org.id, { currentFailures: true })).length).toBeGreaterThan(0);
+
+    // A retired device has no current failures, and one that is not in this organization neither. Its history stays.
+    await db.execute(sql`UPDATE devices SET status = 'decommissioned' WHERE id = ${dev}`);
+    expect(await listBackupVerifications(org.id, { currentFailures: true })).toEqual([]);
+    expect(await listBackupVerifications(org.id, { currentFailures: true, allowedSiteIds: [site!] })).toEqual([]);
+    expect(await countBackupVerifications(org.id, { currentFailures: true })).toBe(0);
+    expect((await listBackupVerifications(org.id, { deviceId: dev })).length).toBeGreaterThan(0);
   });
 });

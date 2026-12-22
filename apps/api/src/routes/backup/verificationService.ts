@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { isDeepStrictEqual } from 'node:util';
 import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
@@ -90,8 +91,10 @@ type VerificationFilters = {
   limit?: number;
   excludeSimulated?: boolean;
   /**
-   * Only failed and partial checks that no later passed check of the same
-   * device and kind has replaced. Simulated checks neither count nor replace.
+   * Only failed and partial checks of devices still in use that no later
+   * passed check has replaced: one of the same backup job, or of a job that
+   * finished no earlier and backed up the same thing. Simulated checks neither
+   * count nor replace. When in doubt, a failure stays.
    */
   currentFailures?: boolean;
   allowedSiteIds?: readonly string[];
@@ -261,6 +264,27 @@ function normalizeDbSnapshotRow(row: {
   };
 }
 
+/**
+ * Modes whose jobs name one thing to back up. A policy's Hyper-V or SQL Server
+ * job records its selection, not the machine or database it covered: the run is
+ * split, and one job of it can cover another machine than the day before.
+ */
+const SELF_DESCRIBING_BACKUP_MODES = ['file', 'system_image'] as const;
+
+/** The in-memory copy of the job comparison in `verificationConditions`. */
+function jobReplaces(laterJobId: string, failedJobId: string): boolean {
+  if (laterJobId === failedJobId) return true;
+  const later = backupJobs.find((job) => job.id === laterJobId);
+  const failed = backupJobs.find((job) => job.id === failedJobId);
+  if (!later?.completedAt || !failed?.completedAt || !failed.modeTargets) return false;
+  return SELF_DESCRIBING_BACKUP_MODES.some((mode) => mode === failed.backupMode)
+    && toEpoch(later.completedAt) >= toEpoch(failed.completedAt)
+    && later.backupMode === failed.backupMode
+    && (later.backupType ?? null) === (failed.backupType ?? null)
+    && (later.featureLinkId ?? null) === (failed.featureLinkId ?? null)
+    && isDeepStrictEqual(later.modeTargets, failed.modeTargets);
+}
+
 function listBackupVerificationsFromMemory(orgId: string, filters: VerificationFilters = {}): BackupVerification[] {
   const from = filters.from ?? null;
   const to = filters.to ?? null;
@@ -289,6 +313,7 @@ function listBackupVerificationsFromMemory(orgId: string, filters: VerificationF
         && later.deviceId === item.deviceId
         && later.verificationType === item.verificationType
         && toEpoch(later.startedAt) > toEpoch(item.startedAt)
+        && jobReplaces(later.backupJobId, item.backupJobId)
         && (later.details?.coverageKind !== 'seed_checkpoint'
           || item.details?.coverageKind === 'seed_checkpoint'
           || backupJobs.some((job) => job.id === item.backupJobId && String(job.status) === 'checkpointed'))));
@@ -338,12 +363,13 @@ function verificationConditions(orgId: string, filters: VerificationFilters): SQ
   if (filters.backupJobId && !isUuid(filters.backupJobId)) return null;
 
   const conditions: SQL[] = [eq(backupVerificationsTable.orgId, orgId)];
-  if (filters.allowedSiteIds) {
+  if (filters.allowedSiteIds || filters.currentFailures) {
     conditions.push(sql`exists (
       select 1 from ${devices}
       where ${devices.id} = ${backupVerificationsTable.deviceId}
         and ${devices.orgId} = ${backupVerificationsTable.orgId}
-        and ${inArray(devices.siteId, [...filters.allowedSiteIds])}
+        ${filters.allowedSiteIds ? sql`and ${inArray(devices.siteId, [...filters.allowedSiteIds])}` : sql``}
+        ${filters.currentFailures ? sql`and ${devices.status} <> 'decommissioned'` : sql``}
     )`);
   }
   if (filters.deviceId) conditions.push(eq(backupVerificationsTable.deviceId, filters.deviceId));
@@ -362,6 +388,8 @@ function verificationConditions(orgId: string, filters: VerificationFilters): SQ
   if (filters.currentFailures) {
     const failed = backupVerificationsTable;
     const later = alias(backupVerificationsTable, 'later_verification');
+    const laterJob = alias(backupJobsTable, 'later_job');
+    const failedJob = alias(backupJobsTable, 'failed_job');
     conditions.push(
       inArray(failed.status, ['failed', 'partial']),
       sql`coalesce(${failed.details}->>'simulated', 'false') <> 'true'`,
@@ -375,6 +403,22 @@ function verificationConditions(orgId: string, filters: VerificationFilters): SQ
           and ${later.status} = 'passed'
           and ${later.startedAt} > ${failed.startedAt}
           and coalesce(${later.details}->>'simulated', 'false') <> 'true'
+          and (${later.backupJobId} = ${failed.backupJobId}
+            -- A null end, or a job that does not say what it backed up, matches nothing.
+            or exists (
+              select 1 from ${backupJobsTable} "later_job"
+              join ${backupJobsTable} "failed_job" on ${failedJob.id} = ${failed.backupJobId}
+                and ${failedJob.orgId} = ${failed.orgId}
+              where ${laterJob.id} = ${later.backupJobId}
+                and ${laterJob.orgId} = ${failed.orgId}
+                and ${laterJob.completedAt} >= ${failedJob.completedAt}
+                and ${inArray(failedJob.backupMode, [...SELF_DESCRIBING_BACKUP_MODES])}
+                and ${failedJob.modeTargets} is not null
+                and ${laterJob.backupMode} is not distinct from ${failedJob.backupMode}
+                and ${laterJob.backupType} is not distinct from ${failedJob.backupType}
+                and ${laterJob.featureLinkId} is not distinct from ${failedJob.featureLinkId}
+                and ${laterJob.modeTargets} is not distinct from ${failedJob.modeTargets}
+            ))
           and (${later.details}->>'coverageKind' is distinct from 'seed_checkpoint'
             or ${failed.details}->>'coverageKind' = 'seed_checkpoint'
             -- A check that got no result carries no mark, but its job does.

@@ -226,7 +226,7 @@
     "highReadiness": "Yüksek Hazırlık",
     "lowReadiness": "Düşük Hazırlıklılık",
     "recentFailures": "Son Arızalar",
-    "failedVerificationChecksAcrossAllDevices": "Aynı cihazda ve aynı türde daha sonra başarılı olan bir denetimin yerini almadığı başarısız denetimler.",
+    "failedVerificationChecksAcrossAllDevices": "Aynı yedeğin veya aynı verilerin daha yeni bir yedeğinin sonraki başarılı bir denetiminin yerini almadığı başarısız denetimler.",
     "noFailedVerificationsAllChecksPassing": "Başarısız doğrulama yok. Tüm kontroller geçiyor.",
     "device": "Cihaz",
     "type": "Tür",
