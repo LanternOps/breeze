@@ -17,6 +17,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/heartbeat"
 	"github.com/breeze-rmm/agent/internal/httputil"
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/pkg/api"
 )
 
@@ -51,7 +52,6 @@ type fakeAPI struct {
 	rejectWS     bool
 	pingEvery    time.Duration
 	nextAgent    int
-	nextCommand  int
 	// holdHeartbeat, when set, blocks every heartbeat until it is closed.
 	holdHeartbeat chan struct{}
 	// The row a command with no result reads as; "" = sent.
@@ -62,6 +62,22 @@ type fakeAPI struct {
 	lostAnswers        int   // dispatches committed, never delivered, answered 502
 	created            []string
 	createdFor         map[string]string // commandId -> deviceId
+	lastDispatch       time.Time
+	// Command reconcile. capabilities go into the welcome; announced holds the
+	// session header of every upgrade and heartbeat, per agent and transport.
+	capabilities []string
+	announced    map[string][]string
+	frames       map[string]int // frames received, by type
+	resultStatus map[string]string
+	resultError  map[string]string
+	refuseREST   int    // status answered to a REST result; 0 = accept
+	refusal      string // and its error text
+	holdUpgrade  chan struct{}
+	swallow      int  // socket results that vanish: not recorded, not answered; -1 = all
+	ackOnly      bool // results are acknowledged and not recorded
+	reconcile    *reconciler
+	notReceived  map[string]bool // rows ended as not_received
+	hellos       map[string]*agentws.ReconcileHello
 	// /metrics/scrape: 401 unless "Bearer scrapeToken", else scrapeBody.
 	scrapeToken, scrapeBody string
 }
@@ -75,6 +91,10 @@ func (f *fakeAPI) setScrape(token, body string) {
 type fakeSocket struct {
 	mu   sync.Mutex
 	conn *gws.Conn
+
+	agentID, session string
+	closed           bool              // under fakeAPI.mu
+	asked            map[string]string // outstanding reconcile requests: id -> store id of the hello
 }
 
 func (s *fakeSocket) write(v any) error {
@@ -88,7 +108,9 @@ var fakeUpgrader = gws.Upgrader{CheckOrigin: func(*http.Request) bool { return t
 func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{counts: map[string]int{}, tokens: map[string]string{}, devices: map[string]string{},
-		sockets: map[string]*fakeSocket{}, pending: map[string][]heartbeat.Command{}, results: map[string]string{}}
+		sockets: map[string]*fakeSocket{}, pending: map[string][]heartbeat.Command{}, results: map[string]string{},
+		announced: map[string][]string{}, frames: map[string]int{}, resultStatus: map[string]string{}, resultError: map[string]string{},
+		notReceived: map[string]bool{}, hellos: map[string]*agentws.ReconcileHello{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(func() { f.dropSockets(); f.srv.Close() })
 	return f
@@ -187,9 +209,21 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"collectors": collectors})
 	case route == RouteCommandResult:
+		var body struct {
+			Status string `json:"status"`
+			Error  string `json:"error"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
-		f.results[pathSegment(r.URL.Path, 5)] = "http"
+		refuse, text := f.refuseREST, f.refusal
+		if refuse == 0 && !f.ackOnly {
+			f.recordLocked(pathSegment(r.URL.Path, 5), "http", body.Status, body.Error)
+		}
 		f.mu.Unlock()
+		if refuse != 0 {
+			writeJSON(w, refuse, map[string]any{"error": text})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true})
 	default:
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -256,7 +290,9 @@ func (f *fakeAPI) heartbeat(w http.ResponseWriter, r *http.Request) {
 	if hold != nil {
 		<-hold
 	}
+	session := r.Header.Get(agentws.AgentSessionHeader)
 	f.mu.Lock()
+	f.announced["http "+agentID] = append(f.announced["http "+agentID], session)
 	cmds := f.pending[agentID]
 	delete(f.pending, agentID)
 	hint := f.unifiHint
@@ -272,8 +308,11 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 	agentID := pathSegment(r.URL.Path, 3)
 	f.mu.Lock()
 	tok, ok := f.tokens[agentID]
-	reject, ping := f.rejectWS, f.pingEvery
+	reject, ping, hold := f.rejectWS, f.pingEvery, f.holdUpgrade
 	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if reject || !ok || r.Header.Get("Authorization") != "Bearer "+tok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -282,11 +321,13 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	sock := &fakeSocket{conn: conn}
+	sock := &fakeSocket{conn: conn, agentID: agentID, session: r.Header.Get(agentws.AgentSessionHeader), asked: map[string]string{}}
 	f.mu.Lock()
+	f.announced["ws "+agentID] = append(f.announced["ws "+agentID], sock.session)
 	f.sockets[agentID] = sock
+	capabilities := f.capabilities
 	f.mu.Unlock()
-	_ = sock.write(map[string]any{"type": "connected", "agentId": agentID})
+	_ = sock.write(map[string]any{"type": "connected", "agentId": agentID, "capabilities": capabilities})
 	done := make(chan struct{})
 	if ping > 0 {
 		go func() {
@@ -306,7 +347,7 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		defer close(done)
-		defer func() { _ = conn.Close() }()
+		defer func() { _ = conn.Close(); f.mu.Lock(); sock.closed = true; f.mu.Unlock() }()
 		for {
 			_, data, err := conn.ReadMessage()
 			if err != nil {
@@ -315,18 +356,43 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 			var frame struct {
 				Type      string `json:"type"`
 				CommandID string `json:"commandId"`
+				Status    string `json:"status"`
+				Error     string `json:"error"`
 			}
 			_ = json.Unmarshal(data, &frame)
 			f.mu.Lock()
+			f.frames[frame.Type]++
 			switch frame.Type {
 			case "pong":
 				f.pongCount++
 			case "command_result":
-				f.results[frame.CommandID] = "ws"
 				if f.resultFrames == nil {
 					f.resultFrames = map[string]int{}
 				}
 				f.resultFrames[frame.CommandID]++
+				if f.swallow != 0 {
+					if f.swallow > 0 {
+						f.swallow--
+					}
+					f.mu.Unlock()
+					continue
+				}
+				if !f.ackOnly {
+					f.recordLocked(frame.CommandID, "ws", frame.Status, frame.Error)
+				}
+			case agentws.ReconcileHelloType:
+				var h agentws.ReconcileHello
+				_ = json.Unmarshal(data, &h)
+				f.hellos[agentID] = &h
+				if f.reconcile != nil {
+					go f.reconcile.askWhileOpen(sock, h)
+				}
+			case agentws.ReconcileAnswerType:
+				if f.reconcile != nil {
+					var a agentws.ReconcileAnswer
+					_ = json.Unmarshal(data, &a)
+					go f.reconcile.answered(sock, a)
+				}
 			}
 			fail := false
 			if frame.Type == "command_result" && f.failResults != 0 {
@@ -355,8 +421,8 @@ func (f *fakeAPI) dispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	agentID, ok := f.devices[pathSegment(r.URL.Path, 3)]
-	f.nextCommand++
-	cmdID := fmt.Sprintf("cmd-%04d", f.nextCommand)
+	f.lastDispatch = time.Now()
+	cmdID := newID()
 	lost := ok && f.lostAnswers > 0
 	if ok {
 		f.created = append(f.created, cmdID)
@@ -391,7 +457,28 @@ func (f *fakeAPI) pushWS(agentID, commandID string) error {
 	if sock == nil {
 		return fmt.Errorf("no socket for %s", agentID)
 	}
+	if f.reconcile != nil {
+		f.reconcile.deliver(commandID, sock) // recorded before the hand-off
+	}
 	return sock.write(map[string]any{"id": commandID, "type": "refresh_inventory", "payload": map[string]any{}})
+}
+
+// push writes any frame to the agent's socket.
+func (f *fakeAPI) push(agentID string, frame any) error {
+	f.mu.Lock()
+	sock := f.sockets[agentID]
+	f.mu.Unlock()
+	if sock == nil {
+		return fmt.Errorf("no socket for %s", agentID)
+	}
+	return sock.write(frame)
+}
+
+// recordLocked keeps the first result of a command, as the server does.
+func (f *fakeAPI) recordLocked(id, via, status, errText string) {
+	if f.results[id] == "" {
+		f.results[id], f.resultStatus[id], f.resultError[id] = via, status, errText
+	}
 }
 
 func (f *fakeAPI) queueHeartbeatCommand(agentID, commandID string) {
@@ -525,8 +612,14 @@ func (f *fakeAPI) commandRow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"data": rows, "pagination": map[string]any{"total": len(rows)}})
 		return
 	}
-	status, result := "completed", map[string]any{"status": "completed"}
-	if f.results[pathSegment(r.URL.Path, 5)] == "" {
+	id := pathSegment(r.URL.Path, 5)
+	status, result := "completed", map[string]any{"status": f.resultStatus[id], "error": f.resultError[id]}
+	switch {
+	case f.resultStatus[id] == "failed":
+		status = "failed"
+	case f.notReceived[id]:
+		status, result = "failed", map[string]any{"status": notReceived}
+	case f.results[id] == "":
 		status, result = f.unansweredStatus, nil
 		if status == "" {
 			status = "sent"
@@ -535,7 +628,7 @@ func (f *fakeAPI) commandRow(w http.ResponseWriter, r *http.Request) {
 			result = map[string]any{"status": "timeout", "timedOutBy": "server"}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"status": status, "result": result}})
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"id": id, "status": status, "result": result}})
 }
 
 func (f *fakeAPI) setUnansweredRow(status string, timedOut bool) {
@@ -548,3 +641,27 @@ func (f *fakeAPI) setRowFailures(codes ...int)  { f.mu.Lock(); f.rowFailures = c
 func (f *fakeAPI) setLostDispatchAnswers(n int) { f.mu.Lock(); f.lostAnswers = n; f.mu.Unlock() }
 
 func (f *fakeAPI) setRefuseLogin(v bool) { f.mu.Lock(); f.refuseLogin = v; f.mu.Unlock() }
+
+func (f *fakeAPI) sessions(agentID, via string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.announced[via+" "+agentID])
+}
+func (f *fakeAPI) frameCount(typ string) int { f.mu.Lock(); defer f.mu.Unlock(); return f.frames[typ] }
+func (f *fakeAPI) lastHello(agentID string) *agentws.ReconcileHello {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hellos[agentID]
+}
+func (f *fakeAPI) resultStatusOf(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.resultStatus[id]
+}
+func (f *fakeAPI) lastDispatchAt() time.Time      { f.mu.Lock(); defer f.mu.Unlock(); return f.lastDispatch }
+func (f *fakeAPI) setCapabilities(caps ...string) { f.mu.Lock(); f.capabilities = caps; f.mu.Unlock() }
+func (f *fakeAPI) setRefuseREST(status int)       { f.mu.Lock(); f.refuseREST = status; f.mu.Unlock() }
+func (f *fakeAPI) setSwallowResults(n int)        { f.mu.Lock(); f.swallow = n; f.mu.Unlock() }
+func (f *fakeAPI) setAckOnly(v bool)              { f.mu.Lock(); f.ackOnly = v; f.mu.Unlock() }
+func (f *fakeAPI) setRefusal(text string)         { f.mu.Lock(); f.refusal = text; f.mu.Unlock() }
+func (f *fakeAPI) setHoldUpgrade(c chan struct{}) { f.mu.Lock(); f.holdUpgrade = c; f.mu.Unlock() }
