@@ -39,6 +39,8 @@ export function SearchBox({ value, onChange, scope, testId }: { value: string; o
         placeholder={scope}
         aria-label={scope}
         onChange={(event) => type(event.target.value)}
+        // Leaving the box sends what is waiting, so nothing arrives after the next action.
+        onBlur={() => timer.current !== null && send(text)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') send(text);
           if (event.key !== 'Escape' || text === '') return;

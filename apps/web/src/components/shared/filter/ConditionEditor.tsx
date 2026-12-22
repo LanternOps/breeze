@@ -12,12 +12,14 @@ export interface ConditionEditorProps {
   condition: FilterCondition;
   onChange(next: FilterCondition): void;
   onApply(): void;
+  /** Whether the condition can be applied as it is. */
+  ready: boolean;
   footer?: ReactNode;
   testId: string;
 }
 
 /** The body of a chip's popover: operator, value, the page's footer and Apply. */
-export function ConditionEditor({ field, condition, onChange, onApply, footer, testId }: ConditionEditorProps) {
+export function ConditionEditor({ field, condition, onChange, onApply, ready, footer, testId }: ConditionEditorProps) {
   const { t } = useTranslation('common');
   const setOperator = (operator: FilterOperator) => {
     // A value of the same shape is kept (contains to starts with); any other starts over.
@@ -43,8 +45,9 @@ export function ConditionEditor({ field, condition, onChange, onApply, footer, t
         <button
           type="button"
           onClick={onApply}
+          disabled={!ready}
           data-testid={`${testId}-apply`}
-          className="inline-flex h-8 shrink-0 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 max-sm:h-10"
+          className="inline-flex h-8 shrink-0 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:h-10"
         >
           {t('actions.apply')}
         </button>

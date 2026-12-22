@@ -29,6 +29,25 @@ describe('ActiveChips', () => {
     expect(seen.filter).toEqual(or({ ...OPEN, value: 'closed' }, PRINTER));
   });
 
+  it('removing a chip with its editor open does not bring it back', async () => {
+    const seen = show(and(OPEN, PRINTER));
+    await userEvent.click(get('chip-stage'));
+    await userEvent.selectOptions(screen.getByTestId('value-enum-select'), 'closed');
+    await userEvent.click(get('chip-stage-remove'));
+    await userEvent.click(document.body);
+    expect(seen.filter).toEqual(and(PRINTER));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a value that cannot be applied cannot be sent, and says so on the button', async () => {
+    const seen = show(and(PRINTER));
+    await userEvent.click(get('chip-subject'));
+    await userEvent.clear(within(get('chip-subject-editor')).getByRole('textbox'));
+    expect(get('chip-subject-apply')).toBeDisabled();
+    await userEvent.click(document.body);
+    expect(seen.filter).toEqual(and(PRINTER));
+  });
+
   it('a nested group is one chip that opens Advanced', async () => {
     const seen = show(and(PRINTER, or(OPEN, and(IMPORTED, PRINTER))));
     expect(get('chip-1')).toHaveTextContent('Group with 3 conditions');

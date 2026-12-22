@@ -118,6 +118,16 @@ describe('FilterBar: quick chips', () => {
     expect(seen.filter).toEqual(and(either, OPEN));
   });
 
+  it('a chip that asks for one of a list of values keeps its operator and turns off again', async () => {
+    const only: QuickFilter = { id: 'one', label: 'One', condition: { field: 'stage', operator: 'in', value: ['open'] } };
+    const seen = show({ quickFilters: [only] });
+    await userEvent.click(get('quick-one'));
+    expect(seen.filter).toEqual(and(only.condition));
+    expect(get('quick-one')).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(get('quick-one'));
+    expect(seen.filter).toBeNull();
+  });
+
   it('offers no chip on a hidden field', () => {
     show({ hiddenFields: ['stage'] });
     expect(query('quick-open')).toBeNull();
@@ -162,11 +172,12 @@ describe('FilterBar: search', () => {
     expect(outer).toHaveBeenCalledTimes(1);
   });
 
-  it('Clear drops a search still waiting', () => {
+  it.each(['a', ''])('Clear drops a search still waiting (applied: "%s")', (applied) => {
     vi.useFakeTimers();
-    const seen = show({}, { filter: and(PRINTER), search: 'a' });
+    const seen = show({}, { filter: and(PRINTER), search: applied });
     fireEvent.change(get('search'), { target: { value: 'ab' } });
     fireEvent.click(get('clear'));
+    expect(get('search')).toHaveValue('');
     act(() => vi.advanceTimersByTime(1000));
     expect(seen).toMatchObject({ filter: null, search: '', searches: [] });
   });
@@ -203,10 +214,24 @@ describe('FilterBar: Add filter', () => {
     const seen = show();
     await userEvent.click(get('add'));
     await userEvent.click(get('field-subject'));
-    await userEvent.click(get('chip-subject-apply'));
+    expect(get('chip-subject-apply')).toBeDisabled();
+    await userEvent.click(document.body);
     expect(seen.filter).toBeNull();
     expect(query('active')).toBeNull();
-    expect(get('add')).toHaveFocus();
+  });
+
+  it('adds a field that only takes a list with that operator', async () => {
+    const stage = { ...FIELDS[1]!, operators: ['in' as const] };
+    const supports: FilterSupports = (g) =>
+      g.conditions.every((c) => c.operator === 'in') ? { ok: true } : { ok: false, unsupported: [{ path: [0], reason: 'List only' }] };
+    const seen = show({ fields: [stage], supports, quickFilters: undefined });
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-stage'));
+    if (query('chip-stage-editor')) {
+      await userEvent.click(within(get('chip-stage-editor')).getAllByRole('checkbox')[0]!);
+      await userEvent.click(get('chip-stage-apply'));
+    }
+    expect(seen.filter).toEqual(and({ field: 'stage', operator: 'in', value: ['open'] }));
   });
 
   it('draws the page footer under the value, for that field', async () => {

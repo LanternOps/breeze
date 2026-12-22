@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Lock, X } from 'lucide-react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { useClickOutside } from '../../../hooks/useClickOutside';
-import { conditionIsComplete } from '../../../lib/filterConditionCompleteness';
 import { formatNumber } from '../../../lib/i18n/format';
 import { ConditionEditor } from './ConditionEditor';
+import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
 import { isAnyOf, isGroup, refusals, removeAt, replaceAt } from './filterGroup';
@@ -115,8 +115,9 @@ export function ActiveChips(props: ActiveChipsProps) {
             onRemove: () => remove(index),
           };
           return (
-            // Chips have no identity of their own; the place in the group is what an edit writes to.
-            <Fragment key={index}>
+            // The place in the group is what an edit writes to. With the condition in the key, an open
+            // editor closes when another condition takes its place, and never writes over it.
+            <Fragment key={`${index}-${JSON.stringify(entry)}`}>
               {index > 0 && isAnyOf(filter) && <span className="text-xs text-muted-foreground">{t('filterBar.or')}</span>}
               {isGroup(entry) ? (
                 <GroupChip {...shared} group={entry} onOpen={props.onOpenAdvanced} testId={`${testId}-chip-${index}`} />
@@ -128,7 +129,11 @@ export function ActiveChips(props: ActiveChipsProps) {
                   label={labelFor?.(entry)}
                   editorField={(field, condition) => fieldAt(field, condition, filter, [index], supports)}
                   valueFooter={valueFooter}
-                  onDone={(next) => next && props.onEdit(replaceAt(filter, [index], next))}
+                  onDone={(next, byKeyboard) => {
+                    if (!next) return;
+                    if (byKeyboard) focusNext.current = index;
+                    props.onEdit(replaceAt(filter, [index], next));
+                  }}
                   testId={`${testId}-chip-${entry.field}`}
                 />
               )}
@@ -272,7 +277,7 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
     (how: 'apply' | 'outside' | 'cancel') => {
       setOpen(false);
       const changed = startOpen || JSON.stringify(edited) !== JSON.stringify(condition);
-      const next = how !== 'cancel' && changed && conditionIsComplete(edited, field) ? edited : null;
+      const next = how !== 'cancel' && changed && conditionIsReady(edited, field) ? edited : null;
       // A click outside has chosen its own focus. Before `onDone`, which moves it on when this chip goes.
       if (how !== 'outside') ref.current?.querySelector<HTMLElement>('[data-chip]')?.focus();
       onDone(next, how !== 'outside');
@@ -292,7 +297,7 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
 
   const text = field ? (label ?? conditionText(field, condition)) : t('filterBar.unknownField', { field: condition.field });
   // A condition with no value says nothing yet: a page leaves it out of its query.
-  const applied = conditionIsComplete(condition);
+  const applied = conditionIsReady(condition);
   const shown = field && !applied ? t('filterBar.notApplied', { field: field.label }) : text;
   const editing = open && field ? editorField(field, edited) : null;
 
@@ -325,7 +330,10 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
         )}
         <button
           type="button"
-          onClick={onRemove}
+          onClick={() => {
+            setOpen(false);
+            onRemove();
+          }}
           aria-label={t('filterBar.remove', { filter: shown })}
           data-chip={field ? undefined : index}
           data-testid={`${testId}-remove`}
@@ -348,6 +356,7 @@ function ConditionChip({ index, condition, field, label, reason, reasonId, edito
             condition={edited}
             onChange={setEdited}
             onApply={() => close('apply')}
+            ready={conditionIsReady(edited, field)}
             footer={valueFooter?.(editing)}
             testId={testId}
           />

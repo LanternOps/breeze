@@ -37,12 +37,20 @@ function chosenValues(group: FilterConditionGroup | null, field: string): unknow
   });
 }
 
-/** Replaces the choice on `field` with `values`, in the place of the first one it replaces. */
-function setChosenValues(group: FilterConditionGroup | null, field: string, values: unknown[]): FilterConditionGroup | null {
+/**
+ * Replaces the choice on `field` with `values`, in the place of the first one
+ * it replaces. One value keeps the operator it was chosen with: a field may take only a list.
+ */
+function setChosenValues(
+  group: FilterConditionGroup | null,
+  field: string,
+  values: unknown[],
+  operatorForOne: 'equals' | 'in' = 'equals',
+): FilterConditionGroup | null {
   const merged =
     values.length === 0
       ? null
-      : ({ field, ...(values.length === 1 ? { operator: 'equals', value: values[0] } : { operator: 'in', value: values }) } as FilterCondition);
+      : ({ field, ...(values.length === 1 && operatorForOne === 'equals' ? { operator: 'equals', value: values[0] } : { operator: 'in', value: values }) } as FilterCondition);
   let placed = false;
   const next = andEntries(group).flatMap((entry): Entry[] => {
     if (!isChoiceOf(entry, field)) return [entry];
@@ -57,6 +65,11 @@ function setChosenValues(group: FilterConditionGroup | null, field: string, valu
 /** Whether every row the filter leaves meets `condition`. */
 export function holds(group: FilterConditionGroup | null, condition: FilterCondition): boolean {
   if (condition.operator === 'equals') return chosenValues(group, condition.field).some((v) => sameValue(v, condition.value));
+  if (condition.operator === 'in' && Array.isArray(condition.value)) {
+    const wanted = condition.value as unknown[];
+    const chosen = chosenValues(group, condition.field);
+    return chosen.length > 0 && chosen.length === wanted.length && chosen.every((v) => wanted.some((w) => sameValue(v, w)));
+  }
   return andEntries(group).some((entry) => !isGroup(entry) && sameCondition(entry, condition));
 }
 
@@ -64,7 +77,7 @@ export function holds(group: FilterConditionGroup | null, condition: FilterCondi
 export function withCondition(group: FilterConditionGroup | null, condition: FilterCondition, on = true): FilterConditionGroup | null {
   if (condition.operator === 'equals' || condition.operator === 'in') {
     const values = condition.operator === 'in' && Array.isArray(condition.value) ? condition.value : [condition.value];
-    return setChosenValues(group, condition.field, on ? values : []);
+    return setChosenValues(group, condition.field, on ? values : [], condition.operator);
   }
   const rest = andEntries(group).filter((entry) => isGroup(entry) || !sameCondition(entry, condition));
   return orNull('AND', on ? [...rest, condition] : rest);

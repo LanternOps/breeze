@@ -22,6 +22,13 @@ describe('useListFilterHash', () => {
     expect(again.result.current).toMatchObject({ filter: OPEN, search: 'a, b&c', unreadable: false, ready: true });
   });
 
+  it('an edit the link cannot hold never makes the page unreadable', () => {
+    const { result } = renderHook(() => useListFilterHash());
+    const half = { field: 'software.version', operator: 'equals', value: { name: 'x', version: '' } };
+    act(() => result.current.setFilter({ operator: 'AND', conditions: [...OPEN.conditions, half] } as unknown as FilterConditionGroup));
+    expect(result.current).toMatchObject({ filter: OPEN, unreadable: false });
+  });
+
   it('keeps every key and segment it does not own', () => {
     // `sort=newest` and `size=7` are not the shared list's grammar: they are the page's own.
     go('#1234&sort=newest&size=7&group=g1&class=x&flag&page=3');

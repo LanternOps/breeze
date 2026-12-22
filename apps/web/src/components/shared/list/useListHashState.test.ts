@@ -183,6 +183,17 @@ describe('a filter that cannot be read', () => {
     expect(window.location.hash).toContain('tab=x');
   });
 
+  it('a row still being built is left out of the link, so the next change does not hold the list', () => {
+    window.history.replaceState(null, '', '/devices');
+    const { result } = renderHook(() => useListHashState());
+    const half = { field: 'software.version', operator: 'equals', value: { name: '', version: '' } };
+    const nested = { operator: 'OR', conditions: [half] };
+    act(() => result.current.update({ filter: { operator: 'AND', conditions: [...GROUP.conditions, half, nested] } as unknown as FilterConditionGroup }));
+    act(() => result.current.update({ search: 'web' }));
+    expect(result.current.state).toMatchObject({ filter: GROUP, search: 'web' });
+    expect(result.current.state).not.toHaveProperty('unreadableFilter');
+  });
+
   it('drops it on clear', () => {
     window.history.replaceState(null, '', `/devices#filters=${BAD}&q=web&page=3`);
     const { result } = renderHook(() => useListHashState());

@@ -6,7 +6,7 @@ import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
 import { translateLegacyFilterKeys, type LegacyFilterKeys } from '../filter/legacyFilterKeys';
-import { decodeListFilter, encodeListFilter } from './listFilterCodec';
+import { decodeListFilter, encodeListFilter, linkableFilter } from './listFilterCodec';
 
 export { decodeListFilter, encodeListFilter };
 
@@ -104,7 +104,7 @@ export function writeListHash(
   state: ListHashState,
   opts?: ListHashOptions,
 ): string {
-  const filterRaw = encodeListFilter(state.filter) || state.unreadableFilter;
+  const filterRaw = encodeListFilter(linkableFilter(state.filter)) || state.unreadableFilter;
   const owned: Record<string, string[] | null> = {
     [keyName('filters', opts)]: filterRaw ? [filterRaw] : null,
     [keyName('group', opts)]: state.groupIds.length > 0 ? state.groupIds : null,

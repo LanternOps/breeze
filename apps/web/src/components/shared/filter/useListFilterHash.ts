@@ -3,7 +3,8 @@ import type { FilterConditionGroup } from '@breeze/shared';
 import { writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
-import { encodeListFilter, parseListHash, type ListHashOptions } from '../list/useListHashState';
+import { encodeListFilter, linkableFilter } from '../list/listFilterCodec';
+import { parseListHash, type ListHashOptions } from '../list/useListHashState';
 import { translateLegacyFilterKeys } from './legacyFilterKeys';
 import type { FilterBarState } from './types';
 
@@ -47,7 +48,7 @@ export function useListFilterHash(opts?: ListHashOptions): FilterBarState & { re
       const key = (name: string) => (hashPrefix ? `${hashPrefix}.${name}` : name);
       const owned: Record<string, string[] | null> = { [key('page')]: null };
       if ('filter' in patch) {
-        const raw = encodeListFilter(patch.filter ?? null);
+        const raw = encodeListFilter(linkableFilter(patch.filter ?? null));
         owned[key('filters')] = raw ? [raw] : null;
       }
       if (patch.search !== undefined) owned[key('q')] = patch.search ? [patch.search] : null;

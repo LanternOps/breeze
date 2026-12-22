@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { SlidersHorizontal } from 'lucide-react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
-import { conditionIsComplete } from '../../../lib/filterConditionCompleteness';
 import { formatNumber } from '../../../lib/i18n/format';
 import { defaultConditionForField } from '../../filters/defaultFilterValue';
 import { ActiveChips } from './ActiveChips';
 import { AddFilter } from './AddFilter';
 import { AdvancedFilter } from './AdvancedFilter';
 import { ChipStrip } from './ChipStrip';
+import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
 import { fieldLookup, fieldsToAdd } from './fieldLookup';
 import { dropOrphans, mayOffer, mergeChoices, quickFilterOn, toggleQuickFilter, withCondition } from './filterGroup';
@@ -56,6 +56,8 @@ export function FilterBar({
     [quickFilters, hiddenFields, filter, supports],
   );
 
+  // A cleared search box starts again, with nothing waiting in it.
+  const [clears, setClears] = useState(0);
   const [draft, setDraft] = useState<FilterCondition | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -82,7 +84,7 @@ export function FilterBar({
     setDrawerOpen(false);
     const condition = defaultConditionForField(field);
     // Yes on a yes/no field, the first status: applied as they stand. A text waits for its value.
-    if (conditionIsComplete(condition, field)) add(condition);
+    if (conditionIsReady(condition, field)) add(condition);
     else setDraft(condition);
   };
   const toggle = (chip: QuickFilter) => {
@@ -92,6 +94,7 @@ export function FilterBar({
   };
   const clear = () => {
     setDraft(null);
+    setClears((n) => n + 1);
     state.clearFilters();
     say(t('filterBar.announce.cleared'));
     // The button goes with the filters.
@@ -145,7 +148,7 @@ export function FilterBar({
       </div>
       <div className="space-y-2 rounded-lg border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {search && <SearchBox value={state.search} onChange={state.setSearch} scope={search.scope} testId={testId} />}
+          {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} testId={testId} />}
           {search && chips.length > 0 && <div className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />}
           {chips.length > 0 ? (
             <ChipStrip chips={chips} filter={filter} onToggle={toggle} testId={testId} />

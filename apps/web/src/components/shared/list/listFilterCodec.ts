@@ -1,5 +1,5 @@
 // The `filters` value of a list link: a filter group as base64url JSON.
-import { filterConditionGroupSchema, type FilterConditionGroup } from '@breeze/shared';
+import { filterConditionGroupSchema, type FilterCondition, type FilterConditionGroup } from '@breeze/shared';
 
 const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
@@ -27,6 +27,25 @@ export function encodeListFilter(group: FilterConditionGroup | null): string {
   if (!group || !Array.isArray(group.conditions) || group.conditions.length === 0) return '';
   return toBase64Url(JSON.stringify(group));
 }
+
+/**
+ * What of a filter being edited a link can hold: a row still being built, whose
+ * value the schema refuses, stays out. Written as it is, the whole filter would
+ * read back as one that cannot be read, and the list would stop on the user's
+ * own edit. Never for a filter that came from a link.
+ */
+export function linkableFilter(group: FilterConditionGroup | null): FilterConditionGroup | null {
+  if (!group || filterConditionGroupSchema.safeParse(group).success) return group;
+  const conditions = group.conditions.flatMap((entry): FilterConditionGroup['conditions'] => {
+    const kept = 'conditions' in entry ? linkableFilter(entry) : isLinkable(entry) ? entry : null;
+    return kept ? [kept] : [];
+  });
+  return conditions.length > 0 ? { ...group, conditions } : null;
+}
+
+/** Whether a link can hold the condition. */
+export const isLinkable = (condition: FilterCondition): boolean =>
+  filterConditionGroupSchema.safeParse({ operator: 'AND', conditions: [condition] }).success;
 
 /** Null for no value and for one that cannot be read; `parseListHash` tells the two apart. */
 export function decodeListFilter(raw: string): FilterConditionGroup | null {

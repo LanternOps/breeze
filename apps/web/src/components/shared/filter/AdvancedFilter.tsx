@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { conditionIsComplete } from '../../../lib/filterConditionCompleteness';
 import { ConditionGroup } from '../../filters/ConditionGroup';
 import { valueShape } from '../../filters/ConditionRow';
 import { defaultFilterValue } from '../../filters/defaultFilterValue';
+import { conditionIsReady } from './conditionIsReady';
 import { fieldsAt, type FieldLookup } from './fieldLookup';
 import { isGroup } from './filterGroup';
 import type { FilterSupports } from './types';
@@ -15,7 +15,7 @@ function completeOnly(group: FilterConditionGroup, lookup: FieldLookup): FilterC
       const inner = completeOnly(entry, lookup);
       return inner ? [inner] : [];
     }
-    return conditionIsComplete(entry, lookup.get(entry.field)) ? [entry] : [];
+    return conditionIsReady(entry, lookup.get(entry.field)) ? [entry] : [];
   });
   return conditions.length > 0 ? { ...group, conditions } : null;
 }
