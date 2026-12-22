@@ -48,6 +48,49 @@ describe('W08 ticketing database recovery predicates', () => {
     expect(saved!.createState).toBe('never_attempted');
   });
 
+  describe('a connection that somebody paused', () => {
+    const setStatus = (id: string, status: string) =>
+      system(() => db.update(psaConnections).set({ settings: { status } }).where(eq(psaConnections.id, id)));
+    const read = async (id: string) =>
+      (await system(() => db.select().from(psaTicketMappings).where(eq(psaTicketMappings.id, id))))[0]!;
+    const hour = 3600000;
+    async function waiting(f: Awaited<ReturnType<typeof fixture>>) {
+      const alert = await f.addAlert();
+      const [row] = await system(() => db.insert(psaTicketMappings).values({ connectionId: f.connection.id,
+        alertId: alert.id, deviceId: f.device.id, createState: 'never_attempted', lastError: 'redis_unavailable',
+        lastErrorClass: 'transient', deadlineAt: new Date(Date.now() + hour),
+        createSnapshot: { operationAttempts: { create: 3 }, createAnywayUsed: true } }).returning());
+      return row!.id;
+    }
+
+    it('Resume gives its waiting rows a new deadline and makes them due, once', async () => {
+      const f = await fixture();
+      const id = await waiting(f);
+      await setStatus(f.connection.id, 'paused');
+      await dueMappings(new Date());
+      // The pause outlasts the deadline.
+      await system(() => db.update(psaTicketMappings).set({ deadlineAt: new Date(Date.now() - 48 * hour),
+        nextAttemptAt: new Date(Date.now() + hour) }).where(eq(psaTicketMappings.id, id)));
+      await setStatus(f.connection.id, 'active');
+      expect(await dueMappings(new Date(Date.now() + 1000))).toContain(id);
+      const saved = await read(id);
+      expect(saved.deadlineAt!.getTime()).toBeGreaterThan(Date.now() + 23 * hour);
+      expect(saved).toMatchObject({ createState: 'never_attempted', lastError: null, lastErrorClass: null,
+        createSnapshot: { createAnywayUsed: true } });
+      expect(saved.createSnapshot).not.toHaveProperty('operationAttempts');
+      await dueMappings(new Date(Date.now() + 1000));
+      expect((await read(id)).deadlineAt).toEqual(saved.deadlineAt);
+    });
+
+    it('does not touch the deadline of a connection that was not paused', async () => {
+      const f = await fixture();
+      const id = await waiting(f);
+      const before = await read(id);
+      expect(await dueMappings(new Date())).toContain(id);
+      expect((await read(id))).toMatchObject({ deadlineAt: before.deadlineAt, lastError: 'redis_unavailable' });
+    });
+  });
+
   it('selects created tickets for resolved alerts but excludes closed tickets', async () => {
     const f = await fixture();
     const pendingAlert = await f.addAlert();

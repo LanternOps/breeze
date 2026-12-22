@@ -10,7 +10,7 @@ import {
 } from './stateMachine';
 import type { TicketingErrorId } from './reporting';
 import { TicketingLeaseLostError, TicketingRedisError } from './controlErrors';
-import { TICKETING_LEASE_MS } from './constants';
+import { TICKETING_LEASE_MS, WAITS_FOR_RESUME } from './constants';
 export type MappingChanges = Omit<
   Partial<TicketMapping>,
   'id' | 'connectionId' | 'alertId' | 'leaseToken' | 'leaseUntil' | 'createdAt'
@@ -57,6 +57,8 @@ function isTicketingControlError(error: unknown) {
 
 function deadline(ctx: TicketingContext, op: TicketOperation, now: Date) {
   const m = ctx.mapping;
+  // The first try after Resume may come before the sweep that re-arms the row.
+  if (op === 'create' && m.lastError === WAITS_FOR_RESUME) return new Date(now.getTime() + 24 * hour);
   if (op === 'create') return m.deadlineAt ?? new Date(m.createdAt.getTime() + 24 * hour);
   if (op === 'adopt_lookup')
     return new Date(
@@ -129,6 +131,7 @@ export async function executeTicketing(
   };
   if (op === 'create') {
     claimChanges.createState = 'create_in_flight';
+    if (m.lastError === WAITS_FOR_RESUME) claimChanges.lastError = null;
     snapshot.unknownDeadline = new Date(now.getTime() + 2 * hour).toISOString();
   } else if (op === 'adopt_lookup') claimChanges.createState = 'create_outcome_unknown';
   else if (op === 'close') claimChanges.closeState = 'in_flight';
