@@ -204,31 +204,11 @@ function monitorActs(definition: { kind: string | null; responses: unknown; recu
   return definition.kind === 'script' || nonEmpty(definition.responses) || nonEmpty(definition.recurrenceActions);
 }
 
-/** Cumulative/replace attachment resolution over the RAW links of each assigned policy and its parent. */
-async function monitorsFromAssignments(
-  deviceId: string,
-  assignments: AssignmentRow[],
-  executor: DbExecutor,
-  everyMonitorActs = false,
-  set?: DevicePolicySet,
-): Promise<MonitorResolution> {
-  if (assignments.length === 0) return { kind: 'resolved', monitors: [] };
+/** One raw `monitors` link of a policy with one attached monitor (a null monitor: the link attaches none). */
+type AttachmentLinkRow = Awaited<ReturnType<typeof readAttachmentLinks>>[number];
 
-  const policyIds = new Set<string>();
-  for (const a of assignments) {
-    policyIds.add(a.policyId);
-    if (a.parentPolicyId) policyIds.add(a.parentPolicyId);
-  }
-
-  // Every monitor this resolver returns comes from a `config_policy_monitors`
-  // row read here. The alert sweep's skip test (`alertSweepScope.ts`, #13616)
-  // relies on that: it treats a monitor no policy attaches as unable to reach
-  // any device. A second source of monitors must be added there too, or the
-  // sweep will skip devices it should evaluate
-  // (`alertSweepScope.integration.test.ts` runs both against each other).
-  // A link with no attachment returns one row with a null monitor: it adds no
-  // monitor, but a REPLACE link still shadows the farther replace links.
-  const attachmentRows = await executor
+function readAttachmentLinks(policyIds: readonly string[], executor: DbExecutor) {
+  return executor
     .select({
       configPolicyId: configPolicyFeatureLinks.configPolicyId,
       monitorId: configPolicyMonitors.monitorId,
@@ -251,6 +231,62 @@ async function monitorsFromAssignments(
         eq(configPolicyFeatureLinks.featureType, 'monitors'),
       ),
     );
+}
+
+/** The attachment rows of the policies a batch read, by policy id; a policy with no `monitors` link has an empty list. */
+export type MonitorAttachmentRows = ReadonlyMap<string, readonly AttachmentLinkRow[]>;
+
+/** Every attachment the resolution of `sets` reads (each assigned policy's and its parent's), in one statement. */
+export async function readMonitorAttachments(sets: Iterable<DevicePolicySet>, executor: DbExecutor = db): Promise<MonitorAttachmentRows> {
+  const byPolicy = new Map<string, AttachmentLinkRow[]>();
+  for (const set of sets) {
+    for (const candidate of set.candidates) {
+      byPolicy.set(candidate.policyId, []);
+      if (candidate.parentPolicyId) byPolicy.set(candidate.parentPolicyId, []);
+    }
+  }
+  if (byPolicy.size === 0) return byPolicy;
+  for (const row of await readAttachmentLinks([...byPolicy.keys()], executor)) byPolicy.get(row.configPolicyId)!.push(row);
+  return byPolicy;
+}
+
+/** A policy the batch did not read must not pass for one without monitors. */
+function attachmentsOf(read: MonitorAttachmentRows, policyIds: Iterable<string>): AttachmentLinkRow[] {
+  return [...policyIds].flatMap((id) => {
+    const rows = read.get(id);
+    if (!rows) throw new Error(`monitor attachments were not read for policy ${id}`);
+    return rows;
+  });
+}
+
+/** Cumulative/replace attachment resolution over the RAW links of each assigned policy and its parent. */
+async function monitorsFromAssignments(
+  deviceId: string,
+  assignments: AssignmentRow[],
+  executor: DbExecutor,
+  everyMonitorActs = false,
+  set?: DevicePolicySet,
+  attachments?: MonitorAttachmentRows,
+): Promise<MonitorResolution> {
+  if (assignments.length === 0) return { kind: 'resolved', monitors: [] };
+
+  const policyIds = new Set<string>();
+  for (const a of assignments) {
+    policyIds.add(a.policyId);
+    if (a.parentPolicyId) policyIds.add(a.parentPolicyId);
+  }
+
+  // Every monitor this resolver returns comes from a `config_policy_monitors`
+  // row read here. The alert sweep's skip test (`alertSweepScope.ts`, #13616)
+  // relies on that: it treats a monitor no policy attaches as unable to reach
+  // any device. A second source of monitors must be added there too, or the
+  // sweep will skip devices it should evaluate
+  // (`alertSweepScope.integration.test.ts` runs both against each other).
+  // A link with no attachment returns one row with a null monitor: it adds no
+  // monitor, but a REPLACE link still shadows the farther replace links.
+  const attachmentRows = attachments
+    ? attachmentsOf(attachments, policyIds)
+    : await readAttachmentLinks([...policyIds], executor);
 
   const byPolicy = new Map<string, AttachmentRow[]>();
   const inheritanceByPolicy = new Map<string, MonitorsInheritance>();
@@ -323,7 +359,11 @@ export async function resolveMonitorsForDevice(
    * counts only where the device executes in the group. For a caller that
    * acts because of a monitor's alert (`alertRuleGroupReach.ts`).
    */
-  resolveOptions: { everyMonitorActs?: boolean } = {},
+  resolveOptions: {
+    everyMonitorActs?: boolean;
+    /** With `opts.policySet`: the attachments a batch already read (`monitorBatchResolver.ts`, #14572). */
+    attachments?: MonitorAttachmentRows;
+  } = {},
 ): Promise<MonitorResolution> {
   const everyMonitorActs = resolveOptions.everyMonitorActs ?? false;
   // The heartbeat (#8053 W1a-1) and the alert evaluation (#14571) pass what they read; other callers read below.
@@ -338,7 +378,7 @@ export async function resolveMonitorsForDevice(
     if (!applicable.some((c) => c.links.monitors)) return { kind: 'resolved', monitors: [] };
     return monitorsFromAssignments(deviceId, applicable.map((c) => ({
       policyId: c.policyId, parentPolicyId: c.parentPolicyId, level: c.level, targetId: c.targetId, priority: c.priority, createdAt: c.assignmentCreatedAt,
-    })), executor, everyMonitorActs, set);
+    })), executor, everyMonitorActs, set, resolveOptions.attachments);
   }
   const [device] = passed
     ? [{ id: passed.deviceId, orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]

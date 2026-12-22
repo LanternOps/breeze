@@ -232,3 +232,21 @@ describe('MonitoringAssetsDashboard — showAllInitially (#11824)', () => {
     expect(reads[0]).toContain('includeUnconfigured=true');
   });
 });
+
+describe('MonitoringAssetsDashboard — an action that outlives the site filter (#14512)', () => {
+  it.each(['pause', 'disable'])('%s started under the site refreshes the full list once the site is gone', async (action) => {
+    let finish!: (r: Response) => void;
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => (init?.method
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : Promise.resolve(res({ data: [baseAsset] }))));
+    const { rerender } = render(<MonitoringAssetsDashboard siteId="site-1" />);
+    fireEvent.click((await screen.findAllByTestId(`monitoring-asset-${action}-asset-1`))[0]!);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    rerender(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe('/monitoring/assets?orgId=org-1'));
+    const before = fetchMock.mock.calls.length;
+    finish(res({ success: true }));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+    expect(fetchMock.mock.calls.slice(before).map(([url]) => url)).toEqual(['/monitoring/assets?orgId=org-1']);
+  });
+});

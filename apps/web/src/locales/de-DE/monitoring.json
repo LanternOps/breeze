@@ -166,7 +166,8 @@
       "generic": "Ein Fehler ist aufgetreten",
       "invalidCondition": "Einige Bedingungswerte fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
       "invalidResponses": "Einige Reaktionseinstellungen fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
-      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen."
+      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen.",
+      "attachments": "Die Liste der Richtlinien konnte nicht aktualisiert werden."
     },
     "saved": "Monitor gespeichert",
     "deleted": "Monitor gelöscht",
@@ -246,6 +247,18 @@
       "replaceCustom": "Ersetzen",
       "invalid": "Einer der Werte der Wiederherstellungsbedingung ist ungültig.",
       "customUnusable": "Diese Bedingung kann nicht ausgewertet werden, daher werden die Alarme dieses Monitors nicht automatisch aufgehoben. Ersetzen Sie sie, um das zu beheben."
+    },
+    "load": {
+      "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
+      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+    },
+    "pickers": {
+      "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
+      "softwareFailed": "Die Softwaretitel konnten nicht geladen werden.",
+      "aiAgentsFailed": "Die KI-Agenten konnten nicht geladen werden.",
+      "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt.",
+      "unknownPolicy": "Unbekannte Eskalationsrichtlinie ({{id}})"
     }
   },
   "kinds": {
@@ -419,7 +432,8 @@
       "attach": "Monitor konnte nicht angehängt werden",
       "detach": "Monitor konnte nicht gelöst werden",
       "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
-      "loadMonitors": "Monitore konnten nicht geladen werden."
+      "loadMonitors": "Monitore konnten nicht geladen werden.",
+      "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
     "organizationGroups": "Organisationsgruppen"
@@ -465,7 +479,8 @@
     "errors": {
       "fetch": "Alarmregeln konnten nicht geladen werden",
       "convert": "Regel konnte nicht umgewandelt werden"
-    }
+    },
+    "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
   },
   "builtInRules": {
     "title": "Integrierte Alarme",

@@ -17,8 +17,8 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
-// The advanced-filter panel is closed on open, so `useFilterPreview` is disabled
-// and never fetches — no transport stub is needed for these cases.
+// The advanced-filter panel is closed on open, so its filtered read never runs
+// here (ScriptExecutionModal.advancedFilter.test.tsx covers it).
 
 const devices: Device[] = [
   { id: 'd-1', hostname: 'ws-01', os: 'windows', status: 'online', siteId: 's-1', siteName: 'HQ' },
@@ -787,5 +787,32 @@ describe('ScriptExecutionModal device-org pinning (#7479)', () => {
     const reason = await screen.findByTestId('script-execute-blocked-reason');
     expect(reason).toHaveTextContent(/cannot run/i);
     expect(screen.getByText('Execute').closest('button')).toBeDisabled();
+  });
+});
+
+describe('ScriptExecutionModal device limit (#14910)', () => {
+  const many: Device[] = Array.from({ length: 501 }, (_, i) => ({ ...devices[0]!, id: `d-${i}`, hostname: `ws-${i}` }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('says that more than 500 devices cannot run at once and sends nothing, and runs once one is unticked', async () => {
+    const { onExecute } = renderModal([], undefined, undefined, many);
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    const alert = screen.getByTestId('device-over-cap');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('501 devices are selected');
+    expect(alert).toHaveTextContent('limit of 500');
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(onExecute).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    expect(screen.queryByTestId('device-over-cap')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0]![1]).toHaveLength(500);
   });
 });

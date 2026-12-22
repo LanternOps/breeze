@@ -687,7 +687,7 @@ export const TIER3_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'keep_removing_off', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783): see TIER3_SUPERVISED_ACTIONS.
   manage_device_function: ['set'],
@@ -1088,7 +1088,8 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   //   enforcing policy drives auto-uninstall (plan fact 5);
   // - inventory remove (#8959 W7, OD-6 ruled A: one approver) queues an uninstall on up to 500 devices; its approval
   //   pins the organization, title, keepRemoving and the exact device ids (pinnedEffectPolicy.ts). stop_removal
-  //   cancels a title's removal commands no device has claimed yet;
+  //   cancels a title's removal commands no device has claimed yet; keep_removing_off (#14640) ends automatic removal
+  //   of one title on the default blocklist, which stays blocked;
   // - a custom-field definition delete cascades every device's value (irreversible); a value write changes installer
   //   arguments and dynamic-group targeting (quorum QW1; set_values returns the previous values).
   manage_software_catalog: [
@@ -1097,7 +1098,7 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'keep_removing_off', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783, plan class review). One approver (the requester):
   // - a device function is an ALLOWED execution-targeting filter (filterEngine.ts field table): setting or clearing it
@@ -2867,6 +2868,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     approve: { resource: 'devices', action: 'write' },
     deny: { resource: 'devices', action: 'write' },
     clear: { resource: 'devices', action: 'write' },
+    // POST /software-inventory/stop-removing; its devices.execute is in TOOL_ACTION_EXTRA_PERMISSIONS (#14640).
+    keep_removing_off: { resource: 'devices', action: 'write' },
     // #8959 W7: POST /software-inventory/remove/preview, /remove and /removals/stop all take devices.execute;
     // remove with keepRemoving adds devices.write (inputConditionalExtraPermissions).
     remove_preview: { resource: 'devices', action: 'execute' },
@@ -3171,6 +3174,10 @@ export const TOOL_ACTION_EXTRA_PERMISSIONS: Record<
     add_install_method: [{ resource: 'devices', action: 'execute' }],
     update_install_method: [{ resource: 'devices', action: 'execute' }],
     delete_install_method: [{ resource: 'devices', action: 'execute' }],
+  },
+  // POST /software-inventory/stop-removing requires devices:write and devices:execute (#14640).
+  manage_software_inventory: {
+    keep_removing_off: [{ resource: 'devices', action: 'execute' }],
   },
   // Full-control W18 PR B (#6789, Decision 5): a recipient add or convert is a scheduled delivery of report data out
   // of Breeze, the bulk output reports:export gates on the download and generate paths (recipientGate.ts). REST

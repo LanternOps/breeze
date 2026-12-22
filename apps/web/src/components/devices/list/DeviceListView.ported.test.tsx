@@ -504,20 +504,22 @@ describe('ported: sortable columns (the header asks the server to sort)', () => 
 });
 
 describe('ported: version, tag, uptime and reliability cells', () => {
-  it('renders watchdog version as an opt-in column and shows N/A for missing reports', async () => {
+  it('renders watchdog version as an opt-in column and shows Not reported for missing reports', async () => {
     seedColumns('watchdogVersion');
     serve([summary(1, { watchdogVersion: '0.70.1' }), summary(2, { watchdogVersion: null })]);
     renderView();
-    expect(await (await tbl()).findByText('0.70.1')).toBeInTheDocument();
-    expect(inTable().getByText('N/A')).toBeInTheDocument();
+    const reported = (await (await tbl()).findByText('0.70.1')).closest('td')!;
+    const nextRow = reported.closest('tr')!.nextElementSibling as HTMLTableRowElement;
+    expect(nextRow.cells[reported.cellIndex]).toHaveTextContent('Not reported');
+    expect(inTable().queryByText('N/A')).toBeNull();
   });
 
-  it('renders helper version as an opt-in column with N/A for a missing report (#6751)', async () => {
+  it('renders helper version as an opt-in column with Not reported for a missing report (#6751)', async () => {
     seedColumns('helperVersion');
     serve([summary(1, { helperVersion: '0.9.0' }), summary(2, { helperVersion: null })]);
     renderView();
     expect(await (await tbl()).findByTestId(`device-${uuid(1)}-helper-version`)).toHaveTextContent('0.9.0');
-    expect(inTable().getByTestId(`device-${uuid(2)}-helper-version`)).toHaveTextContent('N/A');
+    expect(inTable().getByTestId(`device-${uuid(2)}-helper-version`)).toHaveTextContent('Not reported');
   });
 
   it('keeps the watchdog, Assist version, tags, uptime and pending-reboot columns sortable by key', async () => {

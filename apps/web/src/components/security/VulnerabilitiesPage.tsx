@@ -472,7 +472,7 @@ export default function VulnerabilitiesPage() {
                       />
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">
-                      <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName) }} showOrg={false} />
+                      <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
                     </td>
                     <td className="px-4 py-3 text-sm">{threat.name}</td>
                     <td className="px-4 py-3 text-sm capitalize text-muted-foreground">
@@ -524,7 +524,7 @@ export default function VulnerabilitiesPage() {
                       {renderSeverity(threat)}
                     </div>
                     <DeviceCell
-                      device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName) }}
+                      device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }}
                       showOrg={false}
                       className="mt-0.5 [&_span]:text-xs [&_span]:font-normal"
                     />

@@ -48,6 +48,11 @@ export const executionDetailStatusConfig: Record<ExecutionStatus, DetailEntry> =
  * instead of trusting the caller. */
 const TERMINAL_EXECUTION_STATUSES = new Set<ExecutionStatus>(['completed', 'failed', 'timeout', 'cancelled']);
 
+/** Whether the run has ended, so its output is all there. */
+export function isExecutionFinished(status: ExecutionStatus): boolean {
+  return TERMINAL_EXECUTION_STATUSES.has(status);
+}
+
 /**
  * #14316 — a `queued`/`pending` run carries `deliverBy`. Once that deadline has
  * passed the stale-command reaper finalises it as `failed` (never delivered),

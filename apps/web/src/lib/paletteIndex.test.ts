@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { navSections, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
-import { searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
+import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
 import type { NavGateContext } from './navGates';
 import { isHiddenFeatureKey } from '@breeze/shared';
 
@@ -94,6 +94,7 @@ describe('searchNavPages (#12210)', () => {
     ['automation', '/flows'],
     ['logs', '/logs'],
     ['snmp', '/monitoring'],
+    ['network monitoring', '/monitoring'],
   ])('synonym "%s" finds %s', (q, href) => {
     expect(hrefs(q)).toContain(href);
   });
@@ -143,5 +144,18 @@ describe('searchPartnerSettingsTabs (#12216)', () => {
 
   it('is hidden for org-scoped users (partner settings are partner-only)', () => {
     expect(tabHrefs('branding', ctx({ getScope: () => 'organization' }))).toEqual([]);
+  });
+});
+
+describe('isNavEntryVisible (#12752)', () => {
+  it('follows the entry permission and its section module', () => {
+    expect(isNavEntryVisible('/tickets', ctx())).toBe(true);
+    expect(isNavEntryVisible('/tickets', ctx({ permissions: [] }))).toBe(false);
+    expect(isNavEntryVisible('/tickets', ctx({ permissions: undefined }))).toBe(false);
+    expect(isNavEntryVisible('/tickets', ctx({ serviceManagementMode: 'external' }))).toBe(false);
+  });
+
+  it('is false for an href the nav does not have', () => {
+    expect(isNavEntryVisible('/no-such-page', ctx())).toBe(false);
   });
 });

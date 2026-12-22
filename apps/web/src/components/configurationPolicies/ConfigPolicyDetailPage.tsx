@@ -850,7 +850,9 @@ export default function ConfigPolicyDetailPage({
           </FeatureDirtyReporterContext.Provider>
           </PolicyCreateContext.Provider>
           {/* Compliance Status: read-only results; the `compliance` feature is the rule editor. */}
-          {shown === "compliance_status" && id && <ComplianceStatusTab policyId={id} />}
+          {shown === "compliance_status" && id && policy && (
+            <ComplianceStatusTab policyId={id} mspManaged={policy.orgId === null} />
+          )}
         </section>
       </div>
 

@@ -327,6 +327,7 @@ values that are not bound today, and this guide does not cover that migration.
    | `errors` | empty |
    | `refused` | empty |
    | `skippedMissingTables` | empty, or only tables you know your install lacks |
+   | `skippedMissingColumns` | empty, or after a rollback only columns that the newer release dropped |
 
    Any entry in `errors` means that value was **not** re-encrypted and still
    needs its old key. The script also exits with a failure.
@@ -480,7 +481,7 @@ whose key or path is marked secret.
 | `trust_signing_keys` | `private_key_enc` |
 | `unifi_collectors` | `local_api_key_encrypted` |
 | `unifi_integration_keys` | `api_key_encrypted` |
-| `unifi_integrations` | `api_key_encrypted` (older column, still read as a fallback) |
+| `unifi_integrations` | `api_key_encrypted` (older column, no longer used; removed in a later release) |
 | `user_sso_identities` | `access_token`, `refresh_token` |
 | `users` | `mfa_secret`: older `enc:` values only, rewrapped under `MFA_ENCRYPTION_KEY` (step 7) |
 | `webhooks` | `url`, `secret`, `headers` |

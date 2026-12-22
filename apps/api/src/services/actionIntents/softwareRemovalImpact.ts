@@ -18,3 +18,37 @@ export function describeSoftwareRemovalImpact(input: Record<string, unknown>): s
     : '';
   return `Uninstalls ${name} from ${listed}, and from no other device. An uninstall cannot be undone.${keep}`;
 }
+
+/** The supervised inventory actions that act on one title in one organization and list no devices (#14640). */
+export function isTitleInOrgAction(action: unknown): action is 'stop_removal' | 'keep_removing_off' {
+  return action === 'stop_removal' || action === 'keep_removing_off';
+}
+
+/**
+ * A title, vendor or organization name in quotes. These come from devices or
+ * people, so a quote, a control character or a direction mark in one cannot
+ * end the quoted part and read as a sentence of the approval.
+ */
+function quoted(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/["\u201c\u201d\u201e\u201f\u00ab\u00bb]/g, "'").replace(/[\p{C}\p{Z}]+/gu, ' ').trim();
+  return text ? `"${text}"` : null;
+}
+
+/**
+ * #14640: what `stop_removal` or `keep_removing_off` does, naming the title and
+ * the organization. The stored approval summary and the chat approval card both
+ * use it, as `describeSoftwareRemovalImpact` for `remove`.
+ */
+export function describeTitleInOrgImpact(
+  action: 'stop_removal' | 'keep_removing_off',
+  input: Record<string, unknown>,
+  orgName: string | null | undefined,
+): string {
+  const vendor = quoted(input.vendor);
+  const title = `${quoted(input.softwareName) ?? 'this application'}${vendor ? ` (vendor ${vendor})` : ''}`;
+  const org = quoted(orgName) ?? 'this organization';
+  return action === 'stop_removal'
+    ? `Stops the running removals of ${title} in ${org}: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`
+    : `Turns keep removing off for ${title} in ${org} and cancels its queued automatic uninstalls. The application is not taken off the Default Blocklist. Removals a person started are not stopped.`;
+}

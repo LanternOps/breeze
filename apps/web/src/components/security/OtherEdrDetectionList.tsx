@@ -432,7 +432,7 @@ export default function OtherEdrDetectionList({
                       {d.breezeDeviceId ? (
                         <div data-testid={`other-edr-device-link-${d.id}`}>
                           <DeviceCell
-                            device={{ id: d.breezeDeviceId, name: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.breezeDeviceId) }}
+                            device={{ id: d.breezeDeviceId, name: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.breezeDeviceId), hostname: d.deviceName }}
                             showOrg={false}
                           />
                         </div>

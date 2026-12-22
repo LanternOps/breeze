@@ -210,7 +210,8 @@ describe("DeploymentProgress", () => {
     render(<DeploymentProgress deploymentId={DEP_ID} />);
 
     expect(await screen.findByText("Front Desk PC")).toBeInTheDocument();
-    expect(screen.queryByText("WS-01")).toBeNull();
+    expect(screen.queryByRole("link", { name: "WS-01" })).toBeNull();
+    expect(screen.getByText("WS-01")).toHaveAttribute("title", "WS-01");
     expect(screen.getByText("WS-02")).toBeInTheDocument();
   });
 

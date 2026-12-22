@@ -3,6 +3,7 @@ import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import {
@@ -274,7 +275,8 @@ export default function NetworkChangesPanel({
   const deviceById = useMemo(
     () => new Map(linkedDeviceOptions.options.map((device) => [device.id, {
       id: device.id,
-      label: device.displayName ?? device.hostname,
+      label: deviceDisplayLabel(device.displayName, device.hostname, device.id),
+      hostname: device.hostname,
     }])),
     [linkedDeviceOptions.options]
   );
@@ -481,7 +483,7 @@ export default function NetworkChangesPanel({
   const renderLinkedDevice = (change: NetworkChangeEvent) => {
     const id = change.linkedDeviceId;
     if (!id) return t('networkChangesPanel.notLinked');
-    return <DeviceCell device={{ id, name: deviceById.get(id)?.label ?? id }} showOrg={false} />;
+    return <DeviceCell device={{ id, name: deviceById.get(id)?.label ?? id, hostname: deviceById.get(id)?.hostname }} showOrg={false} />;
   };
 
   const genericEmptyState = (

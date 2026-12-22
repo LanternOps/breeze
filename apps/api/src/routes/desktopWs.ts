@@ -121,8 +121,8 @@ import {
 
 // Zod validation for desktop user messages.
 // Exported for desktopWs_inputSchema.test.ts, which asserts this enum covers
-// every input kind the Viewer's sendInputFn (apps/viewer/src/components/
-// DesktopViewer.tsx) can emit. Note WebRTC sessions inject input via the
+// every input kind the Viewer's sendInputFn (packages/remote-desktop-ui/src/
+// components/DesktopViewer.tsx) can emit. Note WebRTC sessions inject input via the
 // user helper's data channel and never reach this schema at all (this route
 // only carries the WebSocket *fallback* transport) — but the agent's own
 // command-relay handler for that fallback path, handleDesktopInput /

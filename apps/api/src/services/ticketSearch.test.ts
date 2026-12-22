@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { ticketSearchCondition } from './ticketSearch';
+import { ticketSearchCondition, ticketSourceNumberMatch } from './ticketSearch';
 
 const dialect = new PgDialect();
 const ORG_A = '22222222-2222-4222-8222-222222222222';
@@ -61,6 +61,15 @@ describe('ticketSearchCondition (staff search box; #8313 spec §5)', () => {
   it('matches no ref for a caller with no visible org, and does not bound a system-scope caller', () => {
     expect(dialect.sqlToQuery(ticketSearchCondition('ZM-1', [])).sql).toMatch(/WHERE \(false and /);
     expect(dialect.sqlToQuery(ticketSearchCondition('ZM-1', null)).sql).not.toContain('"org_id" in');
+  });
+
+  it('the condition uses the exported source-number match, bounded to the same orgs', () => {
+    for (const orgs of [[ORG_A], [], null]) {
+      const match = dialect.sqlToQuery(ticketSourceNumberMatch(' #41023 ', orgs));
+      expect(match.params.at(-1)).toBe('#41023');
+      const unnumbered = (text: string) => text.replace(/\$\d+/g, '$');
+      expect(unnumbered(dialect.sqlToQuery(ticketSearchCondition(' #41023 ', orgs)).sql)).toContain(unnumbered(match.sql));
+    }
   });
 
   it('a blank term matches nothing (never a bare %% that matches every ticket)', () => {

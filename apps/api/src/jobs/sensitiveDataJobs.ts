@@ -562,7 +562,9 @@ export async function processDispatchScan(data: DispatchScanJobData): Promise<{
     deviceId: scan.deviceId,
     type: CommandTypes.SENSITIVE_DATA_SCAN,
     payload: commandPayload,
-    ...(scan.requestedBy ? { userId: scan.requestedBy } : {}),
+    // #5137: a scheduled scan names the policy's authority, checked above; it
+    // is not a request that person made.
+    ...(scan.requestedBy ? { userId: scan.requestedBy, requesterSession: !isScheduledScan } : {}),
     expectedOrgId: scan.orgId,
     preferHeartbeat: false,
     deferDelivery: true,

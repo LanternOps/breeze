@@ -23,11 +23,11 @@ import type { AttentionLookup } from '../deviceAttentionCounts';
 import {
   activeVpnsOf,
   agentVersionCell,
+  assetTextCell,
   attentionCell,
   classCell,
   customFieldCell,
   customFieldText,
-  dash,
   desktopAccessCell,
   diskUsageCell,
   enrolledCell,
@@ -115,8 +115,8 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     site: { label: t('devices:deviceList.tableColumns.site'), cell: (r) => siteCell(env, r), card: 'field', exportValue: (r) => str(r.siteName) },
     os: { label: t('devices:deviceList.tableColumns.os'), cell: (r) => osCell(env, r), card: 'field', exportValue: (r) => str(r.os) },
     osVersion: { cell: (r) => osVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.osVersion) },
-    osBuild: { cell: (r) => plainTextCell(env, r.osBuild), card: 'hidden', exportValue: (r) => str(r.osBuild) },
-    architecture: { cell: (r) => plainTextCell(env, r.architecture), card: 'hidden', exportValue: (r) => str(r.architecture) },
+    osBuild: { cell: (r) => plainTextCell(r, r.osBuild), card: 'hidden', exportValue: (r) => str(r.osBuild) },
+    architecture: { cell: (r) => plainTextCell(r, r.architecture), card: 'hidden', exportValue: (r) => str(r.architecture) },
     role: { label: t('devices:deviceList.tableColumns.role'), cell: (r) => roleCell(env, r), card: 'hidden', exportValue: (r) => str(r.deviceRole) },
     isHeadless: { cell: (r) => headlessCell(env, r), card: 'hidden', exportValue: (r) => bool(r.isHeadless) },
     status: { label: t('devices:deviceList.tableColumns.status'), cell: (r) => statusCell(env, r), card: 'subtitle', exportValue: (r) => r.status },
@@ -124,13 +124,13 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     pendingReboot: { cell: (r) => pendingRebootCell(env, r), card: 'hidden', exportValue: (r) => bool(r.pendingReboot) },
     cpu: {
       label: t('devices:deviceList.tableColumns.cpu'),
-      cell: (r) => metricCell(env, r, r.cpuPercent),
+      cell: (r) => metricCell(r, r.cpuPercent),
       card: 'field',
       exportValue: (r) => liveMetric(r, r.cpuPercent),
     },
     ram: {
       label: t('devices:deviceList.tableColumns.ram'),
-      cell: (r) => metricCell(env, r, r.ramPercent),
+      cell: (r) => metricCell(r, r.ramPercent),
       card: 'field',
       exportValue: (r) => liveMetric(r, r.ramPercent),
     },
@@ -142,16 +142,16 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
         return typeof pct === 'number' ? Math.round(pct) : null;
       },
     },
-    cpuModel: { cell: (r) => truncatedCell(env, r.cpuModel), card: 'hidden', exportValue: (r) => str(r.cpuModel) },
-    cores: { cell: (r) => numberCell(env, r.cpuCores, String), align: 'right', card: 'hidden', exportValue: (r) => r.cpuCores },
+    cpuModel: { cell: (r) => truncatedCell(r, r.cpuModel), card: 'hidden', exportValue: (r) => str(r.cpuModel) },
+    cores: { cell: (r) => numberCell(r, r.cpuCores, String), align: 'right', card: 'hidden', exportValue: (r) => r.cpuCores },
     ramTotal: {
-      cell: (r) => numberCell(env, r.ramTotalMb, formatRamGb),
+      cell: (r) => numberCell(r, r.ramTotalMb, formatRamGb),
       align: 'right',
       card: 'hidden',
       exportValue: (r) => r.ramTotalMb,
     },
     diskTotal: {
-      cell: (r) => numberCell(env, r.diskTotalGb, formatDiskGb),
+      cell: (r) => numberCell(r, r.diskTotalGb, formatDiskGb),
       align: 'right',
       card: 'hidden',
       exportValue: (r) => r.diskTotalGb,
@@ -174,7 +174,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     },
     agentVersion: { cell: (r) => agentVersionCell(env, r), card: 'hidden', exportValue: (r) => str(r.agentVersion) },
     watchdogVersion: {
-      cell: (r) => optionalVersionCell(env, r, r.watchdogVersion),
+      cell: (r) => optionalVersionCell(r, r.watchdogVersion),
       card: 'hidden',
       exportValue: (r) => str(r.watchdogVersion),
     },
@@ -187,7 +187,7 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
     wanIp: { cell: (r) => ipCell(env, r, r.wanIp, 'wan-ip', true), card: 'hidden', exportValue: (r) => str(r.wanIp) },
     lanIp: { cell: (r) => ipCell(env, r, r.lanIp, 'lan-ip', false), card: 'hidden', exportValue: (r) => str(r.lanIp) },
     tags: { cell: (r) => tagsCell(env, r), card: 'hidden', exportValue: (r) => (r.tags.length > 0 ? r.tags.join('; ') : null) },
-    lastUser: { cell: (r) => truncatedCell(env, r.lastUser), card: 'hidden', exportValue: (r) => str(r.lastUser) },
+    lastUser: { cell: (r) => truncatedCell(r, r.lastUser), card: 'hidden', exportValue: (r) => str(r.lastUser) },
     uptime: { cell: (r) => uptimeCell(env, r), card: 'hidden', exportValue: (r) => r.uptimeSeconds },
     enrolled: { cell: (r) => enrolledCell(env, r), card: 'hidden', exportValue: (r) => str(r.enrolledAt) },
     desktopAccess: {
@@ -240,9 +240,9 @@ function specs(env: CellEnv): Record<DeviceListColumnId, ColumnSpec> {
       exportValue: (r) => str(r.warrantyEndDate),
     },
     // Manual rows carry assetTag and location; network rows carry source. Every other row has none.
-    assetTag: { label: t('devices:deviceList.tableColumns.assetTag'), cell: (r) => plainTextCell(env, r.assetTag), card: 'hidden', exportValue: (r) => str(r.assetTag) },
-    location: { label: t('devices:deviceList.tableColumns.location'), cell: (r) => plainTextCell(env, r.location), card: 'hidden', exportValue: (r) => str(r.location) },
-    source: { label: t('devices:deviceList.tableColumns.source'), cell: (r) => plainTextCell(env, r.source), card: 'hidden', exportValue: (r) => str(r.source) },
+    assetTag: { label: t('devices:deviceList.tableColumns.assetTag'), cell: (r) => assetTextCell(r.assetTag), card: 'hidden', exportValue: (r) => str(r.assetTag) },
+    location: { label: t('devices:deviceList.tableColumns.location'), cell: (r) => assetTextCell(r.location), card: 'hidden', exportValue: (r) => str(r.location) },
+    source: { label: t('devices:deviceList.tableColumns.source'), cell: (r) => assetTextCell(r.source), card: 'hidden', exportValue: (r) => str(r.source) },
   };
 }
 

@@ -34,6 +34,16 @@ describe('fetchAllPages (#6412)', () => {
     expect(all).toHaveLength(LIST_MAX_PAGES * 100);
   });
 
+  it('reports a walk that stopped at the ceiling, and only that one', async () => {
+    const onTruncated = vi.fn();
+    await fetchAllPages(async (p) => page((p - 1) * 2 + 1, 2, 7), { pageSize: 2, maxPages: 3, onTruncated });
+    expect(onTruncated).toHaveBeenCalledTimes(1);
+    onTruncated.mockClear();
+    await fetchAllPages(async (p) => page((p - 1) * 2 + 1, 2, 6), { pageSize: 2, maxPages: 3, onTruncated });
+    await fetchAllPages(async () => page(1, 1), { pageSize: 2, maxPages: 3, onTruncated });
+    expect(onTruncated).not.toHaveBeenCalled();
+  });
+
   it('propagates null so the caller can abort, and never returns a partial walk', async () => {
     expect(await fetchAllPages(async () => null)).toBeNull();
     const midWalkNull = vi.fn(async (p: number) => (p === 1 ? page(1, 100, 300) : null));

@@ -102,6 +102,8 @@ vi.mock('../db', () => ({
   // #10859 — the evaluator scopes its own contexts; their boundaries are
   // asserted in alertService.contextScoping.test.ts.
   withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
+  hasDbAccessContext: () => true,
+  withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -322,7 +324,7 @@ describe('#6353 — network_check rules are evaluated once per check, not once p
   it('the device-independent path raises exactly one alert on the resolved alert device even when it is OFFLINE', async () => {
     pushSweepQueue({ deviceId: 'device-offline', deviceStatus: 'offline', createsAlert: true, detachScan: false });
 
-    const created = await evaluateNetworkCheckAlertsForDevice('device-offline', new Set([MONITOR_ID]));
+    const { alertIds: created } = await evaluateNetworkCheckAlertsForDevice('device-offline', new Set([MONITOR_ID]));
 
     expect(created).toHaveLength(1);
     expect(insertedAlerts).toHaveLength(1);
@@ -346,7 +348,7 @@ describe('#6353 — network_check rules are evaluated once per check, not once p
   it('the device-independent path skips a network_check rule whose monitor is not one this device is the alert device for', async () => {
     pushSweepQueue({ deviceId: 'device-a', monitorId: OTHER_MONITOR_ID, createsAlert: false, detachScan: false });
 
-    const created = await evaluateNetworkCheckAlertsForDevice('device-a', new Set([MONITOR_ID]));
+    const { alertIds: created } = await evaluateNetworkCheckAlertsForDevice('device-a', new Set([MONITOR_ID]));
 
     expect(created).toEqual([]);
     expect(evaluateConditionsMock).not.toHaveBeenCalled();
@@ -359,7 +361,7 @@ it('suppresses the device-independent network-check evaluation during maintenanc
   vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValue({ suppressAlerts: true } as never);
   vi.mocked(isInMaintenanceWindow).mockReturnValue({ active: true, suppressAlerts: true } as never);
   pushSweepQueue({ deviceId: 'device-offline', createsAlert: true, detachScan: false });
-  expect(await evaluateNetworkCheckAlertsForDevice('device-offline', new Set([MONITOR_ID]))).toEqual([]);
+  expect(await evaluateNetworkCheckAlertsForDevice('device-offline', new Set([MONITOR_ID]))).toEqual({ alertIds: [], failedMonitorIds: new Set() });
   expect(evaluateConditionsMock).not.toHaveBeenCalled();
   expect(insertedAlerts).toHaveLength(0);
 });

@@ -352,6 +352,12 @@ vi.mock('./approvals/removalDeviceList', () => ({
   resolveCallerRemovalDeviceList: async (...args: unknown[]) => (await mockResolveCallerRemovalDeviceList(...args)) ?? null,
 }));
 
+// #14640: the organization's name on a stop_removal / keep_removing_off card (read under the caller's reach).
+const mockResolveInventoryActionOrgName = vi.fn();
+vi.mock('./actionIntents/approvalOrgName', () => ({
+  resolveInventoryActionOrgName: async (...args: unknown[]) => (await mockResolveInventoryActionOrgName(...args)) ?? null,
+}));
+
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
@@ -2304,6 +2310,34 @@ describe('createSessionPreToolUse', () => {
       // As its own sentence after the headline (the headline has no closing punctuation).
       expect(publishedApprovalRequired(session).description)
         .toBe('Manage software inventory: remove. Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.');
+    });
+
+    it.each([
+      ['keep_removing_off', 'keep removing off', 'Turns keep removing off for "Zoom" in "Acme Dental" and cancels its queued automatic uninstalls.'
+        + ' The application is not taken off the Default Blocklist. Removals a person started are not stopped.'],
+      ['stop_removal', 'stop removal', 'Stops the running removals of "Zoom" in "Acme Dental": uninstalls no device has started are cancelled.'
+        + ' Nothing is reinstalled, and keep removing stays as it is.'],
+    ])('says on the %s approval card which application, in which organization, and what happens (#14640)', async (action, words, detail) => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true, tier: 3, requiresApproval: true, description: `Manage software inventory: ${words}`,
+      } as any);
+      mockResolveInventoryActionOrgName.mockResolvedValue('Acme Dental');
+      mockInsertReturning({ id: 'exec-k' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-k', approvalRequestIds: ['appr-k'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = { action, orgId: session.orgId, softwareName: 'Zoom' };
+
+      await createSessionPreToolUse(session)('manage_software_inventory', input);
+
+      expect(mockResolveInventoryActionOrgName).toHaveBeenCalledWith(
+        'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).description).toBe(`Manage software inventory: ${words}. ${detail}`);
+      mockResolveInventoryActionOrgName.mockReset();
     });
 
     it('names the device by its display name on the approval card', async () => {

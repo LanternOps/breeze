@@ -845,9 +845,9 @@
     },
     "search": {
       "prompt": "Rechercher dans Breeze",
-      "placeholder": "Rechercher des appareils, scripts, alertes et paramètres...",
+      "placeholder": "Rechercher des appareils, billets, scripts, alertes et paramètres...",
       "searching": "Cherche...",
-      "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, scripts, alertes et paramètres.",
+      "startTyping": "Commencez à saisir du texte pour rechercher parmi les appareils, billets, scripts, alertes et paramètres.",
       "noResults": "Aucun résultat trouvé. Essayez une autre requête.",
       "navigationHint": "Utilisez des flèches pour naviguer, Entrée pour ouvrir",
       "closeHint": "Esc à la fin",
@@ -1107,6 +1107,11 @@
         "empty": {
           "action": "Créer un moniteur.",
           "prefix": "Aucune vérification réseau."
+        },
+        "emptySite": {
+          "filteredTitle": "Aucune vérification réseau à cet emplacement ne correspond aux autres filtres",
+          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni emplacement ni actif ne figurent pas ici.",
+          "title": "Aucune vérification réseau à afficher pour cet emplacement"
         },
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
-          "loadTimesheetFailed": "Impossible de charger la feuille de temps. Réessayez.",
+          "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
+          "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
           "deleteEntryFailed": "Impossible de supprimer l’entrée. Réessayez."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Contrôles réseau",
         "emptyAssets": "Aucun actif trouvé.",
+        "emptySite": {
+          "allTitle": "Aucun actif réseau à cet emplacement",
+          "monitoredHint": "Les actifs découverts à cet emplacement mais non surveillés ne sont pas inclus. Affichez tous les actifs découverts pour les voir.",
+          "monitoredTitle": "Aucun actif surveillé à cet emplacement"
+        },
         "lastSeen": "Dernière vue {{time}}",
         "activeRatio": "{{active}}/{{total}} actif",
         "loadingDetails": "Chargement des détails de surveillance...",
@@ -2635,7 +2646,7 @@
           },
           "search": {
             "title": "Rechercher n’importe quoi",
-            "description": "Appuyez sur Cmd+K pour trouver instantanément les appareils, scripts, alertes ou paramètres."
+            "description": "Appuyez sur Cmd+K pour trouver instantanément les appareils, billets, scripts, alertes ou paramètres."
           },
           "switchOrgs": {
             "title": "Changer d’organisation",
@@ -3155,17 +3166,11 @@
       "pageSize": "Lignes par page"
     },
     "states": {
-      "loading": "Chargement…",
       "emptyTitle": "Rien ici pour l’instant",
-      "noMatchTitle": "Aucun résultat ne correspond",
-      "noMatchDescription": "Essayez un autre filtre ou une autre recherche.",
       "clearFilters": "Effacer les filtres",
       "errorTitle": "Impossible de charger la liste",
-      "retry": "Réessayer",
       "timeoutTitle": "Le chargement de la liste a pris trop de temps",
-      "timeoutDescription": "Affinez le filtre ou réessayez.",
-      "orgRequiredTitle": "Choisissez une organisation",
-      "orgRequiredDescription": "Cette liste affiche une organisation à la fois. Choisissez-en une avec le sélecteur d’organisation en haut de la page."
+      "timeoutDescription": "Affinez le filtre ou réessayez."
     },
     "sort": {
       "label": "Trier par",
@@ -3199,6 +3204,32 @@
       "unchanged": "{{formatted}} déjà configurés ainsi",
       "unchanged_one": "{{formatted}} déjà configuré ainsi",
       "unchanged_other": "{{formatted}} déjà configurés ainsi"
+    }
+  },
+  "stateParts": {
+    "loading": "Chargement…",
+    "error": {
+      "title": "Impossible de charger ce contenu",
+      "timeoutTitle": "Le chargement a pris trop de temps",
+      "timeoutHint": "Réessayez dans un instant.",
+      "retry": "Réessayer"
+    },
+    "noMatch": {
+      "title": "Aucun résultat ne correspond",
+      "titleFor": "Aucune correspondance : {{object}}",
+      "description": "Essayez de retirer un filtre ou de modifier la recherche.",
+      "clearFilters": "Effacer les filtres"
+    },
+    "notFound": {
+      "title": "Introuvable : {{object}}",
+      "description": "L’élément a peut-être été supprimé, ou le lien n’est plus à jour.",
+      "home": "Aller à la liste"
+    },
+    "missing": {
+      "notReported": "Non rapporté",
+      "notApplicable": "Sans objet",
+      "unknown": "Inconnu",
+      "none": "Aucun"
     }
   }
 }

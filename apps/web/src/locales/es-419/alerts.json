@@ -99,7 +99,8 @@
         "builtin": "valor predeterminado integrado",
         "legacy": "regla de alerta"
       }
-    }
+    },
+    "refreshFailed": "No se pudo actualizar esta alerta. Es posible que lo que ve esté desactualizado."
   },
   "alertDetails": {
     "closePanel": "Cerrar panel",

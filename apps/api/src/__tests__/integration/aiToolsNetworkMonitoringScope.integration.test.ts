@@ -174,8 +174,8 @@ describe('manage_known_guests', () => {
 describe('UniFi — status, telemetry and sync act on the caller partner only', () => {
   async function seedUnifi() {
     const db = getTestDb();
-    const [intP] = await db.insert(unifiIntegrations).values({ partnerId: f.partnerId, accountLabel: 'Partner P', apiKeyEncrypted: 'not-a-real-key', status: 'connected' }).returning();
-    const [intQ] = await db.insert(unifiIntegrations).values({ partnerId: f.otherPartnerId, accountLabel: 'Partner Q', apiKeyEncrypted: 'not-a-real-key', status: 'connected' }).returning();
+    const [intP] = await db.insert(unifiIntegrations).values({ partnerId: f.partnerId, accountLabel: 'Partner P', status: 'connected' }).returning();
+    const [intQ] = await db.insert(unifiIntegrations).values({ partnerId: f.otherPartnerId, accountLabel: 'Partner Q', status: 'connected' }).returning();
     await db.insert(unifiSyncRuns).values({ integrationId: intP!.id, partnerId: f.partnerId, trigger: 'manual', status: 'ok' });
     await db.insert(unifiSyncRuns).values({ integrationId: intQ!.id, partnerId: f.otherPartnerId, trigger: 'manual', status: 'failed' });
     const collectors: Record<string, string> = {};
