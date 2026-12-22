@@ -233,9 +233,15 @@ describe('listDetections', () => {
   });
 
   it('keeps alerts of an unrecognised category and says how many', async () => {
-    const r = await run({ [ALERTS]: page([alert(1, { category: 'brandNew' }), alert(2, { category: null }), alert(3), alert(4, { category: 'brandNew', product: 'email' })]) }, cursor(at(100))).p;
+    const r = await run({ [ALERTS]: page([alert(1, { category: 'brandNew', raisedAt: at(10) }), alert(2, { category: null, raisedAt: at(9) }), alert(3), alert(4, { category: 'brandNew', product: 'email' })]) }, cursor(at(100))).p;
     expect(r.detections).toHaveLength(3);
     expect(r.warnings).toEqual(['alerts: 2 alert(s) with an unrecognised category kept']);
+  });
+
+  it('says it once: the overlap does not repeat the warning for an alert the last run already reported', async () => {
+    const r = await run({ [ALERTS]: page([alert(1, { category: 'brandNew', raisedAt: at(100) })]) }, cursor(at(100))).p;
+    expect(r.detections).toHaveLength(1);
+    expect(r.warnings).toEqual([]);
   });
 });
 
@@ -368,12 +374,16 @@ describe('reconcileAction: containment is what the endpoint shows, not what was 
   const ep = (isolation: unknown) => ({ body: { ...fixture('endpoints-page.json').items[0], isolation } });
 
   it.each([
-    ['isolate', { status: 'isolated', adminIsolated: true }, null, 'applied'],
-    ['isolate', { status: 'isolated' }, null, 'applied'],
+    ['isolate', { status: 'isolated', adminIsolated: true }, true, 'applied'],
+    ['isolate', { status: 'isolated' }, true, 'applied'],
+    ['isolate', { status: 'isolated', adminIsolated: true }, false, 'unknown'], // a release is pending
     ['isolate', { status: 'isolated', adminIsolated: false, selfIsolated: true }, true, 'unknown'],
+    ['isolate', { status: 'isolated', selfIsolated: true }, true, 'unknown'],
+    ['isolate', { status: 'isolated', adminIsolated: true, selfIsolated: true }, true, 'applied'],
     ['isolate', { status: 'notIsolated' }, true, 'unknown'], // accepted, not in effect yet
     ['isolate', { status: 'notIsolated' }, false, 'not_applied'],
-    ['unisolate', { status: 'notIsolated' }, null, 'applied'],
+    ['unisolate', { status: 'notIsolated' }, false, 'applied'],
+    ['unisolate', { status: 'notIsolated' }, true, 'unknown'], // an isolate is pending
     ['unisolate', { status: 'isolated' }, false, 'unknown'],
     ['unisolate', { status: 'isolated' }, true, 'not_applied'],
     ['isolate', { status: 'pending' }, null, 'unknown'],

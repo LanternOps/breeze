@@ -321,7 +321,8 @@ export class SophosClient {
       if (!verdict) {
         let reason = outcome;
         if (answered && status >= 200 && status < 300) {
-          const json = parseJson(this.redact(text, token.value));
+          // Again on the parsed strings: JSON escapes can hide an echo from the first pass.
+          const json = parseJson(this.redact(text, token.value), (_key, v: unknown) => (typeof v === 'string' ? this.redact(v, token.value) : v));
           if (json !== undefined) return json;
           reason = `${outcome} (not JSON)`;
         }
@@ -406,6 +407,7 @@ export class SophosClient {
     const label = `Sophos GET ${path}`;
     this.checkId(rootId, 'account id', 'connection');
     const byId = new Map<string, SophosTenant>();
+    let announced = Infinity;
     for (let page = 1; ; page += 1) {
       const body = this.parse(pagesSchema, await this.call({
         kind: 'root', method: 'GET', origin: GLOBAL_ORIGIN, template: path, path,
@@ -419,11 +421,10 @@ export class SophosClient {
       }
       const items = this.parse(z.array(tenantSchema), body.items, label, 'connection');
       for (const t of items) if (!byId.has(t.id)) byId.set(t.id, t);
+      announced = lowerTotal(announced, body.pages.items);
       // An empty page is only right for an account with no tenants at all.
-      const announced = body.pages.items;
-      const short = items.length === 0
-        ? page > 1 || total > 1
-        : page === 1 && total <= 1 && typeof announced === 'number' && announced > items.length;
+      const short = (items.length === 0 && (page > 1 || total > 1))
+        || (page >= total && Number.isFinite(announced) && byId.size < announced);
       if (short) throw this.fail(label, 'incomplete list', { code: 'malformed_response', scope: 'connection' });
       if (page >= total) return [...byId.values()];
     }
@@ -462,6 +463,7 @@ export class SophosClient {
     const byId = new Map<string, T>();
     const seenKeys = new Set<string>();
     let key: string | null = null;
+    let announced = Infinity;
     for (let page = 1; ; page += 1) {
       const body: z.infer<typeof pagesSchema> = this.parse(pagesSchema, await this.call({
         kind: 'tenant', method: 'GET', ...this.tenantTarget(t), template: path, path,
@@ -469,11 +471,11 @@ export class SophosClient {
       }), label, 'tenant');
       const items = this.ownedBy(t, this.parse(z.array(schema), body.items, label, 'tenant'), label);
       for (const item of items) if (!byId.has(item.id)) byId.set(item.id, item);
+      announced = lowerTotal(announced, body.pages.items);
       const next = body.pages.nextKey || null;
       if (!next) {
-        // Only on a single-page answer: later totals can move while we page.
-        const total = body.pages.items;
-        if (page === 1 && typeof total === 'number' && total > items.length) {
+        // Fewer than Sophos counted: what is missing would be read as gone.
+        if (Number.isFinite(announced) && byId.size < announced) {
           throw this.fail(label, 'incomplete list', { code: 'malformed_response', scope: 'tenant' });
         }
         return { items: [...byId.values()], complete: true };
@@ -585,9 +587,12 @@ export class SophosClient {
   }
 }
 
-function parseJson(text: string): unknown {
+/** The lowest item total seen so far: a total may move while a list is paged. */
+const lowerTotal = (seen: number, announced: number | null | undefined) => (typeof announced === 'number' ? Math.min(seen, announced) : seen);
+
+function parseJson(text: string, reviver?: (key: string, value: unknown) => unknown): unknown {
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text, reviver) as unknown;
   } catch {
     return undefined;
   }

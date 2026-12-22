@@ -183,6 +183,29 @@ describe('endpoints', () => {
     expect(s.api()).toHaveLength(SOPHOS_MAX_PAGES.endpoints);
   });
 
+  it('a list that ends early on a LATER page fails: the rows left out would be deleted as gone', async () => {
+    const items = fixture('endpoints-page.json').items;
+    const cut = setup({ [EPS]: [page([items[0]], 'k1', { items: 3 }), page([items[1]], undefined, { items: 3 })] });
+    expect(await errorOf(cut.client.listEndpoints(A))).toMatchObject({ code: 'malformed_response', scope: 'tenant' });
+    // The total is only on the first page.
+    const once = setup({ [EPS]: [page([items[0]], 'k1', { items: 3 }), page([items[1]])] });
+    expect(await errorOf(once.client.listEndpoints(A))).toMatchObject({ code: 'malformed_response', scope: 'tenant' });
+  });
+
+  it('a total that moves while paging is not a short list', async () => {
+    const items = fixture('endpoints-page.json').items;
+    for (const [first, last] of [[2, 3], [3, 2]] as const) {
+      const s = setup({ [EPS]: [page([items[0]], 'k1', { items: first }), page([items[1]], undefined, { items: last })] });
+      await expect(s.client.listEndpoints(A)).resolves.toHaveLength(2);
+    }
+  });
+
+  it('a tenant list shorter than the total Sophos reports fails, also past the first page', async () => {
+    const [t1, t2] = fixture('tenants-page.json').items;
+    const s = setup({ [TENANTS]: [{ body: { items: [t1], pages: { total: 2, items: 3 } } }, { body: { items: [t2], pages: { total: 2, items: 3 } } }] });
+    expect(await errorOf(s.client.listPartnerTenants(PARTNER_ID))).toMatchObject({ code: 'malformed_response', scope: 'connection' });
+  });
+
   it('countEndpoints reads the total from one tiny page', async () => {
     const s = setup({ [EPS]: page([endpoint(11)], 'k', { items: 42 }) });
     await expect(s.client.countEndpoints(A)).resolves.toBe(42);
@@ -424,6 +447,13 @@ describe('secrets and redirects', () => {
     const s = setup({ [ALERTS]: page([{ ...alert(51), description: `x ${FAKE_TOKEN} ${FAKE_CREDS.clientSecret} y` }]) });
     const { alerts } = await s.client.listAlerts(A, { from: clock, maxPages: 1 });
     expect(alerts[0]!.description).toBe('x [redacted] [redacted] y');
+  });
+
+  it('an echo hidden by JSON escapes is redacted too', async () => {
+    const escaped = [...FAKE_CREDS.clientSecret].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    const body = JSON.stringify({ items: [{ ...alert(51), description: 'ECHO' }], pages: {} }).replace('ECHO', escaped);
+    const { alerts } = await setup({ [ALERTS]: { body } }).client.listAlerts(A, { from: clock, maxPages: 1 });
+    expect(alerts[0]!.description).toBe('[redacted]');
   });
 
   it.each([301, 302, 303, 307, 308])('HTTP %s is never followed', async (status) => {

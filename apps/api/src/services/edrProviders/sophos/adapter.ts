@@ -204,7 +204,8 @@ export const sophosAdapter: EdrProviderAdapter = {
     }
 
     const kept = alerts.filter((a) => alertDisposition(a) === 'detection');
-    const unknown = kept.filter((a) => !isKnownAlertCategory(a.category)).length;
+    // A warning marks the sync partial, so an alert the overlap reads again does not repeat it.
+    const unknown = kept.filter((a) => !isKnownAlertCategory(a.category) && !(cursor && a.raisedAt && new Date(a.raisedAt) <= cursor)).length;
     // Forward only: the overlap can return nothing but alerts older than the cursor.
     const next = cursor
       ? (newest && newest > cursor ? newest : cursor)
@@ -281,8 +282,9 @@ export const sophosAdapter: EdrProviderAdapter = {
   },
 
   /**
-   * Read-only. The endpoint's own `isolation.status` is the evidence; the isolation resource holds
-   * only the REQUESTED state, so it can explain a "not yet" (accepted: `unknown`) but never confirm.
+   * Read-only. `applied` needs both: the endpoint's own `isolation.status`, and the REQUESTED state
+   * still agreeing with it (otherwise the opposite change is on its way). The requested state alone
+   * proves nothing: when only it agrees, the request was accepted and is not in effect yet.
    */
   async reconcileAction(ctx, tenant, req): Promise<EdrReconcileVerdict> {
     if (req.target.kind !== 'endpoint' || (req.action !== 'isolate' && req.action !== 'unisolate')) return 'unknown';
@@ -295,8 +297,11 @@ export const sophosAdapter: EdrProviderAdapter = {
     if (status !== 'isolated' && status !== 'notIsolated') return 'unknown';
     const wantIsolated = req.action === 'isolate';
     // An endpoint that isolated ITSELF does not show that the technician's request took effect.
-    const inEffect = wantIsolated ? status === 'isolated' && endpoint.isolation?.adminIsolated !== false : status === 'notIsolated';
-    if (inEffect) return 'applied';
-    return (await client.getIsolation(t, id)).enabled === wantIsolated ? 'unknown' : 'not_applied';
+    const { adminIsolated, selfIsolated } = endpoint.isolation ?? {};
+    const onlySelf = adminIsolated === false || (selfIsolated === true && adminIsolated !== true);
+    const inEffect = wantIsolated ? status === 'isolated' && !onlySelf : status === 'notIsolated';
+    const requested = (await client.getIsolation(t, id)).enabled === wantIsolated;
+    if (inEffect && requested) return 'applied';
+    return inEffect || requested ? 'unknown' : 'not_applied';
   },
 };
