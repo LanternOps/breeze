@@ -1,6 +1,5 @@
 import { useLayoutEffect, type ReactNode } from "react";
-import { Trans } from "react-i18next";
-import type { TFunction } from "i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { EntityLink } from "@/components/shared/EntityLink";
 import type { RecordHeaderSpec } from "@/components/shared/record";
 import { formatTimeAgo } from "@/lib/formatTime";
@@ -71,7 +70,7 @@ export const DEVICE_HEADER_CLASS =
  * header has no property for this, so the classes are added to what it drew; it
  * never changes the class of either element afterwards.
  */
-export function useDeviceTitleFit(name: string): void {
+function useDeviceTitleFit(name: string): void {
   useLayoutEffect(() => {
     const title = document.getElementById(TITLE_ID);
     if (!title) return;
@@ -92,12 +91,13 @@ export interface DeviceHeaderOptions {
 }
 
 /** The device as the shared record header shows it. */
-export function deviceHeader(
-  t: TFunction<"devices">,
+export function useDeviceHeader(
   device: Device,
   { scopeMismatch, onSwitchToDeviceOrg, identityStrip, actions }: DeviceHeaderOptions,
 ): RecordHeaderSpec<Device> {
+  const { t } = useTranslation("devices");
   const name = deviceName(device);
+  useDeviceTitleFit(name);
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
   const statusText =
     device.status === "offline" && hasLastSeen(device)

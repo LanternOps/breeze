@@ -76,7 +76,7 @@ import WispTalkButton from "@/components/wisp/WispTalkButton";
 import DeviceUserIdleStat from "./DeviceUserIdleStat";
 import DeviceHeaderFacts from "./DeviceHeaderFacts";
 import DeviceAssetRecord from "./DeviceAssetRecord";
-import { DEVICE_HEADER_CLASS, deviceHeader, deviceName, hasLastSeen, useDeviceTitleFit } from "./DeviceRecordHeader";
+import { DEVICE_HEADER_CLASS, deviceName, hasLastSeen, useDeviceHeader } from "./DeviceRecordHeader";
 import { DEVICE_WARRANTY_SECTION_ID, revealDeviceTab } from "./revealDeviceTab";
 import { navigateTo } from "@/lib/navigation";
 import { decodeScriptExecutionId } from "@/lib/deviceScriptsLink";
@@ -356,7 +356,6 @@ export default function DeviceDetails({
   const scopeMismatch =
     workingOrgId != null && device.orgId !== "" && workingOrgId !== device.orgId;
   const { t } = useTranslation("devices");
-  useDeviceTitleFit(deviceName(device));
   const statsCurrent = metricsAreCurrent(device.status, metricsSampledAt);
   const formatStat = (value: number | null) =>
     statsCurrent && value !== null && Number.isFinite(value)
@@ -1130,6 +1129,30 @@ export default function DeviceDetails({
     </>
   );
 
+  const header = useDeviceHeader(device, {
+    scopeMismatch,
+    onSwitchToDeviceOrg,
+    identityStrip: (
+      <DeviceHeaderFacts
+        device={device}
+        factsVersion={factsVersion}
+        onOpenTab={(tab) => {
+          // Its only link is "Warranty details": land on that section,
+          // also when the Details tab is already open.
+          switchTab(tab);
+          revealDeviceTab(tab, DEVICE_WARRANTY_SECTION_ID);
+        }}
+      />
+    ),
+    actions: (
+      <DeviceActions
+        device={device}
+        onAction={onAction}
+        extraActions={<WispTalkButton kind="device" id={device.id} orgId={device.orgId} label={deviceName(device)} />}
+      />
+    ),
+  });
+
   const layout: DeviceRecordLayout = {
     kind: "device",
     id: device.id,
@@ -1138,30 +1161,7 @@ export default function DeviceDetails({
     headerClassName: DEVICE_HEADER_CLASS,
     // Drawn by the page, above the banner for active sessions.
     breadcrumbs: () => [],
-    header: () =>
-      deviceHeader(t, device, {
-        scopeMismatch,
-        onSwitchToDeviceOrg,
-        identityStrip: (
-          <DeviceHeaderFacts
-            device={device}
-            factsVersion={factsVersion}
-            onOpenTab={(tab) => {
-              // Its only link is "Warranty details": land on that section,
-              // also when the Details tab is already open.
-              switchTab(tab);
-              revealDeviceTab(tab, DEVICE_WARRANTY_SECTION_ID);
-            }}
-          />
-        ),
-        actions: (
-          <DeviceActions
-            device={device}
-            onAction={onAction}
-            extraActions={<WispTalkButton kind="device" id={device.id} orgId={device.orgId} label={deviceName(device)} />}
-          />
-        ),
-      }),
+    header: () => header,
     tabs: () => tabs,
     activeTab,
     onTabChange: switchTab,
