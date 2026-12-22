@@ -116,6 +116,9 @@ const AGENT_REASON_CODES: ReadonlySet<string> = new Set([
   ERROR_CODES.AGENT_EXECUTION_FAILED,
 ]);
 
+/** The request ended without an answer: the device may still have done the work. */
+const hadNoAnswer = (err: unknown) => err instanceof ActionError && err.status === 0;
+
 function isUnverifiedBody(body: unknown): boolean {
   return typeof body === 'object' && body !== null
     && (body as { unverified?: unknown }).unverified === true;
@@ -684,6 +687,7 @@ export default function FileManager({
           body: JSON.stringify(body),
         }),
         errorFallback: fallback,
+        suppressErrorToast: (status) => status === 0,
         friendly: agentReason,
         parseSuccess: (data) => {
           const parsed = data as { results?: unknown };
@@ -720,6 +724,16 @@ export default function FileManager({
       setSelectedItems(new Set());
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      if (hadNoAnswer(err)) {
+        const count = formatNumber(paths.length);
+        const message = t('fileManager.outcome.unverified', { unverified: count, total: count });
+        showToast({ type: 'error', message });
+        addActivity(action, paths, 'unverified', message);
+        setShowActivity(true);
+        refreshDirectory(currentPath);
+        setSelectedItems(new Set());
+        return;
+      }
       handleActionError(err, fallback);
       addActivity(action, paths, 'failure', err instanceof ActionError ? err.message : fallback);
       setShowActivity(true);
