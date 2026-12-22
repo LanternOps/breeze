@@ -726,9 +726,7 @@
       "dateFilterLabel": "Tarih aralığı"
     },
     "noSessions": "Oturum Yok",
-    "page": "Sayfa {{current}} / {{total}}",
-    "searchPlaceholder": "Cihaza veya kullanıcıya göre ara...",
-    "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
+    "searchPlaceholder": "Cihaz adına göre ara...",
     "stats": {
       "averageDuration": "Ortalama Süre",
       "dataTransferred": "Aktarılan Veriler",
@@ -743,7 +741,7 @@
       "pending": "Beklemede",
       "teardownPending": "Sonlandırılıyor (cihaz bekleniyor)"
     },
-    "subtitle": "Uzaktan erişim denetim günlüğü",
+    "subtitle": "Sona ermiş kendi uzak oturumlarınız",
     "title": "Oturum Geçmişi",
     "todayAt": "Bugün {{time}}",
     "types": {
@@ -767,6 +765,10 @@
       "accessRevoked": "Erişim iptal edildi",
       "maxDuration": "Maksimum oturum süresine ulaşıldı",
       "deviceRemoved": "Cihaz kaldırıldı veya yeniden yüklendi"
+    },
+    "subtitleAllUsers": "Tüm kullanıcıların sona ermiş uzak oturumları",
+    "errors": {
+      "load": "Oturumlar yüklenemedi"
     }
   },
   "sessionHistoryPage": {
@@ -792,7 +794,7 @@
       "sessionInformation": "Oturum Bilgileri",
       "timeline": "Zaman Çizelgesi"
     },
-    "subtitle": "Uzaktan erişim oturumlarını görüntüleyin ve denetleyin",
+    "subtitle": "Sona ermiş uzak oturumlara göz atın",
     "teardownPending": "Cihaz onayı bekleniyor",
     "title": "Oturum Geçmişi",
     "viewDevice": "Cihazı Görüntüle",

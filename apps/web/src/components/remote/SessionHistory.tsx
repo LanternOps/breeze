@@ -1,32 +1,35 @@
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Search,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   Terminal,
   Monitor,
   FolderSync,
   Clock,
-  User,
-  Calendar,
-  Filter,
-  Download,
-  Loader2
+  Download
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
-import { DeviceCell } from '../shared/list';
+import { DeviceCell, ListPager } from '../shared/list';
+import {
+  ErrorState,
+  LoadingState,
+  NoMatchState,
+  StateRegion,
+  loadErrorFromStatus,
+  loadErrorFromThrown,
+  type LoadError,
+} from '../shared/states';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { fetchWithAuth } from '@/stores/auth';
+import { useJwtClaims } from '@/lib/authScope';
+import type { ListPageSize } from '@breeze/shared';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { endReasonLabelKey } from './sessionEndReason';
 import '@/lib/i18n';
 
-const DATE_LOCALE = 'en-US';
-const DATE_TIME_ZONE = 'UTC';
 const FALLBACK_LABEL = '-';
 
 export type SessionType = 'terminal' | 'desktop' | 'file_transfer';
@@ -84,12 +87,8 @@ export type RemoteSessionApi = Omit<
 };
 
 export type SessionHistoryProps = {
-  sessions?: RemoteSession[];
-  loading?: boolean;
   onViewDetails?: (session: RemoteSession) => void;
   onExport?: () => void;
-  pageSize?: number;
-  limit?: number;
   className?: string;
 };
 
@@ -140,10 +139,16 @@ function formatBytes(bytes?: number): string {
 }
 
 // Format date/time
-function isSameUtcDate(a: Date, b: Date): boolean {
-  return a.getUTCFullYear() === b.getUTCFullYear()
-    && a.getUTCMonth() === b.getUTCMonth()
-    && a.getUTCDate() === b.getUTCDate();
+function isSameLocalDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** Midnight of the viewer's own day, `daysAgo` days back. */
+function localMidnight(daysAgo = 0): Date {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - daysAgo);
+  return date;
 }
 
 function formatDateTime(dateString: string | undefined, translate: (key: string, options?: Record<string, unknown>) => string): string {
@@ -151,40 +156,48 @@ function formatDateTime(dateString: string | undefined, translate: (key: string,
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return dateString;
 
-  const now = new Date();
-  const isToday = isSameUtcDate(date, now);
-
-  if (isToday) {
-    return translate('sessionHistory.todayAt', { time: formatUserTime(date, {
-      locale: DATE_LOCALE,
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: DATE_TIME_ZONE
-    }) });
-  }
-
-  const yesterday = new Date(now);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const isYesterday = isSameUtcDate(date, yesterday);
-
-  if (isYesterday) {
-    return translate('sessionHistory.yesterdayAt', { time: formatUserTime(date, {
-      locale: DATE_LOCALE,
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: DATE_TIME_ZONE
-    }) });
-  }
+  const time = formatUserTime(date, { hour: '2-digit', minute: '2-digit' });
+  if (isSameLocalDay(date, new Date())) return translate('sessionHistory.todayAt', { time });
+  if (isSameLocalDay(date, localMidnight(1))) return translate('sessionHistory.yesterdayAt', { time });
 
   return formatUserDateTime(date, {
-    locale: DATE_LOCALE,
     month: 'short',
     day: 'numeric',
-    year: date.getUTCFullYear() !== now.getUTCFullYear() ? 'numeric' : undefined,
+    year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: DATE_TIME_ZONE
   });
+}
+
+type SessionStats = {
+  totalSessions: number;
+  totalDurationSeconds: number;
+  avgDurationSeconds: number;
+  /** Null when no session reported its bytes. */
+  totalBytesTransferred?: number | null;
+};
+
+type SessionFilters = { type: string; userId: string; date: string; search: string };
+
+const NO_FILTERS: SessionFilters = { type: 'all', userId: 'all', date: 'all', search: '' };
+const SEARCH_DELAY_MS = 300;
+
+/** The filters as the server takes them: every filter covers all sessions, not the rows on the page. */
+function filterQuery({ type, userId, date, search }: SessionFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (type !== 'all') params.set('type', type);
+  if (userId !== 'all') params.set('userId', userId);
+  if (search) params.set('search', search);
+  if (date === 'today') params.set('startDate', localMidnight().toISOString());
+  if (date === 'yesterday') {
+    params.set('startDate', localMidnight(1).toISOString());
+    params.set('endDate', new Date(localMidnight().getTime() - 1).toISOString());
+  }
+  if (date === 'week' || date === 'month') {
+    const days = date === 'week' ? 7 : 30;
+    params.set('startDate', new Date(Date.now() - days * 86_400_000).toISOString());
+  }
+  return params;
 }
 
 export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession {
@@ -211,139 +224,82 @@ export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession
   };
 }
 
-export default function SessionHistory({
-  sessions: propSessions,
-  loading = false,
-  onViewDetails,
-  onExport,
-  pageSize = 10,
-  limit,
-  className
-}: SessionHistoryProps) {
+export default function SessionHistory({ onViewDetails, onExport, className }: SessionHistoryProps) {
   const { t } = useTranslation('remote');
-  const [sessions, setSessions] = useState<RemoteSession[]>(propSessions ?? []);
-  const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [userFilter, setUserFilter] = useState<string>('all');
-  const [dateFilter, setDateFilter] = useState<string>('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(loading || !propSessions);
+  const jwt = useJwtClaims();
+  // The server lists a caller's own sessions; only a platform account gets those of everyone.
+  const ofAllUsers = jwt.status === 'resolved' && jwt.claims.scope === 'system';
 
-  // Get unique users for filter
-  const uniqueUsers = useMemo(() => {
-    const users = new Map<string, { name: string; email: string }>();
-    for (const session of sessions) {
-      if (!users.has(session.userId)) {
-        users.set(session.userId, { name: session.userName, email: session.userEmail });
-      }
-    }
-    return Array.from(users.entries()).map(([id, data]) => ({ id, ...data }));
-  }, [sessions]);
+  const [filters, setFilters] = useState<SessionFilters>(NO_FILTERS);
+  const [searchText, setSearchText] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<ListPageSize>(25);
+  const [reload, setReload] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [sessions, setSessions] = useState<RemoteSession[]>([]);
+  // `for`: the filters these totals are of, so that they never stand beside other filters.
+  const [totals, setTotals] = useState<{ for: SessionFilters; total: number; stats: SessionStats } | null>(null);
+  // Everyone seen so far: a filter on one user must not take the others out of the menu.
+  const [users, setUsers] = useState<ReadonlyMap<string, string>>(new Map());
+  const requestRef = useRef(0);
 
-  // Filter sessions
-  const filteredSessions = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    const now = new Date();
+  const changeFilters = (change: Partial<SessionFilters>) => {
+    setFilters((current) => ({ ...current, ...change }));
+    setPage(1);
+  };
 
-    return sessions.filter(session => {
-      const matchesQuery = normalizedQuery.length === 0
-        ? true
-        : session.deviceHostname.toLowerCase().includes(normalizedQuery) ||
-          (session.deviceDisplayName ?? '').toLowerCase().includes(normalizedQuery) ||
-          session.userName.toLowerCase().includes(normalizedQuery) ||
-          session.userEmail.toLowerCase().includes(normalizedQuery);
-
-      const matchesType = typeFilter === 'all' ? true : session.type === typeFilter;
-
-      const matchesUser = userFilter === 'all' ? true : session.userId === userFilter;
-
-      let matchesDate = true;
-      if (dateFilter !== 'all') {
-        const sessionDate = new Date(session.createdAt);
-        const diffMs = now.getTime() - sessionDate.getTime();
-        const diffDays = diffMs / (1000 * 60 * 60 * 24);
-
-        switch (dateFilter) {
-          case 'today':
-            matchesDate = isSameUtcDate(sessionDate, now);
-            break;
-          case 'yesterday': {
-            const yesterday = new Date(now);
-            yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-            matchesDate = isSameUtcDate(sessionDate, yesterday);
-            break;
-          }
-          case 'week':
-            matchesDate = diffDays <= 7;
-            break;
-          case 'month':
-            matchesDate = diffDays <= 30;
-            break;
-        }
-      }
-
-      return matchesQuery && matchesType && matchesUser && matchesDate;
-    });
-  }, [sessions, query, typeFilter, userFilter, dateFilter]);
-
-  // Pagination
-  const totalPages = Math.ceil(filteredSessions.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedSessions = filteredSessions.slice(startIndex, startIndex + pageSize);
-
-  // Stats
-  const stats = useMemo(() => {
-    const filtered = filteredSessions;
-    const totalDuration = filtered.reduce((sum, s) => sum + (s.durationSeconds || 0), 0);
-    const avgDuration = filtered.length > 0 ? totalDuration / filtered.length : 0;
-    const totalBytes = filtered.reduce((sum, s) => sum + (s.bytesTransferred || 0), 0);
-    const byType = {
-      terminal: filtered.filter(s => s.type === 'terminal').length,
-      desktop: filtered.filter(s => s.type === 'desktop').length,
-      file_transfer: filtered.filter(s => s.type === 'file_transfer').length
-    };
-
-    return {
-      total: filtered.length,
-      totalDuration,
-      avgDuration: Math.round(avgDuration),
-      totalBytes,
-      byType
-    };
-  }, [filteredSessions]);
-
-  // Fetch sessions from API
-  const fetchSessions = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (typeFilter !== 'all') params.set('type', typeFilter);
-      if (userFilter !== 'all') params.set('userId', userFilter);
-      params.set('limit', String(limit ?? 100));
-
-      const response = await fetchWithAuth(`/remote/sessions/history?${params.toString()}`);
-
-      if (response.ok) {
-        const data = await response.json();
-        const normalized = (data.data ?? []).map((session: RemoteSessionApi) => normalizeRemoteSession(session));
-        setSessions(normalized);
-      }
-    } catch (error) {
-      console.error('Failed to fetch sessions:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [typeFilter, userFilter, limit]);
-
-  // Use prop sessions if provided
   useEffect(() => {
-    if (propSessions) {
-      setSessions(propSessions);
-      setIsLoading(loading);
-      return;
-    }
-    void fetchSessions();
-  }, [propSessions, loading, fetchSessions]);
+    const search = searchText.trim();
+    if (search === filters.search) return;
+    const timer = setTimeout(() => changeFilters({ search }), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchText, filters.search]);
+
+  useEffect(() => {
+    const request = ++requestRef.current;
+    const isCurrent = () => request === requestRef.current;
+    setIsLoading(true);
+    setError(null);
+
+    const load = async () => {
+      const params = filterQuery(filters);
+      params.set('limit', String(pageSize));
+      params.set('page', String(page));
+      const response = await fetchWithAuth(`/remote/sessions/history?${params.toString()}`);
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw loadErrorFromStatus(response.status, body);
+      if (!Array.isArray(body?.data) || typeof body.pagination?.total !== 'number' || !body.stats) {
+        throw new Error('unexpected answer for the session history');
+      }
+      if (!isCurrent()) return;
+      const rows = (body.data as RemoteSessionApi[]).map(normalizeRemoteSession);
+      setSessions(rows);
+      setTotals({ for: filters, total: body.pagination.total, stats: body.stats });
+      setUsers((known) => new Map([...known, ...rows.map((row) => [row.userId, row.userName] as const)]));
+      setIsLoading(false);
+    };
+
+    load().catch((err: unknown) => {
+      if (!isCurrent()) return;
+      const failure = loadErrorFromThrown(err);
+      if (!failure) return; // the session ended: the auth redirect handles it
+      setSessions([]);
+      setTotals(null);
+      setError(failure);
+      setIsLoading(false);
+    });
+
+    return () => {
+      requestRef.current += 1;
+    };
+  }, [filters, page, pageSize, reload]);
+
+  const stats = totals?.for === filters ? totals.stats : null;
+  const total = totals?.for === filters ? totals.total : null;
+  const isFiltered = filters !== NO_FILTERS && Object.keys(NO_FILTERS).some(
+    (key) => filters[key as keyof SessionFilters] !== NO_FILTERS[key as keyof SessionFilters],
+  );
 
   return (
     <div className={cn('rounded-lg border bg-card shadow-xs', className)}>
@@ -353,7 +309,7 @@ export default function SessionHistory({
           <div>
             <h2 className="text-lg font-semibold">{t('sessionHistory.title')}</h2>
             <p className="text-sm text-muted-foreground">
-              {t('sessionHistory.subtitle')}
+              {ofAllUsers ? t('sessionHistory.subtitleAllUsers') : t('sessionHistory.subtitle')}
             </p>
           </div>
           {onExport && (
@@ -368,37 +324,39 @@ export default function SessionHistory({
           )}
         </div>
 
-        {/* Stats Cards */}
-        <div className="mt-4 grid gap-4 sm:grid-cols-4">
+        {/* Totals of every session that matches the filters. After a failed read there are none. */}
+        {stats && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-4" data-testid="session-stats">
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.totalSessions')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{stats.total}</p>
+            <p className="mt-1 text-2xl font-bold">{formatNumber(stats.totalSessions)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.totalDuration')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{formatDuration(stats.totalDuration)}</p>
+            <p className="mt-1 text-2xl font-bold">{formatDuration(stats.totalDurationSeconds)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Clock className="h-4 w-4" />
               {t('sessionHistory.stats.averageDuration')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{formatDuration(stats.avgDuration)}</p>
+            <p className="mt-1 text-2xl font-bold">{formatDuration(stats.avgDurationSeconds)}</p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <FolderSync className="h-4 w-4" />
               {t('sessionHistory.stats.dataTransferred')}
             </div>
-            <p className="mt-1 text-2xl font-bold">{formatBytes(stats.totalBytes)}</p>
+            <p className="mt-1 text-2xl font-bold">{formatBytes(stats.totalBytesTransferred ?? undefined)}</p>
           </div>
         </div>
+        )}
       </div>
 
       {/* Filters */}
@@ -409,22 +367,18 @@ export default function SessionHistory({
             <input
               type="search"
               placeholder={t('sessionHistory.searchPlaceholder')}
-              value={query}
-              onChange={event => {
-                setQuery(event.target.value);
-                setCurrentPage(1);
-              }}
+              aria-label={t('sessionHistory.searchPlaceholder')}
+              maxLength={200}
+              value={searchText}
+              onChange={event => setSearchText(event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
 
           <FilterSelect
             label={t('sessionHistory.filters.typeFilterLabel')}
-            value={typeFilter}
-            onChange={event => {
-              setTypeFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            value={filters.type}
+            onChange={event => changeFilters({ type: event.target.value })}
             className="h-10"
           >
             <option value="all">{t('sessionHistory.filters.allTypes')}</option>
@@ -433,28 +387,24 @@ export default function SessionHistory({
             <option value="file_transfer">{t('sessionHistory.types.fileTransfer')}</option>
           </FilterSelect>
 
+          {ofAllUsers && users.size > 1 && (
           <FilterSelect
             label={t('sessionHistory.filters.userFilterLabel')}
-            value={userFilter}
-            onChange={event => {
-              setUserFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            value={filters.userId}
+            onChange={event => changeFilters({ userId: event.target.value })}
             className="h-10"
           >
             <option value="all">{t('sessionHistory.filters.allUsers')}</option>
-            {uniqueUsers.map(user => (
-              <option key={user.id} value={user.id}>{user.name}</option>
+            {Array.from(users, ([id, name]) => (
+              <option key={id} value={id}>{name}</option>
             ))}
           </FilterSelect>
+          )}
 
           <FilterSelect
             label={t('sessionHistory.filters.dateFilterLabel')}
-            value={dateFilter}
-            onChange={event => {
-              setDateFilter(event.target.value);
-              setCurrentPage(1);
-            }}
+            value={filters.date}
+            onChange={event => changeFilters({ date: event.target.value })}
             className="h-10"
           >
             <option value="all">{t('sessionHistory.filters.allTime')}</option>
@@ -466,7 +416,28 @@ export default function SessionHistory({
         </div>
       </div>
 
-      {/* Table */}
+      <StateRegion label={t('sessionHistory.title')}>
+      {error ? (
+        <div className="p-4">
+          <ErrorState
+            testId="session-history-error"
+            title={t('sessionHistory.errors.load')}
+            kind={error.kind === 'timeout' ? 'timeout' : 'error'}
+            message={error.message}
+            onRetry={error.retryable ? () => setReload((n) => n + 1) : undefined}
+          />
+        </div>
+      ) : isLoading ? (
+        <LoadingState layout="rows" columns={8} testId="session-history-loading" />
+      ) : sessions.length === 0 && isFiltered ? (
+        <NoMatchState
+          testId="session-history-no-match"
+          onClearFilters={() => {
+            setSearchText('');
+            changeFilters(NO_FILTERS);
+          }}
+        />
+      ) : (
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -482,20 +453,14 @@ export default function SessionHistory({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {isLoading ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-8 text-center">
-                  <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
-                </td>
-              </tr>
-            ) : paginatedSessions.length === 0 ? (
+            {sessions.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {t('sessionHistory.noSessions')}
                 </td>
               </tr>
             ) : (
-              paginatedSessions.map(session => {
+              sessions.map(session => {
                 const TypeIcon = sessionTypeConfig[session.type].icon;
 
                 return (
@@ -569,35 +534,22 @@ export default function SessionHistory({
           </tbody>
         </table>
       </div>
+      )}
+      </StateRegion>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between border-t px-4 py-3">
-          <p className="text-sm text-muted-foreground">
-            {t('sessionHistory.showing', { start: startIndex + 1, end: Math.min(startIndex + pageSize, filteredSessions.length), total: filteredSessions.length })}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm">
-              {t('sessionHistory.page', { current: currentPage, total: totalPages })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+      {total !== null && total > 0 && !error && (
+        <ListPager
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          pageRowCount={sessions.length}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          testId="session-history-pager"
+        />
       )}
     </div>
   );

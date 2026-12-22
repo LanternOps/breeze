@@ -726,9 +726,7 @@
       "dateFilterLabel": "Intervalo de datas"
     },
     "noSessions": "Nenhuma sessão",
-    "page": "Página {{current}} de {{total}}",
-    "searchPlaceholder": "Pesquisar por dispositivo ou usuário...",
-    "showing": "Mostrando {{start}} para {{end}} de {{total}}",
+    "searchPlaceholder": "Pesquisar por nome do dispositivo...",
     "stats": {
       "averageDuration": "Duração média",
       "dataTransferred": "Dados transferidos",
@@ -743,7 +741,7 @@
       "pending": "Pendente",
       "teardownPending": "Encerrando (aguardando o dispositivo)"
     },
-    "subtitle": "Log de auditoria de acesso remoto",
+    "subtitle": "Suas próprias sessões remotas encerradas",
     "title": "Histórico de Sessões",
     "todayAt": "Hoje {{time}}",
     "types": {
@@ -767,6 +765,10 @@
       "accessRevoked": "Acesso revogado",
       "maxDuration": "Duração máxima da sessão atingida",
       "deviceRemoved": "Dispositivo removido ou reinstalado"
+    },
+    "subtitleAllUsers": "Sessões remotas encerradas de todos os usuários",
+    "errors": {
+      "load": "Não foi possível carregar as sessões"
     }
   },
   "sessionHistoryPage": {
@@ -792,7 +794,7 @@
       "sessionInformation": "Informações da sessão",
       "timeline": "Linha do tempo"
     },
-    "subtitle": "Visualize e audite sessões de acesso remoto",
+    "subtitle": "Consulte as sessões remotas já encerradas",
     "teardownPending": "Aguardando confirmação do dispositivo",
     "title": "Histórico de Sessões",
     "viewDevice": "Ver dispositivo",

@@ -726,9 +726,7 @@
       "dateFilterLabel": "Plage de dates"
     },
     "noSessions": "Pas de sessions",
-    "page": "Page {{current}} de {{total}}",
-    "searchPlaceholder": "Rechercher par appareil ou utilisateur...",
-    "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
+    "searchPlaceholder": "Rechercher par nom d'appareil...",
     "stats": {
       "averageDuration": "Durée moyenne",
       "dataTransferred": "Données transférées",
@@ -743,7 +741,7 @@
       "pending": "En attente",
       "teardownPending": "En cours de fin (en attente de l’appareil)"
     },
-    "subtitle": "Journal d’audit d’accès à distance",
+    "subtitle": "Vos propres sessions à distance terminées",
     "title": "Historique des sessions",
     "todayAt": "Aujourd’hui {{time}}",
     "types": {
@@ -767,6 +765,10 @@
       "accessRevoked": "Accès révoqué",
       "maxDuration": "Durée maximale de session atteinte",
       "deviceRemoved": "Appareil retiré ou réinstallé"
+    },
+    "subtitleAllUsers": "Sessions à distance terminées de tous les utilisateurs",
+    "errors": {
+      "load": "Les sessions n'ont pas pu être chargées"
     }
   },
   "sessionHistoryPage": {
@@ -792,7 +794,7 @@
       "sessionInformation": "Informations sur la session",
       "timeline": "Chronologie"
     },
-    "subtitle": "Consultez et auditez les sessions d’accès à distance",
+    "subtitle": "Consulter les sessions à distance terminées",
     "teardownPending": "En attente de la confirmation de l’appareil",
     "title": "Historique des sessions",
     "viewDevice": "Dispositif de vue",

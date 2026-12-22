@@ -726,9 +726,7 @@
       "dateFilterLabel": "Date range"
     },
     "noSessions": "No Sessions",
-    "page": "Page {{current}} of {{total}}",
-    "searchPlaceholder": "Search by device or user...",
-    "showing": "Showing {{start}} to {{end}} of {{total}}",
+    "searchPlaceholder": "Search by device name...",
     "stats": {
       "averageDuration": "Average Duration",
       "dataTransferred": "Data Transferred",
@@ -743,7 +741,7 @@
       "pending": "Pending",
       "teardownPending": "Ending (awaiting device)"
     },
-    "subtitle": "Remote access audit log",
+    "subtitle": "Your own remote sessions that have ended",
     "title": "Session History",
     "todayAt": "Today {{time}}",
     "types": {
@@ -767,6 +765,10 @@
       "accessRevoked": "Access revoked",
       "maxDuration": "Maximum session duration reached",
       "deviceRemoved": "Device removed or reinstalled"
+    },
+    "subtitleAllUsers": "Ended remote sessions of all users",
+    "errors": {
+      "load": "The sessions could not be loaded"
     }
   },
   "sessionHistoryPage": {
@@ -792,7 +794,7 @@
       "sessionInformation": "Session Information",
       "timeline": "Timeline"
     },
-    "subtitle": "View and audit remote access sessions",
+    "subtitle": "Look back at remote sessions that have ended",
     "teardownPending": "Awaiting device confirmation",
     "title": "Session History",
     "viewDevice": "View Device",

@@ -726,9 +726,7 @@
       "dateFilterLabel": "Intervallo di date"
     },
     "noSessions": "Nessuna sessione",
-    "page": "Pagina {{current}} di {{total}}",
-    "searchPlaceholder": "Cerca per dispositivo o utente...",
-    "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
+    "searchPlaceholder": "Cerca per nome del dispositivo...",
     "stats": {
       "averageDuration": "Durata media",
       "dataTransferred": "Dati trasferiti",
@@ -743,7 +741,7 @@
       "pending": "In sospeso",
       "teardownPending": "In chiusura (in attesa del dispositivo)"
     },
-    "subtitle": "Registro di controllo degli accessi remoti",
+    "subtitle": "Le tue sessioni remote terminate",
     "title": "Cronologia sessioni",
     "todayAt": "Oggi {{time}}",
     "types": {
@@ -767,6 +765,10 @@
       "accessRevoked": "Accesso revocato",
       "maxDuration": "Durata massima della sessione raggiunta",
       "deviceRemoved": "Dispositivo rimosso o reinstallato"
+    },
+    "subtitleAllUsers": "Sessioni remote terminate di tutti gli utenti",
+    "errors": {
+      "load": "Impossibile caricare le sessioni"
     }
   },
   "sessionHistoryPage": {
@@ -792,7 +794,7 @@
       "sessionInformation": "Informazioni sulla sessione",
       "timeline": "Sequenza temporale"
     },
-    "subtitle": "Visualizza e controlla le sessioni di accesso remoto",
+    "subtitle": "Consulta le sessioni remote terminate",
     "teardownPending": "In attesa della conferma del dispositivo",
     "title": "Cronologia sessioni",
     "viewDevice": "Visualizza dispositivo",
