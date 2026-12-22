@@ -502,6 +502,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       setError(t('orgSettingsPage.archived.saveBlocked'));
       return false;
     }
+    // The partner can lock a field after it was edited: nothing is left to send.
+    if (Object.keys(changes).length === 0) {
+      markSaved(section, savedEdits);
+      return true;
+    }
 
     try {
       const saving = saveQueue.current.then(() =>

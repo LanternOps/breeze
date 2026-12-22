@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '../../lib/i18n';
+import { i18n } from '../../lib/i18n';
 
 import OrgSecuritySettings from './OrgSecuritySettings';
 import { fetchWithAuth } from '../../stores/auth';
@@ -80,6 +80,47 @@ describe('OrgSecuritySettings: saves only what was edited', () => {
       />,
     );
     expect(screen.getAllByRole('checkbox').map((el) => (el as HTMLInputElement).checked)).toEqual([true, true, false]);
+  });
+
+  it('locks both sign-in methods when the partner sets them, and shows one it does not name as allowed', () => {
+    const onDirty = vi.fn();
+    const onSave = vi.fn();
+    render(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={{ minLength: 12, allowedMethods: { totp: false, sms: true } }} onDirty={onDirty} onSave={onSave}
+        locked={['security.allowedMethods']}
+        effective={{ allowedMethods: { sms: false } }}
+      />,
+    );
+    const totp = screen.getByRole('checkbox', { name: /authenticator/i });
+    const sms = screen.getByRole('checkbox', { name: /sms/i });
+    expect(totp).toBeDisabled();
+    expect(sms).toBeDisabled();
+    expect(totp).toBeChecked();
+    expect(sms).not.toBeChecked();
+    expect(screen.getAllByText(i18n.t('settings:orgSecuritySettings.managedByPartner'))).toHaveLength(1);
+
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
+  });
+
+  it('leaves out a field that the partner locked after it was edited', async () => {
+    const onSave = vi.fn(async () => true);
+    const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /sms/i }));
+    fireEvent.change(field('4'), { target: { value: '9' } });
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    rerender(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={stored} onSave={onSave}
+        locked={['security.allowedMethods', 'security.maxSessions']}
+        effective={{ allowedMethods: { totp: true, sms: true }, maxSessions: 2 }}
+      />,
+    );
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
+    await waitFor(() => expect(button()).toBeDisabled());
   });
 
   it('reports an edit and a save of the certificate policy apart from the rest of the card', async () => {

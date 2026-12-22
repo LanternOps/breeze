@@ -11,7 +11,7 @@ type SecurityData = {
   complexity?: string;
   expirationDays?: number;
   requireMfa?: boolean;
-  allowedMethods?: { totp: boolean; sms: boolean };
+  allowedMethods?: { totp?: boolean; sms?: boolean };
   sessionTimeout?: number;
   maxSessions?: number;
   ipAllowlist?: string;
@@ -62,7 +62,8 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
     ...Object.fromEntries(Object.entries(effective ?? {}).filter(([field, value]) => isLocked(field) && value !== undefined)),
   };
   const { minLength, complexity, expirationDays, requireMfa, maxSessions, ipAllowlist } = shown;
-  const allowedMethods = shown.allowedMethods ?? defaultSecurity.allowedMethods!;
+  // A method that is not named is allowed, also in the partner's own rule.
+  const allowedMethods = { ...defaultSecurity.allowedMethods!, ...shown.allowedMethods };
   // #6111 — the org record is read raw: a legacy value above the ceiling shows as the ceiling.
   const sessionTimeout = Math.min(SESSION_TIMEOUT_MAX_MINUTES, shown.sessionTimeout ?? 60);
 
@@ -74,10 +75,12 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
   const [mtlsSuccess, setMtlsSuccess] = useState(false);
 
   const handleSave = () => form.save((changes) => onSave?.({
-    ...changes,
+    // The partner can lock a field after it was edited here; sent along, it
+    // would get the whole save refused.
+    ...Object.fromEntries(Object.entries(changes).filter(([field]) => !isLocked(field))),
     // A cleared input reads as 0; the API rejects <1 and >720, so fall back to
     // the default / clamp rather than submit a value that fails the whole save.
-    ...(typeof changes.sessionTimeout === 'number'
+    ...(typeof changes.sessionTimeout === 'number' && !isLocked('sessionTimeout')
       ? { sessionTimeout: Math.min(SESSION_TIMEOUT_MAX_MINUTES, Math.max(1, changes.sessionTimeout || 60)) }
       : {}),
   }));
@@ -217,13 +220,14 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
           {isLocked('requireMfa') && (
             <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
           )}
-          <div className="space-y-2">
+          <div className={`space-y-2 ${isLocked('allowedMethods') ? 'opacity-60' : ''}`}>
             <p className="text-xs font-medium uppercase text-muted-foreground">{t('orgSecuritySettings.mfa.allowedMethods')}</p>
             <label className="flex items-center justify-between gap-4 text-sm">
               <span>{t('orgSecuritySettings.mfa.totp')}</span>
               <input
                 type="checkbox"
                 checked={allowedMethods.totp}
+                disabled={isLocked('allowedMethods')}
                 onChange={event => {
                   form.edit({ allowedMethods: { totp: event.target.checked } });
                 }}
@@ -235,6 +239,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               <input
                 type="checkbox"
                 checked={allowedMethods.sms}
+                disabled={isLocked('allowedMethods')}
                 onChange={event => {
                   form.edit({ allowedMethods: { sms: event.target.checked } });
                 }}
@@ -242,6 +247,9 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               />
             </label>
           </div>
+          {isLocked('allowedMethods') && (
+            <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgSecuritySettings.managedByPartner')}</span>
+          )}
         </div>
       </div>
 

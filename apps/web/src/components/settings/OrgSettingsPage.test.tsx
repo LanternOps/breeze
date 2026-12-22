@@ -1344,4 +1344,18 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     await act(async () => { card().onMtlsSaved(); });
     await waitFor(() => expect(unsaved()).toBe(false));
   });
+
+  it('a save in which nothing is left to send makes no request and leaves nothing unsaved', async () => {
+    window.location.hash = '#security';
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const card = () => securityProps.at(-1) as unknown as { onDirty: () => void; onSave: (changes: object) => Promise<boolean> };
+    act(() => card().onDirty());
+    expect(unsaved()).toBe(true);
+    let stored: boolean | undefined;
+    await act(async () => { stored = await card().onSave({}); });
+    expect(stored).toBe(true);
+    expect(patches()).toEqual([]);
+    expect(unsaved()).toBe(false);
+  });
 });
