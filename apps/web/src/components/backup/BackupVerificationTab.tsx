@@ -100,6 +100,8 @@ export default function BackupVerificationTab({
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [triggering, setTriggering] = useState<VerificationType | null>(null);
+  // The device on screen: an answer for another one comes too late.
+  const shownDevice = useRef(deviceId);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -110,6 +112,9 @@ export default function BackupVerificationTab({
       ]);
 
       const vPayload = vRes.ok ? await vRes.json() : null;
+      const rPayload = rRes.ok ? await rRes.json() : null;
+      if (shownDevice.current !== deviceId) return;
+
       // After a failed read, what is already on screen stays.
       if (vPayload && vPayload.readFailed !== true) {
         setVerifications(Array.isArray(vPayload.data) ? vPayload.data : []);
@@ -118,7 +123,6 @@ export default function BackupVerificationTab({
         setHistoryError(vRes.ok ? '' : `HTTP ${vRes.status}`);
       }
 
-      const rPayload = rRes.ok ? await rRes.json() : null;
       const devices = rPayload?.data?.devices ?? rPayload?.data ?? [];
       const match = Array.isArray(devices)
         ? devices.find((d: Readiness) => d.deviceId === deviceId)
@@ -130,16 +134,26 @@ export default function BackupVerificationTab({
         setReadinessError(rRes.ok ? '' : `HTTP ${rRes.status}`);
       }
     } catch (err) {
+      if (shownDevice.current !== deviceId) return;
       console.error('[BackupVerificationTab] fetchData:', err);
       const message = friendlyFetchError(err);
       setHistoryError(message);
       setReadinessError(message);
     } finally {
-      setLoading(false);
+      if (shownDevice.current === deviceId) setLoading(false);
     }
   }, [deviceId]);
 
   useEffect(() => {
+    if (shownDevice.current !== deviceId) {
+      shownDevice.current = deviceId;
+      setVerifications([]);
+      setReadiness(null);
+      setHistoryError(null);
+      setReadinessError(null);
+      setError(undefined);
+      setLoading(true);
+    }
     fetchData();
   }, [fetchData]);
 

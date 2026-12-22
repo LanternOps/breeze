@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
@@ -95,6 +95,23 @@ describe('BackupVerificationTab', () => {
     const before = fetchMock.mock.calls.length;
     fireEvent.click(screen.getByTestId('verification-history-error-retry'));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('shows nothing of one device under another, also when its answer comes late', async () => {
+    const other = '22222222-2222-2222-2222-222222222222';
+    let late!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes(other)) return makeJsonResponse({ data: [], readFailed: true });
+      if (url.includes('/verifications')) return new Promise<Response>((resolve) => { late = resolve; });
+      return makeJsonResponse(mockReadiness);
+    });
+    const { rerender } = render(<BackupVerificationTab deviceId={deviceId} />);
+    rerender(<BackupVerificationTab deviceId={other} />);
+    await screen.findByTestId('verification-history-error');
+    await act(async () => late(makeJsonResponse({ data: mockVerifications })));
+    expect(screen.queryByText('Passed')).toBeNull();
+    expect(screen.queryByText('88')).toBeNull();
   });
 
   it('keeps the history on screen when a refresh could not read it', async () => {
