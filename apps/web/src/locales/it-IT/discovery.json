@@ -155,7 +155,6 @@
       "loadProfileDetails": "Impossibile caricare i dettagli del profilo",
       "loadProfileDetailsHttp": "Impossibile caricare i dettagli del profilo (HTTP {{status}})",
       "profileDeletedRefresh": "Questo profilo potrebbe essere stato eliminato. Aggiorna la pagina.",
-      "profileDetailsUnavailable": "Endpoint dei dettagli del profilo non disponibile. Le credenziali SNMP potrebbero non essere state caricate.",
       "runProfile": "Impossibile eseguire il profilo di rilevamento \"{{name}}\"",
       "saveProfile": "Impossibile salvare il profilo",
       "selectSite": "Seleziona un sito per questo profilo di rilevamento.",
@@ -242,7 +241,9 @@
       "hourly": "Ogni ora",
       "interval": "Intervallo personalizzato",
       "monthly": "Mensile",
-      "weekly": "Settimanale"
+      "weekly": "Settimanale",
+      "manual": "Manuale (solo se avviata a mano)",
+      "stored": "Mantieni: {{schedule}}"
     },
     "days": {
       "monday": "Lunedì",
@@ -294,11 +295,15 @@
     },
     "schedule": {
       "description": "Imposta quando devono essere eseguiti i processi di rilevamento.",
-      "title": "Pianificazione"
+      "title": "Pianificazione",
+      "manualHelp": "Questo profilo non ha una pianificazione. Esegue la scansione solo quando qualcuno la avvia.",
+      "storedHelp": "La pianificazione salvata è {{schedule}}. Questo modulo non ha campi per rappresentarla. Resta invariata finché non scegli un’altra frequenza."
     },
     "snmp": {
       "description": "Credenziali utilizzate per le sonde di rilevamento SNMP.",
-      "title": "Impostazioni SNMP"
+      "title": "Impostazioni SNMP",
+      "reentry": "Questo profilo eseguirà la scansione di indirizzi che prima non includeva. Inserisci di nuovo i segreti SNMP salvati, oppure rimuovili, prima di salvare.",
+      "reentryElsewhere": "Questo profilo eseguirà la scansione di indirizzi che prima non includeva, quindi i segreti SNMP salvati vanno inseriti di nuovo. Per alcuni di essi questo modulo non ha un campo: modifica le sottoreti o la sede tramite l’API, insieme ai segreti."
     },
     "subnetsHelp": "Inserisci intervalli CIDR separati da virgole o su righe distinte.",
     "validation": {
@@ -329,7 +334,34 @@
       "pinned": "Le scansioni vengono eseguite solo da questo agente. Se è offline, la scansione non riesce invece di usare un altro agente.",
       "loadError": "Impossibile caricare gli agenti di questa sede. La selezione automatica è ancora disponibile."
     },
-    "subnetTopologyNote": "Le sottoreti indicate qui identificano anche le reti di questa sede nella mappa della topologia."
+    "subnetTopologyNote": "Le sottoreti indicate qui identificano anche le reti di questa sede nella mappa della topologia.",
+    "secret": {
+      "stored": "Salvato",
+      "communitiesStored_one": "{{count}} salvata",
+      "communitiesStored_other": "{{count}} salvate",
+      "replace": "Sostituisci",
+      "remove": "Rimuovi",
+      "keep": "Mantieni ciò che è salvato",
+      "willBeRemoved": "Ciò che è salvato verrà rimosso al salvataggio.",
+      "onePerLine": "Una per riga. Ogni scansione le prova in questo ordine."
+    },
+    "kept": {
+      "title": "Impostazioni non mostrate in questo modulo",
+      "help": "Questo profilo ha anche queste impostazioni. Restano invariate quando salvi.",
+      "paused": "In pausa: la pianificazione non viene eseguita",
+      "description": "Descrizione",
+      "methods": "Altri metodi di rilevamento: {{methods}}",
+      "excludeIps": "Indirizzi esclusi: {{addresses}}",
+      "portRanges": "Intervalli di porte",
+      "network": "Limitato a una rete appresa",
+      "deepScan": "Scansione approfondita",
+      "identifyOs": "Rilevamento del sistema operativo",
+      "resolveHostnames": "Risoluzione dei nomi host",
+      "timeout": "Limite di tempo della scansione",
+      "concurrency": "Numero di indirizzi analizzati contemporaneamente",
+      "severalLogins": "Più accessi SNMP, provati uno dopo l’altro",
+      "loginFields": "Altri campi dell’accesso SNMP: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {

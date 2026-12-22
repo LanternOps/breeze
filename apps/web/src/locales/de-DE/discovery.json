@@ -155,7 +155,6 @@
       "loadProfileDetails": "Profildetails konnten nicht geladen werden",
       "loadProfileDetailsHttp": "Profildetails konnten nicht geladen werden (HTTP {{status}})",
       "profileDeletedRefresh": "Dieses Profil wurde möglicherweise gelöscht. Bitte aktualisieren Sie die Seite.",
-      "profileDetailsUnavailable": "Profildetail-Endpunkt nicht verfügbar. SNMP Zugangsdaten können möglicherweise nicht geladen werden.",
       "runProfile": "Das Erkennungsprofil „{{name}}“ konnte nicht ausgeführt werden.",
       "saveProfile": "Profil konnte nicht gespeichert werden",
       "selectSite": "Bitte wählen Sie eine Standort für dieses Discovery-Profil aus.",
@@ -242,7 +241,9 @@
       "hourly": "Stündlich",
       "interval": "Benutzerdefiniertes Intervall",
       "monthly": "Monatlich",
-      "weekly": "Wöchentlich"
+      "weekly": "Wöchentlich",
+      "manual": "Manuell (nur bei Start von Hand)",
+      "stored": "Beibehalten: {{schedule}}"
     },
     "days": {
       "monday": "Montag",
@@ -294,11 +295,15 @@
     },
     "schedule": {
       "description": "Legen Sie fest, wann Erkennungsjobs ausgeführt werden sollen.",
-      "title": "Zeitplan"
+      "title": "Zeitplan",
+      "manualHelp": "Dieses Profil hat keinen Zeitplan. Es scannt nur, wenn jemand es startet.",
+      "storedHelp": "Der gespeicherte Zeitplan ist {{schedule}}. Dieses Formular hat keine Felder dafür. Er bleibt unverändert, solange Sie kein anderes Intervall wählen."
     },
     "snmp": {
       "description": "Anmeldeinformationen, die für SNMP Discovery-Probes verwendet werden.",
-      "title": "SNMP Einstellungen"
+      "title": "SNMP Einstellungen",
+      "reentry": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Geben Sie die gespeicherten SNMP-Geheimnisse vor dem Speichern erneut ein oder entfernen Sie sie.",
+      "reentryElsewhere": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Daher müssen die gespeicherten SNMP-Geheimnisse erneut eingegeben werden. Für einige davon hat dieses Formular kein Feld: Ändern Sie die Subnetze oder den Standort zusammen mit den Geheimnissen über die API."
     },
     "subnetsHelp": "Geben Sie CIDR Bereiche ein, getrennt durch Kommas oder Zeilenumbrüche.",
     "validation": {
@@ -329,7 +334,34 @@
       "pinned": "Scans laufen nur über diesen Agenten. Ist er offline, schlägt der Scan fehl, statt einen anderen Agenten zu verwenden.",
       "loadError": "Die Agenten dieses Standorts konnten nicht geladen werden. Die automatische Auswahl ist weiterhin verfügbar."
     },
-    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte."
+    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte.",
+    "secret": {
+      "stored": "Gespeichert",
+      "communitiesStored_one": "{{count}} gespeichert",
+      "communitiesStored_other": "{{count}} gespeichert",
+      "replace": "Ersetzen",
+      "remove": "Entfernen",
+      "keep": "Gespeichertes beibehalten",
+      "willBeRemoved": "Das Gespeicherte wird beim Speichern entfernt.",
+      "onePerLine": "Eine pro Zeile. Jeder Scan probiert sie in dieser Reihenfolge."
+    },
+    "kept": {
+      "title": "Einstellungen, die dieses Formular nicht zeigt",
+      "help": "Dieses Profil hat auch diese Einstellungen. Sie bleiben beim Speichern unverändert.",
+      "paused": "Pausiert: Der Zeitplan wird nicht ausgeführt",
+      "description": "Beschreibung",
+      "methods": "Weitere Erkennungsmethoden: {{methods}}",
+      "excludeIps": "Ausgeschlossene Adressen: {{addresses}}",
+      "portRanges": "Portbereiche",
+      "network": "Auf ein gelerntes Netzwerk begrenzt",
+      "deepScan": "Tiefenscan",
+      "identifyOs": "Betriebssystemerkennung",
+      "resolveHostnames": "Hostnamenauflösung",
+      "timeout": "Zeitlimit für den Scan",
+      "concurrency": "Anzahl gleichzeitig gescannter Adressen",
+      "severalLogins": "Mehrere SNMP-Anmeldungen, die nacheinander probiert werden",
+      "loginFields": "Weitere Felder der SNMP-Anmeldung: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {

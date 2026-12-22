@@ -155,7 +155,6 @@
       "loadProfileDetails": "Impossible de charger les détails du profil",
       "loadProfileDetailsHttp": "Impossible de charger les détails du profil (HTTP {{status}})",
       "profileDeletedRefresh": "Ce profil a peut-être été supprimé. Veuillez actualiser la page.",
-      "profileDetailsUnavailable": "Le point de terminaison des détails du profil est indisponible. Les identifiants SNMP peuvent ne pas être chargés.",
       "runProfile": "Impossible d’exécuter le profil de découverte « {{name}} »",
       "saveProfile": "Impossible d’enregistrer le profil",
       "selectSite": "Veuillez sélectionner un site pour ce profil de découverte.",
@@ -242,7 +241,9 @@
       "hourly": "À l’heure",
       "interval": "Intervalle personnalisé",
       "monthly": "Mensuelle",
-      "weekly": "Hebdomadaire"
+      "weekly": "Hebdomadaire",
+      "manual": "Manuel (uniquement lancé à la main)",
+      "stored": "Conserver : {{schedule}}"
     },
     "days": {
       "monday": "Lundi",
@@ -294,11 +295,15 @@
     },
     "schedule": {
       "description": "Définissez quand les travaux de découverte doivent s’exécuter.",
-      "title": "Calendrier"
+      "title": "Calendrier",
+      "manualHelp": "Ce profil n'a pas de planification. Il n'analyse que lorsque quelqu'un le lance.",
+      "storedHelp": "La planification enregistrée est {{schedule}}. Ce formulaire n'a pas de champs pour elle. Elle reste telle quelle tant que vous ne choisissez pas une autre fréquence."
     },
     "snmp": {
       "description": "Identifiants utilisés pour les interrogations de découverte SNMP.",
-      "title": "Paramètres SNMP"
+      "title": "Paramètres SNMP",
+      "reentry": "Ce profil analysera des adresses qu'il n'analysait pas auparavant. Saisissez de nouveau ses secrets SNMP enregistrés, ou supprimez-les, avant d'enregistrer.",
+      "reentryElsewhere": "Ce profil analysera des adresses qu'il n'analysait pas auparavant : ses secrets SNMP enregistrés doivent donc être saisis de nouveau. Ce formulaire n'a pas de champ pour certains d'entre eux : modifiez les sous-réseaux ou le site via l'API, en même temps que les secrets."
     },
     "subnetsHelp": "Entrez les plages CIDR séparées par des virgules ou de nouvelles lignes.",
     "validation": {
@@ -329,7 +334,34 @@
       "pinned": "Les analyses s'exécutent uniquement depuis cet agent. S'il est hors ligne, l'analyse échoue au lieu d'utiliser un autre agent.",
       "loadError": "Impossible de charger les agents de ce site. La sélection automatique reste disponible."
     },
-    "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie."
+    "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie.",
+    "secret": {
+      "stored": "Enregistré",
+      "communitiesStored_one": "{{count}} enregistrée",
+      "communitiesStored_other": "{{count}} enregistrées",
+      "replace": "Remplacer",
+      "remove": "Supprimer",
+      "keep": "Conserver ce qui est enregistré",
+      "willBeRemoved": "Ce qui est enregistré sera supprimé lors de l'enregistrement.",
+      "onePerLine": "Une par ligne. Chaque analyse les essaie dans cet ordre."
+    },
+    "kept": {
+      "title": "Paramètres que ce formulaire n’affiche pas",
+      "help": "Ce profil a aussi ces paramètres. Ils restent tels quels lors de l'enregistrement.",
+      "paused": "En pause : la planification ne s'exécute pas",
+      "description": "Description",
+      "methods": "Autres méthodes de découverte : {{methods}}",
+      "excludeIps": "Adresses exclues : {{addresses}}",
+      "portRanges": "Plages de ports",
+      "network": "Limité à un réseau appris",
+      "deepScan": "Analyse approfondie",
+      "identifyOs": "Détection du système d'exploitation",
+      "resolveHostnames": "Résolution des noms d'hôte",
+      "timeout": "Délai maximal de l'analyse",
+      "concurrency": "Nombre d'adresses analysées à la fois",
+      "severalLogins": "Plusieurs connexions SNMP, essayées l’une après l’autre",
+      "loginFields": "Autres champs de la connexion SNMP : {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {

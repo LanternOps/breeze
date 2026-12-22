@@ -6,7 +6,16 @@ import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import DiscoveryProfileList, { type DiscoveryProfile, type DiscoveryProfileStatus } from './DiscoveryProfileList';
-import DiscoveryProfileForm, { type DiscoveryProfileFormValues, type DiscoverySchedule, type SnmpSettings, type ProfileAlertSettings, type ScanAgentOption, defaultAlertSettings } from './DiscoveryProfileForm';
+import DiscoveryProfileForm, { type DiscoveryProfileFormValues, type ScanAgentOption } from './DiscoveryProfileForm';
+import {
+  newProfileBody,
+  parseSimpleCron,
+  profilePatch,
+  profileToForm,
+  storedProfileFacts,
+  type ApiDiscoveryProfile,
+  type ApiDiscoverySchedule,
+} from './discoveryProfileEdit';
 import DiscoveryJobList from './DiscoveryJobList';
 import DiscoveredAssetList, { mapAsset, toDetail } from './DiscoveredAssetList';
 import AssetDetailModal, { type AssetDetail } from './AssetDetailModal';
@@ -37,25 +46,6 @@ const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: (hash) => parseDiscoveryHash(hash).siteId,
   withoutSite: (hash) => parseDiscoveryHash(hash).tab,
   keepAcrossOrgSwitch: (hash) => formatDiscoveryHash(parseDiscoveryHash(hash)),
-};
-
-type ApiDiscoverySchedule = {
-  type: 'manual' | 'cron' | 'interval';
-  cron?: string;
-  intervalMinutes?: number;
-  timezone?: string;
-};
-
-type ApiSnmpCredentials = {
-  version?: string;
-  port?: number;
-  timeout?: number;
-  retries?: number;
-  username?: string;
-  authProtocol?: string;
-  authPassphrase?: string;
-  privacyProtocol?: string;
-  privacyPassphrase?: string;
 };
 
 type ProfileAssetMoveSummary = {
@@ -96,122 +86,7 @@ function composeProfileSavedToast(
   return parts.join(' ');
 }
 
-type ApiDiscoveryProfile = {
-  id: string;
-  name: string;
-  siteId: string;
-  subnets: string[];
-  methods: string[];
-  schedule?: ApiDiscoverySchedule;
-  snmpCommunities?: string[];
-  snmpCredentials?: ApiSnmpCredentials | null;
-  alertSettings?: ProfileAlertSettings | null;
-  /** #7969: pinned scan agent (devices.id); null = automatic selection. */
-  pinnedDeviceId?: string | null;
-  lastRunAt?: string | null;
-  createdAt?: string;
-  updatedAt?: string;
-};
-
-const fallbackSchedule: DiscoverySchedule = {
-  cadence: 'daily',
-  intervalHours: 1,
-  intervalMinutes: 60,
-  time: '02:00',
-  dayOfWeek: 'Monday',
-  dayOfMonth: '1',
-  timezone: 'UTC'
-};
-
-const dayLabels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-function parseDayOfWeek(value: string) {
-  const normalized = value.trim().toUpperCase();
-  if (/^\d+$/.test(normalized)) {
-    const index = Number(normalized);
-    const map: Record<number, string> = {
-      0: 'Sunday',
-      1: 'Monday',
-      2: 'Tuesday',
-      3: 'Wednesday',
-      4: 'Thursday',
-      5: 'Friday',
-      6: 'Saturday',
-      7: 'Sunday'
-    };
-    return map[index] ?? 'Monday';
-  }
-
-  const shortMap: Record<string, string> = {
-    SUN: 'Sunday',
-    MON: 'Monday',
-    TUE: 'Tuesday',
-    WED: 'Wednesday',
-    THU: 'Thursday',
-    FRI: 'Friday',
-    SAT: 'Saturday'
-  };
-
-  return shortMap[normalized] ?? 'Monday';
-}
-
-function parseCronSchedule(cron?: string) {
-  if (!cron) return null;
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length < 2) return null;
-
-  const [minute, hour, dayOfMonth = '*', _month = '*', dayOfWeek = '*'] = parts;
-  const safeHour = hour.padStart(2, '0');
-  const safeMinute = minute.padStart(2, '0');
-  const time = `${safeHour}:${safeMinute}`;
-
-  if (dayOfMonth !== '*' && dayOfMonth !== '?') {
-    return { cadence: 'monthly' as const, time, dayOfMonth };
-  }
-
-  if (dayOfWeek !== '*' && dayOfWeek !== '?') {
-    return { cadence: 'weekly' as const, time, dayOfWeek: parseDayOfWeek(dayOfWeek) };
-  }
-
-  return { cadence: 'daily' as const, time };
-}
-
-function scheduleToForm(schedule?: ApiDiscoverySchedule): DiscoverySchedule {
-  if (!schedule) return { ...fallbackSchedule };
-  if (schedule.type === 'cron') {
-    const parsed = parseCronSchedule(schedule.cron);
-    if (parsed) {
-      return {
-        ...fallbackSchedule,
-        ...parsed,
-        timezone: schedule.timezone?.trim() || fallbackSchedule.timezone,
-        dayOfWeek: parsed.cadence === 'weekly' ? parsed.dayOfWeek : fallbackSchedule.dayOfWeek,
-        dayOfMonth: parsed.cadence === 'monthly' ? parsed.dayOfMonth : fallbackSchedule.dayOfMonth
-      };
-    }
-  }
-
-  if (schedule.type === 'interval' && schedule.intervalMinutes) {
-    if (schedule.intervalMinutes % 60 !== 0) {
-      return {
-        ...fallbackSchedule,
-        cadence: 'interval',
-        intervalMinutes: Math.max(1, schedule.intervalMinutes)
-      };
-    }
-
-    return {
-      ...fallbackSchedule,
-      cadence: 'hourly',
-      intervalMinutes: schedule.intervalMinutes,
-      intervalHours: Math.max(1, Math.round(schedule.intervalMinutes / 60))
-    };
-  }
-
-  return { ...fallbackSchedule };
-}
-
-function scheduleToDisplay(schedule: ApiDiscoverySchedule | undefined, t: TFunction): { label: string; status: DiscoveryProfileStatus } {
+function scheduleToDisplay(schedule: ApiDiscoverySchedule | null | undefined, t: TFunction): { label: string; status: DiscoveryProfileStatus } {
   if (!schedule) return { label: t('discoveryPage.schedule.manual'), status: 'draft' };
 
   if (schedule.type === 'manual') {
@@ -227,7 +102,7 @@ function scheduleToDisplay(schedule: ApiDiscoverySchedule | undefined, t: TFunct
     return { label: minutes ? t('discoveryPage.schedule.everyMinutes', { count: minutes }) : t('discoveryPage.schedule.interval'), status: 'active' };
   }
 
-  const parsed = parseCronSchedule(schedule.cron);
+  const parsed = parseSimpleCron(schedule.cron);
   if (!parsed) {
     return { label: schedule.cron ? t('discoveryPage.schedule.cronValue', { cron: schedule.cron }) : t('discoveryPage.schedule.cron'), status: 'active' };
   }
@@ -240,35 +115,6 @@ function scheduleToDisplay(schedule: ApiDiscoverySchedule | undefined, t: TFunct
     default:
       return { label: t('discoveryPage.schedule.daily', { time: parsed.time }), status: 'active' };
   }
-}
-
-function formScheduleToApi(schedule: DiscoverySchedule): ApiDiscoverySchedule {
-  if (schedule.cadence === 'interval') {
-    const intervalMinutes = Math.max(1, schedule.intervalMinutes ?? 30);
-    return { type: 'interval', intervalMinutes };
-  }
-
-  if (schedule.cadence === 'hourly') {
-    const intervalHours = Math.max(1, schedule.intervalHours ?? 1);
-    return { type: 'interval', intervalMinutes: intervalHours * 60 };
-  }
-
-  const [hour, minute] = schedule.time.split(':');
-  const safeHour = (hour ?? '00').padStart(2, '0');
-  const safeMinute = (minute ?? '00').padStart(2, '0');
-
-  let cron = `${safeMinute} ${safeHour} * * *`;
-  if (schedule.cadence === 'weekly') {
-    const dayIndex = dayLabels.findIndex(day => day === schedule.dayOfWeek);
-    cron = `${safeMinute} ${safeHour} * * ${dayIndex >= 0 ? dayIndex : 1}`;
-  }
-  if (schedule.cadence === 'monthly') {
-    const parsedDay = Number(schedule.dayOfMonth ?? '1');
-    const safeDay = Number.isFinite(parsedDay) ? Math.min(28, Math.max(1, Math.trunc(parsedDay))) : 1;
-    cron = `${safeMinute} ${safeHour} ${safeDay} * *`;
-  }
-
-  return { type: 'cron', cron, timezone: schedule.timezone || 'UTC' };
 }
 
 function formatRelativeTime(isoDate: string, t: TFunction): string {
@@ -488,37 +334,14 @@ export default function DiscoveryPage() {
 
   const siteOptions = useMemo(() => sites.map(s => ({ id: s.id, name: s.name })), [sites]);
 
-  const formInitialValues = useMemo<DiscoveryProfileFormValues | undefined>(() => {
-    if (!editingProfile) return undefined;
-
-    const creds = editingProfile.snmpCredentials;
-    const community = editingProfile.snmpCommunities?.[0] ?? 'public';
-    const version = (creds?.version === 'v3' ? 'v3' : 'v2c') as SnmpSettings['version'];
-
-    const snmp: SnmpSettings = {
-      version,
-      community,
-      port: creds?.port ?? 161,
-      timeout: creds?.timeout ?? 2000,
-      retries: creds?.retries ?? 1,
-      username: creds?.username ?? '',
-      authProtocol: (creds?.authProtocol === 'md5' ? 'md5' : 'sha') as SnmpSettings['authProtocol'],
-      authPassphrase: creds?.authPassphrase ?? '',
-      privacyProtocol: (creds?.privacyProtocol === 'des' ? 'des' : 'aes') as SnmpSettings['privacyProtocol'],
-      privacyPassphrase: creds?.privacyPassphrase ?? ''
-    };
-
-    return {
-      name: editingProfile.name,
-      siteId: editingProfile.siteId ?? '',
-      subnets: editingProfile.subnets ?? [],
-      methods: editingProfile.methods ?? [],
-      schedule: scheduleToForm(editingProfile.schedule),
-      snmp,
-      alertSettings: editingProfile.alertSettings ?? defaultAlertSettings,
-      pinnedDeviceId: editingProfile.pinnedDeviceId ?? ''
-    };
-  }, [editingProfile]);
+  const formInitialValues = useMemo<DiscoveryProfileFormValues | undefined>(
+    () => (editingProfile ? profileToForm(editingProfile) : undefined),
+    [editingProfile]
+  );
+  const storedFacts = useMemo(
+    () => (editingProfile ? storedProfileFacts(editingProfile, t) : undefined),
+    [editingProfile, t]
+  );
 
   const handleSubmitProfile = async (values: DiscoveryProfileFormValues) => {
     setSavingProfile(true);
@@ -530,54 +353,33 @@ export default function DiscoveryPage() {
       return;
     }
 
+    // A stored login is asked for a user name or a passphrase only when that is what was changed.
+    const before = formInitialValues?.snmp;
     if (values.snmp.version === 'v3') {
-      if (!values.snmp.username?.trim()) {
+      const newLogin = before?.version !== 'v3';
+      if (!values.snmp.username.trim() && (newLogin || before.username !== values.snmp.username)) {
         setProfileFormError(t('discoveryPage.errors.snmpUsername'));
         setSavingProfile(false);
         return;
       }
-      if (!values.snmp.authPassphrase?.trim()) {
+      if (values.snmp.authPassphrase?.trim() === '' && (newLogin || before.authPassphrase !== values.snmp.authPassphrase)) {
         setProfileFormError(t('discoveryPage.errors.snmpAuthPassphrase'));
         setSavingProfile(false);
         return;
       }
     }
 
+    const payload = editingProfile
+      ? profilePatch(editingProfile, values)
+      : { ...newProfileBody(values), ...(currentOrgId ? { orgId: currentOrgId } : {}) };
+    if (editingProfile && Object.keys(payload).length === 0) {
+      setSavingProfile(false);
+      setEditingProfile(null);
+      setIsProfileModalOpen(false);
+      return;
+    }
+
     try {
-      const snmpCommunities = values.snmp.version === 'v2c' ? [values.snmp.community] : [];
-
-      const snmpCredentials: Record<string, unknown> = {
-        version: values.snmp.version,
-        port: values.snmp.port,
-        timeout: values.snmp.timeout,
-        retries: values.snmp.retries
-      };
-
-      if (values.snmp.version === 'v3') {
-        snmpCredentials.username = values.snmp.username;
-        snmpCredentials.authProtocol = values.snmp.authProtocol;
-        snmpCredentials.authPassphrase = values.snmp.authPassphrase;
-        snmpCredentials.privacyProtocol = values.snmp.privacyProtocol;
-        snmpCredentials.privacyPassphrase = values.snmp.privacyPassphrase;
-      }
-
-      const payload = {
-        name: values.name,
-        subnets: values.subnets,
-        methods: values.methods,
-        schedule: formScheduleToApi(values.schedule),
-        siteId: values.siteId,
-        snmpCommunities,
-        snmpCredentials,
-        alertSettings: values.alertSettings,
-        // #7969: '' (Automatic) clears the pin.
-        pinnedDeviceId: values.pinnedDeviceId || null,
-        // Edit only: the API moves the assets this profile discovered along
-        // with the site change when this is true (ignored if the site is unchanged).
-        ...(editingProfile ? { moveDiscoveredAssets: values.moveDiscoveredAssets === true } : {}),
-        ...(currentOrgId ? { orgId: currentOrgId } : {})
-      };
-
       const url = editingProfile
         ? `/discovery/profiles/${editingProfile.id}`
         : '/discovery/profiles';
@@ -714,15 +516,8 @@ export default function DiscoveryPage() {
       const response = await fetchWithAuth(`/discovery/profiles/${profile.id}`);
       if (!response.ok) {
         if (response.status === 404) {
-          // Detail endpoint not available; fall back to list data with warning
-          const match = profiles.find(item => item.id === profile.id);
-          if (!match) {
-            setProfilesError(t('discoveryPage.errors.profileDeletedRefresh'));
-            return;
-          }
-          setEditingProfile(match);
-          setProfilesError(t('discoveryPage.errors.profileDetailsUnavailable'));
-          setIsProfileModalOpen(true);
+          // Never the list row instead: it carries no SNMP settings, so the form would call them unset.
+          setProfilesError(t('discoveryPage.errors.profileDeletedRefresh'));
           return;
         }
         const errData = await response.json().catch(() => null);
@@ -930,6 +725,7 @@ export default function DiscoveryPage() {
             <div className="mt-5 max-h-[calc(100vh-12rem)] overflow-y-auto pr-1">
               <DiscoveryProfileForm
                 initialValues={formInitialValues}
+                stored={storedFacts}
                 sites={siteOptions}
                 onSubmit={handleSubmitProfile}
                 onCancel={handleCloseProfileModal}

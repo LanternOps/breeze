@@ -155,7 +155,6 @@
       "loadProfileDetails": "No se pudieron cargar los detalles del perfil",
       "loadProfileDetailsHttp": "No se pudieron cargar los detalles del perfil (HTTP {{status}})",
       "profileDeletedRefresh": "Es posible que este perfil haya sido eliminado. Por favor actualice la página.",
-      "profileDetailsUnavailable": "Punto final de detalle del perfil no disponible. Es posible que las credenciales de SNMP no se carguen.",
       "runProfile": "No se pudo ejecutar el perfil de descubrimiento \"{{name}}\"",
       "saveProfile": "No se pudo guardar el perfil",
       "selectSite": "Seleccione un sitio para este perfil de descubrimiento.",
@@ -242,7 +241,9 @@
       "hourly": "Cada hora",
       "interval": "Intervalo personalizado",
       "monthly": "Mensual",
-      "weekly": "Semanalmente"
+      "weekly": "Semanalmente",
+      "manual": "Manual (solo cuando se inicia a mano)",
+      "stored": "Conservar: {{schedule}}"
     },
     "days": {
       "monday": "Lunes",
@@ -294,11 +295,15 @@
     },
     "schedule": {
       "description": "Establezca cuándo deben ejecutarse los trabajos de descubrimiento.",
-      "title": "Cronograma"
+      "title": "Cronograma",
+      "manualHelp": "Este perfil no tiene programación. Solo analiza cuando alguien lo inicia.",
+      "storedHelp": "La programación guardada es {{schedule}}. Este formulario no tiene campos para ella. Se mantiene igual a menos que elija otra cadencia."
     },
     "snmp": {
       "description": "Credenciales utilizadas para las sondas de descubrimiento SNMP.",
-      "title": "Configuración de SNMP"
+      "title": "Configuración de SNMP",
+      "reentry": "Este perfil analizará direcciones que antes no analizaba. Vuelva a introducir los secretos SNMP guardados, o quítelos, antes de guardar.",
+      "reentryElsewhere": "Este perfil analizará direcciones que antes no analizaba, por lo que hay que volver a introducir sus secretos SNMP guardados. Este formulario no tiene campo para algunos de ellos: cambie las subredes o el sitio mediante la API, junto con los secretos."
     },
     "subnetsHelp": "Ingrese rangos CIDR separados por comas o nuevas líneas.",
     "validation": {
@@ -329,7 +334,34 @@
       "pinned": "Los escaneos se ejecutan solo desde este agente. Si está sin conexión, el escaneo falla en lugar de usar otro agente.",
       "loadError": "No se pudieron cargar los agentes de este sitio. La selección automática sigue disponible."
     },
-    "subnetTopologyNote": "Las subredes de aquí también identifican las redes de este sitio en el mapa de topología."
+    "subnetTopologyNote": "Las subredes de aquí también identifican las redes de este sitio en el mapa de topología.",
+    "secret": {
+      "stored": "Guardado",
+      "communitiesStored_one": "{{count}} guardada",
+      "communitiesStored_other": "{{count}} guardadas",
+      "replace": "Reemplazar",
+      "remove": "Quitar",
+      "keep": "Conservar lo guardado",
+      "willBeRemoved": "Lo guardado se quitará al guardar.",
+      "onePerLine": "Una por línea. Cada análisis las prueba en este orden."
+    },
+    "kept": {
+      "title": "Ajustes que este formulario no muestra",
+      "help": "Este perfil también tiene estos ajustes. Se mantienen igual al guardar.",
+      "paused": "En pausa: la programación no se ejecuta",
+      "description": "Descripción",
+      "methods": "Otros métodos de descubrimiento: {{methods}}",
+      "excludeIps": "Direcciones excluidas: {{addresses}}",
+      "portRanges": "Rangos de puertos",
+      "network": "Limitado a una red aprendida",
+      "deepScan": "Análisis profundo",
+      "identifyOs": "Detección del sistema operativo",
+      "resolveHostnames": "Resolución de nombres de host",
+      "timeout": "Tiempo límite del análisis",
+      "concurrency": "Número de direcciones analizadas a la vez",
+      "severalLogins": "Varios inicios de sesión SNMP, que se prueban uno tras otro",
+      "loginFields": "Otros campos del inicio de sesión SNMP: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
