@@ -7826,7 +7826,8 @@
       "deviceTypesHelp": "Laisser vide pour s’afficher sur tous les types d’appareils",
       "requiredField": "Champ requis",
       "scriptWrite": "Autoriser les scripts à écrire dans ce champ",
-      "scriptWriteHelp": "Les scripts exécutés sur un appareil peuvent définir ce champ en affichant ::breeze:custom-fields:: {\"key\": \"value\"}. La valeur apparaît aussi dans la sortie enregistrée du script — n’y inscrivez jamais de secret."
+      "scriptWriteHelp": "Les scripts exécutés sur un appareil peuvent définir ce champ en affichant ::breeze:custom-fields:: {\"key\": \"value\"}. La valeur apparaît aussi dans la sortie enregistrée du script — n’y inscrivez jamais de secret.",
+      "minLength": "Longueur minimale (optionnelle)"
     },
     "delete": {
       "title": "Supprimer le champ personnalisé",

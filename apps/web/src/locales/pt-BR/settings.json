@@ -7889,7 +7889,8 @@
       "deviceTypesHelp": "Deixe em branco para mostrar em todos os tipos de dispositivos",
       "requiredField": "Campo obrigatório",
       "scriptWrite": "Permitir que scripts gravem neste campo",
-      "scriptWriteHelp": "Scripts em execução em um dispositivo podem definir este campo imprimindo ::breeze:custom-fields:: {\"key\": \"value\"}. O valor também aparece na saída salva do script — nunca grave um segredo dessa forma."
+      "scriptWriteHelp": "Scripts em execução em um dispositivo podem definir este campo imprimindo ::breeze:custom-fields:: {\"key\": \"value\"}. O valor também aparece na saída salva do script — nunca grave um segredo dessa forma.",
+      "minLength": "Comprimento mínimo (opcional)"
     },
     "delete": {
       "title": "Excluir campo personalizado",

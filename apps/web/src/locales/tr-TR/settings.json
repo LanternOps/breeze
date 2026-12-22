@@ -7889,7 +7889,8 @@
       "deviceTypesHelp": "Tüm cihaz türlerinde gösterilmesi için boş bırakın",
       "requiredField": "Gerekli alan",
       "scriptWrite": "Betiklerin bu alana yazmasına izin ver",
-      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın."
+      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın.",
+      "minLength": "Minimum Uzunluk (isteğe bağlı)"
     },
     "delete": {
       "title": "Özel Alanı Sil",

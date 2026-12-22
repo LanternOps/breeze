@@ -305,3 +305,27 @@ describe('CustomFieldsPage reading and searching', () => {
     expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CustomFieldsPage rules of a field', () => {
+  beforeEach(() => mockedFetchWithAuth.mockReset());
+
+  const submitted = async () => {
+    await waitFor(() => expect(mockedFetchWithAuth.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
+    const call = mockedFetchWithAuth.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'PATCH')!;
+    return JSON.parse(String((call[1] as RequestInit).body)) as { options: Record<string, unknown> };
+  };
+
+  it('shows the minimum length beside the maximum, and saves it', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [customField({ options: { minLength: 3, maxLength: 6 } })] }));
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByTitle('Edit'));
+    const min = screen.getByLabelText('Min Length (optional)');
+    expect(min).toHaveValue(3);
+    fireEvent.change(min, { target: { value: '7' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect(await screen.findByText(/minimum/i, { selector: '.text-destructive, .text-destructive *' })).toBeInTheDocument();
+    fireEvent.change(min, { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('custom-field-submit'));
+    expect((await submitted()).options).toEqual({ minLength: 2, maxLength: 6 });
+  });
+});

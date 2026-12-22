@@ -819,6 +819,21 @@ export default function CustomFieldsPage() {
               {formType === 'text' && (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-minLength`}>{t('customFieldsPage.form.minLength')}</label>
+                    <input
+                      id={`${uid}-minLength`}
+                      type="number"
+                      value={formOptions.minLength ?? ''}
+                      onChange={(e) =>
+                        setFormOptions({
+                          ...formOptions,
+                          minLength: e.target.value ? Number(e.target.value) : undefined
+                        })
+                      }
+                      className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                  <div>
                     <label className="text-sm font-medium" htmlFor={`${uid}-maxLength`}>{t('customFieldsPage.form.maxLength')}</label>
                     <input
                       id={`${uid}-maxLength`}

@@ -7889,7 +7889,8 @@
       "deviceTypesHelp": "Leave empty to show on all device types",
       "requiredField": "Required field",
       "scriptWrite": "Allow scripts to write this field",
-      "scriptWriteHelp": "Scripts running on a device can set this field by printing ::breeze:custom-fields:: {\"key\": \"value\"}. The value also appears in the script's saved output — never write a secret this way."
+      "scriptWriteHelp": "Scripts running on a device can set this field by printing ::breeze:custom-fields:: {\"key\": \"value\"}. The value also appears in the script's saved output — never write a secret this way.",
+      "minLength": "Min Length (optional)"
     },
     "delete": {
       "title": "Delete Custom Field",
