@@ -76,6 +76,10 @@ export default function SendingDomainsAdmin() {
     document.querySelector<HTMLElement>(`[data-testid="${focusNext.current}"]`)?.focus();
     focusNext.current = null;
   }, [confirming]);
+  const ask = (row: AdminSendingDomain, action: 'suspend' | 'force-release') => {
+    focusNext.current = null;
+    setConfirming({ row, action });
+  };
 
   const load = useCallback(async () => {
     setLoadState('loading');
@@ -117,7 +121,8 @@ export default function SendingDomainsAdmin() {
         successMessage,
       });
 
-      if (action === 'suspend') focusNext.current = `sending-domains-admin-unsuspend-${row.id}`;
+      // Not Unsuspend, which asks nothing: one more Enter would lift the suspension.
+      if (action === 'suspend') focusNext.current = `sending-domains-admin-status-${row.id}`;
       if (action === 'force-release') focusNext.current = 'sending-domains-admin-title';
       if (action === 'force-release') {
         setRows((current) => current.filter((candidate) => candidate.id !== row.id));
@@ -198,7 +203,7 @@ export default function SendingDomainsAdmin() {
                 <tr key={row.id} className="border-t" data-testid={`sending-domains-admin-row-${row.id}`}>
                   <td className="px-3 py-2">{row.partnerName}</td>
                   <td className="px-3 py-2 font-medium">{row.domain}</td>
-                  <td className="px-3 py-2" data-testid={`sending-domains-admin-status-${row.id}`}>
+                  <td tabIndex={-1} className="px-3 py-2" data-testid={`sending-domains-admin-status-${row.id}`}>
                     {row.status}{row.statusReason ? ` (${row.statusReason})` : ''}
                   </td>
                   <td className="px-3 py-2" data-testid={`sending-domains-admin-messages-${row.id}`}>
@@ -217,7 +222,7 @@ export default function SendingDomainsAdmin() {
                         className="rounded-md border px-2 py-1 text-xs"
                         disabled={actingOn === row.id || row.status === 'suspended'}
                         data-testid={`sending-domains-admin-suspend-${row.id}`}
-                        onClick={() => setConfirming({ row, action: 'suspend' })}
+                        onClick={() => ask(row, 'suspend')}
                       >
                         Suspend
                       </button>
@@ -235,7 +240,7 @@ export default function SendingDomainsAdmin() {
                         className="rounded-md border px-2 py-1 text-xs text-destructive"
                         disabled={actingOn === row.id}
                         data-testid={`sending-domains-admin-force-release-${row.id}`}
-                        onClick={() => setConfirming({ row, action: 'force-release' })}
+                        onClick={() => ask(row, 'force-release')}
                       >
                         Force release
                       </button>
@@ -251,7 +256,8 @@ export default function SendingDomainsAdmin() {
       {confirming && (
         <ConfirmDialog
           open
-          onClose={() => setConfirming(null)}
+          // The outcome of a request that runs is shown here, so Escape and the backdrop wait for it.
+          onClose={() => { if (actingOn !== confirming.row.id) setConfirming(null); }}
           onConfirm={() => { void act(confirming.row, confirming.action); }}
           title={confirming.action === 'suspend'
             ? t('admin.sendingDomainsAdmin.suspendConfirm.title', { domain: confirming.row.domain })

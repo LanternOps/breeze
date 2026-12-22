@@ -157,16 +157,54 @@ describe('SendingDomainsAdmin', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('mail.beta.test');
   });
 
-  it('keeps the focus on the page: Unsuspend after Suspend, the heading after Force release', async () => {
+  it('keeps the focus on the page: the status after Suspend, the heading after Force release', async () => {
     render(<SendingDomainsAdmin />);
     fireEvent.click(await screen.findByTestId(`sending-domains-admin-suspend-${DOMAIN_ID}`));
     fetchWithAuth.mockResolvedValue(jsonResponse({ success: true, status: 'suspended', statusReason: 'platform_suspended' }));
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
-    await waitFor(() => expect(screen.getByTestId(`sending-domains-admin-unsuspend-${DOMAIN_ID}`)).toHaveFocus());
+    // Not on Unsuspend, which asks nothing: one more Enter would lift the suspension.
+    await waitFor(() => expect(screen.getByTestId(`sending-domains-admin-status-${DOMAIN_ID}`)).toHaveFocus());
 
     fireEvent.click(screen.getByTestId(`sending-domains-admin-force-release-${DOMAIN_ID}`));
     fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
+  /** Two domains; every action waits until the test answers it. */
+  async function renderTwoWaiting() {
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    const answers: Array<(response: Response) => void> = [];
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) => options?.method === 'POST'
+      ? new Promise<Response>((resolve) => { answers.push(resolve); })
+      : Promise.resolve(jsonResponse({ data: [row(), row({ id: OTHER, domain: 'mail.beta.test' })] })));
+    render(<SendingDomainsAdmin />);
+    await screen.findByTestId(`sending-domains-admin-row-${OTHER}`);
+    return { OTHER, answers };
+  }
+
+  it('Escape and a click beside the dialog do not close it while the request runs', async () => {
+    const { answers } = await renderTwoWaiting();
+    fireEvent.click(screen.getByTestId(`sending-domains-admin-suspend-${DOMAIN_ID}`));
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(dialog.parentElement!);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    answers[0]!(jsonResponse({ success: true, status: 'suspended', statusReason: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId(`sending-domains-admin-status-${DOMAIN_ID}`)).toHaveFocus();
+  });
+
+  it('a refused action can be closed again, and the focus returns to its button', async () => {
+    const { answers } = await renderTwoWaiting();
+    const button = screen.getByTestId(`sending-domains-admin-suspend-${DOMAIN_ID}`);
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    answers[0]!({ ok: false, status: 500, json: async () => { throw new Error('refused'); } } as unknown as Response);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button).toHaveFocus();
   });
 
   it('shows the auto-suspension reason so the operator can tell it from a manual one', async () => {
