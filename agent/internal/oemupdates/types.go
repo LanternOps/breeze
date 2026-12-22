@@ -644,6 +644,10 @@ type ExecSpec struct {
 	// that outlives the agent keeps writing it, so the next agent start can read
 	// what the run printed (#14541). The file is truncated first.
 	StdoutFile string
+	// ReadOnly says the process only looks at the device: it installs nothing
+	// and hands nothing to another process that does. Until a run starts one
+	// that is not, an interrupted run applied nothing (Marker.ScanOnly).
+	ReadOnly bool
 	// OnStart, when set, is called once the process exists, before it is
 	// waited on, with its identity.
 	OnStart func(procident.Ref)

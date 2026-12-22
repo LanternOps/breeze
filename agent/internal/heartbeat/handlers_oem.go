@@ -241,10 +241,19 @@ func recoverOemRuns() {
 }
 
 // oemResultDeferred holds an oem_update_run's journal entry while the vendor
-// tool its run started still runs outside the agent (#14541).
+// tool its run started still runs outside the agent (#14541), or while the
+// marker that would say so cannot be read: the orphan watch reads it again and
+// reports the run then (#14818).
 func oemResultDeferred(commandID string) bool {
-	m, ok := oemupdates.ReadInterruptedMarker(oemStore())
-	return ok && m.CommandID == commandID && oemupdates.OrphanStillRunning(oemRecoveryDeps(), m)
+	m, err := oemupdates.ReadMarker(oemStore())
+	switch {
+	case err == nil:
+		return m.EndedAt == nil && m.CommandID == commandID && oemupdates.OrphanStillRunning(oemRecoveryDeps(), m)
+	case errors.Is(err, fs.ErrNotExist):
+		return false
+	}
+	log.Warn("vendor update run marker unreadable at start", "commandId", commandID, "error", err.Error())
+	return !errors.Is(err, oemupdates.ErrMarkerCorrupt)
 }
 
 // oemOrphanWatchTick is how often the agent looks at a vendor tool that
@@ -260,10 +269,12 @@ func (h *Heartbeat) watchOrphanedOemRuns() {
 	}
 	ticker := time.NewTicker(oemOrphanWatchTick)
 	defer ticker.Stop()
-	watchOrphanedOemRun(h.stopChan, ticker.C, h.commandJournal, h.resultOutbox)
+	watchOrphanedOemRun(h.stopChan, ticker.C, h.commandJournal, h.resultOutbox, h.flushOutboxIfConnected)
 }
 
-func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *resultOutbox) {
+// watchOrphanedOemRun queues the result of the run a previous process left in
+// outbox, once nothing of it runs any more, then calls deliver.
+func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *resultOutbox, deliver func()) {
 	// Only the run a previous process left: once it is handled, or the marker
 	// names another run, the watch is over. A first read that fails for a
 	// moment is tried again.
@@ -287,12 +298,14 @@ func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *command
 	if first.EndedAt != nil {
 		// Closed before the watch began: report it if the journal still holds it.
 		reportClosedOrphan(j, outbox)
+		deliver()
 		return
 	}
-	if first.ToolProcess == nil || first.FromThisProcess() {
+	if first.FromThisProcess() {
 		return
 	}
 	target := first.CommandID
+	reported, warned := false, false
 	for {
 		m, err := oemupdates.ReadMarker(oemStore())
 		switch {
@@ -304,11 +317,15 @@ func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *command
 		case m.CommandID != target || m.EndedAt != nil:
 			return
 		case !oemupdates.OrphanStillRunning(oemRecoveryDeps(), m):
-			// Report from the open marker, then close it.
-			if !j.RecoverOne(target, outbox) {
-				log.Warn("an orphaned vendor run could not be reported now; the next start reports it", "commandId", target)
+			// Report from the open marker, then close it. Closing can fail and be
+			// tried again after the run was reported.
+			reported = reported || j.RecoverOne(target, outbox)
+			if !reported && !warned {
+				warned = true
+				log.Warn("an interrupted vendor run was not reported: it was reported before, or its result could not be stored and the next start tries again", "commandId", target)
 			}
 			recoverOemRuns()
+			deliver()
 			if _, stillOpen := oemupdates.ReadInterruptedMarker(oemStore()); !stillOpen {
 				return
 			}
@@ -440,7 +457,7 @@ func recoverOemRunsAtStart(j *commandJournal, outbox *resultOutbox) {
 
 func reportClosedOrphan(j *commandJournal, outbox *resultOutbox) {
 	m, err := oemupdates.ReadMarker(oemStore())
-	if err != nil || m.EndedAt == nil || m.ToolProcess == nil || m.FromThisProcess() {
+	if err != nil || m.EndedAt == nil || m.FromThisProcess() {
 		return
 	}
 	j.RecoverOne(m.CommandID, outbox)
