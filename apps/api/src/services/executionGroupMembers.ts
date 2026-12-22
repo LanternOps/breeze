@@ -26,7 +26,9 @@
  * `storedGroupIds`, so a device stays under a restrictive policy for every
  * group it is a stored member of, admitted or not.
  */
-import { CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD, forgetScannedGroups, judgeExecutionTargetGroups } from './executionTargetGating';
+import {
+  CHANGED_WHILE_READ_EXECUTION_GROUP_FIELD, createDeviceRowsBatch, createExecutionTargetScan, forgetScannedGroups, judgeExecutionTargetGroups,
+} from './executionTargetGating';
 import type { ExecutionGroupJudgement, ExecutionTargetScan, RefusedExecutionGroup } from './executionTargetGating';
 import { sql, type SQL } from 'drizzle-orm';
 import {
@@ -361,7 +363,8 @@ export async function executionGroupsForDevice(deviceId: string, options: Device
 /**
  * {@link executionGroupsForDevice} for many devices: one read of their rows.
  * With `scope: 'group'` every group is judged once for all of them; with
- * `scope: 'device'` each device's groups are judged on its own rows.
+ * `scope: 'device'` each device's groups are judged on its own rows, and
+ * several devices share one read of each group (`DeviceRowsBatch`).
  */
 export async function executionGroupsForDevices(
   deviceIds: readonly string[],
@@ -387,14 +390,20 @@ export async function executionGroupsForDevices(
     for (const id of ids) out.set(id, decideForDevice(id, judged, reviewedRun));
     return out;
   }
+  const batch = ids.length > 1 ? createDeviceRowsBatch(ids) : undefined;
+  const batchScan = scan ?? (batch ? createExecutionTargetScan() : undefined);
   for (const id of ids) {
     const isDevice = (row: DeviceGroupRow) => key(row.deviceId) === key(id);
     const own = { stored: rows.stored.filter(isDevice), admitted: rows.admitted.filter(isDevice) };
     if (own.stored.length === 0 && own.admitted.length === 0) continue;
-    // The device's own rows are read fresh by every judgement; nothing of them is kept in the scan.
-    const judged = await judgeDeviceRows(own, (groupIds) => judgeExecutionTargetGroups(groupIds, {
-      members: { scope: 'device', deviceId: id, ...(scan ? { scan } : {}) },
-    }), (groupIds) => readRows([id], groupIds), undefined, reviewedRun);
+    // Nothing of the device's own rows is kept in the scan. The first judgement
+    // may use the batch's read; one repeated after a change reads its own.
+    let shared = batch;
+    const judged = await judgeDeviceRows(own, (groupIds) => {
+      const from = shared ? { batch: shared, scan: batchScan } : scan ? { scan } : {};
+      shared = undefined;
+      return judgeExecutionTargetGroups(groupIds, { members: { scope: 'device', deviceId: id, ...from } });
+    }, (groupIds) => readRows([id], groupIds), undefined, reviewedRun);
     out.set(id, decideForDevice(id, judged, reviewedRun));
   }
   return out;

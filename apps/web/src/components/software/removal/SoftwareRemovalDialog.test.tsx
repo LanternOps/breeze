@@ -91,6 +91,23 @@ describe('SoftwareRemovalDialog', () => {
     expect(lines[1]!.textContent).toContain('3');
   });
 
+  it('says how many waiting automatic uninstalls the removal replaces, over every organization (#14841)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 3), { replacesWaiting: 2 }), org(ORG_B, 'Globex', range(10, 3), { replacesWaiting: 1 }),
+    ])));
+    renderDialog({ orgId: null });
+    expect(await screen.findByTestId('software-removal-replaces-waiting')).toHaveTextContent(
+      'On 3 devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.',
+    );
+  });
+
+  it('says nothing about waiting uninstalls when there is none (#14841)', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 3), { replacesWaiting: 0 })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-replaces-waiting')).toBeNull();
+  });
+
   it('organization lines use real plurals', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 1)), org(ORG_B, 'Globex', range(10, 12))])));
     renderDialog({ orgId: null });
