@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
+	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
 )
 
 // linkFile is one manifest entry: content for a file, link for a symlink,
@@ -302,6 +303,87 @@ func TestRecoveryLinks_CaseFollowsTheVolume(t *testing.T) {
 	}
 	if res.Status != "completed" || res.FilesRestored != want || (linkNotes(res) != "") != folds {
 		t.Fatalf("volume ignores case: %v, result = %+v", folds, res)
+	}
+}
+
+// A folder recorded at the link's own path is content too. Its permissions
+// are not applied through a link that leads elsewhere.
+func TestRecoveryLinks_FolderAtAWrongLinkIsRefused(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	cur := filepath.Join(root, "cur")
+	symlinkOrSkip(t, outside, cur)
+	before, err := os.Stat(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := &snapshotManifest{Files: []manifestFile{
+		{SourcePath: cur, Kind: "symlink", LinkTarget: "v1"},
+		{SourcePath: cur, Kind: "dir", ModeBits: 0o500},
+	}}
+	_, _, warnings, failed, _ := restoreFilesPlanned(context.Background(), manifest, RecoveryConfig{}, &destRecorder{})
+	if failed != 1 || !strings.Contains(strings.Join(warnings, "\n"), "refusing to write") {
+		t.Fatalf("failed = %d, warnings = %q", failed, warnings)
+	}
+	if after, err := os.Stat(outside); err != nil || after.Mode() != before.Mode() {
+		t.Fatalf("mode of the folder outside = %v %v, want %v", after, err, before.Mode())
+	}
+}
+
+// A mapped destination has no link of its own: one that stands there is not
+// followed, even when it leads where the recorded link led.
+func TestRecoveryLinks_MappedDestinationFollowsNoLink(t *testing.T) {
+	source, dst, outside := filepath.Join(t.TempDir(), "data"), t.TempDir(), t.TempDir()
+	symlinkOrSkip(t, outside, filepath.Join(dst, "renamed"))
+	cur := filepath.Join(source, "cur")
+	content := filepath.Join(cur, "a.txt")
+	res := recoverLinks(t, false, map[string]string{cur: filepath.Join(dst, "renamed"), content: filepath.Join(dst, "renamed", "a.txt")}, nil,
+		linkFile{path: cur, link: outside}, linkFile{path: content, content: "a"})
+	if res.FailedFiles != 1 || res.FilesRestored != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 0 {
+		t.Fatalf("something was written through the link: %v %v", left, err)
+	}
+}
+
+// Comparing two spellings creates no folder behind a link above them.
+func TestRecoveryLinks_ComparingCreatesNothingOutside(t *testing.T) {
+	if recoveryNameFold == nil {
+		recoveryNameFold = strings.ToLower
+		t.Cleanup(func() { recoveryNameFold = nil })
+	}
+	source, dst, outside := filepath.Join(t.TempDir(), "data"), t.TempDir(), t.TempDir()
+	symlinkOrSkip(t, outside, filepath.Join(dst, "a"))
+	res := recoverLinks(t, false, map[string]string{source: dst}, nil,
+		linkFile{path: filepath.Join(source, "a", "Cur"), link: "v1"},
+		linkFile{path: filepath.Join(source, "a", "cur", "x"), content: "x"})
+	if res.FilesRestored != 0 || res.FailedFiles != 2 {
+		t.Fatalf("result = %+v", res)
+	}
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 0 {
+		t.Fatalf("something was created through the link: %v %v", left, err)
+	}
+}
+
+// A link and the content below it belong together whatever their mapping
+// and, for Windows paths, whatever their spelling.
+func TestPlaceEntry_Groups(t *testing.T) {
+	for _, tc := range []struct {
+		link, linkDest, content, contentDest string
+		same                                 bool
+	}{
+		{"/a/cur", "/a/cur", "/a/cur/x/y", "/a/cur/x/y", true},
+		{"/a/cur", "/r/cur", "/a/cur/x", "/r/cur/x", true},
+		{"/a/cur", "/r/other", "/a/cur/x", "/r/other/x", true},
+		{"/a/cur", "/r/cur", "/b/x", "/r/cur/x", false},
+		{`C:\Src\Cur`, `D:\restore\src\Cur`, `c:\src\cur\a`, `D:\restore\src\cur\a`, true},
+		{`C:\Src\Cur`, "/mnt/src/Cur", `c:\src\cur\a`, "/mnt/src/cur/a", true},
+	} {
+		link, okLink := placeEntry(tc.link, tc.linkDest, linkcontent.Link)
+		content, okContent := placeEntry(tc.content, tc.contentDest, linkcontent.File)
+		if !okLink || !okContent || (link.Group == content.Group) != tc.same {
+			t.Errorf("%+v: groups %q and %q", tc, link.Group, content.Group)
+		}
 	}
 }
 

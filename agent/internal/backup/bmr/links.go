@@ -27,8 +27,10 @@ type recoveryLinks struct {
 	// leftOutFiles counts the symlink entries of manifest.Files left out:
 	// the certain ones from the start, the others as they are decided.
 	leftOutFiles int
-	// linkDest is the destination LeftOut is asking about.
-	linkDest string
+	// linkDest is the destination LeftOut is asking about. linkReachable is
+	// false when a link above it would carry a mapped entry elsewhere.
+	linkDest      string
+	linkReachable bool
 }
 
 // recoveryNameFold is a var for tests.
@@ -90,6 +92,9 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 		return nil, err
 	}
 	r.found.Same = func(_, link, content string, below bool) bool {
+		if !r.linkReachable {
+			return false // The entry itself is refused, with the reason.
+		}
 		// Asked after every file and folder. A folder can still be missing:
 		// its content failed, or is a junction, which comes later.
 		content = strings.TrimSuffix(r.linkDest, link) + content
@@ -152,7 +157,10 @@ func placeEntry(orig, dest string, kind linkcontent.Kind) (linkcontent.Entry, bo
 		return linkcontent.Entry{}, false
 	}
 	i, j := len(from.comps), len(to.comps)
-	for i > 0 && j > 0 && from.comps[i-1] == to.comps[j-1] {
+	same := func(a, b string) bool {
+		return a == b || from.style == windowsPathStyle && strings.EqualFold(a, b)
+	}
+	for i > 0 && j > 0 && same(from.comps[i-1], to.comps[j-1]) {
 		i, j = i-1, j-1
 	}
 	return linkcontent.Entry{
@@ -226,9 +234,12 @@ func (r *recoveryLinks) leftOutJunction(a junctionAction) bool {
 	return ok && r.gone(e, a.base+a.relative, a.display)
 }
 
-func (r *recoveryLinks) gone(e linkcontent.Entry, dest, display string) bool {
-	r.linkDest = filepath.Clean(dest)
-	left, _ := r.found.LeftOut(e.Group, e.Path, display)
+func (r *recoveryLinks) gone(e linkcontent.Entry, dest, orig string) bool {
+	r.linkDest, r.linkReachable = filepath.Clean(dest), true
+	if rt, err := r.plan.resolve(orig); err == nil && rt.mapped {
+		r.linkReachable = checkAncestors(rt, orig) == nil
+	}
+	left, _ := r.found.LeftOut(e.Group, e.Path, orig)
 	return left
 }
 
@@ -288,6 +299,19 @@ func (r *recoveryLinks) replacesLink(target string) bool {
 	}
 	info, err := os.Lstat(target)
 	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
+// checkAncestors refuses a mapped destination below a link. The walk starts
+// at the root the mapping gives, whose own links are the operator's.
+func checkAncestors(dest restoreTarget, orig string) error {
+	base := symlinkAncestorBase(orig, dest.path)
+	if dest.folderRoot != "" {
+		base = dest.folderRoot
+	}
+	// Below a folder mapping's target every existing component must be a
+	// real directory, the same rule as for the target itself (so a Windows
+	// junction is refused there too).
+	return ensureNoLinkAncestor(base, dest.path, dest.folderRoot != "")
 }
 
 // linkDestination is where a link at path with the given target leads.

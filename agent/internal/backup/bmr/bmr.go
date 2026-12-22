@@ -1278,14 +1278,7 @@ func restoreFiles(
 					continue
 				}
 			}
-			base := symlinkAncestorBase(origPath, targetPath)
-			if dest.folderRoot != "" {
-				base = dest.folderRoot
-			}
-			// Below a folder mapping's target every existing component
-			// must be a real directory, the same rule as for the target
-			// itself (so a Windows junction is refused there too).
-			if err := ensureNoLinkAncestor(base, targetPath, dest.folderRoot != ""); err != nil {
+			if err := checkAncestors(dest, origPath); err != nil {
 				addFailure("%s", err.Error())
 				if consecutiveFailures >= maxConsecutiveDownloadFailures {
 					breakerTripped = true
