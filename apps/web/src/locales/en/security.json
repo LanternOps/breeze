@@ -1300,7 +1300,8 @@
       "load": "Failed to load rules",
       "updateRule": "Failed to update rule",
       "deleteRule": "Failed to delete rule",
-      "reapproveRule": "Failed to re-approve rule"
+      "reapproveRule": "Failed to re-approve rule",
+      "loadDefaultVerdict": "Failed to load the default verdict"
     },
     "toasts": {
       "defaultVerdictSet": "Default verdict set to {{verdict}}",
@@ -1321,7 +1322,8 @@
       "label": "Default verdict",
       "requireApproval": "Require approval",
       "autoDeny": "Auto-deny",
-      "help": "Verdict when an elevation matches no policy or rule."
+      "help": "Verdict when an elevation matches no policy or rule.",
+      "orgRequired": "The default verdict is set per organization. Select one to see and change it."
     },
     "loading": "Loading rules…",
     "empty": {

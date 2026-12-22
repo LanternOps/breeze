@@ -1300,7 +1300,8 @@
       "load": "No se pudieron cargar las reglas",
       "updateRule": "No se pudo actualizar la regla",
       "deleteRule": "No se pudo eliminar la regla",
-      "reapproveRule": "No se pudo volver a aprobar la regla"
+      "reapproveRule": "No se pudo volver a aprobar la regla",
+      "loadDefaultVerdict": "No se pudo cargar el veredicto predeterminado"
     },
     "toasts": {
       "defaultVerdictSet": "Veredicto predeterminado establecido en {{verdict}}",
@@ -1321,7 +1322,8 @@
       "label": "Veredicto predeterminado",
       "requireApproval": "Requerir aprobación",
       "autoDeny": "Denegación automática",
-      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla."
+      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
+      "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
     "loading": "Cargando reglas…",
     "empty": {

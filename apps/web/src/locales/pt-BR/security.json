@@ -1300,7 +1300,8 @@
       "load": "Falha ao carregar regras",
       "updateRule": "Falha ao atualizar a regra",
       "deleteRule": "Falha ao excluir regra",
-      "reapproveRule": "Falha ao reaprovar a regra"
+      "reapproveRule": "Falha ao reaprovar a regra",
+      "loadDefaultVerdict": "Falha ao carregar o veredito padrão"
     },
     "toasts": {
       "defaultVerdictSet": "Veredito padrão definido como {{verdict}}",
@@ -1321,7 +1322,8 @@
       "label": "Veredito padrão",
       "requireApproval": "Exigir aprovação",
       "autoDeny": "Negação automática",
-      "help": "Veredito quando uma elevação não corresponde a nenhuma política ou regra."
+      "help": "Veredito quando uma elevação não corresponde a nenhuma política ou regra.",
+      "orgRequired": "O veredito padrão é definido por organização. Selecione uma para vê-lo e alterá-lo."
     },
     "loading": "Carregando regras…",
     "empty": {

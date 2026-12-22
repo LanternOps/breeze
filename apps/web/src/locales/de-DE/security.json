@@ -1300,7 +1300,8 @@
       "load": "Regeln konnten nicht geladen werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "reapproveRule": "Regel konnte nicht erneut genehmigt werden"
+      "reapproveRule": "Regel konnte nicht erneut genehmigt werden",
+      "loadDefaultVerdict": "Das Standardurteil konnte nicht geladen werden"
     },
     "toasts": {
       "defaultVerdictSet": "Standardurteil auf {{verdict}} gesetzt",
@@ -1321,7 +1322,8 @@
       "label": "Standardurteil",
       "requireApproval": "Genehmigung erforderlich",
       "autoDeny": "Automatische Ablehnung",
-      "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht."
+      "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
+      "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
     "loading": "Regeln werden geladen…",
     "empty": {

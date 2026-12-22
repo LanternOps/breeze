@@ -1300,7 +1300,8 @@
       "load": "Impossible de charger les règles",
       "updateRule": "Impossible de mettre à jour la règle",
       "deleteRule": "Impossible de supprimer la règle",
-      "reapproveRule": "Échec de la réapprobation de la règle"
+      "reapproveRule": "Échec de la réapprobation de la règle",
+      "loadDefaultVerdict": "Impossible de charger le verdict par défaut"
     },
     "toasts": {
       "defaultVerdictSet": "Verdict par défaut fixé à {{verdict}}",
@@ -1321,7 +1322,8 @@
       "label": "Verdict par défaut",
       "requireApproval": "Besoin d’approbation",
       "autoDeny": "Refus automatique",
-      "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle."
+      "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
+      "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
     "loading": "Règles de chargement...",
     "empty": {

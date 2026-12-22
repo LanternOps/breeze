@@ -1300,7 +1300,8 @@
       "load": "Kurallar yüklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "reapproveRule": "Kural yeniden onaylanamadı"
+      "reapproveRule": "Kural yeniden onaylanamadı",
+      "loadDefaultVerdict": "Varsayılan karar yüklenemedi"
     },
     "toasts": {
       "defaultVerdictSet": "Varsayılan karar {{verdict}} olarak ayarlandı",
@@ -1321,7 +1322,8 @@
       "label": "Varsayılan karar",
       "requireApproval": "Onay gerektir",
       "autoDeny": "Otomatik reddet",
-      "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin."
+      "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
+      "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
     "loading": "Kurallar yükleniyor…",
     "empty": {

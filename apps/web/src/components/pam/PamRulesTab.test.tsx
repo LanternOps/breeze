@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 // rerender is used by the liveTick refetch test below.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRulesTab from './PamRulesTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import type { PamRule } from './types';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) reads grants off the
   // store; grant the admin wildcard here so this file's existing tests (which
   // predate the gating) keep exercising full functionality. Negative gating
@@ -97,6 +99,8 @@ function bodyOf(call: ReturnType<typeof findMutationCall>): Record<string, unkno
   return JSON.parse((call?.[1] as RequestInit).body as string);
 }
 
+const ORGS = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+
 async function openCreateModal() {
   await waitFor(() => screen.getByTestId('pam-add-rule-btn'));
   fireEvent.click(screen.getByTestId('pam-add-rule-btn'));
@@ -105,6 +109,7 @@ async function openCreateModal() {
 describe('PamRulesTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizations: ORGS as never, organizationsLoaded: true, error: null });
   });
 
   it('shows the empty state when no rules exist', async () => {
@@ -154,6 +159,62 @@ describe('PamRulesTab', () => {
       expect(bodyOf(findMutationCall('/pam/config', 'PUT'))).toEqual({
         defaultUnmatchedVerdict: 'auto_deny',
       });
+    });
+  });
+
+  describe('default verdict that was not read', () => {
+    /** `/pam/config` answers from `config`, everything else as an empty tab. */
+    const serveConfig = (config: () => Response | Promise<Response>) =>
+      fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/pam/config' && (init?.method ?? 'GET') === 'GET') return config();
+        return makeJsonResponse({ success: true, rules: [], data: [] });
+      });
+    const verdict = (defaultUnmatchedVerdict: string) =>
+      makeJsonResponse({ success: true, config: { orgId: 'org-1', defaultUnmatchedVerdict } });
+    const configReads = () => fetchWithAuthMock.mock.calls.filter((c) => c[0] === '/pam/config').length;
+
+    it('is not shown while the read is on its way', async () => {
+      serveConfig(() => new Promise<Response>(() => {}));
+      render(<PamRulesTab />);
+      await waitFor(() => expect(configReads()).toBe(1));
+      expect(screen.queryByTestId('pam-default-unmatched-verdict')).toBeNull();
+      expect(screen.getByTestId('pam-default-verdict-loading')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['an error answer', () => makeJsonResponse({ error: 'x' }, false, 500)],
+      ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['an answer without the setting', () => makeJsonResponse({ success: true, config: {} })],
+    ])('shows an error with Retry after %s, and the value once Retry works', async (_name, broken) => {
+      let config: () => Response | Promise<Response> = broken;
+      serveConfig(() => config());
+      render(<PamRulesTab />);
+      expect(await screen.findByTestId('pam-default-verdict-error')).toHaveTextContent('Failed to load the default verdict');
+      expect(screen.queryByTestId('pam-default-unmatched-verdict')).toBeNull();
+
+      config = () => verdict('auto_deny');
+      fireEvent.click(screen.getByTestId('pam-default-verdict-retry'));
+      expect(await screen.findByTestId('pam-default-unmatched-verdict')).toHaveValue('auto_deny');
+      expect(screen.queryByTestId('pam-default-verdict-error')).toBeNull();
+    });
+
+    it('asks for an organization when several are in view, and reads nothing', async () => {
+      useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+      serveConfig(() => verdict('require_approval'));
+      render(<PamRulesTab />);
+      expect(await screen.findByTestId('org-required-state')).toHaveTextContent(/default verdict/i);
+      expect(screen.queryByTestId('pam-default-unmatched-verdict')).toBeNull();
+      expect(configReads()).toBe(0);
+    });
+
+    it('reads again for another organization, and does not keep the first one’s value', async () => {
+      serveConfig(() => verdict('auto_deny'));
+      render(<PamRulesTab />);
+      expect(await screen.findByTestId('pam-default-unmatched-verdict')).toHaveValue('auto_deny');
+      serveConfig(() => makeJsonResponse({ error: 'x' }, false, 500));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+      expect(await screen.findByTestId('pam-default-verdict-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('pam-default-unmatched-verdict')).toBeNull();
     });
   });
 
