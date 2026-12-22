@@ -5766,7 +5766,11 @@
       "hostTitle_other": "VM ana bilgisayarı: bu sayfada {{count}} konuk VM",
       "hidden_one": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
       "hidden_other": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
-      "guestOf": "{{host}} konağının konuk VM'si"
+      "guestOf": "{{host}} konağının konuk VM'si",
+      "missing_one": "+{{count}} bu sayfada değil",
+      "missing_other": "+{{count}} bu sayfada değil",
+      "fullList_one": "VM ana bilgisayarı {{host}}: {{count}} konuk VM. Tam listeyi aç.",
+      "fullList_other": "VM ana bilgisayarı {{host}}: {{count}} konuk VM. Tam listeyi aç."
     },
     "foldedOutOfView_one": "Bu sayfada daraltılmış {{formatted}} cihaz dahildir",
     "foldedOutOfView_other": "Bu sayfada daraltılmış {{formatted}} cihaz dahildir",
