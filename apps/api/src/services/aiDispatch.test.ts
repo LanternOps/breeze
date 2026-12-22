@@ -118,6 +118,23 @@ describe('aiDispatch adapter (#5022 W01)', () => {
 
   // #13203: the operator's one-restart choice is a console decision; an AI
   // lane neither types nor forwards it.
+  // #5137: only a tool call in the person's own chat session is captured as that
+  // person's command; every other principal keeps the claim checks it had.
+  it.each([
+    ['user_session', true],
+    ['api_key', false],
+    ['oauth_grant', false],
+    ['helper', false],
+    ['ai_agent', false],
+    ['unknown', false],
+  ])('#5137: a %s caller is queued with requesterSession %s, whatever the tool passed', async (kind, expected) => {
+    const auth = { aiOrigin: { kind: 'ai_assistant' }, principal: { kind } } as never;
+    await aiQueueCommandForExecution(auth, 'manage_patches', 'dev-1', 'rollback_patches', {}, { userId: 'u1', requesterSession: true } as never);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ requesterSession: expected });
+    await aiDispatchDeviceCommand(auth, 'manage_patches', { deviceId: 'dev-1', type: 'rollback_patches', userId: 'u1', requesterSession: true } as never);
+    expect(vi.mocked(dispatchDeviceCommand).mock.calls[0]![0]).toMatchObject({ requesterSession: expected });
+  });
+
   it('aiDispatchDeviceCommand drops bitLockerChoice', async () => {
     await aiDispatchDeviceCommand(withOrigin, 'manage_alerts', {
       deviceId: 'dev-1',

@@ -904,6 +904,7 @@ describe('RecoveryBootstrapTab token table device cell', () => {
     render(<RecoveryBootstrapTab />);
     const link = within(await tokenRow()).getByRole('link', { name: 'Front desk PC' });
     expect(link).toHaveAttribute('href', '/devices/device-1');
+    expect(within(await tokenRow()).getByText('host-01')).toHaveAttribute('title', 'host-01');
   });
 
   it('falls back to the hostname when the device has no display name (#14316)', async () => {

@@ -56,7 +56,7 @@ function query(name: string, rows: unknown[]) {
   vi.mocked(db.select).mockReturnValueOnce(chain);
 }
 
-function prepare(emptySites = false) {
+function prepare(emptySites = false, legacyDevices?: unknown[]) {
   query('policies', [{ id: POLICY, name: 'Legacy', enforcement: 'monitor' }]);
   if (!emptySites) query('legacyTotals', [{ policyId: POLICY, status: 'non_compliant', count: 1 }]);
   query('policyCount', [{ total: 1, enabled: 1 }]);
@@ -69,10 +69,10 @@ function prepare(emptySites = false) {
   if (!emptySites) {
     query('configTotals', [{ configPolicyId: LINK, status: 'non_compliant', count: 1 }]);
     const row = {
-      deviceId: DEVICE, hostname: 'allowed-device', status: 'non_compliant',
+      deviceId: DEVICE, hostname: 'allowed-device', displayName: 'Front desk', status: 'non_compliant',
       details: {}, lastCheckedAt: new Date('2026-09-04T00:00:00Z'),
     };
-    query('legacyDevices', [{ ...row, policyId: POLICY }]);
+    query('legacyDevices', legacyDevices ?? [{ ...row, policyId: POLICY }]);
     query('configDevices', [{ ...row, configPolicyId: LINK, configItemName: 'Rule' }]);
     // One (deviceId, status) row per distinct pair; the device is in both policies.
     query('deviceStatuses', [{ deviceId: DEVICE, status: 'non_compliant' }]);
@@ -115,7 +115,7 @@ describe('GET /policies/compliance/summary site isolation (#4880)', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.nonCompliantDevices).toHaveLength(1);
-    expect(body.nonCompliantDevices[0]).toMatchObject({ deviceId: DEVICE, deviceName: 'allowed-device' });
+    expect(body.nonCompliantDevices[0]).toMatchObject({ deviceId: DEVICE, deviceName: 'allowed-device', displayName: 'Front desk' });
     // Distinct devices (#8967): one device in two policies is one device, not two.
     expect(body.overall).toEqual({ total: 1, compliant: 0, nonCompliant: 1, unknown: 0 });
     for (const name of ['legacyTotals', 'configTotals', 'legacyDevices', 'configDevices']) {
@@ -133,6 +133,14 @@ describe('GET /policies/compliance/summary site isolation (#4880)', () => {
     expect(body.totalPolicies).toBe(2);
     expect(body.byEnforcement).toEqual({ monitor: 1, warn: 1, enforce: 0 });
     expect(conditions.get('policyCount')!.params).not.toContain(SITE);
+  });
+
+  it('names a device found only through a configuration policy the same way (#14760)', async () => {
+    prepare(false, []);
+    const body = await (await request()).json();
+    expect(body.nonCompliantDevices).toEqual([
+      expect.objectContaining({ deviceId: DEVICE, deviceName: 'allowed-device', displayName: 'Front desk' }),
+    ]);
   });
 
   it('returns no device observations and skips all compliance queries for an empty site allowlist', async () => {

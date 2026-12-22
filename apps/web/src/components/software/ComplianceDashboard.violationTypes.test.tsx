@@ -60,7 +60,8 @@ describe('ComplianceDashboard — violation device name (#14589)', () => {
     });
     render(<ComplianceDashboard />);
     await waitFor(() => expect(screen.getByText('Front desk')).toBeInTheDocument());
-    expect(screen.queryByText('host-1')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'host-1' })).toBeNull();
+    expect(screen.getByText('host-1')).toHaveAttribute('title', 'host-1');
     expect(screen.getByText('host-2')).toBeInTheDocument();
   });
 });

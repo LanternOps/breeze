@@ -184,6 +184,13 @@ describe('SLADashboard breach event device cell', () => {
     expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
   });
 
+  it('shows the hostname under the device name (#14760)', async () => {
+    serve({ deviceId: 'device-1', deviceName: 'Lab Device', deviceHostname: 'lab-01' });
+    render(<SLADashboard />);
+    await screen.findByRole('link', { name: 'Lab Device' });
+    expect(screen.getByText('lab-01')).toHaveAttribute('title', 'lab-01');
+  });
+
   it.each([
     ['rpo_breach', 'RPO Breach'],
     ['rto_breach', 'RTO Breach'],
