@@ -9,7 +9,7 @@ import { encodeListFilter } from '../../shared/list/useListHashState';
 import { showToast } from '../../shared/Toast';
 import type { ObjectAction } from '../../shared/list/types';
 import type { DeviceRow } from '../../../lib/deviceList/types';
-import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { DeviceListView, openInDevicesHref, type DeviceListViewProps } from './DeviceListView';
 import { encodeFilterToHash } from '../filterUrl';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
@@ -286,6 +286,11 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(href).not.toContain('filtersV2');
   });
 
+  it('"Open in Devices" leaves out the row the user is still building, as the list does', () => {
+    const building = { ...ONLINE, conditions: [...ONLINE.conditions, { field: 'hostname', operator: 'contains', value: '' }] } as FilterConditionGroup;
+    expect(openInDevicesHref(WINDOWS, building, '')).toBe(openInDevicesHref(WINDOWS, ONLINE, ''));
+  });
+
   it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView({ preset: { filter: WINDOWS, label: 'Windows devices', openInDevicesFilter: null } });
@@ -498,6 +503,25 @@ describe('DeviceListView: links and settings from the current Devices page', () 
     expect(queries[0]!.filter).toEqual(ONLINE);
     expect(window.location.hash).toContain(`filters=${encodeListFilter(ONLINE)}`);
     expect(window.location.hash).not.toContain('filtersV2');
+  });
+
+  it('adopts an old link followed while the list is open, and holds on one that cannot be read', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    renderView();
+    await findRow('host-1');
+    const follow = (hash: string) =>
+      act(() => {
+        window.history.replaceState(null, '', `/devices${hash}`);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    follow(`#${encodeFilterToHash(ONLINE)}`);
+    await waitFor(() => expect(queries).toHaveLength(2));
+    expect(queries[1]!.filter).toEqual(ONLINE);
+    expect(window.location.hash).not.toContain('filtersV2');
+    follow('#filtersV2=broken');
+    expect(screen.getByTestId('devices-list-v2-state-unreadable')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(queries).toHaveLength(2);
   });
 
   it('a filter set in the list is written to the new key only', async () => {

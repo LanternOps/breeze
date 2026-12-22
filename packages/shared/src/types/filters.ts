@@ -71,6 +71,12 @@ export type FilterFieldType =
  */
 export interface FilterFieldDefinition {
   key: string;
+  /**
+   * The catalog key this field stands for, when the list names it another way
+   * (`device.software.version` for `software.version`): its value editor, its
+   * starting value and its value labels are that field's.
+   */
+  baseKey?: string;
   label: string;
   /** Groups fields in a field picker: a `FilterFieldCategory`, or a name of the list's own. */
   category: string;

@@ -1,4 +1,5 @@
 import type { FilterCondition, FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze/shared';
+import { fieldBaseKey } from './fieldBaseKey';
 
 const NO_VALUE_OPERATORS: readonly FilterOperator[] = ['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'];
 
@@ -10,7 +11,7 @@ const NO_VALUE_OPERATORS: readonly FilterOperator[] = ['isNull', 'isNotNull', 'i
  * input shows as empty.
  */
 export function defaultFilterValue(field: FilterFieldDefinition, op: FilterOperator): FilterValue {
-  if (field.key === 'software.version') return { name: '', version: '' };
+  if (fieldBaseKey(field) === 'software.version') return { name: '', version: '' };
   if (NO_VALUE_OPERATORS.includes(op)) return '';
   if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') return [];
   if (op === 'withinLast' || op === 'notWithinLast') return { amount: 7, unit: 'days' };

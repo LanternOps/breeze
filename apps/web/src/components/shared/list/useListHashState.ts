@@ -1,12 +1,14 @@
 // The list's transient state (filter, groups, search, sort, page, size, class)
 // lives in window.location.hash so a view is linkable and survives reloads.
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { LIST_PAGE_SIZES, type FilterConditionGroup, type ListPageSize } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
 import { translateLegacyFilterKeys, type LegacyFilterKeys } from '../filter/legacyFilterKeys';
-import { decodeListFilter, encodeListFilter, linkableFilter } from './listFilterCodec';
+import type { SetListFilter } from '../filter/types';
+import { decodeListFilter, encodeListFilter, linkableFilter, unreadableValue } from './listFilterCodec';
+import { useStableFilter } from './useStableFilter';
 
 export { decodeListFilter, encodeListFilter };
 
@@ -99,12 +101,17 @@ export function parseListHash(hash: string, opts?: ListHashOptions): ListHashSta
   };
 }
 
+/**
+ * The hash with the list's own keys rewritten. The filter is written whole:
+ * one with a part that cannot be read gives a link that holds the list, never
+ * a link to the rest of it.
+ */
 export function writeListHash(
   currentHash: string,
   state: ListHashState,
   opts?: ListHashOptions,
 ): string {
-  const filterRaw = encodeListFilter(linkableFilter(state.filter)) || state.unreadableFilter;
+  const filterRaw = encodeListFilter(state.filter) || state.unreadableFilter;
   const owned: Record<string, string[] | null> = {
     [keyName('filters', opts)]: filterRaw ? [filterRaw] : null,
     [keyName('group', opts)]: state.groupIds.length > 0 ? state.groupIds : null,
@@ -122,6 +129,8 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 export function useListHashState(opts?: ListHashOptions): {
   state: ListHashState;
   update(patch: Partial<ListHashState>): void;
+  /** The filter alone; see `SetListFilter` for a stored one. */
+  setFilter: SetListFilter;
 } {
   const [state, setState] = useHashState<ListHashState>(EMPTY_LIST_HASH_STATE, (hash) =>
     parseListHash(hash, opts),
@@ -141,14 +150,24 @@ export function useListHashState(opts?: ListHashOptions): {
   }, [state, prefix, tabs]);
 
   const update = useCallback(
-    (patch: Partial<ListHashState>) => {
+    ({ stored, ...patch }: Partial<ListHashState> & { stored?: boolean }) => {
       if (typeof window === 'undefined') return;
       const o: ListHashOptions = { hashPrefix: prefix, knownTabs: tabs, legacyKeys: legacyRef.current };
       // The URL is the source of truth, so rapid successive updates never go stale.
       const current = parseListHash(window.location.hash, o);
       const next: ListHashState = { ...current, ...patch };
-      // Clearing or editing the filter is what lets an unreadable one go.
-      if ('filter' in patch) delete next.unreadableFilter;
+      let written = next.filter;
+      if ('filter' in patch) {
+        // Clearing or editing the filter is what lets an unreadable one go.
+        delete next.unreadableFilter;
+        // A row still being built stays in the list's state and out of the URL.
+        written = linkableFilter(next.filter);
+        const raw = unreadableValue(stored ? next.filter : written);
+        if (raw) {
+          next.filter = written = null;
+          next.unreadableFilter = raw;
+        }
+      }
       const resets =
         current.unreadableFilter !== next.unreadableFilter ||
         !same(current.filter, next.filter) ||
@@ -157,7 +176,7 @@ export function useListHashState(opts?: ListHashOptions): {
         !same(current.groupIds, next.groupIds);
       if (resets) next.page = 1;
 
-      const newHash = writeListHash(window.location.hash, next, o);
+      const newHash = writeListHash(window.location.hash, { ...next, filter: written }, o);
       if (newHash !== window.location.hash) {
         replaceUrl(window.location.pathname + window.location.search + newHash);
       }
@@ -166,5 +185,8 @@ export function useListHashState(opts?: ListHashOptions): {
     [prefix, tabs, setState],
   );
 
-  return { state, update };
+  const filter = useStableFilter(state.filter);
+  const shown = useMemo(() => (state.filter === filter ? state : { ...state, filter }), [state, filter]);
+  const setFilter = useCallback<SetListFilter>((next, opts) => update({ filter: next, stored: opts?.stored }), [update]);
+  return { state: shown, update, setFilter };
 }

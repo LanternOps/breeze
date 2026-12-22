@@ -29,18 +29,38 @@ export function encodeListFilter(group: FilterConditionGroup | null): string {
 }
 
 /**
- * What of a filter being edited a link can hold: a row still being built, whose
+ * What of the user's own edit a link can hold: a row still being built, whose
  * value the schema refuses, stays out. Written as it is, the whole filter would
- * read back as one that cannot be read, and the list would stop on the user's
- * own edit. Never for a filter that came from a link.
+ * read back as one that cannot be read, and the list would stop on that edit.
+ *
+ * Only for a filter the user is editing (`useListHashState`'s `update`,
+ * `useListFilterHash`). A stored filter (`setFilter` with `stored`), or one from a link, is written whole:
+ * without a part of it the list would be wider than what it says. For the same
+ * reason an entry no editor makes (no known operator, no field, not a condition
+ * at all) stays in here too, so the filter reads back as unreadable.
  */
 export function linkableFilter(group: FilterConditionGroup | null): FilterConditionGroup | null {
   if (!group || filterConditionGroupSchema.safeParse(group).success) return group;
   const conditions = group.conditions.flatMap((entry): FilterConditionGroup['conditions'] => {
-    const kept = 'conditions' in entry ? linkableFilter(entry) : isLinkable(entry) ? entry : null;
-    return kept ? [kept] : [];
+    if (Array.isArray((entry as Partial<FilterConditionGroup> | null)?.conditions)) {
+      const kept = linkableFilter(entry as FilterConditionGroup);
+      return kept ? [kept] : [];
+    }
+    return isHalfBuilt(entry as FilterCondition | null) ? [] : [entry];
   });
   return conditions.length > 0 ? { ...group, conditions } : null;
+}
+
+/** A condition whose value alone keeps it out of a link: with another value it would go. */
+function isHalfBuilt(entry: FilterCondition | null): boolean {
+  if (typeof entry !== 'object' || entry === null || entry.value === null) return false;
+  return !isLinkable(entry) && isLinkable({ ...entry, value: 'x' });
+}
+
+/** The link value of a filter that would not read back, such as a stored rule with a malformed part; null for any other. */
+export function unreadableValue(group: FilterConditionGroup | null): string | null {
+  const raw = encodeListFilter(group);
+  return raw && decodeListFilter(raw) === null ? raw : null;
 }
 
 /** Whether a link can hold the condition. */

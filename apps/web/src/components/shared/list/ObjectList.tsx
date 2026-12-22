@@ -14,7 +14,7 @@ import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState
 import { ListTable, resolveColumns } from './ListTable';
 import { StateRegion } from '../states/StateRegion';
 import type { LegacyFilterKeys } from '../filter/legacyFilterKeys';
-import type { FilterSupports } from '../filter/types';
+import type { SetListFilter } from '../filter/types';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { ListSort } from './parts';
 import type {
@@ -37,7 +37,7 @@ import { useRovingRows } from './useRovingRows';
 /** What a filter toolbar reads and changes. Every change goes through the list's URL state. */
 export interface ListToolbarApi {
   filter: FilterConditionGroup | null;
-  setFilter(filter: FilterConditionGroup | null): void;
+  setFilter: SetListFilter;
   search: string;
   setSearch(search: string): void;
   cls: string | null;
@@ -52,6 +52,13 @@ export interface ListToolbarApi {
    * offers nothing that acts on "the list as filtered" meanwhile (export, counts).
    */
   held: boolean;
+  /**
+   * The rows shown are of the filter, search, class, groups and organization
+   * asked for now. False from the change until its rows arrive: an export or
+   * anything else of the page's that acts on the list waits for it. (The list's
+   * own selection and bulk bar already do.)
+   */
+  rowsCurrent: boolean;
   /** What is selected: ticked row ids, or "all matching" with the rows unticked since. */
   selection: ListToolbarSelection;
 }
@@ -92,12 +99,6 @@ export interface ObjectListProps<Row, Q = unknown> {
   presetChip?: { label: string };
   states?: ListStateOverrides;
   requiresOrg?: boolean;
-  /**
-   * Whether the source can send this filter. One it refuses is never sent
-   * without its refused part: the list holds until the filter is changed.
-   * Absent: the source sends any filter.
-   */
-  supports?: FilterSupports;
   /** Keys the list's links used before `filters`, each turned into conditions before the first request. */
   legacyFilterKeys?: LegacyFilterKeys;
   /** The order until the user picks one (a saved sort or one in the URL wins). */
@@ -175,6 +176,8 @@ const NOTHING_LOADED = {
   error: null,
   query: null,
   shownState: null,
+  current: false,
+  matching: null,
   errorState: null,
 } satisfies Partial<ListData<never, never>>;
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -185,6 +188,12 @@ function grantsFrom(permissions: ReadonlyArray<{ resource: string; action: strin
 
 function sameSort(a: ListSort | null, b: ListSort | null): boolean {
   return a === b || (a !== null && b !== null && a.key === b.key && a.dir === b.dir);
+}
+
+/** A source takes only a filter it says it does; rows held in the browser also need the rule that applies it. */
+function takesFilter<Row, Q>(source: ListSource<Row, Q>, filter: FilterConditionGroup): boolean {
+  if (source.kind === 'static' && !source.matches) return false;
+  return source.supports?.(filter).ok ?? false;
 }
 
 /** Wildcard-aware, as `lib/permissions.ts`: `*:*`, `devices:*` and `*:execute` each grant `devices:execute`. */
@@ -218,7 +227,6 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     presetChip,
     states,
     requiresOrg = false,
-    supports,
     legacyFilterKeys,
     narrowKey = '',
     selectionKey = '',
@@ -238,7 +246,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const rowLabel = props.getRowLabel ?? getRowId;
 
   const hashOptions = useMemo<ListHashOptions>(() => ({ hashPrefix, legacyKeys: legacyFilterKeys }), [hashPrefix, legacyFilterKeys]);
-  const { state: hash, update } = useListHashState(hashOptions);
+  const { state: hash, update, setFilter } = useListHashState(hashOptions);
   // The hash is adopted in a layout effect after the first render (SSR-safe);
   // the first request waits for it so it already carries the URL's state.
   const [hashReady, setHashReady] = useState(false);
@@ -313,7 +321,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   // A filter that cannot be read or sent is not an absent filter: nothing loads
   // and no row is drawn until it is cleared or edited.
   const unreadable = hash.unreadableFilter !== undefined;
-  const held = unreadable || (hash.filter !== null && supports !== undefined && !supports(hash.filter).ok);
+  const held = unreadable || (hash.filter !== null && !takesFilter(source, hash.filter));
   const scopeKey = `${ctx.scope}:${ctx.orgId ?? ''}`;
   // The rows loaded are of this organization scope and this source: a change
   // of either is another set of rows, never shown as the next one's. Kept
@@ -351,13 +359,20 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const userFiltered =
     (hash.filter?.conditions.length ?? 0) > 0 || hash.search !== '' || hash.groupIds.length > 0 || hash.cls !== null;
   const resetKey = JSON.stringify([hash.filter, hash.search, hash.cls, hash.groupIds, scopeKey, sourceKey, narrowKey, selectionKey, hash.unreadableFilter ?? null, held]);
-  const staticRows = source.kind === 'static' ? source.rows : null;
-  // A static source holds every row, so a tick on a row that left it is dropped.
+  // Rows of an earlier filter stay on screen until the new ones arrive; nothing may be chosen among them.
+  const rowsCurrent = data.current;
+  const staleReason = t('list.bulk.unavailable');
+  const selectable = useCallback(
+    (row: Row) => (rowsCurrent ? (isSelectable?.(row) ?? true) : { reason: staleReason }),
+    [rowsCurrent, isSelectable, staleReason],
+  );
+  const staticRows = data.matching;
+  // A static source holds every row, so a tick on a row that left it (or stopped matching) is dropped.
   const presentIds = useMemo(
     () => (staticRows ? new Set(staticRows.map((row) => getRowIdRef.current(row))) : undefined),
     [staticRows],
   );
-  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey, presentIds });
+  const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable: selectable, resetKey, presentIds });
 
   // A ticked row of the page that is no longer drawn is unticked, before paint.
   const leftOut = useMemo(() => {
@@ -491,7 +506,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
 
   const toolbarApi: ListToolbarApi = {
     filter: hash.filter,
-    setFilter: (filter) => update({ filter }),
+    setFilter,
     search: hash.search,
     setSearch: (search) => update({ search }),
     cls: hash.cls,
@@ -501,6 +516,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     clearFilters,
     unreadable,
     held,
+    rowsCurrent,
     selection:
       selection.selection.mode === 'matching'
         ? { mode: 'matching', excluded: [...selection.selection.excluded], total: selection.selection.total }
@@ -567,6 +583,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const matchingNote = hiddenMatching > 0 ? hiddenMatchingNote?.(hiddenMatching) : undefined;
   const offerMatching =
     rowSelection &&
+    rowsCurrent &&
     source.kind === 'server' &&
     data.query !== null &&
     selection.selection.mode === 'ids' &&
@@ -631,7 +648,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         </p>
       )}
 
-      {rowSelection && selection.selectedCount > 0 && !forbidden && !held && (
+      {rowSelection && selection.selectedCount > 0 && !forbidden && rowsCurrent && (
         <BulkBar
           selectedLabel={selectedLabel}
           actions={selection.selection.mode === 'matching' ? matchingActions : bulkActions}

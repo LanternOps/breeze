@@ -3,10 +3,11 @@ import type { FilterConditionGroup } from '@breeze/shared';
 import { writeHashKeys } from '../../../lib/hashParams';
 import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
-import { encodeListFilter, linkableFilter } from '../list/listFilterCodec';
+import { encodeListFilter, linkableFilter, unreadableValue } from '../list/listFilterCodec';
 import { parseListHash, type ListHashOptions } from '../list/useListHashState';
 import { translateLegacyFilterKeys } from './legacyFilterKeys';
-import type { FilterBarState } from './types';
+import { useStableFilter } from '../list/useStableFilter';
+import type { FilterBarState, FilterSupports, SetListFilter } from './types';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -18,6 +19,18 @@ function read(hash: string, opts: ListHashOptions): FilterHash {
   return { filter, search, unreadable: unreadableFilter !== undefined };
 }
 
+export interface ListFilterHashOptions extends ListHashOptions {
+  /** Whether the page can apply the whole filter; the same function the bar is given. */
+  supports: FilterSupports;
+}
+
+export interface ListFilterHashState extends FilterBarState {
+  /** False until the hash has been read. */
+  ready: boolean;
+  /** The filter cannot be read, or `supports` refuses it. */
+  held: boolean;
+}
+
 /**
  * The filter bar's state for a page whose list is not an `ObjectList`: the
  * same `filters` and `q` keys, so links survive a later move to one. It writes
@@ -25,11 +38,12 @@ function read(hash: string, opts: ListHashOptions): FilterHash {
  * a place in other rows.
  *
  * Load nothing until `ready` (the hash is read after the first render), and
- * nothing while `unreadable`.
+ * nothing while `held`: the page loads on `ready && !held`, and draws no rows,
+ * bulk action, "all matching" or export meanwhile.
  */
-export function useListFilterHash(opts?: ListHashOptions): FilterBarState & { ready: boolean } {
-  const optsRef = useRef<ListHashOptions>(opts ?? {});
-  optsRef.current = opts ?? {};
+export function useListFilterHash(opts: ListFilterHashOptions): ListFilterHashState {
+  const optsRef = useRef<ListHashOptions>(opts);
+  optsRef.current = opts;
   const [state, setState] = useHashState<FilterHash>(EMPTY, (hash) => read(hash, optsRef.current));
   const [ready, setReady] = useState(false);
   useIsomorphicLayoutEffect(() => setReady(true), []);
@@ -42,13 +56,14 @@ export function useListFilterHash(opts?: ListHashOptions): FilterBarState & { re
   }, [state]);
 
   const write = useCallback(
-    (patch: { filter?: FilterConditionGroup | null; search?: string }) => {
+    (patch: { filter?: FilterConditionGroup | null; search?: string; stored?: boolean }) => {
       if (typeof window === 'undefined') return;
       const { hashPrefix, knownTabs = [] } = optsRef.current;
       const key = (name: string) => (hashPrefix ? `${hashPrefix}.${name}` : name);
       const owned: Record<string, string[] | null> = { [key('page')]: null };
       if ('filter' in patch) {
-        const raw = encodeListFilter(linkableFilter(patch.filter ?? null));
+        const filter = patch.filter ?? null;
+        const raw = (patch.stored && unreadableValue(filter)) || encodeListFilter(linkableFilter(filter));
         owned[key('filters')] = raw ? [raw] : null;
       }
       if (patch.search !== undefined) owned[key('q')] = patch.search ? [patch.search] : null;
@@ -60,8 +75,10 @@ export function useListFilterHash(opts?: ListHashOptions): FilterBarState & { re
     [setState],
   );
 
-  const setFilter = useCallback((filter: FilterConditionGroup | null) => write({ filter }), [write]);
+  const setFilter = useCallback<SetListFilter>((filter, opts) => write({ filter, stored: opts?.stored }), [write]);
   const setSearch = useCallback((search: string) => write({ search }), [write]);
   const clearFilters = useCallback(() => write({ filter: null, search: '' }), [write]);
-  return { ...state, ready, setFilter, setSearch, clearFilters };
+  const filter = useStableFilter(state.filter);
+  const held = state.unreadable || (filter !== null && !opts.supports(filter).ok);
+  return { ...state, filter, held, ready, setFilter, setSearch, clearFilters };
 }

@@ -5,6 +5,7 @@ import { valueShape } from '../../filters/ConditionRow';
 import { defaultFilterValue } from '../../filters/defaultFilterValue';
 import { OperatorSelector } from '../../filters/OperatorSelector';
 import { ValueInput } from '../../filters/ValueInput';
+import { fieldBaseKey } from '../../filters/fieldBaseKey';
 
 export interface ConditionEditorProps {
   /** The condition's field, with only the operators and values that may be offered. */
@@ -23,7 +24,7 @@ export function ConditionEditor({ field, condition, onChange, onApply, ready, fo
   const { t } = useTranslation('common');
   const setOperator = (operator: FilterOperator) => {
     // A value of the same shape is kept (contains to starts with); any other starts over.
-    const keep = valueShape(operator) === valueShape(condition.operator) || field.key === 'software.version';
+    const keep = valueShape(operator) === valueShape(condition.operator) || fieldBaseKey(field) === 'software.version';
     onChange({ ...condition, operator, value: keep ? condition.value : defaultFilterValue(field, operator) });
   };
   return (

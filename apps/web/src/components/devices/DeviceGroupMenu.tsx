@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { MAX_DASHBOARD_GROUPS, type FilterConditionGroup } from '@breeze/shared';
 import { useDashboardGroups } from '../../lib/dashboardGroups';
 import '../../lib/i18n';
+import type { SetListFilter } from '../shared/filter/types';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { AllOrgsBadge } from './PartnerGroupDetails';
 import { GroupEvaluationStatus, useGroupRefresh } from './GroupEvaluationStatus';
@@ -58,7 +59,7 @@ export interface DeviceGroupMenuProps {
   /** The list's current filter. */
   value: FilterConditionGroup | null;
   /** Replace the list's filter (a group reference, a rule, or null). */
-  onApply(filter: FilterConditionGroup | null): void;
+  onApply: SetListFilter;
   /** Save as group: opens the shared group dialog with the current filter. */
   onSaveAsGroup?(): void;
   /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
@@ -220,7 +221,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
 
   const editRule = (group: MenuGroup) => {
     if (!group.filterConditions) return;
-    onApply(group.filterConditions);
+    onApply(group.filterConditions, { stored: true });
     setEditing({ id: group.id, rule: group.filterConditions, updatedAt: group.updatedAt });
     close();
   };
@@ -446,7 +447,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
                           type="button"
                           data-testid={`device-group-menu-saved-filter-${filter.id}`}
                           onClick={() => {
-                            onApply(filter.conditions);
+                            onApply(filter.conditions, { stored: true });
                             // The list no longer shows the edited group's rule.
                             setEditing(null);
                             close();

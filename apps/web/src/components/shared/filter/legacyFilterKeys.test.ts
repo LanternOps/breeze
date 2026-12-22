@@ -55,4 +55,27 @@ describe('translateLegacyFilterKeys', () => {
       { field: 'severity', operator: 'in', value: ['high'] },
     ]);
   });
+
+  const either = { operator: 'OR' as const, conditions: [critical, quiet] } as FilterConditionGroup;
+  const more: LegacyFilterKeys = { ...legacyKeys, view: () => either, find: (v) => ({ search: v.join(',') }), look: (v) => ({ search: v.join(',') }) };
+  const wide = (hash: string) => translateLegacyFilterKeys(hash, { legacyKeys: more });
+
+  it('a key may stand for a whole group', () => {
+    expect(parseListHash(wide('#view=mine')).filter).toEqual(either);
+    // Beside another key the group keeps its meaning, as one entry.
+    expect(parseListHash(wide('#view=mine&hideNoise')).filter).toEqual({ operator: 'AND', conditions: [either, quiet] });
+  });
+
+  it('a key may stand for the search text', () => {
+    expect(parseListHash(wide('#find=a%20b,c&severity=high'))).toMatchObject({ search: 'a b,c', filter: { conditions: [{ value: ['high'] }] } });
+    // `q` is the list's own and wins; a filter in the link does not take the search with it.
+    expect(parseListHash(wide('#find=old&q=new')).search).toBe('new');
+    expect(parseListHash(wide(`#find=old&filters=${encodeListFilter(either)}`))).toMatchObject({ search: 'old', filter: either });
+    expect(wide('#find=')).toBe('');
+  });
+
+  it('two different searches are more than one search can say, so the link holds', () => {
+    expect(parseListHash(wide('#find=a&look=b')).unreadableFilter).toBeTruthy();
+    expect(parseListHash(wide('#find=a&look=a'))).toMatchObject({ search: 'a', filter: null });
+  });
 });

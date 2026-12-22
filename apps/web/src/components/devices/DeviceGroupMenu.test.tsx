@@ -151,7 +151,7 @@ describe('DeviceGroupMenu', () => {
   it('Edit rule applies the group\'s rule as the list filter', async () => {
     const onApply = await openMenu();
     fireEvent.click(screen.getByTestId('device-group-menu-edit-rule-g-mine'));
-    expect(onApply).toHaveBeenCalledWith(windowsRule);
+    expect(onApply).toHaveBeenCalledWith(windowsRule, { stored: true });
   });
 
   it('offers no Edit rule on a static group', async () => {
@@ -228,7 +228,7 @@ describe('DeviceGroupMenu', () => {
       expect(within(section).getByTestId('device-group-menu-saved-filter-f-legacy')).toBeInTheDocument();
       expect(within(section).queryByTestId('device-group-menu-saved-filter-g-mine')).not.toBeInTheDocument();
       fireEvent.click(within(section).getByTestId('device-group-menu-saved-filter-f-legacy'));
-      expect(onApply).toHaveBeenCalledWith(windowsRule);
+      expect(onApply).toHaveBeenCalledWith(windowsRule, { stored: true });
     });
 
     it('is hidden when every saved filter was converted', async () => {

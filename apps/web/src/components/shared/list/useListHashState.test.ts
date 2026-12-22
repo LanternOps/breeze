@@ -194,6 +194,37 @@ describe('a filter that cannot be read', () => {
     expect(result.current.state).not.toHaveProperty('unreadableFilter');
   });
 
+  it('a stored filter with a malformed part is written whole, so its link holds', () => {
+    for (const part of [{ field: 'os', operator: 'nope', value: 1 }, null, 'text', { operator: 'AND', conditions: [null] }]) {
+      const stored = { operator: 'AND', conditions: [...GROUP.conditions, part] } as unknown as FilterConditionGroup;
+      const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: stored });
+      expect(parseListHash(hash)).toMatchObject({ filter: null, unreadableFilter: expect.any(String) });
+      // Nor does the list's own change take only the readable part of it.
+      window.history.replaceState(null, '', '/devices');
+      const { result, unmount } = renderHook(() => useListHashState());
+      act(() => result.current.update({ filter: stored }));
+      act(() => result.current.update({ search: 'web' }));
+      expect(result.current.state.filter).toBeNull();
+      expect(result.current.state.unreadableFilter).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('a stored filter the list is set to holds when any value of it cannot be read', () => {
+    const half = { field: 'lastSeenAt', operator: 'between', value: { from: null, to: '2026-01-01' } };
+    const rule = { operator: 'AND', conditions: [...GROUP.conditions, half] } as unknown as FilterConditionGroup;
+    window.history.replaceState(null, '', '/devices');
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.setFilter(rule, { stored: true }));
+    expect(result.current.state).toMatchObject({ filter: null, unreadableFilter: expect.any(String) });
+    // The same row while the user builds it stays out of the link, and nothing holds.
+    act(() => result.current.setFilter(rule));
+    expect(result.current.state.unreadableFilter).toBeUndefined();
+    expect(parseListHash(window.location.hash).filter).toEqual(GROUP);
+    act(() => result.current.setFilter(GROUP, { stored: true }));
+    expect(result.current.state.filter).toEqual(GROUP);
+  });
+
   it('drops it on clear', () => {
     window.history.replaceState(null, '', `/devices#filters=${BAD}&q=web&page=3`);
     const { result } = renderHook(() => useListHashState());

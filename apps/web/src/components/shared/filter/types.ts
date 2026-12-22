@@ -1,10 +1,18 @@
 import type { ReactNode } from 'react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 
+/**
+ * Sets a list's filter. In the user's own edit a row still being built is left
+ * out of the link. `stored`: the filter comes from somewhere else (a group's
+ * rule, a saved filter) and is taken whole, so one with any part that cannot be
+ * read holds the list instead of opening the rest of it.
+ */
+export type SetListFilter = (next: FilterConditionGroup | null, opts?: { stored?: boolean }) => void;
+
 /** The filter and search a bar shows, and how it changes them. */
 export interface FilterBarState {
   filter: FilterConditionGroup | null;
-  setFilter(next: FilterConditionGroup | null): void;
+  setFilter: SetListFilter;
   search: string;
   setSearch(next: string): void;
   /** Clears the filter and the search, and lets an unreadable link go. */
@@ -24,6 +32,9 @@ export type FilterSupport =
   | { ok: false; unsupported: Array<{ path: number[]; reason: string }> };
 
 export type FilterSupports = (group: FilterConditionGroup) => FilterSupport;
+
+/** For a list that sends the whole filter as it is, to an endpoint that answers with an error for what it cannot read. */
+export const supportsAnyFilter: FilterSupports = () => ({ ok: true });
 
 /** A one-click condition. One per field at a time: another value of the same field replaces it. */
 export interface QuickFilter {
@@ -45,7 +56,7 @@ export interface QuickFilter {
 /** What the page's group menu is drawn with; the names are `DeviceGroupMenu`'s own props. */
 export interface FilterGroupMenuProps {
   value: FilterConditionGroup | null;
-  onApply(filter: FilterConditionGroup | null): void;
+  onApply: SetListFilter;
   onSaveAsGroup?(): void;
   ruleBlockedReason?: string;
   /** The link's filter cannot be read: `value` is null, which is not "no filter", so no default group applies. */

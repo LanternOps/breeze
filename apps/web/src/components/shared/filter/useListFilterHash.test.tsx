@@ -3,16 +3,18 @@ import { useEffect } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { encodeListFilter, parseListHash } from '../list/useListHashState';
+import type { FilterSupport } from './types';
 import { useListFilterHash } from './useListFilterHash';
 
 const OPEN = { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'open' }] } as FilterConditionGroup;
+const supports = (): FilterSupport => ({ ok: true });
 const go = (hash: string) => window.history.replaceState(null, '', `/things${hash}`);
 
 beforeEach(() => go(''));
 
 describe('useListFilterHash', () => {
   it('round-trips filter and search with a prefix', () => {
-    const opts = { hashPrefix: 'left' };
+    const opts = { hashPrefix: 'left', supports };
     const first = renderHook(() => useListFilterHash(opts));
     act(() => first.result.current.setFilter(OPEN));
     act(() => first.result.current.setSearch('a, b&c'));
@@ -23,16 +25,25 @@ describe('useListFilterHash', () => {
   });
 
   it('an edit the link cannot hold never makes the page unreadable', () => {
-    const { result } = renderHook(() => useListFilterHash());
+    const { result } = renderHook(() => useListFilterHash({ supports }));
     const half = { field: 'software.version', operator: 'equals', value: { name: 'x', version: '' } };
     act(() => result.current.setFilter({ operator: 'AND', conditions: [...OPEN.conditions, half] } as unknown as FilterConditionGroup));
     expect(result.current).toMatchObject({ filter: OPEN, unreadable: false });
   });
 
+  it('a malformed part of a stored rule is not dropped: the filter is held', () => {
+    const { result } = renderHook(() => useListFilterHash({ supports }));
+    act(() => result.current.setFilter({ operator: 'AND', conditions: [...OPEN.conditions, null] } as unknown as FilterConditionGroup));
+    expect(result.current).toMatchObject({ filter: null, unreadable: true, held: true });
+    const half = { field: 'software.version', operator: 'equals', value: { name: 'x', version: '' } };
+    act(() => result.current.setFilter({ operator: 'AND', conditions: [...OPEN.conditions, half] } as unknown as FilterConditionGroup, { stored: true }));
+    expect(result.current).toMatchObject({ filter: null, held: true });
+  });
+
   it('keeps every key and segment it does not own', () => {
     // `sort=newest` and `size=7` are not the shared list's grammar: they are the page's own.
     go('#1234&sort=newest&size=7&group=g1&class=x&flag&page=3');
-    const { result } = renderHook(() => useListFilterHash());
+    const { result } = renderHook(() => useListFilterHash({ supports }));
     act(() => result.current.setSearch('web'));
     expect(window.location.hash).toBe('#1234&sort=newest&size=7&group=g1&class=x&flag&q=web');
     act(() => result.current.setFilter(OPEN));
@@ -46,7 +57,7 @@ describe('useListFilterHash', () => {
     const reads: Array<FilterConditionGroup | null> = [];
     const legacyKeys = { status: (v: string[]) => ({ field: 'status', operator: 'equals' as const, value: v[0]! }) };
     renderHook(() => {
-      const state = useListFilterHash({ legacyKeys });
+      const state = useListFilterHash({ legacyKeys, supports });
       useEffect(() => {
         if (state.ready) reads.push(state.filter);
       }, [state.ready, state.filter]);
@@ -65,7 +76,7 @@ describe('useListFilterHash', () => {
 
   it('an unreadable link stays until the filter is set or cleared', () => {
     go('#filters=broken');
-    const { result } = renderHook(() => useListFilterHash());
+    const { result } = renderHook(() => useListFilterHash({ supports }));
     expect(result.current).toMatchObject({ filter: null, unreadable: true });
     act(() => result.current.setSearch('web'));
     expect(result.current.unreadable).toBe(true);
@@ -79,5 +90,38 @@ describe('useListFilterHash', () => {
     act(() => result.current.clearFilters());
     expect(result.current.unreadable).toBe(false);
     expect(window.location.hash).toBe('');
+  });
+
+  it('is held while the filter cannot be read or sent, and not otherwise', () => {
+    go('#filters=broken');
+    const refuse = (g: FilterConditionGroup): FilterSupport =>
+      g.conditions.length > 1 ? { ok: false, unsupported: [{ path: [1], reason: 'One only' }] } : { ok: true };
+    const { result } = renderHook(() => useListFilterHash({ supports: refuse }));
+    expect(result.current).toMatchObject({ unreadable: true, held: true });
+    act(() => result.current.setFilter({ operator: 'AND', conditions: [...OPEN.conditions, ...OPEN.conditions] }));
+    expect(result.current).toMatchObject({ unreadable: false, held: true });
+    act(() => result.current.setFilter(OPEN));
+    expect(result.current.held).toBe(false);
+    act(() => result.current.clearFilters());
+    expect(result.current.held).toBe(false);
+  });
+
+  it('keeps the filter object while its content is the same', () => {
+    go(`#filters=${encodeListFilter(OPEN)}`);
+    const { result } = renderHook(() => useListFilterHash({ supports }));
+    const first = result.current.filter;
+    expect(first).toEqual(OPEN);
+    act(() => result.current.setSearch('web'));
+    act(() => void window.dispatchEvent(new HashChangeEvent('hashchange')));
+    act(() => result.current.setFilter(structuredClone(OPEN)));
+    expect(result.current.filter).toBe(first);
+  });
+
+  it('puts an old search key into the search', () => {
+    go('#find=ab%20c');
+    const legacyKeys = { find: (v: string[]) => ({ search: v.join(',') }) };
+    const { result } = renderHook(() => useListFilterHash({ legacyKeys, supports }));
+    expect(result.current).toMatchObject({ search: 'ab c', filter: null, held: false });
+    expect(window.location.hash).toBe('#q=ab%20c');
   });
 });

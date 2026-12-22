@@ -6,6 +6,7 @@ import { OperatorSelector } from './OperatorSelector';
 import { ValueInput } from './ValueInput';
 import { todayLocalDate } from '../../lib/filterDateTime';
 import { useTranslation } from 'react-i18next';
+import { fieldBaseKey } from './fieldBaseKey';
 
 interface ConditionRowProps {
   value: FilterCondition;
@@ -38,7 +39,7 @@ export function ConditionRow({
       onChange({
         field: fieldKey,
         operator: defaultOperator,
-        value: field.key === 'software.version'
+        value: fieldBaseKey(field) === 'software.version'
           ? { name: '', version: '' }
           : getDefaultValue(field.type, defaultOperator, startsEmpty(field) ? undefined : field.enumValues)
       });
@@ -52,7 +53,7 @@ export function ConditionRow({
   // default is today's local date, shown and held as that day.
   const handleOperatorChange = (operator: FilterOperator) => {
     const shape = valueShape(operator);
-    const keep = shape === valueShape(value.operator) || !selectedField || selectedField.key === 'software.version';
+    const keep = shape === valueShape(value.operator) || !selectedField || fieldBaseKey(selectedField) === 'software.version';
     onChange({
       ...value,
       operator,
@@ -107,7 +108,7 @@ export function ConditionRow({
 // (#14316). An empty value is a half-built condition: save blocks it and the
 // preview leaves it out.
 function startsEmpty(field: FilterFieldDefinition): boolean {
-  return field.key === 'groupId';
+  return fieldBaseKey(field) === 'groupId';
 }
 
 type ValueShape = 'none' | 'list' | 'duration' | 'range' | 'scalar';

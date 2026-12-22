@@ -17,6 +17,7 @@
 //    Group are NO LONGER inline client state — they are group conditions/chips.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, Check, ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from "lucide-react";
+import type { SetListFilter } from '../shared/filter/types';
 import type { FilterCondition, FilterConditionGroup } from "@breeze/shared";
 import { type NamedRef } from "./FilterValueEditor";
 import { FilterSentenceBuilder } from "./FilterSentenceBuilder";
@@ -50,7 +51,7 @@ type Group = {
 export interface DeviceFilterToolbarProps {
   // The server-resolved group (quick chips + More-added chips + Advanced drawer).
   value: FilterConditionGroup | null;
-  onChange: (next: FilterConditionGroup | null) => void;
+  onChange: SetListFilter;
   // Instant client-side filter (device search only), owned by DevicesPage and
   // shared with DeviceList.
   listFilters: ListFilters;
