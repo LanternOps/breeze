@@ -241,3 +241,6 @@ export * from './softwarePolicy';
 
 // Multi-select bulk action caps (#7947)
 export * from './bulkActionCaps';
+
+// Line limit of the audit export, shared by the API and the Audit Trail page.
+export * from './auditExport';
