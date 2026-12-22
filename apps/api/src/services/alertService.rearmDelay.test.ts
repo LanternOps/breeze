@@ -79,6 +79,8 @@ vi.mock('./alertCooldown', () => ({
   recordStateTransition: vi.fn(() => Promise.resolve()),
   isFlapping: isFlappingMock,
 }));
+// Nothing preloaded: the rule lookup reads through this file's db mock (#14571).
+vi.mock('./alertEvaluationPolicySet', () => ({ loadAlertEvaluationPolicies: vi.fn(async () => undefined) }));
 vi.mock('./featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(),

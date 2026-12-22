@@ -256,7 +256,7 @@ describe('ApplicationDevicesDrawer', () => {
         listFetch,
         () => ({ rows: [withRemoval(1, null), withRemoval(2, null)], total: 2 }),
         (url) => (url === '/software-inventory/removals/summary'
-          ? json({ data: { 'breeze agent\u0001lanternops': { activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: 'protected' } } })
+          ? json({ data: { 'breeze agent\u0001lanternops': { activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: 'protected' } } })
           : undefined),
       );
       render(<ApplicationDevicesDrawer softwareName="Breeze Agent" vendor="LanternOps" onClose={() => {}} />);
@@ -443,6 +443,7 @@ describe('ApplicationDevicesDrawer', () => {
 
     it.each([
       ['a stopped removal\'s devices settle', { stoppedCounts: { uninstalled: 2 } }, { stoppedCounts: { uninstalled: 1 } }],
+      ['a finished removal\'s devices settle', { finishedCounts: { uninstalled: 2 } }, { finishedCounts: { uninstalled: 1 } }],
       ['an automatic uninstall moves', { automatic: { queued: 1 } }, { automatic: { failed: 1 } }],
     ])('offers Refresh when %s, with no removal running (#14796)', async (_what, before, after) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -452,7 +453,7 @@ describe('ApplicationDevicesDrawer', () => {
           listFetch,
           () => ({ rows: [withRemoval(1, null)], total: 1 }),
           (url) => (url === '/software-inventory/removals/summary'
-            ? json({ data: { 'chrome\u0001google llc': { activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...answer } } })
+            ? json({ data: { 'chrome\u0001google llc': { activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...answer } } })
             : undefined),
         );
         render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
@@ -478,7 +479,7 @@ describe('ApplicationDevicesDrawer', () => {
         (url) => {
           if (url === '/software-inventory/remove/preview') return json(withCoverage);
           if (url !== '/software-inventory/removals/summary') return undefined;
-          return json({ data: { 'chrome\u0001google llc': { activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: true, recentFailures: 0, refusal: null } } });
+          return json({ data: { 'chrome\u0001google llc': { activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: true, recentFailures: 0, refusal: null } } });
         },
       );
       try {

@@ -80,6 +80,29 @@ describe('export projection columns', () => {
     expect(csv.split('\n')[1]).toBe('"qa-01",""');
   });
 
+  // The Removal column draws the removal's state and, on its own line, an
+  // automatic uninstall; the file carries both (#14840).
+  it('writes the automatic uninstall of the Removal column, alone or after the state', () => {
+    const cols = exportProjectionColumns([{ name: 'softwareRemoval', args: { name: 'Browser' } }], [
+      { header: 'Removal', projection: 'softwareRemoval', field: 'status' },
+    ]);
+    const removal = (status: string | null, automatic: string | null) => agent({ softwareRemoval: { status, automatic, runId: null, reason: null, completedAt: null } });
+    const csv = devicesToCsv(['hostname'], [
+      removal(null, 'queued'), removal(null, 'running'), removal(null, 'failed'),
+      removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
+    ], {}, cols);
+    expect(csv.split('\n')).toEqual([
+      '"Device","Removal"',
+      '"qa-01","automatic uninstall queued"',
+      '"qa-01","automatic uninstall running"',
+      '"qa-01","automatic uninstall failed"',
+      '"qa-01","found_again, automatic uninstall queued"',
+      '"qa-01","failed"',
+      '"qa-01",""',
+      '"qa-01",""',
+    ]);
+  });
+
   it('writes an object value by its name and a list by its entries', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }, { name: 'software', args: {} }], [
       { header: 'Provider', projection: 'securityStatus', field: 'provider' },
