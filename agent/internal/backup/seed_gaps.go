@@ -81,8 +81,9 @@ func emptyRootWarning(root string) string {
 func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) error {
 	return r.visitBaseRoots(ctx, func(i int, rel string, f SnapshotFile) error {
 		// A selected file replaced by a directory was never a populated
-		// volume. Only an old child makes an empty listing ambiguous.
-		if r.seed.autoSlice() && rel == "." {
+		// volume, and an empty folder can be an entry of another selected
+		// folder. Only an old child makes an empty listing ambiguous.
+		if rel == "." {
 			return nil
 		}
 		alreadyReported, candidate := empty[i]

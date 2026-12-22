@@ -2889,6 +2889,12 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					directoryLink = err == nil && info.IsDir()
 				}
 			}
+			if err == nil && checks[idx].File && !info.IsDir() && info.Mode()&os.ModeIrregular != 0 {
+				// The walk captures a junction itself, as on an ordinary run.
+				if target, e := os.Stat(cleanRoot); e == nil && target.IsDir() {
+					info, directoryLink = target, true
+				}
+			}
 			if errors.Is(err, seedinventory.ErrVolumeChanged) {
 				report(fmt.Errorf("unverified root %s: %w", cleanRoot, err))
 				if err = unknown(cleanRoot); err != nil {
@@ -3002,7 +3008,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				return errBackupStopped
 			}
 			if rec != nil && !trial && walkErr == nil && path == cleanRoot {
-				if directoryLink && entry.Type()&os.ModeSymlink == 0 || !directoryLink && !entry.IsDir() {
+				if directoryLink && entry.Type()&(os.ModeSymlink|os.ModeIrregular) == 0 || !directoryLink && !entry.IsDir() {
 					walkErr = errors.New("root changed kind during walk")
 				}
 			}

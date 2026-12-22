@@ -26,6 +26,7 @@ type seriesServer struct {
 	root, stage, base         string
 	defaultState              bool
 	autoEnabled               bool
+	overlap                   bool // selected folders overlap, so names repeat
 	extraRoots                []string
 	excludes                  []string
 	store                     *mockProvider
@@ -294,7 +295,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	seen := map[string]bool{}
 	var size int64
 	for _, f := range wire.Files {
-		if seen[f.SourcePath] {
+		if seen[f.SourcePath] && !s.overlap {
 			t.Fatalf("duplicate %q", f.SourcePath)
 		}
 		seen[f.SourcePath] = true

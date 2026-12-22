@@ -1,0 +1,303 @@
+package backup
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// kindSeries is a series over s.root and one more selected item. The first
+// part is promoted, and the next one compares the whole selection.
+func kindSeries(t *testing.T, selected string, auto, overlap bool) *seriesServer {
+	t.Helper()
+	// Many healthy files, so that a single error does not make a run partial.
+	s := newSeriesServer(t, 24)
+	s.autoEnabled, s.overlap = auto, overlap
+	s.extraRoots = []string{selected}
+	return s
+}
+
+func (s *seriesServer) startKind(t *testing.T, auto bool) {
+	t.Helper()
+	if !auto {
+		s.slice(t, 100, "", "inventory_exhausted")
+		s.next.SliceKind = "reconcile"
+		return
+	}
+	series := s.next.SeriesID
+	autoTrial(t, s)
+	s.pendingPart(t, "start")
+	s.next.AutoSlice, s.next.SeriesID = false, series
+}
+
+// pendingPart publishes a part that leaves work for the next one.
+func (s *seriesServer) pendingPart(t *testing.T, name string) (*BackupJob, *Snapshot) {
+	t.Helper()
+	for i := range 3 {
+		settledFile(t, s.root, fmt.Sprintf("new-%s-%d", name, i), name)
+	}
+	j, err := s.run(t, 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := s.promote(t, j)
+	if part == nil || part.CoverageKind != checkpointKind {
+		t.Fatalf("part %s: %+v", name, j.SeedResult)
+	}
+	assertRestorable(t, part)
+	return j, part
+}
+
+// A file and something below it cannot be restored together.
+func assertRestorable(t *testing.T, s *Snapshot) {
+	t.Helper()
+	leaves := map[string]bool{}
+	for _, f := range s.Files {
+		if f.Kind != KindDir {
+			leaves[journalEntryKey(f)] = true
+		}
+	}
+	for _, f := range s.Files {
+		name := journalEntryKey(f)
+		if f.Kind == KindDir && leaves[name] {
+			t.Errorf("%s is a file and a folder", name)
+		}
+		for dir := filepath.Dir(name); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			if leaves[dir] {
+				t.Errorf("%s lies below the file %s", name, dir)
+			}
+		}
+	}
+}
+
+func kindRows(s *Snapshot) []string {
+	var rows []string
+	for _, f := range s.Files {
+		rows = append(rows, fmt.Sprintf("%s:%s %s%s", f.Kind, journalEntryKey(f), f.Checksum, f.LinkTarget))
+	}
+	for _, j := range s.Junctions {
+		rows = append(rows, "junction:"+junctionKey(j)+" "+j.Target)
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+// settleKind closes the series and compares it with the ordinary backup
+// that follows. That backup has nothing left to upload.
+func (s *seriesServer) settleKind(t *testing.T, mode string) {
+	t.Helper()
+	j, err := s.run(t, 100, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := s.promote(t, j)
+	if closed == nil || closed.CoverageKind != selectionComplete {
+		t.Fatalf("closing %+v", j.SeedResult)
+	}
+	if j.Status != jobStatusCompleted || j.ErrorCount != 0 || j.Warning != "" || j.SeedResult.UnknownSubtrees != 0 {
+		t.Errorf("status %s errors %d unknown %d warning %q", j.Status, j.ErrorCount, j.SeedResult.UnknownSubtrees, j.Warning)
+	}
+	assertRestorable(t, closed)
+	o, err := s.run(t, 100, "ordinary")
+	ordinary := autoManifest(t, s, o, err)
+	if got, want := kindRows(closed), kindRows(ordinary); !slices.Equal(got, want) {
+		t.Errorf("closing backup\n%s\nordinary backup\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func eachSeries(t *testing.T, run func(*testing.T, bool)) {
+	for _, auto := range []bool{false, true} {
+		t.Run(map[bool]string{false: "first backup", true: "later backup"}[auto], func(t *testing.T) { run(t, auto) })
+	}
+}
+
+func mustKind(t *testing.T, errs ...error) {
+	t.Helper()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newFolder puts a settled file into a folder that need not exist yet.
+func newFolder(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	mustKind(t, os.MkdirAll(dir, 0755))
+	return settledFile(t, dir, name, content)
+}
+
+func linkKind(t *testing.T, target, name string) {
+	t.Helper()
+	if err := os.Symlink(target, name); err != nil {
+		t.Skipf("cannot create link: %v", err)
+	}
+}
+
+// A selected file was never a mounted volume. Whatever takes its place
+// belongs into the series, and the old file does not.
+func TestSeedRootFileReplaced(t *testing.T) {
+	replace := map[string]func(*testing.T, string){
+		"folder": func(t *testing.T, name string) {
+			newFolder(t, filepath.Join(name, "sub"), "deep", "deep")
+			for i := range 3 {
+				settledFile(t, name, fmt.Sprintf("important-%d", i), "content")
+			}
+		},
+		"private folder": func(t *testing.T, name string) {
+			mustKind(t, os.Mkdir(name, 0700))
+			settledFile(t, name, "important", "content")
+		},
+		"empty folder": func(t *testing.T, name string) { mustKind(t, os.Mkdir(name, 0755)) },
+		"link to file": func(t *testing.T, name string) {
+			linkKind(t, settledFile(t, t.TempDir(), "target", "through the link"), name)
+		},
+		"link to folder": func(t *testing.T, name string) {
+			target := t.TempDir()
+			settledFile(t, target, "inner", "not followed")
+			linkKind(t, target, name)
+		},
+	}
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for kind, change := range replace {
+			for _, when := range []string{"first part", "middle part", "closing part"} {
+				if kind != "folder" && when != "middle part" {
+					continue
+				}
+				t.Run(kind+"/"+when, func(t *testing.T) {
+					name := settledFile(t, t.TempDir(), "selected", "one file")
+					s := kindSeries(t, name, auto, false)
+					s.startKind(t, auto)
+					for _, part := range []string{"first part", "middle part"} {
+						if part == when {
+							mustKind(t, os.Remove(name))
+							change(t, name)
+						}
+						if j, cp := s.pendingPart(t, part[:5]); j.ErrorCount != 0 || (when == "first part" || when == part) && slices.Contains(autoNames(cp), ":"+name) && !strings.HasPrefix(kind, "link") {
+							t.Errorf("%s: %d errors %q, files %q", part, j.ErrorCount, j.Warning, autoNames(cp))
+						}
+					}
+					if when == "closing part" {
+						mustKind(t, os.Remove(name))
+						change(t, name)
+					}
+					s.settleKind(t, "")
+				})
+			}
+		}
+	})
+}
+
+// While a first backup still works through its frozen file list, the
+// change waits for the comparison.
+func TestSeedRootFileReplacedDuringSeed(t *testing.T) {
+	name := settledFile(t, t.TempDir(), "selected", "one file")
+	for _, seeded := range []int32{1, 25} {
+		s := kindSeries(t, name, false, false)
+		s.slice(t, seeded, "", "")
+		mustKind(t, os.Remove(name))
+		newFolder(t, name, "important", "content")
+		s.slice(t, 100, "", "inventory_exhausted")
+		s.next.SliceKind = "reconcile"
+		s.settleKind(t, "")
+		mustKind(t, os.RemoveAll(name))
+		settledFile(t, filepath.Dir(name), "selected", "one file")
+	}
+}
+
+// The link stands where the selected link was.
+func TestSeedRootLinkReplaced(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, kind := range []string{"file", "folder"} {
+			t.Run(kind, func(t *testing.T) {
+				name := filepath.Join(t.TempDir(), "selected")
+				linkKind(t, settledFile(t, t.TempDir(), "target", "old target"), name)
+				s := kindSeries(t, name, auto, false)
+				s.startKind(t, auto)
+				mustKind(t, os.Remove(name))
+				if kind == "file" {
+					settledFile(t, filepath.Dir(name), "selected", "a file of its own")
+				} else {
+					newFolder(t, name, "important", "content")
+				}
+				s.settleKind(t, "")
+			})
+		}
+	})
+}
+
+// The item is also part of another selected folder.
+func TestSeedRootFileReplacedNested(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, kind := range []string{"folder", "empty folder"} {
+			t.Run(kind, func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				name := settledFile(t, s.root, "selected", "one file")
+				s.extraRoots = []string{name}
+				s.startKind(t, auto)
+				mustKind(t, os.Remove(name), os.Mkdir(name, 0755))
+				if kind == "folder" {
+					settledFile(t, name, "important", "content")
+				}
+				s.pendingPart(t, "part")
+				s.settleKind(t, "")
+			})
+		}
+	})
+}
+
+// A run that is stopped after the change, during its scan or its uploads.
+func TestSeedRootFileReplacedInterrupted(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"window during scan", "killed", "lost result", "fresh helper"} {
+			t.Run(mode, func(t *testing.T) {
+				name := settledFile(t, t.TempDir(), "selected", "one file")
+				s := kindSeries(t, name, auto, false)
+				s.startKind(t, auto)
+				mustKind(t, os.Remove(name))
+				for i := range 3 {
+					newFolder(t, name, fmt.Sprintf("important-%d", i), "content")
+				}
+				again := ""
+				switch mode {
+				case "window during scan":
+					prev := rawWinAttrsFor
+					end := time.Now().Add(700 * time.Millisecond)
+					s.next.WindowClosesAt = &end
+					scanned := false
+					rawWinAttrsFor = func(info os.FileInfo) uint32 {
+						if info.Name() == "important-1" && !scanned {
+							scanned = true
+							time.Sleep(time.Until(end) + 50*time.Millisecond)
+						}
+						return prev(info)
+					}
+					j, err := s.run(t, 100, "")
+					rawWinAttrsFor = prev
+					mustKind(t, err)
+					part := s.promote(t, j)
+					if !scanned || part == nil || part.CoverageKind != checkpointKind || part.Coverage.InventoryComplete || entryFor(t, part, name).Size != 8 {
+						t.Fatalf("scan reached the folder %t: %+v", scanned, j.SeedResult)
+					}
+					assertRestorable(t, part)
+				case "killed":
+					if _, err := s.run(t, 100, "object"); err == nil {
+						t.Fatal("not interrupted")
+					}
+					again = "resume"
+				case "lost result":
+					if _, err := s.run(t, 100, "manifest"); err == nil {
+						t.Fatal("not interrupted")
+					}
+					again = "adopt"
+				case "fresh helper":
+					s.stage = privateStreamStage(t, t.TempDir())
+				}
+				s.settleKind(t, again)
+			})
+		}
+	})
+}
