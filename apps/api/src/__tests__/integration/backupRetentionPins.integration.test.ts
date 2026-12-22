@@ -1451,6 +1451,9 @@ runDb.each(['destination', 'bucket', 'removed mode', 'both modes', 'legacy to pr
     }
     const [profile] = await db.insert(backupProfiles).values({orgId, name: 'Sources',
       selections: {file: {enabled: change !== 'removed mode', paths: ['data']}, system_image: {enabled: true}}}).returning();
+    // The database requires the link and its settings to name the same profile.
+    await db.update(configPolicyFeatureLinks).set({featurePolicyId: profile!.id})
+      .where(eq(configPolicyFeatureLinks.id, featureLinkId));
     await db.update(configPolicyBackupSettings).set({backupProfileId: profile!.id, destinationConfigId: configId})
       .where(eq(configPolicyBackupSettings.featureLinkId, featureLinkId));
     if (change === 'legacy to profile') return f.selection;
