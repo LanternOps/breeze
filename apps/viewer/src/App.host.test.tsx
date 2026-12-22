@@ -27,8 +27,9 @@ vi.mock('./lib/deepLink', () => ({
 }));
 vi.mock('./components/UpdateIndicator', () => ({ default: () => null }));
 vi.mock('./components/QuitConfirm', () => ({ QuitConfirm: () => null }));
-vi.mock('./components/DesktopViewer', () => ({
-  default: (props: { host: RemoteDesktopHost; onError: (msg: string) => void }) => {
+vi.mock('@breeze/remote-desktop-ui', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@breeze/remote-desktop-ui')>()),
+  DesktopViewer: (props: { host: RemoteDesktopHost; onError: (msg: string) => void }) => {
     mocks.hosts.push(props.host);
     mocks.onError = props.onError;
     return null;
