@@ -476,6 +476,85 @@ describe('the login window hands a Mac off to VNC (#15058)', () => {
   });
 });
 
+describe('Retry is offered only while it can work (#15057)', () => {
+  const LIVE = { body: { status: 'active', terminationPhase: 'none' } };
+  const OVER = 'The device refused. The session has ended. Start it again from the Breeze dashboard.';
+
+  async function failed(session: Reply, connection = deepLink(), hostOverrides: Parameters<typeof fakeHost>[0] = NATIVE) {
+    mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'desktop-token', hostname: 'PC-1', osType: 'windows' });
+    mocks.connectWebRTC.mockRejectedValue(new Error('The device refused'));
+    serve({ 'viewer/session': session });
+    const view = await renderViewer(DesktopViewer, { connection, host: fakeHost(hostOverrides).host });
+    await act(async () => { await vi.waitFor(() => expect(screen.getByText(/The device refused/)).toBeTruthy()); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    return view;
+  }
+  const retry = () => screen.queryByText('Retry');
+  beforeEach(() => { vi.useFakeTimers(); });
+
+  it('before the end Retry is there and reconnects the session', async () => {
+    await failed(LIVE);
+    await wait(5_000);
+    expect(screen.getByText('Connection Error')).toBeTruthy();
+    expect(mocks.connectWebRTC).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(retry()!); });
+    await wait(10);
+    expect(mocks.connectWebRTC).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['refused', { status: 401 }],
+    ['ended', { body: { status: 'disconnected' } }],
+    ['ending', { body: { status: 'active', terminationPhase: 'pending' } }],
+    ['failed', { body: { status: 'failed', errorMessage: 'x' } }],
+  ] as Array<[string, Reply]>)('after the end (%s) the card says to start again, without Retry', async (_name, reply) => {
+    await failed(LIVE);
+    expect(retry()).toBeTruthy();
+    serve({ 'viewer/session': reply });
+    await wait(2_500);
+    expect(retry()).toBeNull();
+    expect(screen.getByText('Session ended')).toBeTruthy();
+    expect(screen.getByText(OVER)).toBeTruthy();
+    log.length = 0;
+    await wait(60_000);
+    expect(requests('viewer/')).toHaveLength(0);
+  });
+
+  it('keeps Retry when the answer says nothing about the session', async () => {
+    await failed({ status: 503 });
+    await wait(5_000);
+    expect(retry()).toBeTruthy();
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    await wait(30_000);
+    expect(retry()).toBeTruthy();
+  });
+
+  it('only reads: it never marks a reconnect, and it slows down', async () => {
+    await failed(LIVE);
+    log.length = 0;
+    await wait(60_000);
+    expect(requests('ice-servers')).toHaveLength(0);
+    log.length = 0;
+    await wait(60_000);
+    expect(requests('viewer/session').length).toBeLessThanOrEqual(7);
+  });
+
+  it('stops when the viewer is gone', async () => {
+    const view = await failed(LIVE);
+    await view.unmount();
+    log.length = 0;
+    await wait(20_000);
+    expect(requests('viewer/session')).toHaveLength(0);
+  });
+
+  it('a browser host does not ask and keeps its card', async () => {
+    await failed({ status: 401 }, authorized() as never, { transports: { websocketFallback: false, vncSwitch: false } });
+    await wait(10_000);
+    expect(requests('viewer/session')).toHaveLength(0);
+    expect(retry()).toBeTruthy();
+  });
+});
+
 describe('one outage has one limit (#15056)', () => {
   const drop = (peer: FakePeer) => act(async () => { peer.callbacks.onDisconnected(); });
   /** Every offer is answered; its peer fails 19 s later. */

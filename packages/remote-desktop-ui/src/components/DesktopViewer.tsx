@@ -57,6 +57,7 @@ import {
 } from '../inputSafety';
 import { isServiceModeRefusal, serviceModeRefusalMessage } from '../serviceModeRefusal';
 import { grantWithin } from '../switchGrant';
+import { retryOverMessage, watchRetry } from '../retryWatch';
 import { shouldAutoHandoffToVnc, shouldAutoHandoffToWebRTC } from '../autoHandoff';
 import { startFrameCounter } from '../frameCounter';
 import { mediaFocusRing, videoHasFrame } from '../mediaFocusRing';
@@ -1798,6 +1799,22 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 	    params.mode === 'desktop' ? params.sessionId : params.tunnelId,
 	    params.deviceId,
 	  ]);
+
+  // #15057: the error card offers Retry only while the API still has the
+  // session. Once it is over the card keeps its reason and says to start again.
+  const watchesRetry = status === 'error' && errorKind === 'error'
+    && (connection.kind !== 'authorized' || host.transports.vncSwitch);
+  useEffect(() => {
+    const auth = authRef.current;
+    // A VNC connection has no desktop session to ask about.
+    if (!watchesRetry || !auth?.sessionId || !auth.accessToken) return;
+    return watchRetry(auth, () => {
+      userDisconnectRef.current = true;
+      setErrorKind('session_ended');
+      setErrorDocs((docs) => docs && { ...docs, message: retryOverMessage(docs.message) });
+      setErrorMessage(retryOverMessage);
+    });
+  }, [watchesRetry]);
 
   // Revocation-lease renewal. A live session is peer-to-peer, so once the
   // answer arrives the server has no other way to reach this viewer: every 25s
