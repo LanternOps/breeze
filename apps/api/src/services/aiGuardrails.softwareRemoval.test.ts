@@ -33,6 +33,14 @@ describe('manage_software_inventory removal guardrails (#8959 W7)', () => {
     expect(result).toMatchObject({ tier: 3, allowed: true, requiresApproval: true, approvalScope: 'supervised' });
   });
 
+  it('keep_removing_off is Tier 3 supervised, needs both grants of POST /stop-removing, and MFA (#14640)', () => {
+    const result = checkGuardrails(TOOL, { action: 'keep_removing_off', orgId: 'o', softwareName: 'Zoom' });
+    expect(result).toMatchObject({ tier: 3, allowed: true, requiresApproval: true, approvalScope: 'supervised' });
+    expect(isReadOnlyResolution(TOOL, result)).toBe(false);
+    expect(requiredPermissionsForTool(TOOL, { action: 'keep_removing_off' })).toEqual([WRITE, EXECUTE]);
+    expect(isMfaGatedToolAction(TOOL, 'keep_removing_off')).toBe(true);
+  });
+
   it('remove_preview is a Tier 1 read', () => {
     const result = checkGuardrails(TOOL, { action: 'remove_preview', softwareName: 'Zoom' });
     expect(result).toMatchObject({ tier: 1, allowed: true, requiresApproval: false });
