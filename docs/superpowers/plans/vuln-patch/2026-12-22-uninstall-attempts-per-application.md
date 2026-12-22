@@ -113,15 +113,17 @@ All state writes are in one new file, `services/softwareUninstallStates.ts`.
 
 #### 3.1 Lock order
 
-**policy, device, command, row, states.** Skip what a path does not need. Never take an earlier one later.
-Several rows or devices: ascending id.
+**policy, device, command, removal run, run target, row, states.** Skip what a path does not need. Never
+take an earlier one later. A path with several rows locks them all in one statement, by ascending row id,
+after its commands and before it settles any. **Never wait for a second database connection while a row is
+locked:** Postgres cannot see that kind of deadlock.
 
 | Path | Locks |
 |---|---|
 | Job | policy `FOR SHARE`, device `FOR UPDATE`, row `FOR UPDATE`, states |
-| Result, both transports | device `FOR KEY SHARE` **before** the terminal update of the command, then command, row, states |
+| Result, both transports | device `FOR KEY SHARE` **before** the terminal update of the command, then command, removal run and target, row, states |
 | Organization move | device `FOR UPDATE`, commands, rows, states |
-| Cancel, expiry, timeout | command, row, states. They never create a state, so they need no device lock |
+| Cancel, expiry, timeout | command, removal run and target, row, states. They never create a state, so they need no device lock |
 | Policy save or delete | policy, commands, rows, states |
 | Pass | rows, states. It never creates a state |
 | A person's removal run | device (by the insert trigger of its commands), rows, states |
@@ -138,11 +140,20 @@ The audit apply result has the same problem and already solves it so
 - The job locks the policy **before** the device. "Keep removing" writes the policy and then queues commands
   in one transaction (`services/softwareRemoval/run.ts:203-208`, `:271-275`, V), and that insert takes the
   device key lock (`2027-01-02-120100-device-commands-incarnation.sql:57-61`, V).
-- The five locked reads of a policy use `FOR UPDATE` today (`routes/softwarePolicies.ts:230`;
-  `services/aiToolsCompliance.ts:418`, `:626`; `services/softwareInventoryDefaultLists.ts:260`, V).
-  Change them to `FOR NO KEY UPDATE`. A result holds the row and inserts an audit entry, whose
-  foreign key needs only the policy's key lock. With `FOR UPDATE` that could wait on a save that waits for
-  the same row (I).
+- Every `FOR UPDATE` on `software_policies` becomes `FOR NO KEY UPDATE`: `routes/softwarePolicies.ts:230`;
+  `services/aiToolsCompliance.ts:418`, `:626`; `services/aiToolsPolicyPrereqs.ts:653`;
+  `services/softwareInventoryDefaultLists.ts:260`; `services/softwareKeepRemoving.ts:209`, `:280`, `:422`;
+  `services/securityAgents/managedPolicyGenerator.ts:326` and any other a source scan finds (V). A result
+  holds the row and inserts an audit entry, whose foreign key needs only the policy's key lock. With
+  `FOR UPDATE` that could wait on a save that waits for the same row (I).
+- Cancel and the reaper settle the row first and the removal run second (`services/
+  commandCancelPropagation.ts:390-419`, `jobs/staleCommandReaper.ts:384-424`, V). A result does the opposite
+  (result helpers `:1150`, `:1181`, V). Swap the two blocks in cancel and in the reaper.
+- The reaper handles all stale commands in one transaction (`jobs/staleCommandReaper.ts:638`, `:2105`, V). So
+  it holds a row and then wants the next command. Give each command its own transaction.
+- The pass writes the coverage of generated policies on a second connection, before it commits
+  (`:1440-1452`; `services/securityAgents/coverageStatusStore.ts:28-31`, `:53-54`, V). Move that call after
+  the commit, with `runAfterDbContextCommit` (`db/index.ts:1023`, V).
 
 #### 3.2 A round
 
@@ -152,9 +163,10 @@ the queue returned.
 - **No round starts while one is open.** Open means that a command of `round_command_ids` is `pending` or
   `sent`.
 - **Recompute, do not step.** After any change, `recomputeRound` locks the row, reads **all** commands of the
-  round in a new statement, and derives the outcome with `deriveRemovalTargetState`. The input is the
-  commands, `round_error` as the queue error, and as expected count the number of ids plus one if
-  `round_error` is set. A round with no ids at all is `failed`.
+  round in a new statement, and derives the outcome with `deriveRemovalTargetState`. It passes one entry per
+  id. A missing command becomes a failed entry with "no result was recorded", and `round_error` becomes one
+  more failed entry. The expected count is the number of entries. Without those entries the function gives no
+  answer for an empty round, and does not join the reasons (`outcomes.ts:147`, `:154-157`, V).
 - Two results at the same time are safe. The second waits for the row lock and then sees the first (I, tested
   below).
 
@@ -170,11 +182,12 @@ So version 1 failed and version 2 timed out is `failed`. If version 2 then succe
 `failed`, because of version 1. If version 1 had succeeded, the late success makes it `uninstalled`.
 
 **Attempts.** An automatic round adds 1 when it starts (`round_counted` true). It gives the 1 back, once, only
-if **every** command was cancelled and has no `executed_at`, and no version was refused. If a late result
-changes that, the 1 is added again.
+if **every** command was cancelled and has no `executed_at`, and no version was refused. That is final: a
+cancelled command accepts no late result (`services/commandResultAcceptance.ts:45-58`, V).
 
-**`gave_up` and `held` are sticky.** A recompute that gives `failed` updates the reason and keeps the status.
-Only `uninstalled` replaces them.
+**`gave_up` and `held` are sticky.** A recompute that gives `failed`, `pending` or `none` keeps the status; a
+failure still updates the reason. Only three things end them: `uninstalled`, the start or adoption of a
+person's round (which first sets the status to `none`), and a reset.
 
 #### 3.3 State table
 
@@ -182,7 +195,7 @@ Only `uninstalled` replaces them.
 |---|---|---|
 | Job starts an automatic round | `none`, `failed`, `uninstalled`; `attempts` below the limit; no open round | `attempts` + 1, new ids, reason cleared, recompute |
 | Job starts a person's round | any, no open round | `attempts` = 0, new ids, reason cleared, recompute |
-| Job finds the round open, or the same uninstall in flight from another source | any | no change, no attempt. The row keeps today's treatment (job `:703-713`, `:778-798`, V) |
+| Job finds the round open, or **any** version of the application in flight from another source | any | no round for that application, no change, no attempt. Today's check is per version. The row keeps today's treatment (job `:703-713`, `:778-798`, V) |
 | Job stops because the tenant is not active | any | applications not reached: no change |
 | Result, cancel, expiry or timeout of a command in the round | any | recompute |
 | Result of a command that is in no round (section 3.5) | any | adopt or ignore |
@@ -223,17 +236,22 @@ on a finished command (`services/sensitiveCommandPayload.ts:177-189`, `:206-225`
 
 | Command compared with the state | Effect |
 |---|---|
-| No state | new round with this command and its open siblings; `attempts` 1 if automatic, 0 if a person's |
+| No state | new round with this command and its siblings; `attempts` 1 if automatic, 0 if a person's |
 | Same `created_at` as the round, or newer while the round is open | added to the round |
-| Newer, round closed | new round with this command; automatic: `attempts` + 1; a person's: 0 |
+| Newer, round closed | new round with this command and its siblings; automatic: `attempts` + 1; a person's: 0 |
 | Older than the round | ignored |
 
-- Only a **result** adopts. A cancel, expiry or timeout of an unknown command changes only the row, as today.
+- Siblings are all commands of the same device, policy, application and `created_at`, **whatever their
+  status**. So a version that expired first still counts, in either order.
+- Only a **result** adopts. A cancel, expiry or timeout of an unknown command does what it does today: it
+  settles the row if the command names it (`complianceStatusId`), else nothing. A keep-removing command does
+  not name it (`services/softwareRemoval/run.ts:80-86`; result helpers `:1346-1352`, V).
 - `round_started_at` is SQL `now()` in the job's transaction, as is the commands' `created_at`. That column
   has no time zone and is stored as UTC (`outcomes.ts:436-437`, V). Compare it with `AT TIME ZONE 'UTC'`.
 - Nothing is written when `submitted_org_id` is set and is not the device's present organization.
-- Open siblings are found through the index on open commands per device
-  (`2027-01-02-120200-device-install-incarnation-validate.sql:103-105`, V).
+- `device_commands` has no index that finds finished commands by device and policy
+  (`services/softwareRemoval/automatic.ts:15-16`, V). So the sibling read is bounded: it runs only on
+  adoption, for one device. W2 checks its plan with `EXPLAIN` and adds an index if it scans the table.
 
 #### 3.6 Nothing stays pending
 
@@ -243,23 +261,25 @@ write (`:835-852`) was in the transaction that rolled back (`:1397`; `db/index.t
 V; the effect is I); or a settle failed and was only logged (`jobs/staleCommandReaper.ts:388-402`, V).
 
 - **Accepted ids.** `scheduleSoftwareRemediation` returns the device ids it enqueued, as its install sibling
-  already does (job `:1590-1606`, V). The pass marks only those. The retry route locks and marks its rows
-  first, enqueues, then gives the devices that were not accepted their roll-up. Today it enqueues first
-  (`routes/softwarePolicies.ts:1232-1256`, V), so a fast job could be overwritten.
+  already does (job `:1590-1606`, V). The pass marks only those. The retry route works in this order: create the authorizations (they commit on a second connection, job `:1461`, V), lock
+  and mark the rows, enqueue, then give the devices that were not accepted their roll-up. Today it enqueues
+  before it marks (`routes/softwarePolicies.ts:1232-1256`, V), so a fast job could be overwritten. Creating
+  the authorizations after the lock could hang: the insert needs the device, a job can hold the device and
+  wait for the row (I). So the function is split in two.
 - **Failure outside the transaction.** When BullMQ will not retry a job any more, the worker's `failed`
   listener (job `:1421`, V) writes, in its own transaction and only if the row is still `pending`: row
   `failed` with the reason, the cooldown stamp, and one job in the daily guard. No application gets an
   attempt, because no command exists.
 - **Orphans.** The pass reconciles a row that is `pending` or `in_progress` when all of these are true: no
-  state has an open round; no open command names the row; the automatic job id is not live in the queue; no
-  retry authorization is unused and unexpired (at most one hour, job `:59`, V). The row then gets its roll-up.
+  state has an open round; no uninstall for this device with this `payload.policyId` is open; the automatic
+  job id is not live in the queue; no retry authorization is unused and unexpired (at most one hour, job `:59`, V). The row then gets its roll-up.
 
 #### 3.7 The pass
 
 The pass reads the rows before it loads the inventory (`:928`, `:947`, V), so a result can arrive in between.
-It therefore decides after the evaluation. Just before it writes, for each chunk of 500: lock the rows by
-ascending id, read the states and the inventory evidence, repair, apply absence, give up, then decide whether to queue. The
-rows stay locked until the pass commits, as its writes already do today.
+It therefore decides after the evaluation. Just before it writes, it sorts all row ids, and then for each
+chunk of 500: lock the rows, read the states and the inventory evidence, repair, apply absence, give up, then decide whether to queue. The rows stay locked until the pass commits, as its
+writes already do today. After the first lock it opens no second connection (3.1).
 
 - It queues a device if one armed application may start a round. The grace period is measured over those only.
 - A failed evaluation stores an empty violation list (`:1321-1327`, V). For that device the pass changes no
@@ -288,8 +308,8 @@ that is still armed and present never expires.
 failing application needs five, so a normal case never reaches it. It bounds what the count cannot see: an
 application that changes its name under a wildcard rule, or one that comes back after each removal. The job
 counts under the row lock: a window older than 24 hours starts again at 1. At the guard the job queues
-nothing, no attempt is counted, and the row says why. It is a constant, not a setting. A person's retry is not limited
-and not counted.
+nothing, no attempt is counted, and the row says why. It is a constant, not a setting. A person's retry is
+not limited and not counted.
 
 **Keep removing still works.** An application that was removed, was then reported absent and is installed
 again by a person has no state, so it is removed again with five new attempts. If the first complete report
@@ -333,7 +353,8 @@ Titles row (`services/softwareRemoval/summary.ts:190-212`) and drawer column and
 | Anything else | nothing. An open command follows section 3.5 |
 
 A shared count is only an upper bound, so it goes only to an application with a failure of its own. The cap
-of 4 gives each at least one round of its own before "gave up". `held` is not a copied count: the policy does
+of 4 gives each at least one round of its own before "gave up". A `held` state gets the time of the
+migration as `round_started_at`, so its 30 days start there. `held` is not a copied count: the policy does
 not try the application until a person retries it, removes it, or its record expires.
 
 **Overlap of old and new processes:**
@@ -378,11 +399,11 @@ reset rule and adoption above correct them; an attempt made meanwhile can be mis
 
 Three pull requests to `main`, in order, shipped in one release. Tests first; they must fail first.
 
-### W1: table, locks and accepted ids (about 450 lines, 270 of them tests)
+### W1: table, locks and accepted ids (about 520 lines, 310 of them tests)
 
 No behaviour change for a person. **Files:** migration; `db/schema/softwarePolicies.ts`; the registrations
 except `orgMoveParity.ts`; `services/auditApplyResultLock.ts`; both transports; the policy reads in 3.1;
-`scheduleSoftwareRemediation` and its two callers.
+`commandCancelPropagation.ts`; `staleCommandReaper.ts`; the coverage call in the pass; `scheduleSoftwareRemediation` and its two callers.
 
 - [ ] RLS test: another organization cannot select, insert, update or delete a state. Deleting the policy,
   the device or the row deletes it.
@@ -390,6 +411,11 @@ except `orgMoveParity.ts`; `services/auditApplyResultLock.ts`; both transports; 
   `software_uninstall`, for a success and for a failure.
 - [ ] Unit: a duplicate job is not in the returned ids, and its row is not marked `pending`, in the pass and
   in the retry route.
+- [ ] Source scan: no `FOR UPDATE` on `software_policies` is left.
+- [ ] Integration: a cancel and a result for two versions of one removal run, at the same time: no deadlock.
+  The reaper commits each command alone: a failure in the second keeps the first.
+- [ ] Integration: a retry while a job or a move holds the device finishes. So does a pass for a generated
+  policy during a move.
 - [ ] Migration: no rows written, `IF NOT EXISTS`, no inner `BEGIN` or `COMMIT`. The newest file today is
   `2027-02-27-120000-ai-action-reviews.sql` (V). Check again.
 
@@ -407,12 +433,14 @@ Integration tests, real database:
 - [ ] **Job against result**, each transport: no deadlock; no second round while one is open.
 - [ ] **Two results for one row**, the same application and two applications, each transport and one on each:
   both outcomes are kept.
+- [ ] **Order of rows:** a pass over more than 500 devices against a save and a person's removal: no deadlock.
 - [ ] **Save against job and against result**: a save that disarms cancels the job's commands, or the job
   queues none. Repeat with five jobs running: the save finishes.
 - [ ] **Result during a pass**: neither is lost.
 - [ ] **Rounds:** one version fails, the other times out and later succeeds; both succeed, one late; one
   cancelled and one failed; all cancelled gives the attempt back once; one refused by the queue; a late
-  result of an older round.
+  result of an older round. A person's retry of a given-up application that fails becomes `failed`, not
+  `gave_up`. One version in flight from another source blocks the round.
 - [ ] **Never pending:** a duplicate job; a job that throws three times; a settle that failed; a pruned
   command. Each ends in a pass with no `pending`. A row with a live job, or with an unused retry, is left alone.
 - [ ] **Dispatch:** between pass and job, the policy is disarmed, switched to audit, unassigned, or its rule
@@ -423,7 +451,7 @@ Integration tests, real database:
 - [ ] **Keep removing:** removed, reported absent, installed again by a person: removed again.
 - [ ] **Move and tenant:** the move deletes the states; a late result from the old organization writes nothing.
 - [ ] **Backfill:** each line of the table; running it twice changes nothing. **Overlap:** an old automatic
-  command is adopted; the counter set to 0 resets the states.
+  command is adopted; two versions, one expired and one successful, give `failed` in both orders; the counter set to 0 resets the states.
 - [ ] Keep `softwareComplianceWorker.uninstall.test.ts:226-251` green. Change
   `softwareKeepRemoving.integration.test.ts:488` only where the meaning changed.
 
@@ -457,7 +485,7 @@ Also run `softwareUninstallPathSettlement`, `softwareKeepRemoving`, `softwareRem
 `deviceListSoftwareRemovalProjection`, `softwareRemovalSiteScope`, `installBoundary`,
 `installBoundaryContract` and `tenantCascadeFkChildren`. The cascade suites fail only in Integration Tests.
 
-**Size:** about 1,480 lines in all, 930 of them tests (I). The first version was about 1,850.
+**Size:** about 1,550 lines in all, 970 of them tests (I). The first version was about 1,850.
 
 ## Rollout and release note
 
