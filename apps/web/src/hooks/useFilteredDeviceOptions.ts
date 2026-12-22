@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { checkListFilterBounds } from '@breeze/shared';
 import type { DeviceListQuery, DeviceOption, FilterConditionGroup } from '@breeze/shared';
 import { combinePresetFilter, loadDevicePage } from '@/lib/deviceList/deviceListClient';
 import type { DeviceRow } from '@/lib/deviceList/types';
@@ -6,8 +7,10 @@ import { i18n } from '@/lib/i18n';
 import { getAmbientOrgId } from '../stores/auth';
 import type { UseDeviceOptionsResult } from './useDeviceOptions';
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 200;
 const DEBOUNCE_MS = 250;
+/** Times the pages are read from the first for a list that keeps moving, before the user is asked to retry. */
+const FULL_READS = 2;
 
 export type UseFilteredDeviceOptionsInput = {
   /** A complete condition group (`firstIncompleteRuleEntry` is null), or null for no filtered read. */
@@ -61,14 +64,28 @@ async function readNextPage(before: Pages, signal: AbortSignal): Promise<Pages> 
   const lastPage = before.query.page + 1;
   const next = await readPage({ ...before.query, page: lastPage }, before, signal);
   if (isWhole(next, before)) return next;
-  let again: Pages | null = null;
-  for (let page = 1; page <= lastPage; page++) {
-    const read: Pages = await readPage({ ...before.query, page }, again, signal);
-    if (!isWhole(read, again)) throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.listChanged'));
-    again = read;
-    if (isLastPage(read)) break;
+  return readFromFirst(before.query, lastPage, signal);
+}
+
+/** Pages 1 to `lastPage`, read again when the list moved meanwhile (a page's rows and its total are separate reads too). */
+async function readFromFirst(query: DeviceListQuery, lastPage: number, signal: AbortSignal): Promise<Pages> {
+  for (let i = 0; i < FULL_READS; i++) {
+    const pages = await tryReadPages(query, lastPage, signal);
+    if (pages) return pages;
   }
-  return again!;
+  throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.listChanged'));
+}
+
+/** Null when the list moved between two reads. */
+async function tryReadPages(query: DeviceListQuery, lastPage: number, signal: AbortSignal): Promise<Pages | null> {
+  let pages = await readPage({ ...query, page: 1 }, null, signal);
+  if (!isWhole(pages, null)) return null;
+  while (pages.query.page < lastPage && !isLastPage(pages)) {
+    const next = await readPage({ ...query, page: pages.query.page + 1 }, pages, signal);
+    if (!isWhole(next, pages)) return null;
+    pages = next;
+  }
+  return pages;
 }
 
 /**
@@ -123,8 +140,8 @@ export function useFilteredDeviceOptions(input: UseFilteredDeviceOptionsInput): 
         pageSize: PAGE_SIZE,
       };
       try {
-        const pages = await readPage(query, null, controller.signal);
-        if (!isWhole(pages, null)) throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.listChanged'));
+        if (checkListFilterBounds(query.filter)) throw new Error(i18n.t('scripts:scriptExecutionModal.advancedFilter.tooLarge'));
+        const pages = await readFromFirst(query, 1, controller.signal);
         if (!controller.signal.aborted) setLoaded({ key, ...pages, error: null });
       } catch (error) {
         if (!controller.signal.aborted) setLoaded({ key, query, options: [], total: 0, error: toError(error) });

@@ -710,12 +710,13 @@
       "maintenance": "Maintenance"
     },
     "advancedFilter": {
-      "incomplete": "Finish every condition to apply the filter, or close Advanced Filters to choose without it. Until then, no device can be chosen or run.",
+      "incomplete": "Finish every condition to apply the filter, or close Advanced Filters to choose without it. Until then, no device can be chosen and the script cannot run.",
       "outside": "Outside the filters",
       "notLoaded": "Not in the devices loaded so far",
       "selectedOutside_one": "{{count}} selected device is outside the filters. It stays selected, and the script will run on it.",
       "selectedOutside_other": "{{count}} selected devices are outside the filters. They stay selected, and the script will run on them.",
-      "listChanged": "The matching devices changed while they were loading. Try again."
+      "listChanged": "The matching devices changed while they were loading. Try again.",
+      "tooLarge": "This filter has too many conditions or nested groups to apply here. Remove some of them."
     },
     "matchCount": "{{count}} match",
     "empty": {

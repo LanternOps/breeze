@@ -712,7 +712,8 @@
       "notLoaded": "Şu ana kadar yüklenen cihazlar arasında değil",
       "selectedOutside_one": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalır ve komut dosyası bu cihazda çalıştırılır.",
       "selectedOutside_other": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalırlar ve komut dosyası bu cihazlarda çalıştırılır.",
-      "listChanged": "Eşleşen cihazlar yüklenirken değişti. Yeniden deneyin."
+      "listChanged": "Eşleşen cihazlar yüklenirken değişti. Yeniden deneyin.",
+      "tooLarge": "Bu filtrede burada uygulanamayacak kadar çok koşul veya iç içe grup var. Bazılarını kaldırın."
     },
     "matchCount": "{{count}} eşleşmesi",
     "empty": {

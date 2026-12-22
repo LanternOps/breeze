@@ -127,7 +127,7 @@ export default function ScriptExecutionModal({
   // Behind an advanced filter this list is not shown: it only resolves a
   // selected device that was never ticked here ("Run again").
   const fetchedDeviceOptions = useDeviceOptions({
-    search: showAdvancedFilter ? '' : query,
+    search: query,
     status: showAdvancedFilter || statusFilter === 'all' ? undefined : statusFilter,
     siteId: showAdvancedFilter || siteFilter === 'all' ? undefined : siteFilter,
     osType: script.osTypes.length === 1 ? script.osTypes[0] : undefined,
@@ -177,40 +177,35 @@ export default function ScriptExecutionModal({
     };
   }, [fetchedDeviceOptions, providedDeviceOptions, script.osTypes, selectedDeviceIds]);
 
-  // The list the picker offers, always with every selected device in it. While
-  // an advanced filter is on, only its matches are offered; a selected device
-  // that is not among them comes first and is listed in `selectedOutside`.
+  // The list the picker offers. While an advanced filter is on, only its matches
+  // are offered; a selected device that is not among them comes first and is
+  // listed in `selectedOutside`.
   const { deviceOptions, selectedOutside } = useMemo<{ deviceOptions: UseDeviceOptionsResult; selectedOutside: DeviceOption[] }>(() => {
     const base = unfilteredDeviceOptions;
-    let source = base;
-    if (filteredDeviceOptions) {
-      source = filteredDeviceOptions;
-      if (devices) {
-        // The caller's own list is the bound; its matches are counted once all are read.
-        const provided = new Set(devices.map((device) => device.id));
-        const options = source.options.filter((option) => provided.has(option.id));
-        source = {
-          ...source,
-          options,
-          page: source.page && { ...source.page, total: source.page.hasMore ? source.page.total : options.length },
-          state: source.state === 'ready' && options.length === 0 ? 'empty' : source.state,
-        };
-      }
-    } else if (showAdvancedFilter) {
-      source = { ...base, options: [], page: null, state: 'ready', error: null };
+    if (!showAdvancedFilter) return { deviceOptions: base, selectedOutside: [] };
+    let source: UseDeviceOptionsResult = filteredDeviceOptions
+      ?? { ...base, options: [], page: null, state: 'ready', error: null, canSubmit: true };
+    if (filteredDeviceOptions && devices) {
+      // The caller's own list is the bound; its matches are counted once all are read.
+      const provided = new Set(devices.map((device) => device.id));
+      const options = source.options.filter((option) => provided.has(option.id));
+      source = {
+        ...source,
+        options,
+        page: source.page && { ...source.page, total: source.page.hasMore ? source.page.total : options.length },
+        state: source.state === 'ready' && options.length === 0 ? 'empty' : source.state,
+      };
     }
 
     const offered = new Set(source.options.map((option) => option.id));
     const missing = [...selectedDeviceIds].filter((id) => !offered.has(id));
     const resolved = new Map(base.options.map((option) => [option.id, option]));
     const outside = missing.flatMap((id) => resolved.get(id) ?? pickedOptions.get(id) ?? []);
-    const unresolved = outside.length < missing.length;
 
     let { state, error, retry } = source;
-    if (state === 'ready' || state === 'empty' || state === 'truncated') {
-      if (!unresolved) state = state === 'truncated' ? 'ready' : state;
-      else if (showAdvancedFilter && (base.state === 'loading' || base.state === 'stale')) state = 'stale';
-      else if (showAdvancedFilter && base.state === 'error') ({ state, error, retry } = base);
+    if (outside.length < missing.length && source.canSubmit) {
+      if (base.state === 'loading' || base.state === 'stale') state = 'stale';
+      else if (base.state === 'error') ({ state, error, retry } = base);
       else state = 'truncated';
     }
     return {
@@ -227,7 +222,7 @@ export default function ScriptExecutionModal({
   }, [devices, filterIncomplete, filteredDeviceOptions, pickedOptions, selectedDeviceIds, showAdvancedFilter, unfilteredDeviceOptions]);
 
   // Said only of a settled filtered list; "outside" only once all of it is loaded.
-  const filterSettled = filteredDeviceOptions !== null && deviceOptions.canSubmit;
+  const filterSettled = filteredDeviceOptions?.canSubmit === true;
   const allMatchesLoaded = filterSettled && deviceOptions.page?.hasMore === false;
   const outsideFilterIds = useMemo(
     () => (filterSettled ? new Set(selectedOutside.map((option) => option.id)) : undefined),

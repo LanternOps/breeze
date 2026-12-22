@@ -712,7 +712,8 @@
       "notLoaded": "Não está entre os dispositivos carregados até agora",
       "selectedOutside_one": "{{count}} dispositivo selecionado está fora dos filtros. Ele continua selecionado e o script será executado nele.",
       "selectedOutside_other": "{{count}} dispositivos selecionados estão fora dos filtros. Eles continuam selecionados e o script será executado neles.",
-      "listChanged": "Os dispositivos correspondentes mudaram durante o carregamento. Tente novamente."
+      "listChanged": "Os dispositivos correspondentes mudaram durante o carregamento. Tente novamente.",
+      "tooLarge": "Este filtro tem condições ou grupos aninhados demais para ser aplicado aqui. Remova alguns."
     },
     "matchCount": "{{count}} correspondência",
     "empty": {

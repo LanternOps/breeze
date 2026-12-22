@@ -707,12 +707,13 @@
       "maintenance": "Wartung"
     },
     "advancedFilter": {
-      "incomplete": "Vervollständigen Sie jede Bedingung, um den Filter anzuwenden, oder schließen Sie „Erweiterte Filter“, um ohne ihn auszuwählen. Bis dahin kann kein Gerät ausgewählt oder ausgeführt werden.",
+      "incomplete": "Vervollständigen Sie jede Bedingung, um den Filter anzuwenden, oder schließen Sie „Erweiterte Filter“, um ohne ihn auszuwählen. Bis dahin können keine Geräte ausgewählt werden, und das Skript kann nicht ausgeführt werden.",
       "outside": "Außerhalb der Filter",
       "notLoaded": "Nicht unter den bisher geladenen Geräten",
       "selectedOutside_one": "{{count}} ausgewähltes Gerät liegt außerhalb der Filter. Es bleibt ausgewählt, und das Skript wird darauf ausgeführt.",
       "selectedOutside_other": "{{count}} ausgewählte Geräte liegen außerhalb der Filter. Sie bleiben ausgewählt, und das Skript wird darauf ausgeführt.",
-      "listChanged": "Die passenden Geräte haben sich während des Ladens geändert. Versuchen Sie es erneut."
+      "listChanged": "Die passenden Geräte haben sich während des Ladens geändert. Versuchen Sie es erneut.",
+      "tooLarge": "Dieser Filter hat zu viele Bedingungen oder verschachtelte Gruppen, um hier angewendet zu werden. Entfernen Sie einige davon."
     },
     "matchCount": "{{count}} Übereinstimmung",
     "empty": {

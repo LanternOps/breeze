@@ -712,7 +712,8 @@
       "notLoaded": "Pas parmi les appareils chargés jusqu’ici",
       "selectedOutside_one": "{{count}} appareil sélectionné est hors des filtres. Il reste sélectionné et le script s’exécutera dessus.",
       "selectedOutside_other": "{{count}} appareils sélectionnés sont hors des filtres. Ils restent sélectionnés et le script s’exécutera dessus.",
-      "listChanged": "Les appareils correspondants ont changé pendant le chargement. Réessayez."
+      "listChanged": "Les appareils correspondants ont changé pendant le chargement. Réessayez.",
+      "tooLarge": "Ce filtre contient trop de conditions ou de groupes imbriqués pour être appliqué ici. Supprimez-en quelques-uns."
     },
     "matchCount": "{{count}} correspondance",
     "empty": {
