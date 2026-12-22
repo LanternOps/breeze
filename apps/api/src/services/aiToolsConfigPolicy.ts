@@ -4,7 +4,7 @@ import { securitySettingsAutoQuarantine, withoutFeatureLinkAuthority } from './s
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { POLICY_AUTOMATION_EVENT_TYPES, CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
 import { configurationPolicies, configPolicyEffectiveFeatureLinks, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
-import { eq, and, or, desc, inArray, notInArray, SQL } from 'drizzle-orm';
+import { eq, and, desc, inArray, notInArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { codeAuthorityForToolCaller, ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
@@ -1494,14 +1494,12 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
 
         // The policy's links, its parent's included (as the compliance scan reads them)
         const links = await db
-          .select({ id: configPolicyEffectiveFeatureLinks.id, inherited: configPolicyEffectiveFeatureLinks.inherited })
+          .select({ id: configPolicyEffectiveFeatureLinks.id })
           .from(configPolicyEffectiveFeatureLinks)
           .where(and(
             eq(configPolicyEffectiveFeatureLinks.configPolicyId, policyId),
             notInArray(configPolicyEffectiveFeatureLinks.featureType, [...RETIRED_CONFIG_FEATURE_TYPES]),
           ));
-        const ownLinkIds = links.filter((l) => !l.inherited).map((l) => l.id);
-        const inheritedLinkIds = links.filter((l) => l.inherited).map((l) => l.id);
 
         if (links.length === 0) {
           return JSON.stringify({ policyId, policyName: policy.name, devices: [], message: 'No feature links configured' });
@@ -1523,15 +1521,10 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           .where(
             and(
               currentConfigRuleResult(),
-              or(
-                inArray(automationPolicyCompliance.configPolicyId, ownLinkIds),
-                and(
-                  inArray(automationPolicyCompliance.configPolicyId, inheritedLinkIds),
-                  // An inherited link is shared with the parent's other child
-                  // policies, so the organization says whose results these are.
-                  policy.orgId === null ? undefined : complianceDeviceInOrg(policy.orgId),
-                ),
-              ),
+              inArray(automationPolicyCompliance.configPolicyId, links.map((l) => l.id)),
+              // The policy's organization says whose results these are: a link
+              // can be shared with other policies, and a device can move.
+              policy.orgId === null ? undefined : complianceDeviceInOrg(policy.orgId),
               // Exact-device axis (#6096 #11): these rows are device-attributable
               // (status + `details`) and the tool takes no deviceId, so the
               // declarative gate never runs. `undefined` for an unrestricted

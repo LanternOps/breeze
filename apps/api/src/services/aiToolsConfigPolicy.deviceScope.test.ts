@@ -75,10 +75,10 @@ const ROWS = [
   { configPolicyId: 'link-1', configItemName: 'x', deviceId: 'dev-2', status: 'non_compliant', details: { secret: 'SIBLING-DETAIL' }, lastCheckedAt: null, remediationAttempts: 0 },
 ];
 
-type Link = { id: string; inherited: boolean };
+type Link = { id: string };
 
 /** The policy's effective links first, then `rows` for the results read. */
-function mockSelect(rows: (where: unknown) => unknown[], links: Link[] = [{ id: 'link-1', inherited: false }]) {
+function mockSelect(rows: (where: unknown) => unknown[], links: Link[] = [{ id: 'link-1' }]) {
   mockDb.select.mockImplementation(() => ({
     from: (table: unknown) => ({
       where: (where: unknown) => table === configPolicyEffectiveFeatureLinks
@@ -130,11 +130,11 @@ describe('configuration_policy_compliance status — exact-device scope', () => 
 describe('configuration_policy_compliance status — which results', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it('reads current rules, and an inherited link only on the devices of the policy organization', async () => {
+  it('reads current rules, own and inherited, on the devices of the policy organization', async () => {
     let captured: unknown;
     mockSelect((where) => { captured = where; return []; }, [
-      { id: 'own-link', inherited: false },
-      { id: 'parent-link', inherited: true },
+      { id: 'own-link' },
+      { id: 'parent-link' },
     ]);
     const out = JSON.parse(await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth()));
 

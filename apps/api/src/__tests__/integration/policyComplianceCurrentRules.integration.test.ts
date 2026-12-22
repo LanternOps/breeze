@@ -104,7 +104,10 @@ async function seed() {
       ) as any,
     );
   };
-  return { env, org, own, parent, child, sibling, sameOrgSibling, good, bad, onlyStale, get, assistant };
+  /** A device that has a result of the policy's current rule and is now in another organization. */
+  const moveAway = () => testDb.insert(automationPolicyCompliance)
+    .values(result(ownLink, 'Current', otherOrgDevice.id, 'non_compliant'));
+  return { env, org, otherOrg, otherOrgDevice, moveAway, own, parent, child, sibling, sameOrgSibling, good, bad, onlyStale, get, assistant };
 }
 
 const counts = (c: { total: number; compliant: number; nonCompliant: number }) =>
@@ -153,6 +156,28 @@ describe('compliance totals count the current rules only (real Postgres)', () =>
 
     expect(await list(s.own.id)).toEqual([[s.good.id, 'Current'], [s.bad.id, 'Current']].sort());
     expect(await list(s.child.id)).toEqual([[s.bad.id, 'Inherited']]);
+  });
+
+  it('a device in another organization does not count for a policy of this one', async () => {
+    const s = await seed();
+    await s.moveAway();
+
+    expect(counts((await s.get(`/${s.own.id}/compliance`)).overall)).toEqual([2, 1, 1]);
+
+    // One organization, and all the partner's organizations at once.
+    for (const query of [`?orgId=${s.org.id}`, '']) {
+      const stats = await s.get(`/compliance/stats${query}`);
+      expect(stats.data.complianceOverview).toEqual({ compliant: 1, non_compliant: 1, pending: 0 });
+      const summary = await s.get(`/compliance/summary${query}`);
+      expect(counts(summary.policies.find((p: any) => p.policyId === s.own.id).compliance)).toEqual([2, 1, 1]);
+      expect(counts(summary.overall)).toEqual([2, 1, 1]);
+      expect(summary.nonCompliantDevices.map((d: any) => d.deviceId)).toEqual([s.bad.id]);
+    }
+
+    const { summary } = await s.assistant({ action: 'summary' });
+    expect(counts(summary.find((p: any) => p.policyId === s.own.id).compliance)).toEqual([2, 1, 1]);
+    const { devices } = await s.assistant({ action: 'status', policyId: s.own.id });
+    expect(devices.map((d: any) => d.deviceId).sort()).toEqual([s.good.id, s.bad.id].sort());
   });
 
   it('a site-restricted caller of the assistant still counts its own sites only', async () => {

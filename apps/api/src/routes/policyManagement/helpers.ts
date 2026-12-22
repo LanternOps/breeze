@@ -384,6 +384,20 @@ export function complianceDeviceCondition(
   return inArray(automationPolicyCompliance.deviceId, [...allowedDeviceIds]);
 }
 
+/**
+ * A result counts for a policy of an organization only while the device is in
+ * that organization, as on the policy's own tab. For totals over links the
+ * policies define themselves; a partner-wide policy has no organization.
+ */
+export function resultInPolicyOrg(): SQL {
+  return sql`exists (
+    select 1 from ${configPolicyFeatureLinks}
+    inner join ${configurationPolicies} on ${configurationPolicies.id} = ${configPolicyFeatureLinks.configPolicyId}
+    where ${configPolicyFeatureLinks.id} = ${automationPolicyCompliance.configPolicyId}
+      and (${configurationPolicies.orgId} is null or ${complianceDeviceInOrg(configurationPolicies.orgId)})
+  )`;
+}
+
 /** Results on the devices of one organization, for a query that does not join devices. */
 export function complianceDeviceInOrg(orgId: string | typeof configurationPolicies.orgId): SQL {
   return sql`exists (
@@ -457,6 +471,7 @@ export async function getDistinctDeviceCompliance(
   if (featureLinkIds.length > 0) {
     sources.push(and(
       currentConfigRuleResult(),
+      resultInPolicyOrg(),
       inArray(automationPolicyCompliance.configPolicyId, featureLinkIds)
     ) as SQL);
   }
@@ -586,6 +601,7 @@ export async function getConfigPolicyComplianceStats(
     .where(
       and(
         currentConfigRuleResult(),
+        resultInPolicyOrg(),
         inArray(automationPolicyCompliance.configPolicyId, featureLinkIds),
         complianceSiteCondition(allowedSiteIds),
         complianceDeviceCondition(allowedDeviceIds)
@@ -625,10 +641,10 @@ export async function getConfigPolicyComplianceStats(
 
 /**
  * Compliance per configuration policy, keyed by policy id, with the rules the
- * policy inherits (`config_policy_effective_feature_links`). An inherited link
- * is shared with the sibling policies of its parent, so for a policy of one
- * organization its results count only on that organization's devices, as on the
- * policy's own tab.
+ * policy inherits (`config_policy_effective_feature_links`). For a policy of an
+ * organization, results count only on that organization's devices, as on the
+ * policy's own tab: an inherited link is shared with the sibling policies of
+ * its parent, and a device can move to another organization.
  * @param allowedSiteIds null/undefined = unrestricted, [] = none.
  * @param allowedDeviceIds Exact-device allowlist, intersected with the sites.
  */
@@ -660,7 +676,6 @@ export async function getConfigPolicyComplianceByPolicy(
       inArray(configPolicyEffectiveFeatureLinks.configPolicyId, policyIds),
       currentConfigRuleResult(),
       or(
-        eq(configPolicyEffectiveFeatureLinks.inherited, false),
         isNull(configurationPolicies.orgId),
         complianceDeviceInOrg(configurationPolicies.orgId)
       ),
@@ -708,6 +723,7 @@ export async function getConfigPolicyNonCompliantDevices(
     .where(
       and(
         currentConfigRuleResult(),
+        resultInPolicyOrg(),
         inArray(automationPolicyCompliance.configPolicyId, featureLinkIds),
         eq(automationPolicyCompliance.status, 'non_compliant'),
         allowedSiteIds ? inArray(devices.siteId, allowedSiteIds) : undefined
@@ -815,7 +831,8 @@ export function configComplianceResultNotStale(): SQL {
 /**
  * The one condition for "a result of a configuration policy's current rule".
  * Every total and list of config-policy results uses it, so they agree on which
- * rules count. The caller adds the feature links, organizations and sites.
+ * rules count. The caller adds the feature links, the policy's organization
+ * (`resultInPolicyOrg` or `complianceDeviceInOrg`) and the sites.
  *
  * It does not ask whether the policy still covers the device: which policy wins
  * on a device is resolved per device (`resolveComplianceAssignmentForDevice`),
