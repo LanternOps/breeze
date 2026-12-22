@@ -292,7 +292,8 @@ function DRDashboardInner() {
                 {executions.rows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                      {t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')} </td>
+                      {executions.hasMore ? t('dRDashboard.executionsSearchedInPart') : t('dRDashboard.noDrExecutionsHaveBeenLaunchedYet')}
+                    </td>
                   </tr>
                 ) : (
                   executions.rows.map((execution) => (
@@ -329,7 +330,7 @@ function DRDashboardInner() {
         {activeTab === 'executions' && executions?.hasMore && (
           <div className="space-y-3 text-sm text-muted-foreground">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p>{t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
+              <p>{executions.rows.length > 0 && t('dRDashboard.newestExecutions', { count: executions.rows.length })}</p>
               <button
                 type="button"
                 onClick={() => void loadMoreExecutions()}
@@ -340,6 +341,7 @@ function DRDashboardInner() {
                 {t('dRDashboard.loadMore')}
               </button>
             </div>
+            {more === 'nothing' && <p role="status">{t('dRDashboard.nothingInThisPart')}</p>}
             {more === 'failed' && (
               <ErrorState
                 size="sm"
@@ -379,7 +381,6 @@ function DRDashboardInner() {
         <DRExecuteDialog
           key={executionPlan.id}
           plan={executionPlan}
-          deviceCount={planSizes[executionPlan.id]?.devices}
           onClose={() => setExecutionPlan(null)}
           onStarted={(executionId) => {
             setExecutionPlan(null);

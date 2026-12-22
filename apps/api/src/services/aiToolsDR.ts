@@ -29,7 +29,7 @@ import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { resolveAiCallerPermissions } from './aiToolsRestoreAuthorization';
 import { hasPermission, PERMISSIONS } from './permissions';
 import type { ToolExecutionContext } from './toolExecutionContext';
-import { drExecutionView } from './drExecutionView';
+import { drExecutionView, recordedDrExecutionGroups } from './drExecutionView';
 import {
   addDrPlanGroup,
   deleteDrPlanGroup,
@@ -375,7 +375,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'disaster recovery execution status, plan run history and execution details',
     definition: {
       name: 'get_dr_execution_status',
-      description: 'Get DR execution details for a specific execution or list executions for a plan.',
+      description: 'Get DR execution details for a specific execution or list executions for a plan. The details hold the groups recorded for that execution, not the current groups of the plan; groupsRecorded is false when none were recorded.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -402,20 +402,17 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         if (!execution) return JSON.stringify({ error: 'Execution not found or access denied' });
 
         const plan = await loadPlanWithAccess(execution.planId, auth);
-        const groups = plan
-          ? await db
-              .select()
-              .from(drPlanGroups)
-              .where(and(eq(drPlanGroups.planId, plan.id), orgWhere(auth, drPlanGroups.orgId) ?? sql`true`))
-              .orderBy(asc(drPlanGroups.sequence))
-          : [];
+        // As in routes/dr.ts: the groups this execution was started with, never
+        // those of the plan, which may have changed since.
+        const recordedGroups = recordedDrExecutionGroups(execution.results);
 
         // Authorize against the execution's OWN org: it is already org-gated by
         // `orgWhere` above, and unlike `getOrgId(auth)` it resolves for a
         // system-scope session too. Both helpers no-op for an unrestricted
         // ceiling, so this costs such a caller nothing.
         const [visible] = await filterReadableDrExecutions([execution], auth, execution.orgId);
-        if (!visible || !await drGroupsReadable(groups, auth, plan?.orgId ?? execution.orgId)) {
+        const recordedRefs = (recordedGroups ?? []).map((group) => ({ planId: execution.planId, devices: group.devices }));
+        if (!visible || !await drGroupsReadable(recordedRefs, auth, execution.orgId)) {
           return JSON.stringify({ error: 'Execution not found or access denied' });
         }
         // A missing plan is a dangling reference, not an authorization failure —
@@ -423,7 +420,8 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({
           ...drExecutionView(execution),
           plan: plan ?? null,
-          groups,
+          groups: recordedGroups ?? [],
+          groupsRecorded: recordedGroups !== null,
         });
       }
 

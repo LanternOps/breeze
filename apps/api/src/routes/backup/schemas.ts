@@ -827,6 +827,8 @@ export const drGroupUpdateSchema = z.object({
 
 export const drExecutionTriggerSchema = z.object({
   executionType: z.enum(['rehearsal', 'failover', 'failback']),
+  // The `updatedAt` of the plan the caller read. A plan changed since then is not started.
+  updatedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const drExecutionsQuerySchema = z.object({
@@ -834,7 +836,7 @@ export const drExecutionsQuerySchema = z.object({
   status: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   // The `page.nextCursor` of an earlier answer: go on with the executions older than that page.
-  cursor: z.string().min(1).max(256).optional(),
+  cursor: z.string().min(1).max(512).optional(),
 });
 
 // ── Local vault schemas ─────────────────────────────────────────────────────

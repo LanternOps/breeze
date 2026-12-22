@@ -40,11 +40,12 @@ import {
   type DrPlanWriteResult,
 } from '../services/drPlanWrites';
 import {
-  collectReadableDrRows,
   drGroupsReadable,
   drReadSiteCeiling,
   filterReadableDrExecutions,
   filterReadableDrPlans,
+  scanReadableDrRows,
+  type DrReadCursor,
 } from '../services/drReadAuthorization';
 
 export const drRoutes = new Hono();
@@ -580,7 +581,7 @@ drRoutes.post(
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
 
     const { id: planId } = c.req.valid('param');
-    const { executionType } = c.req.valid('json');
+    const { executionType, updatedAt } = c.req.valid('json');
 
     const [plan] = await db
       .select()
@@ -620,6 +621,7 @@ drRoutes.post(
         executionType,
         initiatedBy: auth.user?.id ?? null,
         auth,
+        expectedUpdatedAt: updatedAt,
         // The same bar, checked against the definition the execution actually
         // captured under the plan lock (the check above read the plan earlier).
         validateDefinition: (groups) => {
@@ -673,8 +675,8 @@ drRoutes.get(
     const limit = query.limit ?? 100;
     const start = query.cursor === undefined ? undefined : decodeDrExecutionCursor(query.cursor);
     if (start === null) return c.json({ error: 'Invalid cursor' }, 400);
-    const answer = (rows: Array<typeof drExecutions.$inferSelect>) => {
-      const { data, page } = drExecutionPage(rows, limit);
+    const answer = (rows: Array<typeof drExecutions.$inferSelect>, stoppedAt?: DrReadCursor | null) => {
+      const { data, page } = drExecutionPage(rows, limit, stoppedAt);
       return c.json({ data: data.map(drExecutionView), page });
     };
 
@@ -684,7 +686,7 @@ drRoutes.get(
     if (siteCeiling?.length === 0) return answer([]);
 
     // One row past the page says whether there are more.
-    const load = (cursor: { createdAt: Date; id: string } | undefined, pageSize: number) => {
+    const load = (cursor: DrReadCursor | undefined, pageSize: number) => {
       const pageConditions = [...conditions];
       if (cursor) pageConditions.push(drExecutionsAfter(cursor, orgId));
       return db.select().from(drExecutions).where(and(...pageConditions))
@@ -692,12 +694,12 @@ drRoutes.get(
     };
     if (siteCeiling === null) return answer(await load(start, limit + 1));
 
-    const visible = await collectReadableDrRows({
+    const { rows, stoppedAt } = await scanReadableDrRows({
       limit: limit + 1,
       load: (cursor, pageSize) => load(cursor ?? start, pageSize),
-      filter: (rows) => filterReadableDrExecutions(rows, auth, orgId, allowedSiteIds),
+      filter: (candidates) => filterReadableDrExecutions(candidates, auth, orgId, allowedSiteIds),
     });
-    return answer(visible);
+    return answer(rows, stoppedAt);
   }
 );
 

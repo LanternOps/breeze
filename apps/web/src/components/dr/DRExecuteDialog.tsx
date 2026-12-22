@@ -25,6 +25,7 @@ const EXECUTE_ERROR_KEYS: Record<string, string> = {
   backup_write_required: 'dRDashboard.executeErrorBackupWriteRequired',
   step_type_unavailable: 'dRDashboard.executeErrorStepTypeUnavailable',
   dr_plan_execution_in_progress: 'dRDashboard.executeErrorInProgress',
+  dr_plan_changed: 'dRDashboard.executeErrorPlanChanged',
   plan_archived: 'dRDashboard.archivedCannotExecute',
   plan_not_found: 'dRDashboard.executeErrorPlanNotFound',
   site_access_denied: 'dRDashboard.executeErrorSiteAccess',
@@ -37,10 +38,37 @@ const EXECUTION_TYPES = [
 ] as const;
 type ExecutionType = (typeof EXECUTION_TYPES)[number]['type'];
 
+/** The plan as it was read for the confirmation; the start is for this revision only. */
+type ConfirmedPlan = {
+  name: string;
+  updatedAt: string;
+  groups: Array<{ id: string; name: string; devices: number }>;
+  devices: number;
+};
+
+/** The plan as it is now, or the key of the sentence that says why it cannot be confirmed. */
+async function readPlanToConfirm(planId: string): Promise<ConfirmedPlan | string> {
+  try {
+    const response = await fetchWithAuth(`/dr/plans/${planId}`);
+    if (response.status === 404) return EXECUTE_ERROR_KEYS.plan_not_found!;
+    if (!response.ok) return 'dRDashboard.planToConfirmUnread';
+    const { name, status, updatedAt, groups } = (await response.json())?.data ?? {};
+    if (typeof name !== 'string' || typeof updatedAt !== 'string' || !Array.isArray(groups)) return 'dRDashboard.planToConfirmUnread';
+    if (status === 'archived') return EXECUTE_ERROR_KEYS.plan_archived!;
+    const devicesOf = (group: { devices?: unknown }) => new Set(Array.isArray(group.devices) ? group.devices : []);
+    return {
+      name,
+      updatedAt,
+      groups: groups.map((group) => ({ id: group.id, name: group.name, devices: devicesOf(group).size })),
+      devices: new Set(groups.flatMap((group) => [...devicesOf(group)])).size,
+    };
+  } catch {
+    return 'dRDashboard.planToConfirmUnread';
+  }
+}
+
 type DRExecuteDialogProps = {
   plan: { id: string; name: string };
-  /** Undefined when the groups of the plan could not be read. */
-  deviceCount?: number;
   onClose: () => void;
   onStarted: (executionId: string | null) => void;
 };
@@ -48,17 +76,32 @@ type DRExecuteDialogProps = {
 /**
  * Starts a run of one plan. Mount it per plan: a choice, a typed name or a
  * refusal never carries over to the next one. A rehearsal starts at once; a
- * failover or failback is confirmed by typing the plan's name.
+ * failover or failback reads the plan again, shows it, and is confirmed by
+ * typing its name. The server refuses it if the plan has changed since.
  */
-export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExecuteDialogProps) {
+export function DRExecuteDialog({ plan, onClose, onStarted }: DRExecuteDialogProps) {
   const { t } = useTranslation('backup');
   const inputId = useId();
   const [executionType, setExecutionType] = useState<ExecutionType>('rehearsal');
-  const [confirming, setConfirming] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [toConfirm, setToConfirm] = useState<ConfirmedPlan | null>(null);
   const [typedName, setTypedName] = useState('');
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<string>();
   const needsConfirm = executionType !== 'rehearsal';
+
+  const askToConfirm = async () => {
+    setReading(true);
+    setRefusal(undefined);
+    const read = await readPlanToConfirm(plan.id);
+    setReading(false);
+    if (typeof read === 'string') {
+      setRefusal(t(/* i18n-dynamic */ read));
+      return;
+    }
+    setTypedName('');
+    setToConfirm(read);
+  };
 
   const start = async () => {
     setStarting(true);
@@ -68,7 +111,7 @@ export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExe
         request: () =>
           fetchWithAuth(`/dr/plans/${plan.id}/execute`, {
             method: 'POST',
-            body: JSON.stringify({ executionType }),
+            body: JSON.stringify({ executionType, ...(toConfirm && { updatedAt: toConfirm.updatedAt }) }),
           }),
         errorFallback: t('dRDashboard.executeErrorFallback'),
         friendly: (code) => {
@@ -79,7 +122,7 @@ export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExe
       });
       onStarted(payload?.data?.id ?? payload?.id ?? null);
     } catch (err) {
-      setConfirming(false);
+      setToConfirm(null);
       if (err instanceof ActionError && err.status === 401) return;
       // runAction showed a toast, which goes away. The reason stays here.
       setRefusal(err instanceof ActionError ? err.message : t('dRDashboard.executeErrorFallback'));
@@ -94,7 +137,7 @@ export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExe
 
   return (
     <>
-      <Dialog open={!confirming} onClose={close} title={t('dRDashboard.executeRecoveryPlan')} maxWidth="md" className="p-6">
+      <Dialog open={!toConfirm} onClose={close} title={t('dRDashboard.executeRecoveryPlan')} maxWidth="md" className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-base font-semibold text-foreground">{t('dRDashboard.launchExecution')}</h3>
@@ -113,7 +156,7 @@ export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExe
               key={type}
               type="button"
               aria-pressed={executionType === type}
-              disabled={starting}
+              disabled={starting || reading}
               onClick={() => {
                 setExecutionType(type);
                 setRefusal(undefined);
@@ -149,58 +192,58 @@ export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExe
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (!needsConfirm) {
-                void start();
-                return;
-              }
-              setTypedName('');
-              setConfirming(true);
-            }}
-            disabled={starting}
+            onClick={() => void (needsConfirm ? askToConfirm() : start())}
+            disabled={starting || reading}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
-            {!needsConfirm && (starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />)}
+            {starting || reading
+              ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              : !needsConfirm && <PlayCircle className="h-4 w-4" aria-hidden="true" />}
             {needsConfirm ? t('dRDashboard.continue') : t('dRDashboard.startExecution')}
           </button>
         </div>
       </Dialog>
 
-      <ConfirmDialog
-        open={confirming}
-        onClose={() => {
-          if (!starting) setConfirming(false);
-        }}
-        onConfirm={() => void start()}
-        title={executionType === 'failback' ? t('dRDashboard.confirmFailbackTitle') : t('dRDashboard.confirmFailoverTitle')}
-        message={
-          deviceCount === undefined
-            ? t('dRDashboard.confirmStartAllDevices', { name: plan.name })
-            : t('dRDashboard.confirmStart', { name: plan.name, count: deviceCount })
-        }
-        confirmLabel={executionType === 'failback' ? t('dRDashboard.startFailback') : t('dRDashboard.startFailover')}
-        confirmDisabled={typedName.trim() !== plan.name.trim()}
-        isLoading={starting}
-        confirmTestId="dr-start-confirm-button"
-        dialogTestId="dr-start-confirm"
-      >
-        <div className="space-y-4 text-sm">
-          <p className="text-foreground">{t('dRDashboard.confirmStartEffect')}</p>
-          <div className="space-y-1.5">
-            <label htmlFor={inputId} className="block font-medium text-foreground">
-              {t('dRDashboard.typeNameToConfirm', { name: plan.name })}
-            </label>
-            <input
-              id={inputId}
-              type="text"
-              autoComplete="off"
-              value={typedName}
-              onChange={(event) => setTypedName(event.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            />
+      {toConfirm && (
+        <ConfirmDialog
+          open
+          onClose={() => {
+            if (!starting) setToConfirm(null);
+          }}
+          onConfirm={() => void start()}
+          title={executionType === 'failback' ? t('dRDashboard.confirmFailbackTitle') : t('dRDashboard.confirmFailoverTitle')}
+          message={t('dRDashboard.confirmStart', { name: toConfirm.name, count: toConfirm.devices })}
+          confirmLabel={executionType === 'failback' ? t('dRDashboard.startFailback') : t('dRDashboard.startFailover')}
+          confirmDisabled={typedName.trim() !== toConfirm.name.trim()}
+          isLoading={starting}
+          confirmTestId="dr-start-confirm-button"
+          dialogTestId="dr-start-confirm"
+        >
+          <div className="space-y-4 text-sm">
+            {toConfirm.groups.length > 0 && (
+              <ol className="max-h-40 list-inside list-decimal space-y-1 overflow-y-auto text-muted-foreground">
+                {toConfirm.groups.map((group) => (
+                  <li key={group.id}>{t('dRDashboard.confirmGroup', { name: group.name, count: group.devices })}</li>
+                ))}
+              </ol>
+            )}
+            <p className="text-foreground">{t('dRDashboard.confirmStartEffect')}</p>
+            <div className="space-y-1.5">
+              <label htmlFor={inputId} className="block font-medium text-foreground">
+                {t('dRDashboard.typeNameToConfirm', { name: toConfirm.name })}
+              </label>
+              <input
+                id={inputId}
+                type="text"
+                autoComplete="off"
+                value={typedName}
+                onChange={(event) => setTypedName(event.target.value)}
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              />
+            </div>
           </div>
-        </div>
-      </ConfirmDialog>
+        </ConfirmDialog>
+      )}
     </>
   );
 }

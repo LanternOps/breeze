@@ -463,6 +463,26 @@ describe('drExecutionService', () => {
     expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
   });
 
+  // The console and scripts send the revision of the plan they showed (#14917).
+  it.each([
+    ['refuses a plan revised since', '2026-07-31T23:59:59.999Z', 'dr_plan_changed'],
+    ['starts a plan still at it', '2026-08-01T00:00:00.000Z', null],
+    ['reads another spelling of the same time', '2026-08-01T02:00:00+02:00', null],
+  ])('with the revision the caller read, %s', async (_case, expectedUpdatedAt, code) => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([groupRow()]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementation(() => snapshotRef() as any);
+    vi.mocked(db.insert).mockReturnValue(createInsertChain([{ id: EXECUTION_ID }]) as any);
+    const error = await createDrExecutionAndEnqueue({
+      planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any, expectedUpdatedAt,
+    }).then(() => null, (e: unknown) => e);
+    expect(error && classifyDrExecutionAuthorizationError(error)).toEqual(code && { status: 409, code });
+    expect(db.insert).toHaveBeenCalledTimes(code ? 0 : 1);
+    expect(enqueueDrExecutionReconcile).toHaveBeenCalledTimes(code ? 0 : 1);
+  });
+
   it('refuses an approved definition for a different plan', async () => {
     const approved = liveDefinition([groupRow()], { planId: '99999999-9999-9999-9999-999999999999' });
     const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,

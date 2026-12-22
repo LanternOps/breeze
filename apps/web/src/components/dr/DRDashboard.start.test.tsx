@@ -28,6 +28,20 @@ const plan = (id: string, status = 'active') => ({
 });
 
 let answerExecute: () => Response;
+/** What reading the plan p-1 answers now; the list keeps what it read first. */
+let answerPlan: () => Response | Promise<Response>;
+const LATER = '2026-03-30T08:00:00.123Z';
+const planNow = (overrides: Record<string, unknown> = {}) => json({
+  data: {
+    ...plan('p-1'),
+    updatedAt: LATER,
+    groups: [
+      { id: 'g-1', name: 'Domain controllers', devices: ['d-1', 'd-2'] },
+      { id: 'g-2', name: 'Databases', devices: ['d-2', 'd-3'] },
+    ],
+    ...overrides,
+  },
+});
 const started = () => fetchMock.mock.calls
   .filter(([input]) => String(input).endsWith('/execute'))
   .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
@@ -36,11 +50,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   answerExecute = () => json({ data: { id: 'e-9' } }, 201);
+  answerPlan = () => planNow({ updatedAt: plan('p-1').updatedAt, groups: [{ id: 'g-1', name: 'Domain controllers', devices: ['d-1', 'd-2'] }] });
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/dr/plans') return json({ data: [plan('p-1'), plan('p-2', 'archived')] });
     if (url.endsWith('/execute')) return answerExecute();
-    if (url.startsWith('/dr/plans/')) return json({ data: { groups: [{ id: 'g-1', devices: ['d-1', 'd-2'] }] } });
+    if (url === '/dr/plans/p-1') return answerPlan();
+    if (url.startsWith('/dr/plans/')) return json({ data: { groups: [] } });
     if (url === '/dr/executions?limit=100') return json({ data: [], page: { hasMore: false, nextCursor: null } });
     return json({}, 404);
   });
@@ -53,6 +69,11 @@ async function openLaunch() {
   await waitFor(() => expect(row('Head office p-1').getByTestId('dr-plan-group-count')).toHaveTextContent('1'));
   fireEvent.click(row('Head office p-1').getByRole('button', { name: 'Execute' }));
 }
+
+const chooseFailover = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Failover/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+};
 
 describe('starting a recovery plan (#14917 F9)', () => {
   it('starts a rehearsal with one click', async () => {
@@ -70,9 +91,9 @@ describe('starting a recovery plan (#14917 F9)', () => {
       expect(screen.queryByRole('button', { name: 'Start execution' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-      const dialog = within(screen.getByTestId('dr-start-confirm'));
+      const dialog = within(await screen.findByTestId('dr-start-confirm'));
       expect(dialog.getAllByText(/Head office p-1/).length).toBeGreaterThan(0);
-      expect(dialog.getByText(/2 devices/)).toBeInTheDocument();
+      expect(dialog.getByText(/covers 2 devices/)).toBeInTheDocument();
       expect(dialog.getByText(/Aborting does not undo/)).toBeInTheDocument();
       const confirm = screen.getByRole('button', { name: confirmLabel });
       fireEvent.click(confirm);
@@ -83,22 +104,77 @@ describe('starting a recovery plan (#14917 F9)', () => {
       fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Head office p-1' } });
       fireEvent.click(confirm);
       expect(await screen.findByText('Viewing e-9')).toBeInTheDocument();
-      expect(started()).toEqual([{ executionType: type }]);
+      expect(started()).toEqual([{ executionType: type, updatedAt: '2026-03-29T00:00:00.000Z' }]);
     },
   );
 
   it('asks for the name again the next time', async () => {
     await openLaunch();
-    const toConfirm = () => {
-      fireEvent.click(screen.getByRole('button', { name: /^Failover/ }));
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    };
-    toConfirm();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Head office p-1' } });
+    chooseFailover();
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Head office p-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(await screen.findByRole('textbox')).toHaveValue('');
     expect(started()).toEqual([]);
+  });
+});
+
+describe('the confirmed plan is the plan that runs (#14917)', () => {
+  it('shows the plan as it is now, not as the page read it, and sends that revision', async () => {
+    await openLaunch();
+    answerPlan = () => planNow({ name: 'Head office new' });
+    chooseFailover();
+    const dialog = within(await screen.findByTestId('dr-start-confirm'));
+    expect(dialog.getByText(/"Head office new" covers 3 devices/)).toBeInTheDocument();
+    const groups = dialog.getAllByRole('listitem').map((item) => item.textContent);
+    expect(groups).toEqual([expect.stringMatching(/Domain controllers.*2 devices/), expect.stringMatching(/Databases.*2 devices/)]);
+
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Head office new' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start failover' }));
+    await waitFor(() => expect(started()).toEqual([{ executionType: 'failover', updatedAt: LATER }]));
+  });
+
+  it.each([
+    ['could not be read', () => json({}, 500), /plan could not be read/],
+    ['is not whole', () => json({ data: { name: 'Head office p-1' } }), /plan could not be read/],
+    ['is gone', () => json({}, 404), /no longer exists/],
+    ['was archived', () => planNow({ status: 'archived' }), /Archived plans cannot be executed/],
+  ])('asks nothing about a plan that %s, and reads it again on Continue', async (_case, answer, reason) => {
+    await openLaunch();
+    answerPlan = answer;
+    chooseFailover();
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    expect(screen.queryByTestId('dr-start-confirm')).toBeNull();
+
+    answerPlan = () => planNow();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByTestId('dr-start-confirm')).toBeInTheDocument();
+    expect(started()).toEqual([]);
+  });
+
+  it('says when the plan changed after it was shown, and shows it again before the next try', async () => {
+    await openLaunch();
+    chooseFailover();
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Head office p-1' } });
+    answerExecute = () => json({ error: 'dr_plan_changed' }, 409);
+    fireEvent.click(screen.getByRole('button', { name: 'Start failover' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/plan was changed after it was shown/);
+
+    answerPlan = () => planNow();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(within(await screen.findByTestId('dr-start-confirm')).getByText(/covers 3 devices/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+
+  it('cannot be started, or asked for twice, while the plan is being read', async () => {
+    await openLaunch();
+    let answer!: (response: Response) => void;
+    answerPlan = () => new Promise<Response>((resolve) => { answer = resolve; });
+    chooseFailover();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Rehearsal/ })).toBeDisabled();
+    answer(planNow());
+    expect(await screen.findByTestId('dr-start-confirm')).toBeInTheDocument();
   });
 });
 
@@ -107,9 +183,8 @@ describe('a refused start (#14917 F18)', () => {
     answerExecute = () => json({ error: 'no_restorable_snapshot' }, 409);
     await openLaunch();
     if (type === 'failover') {
-      fireEvent.click(screen.getByRole('button', { name: /^Failover/ }));
-      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Head office p-1' } });
+      chooseFailover();
+      fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Head office p-1' } });
       fireEvent.click(screen.getByRole('button', { name: 'Start failover' }));
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Start execution' }));

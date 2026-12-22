@@ -985,14 +985,19 @@
     "startFailback": "Avvia rientro",
     "confirmStart_one": "Il piano \"{{name}}\" comprende {{count}} dispositivo.",
     "confirmStart_other": "Il piano \"{{name}}\" comprende {{count}} dispositivi.",
-    "confirmStartAllDevices": "Il piano \"{{name}}\" comprende tutti i dispositivi dei suoi gruppi.",
     "confirmStartEffect": "Il passaggio di ripristino di ogni gruppo viene eseguito su questi dispositivi in uso e può sostituirne sistemi e dati. L'interruzione non annulla ciò che un dispositivo ha già ricevuto.",
     "typeNameToConfirm": "Digita \"{{name}}\" per confermare",
     "archivedCannotExecute": "I piani archiviati non possono essere eseguiti.",
     "someGroupsUnread": "Impossibile leggere i gruppi di alcuni piani.",
     "executeErrorInProgress": "Avvio non riuscito: per questo piano è già in corso una esecuzione. Attendi che termini oppure interrompila, poi riavvia.",
     "executeErrorPlanNotFound": "Avvio non riuscito: questo piano non esiste più. Aggiorna la pagina.",
-    "executeErrorSiteAccess": "Avvio non riuscito: il tuo account non ha accesso a tutti i dispositivi di questo piano."
+    "executeErrorSiteAccess": "Avvio non riuscito: il tuo account non ha accesso a tutti i dispositivi di questo piano.",
+    "executeErrorPlanChanged": "Avvio non riuscito: il piano è stato modificato dopo essere stato mostrato. Continua per vederlo com'è ora, poi conferma di nuovo.",
+    "planToConfirmUnread": "Impossibile continuare: il piano non è stato letto. Riprova.",
+    "confirmGroup_one": "{{name}}: {{count}} dispositivo",
+    "confirmGroup_other": "{{name}}: {{count}} dispositivi",
+    "executionsSearchedInPart": "Nessuna esecuzione trovata nella parte esaminata finora. Carica altro per cercare le più vecchie.",
+    "nothingInThisPart": "Nient'altro trovato in questa parte. Carica altro per proseguire."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",

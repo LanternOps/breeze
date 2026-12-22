@@ -29,7 +29,7 @@ export type DRExecution = {
   createdAt: string;
 };
 
-export type DRPlanSize = { groups: number; devices: number };
+export type DRPlanSize = { groups: number };
 
 /** `data` is null until a read succeeded; `error` tells about the last read. */
 type ReadState<T> = { data: T | null; error: LoadError | null; readAt: string | null };
@@ -45,8 +45,7 @@ async function readPlanSize(planId: string): Promise<DRPlanSize> {
   const payload = await readJson(`/dr/plans/${planId}`);
   const groups = (payload?.data ?? payload)?.groups;
   if (!Array.isArray(groups)) throw new Error('plan without groups');
-  const devices = groups.flatMap((group: { devices?: unknown }) => (Array.isArray(group?.devices) ? group.devices : []));
-  return { groups: groups.length, devices: new Set(devices).size };
+  return { groups: groups.length };
 }
 
 function readExecutionList(payload: any): ExecutionList<DRExecution> {
@@ -61,7 +60,7 @@ export function useDrDashboardData() {
   const [planSizes, setPlanSizes] = useState<Record<string, DRPlanSize | null>>({});
   const [executions, setExecutions] = useState<ReadState<ExecutionList<DRExecution>>>(UNREAD);
   const [loading, setLoading] = useState(true);
-  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed' | 'nothing'>('idle');
 
   // Reads overlap (polling, Refresh, a save): an older answer never replaces a newer one.
   const planReads = useRef({ started: 0, applied: 0 });
@@ -99,10 +98,11 @@ export function useDrDashboardData() {
     const read = ++executionReads.current.started;
     const supersedes = () => read > executionReads.current.applied;
     try {
-      const fresh = readExecutionList(await readJson(`/dr/executions?limit=${refreshLimit(heldRows.current)}`));
+      const limit = refreshLimit(heldRows.current);
+      const fresh = readExecutionList(await readJson(`/dr/executions?limit=${limit}`));
       if (!supersedes()) return;
       executionReads.current.applied = read;
-      setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh), error: null, readAt: new Date().toISOString() }));
+      setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh, limit), error: null, readAt: new Date().toISOString() }));
     } catch (err) {
       if (!supersedes()) return;
       executionReads.current.applied = read;
@@ -131,7 +131,8 @@ export function useDrDashboardData() {
         `/dr/executions?limit=${EXECUTION_PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`
       ));
       setExecutions((held) => (held.data ? { ...held, data: appendExecutions(held.data, cursor, older) } : held));
-      setMore('idle');
+      // The server searches a bounded stretch at a time, which may hold nothing to show.
+      setMore(older.hasMore && older.rows.length === 0 ? 'nothing' : 'idle');
     } catch {
       setMore('failed');
     }

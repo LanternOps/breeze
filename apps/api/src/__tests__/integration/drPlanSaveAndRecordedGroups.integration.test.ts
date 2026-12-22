@@ -7,8 +7,13 @@ import './setup';
 import { Hono } from 'hono';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withSystemDbAccessContext } from '../../db';
 import { devices, drExecutions, drPlanGroups, drPlans, organizationUsers } from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
 import { drRoutes } from '../../routes/dr';
+import type { AiTool } from '../../services/aiTools';
+import { registerDRTools } from '../../services/aiToolsDR';
+import { DR_READ_MAX_CANDIDATES } from '../../services/drReadAuthorization';
 import { clearPermissionCache } from '../../services/permissions';
 import { createSite, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
@@ -177,16 +182,29 @@ describe('an execution answers the groups it was started with', () => {
     expect((await send('PATCH', `/plans/${planId}/groups/${group.id}`, { name: 'Renamed', devices: [later] })).status).toBe(200);
     expect((await send('POST', `/plans/${planId}/groups`, { name: 'Added later', sequence: 1, devices: [later] })).status).toBe(201);
 
+    // The assistant's tool answers the same as the page.
+    const tools = new Map<string, AiTool>();
+    registerDRTools(tools);
+    const auth = {
+      principal: { kind: 'user_session' }, user: { id: env.user.id }, scope: 'organization', partnerId: null,
+      orgId, accessibleOrgIds: [orgId], canAccessOrg: (id: string) => id === orgId, canAccessSite: () => true,
+      orgCondition: (column: never) => eq(column, orgId as never),
+    } as unknown as AuthContext;
+    const ask = async (executionId: string) => JSON.parse(await withSystemDbAccessContext(
+      () => tools.get('get_dr_execution_status')!.handler({ executionId }, auth)));
+
     for (const id of [withDefinition, withResults]) {
-      const { body } = await send('GET', `/executions/${id}`);
-      expect(body.data.groupsRecorded).toBe(true);
-      expect(body.data.groups).toEqual([{
-        id: group.id, name: 'Tier 1', sequence: 0, dependsOnGroupId: null, devices: [ran], estimatedDurationMinutes: 15,
-      }]);
-      expect(body.data.results).not.toHaveProperty('definition');
+      for (const answer of [(await send('GET', `/executions/${id}`)).body.data, await ask(id)]) {
+        expect(answer.groupsRecorded).toBe(true);
+        expect(answer.groups).toEqual([{
+          id: group.id, name: 'Tier 1', sequence: 0, dependsOnGroupId: null, devices: [ran], estimatedDurationMinutes: 15,
+        }]);
+        expect(answer.results).not.toHaveProperty('definition');
+      }
     }
-    const { body } = await send('GET', `/executions/${withNothing}`);
-    expect(body.data).toMatchObject({ groupsRecorded: false, groups: [], plan: { id: planId } });
+    for (const answer of [(await send('GET', `/executions/${withNothing}`)).body.data, await ask(withNothing)]) {
+      expect(answer).toMatchObject({ groupsRecorded: false, groups: [], plan: { id: planId } });
+    }
   });
 
   runDb('only to a caller who can reach every recorded device', async () => {
@@ -238,5 +256,39 @@ describe('older executions can be read page by page', () => {
       expect(body.page.hasMore).toBe(cursor !== null);
     } while (cursor && seen.length < 6);
     expect(seen).toEqual([ids.slice(0, 2), ids.slice(2, 4), ids.slice(4)]);
+  });
+
+  runDb('past a long stretch that holds nothing for the caller', async () => {
+    const { env, send, addDevice } = await seed();
+    const orgId = env.organization.id;
+    const hidden = await addDevice((await createSite({ orgId, name: 'Hidden DR site' })).id);
+    const own = await addDevice(env.site.id);
+    const results = (id: string) => JSON.stringify({
+      plannedGroups: [], queuedCommands: [], failedDispatches: [],
+      groupResults: [{ groupId: 'g', name: 'Tier 1', devices: [{ id, status: 'completed' }] }],
+    });
+    const planId = (await send('POST', '/plans', { name: 'Head office' })).body.data.id as string;
+    const add = (count: number, deviceId: string, newest: string) => getTestDb().execute(sql`
+      insert into dr_executions (plan_id, org_id, execution_type, status, results, created_at,
+        authorization_principal_kind, authorization_state, authorization_denial_code)
+      select ${planId}, ${orgId}, 'rehearsal', 'completed', ${results(deviceId)}::jsonb,
+        ${newest}::timestamp - n * interval '1 second',
+        'unknown', 'quarantined_authorization_unknown', 'authorization_subject_unknown'
+      from generate_series(1, ${count}) n`);
+    await add(1, own, '2026-03-29 12:00:00');
+    await add(DR_READ_MAX_CANDIDATES + 5, hidden, '2026-03-29 11:00:00');
+    await add(1, own, '2026-03-28 00:00:00');
+
+    await getTestDb().update(organizationUsers).set({ siteIds: [env.site.id] })
+      .where(and(eq(organizationUsers.userId, env.user.id), eq(organizationUsers.orgId, orgId)));
+    await clearPermissionCache(env.user.id);
+
+    const first = (await send('GET', '/executions?limit=50')).body;
+    expect(first.data).toHaveLength(1);
+    expect(first.page).toEqual({ hasMore: true, nextCursor: expect.any(String) });
+    const second = (await send('GET', `/executions?limit=50&cursor=${first.page.nextCursor}`)).body;
+    expect(second.data).toHaveLength(1);
+    expect(second.data[0].id).not.toBe(first.data[0].id);
+    expect(second.page).toEqual({ hasMore: false, nextCursor: null });
   });
 });

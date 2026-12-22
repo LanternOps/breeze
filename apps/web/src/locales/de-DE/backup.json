@@ -985,14 +985,19 @@
     "startFailback": "Rückführung starten",
     "confirmStart_one": "Der Plan \"{{name}}\" umfasst {{count}} Gerät.",
     "confirmStart_other": "Der Plan \"{{name}}\" umfasst {{count}} Geräte.",
-    "confirmStartAllDevices": "Der Plan \"{{name}}\" umfasst alle Geräte seiner Gruppen.",
     "confirmStartEffect": "Der Wiederherstellungsschritt jeder Gruppe läuft auf diesen produktiven Geräten und kann deren Systeme und Daten ersetzen. Ein Abbruch macht nicht rückgängig, was ein Gerät bereits erhalten hat.",
     "typeNameToConfirm": "Geben Sie \"{{name}}\" ein, um zu bestätigen",
     "archivedCannotExecute": "Archivierte Pläne können nicht ausgeführt werden.",
     "someGroupsUnread": "Die Gruppen einiger Pläne konnten nicht gelesen werden.",
     "executeErrorInProgress": "Start nicht möglich: Für diesen Plan läuft bereits eine Ausführung. Warten Sie, bis sie beendet ist, oder brechen Sie sie ab, und starten Sie dann erneut.",
     "executeErrorPlanNotFound": "Start nicht möglich: Dieser Plan existiert nicht mehr. Aktualisieren Sie die Seite.",
-    "executeErrorSiteAccess": "Start nicht möglich: Ihr Konto hat nicht auf alle Geräte dieses Plans Zugriff."
+    "executeErrorSiteAccess": "Start nicht möglich: Ihr Konto hat nicht auf alle Geräte dieses Plans Zugriff.",
+    "executeErrorPlanChanged": "Start nicht möglich: Der Plan wurde geändert, nachdem er angezeigt wurde. Klicken Sie auf „Weiter“, um den aktuellen Stand zu sehen, und bestätigen Sie erneut.",
+    "planToConfirmUnread": "Fortfahren nicht möglich: Der Plan konnte nicht gelesen werden. Versuchen Sie es erneut.",
+    "confirmGroup_one": "{{name}}: {{count}} Gerät",
+    "confirmGroup_other": "{{name}}: {{count}} Geräte",
+    "executionsSearchedInPart": "Im bisher durchsuchten Teil wurden keine Ausführungen gefunden. Laden Sie mehr, um ältere zu durchsuchen.",
+    "nothingInThisPart": "In diesem Teil wurde nichts weiter gefunden. Laden Sie mehr, um fortzufahren."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",

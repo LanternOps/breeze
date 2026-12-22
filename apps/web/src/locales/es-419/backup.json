@@ -985,14 +985,19 @@
     "startFailback": "Iniciar restitución",
     "confirmStart_one": "El plan \"{{name}}\" abarca {{count}} dispositivo.",
     "confirmStart_other": "El plan \"{{name}}\" abarca {{count}} dispositivos.",
-    "confirmStartAllDevices": "El plan \"{{name}}\" abarca todos los dispositivos de sus grupos.",
     "confirmStartEffect": "El paso de restauración de cada grupo se ejecuta en estos dispositivos en uso y puede reemplazar sus sistemas y datos. Abortar no deshace lo que un dispositivo ya recibió.",
     "typeNameToConfirm": "Escriba \"{{name}}\" para confirmar",
     "archivedCannotExecute": "Los planes archivados no se pueden ejecutar.",
     "someGroupsUnread": "No se pudieron leer los grupos de algunos planes.",
     "executeErrorInProgress": "No se puede iniciar: este plan ya tiene una ejecución en curso. Espere a que termine o abórtela y vuelva a iniciar.",
     "executeErrorPlanNotFound": "No se puede iniciar: este plan ya no existe. Actualice la página.",
-    "executeErrorSiteAccess": "No se puede iniciar: su cuenta no tiene acceso a todos los dispositivos de este plan."
+    "executeErrorSiteAccess": "No se puede iniciar: su cuenta no tiene acceso a todos los dispositivos de este plan.",
+    "executeErrorPlanChanged": "No se puede iniciar: el plan cambió después de mostrarse. Continúe para verlo como está ahora y confirme de nuevo.",
+    "planToConfirmUnread": "No se puede continuar: no se pudo leer el plan. Inténtelo de nuevo.",
+    "confirmGroup_one": "{{name}}: {{count}} dispositivo",
+    "confirmGroup_other": "{{name}}: {{count}} dispositivos",
+    "executionsSearchedInPart": "No se encontraron ejecuciones en la parte revisada hasta ahora. Cargue más para buscar otras más antiguas.",
+    "nothingInThisPart": "No se encontró nada más en esta parte. Cargue más para seguir."
   },
   "dRExecutionView": {
     "executionDetails": "Detalles de ejecución",

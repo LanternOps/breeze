@@ -556,6 +556,14 @@ describe('dr routes', () => {
       expect((await res.json()).page).toEqual({ hasMore: false, nextCursor: null });
     });
 
+    it('keeps the position it answers to itself', async () => {
+      selectMock.mockReturnValueOnce(chainMock([row(3), row(2), row(1)]));
+      const { page } = await (await list('?limit=2')).json();
+      expect(Buffer.from(page.nextCursor, 'base64url').toString('utf8')).not.toMatch(/00000000-0000|2026-03-29/);
+      const altered = `${page.nextCursor.slice(0, -4)}AAAA`;
+      expect((await list(`?cursor=${altered}`)).status).toBe(400);
+    });
+
     it.each(['x', 'e30', Buffer.from('{"t":"2026-02-30T00:00:00.000Z","id":"nope"}').toString('base64url')])(
       'refuses a cursor it did not make (%s)',
       async (cursor) => {
@@ -1363,6 +1371,27 @@ describe('dr routes', () => {
         method: 'POST', headers: { Authorization: 'Bearer token' },
       })).json();
       expect(aborted.data.results).toEqual({ dispatchStatus: 'running', groupResults: [] });
+    });
+  });
+
+  describe('the plan revision a start was confirmed for (#14917)', () => {
+    const start = (body: Record<string, unknown>) => app.request(`/dr/plans/${PLAN_ID}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ executionType: 'failover', ...body }),
+    });
+    const updatedAt = '2026-03-29T00:00:00.123Z';
+
+    it.each([[{ updatedAt }, updatedAt], [{}, undefined]])('is handed to the start under the plan lock (%j)', async (body, expected) => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      createDrExecutionAndEnqueueMock.mockResolvedValueOnce({ id: EXECUTION_ID });
+      expect((await start(body)).status).toBe(201);
+      expect(createDrExecutionAndEnqueueMock.mock.calls.at(-1)![0].expectedUpdatedAt).toBe(expected);
+    });
+
+    it.each([null, '', 'yesterday', 1774742400000])('is refused when it is not a time (%j)', async (value) => {
+      expect((await start({ updatedAt: value })).status).toBe(400);
+      expect(createDrExecutionAndEnqueueMock).not.toHaveBeenCalled();
     });
   });
 

@@ -985,14 +985,19 @@
     "startFailback": "Start failback",
     "confirmStart_one": "The plan \"{{name}}\" covers {{count}} device.",
     "confirmStart_other": "The plan \"{{name}}\" covers {{count}} devices.",
-    "confirmStartAllDevices": "The plan \"{{name}}\" covers every device in its groups.",
     "confirmStartEffect": "The restore step of every group runs on these live devices and may replace their systems and data. Aborting does not undo what a device has already received.",
     "typeNameToConfirm": "Type \"{{name}}\" to confirm",
     "archivedCannotExecute": "Archived plans cannot be executed.",
     "someGroupsUnread": "The groups of some plans could not be read.",
     "executeErrorInProgress": "Cannot start: this plan already has an execution under way. Wait for it to finish, or abort it, then start again.",
     "executeErrorPlanNotFound": "Cannot start: this plan no longer exists. Refresh the page.",
-    "executeErrorSiteAccess": "Cannot start: your account cannot reach every device in this plan."
+    "executeErrorSiteAccess": "Cannot start: your account cannot reach every device in this plan.",
+    "executeErrorPlanChanged": "Cannot start: the plan was changed after it was shown. Continue to see it as it is now, then confirm again.",
+    "planToConfirmUnread": "Cannot continue: the plan could not be read. Try again.",
+    "confirmGroup_one": "{{name}}: {{count}} device",
+    "confirmGroup_other": "{{name}}: {{count}} devices",
+    "executionsSearchedInPart": "No executions found in the part searched so far. Load more to search older ones.",
+    "nothingInThisPart": "Nothing more found in this part. Load more to go on."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",

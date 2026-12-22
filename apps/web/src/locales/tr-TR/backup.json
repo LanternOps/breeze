@@ -985,14 +985,19 @@
     "startFailback": "Geri dönüşü başlat",
     "confirmStart_one": "\"{{name}}\" planı {{count}} cihazı kapsıyor.",
     "confirmStart_other": "\"{{name}}\" planı {{count}} cihazı kapsıyor.",
-    "confirmStartAllDevices": "\"{{name}}\" planı, gruplarındaki tüm cihazları kapsıyor.",
     "confirmStartEffect": "Her grubun geri yükleme adımı bu canlı cihazlarda çalışır ve sistemleriyle verilerini değiştirebilir. İptal etmek, bir cihazın önceden aldığı işlemleri geri almaz.",
     "typeNameToConfirm": "Onaylamak için \"{{name}}\" yazın",
     "archivedCannotExecute": "Arşivlenmiş planlar yürütülemez.",
     "someGroupsUnread": "Bazı planların grupları okunamadı.",
     "executeErrorInProgress": "Başlatılamıyor: bu planın zaten devam eden bir çalıştırması var. Bitmesini bekleyin veya iptal edin, ardından yeniden başlatın.",
     "executeErrorPlanNotFound": "Başlatılamıyor: bu plan artık yok. Sayfayı yenileyin.",
-    "executeErrorSiteAccess": "Başlatılamıyor: hesabınız bu plandaki tüm cihazlara erişemiyor."
+    "executeErrorSiteAccess": "Başlatılamıyor: hesabınız bu plandaki tüm cihazlara erişemiyor.",
+    "executeErrorPlanChanged": "Başlatılamıyor: plan gösterildikten sonra değiştirildi. Güncel hâlini görmek için devam edin, ardından yeniden onaylayın.",
+    "planToConfirmUnread": "Devam edilemiyor: plan okunamadı. Yeniden deneyin.",
+    "confirmGroup_one": "{{name}}: {{count}} cihaz",
+    "confirmGroup_other": "{{name}}: {{count}} cihaz",
+    "executionsSearchedInPart": "Şimdiye kadar aranan bölümde çalıştırma bulunamadı. Daha eskileri aramak için daha fazla yükleyin.",
+    "nothingInThisPart": "Bu bölümde başka bir şey bulunamadı. Sürdürmek için daha fazla yükleyin."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",

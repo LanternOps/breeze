@@ -985,14 +985,19 @@
     "startFailback": "Démarrer le retour arrière",
     "confirmStart_one": "Le plan « {{name}} » couvre {{count}} appareil.",
     "confirmStart_other": "Le plan « {{name}} » couvre {{count}} appareils.",
-    "confirmStartAllDevices": "Le plan « {{name}} » couvre tous les appareils de ses groupes.",
     "confirmStartEffect": "L'étape de restauration de chaque groupe s'exécute sur ces appareils en production et peut remplacer leurs systèmes et leurs données. L'annulation ne défait pas ce qu'un appareil a déjà reçu.",
     "typeNameToConfirm": "Saisissez « {{name}} » pour confirmer",
     "archivedCannotExecute": "Les plans archivés ne peuvent pas être exécutés.",
     "someGroupsUnread": "Les groupes de certains plans n'ont pas pu être lus.",
     "executeErrorInProgress": "Démarrage impossible : une exécution de ce plan est déjà en cours. Attendez sa fin ou annulez-la, puis relancez.",
     "executeErrorPlanNotFound": "Démarrage impossible : ce plan n'existe plus. Actualisez la page.",
-    "executeErrorSiteAccess": "Démarrage impossible : votre compte n'a pas accès à tous les appareils de ce plan."
+    "executeErrorSiteAccess": "Démarrage impossible : votre compte n'a pas accès à tous les appareils de ce plan.",
+    "executeErrorPlanChanged": "Démarrage impossible : le plan a été modifié après son affichage. Continuez pour voir sa version actuelle, puis confirmez à nouveau.",
+    "planToConfirmUnread": "Impossible de continuer : le plan n'a pas pu être lu. Réessayez.",
+    "confirmGroup_one": "{{name}} : {{count}} appareil",
+    "confirmGroup_other": "{{name}} : {{count}} appareils",
+    "executionsSearchedInPart": "Aucune exécution trouvée dans la partie parcourue jusqu'à présent. Chargez-en plus pour rechercher les plus anciennes.",
+    "nothingInThisPart": "Rien de plus dans cette partie. Chargez-en plus pour continuer."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",

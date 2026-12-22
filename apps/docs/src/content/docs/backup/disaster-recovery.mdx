@@ -118,12 +118,23 @@ Each device recovers from its own latest snapshot marked **Bare-metal restorable
 <Steps>
 1. Open the plan and click **Execute**.
 2. Select the execution type: **Rehearsal**, **Failover**, or **Failback**.
-3. Click **Start execution** for a rehearsal. A failover or failback asks first: check the plan and the number of devices, then type the plan's name to confirm.
+3. Click **Start execution** for a rehearsal. For a failover or failback, click **Continue**: the plan is read again and shown with its groups and number of devices. Check them, then type the plan's name to confirm.
 4. Recovery groups execute in sequence order. Track progress in the execution detail view.
 5. To stop a running execution, click **Abort**.
 </Steps>
 
 An archived plan cannot be executed.
+
+What you confirm is what runs. If anyone changes the plan or one of its groups after it was shown to you, the start is refused (`409`, `dr_plan_changed`) and nothing runs. Click **Continue** to see the plan as it is now.
+
+A script should do the same. Read the plan with `GET /dr/plans/:id`, check its groups, and send its `updatedAt` unchanged with the start:
+
+```json
+POST /dr/plans/:id/execute
+{ "executionType": "failover", "updatedAt": "2026-03-29T08:15:30.123Z" }
+```
+
+On `dr_plan_changed`, read and check the plan again before you retry; do not just repeat the request with a new `updatedAt`. The field is optional. Without it, the plan runs as it is at that moment.
 
 If a group can't start, the dialog stays open and names the specific missing prerequisite — for example, no restorable snapshot for a device, or no valid recovery source — instead of a generic error, so you know exactly what to fix before retrying.
 
@@ -131,7 +142,7 @@ DR plan steps that restore a backup also follow the [restore integrity checks](/
 
 ### What an execution runs
 
-Each execution runs the recovery groups as they were when it started: their devices, sequence order, dependencies and restore configuration are saved with the execution, and later plan edits never change a queued or running execution. The execution view shows those saved groups and devices, not the plan's groups of today. For an older execution that saved none, it says so.
+Each execution runs the recovery groups as they were when it started: their devices, sequence order, dependencies and restore configuration are saved with the execution, and later plan edits never change a queued or running execution. The execution view shows those saved groups and devices, not the plan's groups of today. For an older execution that saved none, it says so. The AI assistant answers the same groups.
 
 What is saved is the plan definition, not every object it refers to. Objects referenced by ID are resolved when each group starts: for a bare-metal rebuild step, each device's latest **Bare-metal restorable** snapshot; the storage destination of the backup configuration a restore reads from; and the authorization of each target device and source. A group that starts later in a run can therefore use a newer snapshot than existed when the execution began, and a device the initiating user can no longer reach stops the run.
 

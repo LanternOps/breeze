@@ -141,4 +141,29 @@ describe('more executions than one page (#14917 F12)', () => {
     expect(screen.queryByText(/Showing the newest/)).toBeNull();
     expect(calls('/dr/executions?limit=100&cursor=c-2')).toBe(2);
   });
+
+  it('does not call a history empty that was searched only in part, and goes on from there', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers['/dr/executions?limit=100'] = () => json({ data: [], page: page(true, 'c-1') });
+    answers['/dr/executions?limit=100&cursor=c-1'] = () => json({ data: [], page: page(true, 'c-2') });
+    answers['/dr/executions?limit=100&cursor=c-2'] = () => json({ data: [execution('e-1', 'running')], page: page(true, 'c-3') });
+    render(<DRDashboard />);
+    await openExecutions();
+    const partly = /No executions found in the part searched so far/;
+    expect(screen.getByText(partly)).toBeInTheDocument();
+    expect(screen.queryByText(NO_EXECUTIONS)).toBeNull();
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText(/Nothing more found in this part/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('rehearsal')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing more found in this part/)).toBeNull();
+
+    // The refresh reads the newest part again, and ends before the row shown.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    expect(calls('/dr/executions?limit=100')).toBeGreaterThan(1);
+    expect(screen.getByText('rehearsal')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+  });
 });

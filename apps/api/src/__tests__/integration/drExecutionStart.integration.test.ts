@@ -145,6 +145,25 @@ describe('starting a DR execution against real PostgreSQL', () => {
     expect(await executionsOf(planId)).toHaveLength(2);
   });
 
+  runDb('refuses the plan revision a group write replaced, and starts the one it left', async () => {
+    const { orgId, planId, groupId, deviceId } = await seedPlan();
+    const revision = async () => {
+      const [plan] = await getTestDb().select({ updatedAt: drPlans.updatedAt }).from(drPlans).where(eq(drPlans.id, planId));
+      return plan!.updatedAt.toISOString();
+    };
+    const startAt = (expectedUpdatedAt: string) =>
+      createDrExecutionAndEnqueue({ planId, orgId, executionType: 'failover', auth: AUTH, expectedUpdatedAt });
+    const shown = await revision();
+    expect(await withSystemDbAccessContext(() => updateDrPlanGroup({
+      planId, orgId, groupId, changes: { devices: [deviceId, randomUUID()] },
+    }))).toMatchObject({ status: 'written' });
+
+    const refused = await startAt(shown).then(() => null, (error: unknown) => error);
+    expect(classifyDrExecutionAuthorizationError(refused)).toEqual({ status: 409, code: 'dr_plan_changed' });
+    expect(await executionsOf(planId)).toHaveLength(0);
+    expect((await startAt(await revision()))?.status).toBe('pending');
+  });
+
   runDb('captures groups that share a sequence in group id order', async () => {
     const { orgId, planId, groupId } = await seedPlan();
     // Inserted second but with the lower id, so insertion order and id order differ.
