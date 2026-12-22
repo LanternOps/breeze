@@ -742,6 +742,7 @@ export function BlockCard({
                   blockId={block.id}
                   busy={addLineBusy}
                   currencyCode={currency}
+                  defaultMarkupPct={defaultMarkupPct}
                   onImportAdd={(product, sellPrice) => onImportAddDistributor(block.id, product, sellPrice)}
                 />
               ) : mode === 'pax8' ? (
@@ -749,6 +750,7 @@ export function BlockCard({
                   blockId={block.id}
                   busy={addLineBusy}
                   currencyCode={currency}
+                  defaultMarkupPct={defaultMarkupPct}
                   onImportAdd={(product, term, sellPrice) => onImportAddPax8(block.id, product, term, sellPrice)}
                 />
               ) : mode === 'catalog' ? (

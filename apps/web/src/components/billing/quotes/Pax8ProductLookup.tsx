@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { pax8Search, pax8Pricing, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
-import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency } from '../../settings/marginMath';
+import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, feedMatchesCurrency, priceFromCostMarkup } from '../../settings/marginMath';
 
 function toMoney(value: string): number | null {
   if (!value.trim()) return null;
@@ -17,17 +17,24 @@ interface Props {
    *  the caller, so a feed number is only prefilled/compared when the Pax8
    *  term is priced in the same currency (no conversion, ever). */
   currencyCode: string;
+  /** Partner default markup over cost (%). Null: none set, so the list price is the start price. */
+  defaultMarkupPct: number | null;
   onImportAdd: (product: Pax8Product, term: Pax8PriceOption, sellPrice: number) => void;
 }
 
-export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImportAdd }: Props) {
+export default function Pax8ProductLookup({ blockId, busy, currencyCode, defaultMarkupPct, onImportAdd }: Props) {
   const { t } = useTranslation('billing');
   // Quote-currency gate: a Pax8 term priced in another (or an unknown) currency
   // never seeds the sell field and never feeds the margin preview — the
   // operator must type a price in the quote currency. Never a 'USD' fallback.
-  const defaultSellPrice = useCallback((opt: Pax8PriceOption | undefined): string =>
-    opt && feedMatchesCurrency(opt.currencyCode, currencyCode) ? (opt.suggestedRetailPrice ?? opt.partnerBuyRate ?? '') : '',
-  [currencyCode]);
+  // The start price is the buy rate plus the partner's default markup; without
+  // a markup it is the suggested retail price.
+  const defaultSellPrice = useCallback((opt: Pax8PriceOption | undefined): string => {
+    if (!opt || !feedMatchesCurrency(opt.currencyCode, currencyCode)) return '';
+    const cost = opt.partnerBuyRate == null ? NaN : Number(opt.partnerBuyRate);
+    if (defaultMarkupPct != null && Number.isFinite(cost)) return priceFromCostMarkup(cost, defaultMarkupPct).toFixed(2);
+    return opt.suggestedRetailPrice ?? opt.partnerBuyRate ?? '';
+  }, [currencyCode, defaultMarkupPct]);
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<Pax8Product[]>([]);
   const [pricing, setPricing] = useState<Record<string, Pax8PriceOption[]>>({});
@@ -52,6 +59,20 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, onImpor
       return [p.pax8ProductId, defaultSellPrice(options[termIndex[p.pax8ProductId] ?? 0])];
     })));
   }, [currencyCode, products, pricing, termIndex, defaultSellPrice]);
+
+  // The markup can arrive after a search: move the prices that still hold the
+  // old start price, and leave a typed one alone.
+  const prevDefault = useRef(defaultSellPrice);
+  useEffect(() => {
+    const before = prevDefault.current;
+    prevDefault.current = defaultSellPrice;
+    setPrices((cur) => Object.fromEntries(Object.entries(cur).map(([id, price]) => {
+      const term = pricing[id]?.[termIndex[id] ?? 0];
+      return [id, price === before(term) ? defaultSellPrice(term) : price];
+    })));
+    // Only a new pricing rule re-prices; a term change sets its own price.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultSellPrice]);
 
   const loadPricing = async (productId: string) => {
     if (pricing[productId]) return;

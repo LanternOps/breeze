@@ -5636,10 +5636,10 @@
     "close": "Kapat",
     "imported": "\"{{name}}\" kataloğa aktarıldı",
     "importedWithoutCleanup": "İçe aktarılan \"{{name}}\" — Yapay zeka temizleme kullanılamıyordu, orijinal başlık korundu.",
-    "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı."
+    "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı.",
+    "markupNotRead": "Varsayılan kâr oranı okunamadı. Başlangıç fiyatı liste fiyatıdır."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Bu öğenin bileşenleri ve fiyatı yüklenemedi. Kaydetmeden önce yeniden denemek için yeniden açın.",
     "pickAnOrganization": "Bir kuruluş seçin.",
     "enterAValidOverridePrice": "Geçerli bir geçersiz kılma fiyatı girin.",
     "overrideSaved": "Geçersiz kılma kaydedildi",
@@ -5735,7 +5735,11 @@
     "frequencyAnnual": "Yıllık",
     "commitmentTerm": "Taahhüt süresi (ay)",
     "commitmentTermPlaceholder": "ör. 12",
-    "commitmentTermRange": "Taahhüt süresi: 1 ile 120 ay arasında bir tam sayı girin."
+    "commitmentTermRange": "Taahhüt süresi: 1 ile 120 ay arasında bir tam sayı girin.",
+    "itemDetails": "Öğe ayrıntıları",
+    "detailNotRead": "Bu öğenin kuruluş başına fiyatları ve paket içeriği okunamadı",
+    "orgPricesUnknown": "Bilinmiyor: kuruluş başına fiyatlar okunamadı.",
+    "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
   },
   "catalogItemsTab": {
     "viewActive": "Etkin",
@@ -5756,12 +5760,10 @@
     "importFromPax8": "Pax8'den içe aktar",
     "addItem": "Öğe ekle",
     "catalogFailedToLoad": "Katalog yüklenemedi.",
-    "tryAgain": "Tekrar deneyin",
     "noArchivedItems": "Arşivlenmiş öğe yok.",
     "buildYourCatalog": "Kataloğunuzu oluşturun",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Sattığınız donanım, yazılım ve hizmet öğelerini ekleyin. Katalog öğeleri fiyat tekliflerini, sözleşmeleri ve faturaları destekler.",
     "addYourFirstItem": "İlk öğenizi ekleyin",
-    "noItemsMatchTheseFilters": "Bu filtrelerle eşleşen öğe yok.",
     "type": "Tür",
     "sKU": "Ürün Kodu",
     "cost": "Maliyet",
@@ -5773,7 +5775,6 @@
     "onInvoice": "faturada",
     "componentCost": "Bileşen maliyeti",
     "bundleMargin": "Paket marjı",
-    "capNote": "İlk {{limit}} öğe gösteriliyor. Listeyi daraltmak için aramayı kullanın.",
     "archiveItem": "Öğeyi arşivle",
     "rowActions": "Satır işlemleri",
     "edit": "Düzenle",
@@ -5795,7 +5796,8 @@
     "marginUnavailable": "Marj kullanılamıyor",
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "marginUnknownMissingCost_one": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
-    "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok"
+    "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
+    "listLabel": "Katalog öğeleri"
   },
   "catalogSettingsPage": {
     "productCatalog": "Ürün Kataloğu",

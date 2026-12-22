@@ -8,7 +8,7 @@ import {
   createCatalogItemSchema, updateCatalogItemSchema, listCatalogQuerySchema
 } from '@breeze/shared';
 import {
-  createCatalogItem, updateCatalogItem, archiveCatalogItem, listCatalogItems, getCatalogItem,
+  createCatalogItem, updateCatalogItem, archiveCatalogItem, listCatalogItems, listCatalogItemsPage, getCatalogItem,
   CatalogServiceError, type CatalogActor
 } from '../../services/catalogService';
 import {
@@ -42,6 +42,10 @@ function handleServiceError(c: { json: (b: unknown, s: number) => Response }, er
 catalogItemRoutes.get('/', scopes, readPerm, zValidator('query', listCatalogQuerySchema), async (c) => {
   try {
     const query = c.req.valid('query');
+    if (query.page !== undefined) {
+      const { rows, total } = await listCatalogItemsPage({ ...query, page: query.page }, catalogActorFrom(c));
+      return c.json({ data: rows, nextCursor: null, pagination: { page: query.page, limit: query.limit, total } });
+    }
     // Pass the entire validated query through, including currencyCode; the service applies
     // the currency filter and returns the matching prices with each catalog item.
     const rows = await listCatalogItems(query, catalogActorFrom(c));

@@ -5626,10 +5626,10 @@
     "close": "Fermer",
     "imported": "Importé « {{name}} » dans le catalogue",
     "importedWithoutCleanup": "Importé « {{name}} » — le nettoyage IA n’était pas disponible, j’ai gardé le titre original.",
-    "couldNotImportTheDistributorItem": "Impossible d’importer l’article distributeur."
+    "couldNotImportTheDistributorItem": "Impossible d’importer l’article distributeur.",
+    "markupNotRead": "La majoration par défaut n'a pas pu être lue. Le prix de départ est le prix catalogue."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Impossible de charger les composants et les prix de cet article. Rouvrez-le pour réessayer avant d’enregistrer.",
     "pickAnOrganization": "Choisissez une organisation.",
     "enterAValidOverridePrice": "Entrez un prix de dérogation valide.",
     "overrideSaved": "enregistrement de la dérogation",
@@ -5725,7 +5725,11 @@
     "frequencyAnnual": "Annuel",
     "commitmentTerm": "Durée d’engagement (mois)",
     "commitmentTermPlaceholder": "par exemple 12",
-    "commitmentTermRange": "Durée d’engagement : entrez un nombre entier de 1 à 120 mois."
+    "commitmentTermRange": "Durée d’engagement : entrez un nombre entier de 1 à 120 mois.",
+    "itemDetails": "Détails de l'article",
+    "detailNotRead": "Les prix par organisation et le contenu du lot de cet article n'ont pas pu être lus",
+    "orgPricesUnknown": "Inconnu : les prix par organisation n'ont pas pu être lus.",
+    "choicesNotRead": "Les articles que vous pouvez ajouter n'ont pas pu être lus"
   },
   "catalogItemsTab": {
     "viewActive": "Actifs",
@@ -5746,12 +5750,10 @@
     "importFromPax8": "Importation depuis Pax8",
     "addItem": "Ajouter un élément",
     "catalogFailedToLoad": "Impossible de charger le catalogue.",
-    "tryAgain": "Réessayer",
     "noArchivedItems": "Aucun élément archivé.",
     "buildYourCatalog": "Créez votre catalogue",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Ajoutez le matériel, les logiciels et les services que vous vendez. Les articles de catalogue fournissent des devis d’énergie, des contrats et des factures.",
     "addYourFirstItem": "Ajoutez votre premier élément",
-    "noItemsMatchTheseFilters": "Aucun article ne correspond à ces filtres.",
     "type": "Type",
     "sKU": "SKU",
     "cost": "Coût",
@@ -5763,7 +5765,6 @@
     "onInvoice": "Sur facture",
     "componentCost": "Coût des composants",
     "bundleMargin": "Marge de fibré",
-    "capNote": "Affichage des {{limit}} premiers éléments. Utilisez la recherche pour réduire la liste.",
     "archiveItem": "Élément d’archive",
     "rowActions": "Actions en rangée",
     "edit": "Modifier",
@@ -5785,7 +5786,8 @@
     "marginUnavailable": "Marge indisponible",
     "marginUnavailableCostIn": "Coût en {{currency}} — marge indisponible",
     "marginUnknownMissingCost_one": "Marge inconnue — {{count}} composant n’a pas de coût",
-    "marginUnknownMissingCost_other": "Marge inconnue — {{count}} composants n’ont pas de coût"
+    "marginUnknownMissingCost_other": "Marge inconnue — {{count}} composants n’ont pas de coût",
+    "listLabel": "Articles du catalogue"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogue de produits",

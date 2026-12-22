@@ -15,6 +15,7 @@ vi.mock('../../lib/api/catalog', async (importActual) => {
   return {
     ...actual,
     getCatalogItem: vi.fn(),
+    listCatalog: vi.fn(),
     setOrgPriceOverride: vi.fn(),
     removeOrgPriceOverride: vi.fn(),
     setItemPrice: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('../../lib/authScope', async (importActual) => {
 });
 
 const getMock = vi.mocked(catalogApi.getCatalogItem);
+const listMock = vi.mocked(catalogApi.listCatalog);
 const setMock = vi.mocked(catalogApi.setOrgPriceOverride);
 const delMock = vi.mocked(catalogApi.removeOrgPriceOverride);
 const claimsMock = vi.mocked(authScope.getJwtClaims);
@@ -83,6 +85,7 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     // Default: a partner-scope user (the audience for per-org pricing).
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
@@ -92,7 +95,7 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
   });
 
   const renderDrawer = (props: Partial<React.ComponentProps<typeof CatalogItemEditorDrawer>> = {}) =>
-    render(<CatalogItemEditorDrawer open item={item()} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
 
   it('loads and lists existing overrides for an existing item', async () => {
     renderDrawer();
@@ -159,6 +162,7 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     updateMock.mockResolvedValue(json({ data: item({ isBundle: true }) }));
@@ -171,17 +175,83 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ isBundle: true })}
-        allItems={[]}
+       
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
     );
 
-  it('toasts and flags an inline error when the bundle detail load returns non-401 failure', async () => {
-    getMock.mockResolvedValue(json(null, false)); // status 500
+  it('shows the error with Retry in the editor, and Retry reads the bundle', async () => {
+    getMock.mockResolvedValueOnce(json(null, false)); // status 500
     renderBundle();
-    expect(await screen.findByTestId('catalog-bundle-load-error')).toBeInTheDocument();
-    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(await screen.findByTestId('catalog-detail-error')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-bundle-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-bundle-add')).not.toBeInTheDocument();
+    expect(toastMock).not.toHaveBeenCalled();
+
+    getMock.mockResolvedValueOnce(json({ data: {
+      item: item({ isBundle: true }), prices: [priceRow('EUR', '100.00')], overrides: [],
+      components: [{ componentItemId: 'c-1', componentName: 'Archived part', quantity: '2', showOnInvoice: false }],
+    } }));
+    fireEvent.click(screen.getByTestId('catalog-detail-error-retry'));
+    // The component is not among the active items; its name comes with the bundle.
+    expect(await screen.findByTestId('catalog-bundle-item-0')).toHaveTextContent('Archived part');
+    expect(screen.queryByTestId('catalog-detail-error')).not.toBeInTheDocument();
+  });
+
+  it('does not say that every organization pays the base price when that was not read', async () => {
+    getMock.mockResolvedValueOnce(json(null, false));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-org-pricing-unknown')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-org-pricing-empty')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-override-org')).not.toBeInTheDocument();
+
+    getMock.mockResolvedValueOnce(detail([{ orgId: 'org-1', unitPrice: '80.00' }]));
+    fireEvent.click(screen.getByTestId('catalog-detail-error-retry'));
+    expect(await screen.findByTestId('catalog-override-row-org-1')).toBeInTheDocument();
+  });
+
+  it('says nothing about own prices while they are being read, and keeps a bundle from being saved', async () => {
+    getMock.mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByTestId('catalog-org-pricing');
+    expect(screen.queryByTestId('catalog-org-pricing-empty')).not.toBeInTheDocument();
+    unmount();
+    renderBundle();
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    expect(screen.getByTestId('catalog-form-save')).toBeDisabled();
+  });
+
+  it('a retry keeps a price typed while the detail was missing', async () => {
+    getMock.mockResolvedValueOnce(json(null, false));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByTestId('catalog-detail-error');
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '123' } });
+    getMock.mockResolvedValueOnce(detail([]));
+    fireEvent.click(screen.getByTestId('catalog-detail-error-retry'));
+    await screen.findByTestId('catalog-org-pricing-empty');
+    expect(screen.getByTestId('catalog-form-price-0')).toHaveValue('123');
+  });
+
+  it('offers every active item as a component, page after page', async () => {
+    getMock.mockResolvedValue(json({ data: { item: item({ isBundle: true }), prices: [], components: [], overrides: [] } }));
+    listMock.mockImplementation(async (q) => (q?.cursor
+      ? json({ data: [item({ id: 'c-2', name: 'Second page' })], nextCursor: null })
+      : json({ data: [item({ id: 'c-1', name: 'First page' })], nextCursor: 'c-1' })));
+    renderBundle();
+    await screen.findByTestId('catalog-bundle-empty');
+    fireEvent.click(screen.getByTestId('catalog-bundle-add'));
+    await waitFor(() => expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('Second page'));
+    expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('First page');
+  });
+
+  it('says so when the items to choose from cannot be read', async () => {
+    getMock.mockResolvedValue(json({ data: { item: item({ isBundle: true }), prices: [], components: [], overrides: [] } }));
+    listMock.mockResolvedValueOnce(json(null, false));
+    renderBundle();
+    fireEvent.click(await screen.findByTestId('catalog-bundle-choices-error-retry'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-bundle-choices-error')).not.toBeInTheDocument());
   });
 
   it('treats a malformed (no data) body as a failure, not an empty bundle', async () => {
@@ -220,7 +290,6 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ isBundle: true })}
-        allItems={[{ ...item(), id: 'c-1', name: 'Component', isBundle: false, isActive: true }]}
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
@@ -250,13 +319,14 @@ describe('CatalogItemEditorDrawer — product image from URL', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     getMock.mockResolvedValue(json({ data: { item: item(), prices: [], components: [], overrides: [] } }));
   });
 
   const renderDrawer = () =>
-    render(<CatalogItemEditorDrawer open item={item()} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
 
   it('posts the URL to the import endpoint and reports success', async () => {
     importUrlMock.mockResolvedValue(json({ data: { imageId: 'img-1' } }));
@@ -290,7 +360,7 @@ describe('CatalogItemEditorDrawer — product image from URL', () => {
   });
 
   it('hides the image controls for a new (unsaved) item until it is saved', async () => {
-    render(<CatalogItemEditorDrawer open item={null} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<CatalogItemEditorDrawer open item={null} onClose={vi.fn()} onSaved={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('catalog-item-editor')).toBeInTheDocument());
     expect(screen.queryByTestId('catalog-form-image-url')).not.toBeInTheDocument();
     expect(screen.getByTestId('catalog-form-image-hint')).toBeInTheDocument();
@@ -308,6 +378,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     createMock.mockResolvedValue(json({ data: item({ id: 'new-1' }) }));
@@ -317,7 +388,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   });
 
   const renderDrawer = (props: Partial<React.ComponentProps<typeof CatalogItemEditorDrawer>> = {}) =>
-    render(<CatalogItemEditorDrawer open item={item()} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
 
   it('renders one price row per detail.prices row for an existing item', async () => {
     getMock.mockResolvedValue(json({ data: {
@@ -439,6 +510,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache();
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     getMock.mockResolvedValue(detail([]));
@@ -447,7 +519,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
   });
 
   it('posts billingType, frequency and term when creating a recurring monthly item', async () => {
-    render(<CatalogItemEditorDrawer open item={null} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<CatalogItemEditorDrawer open item={null} onClose={vi.fn()} onSaved={vi.fn()} />);
 
     fireEvent.change(await screen.findByTestId('catalog-form-name'), { target: { value: 'Managed IT - Essentials' } });
     // The drawer seeds one partner-currency price row once the currency resolves.
@@ -471,7 +543,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ billingType: 'recurring', billingFrequency: 'monthly', commitmentTermMonths: 12 })}
-        allItems={[]}
+       
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
@@ -496,7 +568,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ billingType: 'recurring', billingFrequency: 'annual', commitmentTermMonths: 24 })}
-        allItems={[]}
+       
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,

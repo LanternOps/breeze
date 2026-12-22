@@ -5636,10 +5636,10 @@
     "close": "Close",
     "imported": "Imported \"{{name}}\" to the catalog",
     "importedWithoutCleanup": "Imported \"{{name}}\" — AI clean-up was unavailable, kept the original title.",
-    "couldNotImportTheDistributorItem": "Could not import the distributor item."
+    "couldNotImportTheDistributorItem": "Could not import the distributor item.",
+    "markupNotRead": "The default markup could not be read. The start price is the list price."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Could not load this item’s components and pricing. Reopen to retry before saving.",
     "pickAnOrganization": "Pick an organization.",
     "enterAValidOverridePrice": "Enter a valid override price.",
     "overrideSaved": "Override saved",
@@ -5735,7 +5735,11 @@
     "frequencyAnnual": "Annual",
     "commitmentTerm": "Commitment term (months)",
     "commitmentTermPlaceholder": "e.g. 12",
-    "commitmentTermRange": "Commitment term: enter a whole number from 1–120 months."
+    "commitmentTermRange": "Commitment term: enter a whole number from 1–120 months.",
+    "itemDetails": "Item details",
+    "detailNotRead": "This item's prices per organization and bundle contents could not be read",
+    "orgPricesUnknown": "Not known: the prices per organization could not be read.",
+    "choicesNotRead": "The items you can add could not be read"
   },
   "catalogItemsTab": {
     "viewActive": "Active",
@@ -5756,12 +5760,10 @@
     "importFromPax8": "Import from Pax8",
     "addItem": "Add item",
     "catalogFailedToLoad": "Catalog failed to load.",
-    "tryAgain": "Try again",
     "noArchivedItems": "No archived items.",
     "buildYourCatalog": "Build your catalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Add the hardware, software, and service items you sell. Catalog items power quotes, contracts, and invoices.",
     "addYourFirstItem": "Add your first item",
-    "noItemsMatchTheseFilters": "No items match these filters.",
     "type": "Type",
     "sKU": "SKU",
     "cost": "Cost",
@@ -5773,7 +5775,6 @@
     "onInvoice": "on invoice",
     "componentCost": "Component cost",
     "bundleMargin": "Bundle margin",
-    "capNote": "Showing the first {{limit}} items. Use search to narrow the list.",
     "archiveItem": "Archive item",
     "rowActions": "Row actions",
     "edit": "Edit",
@@ -5795,7 +5796,8 @@
     "marginUnavailable": "Margin unavailable",
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "marginUnknownMissingCost_one": "Margin unknown — {{count}} component has no cost",
-    "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost"
+    "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost",
+    "listLabel": "Catalog items"
   },
   "catalogSettingsPage": {
     "productCatalog": "Product Catalog",

@@ -5636,10 +5636,10 @@
     "close": "Fechar",
     "imported": "Importou \"{{name}}\" para o catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado — A limpeza de IA não estava disponível, manteve o título original.",
-    "couldNotImportTheDistributorItem": "Não foi possível importar o item do distribuidor."
+    "couldNotImportTheDistributorItem": "Não foi possível importar o item do distribuidor.",
+    "markupNotRead": "Não foi possível ler a margem padrão. O preço inicial é o preço de tabela."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Não foi possível carregar os componentes e preços deste item. Reabra para tentar novamente antes de salvar.",
     "pickAnOrganization": "Escolha uma organização.",
     "enterAValidOverridePrice": "Insira um preço de substituição válido.",
     "overrideSaved": "Substituição salva",
@@ -5735,7 +5735,11 @@
     "frequencyAnnual": "Anual",
     "commitmentTerm": "Prazo de compromisso (meses)",
     "commitmentTermPlaceholder": "ex.: 12",
-    "commitmentTermRange": "Prazo de compromisso: insira um número inteiro de 1 a 120 meses."
+    "commitmentTermRange": "Prazo de compromisso: insira um número inteiro de 1 a 120 meses.",
+    "itemDetails": "Detalhes do item",
+    "detailNotRead": "Não foi possível ler os preços por organização e o conteúdo do pacote deste item",
+    "orgPricesUnknown": "Desconhecido: não foi possível ler os preços por organização.",
+    "choicesNotRead": "Não foi possível ler os itens que você pode adicionar"
   },
   "catalogItemsTab": {
     "viewActive": "Ativos",
@@ -5756,12 +5760,10 @@
     "importFromPax8": "Importar do Pax8",
     "addItem": "Adicionar item",
     "catalogFailedToLoad": "Falha ao carregar o catálogo.",
-    "tryAgain": "Tente novamente",
     "noArchivedItems": "Nenhum item arquivado.",
     "buildYourCatalog": "Construa seu catálogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Adicione os itens de hardware, software e serviços que você vende. Os itens do catálogo são usados em cotações, contratos e faturas.",
     "addYourFirstItem": "Adicione seu primeiro item",
-    "noItemsMatchTheseFilters": "Nenhum item corresponde a esses filtros.",
     "type": "Tipo",
     "sKU": "SKU",
     "cost": "Custo",
@@ -5773,7 +5775,6 @@
     "onInvoice": "na fatura",
     "componentCost": "Custo do componente",
     "bundleMargin": "Margem do pacote",
-    "capNote": "Mostrando os primeiros {{limit}} itens. Use a pesquisa para restringir a lista.",
     "archiveItem": "Arquivar item",
     "rowActions": "Ações de linha",
     "edit": "Editar",
@@ -5795,7 +5796,8 @@
     "marginUnavailable": "Margem indisponível",
     "marginUnavailableCostIn": "Custo em {{currency}} — margem indisponível",
     "marginUnknownMissingCost_one": "Margem desconhecida — {{count}} componente não tem custo",
-    "marginUnknownMissingCost_other": "Margem desconhecida — {{count}} componentes não têm custo"
+    "marginUnknownMissingCost_other": "Margem desconhecida — {{count}} componentes não têm custo",
+    "listLabel": "Itens do catálogo"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catálogo de Produtos",

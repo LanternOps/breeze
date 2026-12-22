@@ -53,10 +53,12 @@ interface DistributorLookupProps {
    *  the caller, so MSRP/cost are only prefilled/compared when the feed row is
    *  priced in the same currency (no conversion, ever). */
   currencyCode: string;
+  /** Partner default markup over cost (%). Null: none set, so the list price is the start price. */
+  defaultMarkupPct: number | null;
   onImportAdd: (product: EcProduct, sellPrice: number) => void;
 }
 
-export default function DistributorLookup({ blockId, busy, currencyCode, onImportAdd }: DistributorLookupProps) {
+export default function DistributorLookup({ blockId, busy, currencyCode, defaultMarkupPct, onImportAdd }: DistributorLookupProps) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [source, setSource] = useState<LookupSource>('ec_express');
@@ -77,8 +79,8 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
   const prefillFor = useCallback((rows: Result[]): Record<string, string> =>
     Object.fromEntries(rows.map((r) => [
       r.product.synnexSku,
-      feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product) : '',
-    ])), [currencyCode]);
+      feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product, defaultMarkupPct) : '',
+    ])), [currencyCode, defaultMarkupPct]);
 
   const applyResults = useCallback((next: Result[]) => {
     setResults(next);
@@ -97,6 +99,20 @@ export default function DistributorLookup({ blockId, busy, currencyCode, onImpor
     prevCurrency.current = currencyCode;
     setPrices(prefillFor(results));
   }, [currencyCode, results, prefillFor]);
+
+  // The markup can arrive after a search: move the prices that still hold the
+  // old start price, and leave a typed one alone.
+  const prevPrefill = useRef(prefillFor);
+  useEffect(() => {
+    const before = prevPrefill.current(results);
+    prevPrefill.current = prefillFor;
+    const after = prefillFor(results);
+    setPrices((cur) => Object.fromEntries(Object.entries(cur).map(([sku, price]) => [
+      sku, price === before[sku] ? after[sku] ?? price : price,
+    ])));
+    // Only a new prefill rule re-prices; new results are priced by applyResults.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillFor]);
 
   const runSearch = useCallback(async (term: string, mode: LookupSource, stockOnly: boolean) => {
     const q = term.trim();

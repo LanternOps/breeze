@@ -35,8 +35,10 @@ describe('distributors client', () => {
   });
 
   it('sellPriceDefault prefers msrp, falls back to cost, then empty', () => {
-    expect(sellPriceDefault(product)).toBe('100.00');
-    expect(sellPriceDefault({ ...product, msrp: null })).toBe('80.00');
-    expect(sellPriceDefault({ ...product, msrp: null, cost: null })).toBe('');
+    expect(sellPriceDefault(product, null)).toBe('100.00');
+    expect(sellPriceDefault({ ...product, msrp: null }, null)).toBe('80.00');
+    expect(sellPriceDefault({ ...product, msrp: null, cost: null }, null)).toBe('');
+    expect(sellPriceDefault(product, 25)).toBe('100.00');
+    expect(sellPriceDefault(product, 10)).toBe('88.00');
   });
 });

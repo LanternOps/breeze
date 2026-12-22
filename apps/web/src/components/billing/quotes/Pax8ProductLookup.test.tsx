@@ -21,7 +21,7 @@ beforeEach(() => {
 describe('Pax8ProductLookup', () => {
   it('searches, loads pricing, defaults the sell price to list, and emits on import', async () => {
     const onImportAdd = vi.fn();
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={onImportAdd} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
     await waitFor(() => screen.getByTestId('pax8-product-result-p1'));
@@ -37,12 +37,20 @@ describe('Pax8ProductLookup', () => {
     expect(sell).toBe(22);
   });
 
+  it('starts from the buy rate plus the default markup', async () => {
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={10} onImportAdd={() => {}} />);
+    fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
+    fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
+    const price = (await screen.findByTestId('pax8-product-price-p1')) as HTMLInputElement;
+    await waitFor(() => expect(price.value).toBe('20.35')); // 18.50 + 10 %
+  });
+
   it('term switch re-defaults sell price', async () => {
     pax8Pricing.mockResolvedValue(ok([
       { commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode: 'USD' },
       { commitmentTerm: 'Monthly', billingTerm: 'Monthly', partnerBuyRate: '20.00', suggestedRetailPrice: '30.00', currencyCode: 'USD' },
     ]));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
     await waitFor(() => screen.getByTestId('pax8-product-result-p1'));
@@ -54,7 +62,7 @@ describe('Pax8ProductLookup', () => {
 
   it('pricing failure keeps the product visible', async () => {
     pax8Pricing.mockRejectedValue(new Error('boom'));
-    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={() => {}} />);
+    render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={() => {}} />);
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
     await waitFor(() => screen.getByTestId('pax8-product-result-p1'));
@@ -64,7 +72,7 @@ describe('Pax8ProductLookup', () => {
   describe('quote currency gate (multi-currency wave 3, review #3)', () => {
     const search = async (currencyCode: string | null, quoteCurrency = 'USD') => {
       pax8Pricing.mockResolvedValue(ok([{ commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode }]));
-      render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode={quoteCurrency} onImportAdd={vi.fn()} />);
+      render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode={quoteCurrency} defaultMarkupPct={null} onImportAdd={vi.fn()} />);
       fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
       fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
       await waitFor(() => screen.getByTestId('pax8-product-term-p1'));
@@ -98,7 +106,7 @@ describe('Pax8ProductLookup', () => {
         { commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode: 'EUR' },
         { commitmentTerm: 'Annual', billingTerm: 'Annual', partnerBuyRate: '200.00', suggestedRetailPrice: '240.00', currencyCode: 'USD' },
       ]));
-      render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="EUR" onImportAdd={vi.fn()} />);
+      render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="EUR" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
       fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
       fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
       await waitFor(() => screen.getByTestId('pax8-product-term-p1'));
@@ -124,7 +132,7 @@ describe('Pax8ProductLookup', () => {
 describe('Pax8ProductLookup — quote currency changes with results on screen (#3775 review #4)', () => {
   const searchUsdTerm = async (currencyCode: string) => {
     pax8Pricing.mockResolvedValue(ok([{ commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode: 'USD' }]));
-    const view = render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode={currencyCode} onImportAdd={vi.fn()} />);
+    const view = render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode={currencyCode} defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
     await waitFor(() => screen.getByTestId('pax8-product-term-p1'));
@@ -135,7 +143,7 @@ describe('Pax8ProductLookup — quote currency changes with results on screen (#
     const { rerender } = await searchUsdTerm('USD');
     expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('22.00');
 
-    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="EUR" onImportAdd={vi.fn()} />);
+    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="EUR" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     await waitFor(() =>
       expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe(''));
     expect(screen.getByTestId('pax8-product-currency-note-p1')).toBeInTheDocument();
@@ -146,7 +154,7 @@ describe('Pax8ProductLookup — quote currency changes with results on screen (#
     const { rerender } = await searchUsdTerm('EUR');
     expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('');
 
-    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     await waitFor(() =>
       expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('22.00'));
   });
@@ -156,7 +164,7 @@ describe('Pax8ProductLookup — quote currency changes with results on screen (#
       { commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode: 'USD' },
       { commitmentTerm: 'Annual', billingTerm: 'Annual', partnerBuyRate: '200.00', suggestedRetailPrice: '240.00', currencyCode: 'EUR' },
     ]));
-    const { rerender } = render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    const { rerender } = render(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     fireEvent.change(screen.getByTestId('pax8-product-search-b1'), { target: { value: 'micro' } });
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
     await waitFor(() => screen.getByTestId('pax8-product-term-p1'));
@@ -165,7 +173,7 @@ describe('Pax8ProductLookup — quote currency changes with results on screen (#
     expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('');
 
     // Quote moves to EUR → the SELECTED (EUR) term now matches and seeds 240.00.
-    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="EUR" onImportAdd={vi.fn()} />);
+    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="EUR" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     await waitFor(() =>
       expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('240.00'));
   });
@@ -173,7 +181,7 @@ describe('Pax8ProductLookup — quote currency changes with results on screen (#
   it('leaves a hand-typed price alone while the currency is unchanged', async () => {
     const { rerender } = await searchUsdTerm('USD');
     fireEvent.change(screen.getByTestId('pax8-product-price-p1'), { target: { value: '19.00' } });
-    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" onImportAdd={vi.fn()} />);
+    rerender(<Pax8ProductLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     expect((screen.getByTestId('pax8-product-price-p1') as HTMLInputElement).value).toBe('19.00');
   });
 });

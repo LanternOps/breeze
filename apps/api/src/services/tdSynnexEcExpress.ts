@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { XMLParser } from 'fast-xml-parser';
 import { db, withDbAccessContext, type DbAccessContext } from '../db';
-import { tdSynnexEcExpressIntegrations } from '../db/schema';
+import { partners, tdSynnexEcExpressIntegrations } from '../db/schema';
 import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { safeFetch } from './urlSafety';
 import { createCatalogItem, type CatalogActor } from './catalogService';
@@ -525,6 +525,7 @@ export interface EcImportInput {
     sellCurrency?: string;
     costBasis?: number | null;
     markupPercent?: number | null;
+    /** Omitted → the partner's "Auto-tax hardware items" setting decides. */
     taxable?: boolean;
   };
   /** When true, run a best-effort AI clean-up of the raw distributor title into a
@@ -567,7 +568,7 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
     }
   }
 
-  const payload: CreateCatalogItemInput = {
+  const basePayload: Omit<CreateCatalogItemInput, 'taxable'> = {
     itemType: 'hardware',
     name,
     sku: item.sku ?? product.synnexSku,
@@ -587,7 +588,6 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
     ...importedCost(item.costBasis ?? product.cost, product.currency),
     markupPercent: item.markupPercent ?? undefined,
     unitOfMeasure: 'each',
-    taxable: item.taxable ?? true,
     isBundle: false,
     attributes: {
       distributor: {
@@ -614,5 +614,19 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
       },
     },
   };
-  return withDbAccessContext(dbCtx, () => createCatalogItem(payload, actor));
+  return withDbAccessContext(dbCtx, async () => createCatalogItem(
+    { ...basePayload, taxable: item.taxable ?? await partnerTaxesHardware(actor) },
+    actor,
+  ));
+}
+
+/** "Auto-tax hardware items" (Billing defaults): is newly imported hardware taxable? */
+async function partnerTaxesHardware(actor: CatalogActor): Promise<boolean> {
+  const [row] = await db
+    .select({ autoTaxHardware: partners.autoTaxHardware })
+    .from(partners)
+    .where(eq(partners.id, requirePartner(actor)))
+    .limit(1);
+  if (!row) throw new TdSynnexEcExpressError('The billing defaults could not be read', 'EC_PROVIDER_ERROR');
+  return row.autoTaxHardware;
 }

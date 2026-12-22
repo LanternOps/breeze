@@ -5636,10 +5636,10 @@
     "close": "Schließen",
     "imported": "„{{name}}“ in den Katalog importiert",
     "importedWithoutCleanup": "Importiert „{{name}}“ – KI-Bereinigung war nicht verfügbar, der Originaltitel wurde beibehalten.",
-    "couldNotImportTheDistributorItem": "Der Händlerartikel konnte nicht importiert werden."
+    "couldNotImportTheDistributorItem": "Der Händlerartikel konnte nicht importiert werden.",
+    "markupNotRead": "Der Standardaufschlag konnte nicht gelesen werden. Der Startpreis ist der Listenpreis."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Die Komponenten und Preise dieses Artikels konnten nicht geladen werden. Öffnen Sie es erneut, um es vor dem Speichern noch einmal zu versuchen.",
     "pickAnOrganization": "Wählen Sie eine Organisation.",
     "enterAValidOverridePrice": "Geben Sie einen gültigen Überschreibungspreis ein.",
     "overrideSaved": "Überschreibung gespeichert",
@@ -5735,7 +5735,11 @@
     "frequencyAnnual": "Jährlich",
     "commitmentTerm": "Bindungsdauer (Monate)",
     "commitmentTermPlaceholder": "z. B. 12",
-    "commitmentTermRange": "Bindungsdauer: Geben Sie eine ganze Zahl von 1 bis 120 Monaten ein."
+    "commitmentTermRange": "Bindungsdauer: Geben Sie eine ganze Zahl von 1 bis 120 Monaten ein.",
+    "itemDetails": "Artikeldetails",
+    "detailNotRead": "Die Preise je Organisation und der Paketinhalt dieses Artikels konnten nicht gelesen werden",
+    "orgPricesUnknown": "Nicht bekannt: Die Preise je Organisation konnten nicht gelesen werden.",
+    "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden"
   },
   "catalogItemsTab": {
     "viewActive": "Aktiv",
@@ -5756,12 +5760,10 @@
     "importFromPax8": "Import aus Pax8",
     "addItem": "Artikel hinzufügen",
     "catalogFailedToLoad": "Der Katalog konnte nicht geladen werden.",
-    "tryAgain": "Versuchen Sie es erneut",
     "noArchivedItems": "Keine archivierten Elemente.",
     "buildYourCatalog": "Erstellen Sie Ihren Katalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Fügen Sie die von Ihnen verkauften Hardware-, Software- und Serviceartikel hinzu. Katalogartikel, Stromangebote, Verträge und Rechnungen.",
     "addYourFirstItem": "Fügen Sie Ihren ersten Artikel hinzu",
-    "noItemsMatchTheseFilters": "Keine Artikel entsprechen diesen Filtern.",
     "type": "Typ",
     "sKU": "SKU",
     "cost": "Kosten",
@@ -5773,7 +5775,6 @@
     "onInvoice": "auf Rechnung",
     "componentCost": "Komponentenkosten",
     "bundleMargin": "Bündelmarge",
-    "capNote": "Die ersten {{limit}} Artikel werden angezeigt. Verwenden Sie die Suche, um die Liste einzugrenzen.",
     "archiveItem": "Element archivieren",
     "rowActions": "Zeilenaktionen",
     "edit": "Bearbeiten",
@@ -5795,7 +5796,8 @@
     "marginUnavailable": "Marge nicht verfügbar",
     "marginUnavailableCostIn": "Kosten in {{currency}} — Marge nicht verfügbar",
     "marginUnknownMissingCost_one": "Marge unbekannt — {{count}} Komponente hat keine Kosten",
-    "marginUnknownMissingCost_other": "Marge unbekannt — {{count}} Komponenten haben keine Kosten"
+    "marginUnknownMissingCost_other": "Marge unbekannt — {{count}} Komponenten haben keine Kosten",
+    "listLabel": "Katalogartikel"
   },
   "catalogSettingsPage": {
     "productCatalog": "Produktkatalog",

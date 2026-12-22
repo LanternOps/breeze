@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 // Controllable Drizzle chain mock (invoiceService.test.ts pattern): every
 // builder method returns the same chain; awaiting the chain yields the next
@@ -15,7 +17,7 @@ vi.mock('../db', () => {
   const makeChain = () => {
     const chain: Record<string, unknown> = {};
     const methods = [
-      'select', 'from', 'where', 'limit', 'orderBy', 'insert', 'values', 'returning', 'update', 'set',
+      'select', 'from', 'where', 'limit', 'offset', 'orderBy', 'insert', 'values', 'returning', 'update', 'set',
       'delete', 'for', 'innerJoin', 'leftJoin', 'onConflictDoNothing', 'onConflictDoUpdate', '$dynamic', 'execute'
     ];
     for (const m of methods) chain[m] = vi.fn(() => chain);
@@ -532,5 +534,57 @@ describe('applyImportedPricing (#3775 review #9: importer duplicate-SKU recovery
     expect(mock.set).toHaveBeenCalledWith(expect.objectContaining({ costBasis: '18.50', costCurrency: 'EUR' }));
     expect(res).toMatchObject({ id: 'i1', sku: 'MY-CUSTOM', costBasis: '18.50' });
     expect(res.pricingApplied).toEqual({ added: ['EUR'], preserved: [] });
+  });
+});
+
+describe('listCatalogItemsPage', () => {
+  const chain = db as unknown as Record<'where' | 'orderBy' | 'limit' | 'offset', Mock>;
+  const dialect = new PgDialect();
+  const text = (node: unknown) => dialect.sqlToQuery(node as SQL);
+  beforeEach(() => { vi.clearAllMocks(); results.length = 0; });
+
+  const page = async (query: Record<string, unknown>) => {
+    queueResult([{ total: 230 }]);
+    queueResult([{ id: 'i51' }]);
+    return svc.listCatalogItemsPage({ limit: 50, page: 2, ...query } as never, actor);
+  };
+
+  it('counts and pages one and the same filter, and searches name and SKU', async () => {
+    const out = await page({ search: ' lap_9 ', isActive: true });
+    expect(out).toEqual({ rows: [{ id: 'i51' }], total: 230 });
+    expect(chain.limit).toHaveBeenCalledWith(50);
+    expect(chain.offset).toHaveBeenCalledWith(50);
+    const [counted, listed] = chain.where.mock.calls.map((c) => text(c[0]));
+    expect(counted).toEqual(listed);
+    expect(listed!.sql.match(/ilike/gi)).toHaveLength(2);
+    // Trimmed, and the wildcard in the term is a character.
+    expect(listed!.params.filter((v) => v === '%lap\\_9%')).toHaveLength(2);
+    expect(listed!.params).toContain('p1');
+  });
+
+  it.each([
+    [{}, /lower\(catalog_items\.name\) ASC NULLS LAST/],
+    [{ sort: 'name', dir: 'desc' }, /lower\(catalog_items\.name\) DESC NULLS LAST/],
+    [{ sort: 'unitPrice', dir: 'desc' }, /unit_price[\s\S]*currency_code[\s\S]*DESC NULLS LAST/],
+    [{ sort: 'margin', dir: 'asc' }, /cost_basis[\s\S]*NULLIF[\s\S]*ASC NULLS LAST/],
+  ])('orders the whole catalog by %j and breaks ties by id', async (query, expected) => {
+    await page(query);
+    const [order, tie] = chain.orderBy.mock.calls.at(-1)!;
+    expect(text(order).sql).toMatch(expected);
+    expect(tie).toBeDefined();
+  });
+});
+
+describe('getCatalogItem', () => {
+  it('names the components of a bundle', async () => {
+    results.length = 0;
+    queueResult([{ id: 'b1', partnerId: 'p1', isBundle: true }]);
+    queueResult([]);
+    queueResult([]);
+    queueResult([{ componentItemId: 'c1', componentName: 'Archived part' }]);
+    const detail = await svc.getCatalogItem('b1', actor);
+    expect(detail.components).toEqual([{ componentItemId: 'c1', componentName: 'Archived part' }]);
+    const columns = mock.select.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(columns).toHaveProperty('componentName');
   });
 });

@@ -172,7 +172,12 @@ export const listCatalogQuerySchema = z.object({
   search: z.string().max(200).optional(),
   currencyCode: currencyCodeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  cursor: z.string().guid().optional()
+  cursor: z.string().guid().optional(),
+  // Numbered pages with a total. Without `page` the answer keeps its cursor form,
+  // ordered by id. `unitPrice` and `margin` are in the partner's own currency.
+  page: z.coerce.number().int().min(1).optional(),
+  sort: z.enum(['name', 'unitPrice', 'margin']).optional(),
+  dir: z.enum(['asc', 'desc']).optional()
 });
 export type ListCatalogQuery = z.infer<typeof listCatalogQuerySchema>;
 

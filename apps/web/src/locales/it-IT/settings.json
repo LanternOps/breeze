@@ -5626,10 +5626,10 @@
     "close": "Chiudi",
     "imported": "\"{{name}}\" importato nel catalogo",
     "importedWithoutCleanup": "\"{{name}}\" importato: la pulizia AI non era disponibile, è stato mantenuto il titolo originale.",
-    "couldNotImportTheDistributorItem": "Impossibile importare l'articolo del distributore."
+    "couldNotImportTheDistributorItem": "Impossibile importare l'articolo del distributore.",
+    "markupNotRead": "Non è stato possibile leggere il ricarico predefinito. Il prezzo iniziale è il prezzo di listino."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Impossibile caricare componenti e prezzi di questo articolo. Riapri per riprovare prima di salvare.",
     "pickAnOrganization": "Scegli un'organizzazione.",
     "enterAValidOverridePrice": "Inserisci un prezzo sostitutivo valido.",
     "overrideSaved": "Prezzo sostitutivo salvato",
@@ -5725,7 +5725,11 @@
     "frequencyAnnual": "Annuale",
     "commitmentTerm": "Durata dell'impegno (mesi)",
     "commitmentTermPlaceholder": "ad es. 12",
-    "commitmentTermRange": "Durata dell'impegno: inserisci un numero intero da 1 a 120 mesi."
+    "commitmentTermRange": "Durata dell'impegno: inserisci un numero intero da 1 a 120 mesi.",
+    "itemDetails": "Dettagli dell'articolo",
+    "detailNotRead": "Non è stato possibile leggere i prezzi per organizzazione e il contenuto del pacchetto di questo articolo",
+    "orgPricesUnknown": "Non noto: non è stato possibile leggere i prezzi per organizzazione.",
+    "choicesNotRead": "Non è stato possibile leggere gli articoli che si possono aggiungere"
   },
   "catalogItemsTab": {
     "viewActive": "Attivi",
@@ -5746,12 +5750,10 @@
     "importFromPax8": "Importa da Pax8",
     "addItem": "Aggiungi elemento",
     "catalogFailedToLoad": "Caricamento catalogo non riuscito.",
-    "tryAgain": "Riprova",
     "noArchivedItems": "Nessun elemento archiviato.",
     "buildYourCatalog": "Crea il tuo catalogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Aggiungi gli elementi hardware, software e servizi che vendi. Gli elementi del catalogo alimentano preventivi, contratti e fatture.",
     "addYourFirstItem": "Aggiungi il primo elemento",
-    "noItemsMatchTheseFilters": "Nessun elemento corrisponde a questi filtri.",
     "type": "Tipo",
     "sKU": "SKU",
     "cost": "Costo",
@@ -5763,7 +5765,6 @@
     "onInvoice": "in fattura",
     "componentCost": "Costo componente",
     "bundleMargin": "Margine bundle",
-    "capNote": "Visualizzazione dei primi {{limit}} elementi. Usa la ricerca per restringere l'elenco.",
     "archiveItem": "Archivia elemento",
     "rowActions": "Azioni riga",
     "edit": "Modifica",
@@ -5785,7 +5786,8 @@
     "marginUnavailable": "Margine non disponibile",
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
     "marginUnknownMissingCost_one": "Margine sconosciuto — {{count}} componente non ha un costo",
-    "marginUnknownMissingCost_other": "Margine sconosciuto — {{count}} componenti non hanno un costo"
+    "marginUnknownMissingCost_other": "Margine sconosciuto — {{count}} componenti non hanno un costo",
+    "listLabel": "Articoli del catalogo"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogo prodotti",

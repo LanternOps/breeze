@@ -5636,10 +5636,10 @@
     "close": "Cerrar",
     "imported": "Importado \"{{name}}\" al catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado: la limpieza de AI no estaba disponible, se mantuvo el título original.",
-    "couldNotImportTheDistributorItem": "No se pudo importar el artículo del distribuidor."
+    "couldNotImportTheDistributorItem": "No se pudo importar el artículo del distribuidor.",
+    "markupNotRead": "No se pudo leer el margen predeterminado. El precio inicial es el precio de lista."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "No se pudieron cargar los componentes ni el precio de este artículo. Vuelva a abrir para volver a intentarlo antes de guardar.",
     "pickAnOrganization": "Elija una organización.",
     "enterAValidOverridePrice": "Introduzca un precio de anulación válido.",
     "overrideSaved": "Anular guardado",
@@ -5735,7 +5735,11 @@
     "frequencyAnnual": "Anual",
     "commitmentTerm": "Plazo de compromiso (meses)",
     "commitmentTermPlaceholder": "p.ej. 12",
-    "commitmentTermRange": "Plazo de compromiso: ingresa un número entero de 1 a 120 meses."
+    "commitmentTermRange": "Plazo de compromiso: ingresa un número entero de 1 a 120 meses.",
+    "itemDetails": "Detalles del artículo",
+    "detailNotRead": "No se pudieron leer los precios por organización ni el contenido del paquete de este artículo",
+    "orgPricesUnknown": "Se desconoce: no se pudieron leer los precios por organización.",
+    "choicesNotRead": "No se pudieron leer los artículos que puede agregar"
   },
   "catalogItemsTab": {
     "viewActive": "Activos",
@@ -5756,12 +5760,10 @@
     "importFromPax8": "Importar desde Pax8",
     "addItem": "Agregar artículo",
     "catalogFailedToLoad": "No se pudo cargar el catálogo.",
-    "tryAgain": "Intentar otra vez",
     "noArchivedItems": "No hay elementos archivados.",
     "buildYourCatalog": "Cree su catálogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Agregue los elementos de hardware, software y servicio que vende. Los elementos del catálogo sirven de base para cotizaciones, contratos y facturas.",
     "addYourFirstItem": "Agregue su primer artículo",
-    "noItemsMatchTheseFilters": "Ningún artículo coincide con estos filtros.",
     "type": "Tipo",
     "sKU": "SKU",
     "cost": "Costo",
@@ -5773,7 +5775,6 @@
     "onInvoice": "en factura",
     "componentCost": "Costo del componente",
     "bundleMargin": "Margen del paquete",
-    "capNote": "Mostrando los primeros {{limit}} elementos. Utilice la búsqueda para limitar la lista.",
     "archiveItem": "Archivar elemento",
     "rowActions": "Acciones de fila",
     "edit": "Editar",
@@ -5795,7 +5796,8 @@
     "marginUnavailable": "Margen no disponible",
     "marginUnavailableCostIn": "Costo en {{currency}} — margen no disponible",
     "marginUnknownMissingCost_one": "Margen desconocido — {{count}} componente no tiene costo",
-    "marginUnknownMissingCost_other": "Margen desconocido — {{count}} componentes no tienen costo"
+    "marginUnknownMissingCost_other": "Margen desconocido — {{count}} componentes no tienen costo",
+    "listLabel": "Artículos del catálogo"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catálogo de productos",
