@@ -2603,11 +2603,15 @@ func (m *BackupManager) runBackupIdentity() string {
 	if m.config.AgentID == "" {
 		return ""
 	}
+	return backupIdentity(m.config.Provider, m.config.Paths) + m.runIdentitySuffix()
+}
+
+func (m *BackupManager) runIdentitySuffix() string {
 	kind := "file"
 	if m.config.SystemStateEnabled {
 		kind = "system_image"
 	}
-	return backupIdentity(m.config.Provider, m.config.Paths) + "|" + m.config.AgentID + "|" + kind
+	return "|" + m.config.AgentID + "|" + kind
 }
 
 func newSnapshotID() string {

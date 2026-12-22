@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
@@ -139,7 +142,7 @@ func isBaseAttestationFallback(reason string) bool {
 // case so callers can log it directly; attestation failures start with one
 // of the BaseFallback codes.
 func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation) (*Snapshot, string) {
-	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, false, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	candidate, reason, _ := readServerOwnedBase(ctx, provider, baseSnapshotID, identity, att, false, nil, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		var candidate Snapshot
 		err := manifestsource.Decode(src, &candidate, &candidate.Files)
 		return &candidate, err
@@ -157,7 +160,7 @@ func fetchServerOwnedBase(ctx context.Context, provider providers.BackupProvider
 // spool's staging into its run workspace needs a writer-based provider
 // download (DownloadTo(ctx, key, io.Writer) into a file created through the
 // run root), not a pathname.
-func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, checkClose bool, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
+func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider, baseSnapshotID, identity string, att *BaseAttestation, checkClose bool, auto *autoSelection, decode func(*manifestsource.ManifestSource) (*Snapshot, error)) (*Snapshot, string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -223,12 +226,84 @@ func readServerOwnedBase(ctx context.Context, provider providers.BackupProvider,
 	if candidate.ID != baseSnapshotID {
 		return nil, fmt.Sprintf("base manifest %s names snapshot %q", manifestKey, candidate.ID), nil
 	}
-	if candidate.BackupIdentity != identity {
+	if candidate.BackupIdentity != identity && !auto.matches(candidate) {
 		return nil, fmt.Sprintf(
 			"server-selected base %s has BackupIdentity %q, this run's identity is %q — refusing to use a foreign snapshot as a dedupe base (D6)",
 			baseSnapshotID, candidate.BackupIdentity, identity), nil
 	}
 	return candidate, "", nil
+}
+
+// Only an attested complete base of an automatic comparison may differ
+// in its configured paths. The provider identity can itself contain pipes.
+// Match its entire value and the device/run suffix, leaving precisely one
+// field for the old Windows paths. Never parse the comma-separated paths
+// individually (a comma is legal in a folder name).
+type autoSelection struct {
+	providerPrefix, runSuffix string
+	windowsRoots              []string
+	aliases                   map[string]string
+}
+
+func (a *autoSelection) matches(base *Snapshot) bool {
+	if a == nil || base.CoverageKind != "" && base.CoverageKind != selectionComplete {
+		return false
+	}
+	old, ok := strings.CutPrefix(base.BackupIdentity, a.providerPrefix)
+	if !ok {
+		return false
+	}
+	old, ok = strings.CutSuffix(old, a.runSuffix)
+	return ok && old != "" && !strings.Contains(old, "|")
+}
+
+func (m *BackupManager) autoSelection() *autoSelection {
+	a := &autoSelection{providerPrefix: backupIdentity(m.config.Provider, nil), runSuffix: m.runIdentitySuffix()}
+	if runtime.GOOS == "windows" {
+		for _, root := range m.config.Paths {
+			a.windowsRoots = append(a.windowsRoots, filepath.Clean(root))
+		}
+	}
+	return a
+}
+
+// Match only the root, before the external sort. The relative name remains
+// byte-exact so case twins below the root still have separate join keys.
+// A Windows directory can be case-sensitive. Confirm each alternate spelling
+// against the selected root and cache at most one alias per root.
+func (a *autoSelection) liveKey(key string) string {
+	if a == nil || len(a.windowsRoots) == 0 {
+		return key
+	}
+	key = filepath.Clean(key)
+	for _, root := range a.windowsRoots {
+		if len(key) < len(root) || len(key) > len(root) && !os.IsPathSeparator(root[len(root)-1]) && !os.IsPathSeparator(key[len(root)]) {
+			continue
+		}
+		old := key[:len(root)]
+		if old == root {
+			return key
+		}
+		if !strings.EqualFold(root, old) {
+			continue
+		}
+		if a.aliases[root] != old {
+			current, err := os.Stat(root)
+			if err != nil {
+				continue
+			}
+			prior, err := os.Stat(old)
+			if err != nil || !os.SameFile(current, prior) {
+				continue
+			}
+			if a.aliases == nil {
+				a.aliases = make(map[string]string)
+			}
+			a.aliases[root] = old
+		}
+		return root + key[len(old):]
+	}
+	return key
 }
 
 // buildPreviousIndex converts a previous snapshot's file list into the

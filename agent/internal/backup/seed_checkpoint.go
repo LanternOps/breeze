@@ -24,6 +24,9 @@ const coverageSampleLimit = 2000
 
 // SeedCoverage is part of the attested manifest. Arrays are bounded samples.
 type SeedCoverage struct {
+	// Continuations no longer carry AutoSlice. Keep the origin on each
+	// intermediate manifest so a fresh helper can apply the same vault rule.
+	FromCompleteBase      bool              `json:"fromCompleteBase,omitempty"`
 	SeriesID              *string           `json:"seriesId"`
 	Ordinal               int               `json:"ordinal"`
 	CaptureStartedAt      time.Time         `json:"captureStartedAt"`
@@ -35,6 +38,12 @@ type SeedCoverage struct {
 	UnknownSubtrees       []string          `json:"unknownSubtrees"`
 	RootViews             map[string]string `json:"rootViews"`
 	Outstanding           []SeedOutstanding `json:"outstanding"`
+}
+
+// IsLaterCheckpoint identifies an intermediate part of a later backup.
+// First-backup parts and older manifests keep their usual vault behavior.
+func (s *Snapshot) IsLaterCheckpoint() bool {
+	return s != nil && s.CoverageKind == checkpointKind && s.Coverage != nil && s.Coverage.FromCompleteBase
 }
 
 type SeedOutstanding struct {
@@ -60,6 +69,7 @@ type seedCheckpoint struct {
 	state        *os.Root
 	entries      *extsort.Sorter
 	roots        []string
+	changedRoots bool
 	liveRoots    map[string]string
 	pendingSeen  map[string]struct{}
 	exclude      *excludeMatcher
@@ -172,17 +182,20 @@ func (c *seedCheckpoint) replayTrial(ctx context.Context, fit bool, emit func(Sn
 // Older manifests have no explicit root. With overlapping roots, drop
 // an ambiguous carry only if every possible membership is excluded.
 func (c *seedCheckpoint) excluded(key, label string) bool {
-	if c.exclude == nil {
+	if c.exclude == nil && !c.changedRoots {
 		return false
 	}
 	matched := false
 	for i, root := range c.roots {
-		if label != "" && label != fmt.Sprintf("path_%d", i) {
+		if !c.changedRoots && label != "" && label != fmt.Sprintf("path_%d", i) {
 			continue
 		}
 		rel, err := filepath.Rel(root, key)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
+		}
+		if c.exclude == nil {
+			return false
 		}
 		if rel == "." {
 			rel = filepath.Base(key)
@@ -200,7 +213,9 @@ func (c *seedCheckpoint) excluded(key, label string) bool {
 		}
 		matched = true
 	}
-	return matched
+	// Removing a root is an intentional filter, even when an unknown
+	// subtree would otherwise protect a similarly spelled path.
+	return matched || c.changedRoots
 }
 
 func junctionKey(j SnapshotJunction) string {
@@ -295,6 +310,8 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	closing := c.reconcile != nil && c.coverage.InventoryComplete && c.stop == nil && !c.reconcile.pending
 	if closing {
 		s.CoverageKind = selectionComplete
+	} else {
+		c.coverage.FromCompleteBase = c.autoSlice() || prior.IsLaterCheckpoint()
 	}
 	var current func(string) (*SnapshotFile, error)
 	if c.permissionRows != nil {
@@ -427,6 +444,10 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			}
 			if n >= base.count {
 				return errInvalidWalkRecord
+			}
+			if c.changedRoots {
+				// Old positional labels no longer describe membership.
+				f.SeedRoot = ""
 			}
 			// Filter before matching so even a run of excluded duplicates
 			// cannot hide a new entry or suppress its incomplete record.

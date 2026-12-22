@@ -1391,6 +1391,9 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			phases.start("inventorying")
 		}
 		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
+		if seed.AutoSlice && stream.base != nil {
+			stream.seed.changedRoots = stream.base.metadata.BackupIdentity != m.runBackupIdentity()
+		}
 		if !seed.AutoSlice && stream.base != nil && stream.seed.exclude != nil {
 			stream.base.excluded = stream.seed.excluded
 		}

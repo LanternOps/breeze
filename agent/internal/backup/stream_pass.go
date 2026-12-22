@@ -604,6 +604,9 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 				}
 				opts.checkpoint = true
 				opts.ordinaryOrder = block.AutoSlice
+				if block.AutoSlice {
+					opts.auto = m.autoSelection()
+				}
 				if block.SeriesID == nil {
 					opts.ordinaryFallback = &r.dropSeed
 				}

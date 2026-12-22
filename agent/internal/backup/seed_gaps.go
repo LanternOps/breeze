@@ -55,7 +55,7 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 		}
 		key := journalEntryKey(f)
 		for i, root := range r.seed.roots {
-			if f.SeedRoot != "" && f.SeedRoot != fmt.Sprintf("path_%d", i) {
+			if !r.seed.changedRoots && f.SeedRoot != "" && f.SeedRoot != fmt.Sprintf("path_%d", i) {
 				continue
 			}
 			rel, err := filepath.Rel(root, key)

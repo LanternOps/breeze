@@ -28,6 +28,7 @@ import (
 // private manifest-reads slot under the same directory), never
 // by pathname inside the workspace.
 type baseSpoolOptions struct {
+	auto             *autoSelection
 	scratch          string
 	ordinaryOrder    bool  // retain the last manifest ordinal for incremental comparisons
 	ordinaryFallback *bool // set only for the first slice without an open series
@@ -197,6 +198,7 @@ func (t *pathTaint) finish() (taintedOrdinals, error) {
 
 type baseBuilder struct {
 	baseSpool
+	auto *autoSelection
 	// Adoption needs the same repeated-member semantics, but writes in
 	// manifest order instead of building a join index.
 	adoption *manifestSink
@@ -215,7 +217,7 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 	if o.checkpoint && !o.ordinaryOrder {
 		less = checkpointLess
 	}
-	return &baseBuilder{baseSpool: baseSpool{checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}
+	return &baseBuilder{auto: o.auto, baseSpool: baseSpool{checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}
 }
 
 func (b *baseBuilder) keep(f *SnapshotFile) bool {
@@ -229,6 +231,13 @@ func (b *baseBuilder) keep(f *SnapshotFile) bool {
 		b.err = b.adoption.Append(*f)
 		b.count++
 		return false
+	}
+	if b.auto != nil {
+		if f.OriginalPath != "" {
+			f.OriginalPath = b.auto.liveKey(f.OriginalPath)
+		} else {
+			f.SourcePath = b.auto.liveKey(f.SourcePath)
+		}
 	}
 	raw, err := json.Marshal(f)
 	if err != nil {
@@ -278,7 +287,7 @@ func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider
 	b := o.builder()
 	download := &baseDownload{BackupProvider: p}
 	var openedRoot, ordinaryLayoutMismatch bool
-	candidate, why, err := readServerOwnedBase(ctx, download, id, identity, att, true, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
+	candidate, why, err := readServerOwnedBase(ctx, download, id, identity, att, true, o.auto, func(src *manifestsource.ManifestSource) (*Snapshot, error) {
 		openedRoot = true
 		decoded, decodeErr := o.decodeBase(src, b, true)
 		if o.ordinaryFallback != nil && decodeErr == nil {
@@ -289,7 +298,7 @@ func (o baseSpoolOptions) server(ctx context.Context, p providers.BackupProvider
 	// Only a missing root permits fallback. A missing segment could
 	// belong to a checkpoint that we never finished decoding.
 	if o.ordinaryFallback != nil {
-		*o.ordinaryFallback = (!openedRoot && errors.Is(err, providers.ErrObjectNotFound)) || (err == nil && ordinaryLayoutMismatch)
+		*o.ordinaryFallback = (!openedRoot && errors.Is(err, providers.ErrObjectNotFound)) || (err == nil && candidate == nil && ordinaryLayoutMismatch)
 	}
 	// keep cannot return an error through the manifest visitor. An unusable
 	// index still permits a full backup, just as in legacy mode.
