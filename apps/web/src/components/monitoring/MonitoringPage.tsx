@@ -3,6 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
+import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
+import { useOrgStore } from '@/stores/orgStore';
+import SiteScopeChip from '../shared/SiteScopeChip';
+import {
+  MONITORING_TABS,
+  monitoringWithoutSite,
+  parseMonitoringHash,
+  parseMonitoringSite,
+  writeMonitoringHash,
+  type MonitoringTab,
+  type MonitoringView,
+} from './monitoringHash';
 import MonitoringAssetsDashboard from './MonitoringAssetsDashboard';
 import NetworkMonitorList from '../monitors/NetworkMonitorList';
 import SNMPTemplateList from '../snmp/SNMPTemplateList';
@@ -13,16 +25,26 @@ import AddNetworkAssetModal from '../devices/AddNetworkAssetModal';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 
-const MONITORING_TABS = ['assets', 'templates', 'results'] as const;
-type MonitoringTab = (typeof MONITORING_TABS)[number];
-// Keep bookmarks using the pre-W05e tab name working.
-const parseTab = (hash: string): MonitoringTab | undefined =>
-  hash === 'checks' ? 'results' : (MONITORING_TABS as readonly string[]).includes(hash) ? (hash as MonitoringTab) : undefined;
+const parseTab = (hash: string): MonitoringTab => parseMonitoringHash(hash).tab;
+
+// The site key in `#assets&site=<id>`, resolved before the Assets and Results
+// tabs read (#14512). Both APIs take `siteId` and check the caller's sites.
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: parseMonitoringSite,
+  withoutSite: monitoringWithoutSite,
+  keepAcrossOrgSwitch: (hash) => hash,
+};
+
+/** Open a view of the page and keep the rest of the hash (the site). */
+function openView(view: MonitoringView): void {
+  window.location.hash = writeMonitoringHash(window.location.hash, { view });
+}
 
 export default function MonitoringPage() {
   const { t } = useTranslation('common');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
   const [templateRefreshToken, setTemplateRefreshToken] = useState(0);
   const [initialAssetId, setInitialAssetId] = useState<string | null>(null);
@@ -32,16 +54,19 @@ export default function MonitoringPage() {
   const assetTab = useRef<MonitoringTab | null>(null);
   // Manual network asset (#5213 W02) — second entry point, mirroring the one
   // on the Devices page. Own hash entry, same modal.
-  const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) =>
-    h === 'add-network-asset' ? true : undefined,
-  );
+  const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) => parseMonitoringHash(h).addingAsset);
+  // Only `none` and `resolved` let the Assets and Results tabs mount and read.
+  const { scope: siteScope, canRead, siteId, remove: removeSite, retry: retrySite } = useSiteFromHash(SITE_FROM_HASH);
+  // SNMP templates and the add dialog are not filtered by site, but they belong
+  // to the header's organization: they wait until the site has settled which one.
+  const orgSettled = siteScope.status !== 'reading' && siteScope.status !== 'pending';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (assetTab.current === null) {
       // Wait for initial hash adoption before associating the deep-link asset
       // with its tab. Later tab changes, including back/forward, clear it.
-      const initialTab = parseTab(window.location.hash.slice(1)) ?? 'assets';
+      const initialTab = parseTab(window.location.hash);
       if (activeTab !== initialTab) return;
       setInitialAssetId(new URLSearchParams(window.location.search).get('assetId'));
     } else if (assetTab.current !== activeTab) {
@@ -58,7 +83,7 @@ export default function MonitoringPage() {
   const tabButtons = MONITORING_TABS.map((id) => ({ id, label: tabLabels[id] }));
 
   const navigateToTab = useCallback((tab: MonitoringTab) => {
-    if (typeof window !== 'undefined') window.location.hash = tab;
+    openView(tab);
     setInitialAssetId(null);
     setActiveTab(tab);
   }, [setActiveTab]);
@@ -80,7 +105,7 @@ export default function MonitoringPage() {
             type="button"
             data-testid="monitoring-page-add-network-asset"
             onClick={() => {
-              window.location.hash = 'add-network-asset';
+              openView('add-network-asset');
               setShowAddNetworkAsset(true);
             }}
             className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
@@ -117,19 +142,29 @@ export default function MonitoringPage() {
         ))}
       </div>
 
-      {activeTab === 'assets' && (
+      {/* Templates are never filtered by site: there the chip shows only while the site is unsettled. */}
+      {(activeTab !== 'templates' || !canRead) && (
+        <SiteScopeChip scope={siteScope} onRemove={removeSite} onRetry={retrySite} holdsRows={activeTab !== 'templates'} />
+      )}
+
+      {activeTab === 'assets' && canRead && (
         <MonitoringAssetsDashboard
           key={createdAssetId ?? 'initial'}
           showAllInitially={createdAssetId !== null}
           initialAssetId={initialAssetId}
+          siteId={siteId}
+          onClearSite={removeSite}
           onOpenChecks={() => navigateToTab('results')}
         />
       )}
 
-      {activeTab === 'results' && <NetworkMonitorList assetId={initialAssetId} />}
+      {activeTab === 'results' && canRead && (
+        <NetworkMonitorList assetId={initialAssetId} siteId={siteId} onClearSite={removeSite} />
+      )}
 
-      {activeTab === 'templates' && (
-        <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+      {activeTab === 'templates' && orgSettled && (
+        // Keyed: both read on mount, and the editor's form belongs to one organization.
+        <div key={currentOrgId ?? 'none'} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
           <SNMPTemplateList
             selectedTemplateId={selectedTemplateId}
             refreshToken={templateRefreshToken}
@@ -148,10 +183,13 @@ export default function MonitoringPage() {
       )}
 
       <AddNetworkAssetModal
-        isOpen={showAddNetworkAsset}
+        // Keyed: a site chosen under one organization or filter never carries over to another.
+        key={`${currentOrgId ?? ''}:${siteId ?? ''}`}
+        isOpen={showAddNetworkAsset && orgSettled}
+        defaultSiteId={siteId}
         onCreated={setCreatedAssetId}
         onClose={() => {
-          window.location.hash = '';
+          openView('assets');
           setShowAddNetworkAsset(false);
         }}
       />

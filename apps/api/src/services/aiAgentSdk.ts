@@ -25,6 +25,7 @@ import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { AiPageContext, AiApprovalAskReason, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
 import { buildApprovalCardDetail } from './approvalCardDetail';
+import { resolveInventoryActionOrgName } from './actionIntents/approvalOrgName';
 import { approvalAskReason, targetDeviceCount } from './approvalAskReason';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements, describeSpecialistRequest, type GuardrailContext } from './aiGuardrails';
 import {
@@ -2852,7 +2853,13 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       // A headline that leaves its detail to the impact text (a device group
       // rule) carries that text on the card too, in full. Card only: the
       // description stays the short headline the stored label is cut from.
-      const cardDetail = buildApprovalCardDetail(toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>);
+      // #14640: the text of stop_removal and keep_removing_off names the organization. Null for every other call.
+      const cardOrgName = await resolveInventoryActionOrgName(
+        toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
+      );
+      const cardDetail = buildApprovalCardDetail(
+        toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>, { orgName: cardOrgName },
+      );
       // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
       const cardDescription = cardDetail
         ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`

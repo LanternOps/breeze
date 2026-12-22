@@ -157,7 +157,7 @@ describe('the class each write is raised at (pinned here as well as in the guard
       expect(checkGuardrails('manage_device_software', { action })).toMatchObject({ tier: 3, approvalScope: 'supervised' });
     }
     expect(checkGuardrails('bootstrap_homebrew', {})).toMatchObject({ tier: 3, approvalScope: 'supervised' });
-    for (const action of ['approve', 'deny', 'clear']) {
+    for (const action of ['approve', 'deny', 'clear', 'keep_removing_off']) {
       expect(checkGuardrails('manage_software_inventory', { action })).toMatchObject({ tier: 3, approvalScope: 'supervised' });
     }
     expect(checkGuardrails('manage_fleet_findings', { action: 'acknowledge' })).toMatchObject({ tier: 2 });

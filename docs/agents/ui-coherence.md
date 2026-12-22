@@ -216,6 +216,9 @@ draft, and see only one editor for the same thing?
 **15. Every state is designed.** A page has five states and all five are built:
 loading, empty, error with a retry, no permission, and organization required.
 Empty uses `shared/EmptyState.tsx` and says what to do next.
+The parts for the other states are in `shared/states/`.
+Draw a read's states and its content inside one `StateRegion`, so that Retry shows
+the loading state at once and keyboard focus stays there.
 *Test:* with no data, with the API failing, and with a read-only role, what does
 the page show?
 
@@ -251,12 +254,14 @@ this table decides the English noun it translates.
 | **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
 | **Keep removing** | a blocklist rule's flag (`autoRemove`) that uninstalls the application from every device the list governs whenever it is found, while enforcement is on; the removal dialog's checkbox and the inventory action | auto-remove, auto-uninstall for one application | In the policy editor the same flag is the rule's **Uninstall when found** toggle. **Auto-uninstall** is the policy-level option that covers every rule. **Stop removing** turns the flag off. |
 | **Found again** | a device where a removal cleared the application and the inventory reports it again | Removed, reinstalled | Read from the current inventory, never stored. "Reinstalled" claims a cause Breeze does not know. |
+| **Not reported** | a value that could exist and that the device or service has not sent | N/A, -, Unknown, blank | Drawn by `MissingValue` (`components/shared/states/`): the words in a column with a "Not reported" filter, a dash elsewhere, always the words for screen readers. **Unknown** is a value that arrived and that Breeze cannot read; **None** is a known empty value. |
+| **Not applicable** | a value this kind of object does not have, such as the agent version of a network asset | N/A, Not reported | Always a dash, with the words for screen readers. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
 **Words people bring from other tools.** The palette finds the page on the left
-when the user types a word on the right. The palette has no synonym support
-today; this list is what it needs to cover.
+when the user types a word on the right. The words the palette knows are
+`NAV_KEYWORDS` in `apps/web/src/lib/paletteIndex.ts`; this list is what they need to cover.
 
 | Page | Also found by |
 |---|---|
@@ -269,6 +274,7 @@ today; this list is what it needs to cover.
 | AI governance | AI risk, governance, shadow AI |
 | Security Response | incident response, security incidents |
 | Action approvals | approvals |
+| Network | network monitoring, SNMP |
 
 Add a row whenever a second name for the same thing shows up in feedback.
 
@@ -307,7 +313,7 @@ reading `main` at 607be48c40, not from a browser, unless it says otherwise.
 | | The technician can… | Rules | Today |
 |---|---|---|---|
 | S1 | reach another customer's device from any page in one search, without touching the organization switcher | 10, 11 | Passes since v0.130.0 (#11803) |
-| S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Partly. Run in a browser on 2026-12-19 on a local stack (#14514): from the site record, devices, policies, network map, network assets, network changes, baselines, printers, software inventory, alerts and tickets on the site's devices each open on that site, with counts that match the lists. Custom fields: not yet, site values wait for #3843. Network monitoring and monitor definitions cannot open on one site (#14512). The network map fault found in that run (#14564) is fixed; the fix was not rerun in a browser. |
+| S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Partly. Run in a browser on 2026-12-19 on a local stack (#14514): from the site record, devices, policies, network map, network assets, network changes, baselines, printers, software inventory, alerts and tickets on the site's devices each open on that site, with counts that match the lists. Custom fields: not yet, site values wait for #3843. Network monitoring opens on one site since #14512; not yet run in a browser. Monitor definitions cannot open on one site (#14512). The network map fault found in that run (#14564) is fixed; the fix was not rerun in a browser. |
 | S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Partly. Removing passes, rerun in a browser on 2026-12-21 at `968fe77e63` (final walk of #14640) and corrected by #14796: the application drawer is the shared device list (selection, bulk bar, row menu, Open in Devices; Deploy software and Remove from devices on the selection, and the dialog removes exactly the ticked devices). From the titles list a row's Remove from devices, or one ticked title's, opens the same dialog, one line per organization with all organizations selected. The status line counts the removal by state, keeps a stopped removal's devices until they settle, and counts automatic uninstalls on a line of their own; Stop removal works from the line and the drawer; Keep removing and Stop removing work on a row and on ticked titles. Each count opens the drawer filtered to that state except "removed", which is plain text: a device that the removal cleared leaves the drawer (it no longer has the title), and one that reports the title again reads **Found again**. Running a script on the selection is not there yet (script runs need the Devices page's dialogs). |
 | S4 | filter devices to "has application X at version Y, on Windows", run a script on the result, and save the filter as a group from that page | 5, 6, 8 | Partly. The bulk run exists on the Devices list. Saving gives a "saved view" that nothing can target; the link to create a group does not carry the filter (#13117). |
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
@@ -411,6 +417,8 @@ baseline and fails only on new ones:
 - no new component that renders its own table of devices (rule 1): every device
   list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
   enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
+- no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
+  `no-local-missing-value.test.ts`;
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the

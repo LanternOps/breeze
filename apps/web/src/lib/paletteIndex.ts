@@ -48,7 +48,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/software': ['apps', 'applications', 'deploy', 'install', 'packages'],
   '/software-inventory': ['installed software', 'applications', 'apps'],
   '/software-policies': ['allowlist', 'blocklist', 'blacklist', 'whitelist'],
-  '/monitoring': ['snmp', 'ping', 'uptime', 'network monitor', 'switches', 'routers'],
+  '/monitoring': ['snmp', 'ping', 'uptime', 'network monitoring', 'switches', 'routers'],
   '/monitoring/printers': ['printers', 'toner', 'ink', 'supplies', 'page counts'],
   '/discovery': ['scan', 'network scan', 'find devices'],
   '/onedrive': ['sharepoint', 'cloud files'],

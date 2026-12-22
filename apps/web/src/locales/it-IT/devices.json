@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Filtra per classe di dispositivo"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Impossibile caricare i dispositivi",
     "failedToLoadDeviceDetails": "Impossibile caricare i dettagli del dispositivo",
     "loadingDevices": "Caricamento dispositivi...",
     "deviceComparison": "Confronto dei dispositivi",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Confronta hardware, software, patch e configurazione in tutta la flotta.",
     "exportPdf": "Esporta PDF",
     "exportCsv": "Esporta CSV",
     "linkCopied": "Link copiato",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Recupero dei dati di confronto...",
     "specsAtAGlance": "Specifiche in sintesi",
     "sideBySideHardwareAndAgent": "Dettagli hardware e dell'agente affiancati.",
-    "devices": "dispositivi",
     "spec": "Specifica",
     "os": "OS",
     "disk": "Disco",
@@ -789,23 +786,10 @@
     "uniqueTo": "Unico per",
     "noUniqueSoftware": "Nessun software univoco.",
     "patchStatusComparison": "Confronto dello stato delle patch",
-    "trackMissingAndInstalledPatchesPer": "Monitora le patch mancanti e installate per dispositivo.",
     "patchesTracked": "patch monitorate",
-    "installed": "installato",
-    "pending": "in attesa",
-    "missing": "mancante",
-    "missing2": "Mancante:",
     "patch": "Patch",
     "noPatchDataAvailable": "Nessun dato di patch disponibile.",
-    "installed2": "Installato",
-    "missing3": "Mancante",
-    "pending2": "In attesa",
-    "unknown": "Sconosciuto",
-    "configurationDiff": "Differenze di configurazione",
-    "compareConfigurationValuesAcrossDevices": "Confronta i valori di configurazione tra i dispositivi.",
-    "showAllKeys": "Mostra tutte le chiavi",
-    "key": "Chiave",
-    "noConfigurationDifferencesDetected": "Nessuna differenza di configurazione rilevata.",
+    "pending2": "In sospeso",
     "performanceComparison": "Confronto delle prestazioni",
     "compareCpuRamAndDiskUtilization": "Confronta le tendenze di utilizzo di CPU, RAM e disco.",
     "noPerformanceDataAvailable": "Non sono disponibili dati sulle prestazioni.",
@@ -818,19 +802,8 @@
     "deviceCount": "{{count}} dispositivi",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivi",
-    "errors": {
-      "fetchDevices": "Impossibile recuperare i dispositivi",
-      "fetchDevice": "Impossibile recuperare il dispositivo",
-      "unexpectedResponse": "Risposta imprevista",
-      "detailsCount": "Impossibile caricare i dettagli per {{count}} dispositivi",
-      "detailsCount_one": "Impossibile caricare i dettagli per {{count}} dispositivo",
-      "detailsCount_other": "Impossibile caricare i dettagli per {{count}} dispositivi"
-    },
     "values": {
-      "device": "Dispositivo",
-      "patch": "Patch",
-      "unknown": "Sconosciuto",
-      "none": "Nessuno"
+      "device": "Dispositivo"
     },
     "status": {
       "online": "Online",
@@ -853,11 +826,10 @@
       "24h": "Ultime 24 ore"
     },
     "labels": {
-      "os": "OS",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disco",
-      "agentVersion": "Versione agente"
+      "organization": "Organizzazione"
     },
     "csv": {
       "category": "Categoria",
@@ -867,17 +839,27 @@
       "common": "Comune",
       "uniqueToDevice": "Unico per {{hostname}}",
       "patches": "Patch",
-      "missingForDevice": "Mancanti per {{hostname}}",
-      "configuration": "Config",
-      "filename": "device-comparison-{{timestamp}}.csv"
+      "filename": "device-comparison-{{timestamp}}.csv",
+      "performance": "Prestazioni"
     },
     "report": {
       "title": "Report di confronto dei dispositivi",
-      "generated": "Generato",
-      "noSoftwareData": "Nessun dato software",
-      "configuration": "Configurazione"
+      "generated": "Generato"
     },
-    "timeRangeSelectLabel": "Intervallo di tempo"
+    "timeRangeSelectLabel": "Intervallo di tempo",
+    "compareHardwareSoftwarePatchesAndPerformance": "Confronta hardware, software, patch e prestazioni in tutta la flotta.",
+    "notReported": "Non segnalato",
+    "loadingSoftware": "Caricamento del software...",
+    "loadingPatches": "Caricamento delle patch...",
+    "noSoftwareRecorded": "Nessun software registrato per questi dispositivi.",
+    "noSoftwareRecordedOnDevice": "Nessun software registrato.",
+    "deviceNotRead": "Impossibile leggere {{hostname}}, che resta escluso dal confronto.",
+    "tooFewDevicesRead": "È stato possibile leggere meno di due dei dispositivi selezionati, quindi non c'è nulla da confrontare.",
+    "softwareNotLoaded": "Impossibile caricare il software di {{hostnames}}.",
+    "patchesNotLoaded": "Impossibile caricare le patch di {{hostnames}}.",
+    "noDataInLast24Hours": "{{hostname}}: nessun dato nelle ultime 24 ore.",
+    "noDataRecordedInRange": "{{hostname}}: nessun dato registrato in questo intervallo.",
+    "dataStartsLater": "{{hostname}}: i dati disponibili iniziano il {{time}}, dopo l'inizio di questo intervallo."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Impossibile caricare lo stato di conformità",
@@ -1848,7 +1830,6 @@
     "osDiskUsageUnavailable": "L’agente non ha ancora identificato il disco di sistema.",
     "agentOnlyBulkAction": "Si applica solo ai dispositivi con agente",
     "eligibleOfSelected": "{{count}} di {{total}}",
-    "notApplicable": "Non applicabile",
     "tableColumns": {
       "class": "Classe",
       "type": "Tipo",

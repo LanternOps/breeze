@@ -99,7 +99,8 @@
         "builtin": "built-in default",
         "legacy": "alert rule"
       }
-    }
+    },
+    "refreshFailed": "This alert could not be refreshed. What you see may be out of date."
   },
   "alertDetails": {
     "closePanel": "Close panel",

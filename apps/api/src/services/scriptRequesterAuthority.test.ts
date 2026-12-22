@@ -31,7 +31,8 @@ vi.mock('../db', async () => {
           execute: async (q: Parameters<InstanceType<typeof PgDialect>['sqlToQuery']>[0]) => {
             const orgId = String(dialect.sqlToQuery(q).params[1]);
             m.resolverCalls.push(orgId);
-            return [{ authority: m.authorityByOrg.get(orgId) ?? null }];
+            const authority = m.authorityByOrg.get(orgId) ?? null;
+            return [{ authority, requesters: { 'user-1': { platformAdmin: false, memberships: authority ? [authority] : [] } } }];
           },
         }),
     },

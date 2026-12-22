@@ -166,7 +166,8 @@
       "generic": "Qualcosa è andato storto",
       "invalidCondition": "Alcuni valori della condizione mancano o sono fuori intervallo. Non è stato salvato nulla.",
       "invalidResponses": "Alcune impostazioni di risposta mancano o sono fuori intervallo. Non è stato salvato nulla.",
-      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio."
+      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio.",
+      "attachments": "Impossibile aggiornare l'elenco dei criteri."
     },
     "saved": "Monitor salvato",
     "deleted": "Monitor eliminato",
@@ -246,6 +247,17 @@
       "replaceCustom": "Sostituisci",
       "invalid": "Uno dei valori della condizione di ripristino non è valido.",
       "customUnusable": "Questa condizione non può essere valutata, quindi gli avvisi di questo monitor non si risolveranno automaticamente. Sostituiscila per correggere il problema."
+    },
+    "load": {
+      "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
+      "noAccess": "Non hai accesso a questo monitor.",
+      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
+    },
+    "pickers": {
+      "scriptsFailed": "Impossibile caricare gli script.",
+      "softwareFailed": "Impossibile caricare i titoli software.",
+      "aiAgentsFailed": "Impossibile caricare gli agenti IA.",
+      "truncated": "Sono elencate solo le prime {{shown}} voci."
     }
   },
   "kinds": {
@@ -419,7 +431,8 @@
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
-      "loadMonitors": "Impossibile caricare i monitor."
+      "loadMonitors": "Impossibile caricare i monitor.",
+      "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
     "organizationGroups": "Gruppi dell’organizzazione"
@@ -465,7 +478,8 @@
     "errors": {
       "fetch": "Impossibile caricare le regole di avviso",
       "convert": "Impossibile convertire la regola"
-    }
+    },
+    "truncated": "Non tutte le regole sono elencate. Converti le regole mostrate qui, poi riapri questo elenco per vedere le altre."
   },
   "builtInRules": {
     "title": "Avvisi integrati",
