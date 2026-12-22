@@ -1036,7 +1036,7 @@ describe('catalogService (breeze_app, real DB)', () => {
     const fx = await seedFixture();
     const seed = (partnerId: string, name: string, sku: string | null, isActive = true) =>
       withSystemDbAccessContext(async () => (await db.insert(catalogItems)
-        .values({ partnerId, itemType: 'hardware', name, sku, billingType: 'one_time', isActive }).returning())[0]!.id);
+        .values({ partnerId, itemType: 'hardware', name, sku, billingType: 'one_time', costCurrency: 'USD', isActive }).returning())[0]!.id);
     const byName = await seed(fx.partnerA.id, 'Dock 50% off', null);
     const bySku = await seed(fx.partnerA.id, 'Laptop', 'DOCK_50');
     const plain = await seed(fx.partnerA.id, 'Dock 500', 'DOCKX50');
