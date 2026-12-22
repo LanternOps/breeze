@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Nach Geräteklasse filtern"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Geräte konnten nicht geladen werden",
     "failedToLoadDeviceDetails": "Gerätedetails konnten nicht geladen werden",
     "loadingDevices": "Geräte werden geladen...",
     "deviceComparison": "Gerätevergleich",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Vergleichen Sie Hardware, Software, Patches und Konfiguration Ihrer gesamten Flotte.",
     "exportPdf": "PDF exportieren",
     "exportCsv": "CSV exportieren",
     "linkCopied": "Link kopiert",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Vergleichsdaten werden abgerufen...",
     "specsAtAGlance": "Spezifikationen auf einen Blick",
     "sideBySideHardwareAndAgent": "Parallele Hardware- und Agentendetails.",
-    "devices": "Geräte",
     "spec": "Spez",
     "os": "Betriebssystem",
     "disk": "Festplatte",
@@ -800,12 +797,6 @@
     "installed2": "Installiert",
     "missing3": "Fehlt",
     "pending2": "Ausstehend",
-    "unknown": "Unbekannt",
-    "configurationDiff": "Konfigurationsunterschied",
-    "compareConfigurationValuesAcrossDevices": "Vergleichen Sie Konfigurationswerte geräteübergreifend.",
-    "showAllKeys": "Alle Schlüssel anzeigen",
-    "key": "Schlüssel",
-    "noConfigurationDifferencesDetected": "Es wurden keine Konfigurationsunterschiede festgestellt.",
     "performanceComparison": "Leistungsvergleich",
     "compareCpuRamAndDiskUtilization": "Vergleichen Sie CPU-, RAM- und Festplattenauslastungstrends.",
     "noPerformanceDataAvailable": "Keine Leistungsdaten verfügbar.",
@@ -818,17 +809,8 @@
     "deviceCount": "{{count}} Geräte",
     "deviceCount_one": "{{count}} Gerät",
     "deviceCount_other": "{{count}} Geräte",
-    "errors": {
-      "fetchDevices": "Geräte konnten nicht abgerufen werden",
-      "fetchDevice": "Gerät konnte nicht abgerufen werden",
-      "unexpectedResponse": "Unerwartete Antwort",
-      "detailsCount": "Details für {{count}} Geräte konnten nicht geladen werden",
-      "detailsCount_one": "Details für {{count}} Gerät konnten nicht geladen werden",
-      "detailsCount_other": "Details für {{count}} Geräte konnten nicht geladen werden"
-    },
     "values": {
       "device": "Gerät",
-      "patch": "Patch",
       "unknown": "Unbekannt",
       "none": "Keine"
     },
@@ -853,11 +835,10 @@
       "24h": "Letzte 24 Stunden"
     },
     "labels": {
-      "os": "Betriebssystem",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Festplatte",
-      "agentVersion": "Agent-Version"
+      "organization": "Organisation"
     },
     "csv": {
       "category": "Kategorie",
@@ -867,17 +848,29 @@
       "common": "Gewöhnlich",
       "uniqueToDevice": "Einzigartig für {{hostname}}",
       "patches": "Patches",
-      "missingForDevice": "{{hostname}} fehlen",
-      "configuration": "Konfiguration",
-      "filename": "Gerätevergleich-{{timestamp}}.csv"
+      "filename": "Gerätevergleich-{{timestamp}}.csv",
+      "performance": "Leistung"
     },
     "report": {
       "title": "Gerätevergleichsbericht",
-      "generated": "Generiert",
-      "noSoftwareData": "Keine Softwaredaten",
-      "configuration": "Konfiguration"
+      "generated": "Generiert"
     },
-    "timeRangeSelectLabel": "Zeitraum"
+    "timeRangeSelectLabel": "Zeitraum",
+    "compareHardwareSoftwarePatchesAndPerformance": "Vergleichen Sie Hardware, Software, Patches und Leistung Ihrer gesamten Flotte.",
+    "notReported": "Nicht gemeldet",
+    "failed": "fehlgeschlagen",
+    "failed2": "Fehlgeschlagen",
+    "loadingSoftware": "Software wird geladen...",
+    "loadingPatches": "Patches werden geladen...",
+    "noSoftwareRecorded": "Für diese Geräte ist keine Software erfasst.",
+    "noSoftwareRecordedOnDevice": "Keine Software erfasst.",
+    "deviceNotRead": "{{hostname}} konnte nicht gelesen werden und bleibt beim Vergleich außen vor.",
+    "tooFewDevicesRead": "Weniger als zwei der ausgewählten Geräte konnten gelesen werden, daher gibt es nichts zu vergleichen.",
+    "softwareNotLoaded": "Die Software von {{hostnames}} konnte nicht geladen werden.",
+    "patchesNotLoaded": "Die Patches von {{hostnames}} konnten nicht geladen werden.",
+    "noDataRecorded": "{{hostname}}: keine Daten aufgezeichnet.",
+    "noDataRecordedInRange": "{{hostname}}: in diesem Zeitraum keine Daten aufgezeichnet.",
+    "dataStartsLater": "{{hostname}}: Die verfügbaren Daten beginnen am {{time}}, also nach dem Anfang dieses Zeitraums."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Der Konformitätsstatus konnte nicht geladen werden",

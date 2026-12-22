@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchWithAuth } from "@/stores/auth";
+import { useEffect, useMemo, useState } from "react";
 import {
   Search,
   X,
@@ -23,51 +22,35 @@ import {
   formatDateTime as formatUserDateTime,
   formatTime as formatUserTime,
 } from "@/lib/dateTimeFormat";
-import { csvRow } from "@/lib/csvExport";
+import { formatNumber } from "@/lib/i18n/format";
 import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { replaceUrl } from '../../lib/replaceUrl';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
+import { EntityLink } from '../shared/EntityLink';
+import { DeviceCell } from '../shared/list/DeviceCell';
 import Breadcrumbs from '../layout/Breadcrumbs';
-
-type SoftwareItem = {
-  name: string;
-  version?: string;
-  publisher?: string;
-};
-
-type PatchStatus = "installed" | "missing" | "pending" | "unknown";
-
-type PatchItem = {
-  id: string;
-  name: string;
-  status: PatchStatus;
-};
-
-type MetricPoint = {
-  timestamp: string;
-  cpu: number;
-  ram: number;
-  disk: number;
-};
-
-type DeviceComparisonData = Device & {
-  cpuModel: string;
-  totalRam: string;
-  diskTotal: string;
-  software: SoftwareItem[];
-  patches: PatchItem[];
-  config: Record<string, string>;
-  metrics: MetricPoint[];
-};
-
-type MetricKey = "cpu" | "ram" | "disk";
-
-type TimeRange = "1h" | "6h" | "24h";
+import {
+  TIME_RANGES,
+  buildPerformance,
+  comparePatches,
+  compareSoftware,
+  readDevice,
+  readPatches,
+  readSoftware,
+  sectionRead,
+  type ComparedDevice,
+  type CoverageNote,
+  type MetricKey,
+  type SectionRead,
+  type TimeRange,
+} from './deviceCompareData';
+import { buildCsv, buildPdfHtml, type ReportSection } from './deviceCompareExport';
+import { useDeviceReads } from './useDeviceReads';
 
 type DeviceCompareProps = {
   timezone?: string;
@@ -86,580 +69,75 @@ const statusColors: Record<DeviceStatus, string> = {
 
 const metricColors = ["#3b82f6", "#22c55e", "#f97316", "#a855f7"];
 
-const timeRangeOptions: Record<
-  TimeRange,
-  { count: number; intervalMs: number }
-> = {
-  "1h": { count: 12, intervalMs: 5 * 60 * 1000 },
-  "6h": { count: 24, intervalMs: 15 * 60 * 1000 },
-  "24h": { count: 24, intervalMs: 60 * 60 * 1000 },
+const patchStatusStyles: Record<string, string> = {
+  installed: "text-emerald-700",
+  missing: "text-red-700",
+  pending: "text-amber-700",
+  failed: "text-red-700",
 };
 
-function normalizeOs(value: unknown): OSType {
-  const raw = String(value ?? "").toLowerCase();
-  if (raw.includes("mac")) return "macos";
-  if (
-    raw.includes("lin") ||
-    raw.includes("ubuntu") ||
-    raw.includes("debian") ||
-    raw.includes("centos")
-  )
-    return "linux";
-  return "windows";
-}
-
-function normalizeStatus(value: unknown): DeviceStatus {
-  const raw = String(value ?? "").toLowerCase();
-  if (raw.includes("maint")) return "maintenance";
-  if (raw.includes("offline")) return "offline";
-  if (raw.includes("online")) return "online";
-  return "offline";
-}
-
-function toNumber(value: unknown, fallback = 0): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
-    const parsed = Number.parseFloat(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return fallback;
-}
-
-function formatCapacity(value: unknown, fallback: string): string {
-  if (typeof value === "string" && value.trim().length > 0) return value;
-  if (typeof value !== "number" || Number.isNaN(value)) return fallback;
-  if (value < 128) return `${Math.round(value)} GB`;
-  if (value < 1024) return `${Math.round(value)} GB`;
-  const gb = value / (1024 * 1024 * 1024);
-  if (gb >= 1) return `${Math.round(gb)} GB`;
-  const mb = value / (1024 * 1024);
-  if (mb >= 1) return `${Math.round(mb)} MB`;
-  return `${value} B`;
-}
+const formatPercent = (value: number) =>
+  `${formatNumber(value, { maximumFractionDigits: 1 })}%`;
 
 function formatTimestamp(
-  timestamp: string,
+  timestamp: number,
   range: TimeRange,
   timezone?: string,
 ): string {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return timestamp;
   const tzOptions = timezone ? { timeZone: timezone } : undefined;
-  switch (range) {
-    case "1h":
-      return formatUserTime(date, {
-        hour: "2-digit",
-        minute: "2-digit",
-        ...tzOptions,
-      });
-    case "6h":
-      return formatUserTime(date, {
-        hour: "2-digit",
-        minute: "2-digit",
-        ...tzOptions,
-      });
-    case "24h":
-      return formatUserDateTime(date, {
-        weekday: "short",
-        hour: "2-digit",
-        ...tzOptions,
-      });
-    default:
-      return formatUserTime(date, tzOptions);
+  if (range === "24h") {
+    return formatUserDateTime(new Date(timestamp), {
+      weekday: "short",
+      hour: "2-digit",
+      ...tzOptions,
+    });
   }
+  return formatUserTime(new Date(timestamp), {
+    hour: "2-digit",
+    minute: "2-digit",
+    ...tzOptions,
+  });
 }
 
-function formatDateTime(value: string, timezone?: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+function formatDateTime(value: number, timezone?: string): string {
   return formatUserDateTime(
-    date,
+    new Date(value),
     timezone ? { timeZone: timezone } : undefined,
   );
 }
 
-function createSeededRandom(seed: number) {
-  let value = seed % 2147483647;
-  if (value <= 0) value += 2147483646;
-  return () => {
-    value = (value * 48271) % 2147483647;
-    return value / 2147483647;
-  };
+function ReadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useTranslation("devices");
+  return (
+    <div
+      role="alert"
+      className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+    >
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4 shrink-0" />
+        <span>{message}</span>
+      </div>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="shrink-0 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium hover:bg-destructive/10"
+      >
+        {t("deviceCompare.retry")}
+      </button>
+    </div>
+  );
 }
 
-function hashSeed(input: string): number {
-  return input
-    .split("")
-    .reduce((acc, char) => acc + char.charCodeAt(0) * 37, 0);
-}
-
-function normalizeSoftwareList(
-  raw: unknown,
-  unknownLabel: string,
-): SoftwareItem[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) {
-    return raw
-      .map((item) => {
-        if (typeof item === "string") {
-          return { name: item };
-        }
-        if (item && typeof item === "object") {
-          const record = item as Record<string, unknown>;
-          return {
-            name: String(
-              record.name ??
-                record.title ??
-                record.package ??
-                record.app ??
-                unknownLabel,
-            ),
-            version: record.version ? String(record.version) : undefined,
-            publisher: record.publisher ? String(record.publisher) : undefined,
-          };
-        }
-        return null;
-      })
-      .filter((item): item is SoftwareItem => item !== null);
-  }
-  if (typeof raw === "object") {
-    const record = raw as Record<string, unknown>;
-    const installed = record.installedApps ?? record.apps ?? record.software;
-    if (Array.isArray(installed))
-      return normalizeSoftwareList(installed, unknownLabel);
-  }
-  return [];
-}
-
-function normalizePatchList(
-  raw: unknown,
-  labels: { patch: string; unknown: string },
-): PatchItem[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) {
-    return raw
-      .map((item, index) => {
-        if (typeof item === "string") {
-          return {
-            id: `patch-${index}`,
-            name: item,
-            status: "installed",
-          };
-        }
-        if (item && typeof item === "object") {
-          const record = item as Record<string, unknown>;
-          const statusRaw = String(
-            record.status ?? record.state ?? record.approvalStatus ?? "unknown",
-          ).toLowerCase();
-          let status: PatchStatus = "unknown";
-          if (statusRaw.includes("install") || statusRaw.includes("applied"))
-            status = "installed";
-          else if (
-            statusRaw.includes("missing") ||
-            statusRaw.includes("needed")
-          )
-            status = "missing";
-          else if (
-            statusRaw.includes("pending") ||
-            statusRaw.includes("available")
-          )
-            status = "pending";
-          return {
-            id: String(record.id ?? record.patchId ?? `patch-${index}`),
-            name: String(
-              record.name ?? record.title ?? record.kb ?? labels.patch,
-            ),
-            status,
-          };
-        }
-        return null;
-      })
-      .filter((item): item is PatchItem => item !== null);
-  }
-  if (typeof raw === "object") {
-    const record = raw as Record<string, unknown>;
-    const installed = record.installed ?? record.approved ?? record.applied;
-    const missing = record.missing ?? record.pending ?? record.available;
-    const items: PatchItem[] = [];
-
-    if (Array.isArray(installed)) {
-      items.push(
-        ...normalizePatchList(installed, labels).map((item) => ({
-          ...item,
-          status: "installed" as PatchStatus,
-        })),
-      );
-    }
-    if (Array.isArray(missing)) {
-      items.push(
-        ...normalizePatchList(missing, labels).map((item) => ({
-          ...item,
-          status: "missing" as PatchStatus,
-        })),
-      );
-    }
-    if (items.length > 0) return items;
-  }
-  return [];
-}
-
-function normalizeConfig(raw: unknown): Record<string, string> {
-  if (!raw || typeof raw !== "object") return {};
-  return Object.entries(raw as Record<string, unknown>).reduce<
-    Record<string, string>
-  >((acc, [key, value]) => {
-    if (value === undefined) return acc;
-    if (typeof value === "string" && value.trim().length > 0) {
-      acc[key] = value;
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      acc[key] = String(value);
-    } else {
-      acc[key] = JSON.stringify(value);
-    }
-    return acc;
-  }, {});
-}
-
-function normalizeMetrics(raw: unknown): MetricPoint[] {
-  const points: MetricPoint[] = [];
-  if (Array.isArray(raw)) {
-    raw.forEach((item) => {
-      if (item && typeof item === "object") {
-        const record = item as Record<string, unknown>;
-        const timestamp = String(
-          record.timestamp ?? record.time ?? record.at ?? "",
-        );
-        if (!timestamp) return;
-        points.push({
-          timestamp,
-          cpu: toNumber(record.cpu ?? record.cpuPercent ?? record.cpu_usage, 0),
-          ram: toNumber(
-            record.ram ?? record.ramPercent ?? record.memory_usage,
-            0,
-          ),
-          disk: toNumber(
-            record.disk ?? record.diskPercent ?? record.storage_usage,
-            0,
-          ),
-        });
-      }
-    });
-  } else if (raw && typeof raw === "object") {
-    const record = raw as Record<string, unknown>;
-    const candidates =
-      record.points ?? record.samples ?? record.history ?? record.data;
-    if (Array.isArray(candidates)) return normalizeMetrics(candidates);
-  }
-  return points;
-}
-
-// Fixed base timestamp for deterministic metric generation (avoids hydration mismatch)
-const FIXED_BASE_TIMESTAMP = Date.now();
-
-function generateMetrics(device: Device, range: TimeRange): MetricPoint[] {
-  const { count, intervalMs } = timeRangeOptions[range];
-  const random = createSeededRandom(hashSeed(device.id));
-
-  let cpu = Math.max(10, device.cpuPercent || 35);
-  let ram = Math.max(20, device.ramPercent || 50);
-  let disk = 40 + random() * 20;
-
-  const points: MetricPoint[] = [];
-  for (let index = count - 1; index >= 0; index -= 1) {
-    cpu = Math.min(95, Math.max(5, cpu + (random() - 0.5) * 12));
-    ram = Math.min(95, Math.max(10, ram + (random() - 0.5) * 8));
-    disk = Math.min(90, Math.max(15, disk + (random() - 0.5) * 5));
-
-    points.push({
-      timestamp: new Date(
-        FIXED_BASE_TIMESTAMP - index * intervalMs,
-      ).toISOString(),
-      cpu: Math.round(cpu),
-      ram: Math.round(ram),
-      disk: Math.round(disk),
-    });
-  }
-  return points;
-}
-
-function deviceToComparisonData(
-  device: Device,
-  unknownLabel: string,
-): DeviceComparisonData {
-  return {
-    ...device,
-    cpuModel: unknownLabel,
-    totalRam: unknownLabel,
-    diskTotal: unknownLabel,
-    software: [],
-    patches: [],
-    config: {},
-    metrics: [],
-  };
-}
-
-function normalizeDeviceDetail(
-  raw: Record<string, unknown>,
-  fallback: Device,
-  labels: { patch: string; unknown: string },
-): DeviceComparisonData {
-  const source = (raw.device ?? raw.data ?? raw.item ?? raw) as Record<
-    string,
-    unknown
-  >;
-  const id = String(source.id ?? source.deviceId ?? fallback.id);
-  const hostname = String(
-    source.hostname ?? source.displayName ?? source.name ?? fallback.hostname,
+function ReadProgress({ message }: { message: string }) {
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-3 rounded-lg border bg-card p-4 text-sm text-muted-foreground"
+    >
+      <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      {message}
+    </div>
   );
-  const os = normalizeOs(
-    source.os ?? source.osType ?? source.platform ?? fallback.os,
-  );
-  const osVersion = String(
-    source.osVersion ??
-      source.platformVersion ??
-      fallback.osVersion ??
-      labels.unknown,
-  );
-  const status = normalizeStatus(
-    source.status ?? source.state ?? fallback.status,
-  );
-  const cpu = source.cpu as Record<string, unknown> | undefined;
-  const memory = source.memory as Record<string, unknown> | undefined;
-  const agent = source.agent as Record<string, unknown> | undefined;
-  const cpuPercent = toNumber(
-    source.cpuPercent ?? cpu?.percent ?? fallback.cpuPercent,
-    fallback.cpuPercent ?? undefined,
-  );
-  const ramPercent = toNumber(
-    source.ramPercent ?? memory?.percent ?? fallback.ramPercent,
-    fallback.ramPercent ?? undefined,
-  );
-  const lastSeen = String(
-    source.lastSeen ?? source.lastSeenAt ?? fallback.lastSeen,
-  );
-  const siteId = String(source.siteId ?? source.locationId ?? fallback.siteId);
-  const siteName = String(
-    source.siteName ?? source.location ?? fallback.siteName,
-  );
-  const agentVersion = String(
-    source.agentVersion ?? agent?.version ?? fallback.agentVersion,
-  );
-  const tags = Array.isArray(source.tags)
-    ? source.tags.map((tag) => String(tag))
-    : fallback.tags;
-
-  const hardware = (source.hardware ??
-    source.specs ??
-    source.system ??
-    {}) as Record<string, unknown>;
-  const cpuModel = String(
-    hardware.cpuModel ??
-      (hardware.cpu as Record<string, unknown> | undefined)?.model ??
-      source.cpuModel ??
-      labels.unknown,
-  );
-  const totalRam = formatCapacity(
-    hardware.totalRam ??
-      hardware.memoryTotal ??
-      (hardware.memory as Record<string, unknown> | undefined)?.total ??
-      source.totalRam ??
-      source.ramTotal,
-    labels.unknown,
-  );
-  const diskTotal = formatCapacity(
-    hardware.diskTotal ??
-      (hardware.disk as Record<string, unknown> | undefined)?.total ??
-      source.diskTotal ??
-      source.storageTotal,
-    labels.unknown,
-  );
-
-  const softwareRecord = source.software as Record<string, unknown> | undefined;
-  const software = normalizeSoftwareList(
-    softwareRecord?.installedApps ?? source.installedApps ?? source.software,
-    labels.unknown,
-  );
-  const patches = normalizePatchList(
-    source.patches ??
-      source.patchStatus ??
-      source.patchSummary ??
-      source.updates,
-    labels,
-  );
-  const config = normalizeConfig(
-    source.configuration ?? source.config ?? source.settings,
-  );
-  const metrics = normalizeMetrics(
-    source.metrics ?? source.performance ?? source.telemetry,
-  );
-
-  return {
-    id,
-    hostname,
-    os,
-    osVersion,
-    status,
-    cpuPercent,
-    ramPercent,
-    lastSeen,
-    orgId: String(source.orgId ?? source.organizationId ?? ""),
-    orgName: String(
-      source.orgName ?? source.organizationName ?? labels.unknown,
-    ),
-    siteId,
-    siteName,
-    agentVersion,
-    tags,
-    cpuModel,
-    totalRam,
-    diskTotal,
-    software,
-    patches,
-    config,
-    metrics,
-  };
-}
-
-function getPatchStatus(patches: PatchItem[], patchName: string): PatchStatus {
-  const match = patches.find((patch) => patch.name === patchName);
-  return match?.status ?? "unknown";
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function buildPdfHtml(
-  selectedDevices: DeviceComparisonData[],
-  osLabels: Record<OSType, string>,
-  generatedDate: string,
-  labels: {
-    title: string;
-    reportTitle: string;
-    generated: string;
-    specs: string;
-    spec: string;
-    os: string;
-    cpu: string;
-    ram: string;
-    disk: string;
-    agentVersion: string;
-    software: string;
-    noSoftwareData: string;
-    patches: string;
-    missingForDevice: (hostname: string) => string;
-    none: string;
-    configuration: string;
-    key: string;
-    unknown: string;
-  },
-): string {
-  const safe = (value: unknown): string => escapeHtml(String(value ?? "-"));
-
-  const specsRows = [
-    {
-      label: labels.os,
-      getValue: (device: DeviceComparisonData) =>
-        `${osLabels[device.os]} ${device.osVersion}`,
-    },
-    {
-      label: labels.cpu,
-      getValue: (device: DeviceComparisonData) =>
-        device.cpuModel || labels.unknown,
-    },
-    {
-      label: labels.ram,
-      getValue: (device: DeviceComparisonData) =>
-        device.totalRam || labels.unknown,
-    },
-    {
-      label: labels.disk,
-      getValue: (device: DeviceComparisonData) =>
-        device.diskTotal || labels.unknown,
-    },
-    {
-      label: labels.agentVersion,
-      getValue: (device: DeviceComparisonData) =>
-        device.agentVersion || labels.unknown,
-    },
-  ];
-
-  const specsTableRows = specsRows
-    .map(
-      (row) =>
-        `<tr><td>${safe(row.label)}</td>${selectedDevices.map((device) => `<td>${safe(row.getValue(device))}</td>`).join("")}</tr>`,
-    )
-    .join("");
-
-  const softwareSection = selectedDevices
-    .map((device) => {
-      const list = device.software.map((item) => item.name).join(", ");
-      return `<div><strong>${safe(device.hostname)}:</strong> ${safe(list || labels.noSoftwareData)}</div>`;
-    })
-    .join("");
-
-  const patchesSection = selectedDevices
-    .map((device) => {
-      const missing = device.patches
-        .filter((patch) => patch.status === "missing")
-        .map((patch) => patch.name);
-      return `<div><strong>${safe(labels.missingForDevice(device.hostname))}:</strong> ${safe(missing.join(", ") || labels.none)}</div>`;
-    })
-    .join("");
-
-  const configKeys = Array.from(
-    new Set(selectedDevices.flatMap((device) => Object.keys(device.config))),
-  );
-  const configRows = configKeys
-    .map(
-      (key) =>
-        `<tr><td>${safe(key)}</td>${selectedDevices.map((device) => `<td>${safe(device.config[key] ?? "-")}</td>`).join("")}</tr>`,
-    )
-    .join("");
-
-  return `<!DOCTYPE html>
-<html>
-  <head>
-    <title>${safe(labels.title)}</title>
-  </head>
-  <body>
-    <h1>${safe(labels.reportTitle)}</h1>
-    <div>${safe(labels.generated)} ${safe(generatedDate)}</div>
-    <h2>${safe(labels.specs)}</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>${safe(labels.spec)}</th>
-          ${selectedDevices.map((device) => `<th>${safe(device.hostname)}</th>`).join("")}
-        </tr>
-      </thead>
-      <tbody>
-        ${specsTableRows}
-      </tbody>
-    </table>
-    <h2>${safe(labels.software)}</h2>
-    ${softwareSection}
-    <h2>${safe(labels.patches)}</h2>
-    ${patchesSection}
-    <h2>${safe(labels.configuration)}</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>${safe(labels.key)}</th>
-          ${selectedDevices.map((device) => `<th>${safe(device.hostname)}</th>`).join("")}
-        </tr>
-      </thead>
-      <tbody>
-        ${configRows}
-      </tbody>
-    </table>
-  </body>
-</html>`;
 }
 
 /** Hidden feature (device_compare): the page mounts, and so fetches, only while the server previews it. */
@@ -675,7 +153,6 @@ export default function DeviceCompare(props: DeviceCompareProps = {}) {
 
 function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const { t } = useTranslation("devices");
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const unknownLabel = t("deviceCompare.values.unknown");
   const statusLabels: Record<DeviceStatus, string> = {
     online: t("deviceCompare.status.online"),
@@ -701,15 +178,13 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     "24h": t("deviceCompare.timeRanges.24h"),
   };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [deviceDetails, setDeviceDetails] = useState<
-    Record<string, DeviceComparisonData>
-  >({});
-  const [loadingDetails, setLoadingDetails] = useState(false);
-  const [detailsError, setDetailsError] = useState<string>();
+  const deviceReads = useDeviceReads(selectedIds, readDevice);
+  const softwareReads = useDeviceReads(selectedIds, readSoftware);
+  const patchReads = useDeviceReads(selectedIds, readPatches);
+  const showOrganization = useOrgScope().scope === "all";
   const [query, setQuery] = useState("");
   const [metricKey, setMetricKey] = useState<MetricKey>("cpu");
   const [timeRange, setTimeRange] = useState<TimeRange>("6h");
-  const [showAllConfig, setShowAllConfig] = useState(false);
   const [copied, setCopied] = useState(false);
   const deviceOptions = useDeviceOptions({
     search: query,
@@ -736,115 +211,28 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const effectiveTimezone =
     timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const deviceMap = useMemo(() => {
-    const map = new Map<string, Device>();
-    availableDevices.forEach((device) => map.set(device.id, device));
-    return map;
-  }, [availableDevices]);
-
   const filteredDevices = availableDevices;
 
-  const selectedDevices = useMemo(() => {
-    return selectedIds
-      .map((id) => {
-        if (deviceDetails[id]) return deviceDetails[id];
-        const device = deviceMap.get(id);
-        if (device) return deviceToComparisonData(device, unknownLabel);
-        return null;
-      })
-      .filter((item): item is DeviceComparisonData => item !== null);
-  }, [selectedIds, deviceDetails, deviceMap, unknownLabel]);
+  const nameOf = (id: string) =>
+    availableDevices.find((device) => device.id === id)?.hostname ??
+    `${t("deviceCompare.values.device")} ${id}`;
 
-  const canCompare = selectedIds.length >= 2;
+  // Only devices that were read are compared; the rest are named above the comparison.
+  const { devices, failedIds, loadingDetails } = useMemo(() => {
+    const reads = selectedIds.map((id) => ({ id, read: deviceReads.get(id) }));
+    return {
+      devices: reads.flatMap(({ read }) =>
+        read.state === "ready" ? [read.data] : [],
+      ),
+      failedIds: reads
+        .filter(({ read }) => read.state === "error")
+        .map(({ id }) => id),
+      loadingDetails: reads.some(({ read }) => read.state === "loading"),
+    };
+  }, [selectedIds, deviceReads.get]);
+
+  const canCompare = devices.length >= 2;
   const selectionLimitReached = selectedIds.length >= 4;
-
-  const fetchDeviceDetails = useCallback(
-    async (ids: string[]) => {
-      // Read at call time, not as a dep: a translated string changes on every
-      // locale change and would re-run the fetch (#3632).
-      const unknownLabel = stableT("deviceCompare.values.unknown");
-      if (ids.length === 0) return;
-      setLoadingDetails(true);
-      setDetailsError(undefined);
-
-      const failedIds: string[] = [];
-      try {
-        const results = await Promise.all(
-          ids.map(async (id) => {
-            const fallback = deviceMap.get(id);
-            try {
-              const response = await fetchWithAuth(`/devices/${id}`);
-              if (!response.ok)
-                throw new Error(stableT("deviceCompare.errors.fetchDevice"));
-              const data = await response.json();
-              const baseFallback: Device = fallback ?? {
-                id,
-                hostname: `${stableT("deviceCompare.values.device")} ${id}`,
-                os: "windows",
-                osVersion: unknownLabel,
-                status: "offline",
-                cpuPercent: 0,
-                ramPercent: 0,
-                lastSeen: new Date().toISOString(),
-                orgId: "",
-                orgName: unknownLabel,
-                siteId: "",
-                siteName: unknownLabel,
-                agentVersion: "-",
-                tags: [],
-              };
-              const normalized = normalizeDeviceDetail(
-                data as Record<string, unknown>,
-                baseFallback,
-                {
-                  patch: stableT("deviceCompare.values.patch"),
-                  unknown: unknownLabel,
-                },
-              );
-              return [id, normalized] as const;
-            } catch {
-              failedIds.push(id);
-              if (fallback) {
-                return [
-                  id,
-                  deviceToComparisonData(fallback, unknownLabel),
-                ] as const;
-              }
-              return [id, null] as const;
-            }
-          }),
-        );
-        setDeviceDetails((prev) => {
-          const next: Record<string, DeviceComparisonData> = { ...prev };
-          results.forEach(([id, detail]) => {
-            if (detail) {
-              next[id] = detail;
-            }
-          });
-          Object.keys(next).forEach((id) => {
-            if (!ids.includes(id)) delete next[id];
-          });
-          return next;
-        });
-        if (failedIds.length > 0) {
-          setDetailsError(
-            stableT("deviceCompare.errors.detailsCount", {
-              count: failedIds.length,
-            }),
-          );
-        }
-      } catch (err) {
-        setDetailsError(
-          err instanceof Error
-            ? err.message
-            : stableT("deviceCompare.failedToLoadDeviceDetails"),
-        );
-      } finally {
-        setLoadingDetails(false);
-      }
-    },
-    [deviceMap, stableT],
-  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -863,18 +251,6 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       }
     }
   }, []);
-
-  useEffect(() => {
-    if (availableDevices.length === 0) return;
-    if (selectedIds.length === 0) {
-      setSelectedIds(availableDevices.slice(0, 2).map((device) => device.id));
-    }
-  }, [availableDevices, selectedIds.length]);
-
-  useEffect(() => {
-    if (selectedIds.length === 0) return;
-    fetchDeviceDetails(selectedIds);
-  }, [selectedIds, fetchDeviceDetails]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -913,96 +289,259 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     }
   };
 
-  const handleExportCsv = () => {
-    if (selectedDevices.length === 0) return;
+  const softwareRead = useMemo(
+    () => sectionRead(devices, softwareReads.get),
+    [devices, softwareReads.get],
+  );
+  const software = useMemo(
+    () =>
+      softwareRead.state === "ready"
+        ? compareSoftware(softwareRead.byDevice)
+        : null,
+    [softwareRead],
+  );
+  const patchRead = useMemo(
+    () => sectionRead(devices, patchReads.get),
+    [devices, patchReads.get],
+  );
+  const patchRows = useMemo(
+    () => (patchRead.state === "ready" ? comparePatches(patchRead.byDevice) : []),
+    [patchRead],
+  );
+  const performance = useMemo(
+    () => buildPerformance(devices, metricKey, timeRange),
+    [devices, metricKey, timeRange],
+  );
+  const chartLines = useMemo(
+    () =>
+      performance.lines.map(({ device, from, to }) => ({
+        device,
+        key: `${device.id}:${from}`,
+        color:
+          metricColors[
+            devices.findIndex((item) => item.id === device.id) %
+              metricColors.length
+          ],
+        isFirst:
+          performance.lines.find((line) => line.device === device)?.from === from,
+        isSingleSample: from === to,
+        // Each line joins only the samples of its own run.
+        value: (row: { timestamp: number } & Record<string, number>) =>
+          row.timestamp >= from && row.timestamp <= to
+            ? row[device.id]
+            : undefined,
+      })),
+    [performance, devices],
+  );
 
-    const rows: string[][] = [];
-    const header = [
-      t("deviceCompare.csv.category"),
-      t("deviceCompare.csv.item"),
-      ...selectedDevices.map((device) => device.hostname),
+  const notReported = t("deviceCompare.notReported");
+  const specRows: { label: string; value: (device: ComparedDevice) => string }[] = [
+    {
+      label: t("deviceCompare.os"),
+      value: (device) =>
+        [device.os && (osLabels[device.os] ?? device.os), device.osVersion]
+          .filter(Boolean)
+          .join(" ") || notReported,
+    },
+    {
+      label: t("deviceCompare.labels.cpu"),
+      value: (device) => device.cpuModel ?? notReported,
+    },
+    {
+      label: t("deviceCompare.labels.ram"),
+      value: (device) => device.totalRam ?? notReported,
+    },
+    {
+      label: t("deviceCompare.disk"),
+      value: (device) => device.diskTotal ?? notReported,
+    },
+    {
+      label: t("deviceCompare.agentVersion"),
+      value: (device) => device.agentVersion ?? notReported,
+    },
+  ];
+
+  const patchStatusLabels: Record<string, string> = {
+    installed: t("deviceCompare.installed2"),
+    missing: t("deviceCompare.missing3"),
+    pending: t("deviceCompare.pending2"),
+    failed: t("deviceCompare.failed2"),
+  };
+  const patchStatusLabel = (status: string | undefined) =>
+    status === undefined ? notReported : (patchStatusLabels[status] ?? status);
+  const patchesWith = (device: ComparedDevice, status: string) =>
+    patchRows.filter((row) => row.statuses[device.id] === status);
+  const hasPatchData = (device: ComparedDevice) =>
+    patchRows.some((row) => device.id in row.statuses);
+
+  const deviceNotRead = (id: string) =>
+    t("deviceCompare.deviceNotRead", { hostname: nameOf(id) });
+  const namesOf = (failed: ComparedDevice[]) =>
+    failed.map((device) => device.name).join(", ");
+  const softwareError = (failed: ComparedDevice[]) =>
+    t("deviceCompare.softwareNotLoaded", { hostnames: namesOf(failed) });
+  const patchError = (failed: ComparedDevice[]) =>
+    t("deviceCompare.patchesNotLoaded", { hostnames: namesOf(failed) });
+  const coverageText = (note: CoverageNote) => {
+    const hostname = note.device.name;
+    switch (note.kind) {
+      case "none":
+        return t("deviceCompare.noDataRecorded", { hostname });
+      case "outside":
+        return t("deviceCompare.noDataRecordedInRange", { hostname });
+      case "late":
+        return t("deviceCompare.dataStartsLater", {
+          hostname,
+          time: formatDateTime(note.since, effectiveTimezone),
+        });
+    }
+  };
+
+  const retryDevice = (id: string) => {
+    deviceReads.retry(id);
+    if (softwareReads.get(id).state === "error") softwareReads.retry(id);
+    if (patchReads.get(id).state === "error") patchReads.retry(id);
+  };
+
+  const canExport =
+    canCompare &&
+    !loadingDetails &&
+    softwareRead.state !== "loading" &&
+    patchRead.state !== "loading";
+
+  // The comparison below as text, section by section: both exports are written from this.
+  const buildReport = (): ReportSection[] => {
+    const columns = devices.map((device) => device.name);
+    const perDevice = (label: string, value: (device: ComparedDevice) => string) => [
+      label,
+      ...devices.map(value),
     ];
-    rows.push(header);
+    const sections: ReportSection[] = [];
+    if (failedIds.length > 0) {
+      sections.push({
+        title: t("deviceCompare.selectedDevices"),
+        rows: [],
+        notes: failedIds.map(deviceNotRead),
+      });
+    }
 
-    rows.push([
-      t("deviceCompare.csv.specs"),
-      t("deviceCompare.labels.os"),
-      ...selectedDevices.map(
-        (device) => `${osLabels[device.os]} ${device.osVersion}`,
+    sections.push({
+      title: t("deviceCompare.csv.specs"),
+      columns,
+      rows: [
+        ...(showOrganization
+          ? [
+              perDevice(
+                t("deviceCompare.labels.organization"),
+                (device) => device.orgName ?? "",
+              ),
+            ]
+          : []),
+        ...specRows.map((row) => perDevice(row.label, row.value)),
+      ],
+    });
+
+    const softwareTitle = t("deviceCompare.csv.software");
+    if (softwareRead.state === "error") {
+      sections.push({
+        title: softwareTitle,
+        rows: [],
+        notes: [softwareError(softwareRead.failed)],
+      });
+    } else if (software) {
+      sections.push(
+        software.empty
+          ? {
+              title: softwareTitle,
+              rows: [],
+              notes: [t("deviceCompare.noSoftwareRecorded")],
+            }
+          : {
+              title: softwareTitle,
+              rows: [
+                [
+                  t("deviceCompare.csv.common"),
+                  software.common.join("; ") ||
+                    t("deviceCompare.noSharedSoftwareDetected"),
+                ],
+                ...devices.map((device) => [
+                  t("deviceCompare.csv.uniqueToDevice", { hostname: device.name }),
+                  software.unique.get(device.id)?.join("; ") ||
+                    noUniqueSoftwareText(device),
+                ]),
+              ],
+            },
+      );
+    }
+
+    const patchTitle = t("deviceCompare.csv.patches");
+    if (patchRead.state === "error") {
+      sections.push({
+        title: patchTitle,
+        rows: [],
+        notes: [patchError(patchRead.failed)],
+      });
+    } else if (patchRows.length === 0) {
+      sections.push({
+        title: patchTitle,
+        rows: [],
+        notes: [t("deviceCompare.noPatchDataAvailable")],
+      });
+    } else {
+      const count = (status: string) => (device: ComparedDevice) =>
+        hasPatchData(device)
+          ? String(patchesWith(device, status).length)
+          : notReported;
+      sections.push({
+        title: patchTitle,
+        columns,
+        rows: [
+          ...Object.entries(patchStatusLabels)
+            // As on the cards: failed is counted only when a patch has failed.
+            .filter(
+              ([status]) =>
+                status !== "failed" ||
+                devices.some((device) => patchesWith(device, status).length > 0),
+            )
+            .map(([status, label]) => perDevice(label, count(status))),
+          ...patchRows.map((row) =>
+            perDevice(row.name, (device) =>
+              patchStatusLabel(row.statuses[device.id]),
+            ),
+          ),
+        ],
+      });
+    }
+
+    sections.push({
+      title: `${t("deviceCompare.csv.performance")}: ${t(/* i18n-dynamic */ `deviceCompare.labels.${metricKey}`)}, ${timeRangeLabels[timeRange]}`,
+      columns,
+      rows: performance.rows.map((row) =>
+        perDevice(formatDateTime(row.timestamp, effectiveTimezone), (device) =>
+          device.id in row ? formatPercent(row[device.id]) : "",
+        ),
       ),
-    ]);
-    rows.push([
-      t("deviceCompare.csv.specs"),
-      t("deviceCompare.labels.cpu"),
-      ...selectedDevices.map((device) => device.cpuModel || unknownLabel),
-    ]);
-    rows.push([
-      t("deviceCompare.csv.specs"),
-      t("deviceCompare.labels.ram"),
-      ...selectedDevices.map((device) => device.totalRam || unknownLabel),
-    ]);
-    rows.push([
-      t("deviceCompare.csv.specs"),
-      t("deviceCompare.labels.disk"),
-      ...selectedDevices.map((device) => device.diskTotal || unknownLabel),
-    ]);
-    rows.push([
-      t("deviceCompare.csv.specs"),
-      t("deviceCompare.labels.agentVersion"),
-      ...selectedDevices.map((device) => device.agentVersion || unknownLabel),
-    ]);
-
-    const commonSoftware = selectedDevices
-      .map((device) => device.software.map((item) => item.name))
-      .reduce<string[]>((acc, list, index) => {
-        if (index === 0) return list;
-        return acc.filter((item) => list.includes(item));
-      }, []);
-    rows.push([
-      t("deviceCompare.csv.software"),
-      t("deviceCompare.csv.common"),
-      commonSoftware.join("; "),
-    ]);
-    selectedDevices.forEach((device) => {
-      const unique = device.software
-        .map((item) => item.name)
-        .filter((name) => !commonSoftware.includes(name));
-      rows.push([
-        t("deviceCompare.csv.software"),
-        t("deviceCompare.csv.uniqueToDevice", {
-          hostname: device.hostname,
-        }),
-        unique.join("; "),
-      ]);
+      notes: performance.notes.map(coverageText),
     });
+    return sections;
+  };
 
-    selectedDevices.forEach((device) => {
-      const missing = device.patches
-        .filter((patch) => patch.status === "missing")
-        .map((patch) => patch.name);
-      rows.push([
-        t("deviceCompare.csv.patches"),
-        t("deviceCompare.csv.missingForDevice", {
-          hostname: device.hostname,
-        }),
-        missing.join("; "),
-      ]);
-    });
+  const noUniqueSoftwareText = (device: ComparedDevice) =>
+    softwareRead.state === "ready" &&
+    softwareRead.byDevice.get(device.id)?.length === 0
+      ? t("deviceCompare.noSoftwareRecordedOnDevice")
+      : t("deviceCompare.noUniqueSoftware");
 
-    const configKeys = Array.from(
-      new Set(selectedDevices.flatMap((device) => Object.keys(device.config))),
+  const handleExportCsv = () => {
+    if (!canExport) return;
+    const csv = buildCsv(
+      [
+        t("deviceCompare.csv.category"),
+        t("deviceCompare.csv.item"),
+        ...devices.map((device) => device.name),
+      ],
+      buildReport(),
     );
-    configKeys.forEach((key) => {
-      rows.push([
-        t("deviceCompare.csv.configuration"),
-        key,
-        ...selectedDevices.map((device) => device.config[key] ?? "-"),
-      ]);
-    });
-
-    // Neutralize spreadsheet-formula injection from agent-supplied fields
-    // (hostname/cpuModel/software/patch/config values) before quoting.
-    const csv = rows.map(csvRow).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
 
@@ -1018,32 +557,15 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   };
 
   const handleExportPdf = () => {
-    if (selectedDevices.length === 0) return;
-    const generatedDate = formatDateTime(
-      new Date().toISOString(),
-      effectiveTimezone,
+    if (!canExport) return;
+    const html = buildPdfHtml(
+      {
+        title: t("deviceCompare.deviceComparison"),
+        reportTitle: t("deviceCompare.report.title"),
+        generated: `${t("deviceCompare.report.generated")} ${formatDateTime(Date.now(), effectiveTimezone)}`,
+      },
+      buildReport(),
     );
-    const html = buildPdfHtml(selectedDevices, osLabels, generatedDate, {
-      title: t("deviceCompare.deviceComparison"),
-      reportTitle: t("deviceCompare.report.title"),
-      generated: t("deviceCompare.report.generated"),
-      specs: t("deviceCompare.csv.specs"),
-      spec: t("deviceCompare.spec"),
-      os: t("deviceCompare.labels.os"),
-      cpu: t("deviceCompare.labels.cpu"),
-      ram: t("deviceCompare.labels.ram"),
-      disk: t("deviceCompare.labels.disk"),
-      agentVersion: t("deviceCompare.labels.agentVersion"),
-      software: t("deviceCompare.csv.software"),
-      noSoftwareData: t("deviceCompare.report.noSoftwareData"),
-      patches: t("deviceCompare.csv.patches"),
-      missingForDevice: (hostname) =>
-        t("deviceCompare.csv.missingForDevice", { hostname }),
-      none: t("deviceCompare.values.none"),
-      configuration: t("deviceCompare.report.configuration"),
-      key: t("deviceCompare.key"),
-      unknown: unknownLabel,
-    });
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const blobUrl = URL.createObjectURL(blob);
     const printWindow = window.open(blobUrl, "_blank", "width=900,height=700");
@@ -1059,90 +581,6 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       printWindow.print();
     });
   };
-
-  const softwareComparison = useMemo(() => {
-    const namesByDevice = new Map<string, string[]>();
-    selectedDevices.forEach((device) => {
-      const names = Array.from(
-        new Set(device.software.map((item) => item.name)),
-      ).sort();
-      namesByDevice.set(device.id, names);
-    });
-
-    const deviceLists = Array.from(namesByDevice.values());
-    const common =
-      deviceLists.length > 0
-        ? deviceLists.reduce((acc, list, index) => {
-            if (index === 0) return list;
-            return acc.filter((item) => list.includes(item));
-          }, [] as string[])
-        : [];
-
-    const uniqueByDevice: Record<string, string[]> = {};
-    selectedDevices.forEach((device) => {
-      const names = namesByDevice.get(device.id) ?? [];
-      uniqueByDevice[device.id] = names.filter(
-        (name) => !common.includes(name),
-      );
-    });
-
-    return { common, uniqueByDevice };
-  }, [selectedDevices]);
-
-  const patchNames = useMemo(() => {
-    const set = new Set<string>();
-    selectedDevices.forEach((device) => {
-      device.patches.forEach((patch) => set.add(patch.name));
-    });
-    return Array.from(set);
-  }, [selectedDevices]);
-
-  const configRows = useMemo(() => {
-    const keys = Array.from(
-      new Set(selectedDevices.flatMap((device) => Object.keys(device.config))),
-    ).sort();
-    return keys
-      .map((key) => {
-        const values = selectedDevices.map(
-          (device) => device.config[key] ?? "-",
-        );
-        const isSame = values.every((value) => value === values[0]);
-        return { key, values, isSame };
-      })
-      .filter((row) => showAllConfig || !row.isSame);
-  }, [selectedDevices, showAllConfig]);
-
-  const metricsByDevice = useMemo(() => {
-    const result: Record<string, MetricPoint[]> = {};
-    selectedDevices.forEach((device) => {
-      const existing =
-        device.metrics.length > 0
-          ? device.metrics
-          : generateMetrics(device, timeRange);
-      const sliced = existing.slice(-timeRangeOptions[timeRange].count);
-      result[device.id] =
-        sliced.length > 0 ? sliced : generateMetrics(device, timeRange);
-    });
-    return result;
-  }, [selectedDevices, timeRange]);
-
-  const chartData = useMemo(() => {
-    if (selectedDevices.length === 0) return [];
-    const baseId = selectedDevices[0].id;
-    const timeline = metricsByDevice[baseId] ?? [];
-
-    return timeline.map((point, index) => {
-      const row: Record<string, string | number> = {
-        timestamp: point.timestamp,
-      };
-      selectedDevices.forEach((device) => {
-        const series = metricsByDevice[device.id] ?? [];
-        const value = series[index]?.[metricKey] ?? 0;
-        row[device.id] = value;
-      });
-      return row;
-    });
-  }, [selectedDevices, metricsByDevice, metricKey]);
 
   if (deviceOptions.state === 'loading' && deviceOptions.options.length === 0) {
     return (
@@ -1167,7 +605,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
           </h1>
           <p className="text-muted-foreground">
             {t(
-              "deviceCompare.compareHardwareSoftwarePatchesAndConfiguration",
+              "deviceCompare.compareHardwareSoftwarePatchesAndPerformance",
             )}{" "}
           </p>
         </div>
@@ -1175,7 +613,8 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
           <button
             type="button"
             onClick={handleExportPdf}
-            className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs hover:bg-muted"
+            disabled={!canExport}
+            className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs hover:bg-muted disabled:opacity-50"
           >
             <FileText className="h-4 w-4" />
             {t("deviceCompare.exportPdf")}{" "}
@@ -1183,7 +622,8 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs hover:bg-muted"
+            disabled={!canExport}
+            className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs hover:bg-muted disabled:opacity-50"
           >
             <FileDown className="h-4 w-4" />
             {t("deviceCompare.exportCsv")}{" "}
@@ -1326,31 +766,35 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               </div>
             ) : (
               <div className="space-y-2">
-                {selectedDevices.map((device) => (
-                  <div
-                    key={device.id}
-                    className="flex items-center justify-between rounded-md border px-3 py-2"
-                  >
-                    <div>
-                      <div className="text-sm font-medium">
-                        {device.hostname}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {osLabels[device.os]} {device.osVersion}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDevice(device.id)}
-                      className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      aria-label={t("deviceCompare.removeDevice", {
-                        hostname: device.hostname,
-                      })}
+                {selectedIds.map((id) => {
+                  const read = deviceReads.get(id);
+                  const name = read.state === "ready" ? read.data.name : nameOf(id);
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between rounded-md border px-3 py-2"
                     >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
+                      <div>
+                        <div className="text-sm font-medium">{name}</div>
+                        {read.state === "ready" && (
+                          <div className="text-xs text-muted-foreground">
+                            {specRows[0].value(read.data)}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDevice(id)}
+                        className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label={t("deviceCompare.removeDevice", {
+                          hostname: name,
+                        })}
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <div
@@ -1358,25 +802,28 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
             >
               {canCompare
                 ? t("deviceCompare.readyToCompare", {
-                    count: selectedIds.length,
+                    count: devices.length,
                   })
-                : t("deviceCompare.selectAtLeastTwoDevicesTo2")}
+                : selectedIds.length < 2
+                  ? t("deviceCompare.selectAtLeastTwoDevicesTo2")
+                  : loadingDetails
+                    ? t("deviceCompare.fetchingComparisonData")
+                    : t("deviceCompare.tooFewDevicesRead")}
             </div>
           </div>
         </div>
       </div>
 
-      {detailsError && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-          {detailsError}
-        </div>
-      )}
+      {failedIds.map((id) => (
+        <ReadError
+          key={id}
+          message={deviceNotRead(id)}
+          onRetry={() => retryDevice(id)}
+        />
+      ))}
 
       {loadingDetails && (
-        <div className="flex items-center gap-3 rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          {t("deviceCompare.fetchingComparisonData")}{" "}
-        </div>
+        <ReadProgress message={t("deviceCompare.fetchingComparisonData")} />
       )}
 
       {canCompare && (
@@ -1393,7 +840,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               </div>
               <span className="text-xs text-muted-foreground">
                 {t("deviceCompare.deviceCount", {
-                  count: selectedIds.length,
+                  count: devices.length,
                 })}
               </span>
             </div>
@@ -1402,46 +849,20 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                 <thead className="bg-muted/40">
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="py-2">{t("deviceCompare.spec")}</th>
-                    {selectedDevices.map((device) => (
+                    {devices.map((device) => (
                       <th key={device.id} className="py-2">
-                        {device.hostname}
+                        <DeviceCell device={device} />
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {[
-                    {
-                      label: t("deviceCompare.os"),
-                      value: (device: DeviceComparisonData) =>
-                        `${osLabels[device.os]} ${device.osVersion}`,
-                    },
-                    {
-                      label: t("deviceCompare.labels.cpu"),
-                      value: (device: DeviceComparisonData) =>
-                        device.cpuModel || unknownLabel,
-                    },
-                    {
-                      label: t("deviceCompare.labels.ram"),
-                      value: (device: DeviceComparisonData) =>
-                        device.totalRam || unknownLabel,
-                    },
-                    {
-                      label: t("deviceCompare.disk"),
-                      value: (device: DeviceComparisonData) =>
-                        device.diskTotal || unknownLabel,
-                    },
-                    {
-                      label: t("deviceCompare.agentVersion"),
-                      value: (device: DeviceComparisonData) =>
-                        device.agentVersion || unknownLabel,
-                    },
-                  ].map((row) => (
+                  {specRows.map((row) => (
                     <tr key={row.label} className="border-b last:border-0">
                       <td className="py-3 font-medium text-muted-foreground">
                         {row.label}
                       </td>
-                      {selectedDevices.map((device) => (
+                      {devices.map((device) => (
                         <td key={device.id} className="py-3">
                           {row.value(device)}
                         </td>
@@ -1463,51 +884,72 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                   {t("deviceCompare.commonPackagesAndSoftwareUniqueTo")}
                 </p>
               </div>
-              <span className="text-xs text-muted-foreground">
-                {softwareComparison.common.length}{" "}
-                {t("deviceCompare.commonApps")}
-              </span>
+              {software && (
+                <span className="text-xs text-muted-foreground">
+                  {software.common.length} {t("deviceCompare.commonApps")}
+                </span>
+              )}
             </div>
-            <div className="mt-4 grid gap-4 lg:grid-cols-3">
-              <div className="rounded-md border bg-muted/30 p-4">
-                <h3 className="text-sm font-semibold">
-                  {t("deviceCompare.commonSoftware")}
-                </h3>
-                {softwareComparison.common.length === 0 ? (
-                  <p className="mt-3 text-xs text-muted-foreground">
-                    {t("deviceCompare.noSharedSoftwareDetected")}
-                  </p>
-                ) : (
-                  <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                    {softwareComparison.common.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
-                )}
+            <div className="mt-4">
+              {softwareRead.state === "loading" && (
+                <ReadProgress message={t("deviceCompare.loadingSoftware")} />
+              )}
+              {softwareRead.state === "error" && (
+                <ReadError
+                  message={softwareError(softwareRead.failed)}
+                  onRetry={() =>
+                    softwareRead.failed.forEach(({ id }) => softwareReads.retry(id))
+                  }
+                />
+              )}
+              {software?.empty && (
+                <p className="text-sm text-muted-foreground">
+                  {t("deviceCompare.noSoftwareRecorded")}
+                </p>
+              )}
+            </div>
+            {software && !software.empty && (
+              <div className="grid gap-4 lg:grid-cols-3">
+                <div className="rounded-md border bg-muted/30 p-4">
+                  <h3 className="text-sm font-semibold">
+                    {t("deviceCompare.commonSoftware")}
+                  </h3>
+                  {software.common.length === 0 ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      {t("deviceCompare.noSharedSoftwareDetected")}
+                    </p>
+                  ) : (
+                    <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                      {software.common.map((name) => (
+                        <li key={name}>{name}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                {devices.map((device) => {
+                  const unique = software.unique.get(device.id) ?? [];
+                  return (
+                    <div key={device.id} className="rounded-md border p-4">
+                      <h3 className="text-sm font-semibold">
+                        {t("deviceCompare.uniqueTo")}{" "}
+                        <EntityLink kind="device" id={device.id} name={device.name} />
+                      </h3>
+                      {unique.length === 0 ? (
+                        <p className="mt-3 text-xs text-muted-foreground">
+                          {noUniqueSoftwareText(device)}
+                        </p>
+                      ) : (
+                        <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                          {unique.map((name) => (
+                            <li key={name}>{name}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              {selectedDevices.map((device) => {
-                const unique =
-                  softwareComparison.uniqueByDevice[device.id] ?? [];
-                return (
-                  <div key={device.id} className="rounded-md border p-4">
-                    <h3 className="text-sm font-semibold">
-                      {t("deviceCompare.uniqueTo")} {device.hostname}
-                    </h3>
-                    {unique.length === 0 ? (
-                      <p className="mt-3 text-xs text-muted-foreground">
-                        {t("deviceCompare.noUniqueSoftware")}
-                      </p>
-                    ) : (
-                      <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                        {unique.map((name) => (
-                          <li key={name}>{name}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            )}
           </div>
 
           <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -1520,177 +962,113 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                   {t("deviceCompare.trackMissingAndInstalledPatchesPer")}
                 </p>
               </div>
-              <span className="text-xs text-muted-foreground">
-                {patchNames.length} {t("deviceCompare.patchesTracked")}
-              </span>
+              {patchRead.state === "ready" && (
+                <span className="text-xs text-muted-foreground">
+                  {patchRows.length} {t("deviceCompare.patchesTracked")}
+                </span>
+              )}
             </div>
-            <div className="mt-4 grid gap-4 lg:grid-cols-3">
-              {selectedDevices.map((device) => {
-                const installed = device.patches.filter(
-                  (patch) => patch.status === "installed",
-                ).length;
-                const missing = device.patches.filter(
-                  (patch) => patch.status === "missing",
-                ).length;
-                const pending = device.patches.filter(
-                  (patch) => patch.status === "pending",
-                ).length;
-                return (
-                  <div key={device.id} className="rounded-md border p-4">
-                    <h3 className="text-sm font-semibold">{device.hostname}</h3>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                      <div className="rounded-md bg-emerald-500/10 px-2 py-1 text-emerald-700">
-                        {installed} {t("deviceCompare.installed")}
-                      </div>
-                      <div className="rounded-md bg-amber-500/10 px-2 py-1 text-amber-700">
-                        {pending} {t("deviceCompare.pending")}
-                      </div>
-                      <div className="rounded-md bg-red-500/10 px-2 py-1 text-red-700">
-                        {missing} {t("deviceCompare.missing")}
-                      </div>
-                    </div>
-                    <div className="mt-3 text-xs text-muted-foreground">
-                      {t("deviceCompare.missing2")}{" "}
-                      {device.patches
-                        .filter((patch) => patch.status === "missing")
-                        .map((patch) => patch.name)
-                        .join(", ") || t("deviceCompare.values.none")}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="mt-6 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40">
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2">{t("deviceCompare.patch")}</th>
-                    {selectedDevices.map((device) => (
-                      <th key={device.id} className="py-2">
-                        {device.hostname}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {patchNames.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={selectedDevices.length + 1}
-                        className="py-4 text-center text-sm text-muted-foreground"
-                      >
-                        {t("deviceCompare.noPatchDataAvailable")}{" "}
-                      </td>
-                    </tr>
-                  ) : (
-                    patchNames.map((patch) => (
-                      <tr key={patch} className="border-b last:border-0">
-                        <td className="py-3 font-medium text-muted-foreground">
-                          {patch}
-                        </td>
-                        {selectedDevices.map((device) => {
-                          const status = getPatchStatus(device.patches, patch);
-                          const statusLabel =
-                            status === "installed"
-                              ? t("deviceCompare.installed2")
-                              : status === "missing"
-                                ? t("deviceCompare.missing3")
-                                : status === "pending"
-                                  ? t("deviceCompare.pending2")
-                                  : t("deviceCompare.unknown");
-                          const statusStyle =
-                            status === "installed"
-                              ? "text-emerald-700"
-                              : status === "missing"
-                                ? "text-red-700"
-                                : status === "pending"
-                                  ? "text-amber-700"
-                                  : "text-muted-foreground";
-
-                          return (
-                            <td
-                              key={device.id}
-                              className={`py-3 ${statusStyle}`}
-                            >
-                              {statusLabel}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="rounded-lg border bg-card p-6 shadow-xs">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold">
-                  {t("deviceCompare.configurationDiff")}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  {t("deviceCompare.compareConfigurationValuesAcrossDevices")}
-                </p>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={showAllConfig}
-                  onChange={(event) => setShowAllConfig(event.target.checked)}
-                  className="h-4 w-4 rounded border"
+            <div className="mt-4">
+              {patchRead.state === "loading" && (
+                <ReadProgress message={t("deviceCompare.loadingPatches")} />
+              )}
+              {patchRead.state === "error" && (
+                <ReadError
+                  message={patchError(patchRead.failed)}
+                  onRetry={() =>
+                    patchRead.failed.forEach(({ id }) => patchReads.retry(id))
+                  }
                 />
-                {t("deviceCompare.showAllKeys")}{" "}
-              </label>
+              )}
+              {patchRead.state === "ready" && patchRows.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {t("deviceCompare.noPatchDataAvailable")}
+                </p>
+              )}
             </div>
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40">
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2">{t("deviceCompare.key")}</th>
-                    {selectedDevices.map((device) => (
-                      <th key={device.id} className="py-2">
-                        {device.hostname}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {configRows.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={selectedDevices.length + 1}
-                        className="py-4 text-center text-sm text-muted-foreground"
-                      >
-                        {t(
-                          "deviceCompare.noConfigurationDifferencesDetected",
-                        )}{" "}
-                      </td>
-                    </tr>
-                  ) : (
-                    configRows.map((row) => (
-                      <tr
-                        key={row.key}
-                        className={`border-b last:border-0 ${row.isSame ? "" : "bg-muted/30"}`}
-                      >
-                        <td className="py-3 font-medium text-muted-foreground">
-                          {row.key}
-                        </td>
-                        {row.values.map((value, index) => (
-                          <td
-                            key={`${row.key}-${selectedDevices[index].id}`}
-                            className="py-3"
-                          >
-                            {value}
-                          </td>
+            {patchRows.length > 0 && (
+              <>
+                <div className="grid gap-4 lg:grid-cols-3">
+                  {devices.map((device) => {
+                    const failed = patchesWith(device, "failed").length;
+                    return (
+                      <div key={device.id} className="rounded-md border p-4">
+                        <h3 className="text-sm font-semibold">
+                          <EntityLink kind="device" id={device.id} name={device.name} />
+                        </h3>
+                        {hasPatchData(device) ? (
+                          <>
+                            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                              <div className="rounded-md bg-emerald-500/10 px-2 py-1 text-emerald-700">
+                                {patchesWith(device, "installed").length}{" "}
+                                {t("deviceCompare.installed")}
+                              </div>
+                              <div className="rounded-md bg-amber-500/10 px-2 py-1 text-amber-700">
+                                {patchesWith(device, "pending").length}{" "}
+                                {t("deviceCompare.pending")}
+                              </div>
+                              <div className="rounded-md bg-red-500/10 px-2 py-1 text-red-700">
+                                {patchesWith(device, "missing").length}{" "}
+                                {t("deviceCompare.missing")}
+                              </div>
+                              {failed > 0 && (
+                                <div className="rounded-md bg-red-500/10 px-2 py-1 text-red-700">
+                                  {failed} {t("deviceCompare.failed")}
+                                </div>
+                              )}
+                            </div>
+                            <div className="mt-3 text-xs text-muted-foreground">
+                              {t("deviceCompare.missing2")}{" "}
+                              {patchesWith(device, "missing")
+                                .map((row) => row.name)
+                                .join(", ") || t("deviceCompare.values.none")}
+                            </div>
+                          </>
+                        ) : (
+                          <p className="mt-3 text-xs text-muted-foreground">
+                            {t("deviceCompare.noPatchDataAvailable")}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-6 overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40">
+                      <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="py-2">{t("deviceCompare.patch")}</th>
+                        {devices.map((device) => (
+                          <th key={device.id} className="py-2">
+                            <DeviceCell device={device} />
+                          </th>
                         ))}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {patchRows.map((row) => (
+                        <tr key={row.id} className="border-b last:border-0">
+                          <td className="py-3 font-medium text-muted-foreground">
+                            {row.name}
+                          </td>
+                          {devices.map((device) => {
+                            const status = row.statuses[device.id];
+                            return (
+                              <td
+                                key={device.id}
+                                className={`py-3 ${patchStatusStyles[status ?? ""] ?? "text-muted-foreground"}`}
+                              >
+                                {patchStatusLabel(status)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -1731,34 +1109,39 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                   }
                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
-                  {Object.entries(timeRangeOptions).map(([value]) => (
+                  {TIME_RANGES.map((value) => (
                     <option key={value} value={value}>
-                      {timeRangeLabels[value as TimeRange]}
+                      {timeRangeLabels[value]}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
             <div className="mt-6 h-80">
-              {chartData.length === 0 ? (
+              {performance.rows.length === 0 ? (
                 <div className="flex h-full items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
                   {t("deviceCompare.noPerformanceDataAvailable")}{" "}
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData}>
+                  <LineChart data={performance.rows}>
                     <CartesianGrid
                       strokeDasharray="3 3"
                       className="stroke-muted"
                     />
                     <XAxis
                       dataKey="timestamp"
+                      type="number"
+                      scale="time"
+                      domain={[performance.from, performance.to]}
+                      ticks={Array.from(
+                        { length: 7 },
+                        (_, index) =>
+                          performance.from +
+                          (index * (performance.to - performance.from)) / 6,
+                      )}
                       tickFormatter={(value) =>
-                        formatTimestamp(
-                          value as string,
-                          timeRange,
-                          effectiveTimezone,
-                        )
+                        formatTimestamp(Number(value), timeRange, effectiveTimezone)
                       }
                       tick={{ fontSize: 12 }}
                       className="text-muted-foreground"
@@ -1773,30 +1156,25 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                     <Tooltip
                       wrapperClassName="chart-tooltip"
                       labelFormatter={(value) =>
-                        formatDateTime(String(value), effectiveTimezone)
+                        formatDateTime(Number(value), effectiveTimezone)
                       }
                       formatter={(value, name) => [
-                        `${value}%`,
+                        formatPercent(Number(value)),
                         name,
                       ]}
                     />
-                    <Legend
-                      formatter={(value) => {
-                        const device = selectedDevices.find(
-                          (item) => item.id === value,
-                        );
-                        return device?.hostname ?? value;
-                      }}
-                    />
-                    {selectedDevices.map((device, index) => (
+                    <Legend />
+                    {chartLines.map((line) => (
                       <Line
-                        key={device.id}
+                        key={line.key}
                         type="monotone"
-                        dataKey={device.id}
-                        stroke={metricColors[index % metricColors.length]}
+                        dataKey={line.value}
+                        stroke={line.color}
                         strokeWidth={2}
-                        dot={false}
-                        name={device.hostname}
+                        connectNulls
+                        dot={line.isSingleSample}
+                        name={line.device.name}
+                        legendType={line.isFirst ? "line" : "none"}
                         activeDot={{ r: 4 }}
                       />
                     ))}
@@ -1804,14 +1182,23 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                 </ResponsiveContainer>
               )}
             </div>
+            {performance.notes.length > 0 && (
+              <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                {performance.notes.map((note) => (
+                  <li key={note.device.id}>{coverageText(note)}</li>
+                ))}
+              </ul>
+            )}
           </div>
         </>
       )}
 
-      {!canCompare && (
+      {!canCompare && !(selectedIds.length >= 2 && loadingDetails) && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-700">
           <AlertTriangle className="mt-0.5 h-4 w-4" />
-          {t("deviceCompare.selectAtLeastTwoDevicesTo3")}{" "}
+          {selectedIds.length < 2
+            ? t("deviceCompare.selectAtLeastTwoDevicesTo3")
+            : t("deviceCompare.tooFewDevicesRead")}
         </div>
       )}
     </div>

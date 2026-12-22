@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Cihaz sınıfına göre filtrele"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Cihazlar yüklenemedi",
     "failedToLoadDeviceDetails": "Cihaz ayrıntıları yüklenemedi",
     "loadingDevices": "Cihazlar yükleniyor...",
     "deviceComparison": "Cihaz Karşılaştırması",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Filonuz genelinde donanım, yazılım, yamalar ve yapılandırmaları karşılaştırın.",
     "exportPdf": "PDF'yi dışa aktar",
     "exportCsv": "CSV'yi dışa aktar",
     "linkCopied": "Bağlantı kopyalandı",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Karşılaştırma verileri getiriliyor...",
     "specsAtAGlance": "Bir bakışta teknik özellikler",
     "sideBySideHardwareAndAgent": "Yan yana donanım ve temsilci ayrıntıları.",
-    "devices": "cihazlar",
     "spec": "Özellik",
     "os": "İşletim Sistemi",
     "disk": "Disk",
@@ -800,12 +797,6 @@
     "installed2": "Yüklendi",
     "missing3": "Eksik",
     "pending2": "Beklemede",
-    "unknown": "Bilinmiyor",
-    "configurationDiff": "Yapılandırma farkı",
-    "compareConfigurationValuesAcrossDevices": "Cihazlar arasındaki yapılandırma değerlerini karşılaştırın.",
-    "showAllKeys": "Tüm tuşları göster",
-    "key": "Anahtar",
-    "noConfigurationDifferencesDetected": "Hiçbir yapılandırma farklılığı algılanmadı.",
     "performanceComparison": "Performans karşılaştırması",
     "compareCpuRamAndDiskUtilization": "CPU, RAM ve disk kullanım eğilimlerini karşılaştırın.",
     "noPerformanceDataAvailable": "Performans verisi yok.",
@@ -818,17 +809,8 @@
     "deviceCount": "{{count}} cihazlar",
     "deviceCount_one": "{{count}} cihaz",
     "deviceCount_other": "{{count}} cihazlar",
-    "errors": {
-      "fetchDevices": "Cihazlar getirilemedi",
-      "fetchDevice": "Cihaz getirilemedi",
-      "unexpectedResponse": "Beklenmeyen yanıt",
-      "detailsCount": "{{count}} cihazlara ilişkin ayrıntılar yüklenemedi",
-      "detailsCount_one": "{{count}} cihazının ayrıntıları yüklenemedi",
-      "detailsCount_other": "{{count}} cihazlara ilişkin ayrıntılar yüklenemedi"
-    },
     "values": {
       "device": "Cihaz",
-      "patch": "Yama",
       "unknown": "Bilinmiyor",
       "none": "Hiçbiri"
     },
@@ -853,11 +835,10 @@
       "24h": "Son 24 saat"
     },
     "labels": {
-      "os": "İşletim Sistemi",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disk",
-      "agentVersion": "Temsilci Sürümü"
+      "organization": "Organizasyon"
     },
     "csv": {
       "category": "Kategori",
@@ -867,17 +848,29 @@
       "common": "Ortak",
       "uniqueToDevice": "{{hostname}}'ye özel",
       "patches": "Yamalar",
-      "missingForDevice": "{{hostname}} eksik",
-      "configuration": "Yapılandırma",
-      "filename": "cihaz karşılaştırması-{{timestamp}}.csv"
+      "filename": "cihaz karşılaştırması-{{timestamp}}.csv",
+      "performance": "Performans"
     },
     "report": {
       "title": "Cihaz Karşılaştırma Raporu",
-      "generated": "Oluşturuldu",
-      "noSoftwareData": "Yazılım verisi yok",
-      "configuration": "Yapılandırma"
+      "generated": "Oluşturuldu"
     },
-    "timeRangeSelectLabel": "Zaman aralığı"
+    "timeRangeSelectLabel": "Zaman aralığı",
+    "compareHardwareSoftwarePatchesAndPerformance": "Filonuz genelinde donanım, yazılım, yamalar ve performansı karşılaştırın.",
+    "notReported": "Bildirilmedi",
+    "failed": "başarısız",
+    "failed2": "Başarısız",
+    "loadingSoftware": "Yazılımlar yükleniyor...",
+    "loadingPatches": "Yamalar yükleniyor...",
+    "noSoftwareRecorded": "Bu cihazlar için kayıtlı yazılım yok.",
+    "noSoftwareRecordedOnDevice": "Kayıtlı yazılım yok.",
+    "deviceNotRead": "{{hostname}} okunamadı ve karşılaştırmanın dışında bırakıldı.",
+    "tooFewDevicesRead": "Seçilen cihazlardan ikiden azı okunabildi, bu nedenle karşılaştırılacak bir şey yok.",
+    "softwareNotLoaded": "Şu cihazların yazılımları yüklenemedi: {{hostnames}}.",
+    "patchesNotLoaded": "Şu cihazların yamaları yüklenemedi: {{hostnames}}.",
+    "noDataRecorded": "{{hostname}}: kaydedilmiş veri yok.",
+    "noDataRecordedInRange": "{{hostname}}: bu aralıkta kaydedilmiş veri yok.",
+    "dataStartsLater": "{{hostname}}: kullanılabilir veriler {{time}} tarihinde, yani bu aralığın başlangıcından sonra başlıyor."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Uyumluluk durumu yüklenemedi",

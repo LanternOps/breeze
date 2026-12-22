@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Filtrer par classe de dispositif"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Impossible de charger les appareils",
     "failedToLoadDeviceDetails": "Impossible de charger les détails de l’appareil",
     "loadingDevices": "Chargement des dispositifs...",
     "deviceComparison": "Comparaison des dispositifs",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Comparez matériel, logiciel, correctifs et configurations à travers votre flotte.",
     "exportPdf": "Exporter au format PDF",
     "exportCsv": "Exporter au format CSV",
     "linkCopied": "Lien copié",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Récupération des données de comparaison...",
     "specsAtAGlance": "Caractéristiques en un coup d’œil",
     "sideBySideHardwareAndAgent": "Détails côté à côte sur le matériel et les agents.",
-    "devices": "Dispositifs",
     "spec": "Caractéristiques",
     "os": "OS",
     "disk": "Disque",
@@ -800,12 +797,6 @@
     "installed2": "Installé",
     "missing3": "Manquants",
     "pending2": "En attente",
-    "unknown": "Inconnu",
-    "configurationDiff": "Diff de configuration",
-    "compareConfigurationValuesAcrossDevices": "Comparez les valeurs de configuration entre les appareils.",
-    "showAllKeys": "Afficher toutes les clés",
-    "key": "Clé",
-    "noConfigurationDifferencesDetected": "Aucune différence de configuration détectée.",
     "performanceComparison": "Comparaison des performances",
     "compareCpuRamAndDiskUtilization": "Comparez CPU, RAM et les tendances d’utilisation des disques.",
     "noPerformanceDataAvailable": "Aucune donnée de performance disponible.",
@@ -818,17 +809,8 @@
     "deviceCount": "{{count}} dispositifs",
     "deviceCount_one": "dispositif {{count}}",
     "deviceCount_other": "{{count}} dispositifs",
-    "errors": {
-      "fetchDevices": "Impossible de récupérer les appareils",
-      "fetchDevice": "Impossible de récupérer l’appareil",
-      "unexpectedResponse": "Réponse inattendue",
-      "detailsCount": "Impossible de charger les détails pour {{count}} appareils",
-      "detailsCount_one": "Impossible de charger les détails de {{count}} appareil",
-      "detailsCount_other": "Impossible de charger les détails pour {{count}} appareils"
-    },
     "values": {
       "device": "Dispositif",
-      "patch": "Correctif",
       "unknown": "Inconnu",
       "none": "Aucun"
     },
@@ -853,11 +835,10 @@
       "24h": "Dernières 24 heures"
     },
     "labels": {
-      "os": "OS",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disque",
-      "agentVersion": "Version de l’agent"
+      "organization": "Organisation"
     },
     "csv": {
       "category": "Catégorie",
@@ -867,17 +848,29 @@
       "common": "Commun",
       "uniqueToDevice": "Unique à {{hostname}}",
       "patches": "Correctifs",
-      "missingForDevice": "{{hostname}} manquante",
-      "configuration": "Configuration",
-      "filename": "device-comparison-{{timestamp}}.csv"
+      "filename": "device-comparison-{{timestamp}}.csv",
+      "performance": "Performances"
     },
     "report": {
       "title": "Rapport de comparaison des appareils",
-      "generated": "Généré",
-      "noSoftwareData": "Aucune donnée logicielle",
-      "configuration": "Configuration"
+      "generated": "Généré"
     },
-    "timeRangeSelectLabel": "Plage de temps"
+    "timeRangeSelectLabel": "Plage de temps",
+    "compareHardwareSoftwarePatchesAndPerformance": "Comparez le matériel, les logiciels, les correctifs et les performances de toute votre flotte.",
+    "notReported": "Non rapporté",
+    "failed": "en échec",
+    "failed2": "En échec",
+    "loadingSoftware": "Chargement des logiciels...",
+    "loadingPatches": "Chargement des correctifs...",
+    "noSoftwareRecorded": "Aucun logiciel enregistré pour ces appareils.",
+    "noSoftwareRecordedOnDevice": "Aucun logiciel enregistré.",
+    "deviceNotRead": "{{hostname}} n’a pas pu être lu et est exclu de la comparaison.",
+    "tooFewDevicesRead": "Moins de deux des appareils sélectionnés ont pu être lus ; il n’y a donc rien à comparer.",
+    "softwareNotLoaded": "Impossible de charger les logiciels de {{hostnames}}.",
+    "patchesNotLoaded": "Impossible de charger les correctifs de {{hostnames}}.",
+    "noDataRecorded": "{{hostname}} : aucune donnée enregistrée.",
+    "noDataRecordedInRange": "{{hostname}} : aucune donnée enregistrée sur cette période.",
+    "dataStartsLater": "{{hostname}} : les données disponibles commencent le {{time}}, après le début de cette période."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Impossible de charger le statut de conformité",
