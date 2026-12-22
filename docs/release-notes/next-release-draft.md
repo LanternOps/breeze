@@ -117,6 +117,7 @@ Lab checks owed before the next tag:
 - **The Pax8 page lists every subscription.** It showed the first 100 and, with an organization selected, only that organization's. It now has a search, pages and a count over all subscriptions of the partner, and says when they could not be loaded. API: `GET /pax8/subscriptions` accepts `search` and `page` and returns `pagination`.
 - **Connection health says what it covers.** "All connections are healthy" now reads "No problems in the connections you can see".
 - **Backup providers: one failed customer list no longer hides the others.** Each connection shows its own customers, or its own error with **Retry**.
+- **Microsoft 365: Retest reports the result.** A retest of the read-only connection that ends with a connection that still needs attention says so, instead of "Connection retest completed."
 
 ## Migrations
 

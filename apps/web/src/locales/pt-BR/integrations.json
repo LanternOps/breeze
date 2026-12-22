@@ -64,7 +64,8 @@
       "syncNow": "Sincronizar agora",
       "syncFailed": "Não foi possível solicitar a sincronização do locatário.",
       "syncSucceeded": "Sincronização do locatário solicitada.",
-      "connectTenant": "Conectar locatário"
+      "connectTenant": "Conectar locatário",
+      "retestNeedsAttention": "O novo teste foi concluído, mas a conexão ainda precisa de atenção."
     },
     "sync": {
       "lastSynced": "Última sincronização {{relative}}",

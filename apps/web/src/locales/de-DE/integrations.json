@@ -64,7 +64,8 @@
       "syncNow": "Jetzt synchronisieren",
       "syncFailed": "Die Mandantensynchronisierung konnte nicht angefordert werden.",
       "syncSucceeded": "Mandantensynchronisierung angefordert.",
-      "connectTenant": "Mandanten verbinden"
+      "connectTenant": "Mandanten verbinden",
+      "retestNeedsAttention": "Die erneute Prüfung ist abgeschlossen, aber die Verbindung erfordert weiterhin Aufmerksamkeit."
     },
     "sync": {
       "lastSynced": "Zuletzt synchronisiert {{relative}}",

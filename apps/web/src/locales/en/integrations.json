@@ -64,7 +64,8 @@
       "syncNow": "Sync now",
       "syncFailed": "Tenant sync could not be requested.",
       "syncSucceeded": "Tenant sync requested.",
-      "connectTenant": "Connect tenant"
+      "connectTenant": "Connect tenant",
+      "retestNeedsAttention": "Retest finished, but the connection still needs attention."
     },
     "sync": {
       "lastSynced": "Last synced {{relative}}",

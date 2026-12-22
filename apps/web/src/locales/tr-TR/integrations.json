@@ -64,7 +64,8 @@
       "syncNow": "Şimdi eşitle",
       "syncFailed": "Kiracı eşitlemesi istenemedi.",
       "syncSucceeded": "Kiracı eşitlemesi istendi.",
-      "connectTenant": "Kiracıyı bağla"
+      "connectTenant": "Kiracıyı bağla",
+      "retestNeedsAttention": "Yeniden test tamamlandı, ancak bağlantı hâlâ dikkat gerektiriyor."
     },
     "sync": {
       "lastSynced": "Son eşitleme {{relative}}",

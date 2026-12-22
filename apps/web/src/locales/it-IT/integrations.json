@@ -64,7 +64,8 @@
       "syncNow": "Sincronizza ora",
       "syncFailed": "Non è stato possibile richiedere la sincronizzazione del tenant.",
       "syncSucceeded": "Sincronizzazione del tenant richiesta.",
-      "connectTenant": "Collega tenant"
+      "connectTenant": "Collega tenant",
+      "retestNeedsAttention": "Nuovo test completato, ma la connessione richiede ancora attenzione."
     },
     "sync": {
       "lastSynced": "Ultima sincronizzazione {{relative}}",

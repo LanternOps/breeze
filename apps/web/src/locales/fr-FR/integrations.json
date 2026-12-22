@@ -64,7 +64,8 @@
       "syncNow": "Synchroniser maintenant",
       "syncFailed": "Impossible de demander la synchronisation du locataire.",
       "syncSucceeded": "Synchronisation du locataire demandée.",
-      "connectTenant": "Connecter le locataire"
+      "connectTenant": "Connecter le locataire",
+      "retestNeedsAttention": "Le nouveau test est terminé, mais la connexion nécessite toujours votre attention."
     },
     "sync": {
       "lastSynced": "Dernière synchronisation {{relative}}",

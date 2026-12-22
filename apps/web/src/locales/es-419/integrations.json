@@ -64,7 +64,8 @@
       "syncNow": "Sincronizar ahora",
       "syncFailed": "No se pudo solicitar la sincronización del inquilino.",
       "syncSucceeded": "Sincronización del inquilino solicitada.",
-      "connectTenant": "Conectar inquilino"
+      "connectTenant": "Conectar inquilino",
+      "retestNeedsAttention": "La nueva prueba finalizó, pero la conexión todavía requiere atención."
     },
     "sync": {
       "lastSynced": "Última sincronización {{relative}}",
