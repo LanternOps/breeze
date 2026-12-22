@@ -2215,6 +2215,33 @@ async function listStorageIdentityGroups(
 }
 
 /**
+ * Whether any organization holds a record that makes `snapshotId` more than an
+ * abandoned folder: a live snapshot row anywhere, or a retirement row of an
+ * organization other than `orgId` (its own retirements are what allows the
+ * delete).
+ *
+ * Moving a device, or merging an organization, restamps the org_id of its
+ * snapshot and retirement rows. When that happens after a run read the owner
+ * map (once, at its start) and before a unit read its own org's rows, neither
+ * read shows the new owner: the snapshots look abandoned, are not marked, and
+ * neither are the files they use in older snapshots' folders. Such a move has
+ * always committed by the time the unit has read its rows, so a read after
+ * that sees the record. (loadIdentityGcState reads live rows before retired
+ * ones, so a move between those two leaves a snapshot marked, never the
+ * reverse.) One statement, so a snapshot being retired between two
+ * reads cannot be missed.
+ */
+async function recordedByAnyOrg(snapshotId: string, orgId: string | undefined): Promise<boolean> {
+  const rows = await withSystemDbAccessContext(() => db.execute(sql`
+    SELECT 1 FROM backup_snapshots WHERE snapshot_id = ${snapshotId}
+    UNION ALL
+    SELECT 1 FROM backup_snapshot_retirements WHERE snapshot_id = ${snapshotId} AND org_id IS DISTINCT FROM ${orgId ?? null}::uuid
+    LIMIT 1
+  `));
+  return (rows as unknown as unknown[]).length > 0;
+}
+
+/**
  * One (identity, org) unit's storage view under one key root. `key` is the
  * physical identity; `skipSetKey` names its failed-delete skip set (the
  * identity alone for the legacy root, as it always has been, so existing
@@ -2456,7 +2483,17 @@ async function sweepStorageIdentity(
     return kept;
   }
 
-  async function deleteAndCharge(selected: BackupObjectListing[]): Promise<string[]> {
+  // `unrecordedId`: this org holds no record of the folder being deleted.
+  // That is only what this unit read when it started, so confirm that no org
+  // holds one now (see recordedByAnyOrg).
+  async function deleteAndCharge(selected: BackupObjectListing[], unrecordedId?: string): Promise<string[]> {
+    if (unrecordedId !== undefined && selected.length > 0 && await recordedByAnyOrg(unrecordedId, identity.orgId)) {
+      console.warn(
+        `[BackupGC] identity ${identity.label}: snapshot ${unrecordedId} kept — another organization now has a record of it ` +
+        '(its device or organization moved during this run)',
+      );
+      return [];
+    }
     const result = await deleteSelectedCandidates(identity, await dropNewlyFenced(selected));
     deleted += result.deletedKeys.length;
     remaining -= result.attempted;
@@ -2508,7 +2545,7 @@ async function sweepStorageIdentity(
       logGroupChanged(snapshotId, 'gained a recent or unknown-age object');
       return;
     }
-    await deleteAndCharge(candidates.selected());
+    await deleteAndCharge(candidates.selected(), snapshotId);
     warnIfCandidateBufferCapped(snapshotId, groupCap, remainingAtGroupStart, candidates);
   }
 
@@ -2518,6 +2555,7 @@ async function sweepStorageIdentity(
   // non-live in one phase. Never sets swept_at itself.
   async function reclaimUnrooted(snapshotId: string, summary: BackupGcSnapshotSummary, liveSet: LiveKeySet): Promise<void> {
     const manifestKey = backupSnapshotManifestKey(snapshotId);
+    const unrecordedId = retiredSnapshotIds.has(snapshotId) ? undefined : snapshotId;
     const remainingAtGroupStart = remaining;
     const groupCap = candidateBufferCap(remaining);
     const candidates = new OldestFirstCandidates(groupCap, skipSet);
@@ -2536,7 +2574,7 @@ async function sweepStorageIdentity(
     }
 
     const selected = candidates.selected();
-    const deletedKeys = await deleteAndCharge(selected);
+    const deletedKeys = await deleteAndCharge(selected, unrecordedId);
     warnIfCandidateBufferCapped(snapshotId, groupCap, remainingAtGroupStart, candidates);
 
     if (!current.manifestItem) return; // manifest-less remnant — nothing further to gate
@@ -2552,7 +2590,7 @@ async function sweepStorageIdentity(
     if (remainingNonManifest === 0 && !liveSet.has(manifestKey) && remaining > 0) {
       const manifestCandidate = new OldestFirstCandidates(candidateBufferCap(remaining), skipSet);
       manifestCandidate.offer(current.manifestItem);
-      await deleteAndCharge(manifestCandidate.selected());
+      await deleteAndCharge(manifestCandidate.selected(), unrecordedId);
     }
   }
 
