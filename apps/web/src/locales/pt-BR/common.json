@@ -3231,5 +3231,37 @@
       "unknown": "Desconhecido",
       "none": "Nenhum"
     }
+  },
+  "filterBar": {
+    "addFilter": "Adicionar filtro",
+    "advanced": "Avançado",
+    "clear": "Limpar filtros",
+    "filters": "Filtros",
+    "filtersActive_one": "Filtros ({{formatted}} ativo)",
+    "filtersActive_other": "Filtros ({{formatted}} ativos)",
+    "quickFilters": "Filtros rápidos",
+    "scrollLeft": "Rolar filtros para a esquerda",
+    "scrollRight": "Rolar filtros para a direita",
+    "remove": "Remover filtro: {{filter}}",
+    "operator": "Como {{field}} é comparado",
+    "or": "ou",
+    "values_one": "{{formatted}} valor",
+    "values_other": "{{formatted}} valores",
+    "nested_one": "Grupo com {{formatted}} condição",
+    "nested_other": "Grupo com {{formatted}} condições",
+    "openInAdvanced": "Abrir em Avançado",
+    "notApplied": "{{field}}: ainda sem valor",
+    "unknownField": "Campo desconhecido: {{field}}",
+    "refused": "Não disponível aqui:",
+    "announce": {
+      "added": "Filtro adicionado: {{filter}}",
+      "removed": "Filtro removido",
+      "cleared": "Filtros limpos"
+    },
+    "unreadable": {
+      "title": "O filtro deste link não pode ser aplicado aqui",
+      "description": "Nada foi carregado, para não mostrar linhas que o filtro exclui. Limpe-o para carregar a lista ou defina um novo filtro.",
+      "chip": "Não é possível ler o filtro"
+    }
   }
 }

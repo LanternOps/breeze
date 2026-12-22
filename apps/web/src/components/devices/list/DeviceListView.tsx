@@ -993,6 +993,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           onListFiltersChange={(next) => api.setSearch(next.search)}
           hiddenFields={hiddenFields}
           quickFilters={quickFilters}
+          unreadable={api.unreadable}
           {...toolbarOptions}
         />
       </div>

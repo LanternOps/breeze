@@ -64,6 +64,8 @@ export interface DeviceFilterToolbarProps {
   deviceClass?: DeviceClassFilter;
   // Field keys the Add filter picker leaves out (an org-pinned list: orgId).
   hiddenFields?: readonly string[];
+  // The link's filter cannot be read: `value` is null, but the default group must not replace it.
+  unreadable?: boolean;
   // The page's own one-click filters, in place of the standard set.
   quickFilters?: readonly QuickFilter[];
 }
@@ -294,6 +296,7 @@ export function DeviceFilterToolbar({
   deviceClass,
   hiddenFields,
   quickFilters,
+  unreadable,
 }: DeviceFilterToolbarProps) {
   const { t } = useTranslation("devices");
   const fieldLookup = useFilterFieldLookup();
@@ -680,6 +683,7 @@ export function DeviceFilterToolbar({
             onApply={rawOnChange}
             onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}
             ruleBlockedReason={usesPageFields ? t("deviceGroupMenu.saveAsGroupPageFields") : undefined}
+            unreadable={unreadable}
             reloadKey={groupsReloadKey}
           />
 

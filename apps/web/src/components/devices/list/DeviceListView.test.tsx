@@ -38,17 +38,20 @@ vi.mock('../DeviceFilterToolbar', () => ({
     listFilters,
     onListFiltersChange,
     hiddenFields,
+    unreadable,
   }: {
     value: FilterConditionGroup | null;
     onChange: (next: FilterConditionGroup | null) => void;
     listFilters: { search: string };
     onListFiltersChange: (next: { search: string }) => void;
     hiddenFields?: readonly string[];
+    unreadable?: boolean;
   }) => (
     <div
       data-testid="toolbar-stub"
       data-filter={JSON.stringify(value)}
       data-search={listFilters.search}
+      data-unreadable={String(unreadable === true)}
       data-hidden-fields={(hiddenFields ?? []).join(',')}
     >
       <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
@@ -320,7 +323,8 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
     expect(screen.queryByTestId('device-class-segment')).toBeNull();
-    // The toolbar stays, so the filter can be replaced.
+    // The toolbar stays, so the filter can be replaced; it is told, so no default group replaces it unasked.
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-unreadable', 'true');
     fireEvent.click(screen.getByTestId('toolbar-online'));
     await waitFor(() => expect(queries.length).toBe(asked + 1));
     expect(queries[asked]!.filter).toEqual({ operator: 'AND', conditions: [...WINDOWS.conditions, ...ONLINE.conditions] });

@@ -1,0 +1,82 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { FilterConditionGroup } from '@breeze/shared';
+import { Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
+import type { FilterBarProps } from './types';
+
+function show(filter: FilterConditionGroup, props: Partial<FilterBarProps> = {}) {
+  const seen = newSeen();
+  render(<Host seen={seen} initial={{ filter }} {...props} />);
+  return seen;
+}
+const get = (id: string) => screen.getByTestId(`bar-${id}`);
+
+describe('ActiveChips', () => {
+  it('removing a chip in an OR group keeps OR', async () => {
+    const seen = show(or(OPEN, PRINTER, IMPORTED));
+    // The row says that any one is enough.
+    expect(within(get('active')).getAllByText('or')).toHaveLength(2);
+    await userEvent.click(get('chip-subject-remove'));
+    expect(seen.filter).toEqual(or(OPEN, IMPORTED));
+  });
+
+  it('editing a chip in an OR group keeps OR', async () => {
+    const seen = show(or(OPEN, PRINTER));
+    await userEvent.click(get('chip-stage'));
+    await userEvent.selectOptions(screen.getByTestId('value-enum-select'), 'closed');
+    await userEvent.click(get('chip-stage-apply'));
+    expect(seen.filter).toEqual(or({ ...OPEN, value: 'closed' }, PRINTER));
+  });
+
+  it('a nested group is one chip that opens Advanced', async () => {
+    const seen = show(and(PRINTER, or(OPEN, and(IMPORTED, PRINTER))));
+    expect(get('chip-1')).toHaveTextContent('Group with 3 conditions');
+    expect(screen.queryByTestId('bar-advanced-panel')).toBeNull();
+    await userEvent.click(get('chip-1'));
+    expect(get('advanced-panel')).toBeInTheDocument();
+    await userEvent.click(get('chip-1-remove'));
+    expect(seen.filter).toEqual(and(PRINTER));
+  });
+
+  it('removing a chip moves focus to the next chip, or to Add filter', async () => {
+    show(and(OPEN, PRINTER, IMPORTED));
+    await userEvent.click(get('chip-stage-remove'));
+    expect(get('chip-subject')).toHaveFocus();
+    await userEvent.click(get('chip-imported-remove'));
+    expect(get('chip-subject')).toHaveFocus();
+    await userEvent.click(get('chip-subject-remove'));
+    expect(get('add')).toHaveFocus();
+  });
+
+  it('marks the chips supports refuses and gives the reason', () => {
+    show(and(OPEN, PRINTER, or(OPEN, IMPORTED)), {
+      supports: () => ({
+        ok: false,
+        unsupported: [
+          { path: [1], reason: 'Subject cannot be sent.' },
+          { path: [2, 1], reason: 'Imported cannot be sent.' },
+        ],
+      }),
+    });
+    expect(get('chip-stage')).not.toHaveAccessibleDescription();
+    for (const id of ['chip-subject', 'chip-2']) {
+      expect(get(id)).toHaveAccessibleDescription('Subject cannot be sent. Imported cannot be sent.');
+      expect(get(id).parentElement).toHaveTextContent('Not available here:');
+    }
+    expect(get('chip-stage').parentElement).not.toHaveTextContent('Not available here:');
+    expect(get('reasons')).toHaveTextContent('Subject cannot be sent. Imported cannot be sent.');
+  });
+
+  it('a field the list does not know is named and can be removed', async () => {
+    const seen = show(and({ field: 'hostname', operator: 'contains', value: 'web' }, PRINTER));
+    expect(get('chip-hostname')).toHaveTextContent('Unknown field: hostname');
+    await userEvent.click(get('chip-hostname-remove'));
+    expect(seen.filter).toEqual(and(PRINTER));
+  });
+
+  it('a condition with no value reads as not applied', () => {
+    show(and({ ...PRINTER, value: '' }));
+    expect(get('chip-subject')).toHaveTextContent('Subject: no value yet');
+  });
+});

@@ -32,11 +32,13 @@ export interface QuickFilter {
   /** Rows it would leave; drawn also when 0. */
   count?: number;
   condition: FilterCondition;
-  /** Set together with the chip, and removed with it. */
+  /** What the count counts, as the chip's tooltip. */
+  title?: string;
+  /** Set together with the chip, and removed with it: the chip is on while all of them hold. */
   requires?: readonly FilterCondition[];
-  /** Fields whose conditions the chip takes out of the filter. */
+  /** Ids of chips that turn off when this one turns on, and the other way round. */
   excludes?: readonly string[];
-  /** The label while it is on, when that reads differently. */
+  /** What the condition reads as among the active filters, when its summary would not name it. */
   activeLabel?: string;
 }
 
@@ -46,6 +48,8 @@ export interface FilterGroupMenuProps {
   onApply(filter: FilterConditionGroup | null): void;
   onSaveAsGroup?(): void;
   ruleBlockedReason?: string;
+  /** The link's filter cannot be read: `value` is null, which is not "no filter", so no default group applies. */
+  unreadable?: boolean;
 }
 
 export interface FilterBarGroups {

@@ -63,6 +63,11 @@ export interface DeviceGroupMenuProps {
   onSaveAsGroup?(): void;
   /** Why the list's filter cannot be a group's rule (it uses fields only this list reads). */
   ruleBlockedReason?: string;
+  /**
+   * The link's filter cannot be read: `value` is null, which is not "no filter",
+   * so the default group does not take its place.
+   */
+  unreadable?: boolean;
   /** Bumped by the toolbar after it saves a group, so the menu re-reads the list. */
   reloadKey?: number;
 }
@@ -98,7 +103,7 @@ function GroupDashboardToggle({ groupId }: { groupId: string }) {
   );
 }
 
-export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, reloadKey = 0 }: DeviceGroupMenuProps) {
+export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, unreadable = false, reloadKey = 0 }: DeviceGroupMenuProps) {
   const { t } = useTranslation('devices');
   const { canCreatePartnerGroup, canWritePartnerGroups } = usePartnerGroupCapabilities();
   // The group routes' write check (devices.write): create, update, Refresh and
@@ -165,9 +170,9 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
   useEffect(() => {
     if (autoAppliedRef.current || status !== 'ready') return;
     autoAppliedRef.current = true;
-    if (value !== null || !defaultId) return;
+    if (value !== null || unreadable || !defaultId) return;
     if (groups.some((group) => group.id === defaultId)) onApply(groupReference(defaultId));
-  }, [status, groups, defaultId, value, onApply]);
+  }, [status, groups, defaultId, value, unreadable, onApply]);
 
   const needle = query.trim().toLocaleLowerCase();
   const visible = useMemo(

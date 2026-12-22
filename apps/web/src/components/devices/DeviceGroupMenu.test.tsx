@@ -195,6 +195,18 @@ describe('DeviceGroupMenu', () => {
       expect(onApply).not.toHaveBeenCalled();
     });
 
+    it('does not take the place of a link filter that cannot be read, nor come back once it is cleared', async () => {
+      window.localStorage.setItem(DEFAULT_KEY, 'g-theirs');
+      const onApply = vi.fn();
+      const { rerender } = render(<DeviceGroupMenu value={null} unreadable onApply={onApply} />);
+      fireEvent.click(screen.getByTestId('device-group-menu-button'));
+      await screen.findByTestId('device-group-menu-item-g-theirs');
+      expect(onApply).not.toHaveBeenCalled();
+      rerender(<DeviceGroupMenu value={null} onApply={onApply} />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onApply).not.toHaveBeenCalled();
+    });
+
     it('ignores a stored id that is not a visible group, and leaves it in place', async () => {
       window.localStorage.setItem(DEFAULT_KEY, 'f-legacy');
       filtersResponse = response({ data: [legacy] });
