@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Monitore konnten nicht abgerufen werden",
-          "generic": "Ein Fehler ist aufgetreten",
           "triggerCheck": "Prüfung konnte nicht ausgelöst werden"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "ICMP-Ping",
           "tcpPort": "TCP-Port"
         },
-        "notConverted": "Nicht konvertiert"
+        "notConverted": "Nicht konvertiert",
+        "regionLabel": "Ergebnisse der Netzwerkprüfungen"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} Netzwerkprüfung erfordert eine Prüfung.",
@@ -2046,7 +2046,6 @@
         },
         "oidList": "OID-Liste",
         "oidListDescription": "Konfigurieren Sie die OIDs, die Metriken und Schwellenwerte unterstützen.",
-        "importFromFile": "Aus Datei importieren",
         "addOid": "Fügen Sie OID hinzu",
         "emptyOids": "Keine OIDs konfiguriert. Klicken Sie auf „OID hinzufügen“, um zu beginnen.",
         "oid": "OID",
@@ -2072,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Es konnten SNMP Vorlagen nicht abgerufen werden",
           "loadTemplates": "Das Laden von SNMP Vorlagen ist fehlgeschlagen",
-          "deleteTemplate": "Vorlage konnte nicht gelöscht werden"
+          "deleteTemplate": "Vorlage konnte nicht gelöscht werden",
+          "loadUsage": "Die Verwendung der Vorlagen konnte nicht gelesen werden",
+          "templateInUse": "„{{name}}“ wurde nicht gelöscht: SNMP-Geräte verwenden die Vorlage noch. Wählen Sie zuerst eine andere Vorlage für diese Geräte."
         },
         "toasts": {
           "templateDeleted": "Vorlage „{{name}}“ gelöscht"
@@ -2093,7 +2093,9 @@
           "title": "SNMP Vorlage löschen",
           "message": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten? Alle Geräte, die diese Vorlage verwenden, müssen neu zugewiesen werden.",
           "confirmLabel": "Vorlage löschen"
-        }
+        },
+        "usageUnknown": "Die Verwendung konnte nicht gelesen werden",
+        "deleteHeld": "Es ist nicht bekannt, wie viele Geräte diese Vorlage verwenden, daher kann sie jetzt nicht gelöscht werden"
       }
     },
     "monitoring": {

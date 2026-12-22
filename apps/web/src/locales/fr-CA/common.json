@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Impossible de récupérer les moniteurs",
-          "generic": "Une erreur s’est produite",
           "triggerCheck": "Impossible de déclencher le test"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "Ping ICMP",
           "tcpPort": "Port TCP"
         },
-        "notConverted": "Non converti"
+        "notConverted": "Non converti",
+        "regionLabel": "Résultats des vérifications réseau"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} vérification réseau est à examiner.",
@@ -2046,7 +2046,6 @@
         },
         "oidList": "Liste OID",
         "oidListDescription": "Configurez les OID qui alimentent les métriques et les seuils.",
-        "importFromFile": "Importation à partir du fichier",
         "addOid": "Ajouter un OID",
         "emptyOids": "Aucun OID configuré. Cliquez sur « Ajouter un OID » pour commencer.",
         "oid": "OID",
@@ -2072,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Impossible de récupérer les modèles SNMP",
           "loadTemplates": "Impossible de charger les modèles SNMP",
-          "deleteTemplate": "Impossible de supprimer le modèle"
+          "deleteTemplate": "Impossible de supprimer le modèle",
+          "loadUsage": "L’utilisation des modèles n’a pas pu être lue",
+          "templateInUse": "« {{name}} » n'a pas été supprimé : des appareils SNMP l'utilisent encore. Choisissez d'abord un autre modèle pour ces appareils."
         },
         "toasts": {
           "templateDeleted": "Modèle « {{name}} » supprimé"
@@ -2093,7 +2093,9 @@
           "title": "Supprimer le modèle SNMP",
           "message": "Voulez-vous vraiment supprimer « {{name}} » ? Tout appareil utilisant ce modèle devra être réaffecté.",
           "confirmLabel": "Supprimer le modèle"
-        }
+        },
+        "usageUnknown": "L’utilisation n’a pas pu être lue",
+        "deleteHeld": "On ne sait pas combien d’appareils utilisent ce modèle : il ne peut pas être supprimé pour le moment"
       }
     },
     "monitoring": {

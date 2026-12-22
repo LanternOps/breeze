@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Categoria",
         "categoryUnresolved": "Suggerita — nome non disponibile in questa vista"
+      },
+      "failure": {
+        "failedTitle": "Perché questa esecuzione non è riuscita",
+        "blockedTitle": "Perché questa esecuzione è stata bloccata",
+        "notRecorded": "Non è stato registrato alcun motivo.",
+        "wallClock": "Ha raggiunto il limite di tempo prima di avere un risultato.",
+        "budget": "Ha raggiunto il budget per singola esecuzione prima di avere un risultato.",
+        "orgBudget": "Il budget IA dell'organizzazione è esaurito.",
+        "maxTurns": "Ha usato tutti i passaggi consentiti prima di avere un risultato.",
+        "modelUnavailable": "Impossibile raggiungere il modello di IA.",
+        "modelRefused": "Il modello di IA ha rifiutato la richiesta.",
+        "modelUnderpowered": "Il modello di IA scelto non può svolgere il lavoro di questo agente.",
+        "modelError": "Il modello di IA ha terminato l'esecuzione con un errore.",
+        "badOutput": "Il modello di IA non ha fornito il risultato in una forma utilizzabile.",
+        "stalled": "Ha smesso di rispondere ed è stata terminata.",
+        "notStarted": "Non è stato possibile avviarla.",
+        "grantInactive": "L'autorizzazione con cui lavorava era sospesa, revocata o scaduta.",
+        "ownership": "Il dispositivo o l'agente non appartiene più all'organizzazione in cui è iniziata l'esecuzione.",
+        "evidence": "Impossibile leggere i dati necessari.",
+        "unexpected": "È terminata con un errore imprevisto.",
+        "other": "Codice di errore: {{code}}"
       }
     },
     "headerLinks": {
@@ -2817,7 +2838,11 @@
     "todaysCost": "Costo di oggi",
     "monthlyCost": "Costo mensile",
     "messagesToday": "Messaggi di oggi",
-    "tokensThisMonth": "Token di questo mese"
+    "tokensThisMonth": "Token di questo mese",
+    "usageLoadFailed": "Impossibile caricare l'utilizzo dell'IA",
+    "sessionsLoadFailed": "Impossibile caricare le sessioni IA",
+    "selectOrgForSessions": "Le sessioni sono elencate per una sola organizzazione alla volta. I dati qui sopra le comprendono tutte.",
+    "noFlaggedSessions": "Nessuna sessione IA segnalata"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7431,6 +7456,14 @@
         "payment_in_flight": "Un pagamento dell'organizzazione che verrà unita è ancora in corso. Attendi che si concluda, poi riprova l'unione.",
         "lineage_depth": "Queste organizzazioni sono già state unite troppe volte e questa unione supererebbe la profondità massima della cronologia delle unioni.",
         "entra_tenant_conflict": "L'organizzazione che verrà unita ha un tenant Microsoft dimostrato e anche l'organizzazione che rimane è collegata a un tenant Microsoft. Rimuovi uno dei collegamenti ai tenant, poi riprova l'unione."
+      },
+      "progressUnknown": {
+        "title": "Impossibile leggere l’avanzamento dell’unione",
+        "hint": "L’unione continua senza questa finestra. Puoi chiuderla o provare a leggere di nuovo l’avanzamento."
+      },
+      "progressNotFound": {
+        "title": "L’esito dell’unione non è noto",
+        "hint": "Il server non ha più traccia di questa unione. Chiudi questa finestra e controlla l’elenco delle organizzazioni."
       }
     },
     "archive": {
@@ -7489,7 +7522,8 @@
       "loadAppliedPolicies": "Impossibile caricare i criteri che si applicano anche qui",
       "saveSite": "Impossibile salvare il sito",
       "assignPolicy": "Impossibile assegnare il criterio",
-      "removeAssignment": "Impossibile rimuovere l'assegnazione del criterio"
+      "removeAssignment": "Impossibile rimuovere l'assegnazione del criterio",
+      "loadPolicyChoices": "Impossibile caricare i criteri tra cui scegliere"
     },
     "saveStatus": {
       "unsaved": "Modifiche non salvate",

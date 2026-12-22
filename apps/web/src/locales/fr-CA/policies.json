@@ -1705,7 +1705,6 @@
       "deactivateAction": "Désactiver",
       "archiveAction": "Archiver",
       "restoreAction": "Restaurer",
-      "restoreHint": "Restaure la politique comme Inactive.",
       "deactivateConfirmTitle": "Désactiver cette politique?",
       "deactivateConfirmMessage": "Elle cesse d’appliquer ses paramètres aux appareils qu’elle cible directement. Vous pouvez la réactiver plus tard.",
       "deactivateImpactDirect": "Elle cible directement {{devices}}: ils ne reçoivent plus ses paramètres.",
@@ -2795,5 +2794,10 @@
       "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
       "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
     }
+  },
+  "policyRecord": {
+    "object": "politique de configuration",
+    "changingState": "L’état de la politique est en cours de modification.",
+    "unsavedKept": "Vos modifications non enregistrées sont conservées."
   }
 }

@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Falha ao buscar monitores",
-          "generic": "Ocorreu um erro",
           "triggerCheck": "Falha ao acionar verificação"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "Ping ICMP",
           "tcpPort": "Porta TCP"
         },
-        "notConverted": "Não convertido"
+        "notConverted": "Não convertido",
+        "regionLabel": "Resultados das verificações de rede"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} verificação de rede precisa de revisão.",
@@ -2046,7 +2046,6 @@
         },
         "oidList": "Lista de OIDs",
         "oidListDescription": "Configure os OIDs que alimentam métricas e limites.",
-        "importFromFile": "Importar de arquivo",
         "addOid": "Adicionar OID",
         "emptyOids": "Nenhum OID configurado. Clique em \"Adicionar OID\" para começar.",
         "oid": "OID",
@@ -2072,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Falha ao buscar modelos SNMP",
           "loadTemplates": "Falha ao carregar modelos SNMP",
-          "deleteTemplate": "Falha ao excluir modelo"
+          "deleteTemplate": "Falha ao excluir modelo",
+          "loadUsage": "Não foi possível ler o uso dos modelos",
+          "templateInUse": "\"{{name}}\" não foi excluído: dispositivos SNMP ainda o usam. Escolha primeiro outro modelo para eles."
         },
         "toasts": {
           "templateDeleted": "Modelo \"{{name}}\" excluído"
@@ -2093,7 +2093,9 @@
           "title": "Excluir Modelo SNMP",
           "message": "Tem certeza de que deseja excluir \"{{name}}\"? Todos os dispositivos que usam este modelo precisarão ser reatribuídos.",
           "confirmLabel": "Excluir Modelo"
-        }
+        },
+        "usageUnknown": "Não foi possível ler o uso",
+        "deleteHeld": "Não se sabe quantos dispositivos usam este modelo, por isso ele não pode ser excluído agora"
       }
     },
     "monitoring": {

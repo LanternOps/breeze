@@ -1705,7 +1705,6 @@
       "deactivateAction": "Deactivate",
       "archiveAction": "Archive",
       "restoreAction": "Restore",
-      "restoreHint": "Restores the policy as Inactive.",
       "deactivateConfirmTitle": "Deactivate this policy?",
       "deactivateConfirmMessage": "It stops applying its settings to the devices it targets directly. You can activate it again later.",
       "deactivateImpactDirect": "It targets {{devices}} directly: they stop receiving its settings.",
@@ -2795,5 +2794,10 @@
       "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
       "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait."
     }
+  },
+  "policyRecord": {
+    "object": "configuration policy",
+    "changingState": "The policy state is being changed.",
+    "unsavedKept": "Your unsaved changes are kept."
   }
 }

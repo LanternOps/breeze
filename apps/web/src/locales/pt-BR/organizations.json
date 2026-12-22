@@ -660,6 +660,11 @@
       }
     }
   },
+  "orgRecordPage": {
+    "object": "organização",
+    "breadcrumb": "Organizações",
+    "forbidden": "Você não tem acesso a esta organização."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizações)",
     "partnerOption_one": "{{id}}… ({{count}} organização)",
@@ -706,7 +711,8 @@
       "openTicketsSub": "{{count}} SLA violados",
       "pending": "Verificando organizações…",
       "partial": "Não foi possível verificar algumas organizações.",
-      "unlinked": "Sem vínculo"
+      "unlinked": "Sem vínculo",
+      "partialMark": "Os números com + não as incluem."
     },
     "chips": {
       "noSite": "Sem local",
@@ -735,7 +741,7 @@
     "repair": {
       "sites": "Abrir a aba Locais de {{orgName}}",
       "devices": "Abrir a aba Dispositivos de {{orgName}}",
-      "policies": "Abrir as políticas de configuração",
+      "policies": "Abrir as políticas de configuração de {{orgName}}",
       "contacts": "Abrir a aba Contatos de {{orgName}}",
       "settings": "Abrir as configurações de {{orgName}}",
       "billing": "Abrir a aba Faturamento de {{orgName}}",
@@ -800,7 +806,8 @@
     "empty": {
       "title": "Ainda não há organizações",
       "description": "Adicione seu primeiro cliente para começar a acompanhar a configuração e os dados da conta.",
-      "noMatches": "Nenhuma organização corresponde à sua busca ou filtro."
+      "noMatches": "Nenhuma organização corresponde à sua busca ou filtro.",
+      "noCheckedMatches": "Nenhuma das organizações verificadas corresponde."
     },
     "archived": {
       "loading": "Carregando organizações arquivadas…",
@@ -831,6 +838,20 @@
       "saveOrder": "Falha ao salvar a ordem das organizações",
       "saveOrganization": "Falha ao salvar a organização",
       "readiness": "Não foi possível verificar a prontidão de algumas organizações."
+    },
+    "unchecked": {
+      "title_one": "Não foi possível verificar {{count}} organização",
+      "title_other": "Não foi possível verificar {{count}} organizações",
+      "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela."
+    },
+    "mergeNotice": {
+      "dismiss": "Dispensar",
+      "unknown": "Não foi possível ler o andamento da mesclagem de {{loser}} com {{survivor}}. A mesclagem continua; verifique novamente para ver quando ela terminar.",
+      "running": "{{loser}} ainda está sendo mesclada com {{survivor}}.",
+      "done": "{{loser}} foi mesclada com {{survivor}}.",
+      "failed": "{{loser}} não foi mesclada com {{survivor}}.",
+      "check": "Verificar novamente",
+      "notFound": "O resultado da mesclagem de {{loser}} com {{survivor}} não é conhecido: o servidor não tem mais registro dela. Verifique a lista de organizações abaixo."
     }
   },
   "shared": {

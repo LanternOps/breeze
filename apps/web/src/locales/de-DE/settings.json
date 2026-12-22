@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategorie",
         "categoryUnresolved": "Vorgeschlagen — Name in dieser Ansicht nicht verfügbar"
+      },
+      "failure": {
+        "failedTitle": "Warum dieser Lauf fehlgeschlagen ist",
+        "blockedTitle": "Warum dieser Lauf blockiert wurde",
+        "notRecorded": "Es wurde kein Grund aufgezeichnet.",
+        "wallClock": "Das Zeitlimit war erreicht, bevor ein Ergebnis vorlag.",
+        "budget": "Das Budget für einen einzelnen Lauf war erreicht, bevor ein Ergebnis vorlag.",
+        "orgBudget": "Das KI-Budget der Organisation ist aufgebraucht.",
+        "maxTurns": "Alle erlaubten Schritte waren verbraucht, bevor ein Ergebnis vorlag.",
+        "modelUnavailable": "Das KI-Modell war nicht erreichbar.",
+        "modelRefused": "Das KI-Modell hat die Anfrage abgelehnt.",
+        "modelUnderpowered": "Das gewählte KI-Modell kann die Arbeit dieses Agenten nicht leisten.",
+        "modelError": "Das KI-Modell hat den Lauf mit einem Fehler beendet.",
+        "badOutput": "Das KI-Modell hat kein verwertbares Ergebnis geliefert.",
+        "stalled": "Er reagierte nicht mehr und wurde beendet.",
+        "notStarted": "Er konnte nicht gestartet werden.",
+        "grantInactive": "Die Berechtigung, mit der er arbeitete, war pausiert, entzogen oder abgelaufen.",
+        "ownership": "Das Gerät oder der Agent gehört nicht mehr zu der Organisation, in der der Lauf begann.",
+        "evidence": "Die benötigten Daten konnten nicht gelesen werden.",
+        "unexpected": "Er endete mit einem unerwarteten Fehler.",
+        "other": "Fehlercode: {{code}}"
       }
     },
     "headerLinks": {
@@ -2817,7 +2838,11 @@
     "todaysCost": "Kosten heute",
     "monthlyCost": "Kosten im Monat",
     "messagesToday": "Nachrichten heute",
-    "tokensThisMonth": "Token in diesem Monat"
+    "tokensThisMonth": "Token in diesem Monat",
+    "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
+    "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
+    "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
+    "noFlaggedSessions": "Keine markierten KI-Sitzungen"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7378,6 +7403,14 @@
         "payment_in_flight": "Eine Zahlung der aufzulösenden Organisation ist noch in Bearbeitung. Warten Sie, bis sie abgeschlossen ist, und versuchen Sie die Zusammenführung dann erneut.",
         "lineage_depth": "Diese Organisationen wurden bereits zu oft zusammengeführt; diese Zusammenführung würde die maximale Tiefe des Zusammenführungsverlaufs überschreiten.",
         "entra_tenant_conflict": "Die aufzulösende Organisation hat einen nachgewiesenen Microsoft-Mandanten, und die verbleibende Organisation ist ebenfalls mit einem Microsoft-Mandanten verknüpft. Entfernen Sie eine der Mandantenverknüpfungen und versuchen Sie die Zusammenführung dann erneut."
+      },
+      "progressUnknown": {
+        "title": "Der Fortschritt der Zusammenführung konnte nicht gelesen werden",
+        "hint": "Die Zusammenführung läuft ohne dieses Fenster weiter. Sie können es schließen oder erneut versuchen, den Fortschritt zu lesen."
+      },
+      "progressNotFound": {
+        "title": "Das Ergebnis der Zusammenführung ist nicht bekannt",
+        "hint": "Der Server hat keine Aufzeichnung dieser Zusammenführung mehr. Schließen Sie dieses Fenster und prüfen Sie die Organisationsliste."
       }
     },
     "archive": {
@@ -7436,7 +7469,8 @@
       "loadAppliedPolicies": "Die Richtlinien, die hier ebenfalls gelten, konnten nicht geladen werden",
       "saveSite": "Standort konnte nicht gespeichert werden",
       "assignPolicy": "Richtlinie konnte nicht zugewiesen werden",
-      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden"
+      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden",
+      "loadPolicyChoices": "Die auswählbaren Richtlinien konnten nicht geladen werden"
     },
     "saveStatus": {
       "unsaved": "Nicht gespeicherte Änderungen",

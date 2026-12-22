@@ -2,8 +2,8 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
-import type { FilterFieldDefinition } from "@breeze/shared";
-import { CircleDashed, KeyRound } from "lucide-react";
+import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
+import { CircleDashed, CircleHelp, KeyRound } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
@@ -15,6 +15,7 @@ import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import {
   Blank,
+  NotReported,
   Pill,
   SecurityDeviceList,
   osQuickFilters,
@@ -25,7 +26,7 @@ import {
   useSecuritySummary,
   useListAccessDenied,
 } from "./securityDeviceList";
-import { NOT_REPORTED_CONDITION, percentOf, reportingDevices, useSecurityTiles, type TileConditions } from "./securityTiles";
+import { NOT_REPORTED_CONDITION, percentOf, useSecurityTiles, type TileConditions } from "./securityTiles";
 
 type T = TFunction<"security">;
 
@@ -45,14 +46,19 @@ function parseFailures(body: unknown): CommonFailure[] | null {
   return Array.isArray(summary.commonFailures) ? (summary.commonFailures as CommonFailure[]) : [];
 }
 
+/** "Unknown": a report with no failed check, in which some setting was not read. */
+export const PASSWORD_UNKNOWN_CONDITION: FilterCondition = { field: "securityStatus.passwordPolicyCompliant", operator: "isNull", value: "" };
+
 /**
  * The tiles (#13852), one counts request: the list's total and the conditions
- * of the Compliant, Non-compliant and Not reported quick filters.
+ * of the Compliant, Non-compliant, Unknown and Not reported quick filters,
+ * which add up to the total.
  */
 export const PASSWORD_POLICY_TILES = {
   total: null,
   compliant: { field: "securityStatus.passwordPolicyCompliant", operator: "equals", value: true },
   nonCompliant: { field: "securityStatus.passwordPolicyCompliant", operator: "equals", value: false },
+  unknown: PASSWORD_UNKNOWN_CONDITION,
   notReported: NOT_REPORTED_CONDITION,
 } satisfies TileConditions<string>;
 
@@ -64,17 +70,17 @@ export const PASSWORD_POLICY_DEFAULT_COLUMNS: readonly string[] = [
   "adminAccounts",
 ];
 
-/** Compliance and the account counts, sorted on the server by the projection's keys. */
-/** The projection's compliance and account-count fields. */
+/** The projection's compliance and account-count fields; "is empty" is Unknown. */
 export function passwordPolicyFilterFields(t: T): FilterFieldDefinition[] {
   return [
-    securityFilterField("passwordPolicyCompliant", t("security:securityPasswordPolicyPage.compliance"), "boolean"),
+    securityFilterField("passwordPolicyCompliant", t("security:securityPasswordPolicyPage.compliance"), "nullableBoolean"),
     securityFilterField("localAccounts", t("security:securityPasswordPolicyPage.localAccts"), "count"),
     securityFilterField("adminAccounts", t("security:securityPasswordPolicyPage.adminAccts"), "count"),
     securityReportFilterField(t),
   ];
 }
 
+/** Compliance and the account counts, sorted on the server by the projection's keys. */
 export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
   const count = (id: "localAccounts" | "adminAccounts", label: string, testPrefix: string): ListColumn<DeviceRow> => ({
     id,
@@ -109,10 +115,16 @@ export function passwordPolicyColumns(t: T): ListColumn<DeviceRow>[] {
         return typeof compliant === "boolean" ? String(compliant) : null;
       },
       cell: (row) => {
-        const compliant = securityStatusOf(row)?.passwordPolicyCompliant;
+        const status = securityStatusOf(row);
+        const compliant = status?.passwordPolicyCompliant;
         const testId = `password-compliant-${row.id}`;
-        // A device with no security report is blank, never "Non-compliant" (#13852).
-        if (typeof compliant !== "boolean") return <Blank testId={testId} />;
+        // Without a measured failure a device is never "Non-compliant": a report
+        // with an unread setting is Unknown, no report is Not reported (#13852).
+        if (typeof compliant !== "boolean") {
+          if (!status) return <Blank testId={testId} />;
+          if (!status.reported) return <NotReported testId={testId} t={t} />;
+          return <Pill tone="slate" testId={testId}>{t("security:securityPasswordPolicyPage.unknown")}</Pill>;
+        }
         return compliant ? (
           <Pill tone="green" testId={testId}>{t("security:securityPasswordPolicyPage.compliant")}</Pill>
         ) : (
@@ -164,6 +176,10 @@ export default function PasswordPolicyPage() {
         operator: "equals",
         value: false,
       }),
+      {
+        ...quickFilter("compliance-unknown", t("securityPasswordPolicyPage.unknown"), PASSWORD_UNKNOWN_CONDITION),
+        activeLabel: t("securityPasswordPolicyPage.unknownFilterChip"),
+      },
       ...osQuickFilters({
         windows: t("securityPasswordPolicyPage.windows"),
         macos: t("securityPasswordPolicyPage.macos"),
@@ -220,13 +236,15 @@ export default function PasswordPolicyPage() {
   // Until the tiles load, and after they fail, a tile shows an em dash,
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
-  // Compliance of the devices that sent a report: "Not reported" stands beside it.
-  const compliancePercent = summary ? percentOf(summary.compliant, reportingDevices(summary)) : 0;
+  // Compliance of the devices that were measured: "Unknown" and "Not reported"
+  // stand beside it. With none measured there is no percentage to show.
+  const measured = summary ? summary.compliant + summary.nonCompliant : 0;
+  const compliancePercent = summary && measured > 0 ? percentOf(summary.compliant, measured) : null;
   return (
     <div className="space-y-6" data-testid="password-policy-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.totalDevices")}
@@ -248,6 +266,12 @@ export default function PasswordPolicyPage() {
           variant={summary ? "danger" : "default"}
         />
         <SecurityStatCard
+          icon={CircleHelp}
+          label={t("securityPasswordPolicyPage.unknown")}
+          testId="password-stat-unknown"
+          value={stat(summary?.unknown)}
+        />
+        <SecurityStatCard
           icon={CircleDashed}
           label={t("security:securityDeviceList.notReported")}
           testId="password-stat-not-reported"
@@ -257,8 +281,8 @@ export default function PasswordPolicyPage() {
           icon={KeyRound}
           label={t("securityPasswordPolicyPage.compliance")}
           testId="password-stat-compliance"
-          value={summary ? `${compliancePercent}%` : "—"}
-          variant={summary ? (compliancePercent >= 90 ? "success" : "warning") : "default"}
+          value={compliancePercent !== null ? `${compliancePercent}%` : "—"}
+          variant={compliancePercent !== null ? (compliancePercent >= 90 ? "success" : "warning") : "default"}
         />
       </div>
 

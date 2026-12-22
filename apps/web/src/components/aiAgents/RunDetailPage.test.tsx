@@ -2978,6 +2978,26 @@ describe('RunDetailPage stop control', () => {
     expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped because the agent was switched off');
   });
 
+  it.each([
+    ['failed', 'stalled', 'Why this run failed', 'It stopped responding and was ended.'],
+    ['failed', 'some_new_code', 'Why this run failed', 'Error code: some_new_code'],
+    ['failed', null, 'Why this run failed', 'No reason was recorded.'],
+    ['blocked', 'model_refused', 'Why this run was blocked', 'The AI model turned this request down.'],
+  ])('a %s run with code %s says why', async (status, errorCode, title, reason) => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status, errorCode } });
+    render(<RunDetailPage runId="run-1" />);
+    const box = await screen.findByTestId('run-detail-failure-reason');
+    expect(box).toHaveTextContent(title);
+    expect(box).toHaveTextContent(reason);
+  });
+
+  it('a completed run shows no failure reason', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'completed', errorCode: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await screen.findByTestId('run-detail-page');
+    expect(screen.queryByTestId('run-detail-failure-reason')).not.toBeInTheDocument();
+  });
+
   it('shows no stop reason for a run that ended any other way', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'failed', errorCode: 'provider_error' } });
     render(<RunDetailPage runId="run-1" />);

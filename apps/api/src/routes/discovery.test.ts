@@ -4064,6 +4064,44 @@ describe('discovery routes', () => {
       expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
     });
 
+    describe('with the time the profile was read', () => {
+      const READ_AT = '2026-12-01T08:00:00.123Z';
+
+      it('returns 409 PROFILE_CHANGED before anything is written when the profile was changed since', async () => {
+        mockUnlocked(PROFILE);
+        mockLocked({ ...PROFILE, updatedAt: new Date('2026-12-01T08:00:01.000Z') });
+
+        const res = await patch({ snmpCommunities: ['typed'], updatedAt: READ_AT });
+
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('PROFILE_CHANGED');
+        expect(db.update).not.toHaveBeenCalled();
+        expect(applySnmpGrantRulesOnSave).not.toHaveBeenCalled();
+      });
+
+      it('saves when it was not, and writes no time from the request', async () => {
+        mockUnlocked(PROFILE);
+        mockLocked({ ...PROFILE, updatedAt: new Date(READ_AT) });
+        const setSpy = mockProfileUpdate({ ...PROFILE, name: 'renamed' });
+
+        const res = await patch({ name: 'renamed', updatedAt: READ_AT });
+
+        expect(res.status).toBe(200);
+        const written = setSpy.mock.calls[0]![0] as { updatedAt: Date };
+        expect(written.updatedAt.getTime()).toBeGreaterThan(Date.parse(READ_AT));
+        expect(vi.mocked(writeRouteAudit).mock.calls.at(-1)![1].details).toEqual({ changedFields: ['name'] });
+      });
+
+      it.each([
+        ['alone is no update', { updatedAt: READ_AT }],
+        ['must be a time', { name: 'renamed', updatedAt: 'yesterday' }],
+      ])('%s', async (_name, body) => {
+        mockUnlocked(PROFILE);
+        expect((await patch(body)).status).toBe(400);
+        expect(db.update).not.toHaveBeenCalled();
+      });
+    });
+
     it('maps a refused networkId to 400 NETWORK_NOT_ASSIGNABLE without writing', async () => {
       mockUnlocked(PROFILE);
       vi.mocked(assertProfileNetworkAssignable).mockRejectedValueOnce(new ProfileNetworkNotAssignableError('x'));

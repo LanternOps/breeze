@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Failed to fetch monitors",
-          "generic": "An error occurred",
           "triggerCheck": "Failed to trigger check"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "ICMP Ping",
           "tcpPort": "TCP Port"
         },
-        "notConverted": "Not converted"
+        "notConverted": "Not converted",
+        "regionLabel": "Network check results"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} network check needs review.",
@@ -2046,7 +2046,6 @@
         },
         "oidList": "OID list",
         "oidListDescription": "Configure the OIDs that power metrics and thresholds.",
-        "importFromFile": "Import from file",
         "addOid": "Add OID",
         "emptyOids": "No OIDs configured. Click \"Add OID\" to get started.",
         "oid": "OID",
@@ -2072,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Failed to fetch SNMP templates",
           "loadTemplates": "Failed to load SNMP templates",
-          "deleteTemplate": "Failed to delete template"
+          "deleteTemplate": "Failed to delete template",
+          "loadUsage": "The usage of the templates could not be read",
+          "templateInUse": "\"{{name}}\" was not deleted: SNMP devices still use it. Choose another template for them first."
         },
         "toasts": {
           "templateDeleted": "Template \"{{name}}\" deleted"
@@ -2093,7 +2093,9 @@
           "title": "Delete SNMP Template",
           "message": "Are you sure you want to delete \"{{name}}\"? Any devices using this template will need to be reassigned.",
           "confirmLabel": "Delete Template"
-        }
+        },
+        "usageUnknown": "The usage could not be read",
+        "deleteHeld": "It is not known how many devices use this template, so it cannot be deleted now"
       }
     },
     "monitoring": {

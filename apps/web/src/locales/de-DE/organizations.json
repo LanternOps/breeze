@@ -660,6 +660,11 @@
       }
     }
   },
+  "orgRecordPage": {
+    "object": "Organisation",
+    "breadcrumb": "Organisationen",
+    "forbidden": "Sie haben keinen Zugriff auf diese Organisation."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} Organisationen)",
     "partnerOption_one": "{{id}}… ({{count}} Organisation)",
@@ -706,7 +711,8 @@
       "openTicketsSub": "{{count}} SLA verletzt",
       "pending": "Organisationen werden geprüft…",
       "partial": "Einige Organisationen konnten nicht geprüft werden.",
-      "unlinked": "Nicht verknüpft"
+      "unlinked": "Nicht verknüpft",
+      "partialMark": "Zahlen mit einem + enthalten sie nicht."
     },
     "chips": {
       "noSite": "Kein Standort",
@@ -735,7 +741,7 @@
     "repair": {
       "sites": "Registerkarte „Standorte“ für {{orgName}} öffnen",
       "devices": "Registerkarte „Geräte“ für {{orgName}} öffnen",
-      "policies": "Konfigurationsrichtlinien öffnen",
+      "policies": "Konfigurationsrichtlinien für {{orgName}} öffnen",
       "contacts": "Registerkarte „Kontakte“ für {{orgName}} öffnen",
       "settings": "Einstellungen für {{orgName}} öffnen",
       "billing": "Registerkarte „Abrechnung“ für {{orgName}} öffnen",
@@ -800,7 +806,8 @@
     "empty": {
       "title": "Noch keine Organisationen",
       "description": "Fügen Sie Ihren ersten Kunden hinzu, um Einrichtung und Kontodaten im Blick zu behalten.",
-      "noMatches": "Keine Organisationen entsprechen Ihrer Suche oder Ihrem Filter."
+      "noMatches": "Keine Organisationen entsprechen Ihrer Suche oder Ihrem Filter.",
+      "noCheckedMatches": "Keine der geprüften Organisationen passt."
     },
     "archived": {
       "loading": "Archivierte Organisationen werden geladen…",
@@ -831,6 +838,20 @@
       "saveOrder": "Organisationsreihenfolge konnte nicht gespeichert werden",
       "saveOrganization": "Die Organisation konnte nicht gespeichert werden",
       "readiness": "Die Kontobereitschaft einiger Organisationen konnte nicht geprüft werden."
+    },
+    "unchecked": {
+      "title_one": "{{count}} Organisation konnte nicht geprüft werden",
+      "title_other": "{{count}} Organisationen konnten nicht geprüft werden",
+      "hint": "Sie fehlen in dieser Liste, obwohl sie dazugehören könnten."
+    },
+    "mergeNotice": {
+      "dismiss": "Ausblenden",
+      "unknown": "Der Fortschritt der Zusammenführung von {{loser}} mit {{survivor}} konnte nicht gelesen werden. Die Zusammenführung läuft weiter. Prüfen Sie erneut, um zu sehen, wann sie fertig ist.",
+      "running": "{{loser}} wird noch mit {{survivor}} zusammengeführt.",
+      "done": "{{loser}} wurde mit {{survivor}} zusammengeführt.",
+      "failed": "{{loser}} wurde nicht mit {{survivor}} zusammengeführt.",
+      "check": "Erneut prüfen",
+      "notFound": "Das Ergebnis der Zusammenführung von {{loser}} mit {{survivor}} ist nicht bekannt: Der Server hat keine Aufzeichnung mehr davon. Prüfen Sie die Organisationsliste unten."
     }
   },
   "shared": {

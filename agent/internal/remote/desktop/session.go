@@ -132,6 +132,16 @@ type Session struct {
 	// cleanup each adjust the manager's refcount at most once per session.
 	// Disabled by default; viewer engages via the block_local_input control msg.
 	localInputBlocked atomic.Bool
+	// inputBlockEnded is set by doCleanup before it looks at
+	// localInputBlocked. handleBlockLocalInput sets localInputBlocked before
+	// it looks at this one, so a block engaged while the session ends is
+	// always seen by at least one of the two, and released by exactly one.
+	inputBlockEnded atomic.Bool
+	// inputBlockMu serialises handleBlockLocalInput. Messages of one channel
+	// already come one by one, but a control channel can be replaced while a
+	// message of the old one is handled. doCleanup does not take it: the end
+	// of a session must not wait for the operating system to engage a block.
+	inputBlockMu sync.Mutex
 
 	// capturerSwapped is set by switch_monitor. The capture loop checks and
 	// clears it to re-read s.capturer and reinitialize GPU pipeline state.
@@ -141,6 +151,9 @@ type Session struct {
 	// prevents leaking capturers if multiple switches arrive before the
 	// capture loop drains the swap.
 	oldCapturers []ScreenCapturer
+	// capturersReleased is set under mu once doCleanup has taken the capturers
+	// to close them. A monitor switch that finishes later closes its own.
+	capturersReleased bool
 
 	// gpuEncodeErrors tracks consecutive GPU encode failures. The GPU path
 	// is only permanently disabled after 3+ consecutive errors to allow the
@@ -706,6 +719,12 @@ func (s *Session) doCleanup() {
 		if enc := s.encoder.Load(); enc != nil {
 			enc.Close()
 		}
+		// A monitor switch may still be opening its capturer. Do not wait for
+		// it: on some platforms it opens only once this one is closed.
+		// From here on it closes its own and leaves s.capturer alone.
+		s.mu.Lock()
+		s.capturersReleased = true
+		s.mu.Unlock()
 		for _, oc := range s.oldCapturers {
 			oc.Close()
 		}
@@ -735,6 +754,9 @@ func (s *Session) doCleanup() {
 		// CompareAndSwap ensures we only decrement the manager's refcount if this
 		// session was actually holding a block — never leave the local user
 		// locked out after a session ends.
+		// A block that is being engaged right now is released by
+		// handleBlockLocalInput, which sees inputBlockEnded.
+		s.inputBlockEnded.Store(true)
 		if s.localInputBlocked.CompareAndSwap(true, false) {
 			if err := GetInputBlockManager().Release(); err != nil {
 				slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())

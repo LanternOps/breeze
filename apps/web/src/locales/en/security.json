@@ -22,7 +22,6 @@
     "denials": "Denials",
     "discovery": "Tool discovery",
     "proposals": "Script Proposals",
-    "failedToLoadData": "Failed to load data",
     "failedToLoadToolExecutions": "Failed to load tool executions",
     "guardrails": "Guardrails",
     "rateLimits": "Rate Limits",
@@ -33,7 +32,13 @@
     "updated": "Updated {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "These figures and lists are for one organization. Choose one to see what its AI did.",
+    "newestOnly": "Showing the newest {{shown}}. Older ones in this period are not in the list; choose a shorter period or a status to narrow it.",
+    "failedToLoadRequests": "The action requests could not be loaded",
+    "requestsScope": "This list holds tool calls made in a session and the action requests that Action approvals shows you. Requests that only other people can see are not in this list.",
+    "openApprovals": "Open Action approvals",
+    "openRequest": "Open request"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Script Proposals",
@@ -46,7 +51,9 @@
     "laneOpen": "Open (paused after repeated failed verifications)",
     "laneClosed": "Closed",
     "laneNotConfigured": "Not configured for this organization",
-    "noData": "No script proposals in this time period"
+    "noData": "No script proposals in this time period",
+    "loadFailed": "The script proposals could not be loaded",
+    "featureOff": "AI script authoring is switched off on this server."
   },
   "aiRiskToolDiscovery": {
     "title": "Tool discovery",
@@ -86,7 +93,7 @@
     "approved": "Approved",
     "error": "Error",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No Tier 3 tool executions found.",
+    "noTier3ToolExecutionsFound": "No actions that need approval in this period, among the tool calls and requests you can see.",
     "pending": "Pending",
     "rejected": "Denied",
     "status": {
@@ -95,7 +102,9 @@
       "executing": "Executing",
       "completed": "Completed",
       "failed": "Failed",
-      "rejected": "Denied"
+      "rejected": "Denied",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
     },
     "session": "Session: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "The temporary password has already been revealed.",
@@ -107,7 +116,7 @@
     "tempPasswordRevealFailed": "Failed to reveal the temporary password",
     "tempPasswordShownOnce": "Save it now — it will not be shown again. The user must change it at next sign-in.",
     "tempPasswordTitle": "Temporary password",
-    "tier3ApprovalHistory": "Tier 3 Approval History",
+    "tier3ApprovalHistory": "Actions that need approval",
     "toolInput": "Tool Input",
     "wait": "Wait: {{duration}}"
   },
@@ -134,7 +143,7 @@
     "denied": "Blocked",
     "error": "Error",
     "failed": "Failed",
-    "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found.",
+    "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
     "rejected": "Denied",
     "rejectionsAndDenials": "Denied & blocked",
     "stopped": "Stopped",
@@ -439,7 +448,9 @@
     "status": "Status",
     "totalDevices": "Total Devices",
     "windows": "Windows",
-    "details": "Details"
+    "details": "Details",
+    "unknown": "Unknown",
+    "unknownFilterChip": "Compliance is Unknown"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Could not update the recommendation.",
@@ -481,7 +492,10 @@
     "categoryFilterLabel": "Category",
     "statusFilterLabel": "Status",
     "remediationSteps_one": "{{count}} remediation step",
-    "remediationSteps_other": "{{count}} remediation steps"
+    "remediationSteps_other": "{{count}} remediation steps",
+    "noData": "No data: {{value}}",
+    "noDataByCategory": "Devices with no data, by category: {{list}}",
+    "noDataDevices": "Devices with no data"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "A new BitLocker recovery password will be generated and escrowed; the old one is removed after the new key is in place.",
@@ -1295,7 +1309,8 @@
       "load": "Failed to load rules",
       "updateRule": "Failed to update rule",
       "deleteRule": "Failed to delete rule",
-      "reapproveRule": "Failed to re-approve rule"
+      "reapproveRule": "Failed to re-approve rule",
+      "loadDefaultVerdict": "Failed to load the default verdict"
     },
     "toasts": {
       "defaultVerdictSet": "Default verdict set to {{verdict}}",
@@ -1316,7 +1331,8 @@
       "label": "Default verdict",
       "requireApproval": "Require approval",
       "autoDeny": "Auto-deny",
-      "help": "Verdict when an elevation matches no policy or rule."
+      "help": "Verdict when an elevation matches no policy or rule.",
+      "orgRequired": "The default verdict is set per organization. Select one to see and change it."
     },
     "loading": "Loading rules…",
     "empty": {
@@ -1585,10 +1601,12 @@
       "placeholder": "Enter second approval token"
     },
     "result": {
+      "failedList": "Failed:",
+      "nothingQueued": "Nothing was queued.",
+      "partial": "Only part of the remediation went through.",
+      "queuedOf": "Queued: {{queued}} of {{total}}",
       "success": "Remediation initiated successfully.",
-      "updated": "{{count}} finding(s) updated",
-      "queued": "{{count}} command(s) queued",
-      "failed": "{{count}} failed"
+      "updated": "{{count}} finding(s) updated"
     }
   },
   "sensitiveDataScansTab": {
@@ -1745,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Failed to load overview"
+      "countsFailed": "Could not load the query counts.",
+      "loadFailed": "Failed to load overview",
+      "topBlockedFailed": "Could not load the top blocked domains."
     },
     "stats": {
       "totalQueries": "Total queries",

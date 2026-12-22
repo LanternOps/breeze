@@ -840,7 +840,8 @@
       "days_many": "~{{count}} Tage",
       "capped": "180+ Tage",
       "basis": "{{from}} % auf {{to}} % in {{days}} Tagen",
-      "learning": "Benötigt Messwerte aus mindestens 7 Tagen"
+      "learning": "Benötigt Messwerte aus mindestens 7 Tagen",
+      "historyTooLong": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen"
     },
     "actions": {
       "setUp": "Überwachung einrichten",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "Noch keine Drucker gefunden",
       "noPrintersHint": "Führen Sie eine Netzwerkerkennung aus, um Drucker zu finden",
-      "noMatch": "Keine Drucker entsprechen diesen Filtern"
+      "noMatch": "Keine Drucker entsprechen diesen Filtern",
+      "runsOutUnknown": "Es ist nicht bekannt, bei welchen Druckern in 14 Tagen etwas aufgebraucht ist"
     },
     "truncated": "Die ersten {{count}} Drucker werden angezeigt. Wählen Sie eine Organisation, um den Rest zu sehen.",
     "error": "Drucker konnten nicht geladen werden",
@@ -858,7 +860,8 @@
       "forbidden": "Sie haben in diesem Bereich keinen Zugriff auf Drucker."
     },
     "export": {
-      "truncated": "Dieser Export enthält nur die ersten {{count}} Drucker. Schränken Sie Organisation oder Standort ein, um den Rest zu exportieren."
+      "truncated": "Dieser Export enthält nur die ersten {{count}} Drucker. Schränken Sie Organisation oder Standort ein, um den Rest zu exportieren.",
+      "noEstimates": "Dieser Export enthält keine Schätzungen zum Aufbrauchen: Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Teilzeitraum",
       "replaced": "Ersetztes Material",
       "notes": "Zählerhinweise"
-    }
+    },
+    "estimatesMissing": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen, daher wird keine Schätzung zum Aufbrauchen angezeigt. Niedrige Bestände werden nur nach ihrem Füllstand gezählt. Wählen Sie eine Organisation oder einen Standort, um die Schätzungen zu sehen."
   }
 }

@@ -1,9 +1,9 @@
 import '@/lib/i18n';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
 import NetworkMonitorList from './NetworkMonitorList';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
 const banner = vi.hoisted(() => ({ onConverted: () => {} }));
 vi.mock('./NetworkCheckConversionBanner', () => ({
@@ -77,5 +77,47 @@ describe('NetworkMonitorList read-only results', () => {
     expect(screen.getByTestId('network-monitors-site-empty')).toHaveTextContent(/all organizations.*neither a site nor an asset/);
     fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'offline' } });
     expect(await screen.findByText('No network checks at this site match the other filters')).toBeInTheDocument();
+  });
+});
+
+describe('NetworkMonitorList — a read that failed', () => {
+  const failing = (status = 500) => vi.mocked(fetchWithAuth).mockImplementation(async () => new Response('{}', { status }));
+  const answering = (rows: unknown[] = [row()]) => vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: rows }));
+
+  it('says so in place of the list, keeps the conversion banner, and reads again on Retry', async () => {
+    failing();
+    render(<NetworkMonitorList />);
+    const state = await screen.findByTestId('network-monitors-load-error');
+    expect(screen.queryByText(/No network checks/i)).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
+    answering();
+    fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Gateway')).toBeInTheDocument();
+    expect(screen.queryByTestId('network-monitors-load-error')).toBeNull();
+  });
+  it('a refusal offers no Retry', async () => {
+    failing(403);
+    render(<NetworkMonitorList />);
+    const state = await screen.findByTestId('network-monitors-load-error');
+    expect(within(state).queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+  it('a failed refresh keeps the rows below the failure', async () => {
+    answering();
+    render(<NetworkMonitorList />);
+    await screen.findByText('Gateway');
+    failing();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('network-monitors-load-error')).toBeInTheDocument();
+    expect(screen.getByText('Gateway')).toBeInTheDocument();
+  });
+  it('a failed read under another filter does not leave the rows of the first', async () => {
+    answering();
+    render(<NetworkMonitorList />);
+    await screen.findByText('Gateway');
+    failing();
+    fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'offline' } });
+    expect(await screen.findByTestId('network-monitors-load-error')).toBeInTheDocument();
+    expect(screen.queryByText('Gateway')).toBeNull();
   });
 });
