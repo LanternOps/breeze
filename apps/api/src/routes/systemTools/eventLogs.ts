@@ -20,6 +20,7 @@ import {
 } from './schemas';
 import { isCommandFailure, buildCommandFailureResponse } from './fileBrowserHelpers';
 import { isSensitiveEventLogChannel } from './sensitiveEventLogChannels';
+import { eventLogXPath, matchesEventLogFilter, type EventLogFilter } from './eventLogFilter';
 import type { EventLogInfo, EventLogEntry } from './types';
 
 function normalizeEventLevel(value?: string): EventLogEntry['level'] {
@@ -34,8 +35,9 @@ function normalizeEventLevel(value?: string): EventLogEntry['level'] {
       return 'verbose';
     case 'information':
     case 'info':
-    default:
       return 'information';
+    default:
+      return 'unknown';
   }
 }
 
@@ -66,11 +68,14 @@ function mapEventEntryFromAgent(entry: unknown): EventLogEntry | null {
   if (recordId === null) return null;
 
   const eventId = asOptionalNumber(record.eventId);
+  const rawLevel = asString(record.level);
+  const level = normalizeEventLevel(rawLevel);
 
   return {
     recordId,
     timeCreated: asString(record.timeCreated) ?? '',
-    level: normalizeEventLevel(asString(record.level)),
+    level,
+    ...(level === 'unknown' && rawLevel ? { levelText: rawLevel } : {}),
     source: asString(record.source) ?? '',
     eventId: eventId ?? 0,
     message: asString(record.message) ?? '',
@@ -201,11 +206,31 @@ eventLogsRoutes.get(
 
     const { page, limit } = getPagination(query);
 
+    // The agent's own filter takes one level and no dates. Anything more goes
+    // to the device as one XPath query, which the agent does not combine with
+    // its own filter.
+    const filter: EventLogFilter | null =
+      query.levels || query.startTime || query.endTime || query.beforeRecordId !== undefined
+        ? {
+            levels: query.levels ?? (query.level ? [query.level] : []),
+            source: query.source,
+            eventId: query.eventId,
+            startTime: query.startTime,
+            endTime: query.endTime,
+            beforeRecordId: query.beforeRecordId,
+          }
+        : null;
+    const xpath = filter && eventLogXPath(filter);
+    if (filter && xpath === null) {
+      return c.json({ error: 'This source name cannot be used as a filter', code: 'invalid_event_filter' }, 400);
+    }
+
     const result = await executeCommand(deviceId, CommandTypes.EVENT_LOGS_QUERY, {
       logName: name,
-      level: query.level ?? '',
-      source: query.source ?? '',
-      eventId: query.eventId ?? 0,
+      level: filter ? '' : query.level ?? '',
+      source: filter ? '' : query.source ?? '',
+      eventId: filter ? 0 : query.eventId ?? 0,
+      ...(xpath ? { query: xpath } : {}),
       page,
       limit
     }, { userId: auth.user?.id, timeoutMs: 30000 });
@@ -217,9 +242,14 @@ eventLogsRoutes.get(
 
     try {
       const payload = JSON.parse(result.stdout || '{}');
-      const events = (Array.isArray(payload.events) ? payload.events : [])
-        .map((entry: unknown) => mapEventEntryFromAgent(entry))
-        .filter((entry: EventLogEntry | null): entry is EventLogEntry => Boolean(entry));
+      const sent: unknown[] = Array.isArray(payload.events) ? payload.events : [];
+      const readable = sent
+        .map((entry) => mapEventEntryFromAgent(entry))
+        .filter((entry): entry is EventLogEntry => Boolean(entry));
+      const events = filter ? readable.filter((entry) => matchesEventLogFilter(entry, filter)) : readable;
+      // False when the device sent events nobody asked for: its agent did not
+      // use the query, so there may be more matches it never looked for.
+      const filterApplied = events.length === readable.length;
 
       return c.json({
         data: events,
@@ -227,7 +257,11 @@ eventLogsRoutes.get(
           total: typeof payload.total === 'number' ? payload.total : events.length,
           page: typeof payload.page === 'number' ? payload.page : page,
           limit: typeof payload.limit === 'number' ? payload.limit : limit,
-          totalPages: typeof payload.totalPages === 'number' ? payload.totalPages : 1
+          totalPages: typeof payload.totalPages === 'number' ? payload.totalPages : 1,
+          // `total` counts what the device fetched, not what the log holds.
+          // Without the filter there is no cursor to go on from.
+          hasMore: filterApplied && sent.length >= limit,
+          filterApplied
         }
       });
     } catch (error) {

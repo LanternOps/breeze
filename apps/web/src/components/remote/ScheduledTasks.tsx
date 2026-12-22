@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
   Search,
   RefreshCw,
@@ -15,16 +15,14 @@ import {
   CheckCircle,
   Loader2,
   Info,
-  Settings,
   History,
   Zap,
-  Timer,
   FileCode,
-  X,
-  Filter
+  X
 } from 'lucide-react';
 import { cn, paddingLeftPxClass } from '@/lib/utils';
-import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
+import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { ErrorState, LoadingState, MissingValue, StateRegion } from '@/components/shared/states';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -32,53 +30,15 @@ import '@/lib/i18n';
 export type TaskStatus = 'ready' | 'running' | 'disabled' | 'queued' | 'unknown';
 
 export type TaskTrigger = {
-  type: 'daily' | 'weekly' | 'monthly' | 'boot' | 'logon' | 'idle' | 'event' | 'time';
   description: string;
   enabled: boolean;
-  nextRun?: string;
-  startBoundary?: string;
-  repetition?: {
-    interval: string;
-    duration: string;
-    stopAtDurationEnd: boolean;
-  };
 };
 
 export type TaskAction = {
-  type: 'execute' | 'com_handler' | 'send_email' | 'show_message';
+  /** The device's own word; `execute` starts a program. */
+  type: string;
   path?: string;
   arguments?: string;
-  workingDirectory?: string;
-  description: string;
-};
-
-export type TaskCondition = {
-  idleCondition?: {
-    duration: string;
-    waitTimeout: string;
-    stopOnIdleEnd: boolean;
-    restartOnIdle: boolean;
-  };
-  networkCondition?: {
-    name: string;
-  };
-  powerCondition?: {
-    disallowStartIfOnBatteries: boolean;
-    stopIfGoingOnBatteries: boolean;
-  };
-};
-
-export type TaskSettings = {
-  allowDemandStart: boolean;
-  stopIfGoingOnBatteries: boolean;
-  runOnlyIfNetworkAvailable: boolean;
-  executionTimeLimit: string;
-  deleteExpiredTaskAfter: string;
-  restartOnFailure: {
-    count: number;
-    interval: string;
-  };
-  multipleInstances: 'parallel' | 'queue' | 'ignore_new' | 'stop_existing';
 };
 
 export type ScheduledTask = {
@@ -106,13 +66,6 @@ export type TaskDetails = {
   description?: string;
   triggers: TaskTrigger[];
   actions: TaskAction[];
-  conditions: TaskCondition;
-  settings: TaskSettings;
-  securityPrincipal?: {
-    userId: string;
-    logonType: string;
-    runLevel: 'least_privilege' | 'highest';
-  };
 };
 
 export type TaskHistory = {
@@ -135,7 +88,6 @@ export type ScheduledTasksProps = {
   deviceId: string;
   deviceName?: string;
   tasks?: ScheduledTask[];
-  selectedTask?: TaskDetails;
   loading?: boolean;
   /**
    * Reason the last task-list fetch failed, or null/undefined for none.
@@ -144,6 +96,8 @@ export type ScheduledTasksProps = {
    * post-#4935).
    */
   loadError?: string | null;
+  /** The device has more tasks than it listed: the folders and the search cover the listed ones. */
+  cut?: boolean;
   onSelectFolder?: (folder: string) => void;
   onSelectTask?: (path: string) => Promise<TaskDetails>;
   onRunTask?: (path: string) => Promise<void>;
@@ -164,51 +118,34 @@ const statusConfig: Record<TaskStatus, { labelKey: string; color: string; icon: 
 };
 
 // Last result interpretation
-function getResultInfo(code?: number): { label: string; color: string; icon: typeof CheckCircle } {
-  if (code === undefined || code === null) {
-    return { label: 'Never run', color: 'text-muted-foreground', icon: Info };
+type ResultInfo = { labelKey: string; code?: string; color: string; icon: typeof CheckCircle };
+
+function getResultInfo(code: number): ResultInfo {
+  switch (code) {
+    case 0:
+      return { labelKey: 'scheduledTasks.result.success', color: 'text-green-600', icon: CheckCircle };
+    case 1:
+      return { labelKey: 'scheduledTasks.result.incorrectFunction', color: 'text-yellow-600', icon: AlertCircle };
+    case 0x41301:
+      return { labelKey: 'scheduledTasks.result.running', color: 'text-blue-600', icon: Loader2 };
+    case 0x41302:
+      return { labelKey: 'scheduledTasks.result.disabled', color: 'text-muted-foreground', icon: Pause };
+    case 0x41303:
+      return { labelKey: 'scheduledTasks.result.notRunYet', color: 'text-muted-foreground', icon: Info };
+    case 0x41306:
+      return { labelKey: 'scheduledTasks.result.endedByUser', color: 'text-muted-foreground', icon: Pause };
+    default:
+      // `>>> 0`: an older agent sends codes above 2^31 as negative numbers.
+      return { labelKey: 'scheduledTasks.result.error', code: '0x' + (code >>> 0).toString(16).toUpperCase(), color: 'text-red-600', icon: AlertCircle };
   }
-  if (code === 0) {
-    return { label: 'Success', color: 'text-green-600', icon: CheckCircle };
-  }
-  if (code === 1) {
-    return { label: 'Incorrect function', color: 'text-yellow-600', icon: AlertCircle };
-  }
-  if (code === 267009) {
-    return { label: 'Task running', color: 'text-blue-600', icon: Loader2 };
-  }
-  if (code === 267011) {
-    return { label: 'Task not started', color: 'text-muted-foreground', icon: Info };
-  }
-  if (code === 267014) {
-    return { label: 'Task disabled', color: 'text-muted-foreground', icon: Pause };
-  }
-  const hexCode = code.toString(16).toUpperCase();
-  return { label: 'Error (0x' + hexCode + ')', color: 'text-red-600', icon: AlertCircle };
 }
 
-// Format date/time
-function formatDateTime(dateString?: string): string {
-  if (!dateString) return 'Never';
+// Format date/time. A date that was not sent is the caller's to word.
+function formatDateTime(dateString: string): string {
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return dateString;
-
-  const now = new Date();
-  const isToday = date.toDateString() === now.toDateString();
-
-  if (isToday) {
-    return 'Today ' + formatUserTime(date, { hour: '2-digit', minute: '2-digit' });
-  }
-
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const isTomorrow = date.toDateString() === tomorrow.toDateString();
-
-  if (isTomorrow) {
-    return 'Tomorrow ' + formatUserTime(date, { hour: '2-digit', minute: '2-digit' });
-  }
-
   return formatUserDateTime(date, {
+    year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -335,60 +272,95 @@ function StatusBadge({ status }: { status: TaskStatus }) {
 }
 
 // Result Badge Component
-function ResultBadge({ code }: { code?: number }) {
+function ResultBadge({ code, lastRun }: { code?: number; lastRun?: string }) {
+  const { t } = useTranslation('remote');
+  if (code === undefined) {
+    return lastRun
+      ? <span className="text-sm"><MissingValue reason="notReported" filterable /></span>
+      : <span className="text-sm text-muted-foreground">{t('scheduledTasks.result.neverRun')}</span>;
+  }
   const info = getResultInfo(code);
   const Icon = info.icon;
+  const label = t(/* i18n-dynamic */ info.labelKey, { code: info.code });
 
   return (
-    <span className={cn('inline-flex items-center gap-1 text-sm', info.color)} title={info.label}>
-      <Icon className={cn('h-3.5 w-3.5', code === 267009 && 'animate-spin')} />
-      <span className="hidden sm:inline">{info.label}</span>
+    <span className={cn('inline-flex items-center gap-1 text-sm', info.color)} title={label}>
+      <Icon className={cn('h-3.5 w-3.5', code === 0x41301 && 'animate-spin')} />
+      <span className="hidden sm:inline">{label}</span>
     </span>
   );
 }
 
 // Task Detail Panel Component
 function TaskDetailPanel({
+  name,
+  path,
   task,
+  error,
   history,
   historyLoading,
+  historyError,
+  actionsBusy,
+  onRetry,
+  onRetryHistory,
   onClose,
   onRun,
   onEnable,
   onDisable
 }: {
-  task: TaskDetails;
+  name: string;
+  path: string;
+  /** Null while the task is read, and when it could not be read: then there is nothing to act on. */
+  task: TaskDetails | null;
+  error: string | null;
   history: TaskHistory[];
   historyLoading: boolean;
+  historyError: string | null;
+  actionsBusy: boolean;
+  onRetry: () => void;
+  onRetryHistory: () => void;
   onClose: () => void;
   onRun: () => void;
   onEnable: () => void;
   onDisable: () => void;
 }) {
   const { t } = useTranslation('remote');
-  const [activeTab, setActiveTab] = useState<'general' | 'triggers' | 'actions' | 'conditions' | 'settings' | 'history'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'triggers' | 'actions' | 'history'>('general');
 
   return (
     <div className="flex flex-col h-full bg-card border-l">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/40">
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-foreground truncate">{task.name}</h3>
-          <p className="text-xs text-muted-foreground truncate">{task.path}</p>
+          <h3 className="font-semibold text-foreground truncate">{name}</h3>
+          <p className="text-xs text-muted-foreground truncate">{path}</p>
         </div>
         <button
+          type="button"
           onClick={onClose}
+          aria-label={t('common:actions.close')}
           className="p-1.5 hover:bg-muted rounded-md transition-colors ml-2"
         >
           <X className="h-4 w-4 text-muted-foreground" />
         </button>
       </div>
 
+      <StateRegion label={name}>
+        {!task && (
+          <div className="p-4">
+            {error
+              ? <ErrorState size="sm" title={t('scheduledTasks.detailsFailed')} message={error} onRetry={onRetry} testId="task-detail-error" />
+              : <LoadingState layout="block" testId="task-detail-loading" />}
+          </div>
+        )}
+      </StateRegion>
+
+      {task && (<>
       {/* Actions */}
       <div className="flex items-center gap-2 px-4 py-2 border-b">
         <button
           onClick={onRun}
-          disabled={task.status === 'running'}
+          disabled={actionsBusy || task.status === 'running'}
           className={cn(
             'inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors',
             task.status === 'running'
@@ -402,6 +374,7 @@ function TaskDetailPanel({
         {task.status === 'disabled' ? (
           <button
             onClick={onEnable}
+            disabled={actionsBusy}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-colors"
           >
             <PlayCircle className="h-3.5 w-3.5" />
@@ -410,6 +383,7 @@ function TaskDetailPanel({
         ) : (
           <button
             onClick={onDisable}
+            disabled={actionsBusy}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-muted text-foreground hover:bg-accent transition-colors"
           >
             <Pause className="h-3.5 w-3.5" />
@@ -424,8 +398,6 @@ function TaskDetailPanel({
           { id: 'general', label: t('scheduledTasks.tabs.general'), icon: Info },
           { id: 'triggers', label: t('scheduledTasks.tabs.triggers'), icon: Zap },
           { id: 'actions', label: t('scheduledTasks.tabs.actions'), icon: FileCode },
-          { id: 'conditions', label: t('scheduledTasks.tabs.conditions'), icon: Filter },
-          { id: 'settings', label: t('scheduledTasks.tabs.settings'), icon: Settings },
           { id: 'history', label: t('scheduledTasks.tabs.history'), icon: History }
         ].map(tab => {
           const Icon = tab.icon;
@@ -459,7 +431,7 @@ function TaskDetailPanel({
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t('scheduledTasks.author')}</label>
-              <p className="mt-1 text-sm text-foreground">{task.author || t('common:states.unknown')}</p>
+              <p className="mt-1 text-sm text-foreground">{task.author || <MissingValue reason="notReported" filterable />}</p>
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t('common:labels.description')}</label>
@@ -468,24 +440,18 @@ function TaskDetailPanel({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t('scheduledTasks.lastRun')}</label>
-                <p className="mt-1 text-sm text-foreground">{formatDateTime(task.lastRun)}</p>
+                <p className="mt-1 text-sm text-foreground">{task.lastRun ? formatDateTime(task.lastRun) : t('scheduledTasks.result.neverRun')}</p>
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t('scheduledTasks.lastResult')}</label>
                 <div className="mt-1">
-                  <ResultBadge code={task.lastResult} />
+                  <ResultBadge code={task.lastResult} lastRun={task.lastRun} />
                 </div>
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t('scheduledTasks.nextRun')}</label>
-                <p className="mt-1 text-sm text-foreground">{formatDateTime(task.nextRun)}</p>
+                <p className="mt-1 text-sm text-foreground">{task.nextRun ? formatDateTime(task.nextRun) : t('scheduledTasks.notScheduled')}</p>
               </div>
-              {task.securityPrincipal && (
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t('scheduledTasks.runAs')}</label>
-                  <p className="mt-1 text-sm text-foreground">{task.securityPrincipal.userId}</p>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -517,18 +483,6 @@ function TaskDetailPanel({
                       {trigger.enabled ? t('common:states.enabled') : t('common:states.disabled')}
                     </span>
                   </div>
-                  {trigger.nextRun && (
-                    <p className="mt-2 text-xs text-muted-foreground flex items-center gap-1">
-                      <Calendar className="h-3 w-3" />
-                      Next: {formatDateTime(trigger.nextRun)}
-                    </p>
-                  )}
-                  {trigger.repetition && (
-                    <p className="mt-1 text-xs text-muted-foreground flex items-center gap-1">
-                      <Timer className="h-3 w-3" />
-                      Repeats every {trigger.repetition.interval.replace('PT', '').toLowerCase()}
-                    </p>
-                  )}
                 </div>
               ))
             )}
@@ -545,7 +499,7 @@ function TaskDetailPanel({
                   <div className="flex items-center gap-2 mb-2">
                     <FileCode className="h-4 w-4 text-purple-600" />
                     <span className="text-sm font-medium text-foreground">
-                      {action.type === 'execute' ? t('scheduledTasks.startProgram') : action.type.replace('_', ' ')}
+                      {action.type === 'execute' ? t('scheduledTasks.startProgram') : action.type || t('common:states.unknown')}
                     </span>
                   </div>
                   {action.path && (
@@ -564,95 +518,8 @@ function TaskDetailPanel({
                       </code>
                     </div>
                   )}
-                  {action.workingDirectory && (
-                    <div className="mt-2">
-                      <label className="text-xs text-muted-foreground">{t('scheduledTasks.startIn')}:</label>
-                      <code className="block mt-0.5 text-xs bg-muted px-2 py-1 rounded font-mono text-foreground">
-                        {action.workingDirectory}
-                      </code>
-                    </div>
-                  )}
                 </div>
               ))
-            )}
-          </div>
-        )}
-
-        {activeTab === 'conditions' && (
-          <div className="space-y-4">
-            {task.conditions.idleCondition && (
-              <div className="p-3 rounded-lg border bg-card border-border">
-                <h4 className="text-sm font-medium text-foreground mb-2">{t('scheduledTasks.idleConditions')}</h4>
-                <ul className="text-sm text-muted-foreground space-y-1">
-                  <li>{t('scheduledTasks.waitForIdle', { value: task.conditions.idleCondition.duration })}</li>
-                  <li>{t('scheduledTasks.waitTimeout', { value: task.conditions.idleCondition.waitTimeout })}</li>
-                  <li>{t('scheduledTasks.stopOnIdleEnd', { value: task.conditions.idleCondition.stopOnIdleEnd ? t('common:labels.yes') : t('common:labels.no') })}</li>
-                  <li>{t('scheduledTasks.restartOnIdle', { value: task.conditions.idleCondition.restartOnIdle ? t('common:labels.yes') : t('common:labels.no') })}</li>
-                </ul>
-              </div>
-            )}
-            {task.conditions.powerCondition && (
-              <div className="p-3 rounded-lg border bg-card border-border">
-                <h4 className="text-sm font-medium text-foreground mb-2">{t('scheduledTasks.powerConditions')}</h4>
-                <ul className="text-sm text-muted-foreground space-y-1">
-                  <li>
-                    {t('scheduledTasks.startOnAcOnly', { value: task.conditions.powerCondition.disallowStartIfOnBatteries ? t('common:labels.yes') : t('common:labels.no') })}
-                  </li>
-                  <li>
-                    {t('scheduledTasks.stopOnBattery', { value: task.conditions.powerCondition.stopIfGoingOnBatteries ? t('common:labels.yes') : t('common:labels.no') })}
-                  </li>
-                </ul>
-              </div>
-            )}
-            {task.conditions.networkCondition && (
-              <div className="p-3 rounded-lg border bg-card border-border">
-                <h4 className="text-sm font-medium text-foreground mb-2">{t('scheduledTasks.networkConditions')}</h4>
-                <p className="text-sm text-muted-foreground">{t('scheduledTasks.requiredNetwork', { name: task.conditions.networkCondition.name })}</p>
-              </div>
-            )}
-            {!task.conditions.idleCondition && !task.conditions.powerCondition && !task.conditions.networkCondition && (
-              <p className="text-sm text-muted-foreground text-center py-4">{t('scheduledTasks.noConditions')}</p>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'settings' && (
-          <div className="space-y-3">
-            <div className="p-3 rounded-lg border bg-card border-border">
-              <h4 className="text-sm font-medium text-foreground mb-2">{t('scheduledTasks.generalSettings')}</h4>
-              <ul className="text-sm text-muted-foreground space-y-1.5">
-                <li className="flex items-center gap-2">
-                  {task.settings.allowDemandStart ? (
-                    <CheckCircle className="h-3.5 w-3.5 text-green-600" />
-                  ) : (
-                    <X className="h-3.5 w-3.5 text-red-500" />
-                  )}
-                  {t('scheduledTasks.allowOnDemand')}
-                </li>
-                <li className="flex items-center gap-2">
-                  {task.settings.runOnlyIfNetworkAvailable ? (
-                    <CheckCircle className="h-3.5 w-3.5 text-green-600" />
-                  ) : (
-                    <X className="h-3.5 w-3.5 text-red-500" />
-                  )}
-                  {t('scheduledTasks.runOnlyIfNetwork')}
-                </li>
-                <li>
-                  {t('scheduledTasks.executionTimeLimit', { value: task.settings.executionTimeLimit.replace('PT', '').toLowerCase() || t('common:labels.none') })}
-                </li>
-                <li>
-                  {t('scheduledTasks.multipleInstances', { value: task.settings.multipleInstances.replace('_', ' ') })}
-                </li>
-              </ul>
-            </div>
-            {task.settings.restartOnFailure.count > 0 && (
-              <div className="p-3 rounded-lg border bg-card border-border">
-                <h4 className="text-sm font-medium text-foreground mb-2">{t('scheduledTasks.restartOnFailure')}</h4>
-                <ul className="text-sm text-muted-foreground space-y-1">
-                  <li>{t('scheduledTasks.restartCount', { count: task.settings.restartOnFailure.count })}</li>
-                  <li>{t('scheduledTasks.restartInterval', { value: task.settings.restartOnFailure.interval.replace('PT', '').toLowerCase() })}</li>
-                </ul>
-              </div>
             )}
           </div>
         )}
@@ -663,6 +530,8 @@ function TaskDetailPanel({
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
               </div>
+            ) : historyError ? (
+              <ErrorState size="sm" title={t('scheduledTasks.historyFailed')} message={historyError} onRetry={onRetryHistory} testId="task-history-error" />
             ) : history.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">{t('scheduledTasks.noHistory')}</p>
             ) : (
@@ -704,6 +573,7 @@ function TaskDetailPanel({
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }
@@ -713,9 +583,9 @@ export default function ScheduledTasks({
   deviceId,
   deviceName,
   tasks: propTasks,
-  selectedTask: propSelectedTask,
   loading: propLoading,
   loadError,
+  cut = false,
   onSelectFolder,
   onSelectTask,
   onRunTask,
@@ -729,9 +599,11 @@ export default function ScheduledTasks({
   const [tasks, setTasks] = useState<ScheduledTask[]>(propTasks || []);
   const [selectedFolder, setSelectedFolder] = useState<string>('\\');
   const [selectedTaskPath, setSelectedTaskPath] = useState<string | null>(null);
-  const [taskDetails, setTaskDetails] = useState<TaskDetails | null>(propSelectedTask || null);
+  const [taskDetails, setTaskDetails] = useState<TaskDetails | null>(null);
   const [taskHistory, setTaskHistory] = useState<TaskHistory[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string | null>(null);
   const [loading, setLoading] = useState(propLoading || false);
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -743,12 +615,6 @@ export default function ScheduledTasks({
       setTasks(propTasks);
     }
   }, [propTasks]);
-
-  useEffect(() => {
-    if (propSelectedTask) {
-      setTaskDetails(propSelectedTask);
-    }
-  }, [propSelectedTask]);
 
   useEffect(() => {
     if (propLoading !== undefined) {
@@ -793,33 +659,66 @@ export default function ScheduledTasks({
     [onSelectFolder]
   );
 
-  // Handle task selection
-  const handleSelectTask = useCallback(
-    async (path: string) => {
-      setSelectedTaskPath(path);
+  // Read one task and its history. A newer choice, or closing the panel, makes
+  // the answer of an earlier one worthless: the panel has buttons that act on a
+  // live machine, so it never shows another task than the chosen one.
+  const loadSeq = useRef(0);
+  const loadHistory = useCallback(
+    async (path: string, seq: number) => {
+      setTaskHistory([]);
+      setHistoryError(null);
+      if (!onGetHistory) return;
       setHistoryLoading(true);
-
       try {
-        if (onSelectTask) {
-          const details = await onSelectTask(path);
-          setTaskDetails(details);
-        } else {
-          setTaskDetails(null);
-        }
-
-        if (onGetHistory) {
-          const history = await onGetHistory(path);
-          setTaskHistory(history);
-        } else {
-          setTaskHistory([]);
-        }
+        const history = await onGetHistory(path);
+        if (seq === loadSeq.current) setTaskHistory(history);
       } catch (error) {
-        console.error('Failed to load task details:', error);
+        console.error('Failed to load task history:', error);
+        if (seq === loadSeq.current) {
+          setHistoryError(error instanceof Error ? error.message : t('remoteToolsPage.errors.taskHistory'));
+        }
       } finally {
-        setHistoryLoading(false);
+        if (seq === loadSeq.current) setHistoryLoading(false);
       }
     },
-    [onSelectTask, onGetHistory]
+    [onGetHistory, t]
+  );
+
+  const handleSelectTask = useCallback(
+    async (path: string) => {
+      const seq = ++loadSeq.current;
+      setSelectedTaskPath(path);
+      setTaskDetails(null);
+      setTaskError(null);
+      setTaskHistory([]);
+      setHistoryError(null);
+      setHistoryLoading(false);
+      if (!onSelectTask) return;
+      try {
+        const details = await onSelectTask(path);
+        if (seq !== loadSeq.current) return;
+        setTaskDetails(details);
+      } catch (error) {
+        console.error('Failed to load task details:', error);
+        if (seq === loadSeq.current) {
+          setTaskError(error instanceof Error ? error.message : t('remoteToolsPage.errors.taskDetails'));
+        }
+        return;
+      }
+      await loadHistory(path, seq);
+    },
+    [onSelectTask, loadHistory, t]
+  );
+
+  // The panel shows the state it read before the action: read it again, unless
+  // another task was chosen meanwhile.
+  const selectedPathRef = useRef<string | null>(null);
+  selectedPathRef.current = selectedTaskPath;
+  const rereadPanel = useCallback(
+    (path: string) => {
+      if (selectedPathRef.current === path) void handleSelectTask(path);
+    },
+    [handleSelectTask]
   );
 
   // Handle run task
@@ -830,6 +729,7 @@ export default function ScheduledTasks({
         if (onRunTask) {
           await onRunTask(path);
         }
+        rereadPanel(path);
         // Refresh task list
         if (onRefresh) {
           onRefresh();
@@ -840,7 +740,7 @@ export default function ScheduledTasks({
         setActionLoading(null);
       }
     },
-    [onRunTask, onRefresh]
+    [onRunTask, onRefresh, rereadPanel]
   );
 
   // Handle enable task
@@ -851,6 +751,7 @@ export default function ScheduledTasks({
         if (onEnableTask) {
           await onEnableTask(path);
         }
+        rereadPanel(path);
         // Refresh task list
         if (onRefresh) {
           onRefresh();
@@ -861,7 +762,7 @@ export default function ScheduledTasks({
         setActionLoading(null);
       }
     },
-    [onEnableTask, onRefresh]
+    [onEnableTask, onRefresh, rereadPanel]
   );
 
   // Handle disable task
@@ -872,6 +773,7 @@ export default function ScheduledTasks({
         if (onDisableTask) {
           await onDisableTask(path);
         }
+        rereadPanel(path);
         // Refresh task list
         if (onRefresh) {
           onRefresh();
@@ -882,7 +784,7 @@ export default function ScheduledTasks({
         setActionLoading(null);
       }
     },
-    [onDisableTask, onRefresh]
+    [onDisableTask, onRefresh, rereadPanel]
   );
 
   // Handle refresh
@@ -899,9 +801,13 @@ export default function ScheduledTasks({
 
   // Close detail panel
   const handleCloseDetail = useCallback(() => {
+    loadSeq.current += 1;
     setSelectedTaskPath(null);
     setTaskDetails(null);
+    setTaskError(null);
     setTaskHistory([]);
+    setHistoryError(null);
+    setHistoryLoading(false);
   }, []);
 
   return (
@@ -948,7 +854,7 @@ export default function ScheduledTasks({
         </div>
 
         {/* Task List */}
-        <div className={cn('flex-1 overflow-hidden flex flex-col', taskDetails ? 'w-1/2' : 'w-3/4')}>
+        <div className={cn('flex-1 overflow-hidden flex flex-col', selectedTaskPath ? 'w-1/2' : 'w-3/4')}>
           {loading ? (
             <div className="flex-1 flex items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
@@ -1027,13 +933,13 @@ export default function ScheduledTasks({
                         </span>
                       </td>
                       <td className="px-4 py-3 hidden md:table-cell">
-                        <span className="text-sm text-muted-foreground">{formatDateTime(task.nextRun)}</span>
+                        <span className="text-sm text-muted-foreground">{task.nextRun ? formatDateTime(task.nextRun) : t('scheduledTasks.notScheduled')}</span>
                       </td>
                       <td className="px-4 py-3 hidden md:table-cell">
-                        <span className="text-sm text-muted-foreground">{formatDateTime(task.lastRun)}</span>
+                        <span className="text-sm text-muted-foreground">{task.lastRun ? formatDateTime(task.lastRun) : t('scheduledTasks.result.neverRun')}</span>
                       </td>
                       <td className="px-4 py-3 hidden sm:table-cell">
-                        <ResultBadge code={task.lastResult} />
+                        <ResultBadge code={task.lastResult} lastRun={task.lastRun} />
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
@@ -1088,16 +994,24 @@ export default function ScheduledTasks({
         </div>
 
         {/* Detail Panel */}
-        {taskDetails && (
-          <div className="w-1/4 min-w-[280px] max-w-[400px]">
+        {selectedTaskPath && (
+          <div className="w-1/4 min-w-[280px] max-w-[400px]" data-testid="task-detail">
             <TaskDetailPanel
+              key={selectedTaskPath}
+              name={taskDetails?.name ?? tasks.find(task => task.path === selectedTaskPath)?.name ?? selectedTaskPath}
+              path={selectedTaskPath}
               task={taskDetails}
+              error={taskError}
               history={taskHistory}
               historyLoading={historyLoading}
+              historyError={historyError}
+              actionsBusy={actionLoading === selectedTaskPath}
+              onRetry={() => void handleSelectTask(selectedTaskPath)}
+              onRetryHistory={() => void loadHistory(selectedTaskPath, loadSeq.current)}
               onClose={handleCloseDetail}
-              onRun={() => handleRunTask(taskDetails.path)}
-              onEnable={() => handleEnableTask(taskDetails.path)}
-              onDisable={() => handleDisableTask(taskDetails.path)}
+              onRun={() => handleRunTask(selectedTaskPath)}
+              onEnable={() => handleEnableTask(selectedTaskPath)}
+              onDisable={() => handleDisableTask(selectedTaskPath)}
             />
           </div>
         )}
@@ -1109,6 +1023,9 @@ export default function ScheduledTasks({
           {t('scheduledTasks.taskCount', { count: filteredTasks.length })}
           {searchQuery && t('scheduledTasks.matching', { query: searchQuery })}
           {selectedFolder !== '\\' && t('scheduledTasks.inFolder', { folder: selectedFolder })}
+          {cut && !loadError && (
+            <span className="ml-2" data-testid="tasks-coverage">{t('scheduledTasks.listCut', { count: tasks.length, limit: 500 })}</span>
+          )}
         </span>
         <span className="text-xs">
           {t('scheduledTasks.deviceId', { id: deviceId })}

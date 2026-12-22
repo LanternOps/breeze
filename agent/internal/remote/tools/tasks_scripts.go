@@ -21,7 +21,7 @@ $lr='';$nr='';$res=''
 if($i){
   if($i.LastRunTime.Year -gt 1601){$lr=$i.LastRunTime.ToString('o')}
   if($i.NextRunTime.Year -gt 1601){$nr=$i.NextRunTime.ToString('o')}
-  $res=[string][int]$i.LastTaskResult
+  $res=[string][int64]$i.LastTaskResult
 }
 $f=$t.TaskPath.TrimEnd('\')
 if(-not $f){$f='\'}

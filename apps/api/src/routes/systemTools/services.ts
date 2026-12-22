@@ -36,8 +36,10 @@ function normalizeServiceStatus(value?: string): ServiceInfo['status'] {
     case 'stoppending':
     case 'stopping':
       return 'stopping';
+    case 'failed':
+      return 'failed';
     default:
-      return 'stopped';
+      return 'unknown';
   }
 }
 
@@ -50,7 +52,7 @@ function normalizeServiceStartType(value?: string): ServiceInfo['startType'] {
   if (raw === 'masked') return 'masked';
   if (raw.includes('disabled')) return 'disabled';
   if (raw.includes('manual')) return 'manual';
-  return 'manual';
+  return 'unknown';
 }
 
 function mapServiceFromAgent(service: unknown): ServiceInfo | null {

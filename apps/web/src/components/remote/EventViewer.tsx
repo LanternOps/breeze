@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useRef, useState, useEffect, useCallback } from 'react';
 import {
   Search,
   ChevronLeft,
@@ -17,10 +17,12 @@ import {
   FileText,
   Clock,
   Hash,
-  ExternalLink
+  ExternalLink,
+  HelpCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { ErrorState } from '@/components/shared/states';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
@@ -29,12 +31,10 @@ import { toCsv } from '@/lib/csvExport';
 export type Platform = 'windows' | 'macos' | 'linux';
 
 // Types - Windows uses capitalized levels, macOS uses lowercase
-export type EventLevel = 'Information' | 'Warning' | 'Error' | 'Critical';
+/** `Unknown`: the device used a word Breeze cannot read, for example in its own language. */
+export type EventLevel = 'Information' | 'Warning' | 'Error' | 'Critical' | 'Verbose' | 'Unknown';
 export type MacOSEventLevel = 'info' | 'warning' | 'error' | 'critical';
 export type MacOSCategory = 'security' | 'hardware' | 'application' | 'system';
-
-// Normalized level for display
-type NormalizedLevel = 'Information' | 'Warning' | 'Error' | 'Critical';
 
 export type EventLog = {
   name: string;
@@ -47,6 +47,8 @@ export type EventLogEntry = {
   recordId: string;
   logName: string;
   level: EventLevel;
+  /** The device's own word, when `level` is `Unknown`. */
+  levelText?: string;
   timeCreated: string;
   source: string;
   eventId: number | string;
@@ -69,8 +71,17 @@ export type EventFilter = {
   endDate?: string;
   sources?: string[];
   eventId?: number;
-  keywords?: string;
+  /** Only events older than this record. */
+  beforeRecordId?: string;
   category?: MacOSCategory;
+};
+
+export type EventPage = {
+  events: EventLogEntry[];
+  /** The device has older events that match. */
+  hasMore: boolean;
+  /** False when the device's agent did not use the filter: there may be matches it never looked for. */
+  filterApplied: boolean;
 };
 
 export type EventViewerProps = {
@@ -90,12 +101,14 @@ export type EventViewerProps = {
    */
   loadError?: string | null;
   onSelectLog?: (logName: string) => void;
-  onQueryEvents?: (logName: string, filter: EventFilter) => Promise<EventLogEntry[]>;
+  onQueryEvents?: (logName: string, filter: EventFilter) => Promise<EventPage>;
+  /** Reads the list of logs again, after `loadError`. */
+  onReloadLogs?: () => void;
   onGetEvent?: (logName: string, recordId: string) => Promise<EventLogEntry>;
 };
 
 // Normalize macOS lowercase levels to display levels
-function normalizeLevel(level: string): NormalizedLevel {
+function normalizeLevel(level: string): EventLevel {
   switch (level.toLowerCase()) {
     case 'info':
     case 'information':
@@ -107,10 +120,20 @@ function normalizeLevel(level: string): NormalizedLevel {
     case 'critical':
     case 'fault':
       return 'Critical';
+    case 'verbose':
+      return 'Verbose';
     default:
-      return 'Information';
+      return 'Unknown';
   }
 }
+
+/** The levels a person can ask for; `Unknown` is only ever an answer. */
+const FILTER_LEVELS: EventLevel[] = ['Information', 'Warning', 'Error', 'Critical', 'Verbose'];
+
+const RANGE_HOURS: Record<string, number> = { '1h': 1, '24h': 24, '7d': 24 * 7, '30d': 24 * 30 };
+
+/** Windows event ids have at most five digits. */
+const EVENT_ID = /^\d{1,5}$/;
 
 // Default logs (Windows)
 const defaultWindowsLogs: EventLog[] = [
@@ -158,6 +181,18 @@ const levelConfig: Record<EventLevel, {
     color: 'text-red-700 dark:text-red-300',
     bgColor: 'bg-red-600/10',
     badgeColor: 'bg-red-600/30 text-red-800 dark:text-red-300 border-red-600/50'
+  },
+  Verbose: {
+    icon: FileText,
+    color: 'text-muted-foreground',
+    bgColor: 'bg-muted',
+    badgeColor: 'bg-muted text-foreground border-border'
+  },
+  Unknown: {
+    icon: HelpCircle,
+    color: 'text-muted-foreground',
+    bgColor: 'bg-muted',
+    badgeColor: 'bg-muted text-foreground border-border'
   }
 };
 
@@ -234,6 +269,7 @@ export default function EventViewer({
   loadError,
   onSelectLog,
   onQueryEvents,
+  onReloadLogs,
   onGetEvent
 }: EventViewerProps) {
   const { t } = useTranslation('remote');
@@ -243,7 +279,13 @@ export default function EventViewer({
   // State
   const [selectedLog, setSelectedLog] = useState<string>(initialSelectedLog || (isMacOS ? 'security' : 'System'));
   const [events, setEvents] = useState<EventLogEntry[]>(initialEvents || []);
-  const [loading, setLoading] = useState(externalLoading);
+  const [querying, setQuerying] = useState<'all' | 'older' | null>(null);
+  const loading = externalLoading || querying === 'all';
+  const [hasMore, setHasMore] = useState(false);
+  const [filterApplied, setFilterApplied] = useState(true);
+  const [olderError, setOlderError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<{ recordId: string; reason: string } | null>(null);
+  const [knownSources, setKnownSources] = useState<Set<string>>(new Set());
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<EventLogEntry | null>(null);
   const [detailPanelOpen, setDetailPanelOpen] = useState(false);
@@ -253,6 +295,8 @@ export default function EventViewer({
   const [levelFilters, setLevelFilters] = useState<Set<EventLevel>>(new Set());
   const [sourceFilter, setSourceFilter] = useState('');
   const [eventIdFilter, setEventIdFilter] = useState('');
+  // What was last asked for: the box, once the typing stops.
+  const [askedEventId, setAskedEventId] = useState('');
   const [dateRangeFilter, setDateRangeFilter] = useState<string>('all');
   const [showFilters, setShowFilters] = useState(false);
   
@@ -264,33 +308,75 @@ export default function EventViewer({
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [refreshInterval, setRefreshInterval] = useState(30);
 
-  // Handle refresh
-  const handleRefresh = useCallback(async () => {
+  // One question to the device: the levels, source, event id and dates are its
+  // to filter. The text search is not: the device cannot search the messages.
+  const deviceFilter = useCallback((): EventFilter => {
+    const filter: EventFilter = {};
+    if (levelFilters.size > 0) filter.levels = Array.from(levelFilters);
+    if (sourceFilter) filter.sources = [sourceFilter];
+    if (EVENT_ID.test(askedEventId)) filter.eventId = parseInt(askedEventId, 10);
+    const hours = RANGE_HOURS[dateRangeFilter];
+    if (hours) filter.startDate = new Date(Date.now() - hours * 3_600_000).toISOString();
+    return filter;
+  }, [levelFilters, sourceFilter, askedEventId, dateRangeFilter]);
+
+  // Ask once the typing stops, not for every digit.
+  useEffect(() => {
+    const timer = setTimeout(() => setAskedEventId(eventIdFilter), eventIdFilter ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [eventIdFilter]);
+
+  // Only the answer to the newest question counts: a slow one for another log
+  // or filter must not replace it.
+  const querySeq = useRef(0);
+
+  const readEvents = useCallback(async (older?: { beforeRecordId: string }) => {
     if (!onQueryEvents) return;
 
-    setLoading(true);
-    setFetchError(null);
+    const seq = ++querySeq.current;
+    setQuerying(older ? 'older' : 'all');
+    if (!older) setFetchError(null);
+    setOlderError(null);
     try {
-      const filter: EventFilter = {};
-      if (levelFilters.size > 0) filter.levels = Array.from(levelFilters);
-      if (query) filter.keywords = query;
-      if (eventIdFilter) filter.eventId = parseInt(eventIdFilter, 10);
-
-      const result = await onQueryEvents(selectedLog, filter);
-      setEvents(result);
+      const result = await onQueryEvents(selectedLog, { ...deviceFilter(), ...older });
+      if (seq !== querySeq.current) return;
+      setEvents((loaded) => (older ? [...loaded, ...result.events] : result.events));
+      setHasMore(result.hasMore);
+      setFilterApplied(result.filterApplied);
+      setKnownSources((known) => new Set([...known, ...result.events.map((event) => event.source).filter(Boolean)]));
     } catch (error) {
       console.error('Failed to fetch events:', error);
+      if (seq !== querySeq.current) return;
       // Preserve the actual reason (e.g. the API's "The device is offline."
       // for a 503 device_offline response) instead of overwriting it with a
       // generic string — losing that reason is what made an offline device
       // indistinguishable from a genuinely empty log (#4935-style).
-      setFetchError(
-        error instanceof Error ? error.message : t('remoteToolsPage.errors.queryEvents')
-      );
+      const reason = error instanceof Error ? error.message : t('remoteToolsPage.errors.queryEvents');
+      if (older) {
+        setOlderError(reason);
+      } else {
+        setEvents([]);
+        setHasMore(false);
+        setFilterApplied(true);
+        setFetchError(reason);
+      }
     } finally {
-      setLoading(false);
+      if (seq === querySeq.current) setQuerying(null);
     }
-  }, [onQueryEvents, selectedLog, levelFilters, query, eventIdFilter]);
+  }, [onQueryEvents, selectedLog, deviceFilter, t]);
+
+  const handleRefresh = useCallback(() => readEvents(), [readEvents]);
+
+  const handleLoadOlder = () => {
+    const last = events[events.length - 1];
+    if (last && !querying) void readEvents({ beforeRecordId: last.recordId });
+  };
+
+  // Retry reads what failed: the list of logs, the events, or both.
+  const handleRetry = () => {
+    if (loadError) onReloadLogs?.();
+    void readEvents();
+  };
 
   // Reset events when no query handler is set and no events are provided
   useEffect(() => {
@@ -298,10 +384,6 @@ export default function EventViewer({
       setEvents([]);
     }
   }, [initialEvents, onQueryEvents, selectedLog]);
-
-  useEffect(() => {
-    setLoading(externalLoading);
-  }, [externalLoading]);
 
   // Auto-refresh effect
   useEffect(() => {
@@ -321,6 +403,14 @@ export default function EventViewer({
 
   // Handle log selection
   const handleSelectLog = useCallback((logName: string) => {
+    if (logName !== selectedLog) {
+      // Nothing of the earlier log stays under the name of this one.
+      setEvents([]);
+      setHasMore(false);
+      setFilterApplied(true);
+      setKnownSources(new Set());
+      setSourceFilter('');
+    }
     setSelectedLog(logName);
     setCurrentPage(1);
     setSelectedEvent(null);
@@ -331,22 +421,27 @@ export default function EventViewer({
     if (!onQueryEvents) {
       setEvents([]);
     }
-  }, [onSelectLog, onQueryEvents]);
+  }, [onSelectLog, onQueryEvents, selectedLog]);
 
   // Handle event selection
   const handleSelectEvent = useCallback(async (event: EventLogEntry) => {
     setSelectedEvent(event);
+    setDetailError(null);
     setDetailPanelOpen(true);
-    
+
+    const stillOpen = (current: EventLogEntry | null) =>
+      current?.recordId === event.recordId && current.logName === event.logName;
     if (onGetEvent) {
       try {
         const fullEvent = await onGetEvent(selectedLog, event.recordId);
-        setSelectedEvent(fullEvent);
+        setSelectedEvent((current) => (stillOpen(current) ? fullEvent : current));
       } catch (error) {
         console.error('Failed to fetch event details:', error);
+        const reason = error instanceof Error ? error.message : t('remoteToolsPage.errors.eventDetails');
+        setDetailError({ recordId: event.recordId, reason });
       }
     }
-  }, [onGetEvent, selectedLog]);
+  }, [onGetEvent, selectedLog, t]);
 
   // Toggle level filter
   const toggleLevelFilter = (level: EventLevel) => {
@@ -360,60 +455,23 @@ export default function EventViewer({
     setCurrentPage(1);
   };
 
-  // Get unique sources from events
-  const availableSources = useMemo(() => {
-    const sources = new Set(events.map(e => e.source));
-    return Array.from(sources).sort();
-  }, [events]);
+  // The sources seen so far in this log. Not only those in the list: with one
+  // source chosen the device sends no other.
+  const availableSources = useMemo(() => Array.from(knownSources).sort(), [knownSources]);
 
-  // Filter events
+  // Search the loaded events. Everything else was filtered by the device.
   const filteredEvents = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    const now = new Date();
-    
-    return events.filter(event => {
-      // Text search
-      const matchesQuery = normalizedQuery.length === 0 ||
-        event.message.toLowerCase().includes(normalizedQuery) ||
-        event.source.toLowerCase().includes(normalizedQuery) ||
-        String(event.eventId).includes(normalizedQuery);
+    if (normalizedQuery.length === 0) return events;
+    return events.filter(event =>
+      event.message.toLowerCase().includes(normalizedQuery) ||
+      event.source.toLowerCase().includes(normalizedQuery) ||
+      String(event.eventId).includes(normalizedQuery)
+    );
+  }, [events, query]);
 
-      // Level filter
-      const normalized = normalizeLevel(event.level);
-      const matchesLevel = levelFilters.size === 0 || levelFilters.has(normalized);
-      
-      // Source filter
-      const matchesSource = !sourceFilter || event.source === sourceFilter;
-      
-      // Event ID filter
-      const matchesEventId = !eventIdFilter || String(event.eventId) === eventIdFilter;
-      
-      // Date range filter
-      let matchesDateRange = true;
-      if (dateRangeFilter !== 'all') {
-        const eventDate = new Date(event.timeCreated);
-        const diffMs = now.getTime() - eventDate.getTime();
-        const diffHours = diffMs / (1000 * 60 * 60);
-        
-        switch (dateRangeFilter) {
-          case '1h':
-            matchesDateRange = diffHours <= 1;
-            break;
-          case '24h':
-            matchesDateRange = diffHours <= 24;
-            break;
-          case '7d':
-            matchesDateRange = diffHours <= 24 * 7;
-            break;
-          case '30d':
-            matchesDateRange = diffHours <= 24 * 30;
-            break;
-        }
-      }
-      
-      return matchesQuery && matchesLevel && matchesSource && matchesEventId && matchesDateRange;
-    });
-  }, [events, query, levelFilters, sourceFilter, eventIdFilter, dateRangeFilter]);
+  // How far back the loaded events go: the last one that has a time.
+  const oldestTime = useMemo(() => [...events].reverse().find(event => event.timeCreated)?.timeCreated, [events]);
 
   // Pagination
   const totalPages = Math.ceil(filteredEvents.length / pageSize);
@@ -480,9 +538,6 @@ export default function EventViewer({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold">{isMacOS ? t('eventViewer.eventsTitle', { name: selectedLog.charAt(0).toUpperCase() + selectedLog.slice(1) }) : t('eventViewer.logTitle', { name: selectedLog })}</h2>
-              <span className="text-sm text-muted-foreground">
-                ({t('eventViewer.eventCount', { count: filteredEvents.length })})
-              </span>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {/* Search */}
@@ -571,7 +626,7 @@ export default function EventViewer({
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-2 block">{t('eventViewer.fields.level')}</label>
                   <div className="flex items-center gap-1">
-                    {(Object.keys(levelConfig) as EventLevel[]).map((level) => {
+                    {FILTER_LEVELS.map((level) => {
                       const config = levelConfig[level];
                       const Icon = config.icon;
                       const isActive = levelFilters.has(level);
@@ -621,7 +676,7 @@ export default function EventViewer({
                     placeholder={t('eventViewer.eventIdPlaceholder')}
                     value={eventIdFilter}
                     onChange={(e) => {
-                      setEventIdFilter(e.target.value);
+                      setEventIdFilter(e.target.value.replace(/\D/g, '').slice(0, 5));
                       setCurrentPage(1);
                     }}
                     className="h-8 w-24 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -689,7 +744,7 @@ export default function EventViewer({
                         <p className="text-sm text-red-600 dark:text-red-400">{loadError || fetchError}</p>
                         <button
                           type="button"
-                          onClick={handleRefresh}
+                          onClick={handleRetry}
                           className="mt-2 flex items-center gap-2 px-3 py-1.5 rounded-md border text-sm hover:bg-muted"
                         >
                           <RefreshCw className="h-4 w-4" />
@@ -731,6 +786,7 @@ export default function EventViewer({
                             <Icon className="h-3.5 w-3.5" />
                             {t(/* i18n-dynamic */ `eventViewer.levels.${normalized.toLowerCase()}`)}
                           </div>
+                          {event.levelText && <span className="mt-0.5 block text-xs text-muted-foreground">{event.levelText}</span>}
                         </td>
                         <td className="px-4 py-3 text-sm">
                           <div className="flex flex-col">
@@ -757,6 +813,42 @@ export default function EventViewer({
             </table>
           )}
         </div>
+
+        {/* What the list covers */}
+        {!loading && !loadError && !fetchError && onQueryEvents && (
+          <div className="border-t bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+            {events.length > 0 && (
+              <p data-testid="events-coverage">
+                {oldestTime
+                  ? t('eventViewer.coverage.loadedSince', { count: events.length, date: formatDateTime(oldestTime) })
+                  : t('eventViewer.coverage.loaded', { count: events.length })}
+                {' '}
+                {hasMore ? t('eventViewer.coverage.more') : filterApplied && t('eventViewer.coverage.all')}
+                {query.trim() && <> {t('eventViewer.coverage.search', { count: filteredEvents.length })}</>}
+              </p>
+            )}
+            {!filterApplied && (
+              <p className="text-warning" data-testid="events-filter-ignored">{t('eventViewer.coverage.filterIgnored')}</p>
+            )}
+            {olderError && (
+              <div className="mt-2">
+                <ErrorState size="sm" title={t('eventViewer.coverage.olderFailed')} message={olderError} testId="events-older-error" />
+              </div>
+            )}
+            {hasMore && events.length > 0 && (
+              <button
+                type="button"
+                onClick={handleLoadOlder}
+                aria-disabled={querying === 'older' || undefined}
+                className="mt-2 flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted aria-disabled:opacity-50"
+                data-testid="events-load-older"
+              >
+                {querying === 'older' && <Loader2 className="h-4 w-4 animate-spin" />}
+                {t('eventViewer.coverage.loadOlder')}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Pagination */}
         {totalPages > 1 && (
@@ -831,6 +923,16 @@ export default function EventViewer({
             {/* Panel Content */}
             <div className="flex-1 overflow-y-auto p-4">
               <div className="space-y-4">
+                {detailError?.recordId === selectedEvent.recordId && (
+                  <ErrorState
+                    size="sm"
+                    title={t('eventViewer.detailsFailed')}
+                    hint={t('eventViewer.detailsFromList')}
+                    message={detailError.reason}
+                    onRetry={() => void handleSelectEvent(selectedEvent)}
+                    testId="event-detail-error"
+                  />
+                )}
                 {/* Summary */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>

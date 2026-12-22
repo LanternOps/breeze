@@ -187,6 +187,8 @@
       "critical": "Kritisch",
       "error": "Fehler",
       "information": "Informationen",
+      "unknown": "Unbekannt",
+      "verbose": "Ausführlich",
       "warning": "Warnung"
     },
     "logTitle": "{{name}} Protokoll",
@@ -212,7 +214,22 @@
       "minutesAgo": "Vor {{count}}m"
     },
     "eventCount_one": "{{count}} Ereignis",
-    "eventCount_other": "{{count}} Ereignisse"
+    "eventCount_other": "{{count}} Ereignisse",
+    "detailsFailed": "Die Details dieses Ereignisses konnten nicht gelesen werden",
+    "detailsFromList": "Unten steht, was die Liste bereits enthielt.",
+    "coverage": {
+      "all": "Auf dem Gerät gibt es keine älteren passenden Ereignisse.",
+      "filterIgnored": "Der Agent auf diesem Gerät hat den Filter nicht verwendet. Es kann weitere passende Ereignisse geben. Aktualisieren Sie den Agent, um sie zu sehen.",
+      "loaded_one": "{{count}} Ereignis geladen.",
+      "loaded_other": "{{count}} Ereignisse geladen.",
+      "loadedSince_one": "{{count}} Ereignis geladen, zurück bis {{date}}.",
+      "loadedSince_other": "{{count}} Ereignisse geladen, zurück bis {{date}}.",
+      "loadOlder": "Ältere Ereignisse laden",
+      "more": "Auf dem Gerät gibt es ältere Ereignisse.",
+      "olderFailed": "Ältere Ereignisse konnten nicht geladen werden",
+      "search_one": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer.",
+      "search_other": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -332,13 +349,6 @@
     "processes": "Prozesse",
     "searchPlaceholder": "Nach Name oder PID suchen...",
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
-    "status": {
-      "idle": "Leerlauf",
-      "running": "Wird ausgeführt",
-      "sleeping": "Schlafen",
-      "stopped": "Angehalten",
-      "zombie": "Zombie"
-    },
     "title": "Prozessmanager",
     "totalCpu": "Insgesamt CPU",
     "pid": "PID",
@@ -533,10 +543,12 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "Der Breeze-Agent wird neu gestartet. Das Gerät verbindet sich automatisch wieder...",
     "agentRestartingTitle": "Agent wird neu gestartet",
+    "deviceRegion": "Gerät",
     "errors": {
       "createRegistryKey": "Registrierungsschlüssel konnte nicht erstellt werden",
       "deleteRegistryKey": "Der Registrierungsschlüssel konnte nicht gelöscht werden",
       "deleteRegistryValue": "Der Registrierungswert konnte nicht gelöscht werden",
+      "device": "Dieses Gerät konnte nicht gelesen werden",
       "disableTask": "Die Aufgabe konnte nicht deaktiviert werden",
       "enableTask": "Aufgabe konnte nicht aktiviert werden",
       "eventDetails": "Ereignisdetails konnten nicht abgerufen werden",
@@ -545,6 +557,7 @@
       "fetchServices": "Dienste konnten nicht abgerufen werden",
       "fetchTasks": "Aufgaben konnten nicht abgerufen werden",
       "killProcess": "Prozess konnte nicht beendet werden",
+      "otherTask": "Das Gerät hat für eine andere Aufgabe geantwortet. Aktualisieren Sie die Liste und versuchen Sie es erneut.",
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
@@ -588,7 +601,6 @@
     "matching": "passend zu „{{query}}“",
     "nextRun": "Nächster Lauf",
     "noActions": "Keine Aktionen konfiguriert",
-    "noConditions": "Keine Bedingungen konfiguriert",
     "noDescription": "Keine Beschreibung",
     "noHistory": "Keine Historie verfügbar",
     "noTasksAvailable": "Keine geplanten Aufgaben verfügbar",
@@ -596,10 +608,8 @@
     "noneInFolder": "In diesem Ordner sind keine geplanten Aufgaben vorhanden",
     "notLoaded": "Für dieses Gerät wurden keine geplanten Aufgaben geladen",
     "programScript": "Programm/Skript",
-    "runAs": "Ausführen als",
     "runNow": "Jetzt ausführen",
     "searchPlaceholder": "Aufgaben suchen...",
-    "startIn": "Beginnen Sie mit",
     "startProgram": "Programm starten",
     "status": {
       "disabled": "Deaktiviert",
@@ -610,34 +620,28 @@
     },
     "tabs": {
       "actions": "Aktionen",
-      "conditions": "Bedingungen",
       "general": "Allgemein",
       "history": "Geschichte",
-      "settings": "Einstellungen",
       "triggers": "Auslöser"
     },
     "taskCount": "Aufgabenanzahl",
     "title": "Geplante Aufgaben",
-    "idleConditions": "Leerlaufbedingungen",
-    "powerConditions": "Strombedingungen",
-    "networkConditions": "Netzwerkbedingungen",
-    "generalSettings": "Allgemeine Einstellungen",
-    "restartOnFailure": "Bei Fehler neu starten",
-    "waitForIdle": "Warten auf Leerlauf: {{value}}",
-    "waitTimeout": "Wartezeitüberschreitung: {{value}}",
-    "stopOnIdleEnd": "Stopp am Leerlaufende: {{value}}",
-    "restartOnIdle": "Neustart im Leerlauf: {{value}}",
-    "startOnAcOnly": "Nur mit Wechselstrom starten: {{value}}",
-    "stopOnBattery": "Anhalten bei Batteriebetrieb: {{value}}",
-    "requiredNetwork": "Erforderlich: {{name}}",
-    "allowOnDemand": "Erlauben Sie, dass die Aufgabe bei Bedarf ausgeführt wird",
-    "runOnlyIfNetwork": "Nur ausführen, wenn das Netzwerk verfügbar ist",
-    "executionTimeLimit": "Ausführungszeitlimit: {{value}}",
-    "multipleInstances": "Bei mehreren Instanzen: {{value}}",
-    "restartCount": "Anzahl der Neustarts: {{count}}",
-    "restartInterval": "Neustartintervall: {{value}}",
     "taskCount_one": "{{count}} Aufgabe",
-    "taskCount_other": "{{count}} Aufgaben"
+    "taskCount_other": "{{count}} Aufgaben",
+    "result": {
+      "success": "Erfolgreich",
+      "incorrectFunction": "Falsche Funktion (0x1)",
+      "running": "Wird gerade ausgeführt",
+      "disabled": "Aufgabe deaktiviert",
+      "notRunYet": "Noch nicht ausgeführt",
+      "neverRun": "Nie ausgeführt",
+      "endedByUser": "Von einem Benutzer beendet",
+      "error": "Fehler ({{code}})"
+    },
+    "notScheduled": "Nicht geplant",
+    "detailsFailed": "Diese Aufgabe konnte nicht gelesen werden",
+    "historyFailed": "Der Verlauf konnte nicht gelesen werden",
+    "listCut": "Das Gerät listet nur seine ersten {{limit}} Aufgaben auf. Ordner und Suche umfassen nur die {{count}} aufgelisteten."
   },
   "servicesManager": {
     "account": "Konto",
@@ -657,7 +661,6 @@
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
-    "dependentServices": "Abhängige Dienste",
     "displayName": "Anzeigename",
     "executablePath": "Ausführbarer Pfad",
     "loading": "Laden",
@@ -675,12 +678,25 @@
     "startup": "Startup",
     "status": {
       "running": "Wird ausgeführt",
-      "stopped": "Angehalten"
+      "stopped": "Angehalten",
+      "paused": "Angehalten",
+      "starting": "Wird gestartet",
+      "stopping": "Wird beendet",
+      "failed": "Fehlgeschlagen",
+      "unknown": "Unbekannt"
     },
     "stopService": "Stoppen Sie den Dienst",
     "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
     "title": "Dienste",
-    "monitorThis": "Überwachen"
+    "monitorThis": "Überwachen",
+    "startupTypes": {
+      "automatic": "Automatisch",
+      "automaticDelayed": "Automatisch (verzögert)",
+      "disabled": "Deaktiviert",
+      "manual": "Manuell",
+      "masked": "Maskiert",
+      "unknown": "Unbekannt"
+    }
   },
   "sessionHistory": {
     "columns": {

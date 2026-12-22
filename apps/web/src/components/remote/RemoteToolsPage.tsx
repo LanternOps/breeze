@@ -21,14 +21,15 @@ import { useHashTab } from '@/lib/useHashState';
 import { useEventStream } from '@/hooks/useEventStream';
 
 // Import actual components
-import ProcessManager, { type Process, type ProcessStatus } from './ProcessManager';
+import ProcessManager, { type Process } from './ProcessManager';
 import ServicesManager, { type WindowsService, type ServiceStatus, type StartupType, isAgentService } from './ServicesManager';
-import EventViewer, { type EventFilter, type EventLog, type EventLogEntry, type EventLevel } from './EventViewer';
+import EventViewer, { type EventFilter, type EventPage, type EventLog, type EventLogEntry, type EventLevel } from './EventViewer';
 import ScheduledTasks, { type ScheduledTask, type TaskDetails, type TaskHistory, type TaskStatus } from './ScheduledTasks';
 import RegistryEditor, { type RegistryExpectedValue } from './RegistryEditor';
 import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
 import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
+import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { showToast } from '@/components/shared/Toast';
 import { getInitialFilePath } from './filePathUtils';
 import { useTranslation } from 'react-i18next';
@@ -84,7 +85,6 @@ type ApiProcess = {
   cpuPercent: number;
   memoryMB?: number;
   memoryMb?: number;
-  status?: string;
   commandLine?: string;
   startTime?: string;
   threads?: number;
@@ -114,6 +114,7 @@ type ApiEventEntry = {
   recordId: number;
   timeCreated: string;
   level: string;
+  levelText?: string;
   source: string;
   eventId: number;
   message: string;
@@ -145,6 +146,11 @@ type ApiTaskHistory = {
   resultCode?: number;
 };
 
+/** The most the agent lists: it sends the first 500 tasks and says when there are more. */
+const TASK_LIST_LIMIT = 500;
+/** Events per request; "Load older" asks for the next ones. The API allows 100. */
+const EVENT_PAGE_SIZE = 100;
+
 const normalizeDeviceOs = (value?: string | null): DeviceOs => {
   switch (value) {
     case 'windows':
@@ -159,22 +165,12 @@ const normalizeDeviceOs = (value?: string | null): DeviceOs => {
   }
 };
 
+const isKnownOs = (value?: string | null): boolean =>
+  value === 'windows' || value === 'macos' || value === 'darwin' || value === 'linux';
+
 const formatDeviceOs = (value: DeviceOs): string => {
   if (value === 'macos') return 'macOS';
   return value.charAt(0).toUpperCase() + value.slice(1);
-};
-
-const normalizeProcessStatus = (value?: string): ProcessStatus => {
-  switch (value) {
-    case 'running':
-    case 'sleeping':
-    case 'stopped':
-    case 'zombie':
-    case 'idle':
-      return value;
-    default:
-      return 'running';
-  }
 };
 
 const mapProcess = (proc: ApiProcess): Process => ({
@@ -183,7 +179,6 @@ const mapProcess = (proc: ApiProcess): Process => ({
   user: proc.user,
   cpuPercent: Number(proc.cpuPercent ?? 0),
   memoryMb: Number(proc.memoryMB ?? proc.memoryMb ?? 0),
-  status: normalizeProcessStatus(proc.status),
   commandLine: proc.commandLine ?? '',
   startTime: proc.startTime,
   threads: proc.threads,
@@ -203,8 +198,10 @@ const mapServiceStatus = (status: string): ServiceStatus => {
       return 'Starting';
     case 'stopping':
       return 'Stopping';
+    case 'failed':
+      return 'Failed';
     default:
-      return 'Stopped';
+      return 'Unknown';
   }
 };
 
@@ -221,7 +218,7 @@ const mapStartupType = (value: string): StartupType => {
     case 'masked':
       return 'Masked';
     default:
-      return 'Manual';
+      return 'Unknown';
   }
 };
 
@@ -247,9 +244,9 @@ const mapEventLevel = (level?: string): EventLevel => {
     case 'critical':
       return 'Critical';
     case 'verbose':
-      return 'Information';
+      return 'Verbose';
     default:
-      return 'Information';
+      return 'Unknown';
   }
 };
 
@@ -264,7 +261,9 @@ const mapEventEntry = (entry: ApiEventEntry, logName: string): EventLogEntry => 
   recordId: String(entry.recordId),
   logName,
   level: mapEventLevel(entry.level),
-  timeCreated: entry.timeCreated,
+  levelText: entry.levelText,
+  // The agent writes year 1 for a time it could not read.
+  timeCreated: entry.timeCreated.startsWith('0001-') ? '' : entry.timeCreated,
   source: entry.source,
   eventId: entry.eventId,
   message: entry.message,
@@ -293,6 +292,9 @@ const formatTaskTriggerSummary = (trigger: { type: string; schedule?: string }):
   return trigger.type;
 };
 
+/** Windows gives a task that never ran this date. */
+const NEVER_RAN = '1999-11-30T00:00:00';
+
 const mapTaskSummary = (task: ApiTask): ScheduledTask => {
   const folder = task.path.split('\\').slice(0, -1).join('\\') || '\\';
   return {
@@ -300,7 +302,7 @@ const mapTaskSummary = (task: ApiTask): ScheduledTask => {
     path: task.path,
     folder,
     status: normalizeTaskStatus(task.state),
-    lastRun: task.lastRunTime ?? undefined,
+    lastRun: task.lastRunTime && !task.lastRunTime.startsWith(NEVER_RAN) ? task.lastRunTime : undefined,
     lastResult: task.lastRunResult ?? undefined,
     nextRun: task.nextRunTime ?? undefined,
     author: task.author,
@@ -309,80 +311,15 @@ const mapTaskSummary = (task: ApiTask): ScheduledTask => {
   };
 };
 
-const mapTaskDetails = (task: ApiTask): TaskDetails => {
-  const folder = task.path.split('\\').slice(0, -1).join('\\') || '\\';
-  const triggers = (task.triggers ?? []).map(trigger => {
-    const rawType = trigger.type ?? '';
-    const normalizedType = rawType.toLowerCase();
-    const type: TaskDetails['triggers'][number]['type'] =
-      normalizedType === 'daily' ||
-      normalizedType === 'weekly' ||
-      normalizedType === 'monthly' ||
-      normalizedType === 'boot' ||
-      normalizedType === 'logon' ||
-      normalizedType === 'idle' ||
-      normalizedType === 'event'
-        ? (normalizedType as TaskDetails['triggers'][number]['type'])
-        : 'time';
-    return {
-      type,
-      description: formatTaskTriggerSummary({ type: rawType || 'Schedule', schedule: trigger.schedule }),
-      enabled: trigger.enabled,
-      nextRun: task.nextRunTime ?? undefined
-    };
-  });
-
-  const actions = (task.actions ?? []).map(action => {
-    const rawType = action.type ?? '';
-    const normalizedType = rawType.toLowerCase();
-    const type: TaskDetails['actions'][number]['type'] =
-      normalizedType === 'execute' || normalizedType === 'com_handler' || normalizedType === 'send_email' || normalizedType === 'show_message'
-        ? (normalizedType as TaskDetails['actions'][number]['type'])
-        : 'execute';
-    const args = action.arguments ? ` ${action.arguments}` : '';
-    return {
-      type,
-      path: action.path,
-      arguments: action.arguments,
-      description: action.path ? `Run ${action.path}${args}` : rawType || 'Execute'
-    };
-  });
-
-  return {
-    name: task.name,
-    path: task.path,
-    folder,
-    status: normalizeTaskStatus(task.state),
-    lastRun: task.lastRunTime ?? undefined,
-    lastResult: task.lastRunResult ?? undefined,
-    nextRun: task.nextRunTime ?? undefined,
-    author: task.author,
-    description: task.description,
-    triggers,
-    actions,
-    conditions: {
-      powerCondition: {
-        disallowStartIfOnBatteries: false,
-        stopIfGoingOnBatteries: false
-      },
-      networkCondition: {
-        name: 'Any connection'
-      }
-    },
-    settings: {
-      allowDemandStart: true,
-      stopIfGoingOnBatteries: false,
-      runOnlyIfNetworkAvailable: true,
-      executionTimeLimit: 'PT72H',
-      deleteExpiredTaskAfter: 'Disabled',
-      restartOnFailure: {
-        count: 3,
-        interval: 'PT1M'
-      },
-      multipleInstances: 'ignore_new'
-    }
-  };
-};
+const mapTaskDetails = (task: ApiTask): TaskDetails => ({
+  ...mapTaskSummary(task),
+  triggers: (task.triggers ?? []).map((trigger) => ({
+    description: formatTaskTriggerSummary(trigger),
+    enabled: trigger.enabled
+  })),
+  // The device's own word for the kind of action: only `execute` starts a program.
+  actions: (task.actions ?? []).map(({ type, path, arguments: args }) => ({ type, path, arguments: args }))
+});
 
 const mapTaskHistoryLevel = (level?: string): TaskHistory['level'] => {
   switch ((level ?? '').toLowerCase()) {
@@ -423,6 +360,11 @@ export default function RemoteToolsPage({
   const [activeTab, setActiveTabState] = useHashTab<ToolTab>(VALID_TABS, initialTab);
   const [resolvedDeviceName, setResolvedDeviceName] = useState(deviceName);
   const [resolvedDeviceOs, setResolvedDeviceOs] = useState<DeviceOs>(normalizeDeviceOs(deviceOs));
+  // The system in words. Null until it is known: the props may hold a
+  // placeholder (the terminal address knows only the id).
+  const [deviceOsLabel, setDeviceOsLabel] = useState<string | null>(null);
+  const [deviceError, setDeviceError] = useState<LoadError | null>(null);
+  const [deviceRead, setDeviceRead] = useState(false);
   const [isHeadless, setIsHeadless] = useState(false);
   const [desktopAccess, setDesktopAccess] = useState<DesktopAccessState | null>(null);
   const [remoteAccessPolicy, setRemoteAccessPolicy] = useState<RemoteAccessPolicy | null>(null);
@@ -460,12 +402,13 @@ export default function RemoteToolsPage({
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [taskLoading, setTaskLoading] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
+  // The device has tasks it did not list.
+  const [tasksCut, setTasksCut] = useState(false);
 
   const isWindows = resolvedDeviceOs === 'windows';
   const desktopMaturity = maturityForOs(resolvedDeviceOs);
   const availableTabs = tabs.filter(tab => !tab.windowsOnly || isWindows);
   const shouldShowClose = showClose || Boolean(onClose);
-  const deviceOsLabel = formatDeviceOs(resolvedDeviceOs);
 
   // Reflect tab clicks into the URL hash (CLAUDE.md "URL State in
   // Components") — matches DnsSecurityPage.tsx's switchTab.
@@ -531,12 +474,17 @@ export default function RemoteToolsPage({
           level: 'warning',
           extra: { deviceId, status: response.status },
         });
+        const body: unknown = await response.json().catch(() => null);
+        if (mountedRef.current) setDeviceError(loadErrorFromStatus(response.status, body));
         return;
       }
       const data: DeviceApiResponse = await response.json();
       if (!mountedRef.current) return;
       setResolvedDeviceName(data.displayName || data.hostname || deviceName);
       setResolvedDeviceOs(normalizeDeviceOs(data.osType));
+      setDeviceOsLabel(isKnownOs(data.osType) ? formatDeviceOs(normalizeDeviceOs(data.osType)) : null);
+      setDeviceError(null);
+      setDeviceRead(true);
       setIsHeadless(data.isHeadless === true);
       setDesktopAccess(data.desktopAccess ?? null);
       setRemoteAccessPolicy(data.remoteAccessPolicy ?? null);
@@ -548,6 +496,7 @@ export default function RemoteToolsPage({
     } catch (error) {
       console.error('Failed to load device info:', error);
       Sentry.captureException(error, { extra: { deviceId } });
+      if (mountedRef.current) setDeviceError(loadErrorFromThrown(error));
     }
   }, [deviceId, deviceName]);
 
@@ -825,29 +774,35 @@ export default function RemoteToolsPage({
     }
   }, [deviceId]);
 
-  const handleQueryEvents = useCallback(async (logName: string, filter: EventFilter) => {
+  const handleQueryEvents = useCallback(async (logName: string, filter: EventFilter): Promise<EventPage> => {
     const params = new URLSearchParams();
-    if (filter.levels?.length) params.set('level', filter.levels[0].toLowerCase());
+    params.set('limit', String(EVENT_PAGE_SIZE));
+    if (filter.levels?.length) params.set('levels', filter.levels.join(',').toLowerCase());
     if (filter.sources?.length) params.set('source', filter.sources[0]);
     if (filter.startDate) params.set('startTime', filter.startDate);
     if (filter.endDate) params.set('endTime', filter.endDate);
     if (filter.eventId !== undefined) params.set('eventId', String(filter.eventId));
+    if (filter.beforeRecordId !== undefined) params.set('beforeRecordId', filter.beforeRecordId);
 
     const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/eventlogs/${encodeURIComponent(logName)}/events?${params}`);
     if (!res.ok) {
-      const json = await res.json();
-      throw new Error(json.error || t('remoteToolsPage.errors.queryEvents'));
+      const body = await res.json().catch(() => null);
+      throw new Error(extractApiError(body, t('remoteToolsPage.errors.queryEvents')));
     }
     const json = await res.json();
     const data: ApiEventEntry[] = Array.isArray(json.data) ? json.data : [];
-    return data.map(entry => mapEventEntry(entry, logName));
+    return {
+      events: data.map(entry => mapEventEntry(entry, logName)),
+      hasMore: json.meta?.hasMore === true,
+      filterApplied: json.meta?.filterApplied !== false
+    };
   }, [deviceId]);
 
   const handleGetEvent = useCallback(async (logName: string, recordId: string) => {
     const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/eventlogs/${encodeURIComponent(logName)}/events/${encodeURIComponent(recordId)}`);
     if (!res.ok) {
-      const json = await res.json();
-      throw new Error(json.error || t('remoteToolsPage.errors.eventDetails'));
+      const body = await res.json().catch(() => null);
+      throw new Error(extractApiError(body, t('remoteToolsPage.errors.eventDetails')));
     }
     const json = await res.json();
     return mapEventEntry(json.data as ApiEventEntry, logName);
@@ -857,7 +812,7 @@ export default function RemoteToolsPage({
   const fetchTasks = useCallback(async () => {
     setTaskLoading(true);
     try {
-      const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks`);
+      const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks?limit=${TASK_LIST_LIMIT}`);
       if (!res.ok) {
         // Same offline-vs-empty distinction as fetchProcesses (#4935).
         const body = await res.json().catch(() => null);
@@ -866,10 +821,14 @@ export default function RemoteToolsPage({
       const json = await res.json();
       const data: ApiTask[] = Array.isArray(json.data) ? json.data : [];
       setTasks(data.map(mapTaskSummary));
+      const total = typeof json.meta?.total === 'number' ? json.meta.total : data.length;
+      // `truncated` alone may also mean one long text that was shortened.
+      setTasksCut(total > data.length || (json.meta?.truncated === true && total >= TASK_LIST_LIMIT));
       setTaskError(null);
     } catch (err) {
       console.error('Failed to fetch tasks:', err);
       setTasks([]);
+      setTasksCut(false);
       setTaskError(
         err instanceof Error ? err.message : t('remoteToolsPage.errors.fetchTasks')
       );
@@ -892,18 +851,23 @@ export default function RemoteToolsPage({
   const handleSelectTask = useCallback(async (path: string): Promise<TaskDetails> => {
     const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}`);
     if (!res.ok) {
-      const json = await res.json();
-      throw new Error(json.error || t('remoteToolsPage.errors.taskDetails'));
+      const body = await res.json().catch(() => null);
+      throw new Error(extractApiError(body, t('remoteToolsPage.errors.taskDetails')));
     }
     const json = await res.json();
-    return mapTaskDetails(json.data as ApiTask);
+    const details = mapTaskDetails(json.data as ApiTask);
+    // The buttons beside these details act on the task that was chosen.
+    if (details.path.toLowerCase() !== path.toLowerCase()) {
+      throw new Error(t('remoteToolsPage.errors.otherTask'));
+    }
+    return details;
   }, [deviceId]);
 
   const handleGetTaskHistory = useCallback(async (path: string): Promise<TaskHistory[]> => {
     const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/history?limit=100`);
     if (!res.ok) {
-      const json = await res.json();
-      throw new Error(json.error || t('remoteToolsPage.errors.taskHistory'));
+      const body = await res.json().catch(() => null);
+      throw new Error(extractApiError(body, t('remoteToolsPage.errors.taskHistory')));
     }
     const json = await res.json();
     const data: ApiTaskHistory[] = Array.isArray(json.data) ? json.data : [];
@@ -1035,9 +999,11 @@ export default function RemoteToolsPage({
           <Monitor className="h-5 w-5 text-primary" />
           <div>
             <h1 className="text-lg font-semibold">{t('remoteToolsPage.title')}</h1>
-            <p className="text-sm text-muted-foreground">
-              {resolvedDeviceName} ({deviceOsLabel})
-            </p>
+            {(deviceRead || !deviceError) && (
+              <p className="text-sm text-muted-foreground">
+                {deviceOsLabel ? `${resolvedDeviceName} (${deviceOsLabel})` : resolvedDeviceName}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -1061,6 +1027,21 @@ export default function RemoteToolsPage({
           )}
         </div>
       </div>
+
+      <StateRegion label={t('remoteToolsPage.deviceRegion')}>
+        {deviceError && (
+          <div className="border-b px-6 py-3">
+            <ErrorState
+              size="sm"
+              kind={deviceError.kind === 'timeout' ? 'timeout' : 'error'}
+              title={t('remoteToolsPage.errors.device')}
+              message={deviceError.message}
+              onRetry={deviceError.retryable ? () => void fetchDevice() : undefined}
+              testId="remote-tools-device-error"
+            />
+          </div>
+        )}
+      </StateRegion>
 
       {/* Tab Navigation */}
       <div className="flex gap-1 border-b bg-muted/30 px-4">
@@ -1159,6 +1140,7 @@ export default function RemoteToolsPage({
             logs={eventLogs}
             loading={eventLoading}
             loadError={eventLogError}
+            onReloadLogs={fetchEventLogs}
             onQueryEvents={handleQueryEvents}
             onGetEvent={handleGetEvent}
           />
@@ -1168,6 +1150,7 @@ export default function RemoteToolsPage({
             deviceId={deviceId}
             deviceName={resolvedDeviceName}
             tasks={tasks}
+            cut={tasksCut}
             loading={taskLoading}
             loadError={taskError}
             onRefresh={fetchTasks}

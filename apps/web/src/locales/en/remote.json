@@ -187,6 +187,8 @@
       "critical": "Critical",
       "error": "Error",
       "information": "Information",
+      "unknown": "Unknown",
+      "verbose": "Verbose",
       "warning": "Warning"
     },
     "logTitle": "{{name}} Log",
@@ -212,7 +214,22 @@
       "minutesAgo": "{{count}}m ago"
     },
     "eventCount_one": "{{count}} event",
-    "eventCount_other": "{{count}} events"
+    "eventCount_other": "{{count}} events",
+    "detailsFailed": "The details of this event could not be read",
+    "detailsFromList": "Below is what the list already had.",
+    "coverage": {
+      "all": "The device has no older events that match.",
+      "filterIgnored": "The agent on this device did not use the filter. There may be more matching events. Update the agent to see them.",
+      "loaded_one": "{{count}} event loaded.",
+      "loaded_other": "{{count}} events loaded.",
+      "loadedSince_one": "{{count}} event loaded, back to {{date}}.",
+      "loadedSince_other": "{{count}} events loaded, back to {{date}}.",
+      "loadOlder": "Load older events",
+      "more": "The device has older events.",
+      "olderFailed": "Older events could not be loaded",
+      "search_one": "The search looks only in the loaded events. {{count}} matches.",
+      "search_other": "The search looks only in the loaded events. {{count}} match."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -332,13 +349,6 @@
     "processes": "Processes",
     "searchPlaceholder": "Search by name or PID...",
     "showing": "Showing {{shown}} of {{total}} processes",
-    "status": {
-      "idle": "Idle",
-      "running": "Running",
-      "sleeping": "Sleeping",
-      "stopped": "Stopped",
-      "zombie": "Zombie"
-    },
     "title": "Process Manager",
     "totalCpu": "Total CPU",
     "pid": "PID",
@@ -533,10 +543,12 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "The Breeze agent is restarting. The device will reconnect automatically...",
     "agentRestartingTitle": "Agent Restarting",
+    "deviceRegion": "Device",
     "errors": {
       "createRegistryKey": "Failed to create registry key",
       "deleteRegistryKey": "Failed to delete registry key",
       "deleteRegistryValue": "Failed to delete registry value",
+      "device": "This device could not be read",
       "disableTask": "Failed to disable task",
       "enableTask": "Failed to enable task",
       "eventDetails": "Failed to fetch event details",
@@ -545,6 +557,7 @@
       "fetchServices": "Failed to fetch services",
       "fetchTasks": "Failed to fetch tasks",
       "killProcess": "Failed to kill process",
+      "otherTask": "The device answered for another task. Refresh the list and try again.",
       "processDetails": "Failed to get process details",
       "queryEvents": "Failed to query events",
       "registryKeys": "Failed to load registry keys",
@@ -588,7 +601,6 @@
     "matching": " matching \"{{query}}\"",
     "nextRun": "Next Run",
     "noActions": "No actions configured",
-    "noConditions": "No conditions configured",
     "noDescription": "No description",
     "noHistory": "No history available",
     "noTasksAvailable": "No scheduled tasks available",
@@ -596,10 +608,8 @@
     "noneInFolder": "No scheduled tasks in this folder",
     "notLoaded": "No scheduled tasks have been loaded for this device",
     "programScript": "Program/script",
-    "runAs": "Run As",
     "runNow": "Run now",
     "searchPlaceholder": "Search tasks...",
-    "startIn": "Start In",
     "startProgram": "Start a program",
     "status": {
       "disabled": "Disabled",
@@ -610,34 +620,28 @@
     },
     "tabs": {
       "actions": "Actions",
-      "conditions": "Conditions",
       "general": "General",
       "history": "History",
-      "settings": "Settings",
       "triggers": "Triggers"
     },
     "taskCount": "Task Count",
     "title": "Scheduled Tasks",
-    "idleConditions": "Idle Conditions",
-    "powerConditions": "Power Conditions",
-    "networkConditions": "Network Conditions",
-    "generalSettings": "General Settings",
-    "restartOnFailure": "Restart on Failure",
-    "waitForIdle": "Wait for idle: {{value}}",
-    "waitTimeout": "Wait timeout: {{value}}",
-    "stopOnIdleEnd": "Stop on idle end: {{value}}",
-    "restartOnIdle": "Restart on idle: {{value}}",
-    "startOnAcOnly": "Start on AC only: {{value}}",
-    "stopOnBattery": "Stop if on battery: {{value}}",
-    "requiredNetwork": "Required: {{name}}",
-    "allowOnDemand": "Allow task to be run on demand",
-    "runOnlyIfNetwork": "Run only if network available",
-    "executionTimeLimit": "Execution time limit: {{value}}",
-    "multipleInstances": "If multiple instances: {{value}}",
-    "restartCount": "Restart count: {{count}}",
-    "restartInterval": "Restart interval: {{value}}",
     "taskCount_one": "{{count}} task",
-    "taskCount_other": "{{count}} tasks"
+    "taskCount_other": "{{count}} tasks",
+    "result": {
+      "success": "Success",
+      "incorrectFunction": "Incorrect function (0x1)",
+      "running": "Running now",
+      "disabled": "Task disabled",
+      "notRunYet": "Has not run yet",
+      "neverRun": "Never run",
+      "endedByUser": "Ended by a user",
+      "error": "Error ({{code}})"
+    },
+    "notScheduled": "Not scheduled",
+    "detailsFailed": "This task could not be read",
+    "historyFailed": "The history could not be read",
+    "listCut": "The device lists only its first {{limit}} tasks. The folders and the search cover only the {{count}} listed."
   },
   "servicesManager": {
     "account": "Account",
@@ -657,7 +661,6 @@
     "changeStartupType": "Change Startup Type",
     "confirmAction": "Confirm Action",
     "dependencies": "Dependencies",
-    "dependentServices": "Dependent Services",
     "displayName": "Display Name",
     "executablePath": "Executable Path",
     "loading": "Loading",
@@ -675,12 +678,25 @@
     "startup": "Startup",
     "status": {
       "running": "Running",
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "paused": "Paused",
+      "starting": "Starting",
+      "stopping": "Stopping",
+      "failed": "Failed",
+      "unknown": "Unknown"
     },
     "stopService": "Stop Service",
     "summary": "{{shown}} of {{total}} services on {{device}}",
     "title": "Services",
-    "monitorThis": "Monitor this"
+    "monitorThis": "Monitor this",
+    "startupTypes": {
+      "automatic": "Automatic",
+      "automaticDelayed": "Automatic (Delayed)",
+      "disabled": "Disabled",
+      "manual": "Manual",
+      "masked": "Masked",
+      "unknown": "Unknown"
+    }
   },
   "sessionHistory": {
     "columns": {

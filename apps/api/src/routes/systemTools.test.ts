@@ -1132,6 +1132,115 @@ describe('system tools routes', () => {
     expect(body.data[0].resultCode).toBe(0);
   });
 
+  describe('what the device answered, unchanged', () => {
+    const agentEvent = (over: Record<string, unknown> = {}) => ({
+      recordId: 900,
+      timeCreated: '2026-02-08T10:00:00Z',
+      level: 'Error',
+      source: 'Disk',
+      eventId: 7,
+      message: 'bad block',
+      ...over,
+    });
+    const answerEvents = (events: unknown[]) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ events, total: events.length, page: 1, limit: 50, totalPages: 1 }) });
+    };
+    const queryEvents = (query: string) => app.request(`/system-tools/devices/${deviceId}/eventlogs/System/events?${query}`);
+    const sentPayload = () => mockExecuteCommand.mock.calls.at(-1)![2] as Record<string, unknown>;
+
+    it('asks the device for every chosen level, the dates, the source and the event id in one query', async () => {
+      answerEvents([agentEvent()]);
+      const res = await queryEvents(
+        'levels=error,information&source=Disk&eventId=7&startTime=2026-02-01T00:00:00.000Z&endTime=2026-02-09T00:00:00.000Z&beforeRecordId=1000&limit=100',
+      );
+      expect(res.status).toBe(200);
+      const payload = sentPayload();
+      expect(payload.query).toBe(
+        "*[System[(Level=2 or Level=0 or Level=4) and Provider[@Name='Disk'] and (EventID=7)"
+        + " and TimeCreated[@SystemTime>='2026-02-01T00:00:00.000Z' and @SystemTime<='2026-02-09T00:00:00.000Z']"
+        + ' and (EventRecordID<1000)]]',
+      );
+      // The agent refuses an XPath query that comes with its own filters.
+      expect(payload).toMatchObject({ level: '', source: '', eventId: 0, limit: 100, page: 1 });
+      expect((await res.json()).meta).toMatchObject({ filterApplied: true, hasMore: false });
+    });
+
+    it('asks for a start time alone, which was accepted and then forgotten', async () => {
+      answerEvents([agentEvent()]);
+      await queryEvents('startTime=2026-02-01T00:00:00.000Z');
+      expect(sentPayload().query).toBe("*[System[TimeCreated[@SystemTime>='2026-02-01T00:00:00.000Z']]]");
+    });
+
+    it('sends a query without the new filters exactly as before', async () => {
+      answerEvents([]);
+      await queryEvents('level=critical&source=Disk&eventId=6008');
+      expect(sentPayload()).toEqual({ logName: 'System', level: 'critical', source: 'Disk', eventId: 6008, page: 1, limit: 50 });
+    });
+
+    it('quotes a source with an apostrophe and refuses one that cannot be quoted', async () => {
+      answerEvents([]);
+      await queryEvents(`levels=error&source=${encodeURIComponent("O'Neil")}`);
+      expect(sentPayload().query).toContain(`Provider[@Name="O'Neil"]`);
+      mockExecuteCommand.mockClear();
+      mockDeviceSelect();
+      const refused = await queryEvents(`levels=error&source=${encodeURIComponent(`a'b"c`)}`);
+      expect(refused.status).toBe(400);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each(['levels=error,loud', 'levels=', 'eventId=abc', 'beforeRecordId=-1', 'beforeRecordId=1%20or%201=1'])(
+      'refuses the filter %s instead of dropping it', async (query) => {
+        answerEvents([]);
+        expect((await queryEvents(query)).status).toBe(400);
+        expect(mockExecuteCommand).not.toHaveBeenCalled();
+      });
+
+    it('leaves out events outside the filter and says so when an older agent ignored the query', async () => {
+      answerEvents([agentEvent({ recordId: 1, level: 'Error' }), agentEvent({ recordId: 2, level: 'Warning' })]);
+      const body = await (await queryEvents('levels=error&limit=2')).json();
+      expect(body.data.map((e: { recordId: number }) => e.recordId)).toEqual([1]);
+      // No cursor to go on from, so no "more" that asking again would bring.
+      expect(body.meta).toMatchObject({ filterApplied: false, hasMore: false });
+    });
+
+    it('says when there are more events behind the last one', async () => {
+      answerEvents([agentEvent({ recordId: 2 }), agentEvent({ recordId: 1 })]);
+      expect((await (await queryEvents('levels=error&limit=2')).json()).meta.hasMore).toBe(true);
+    });
+
+    it('passes on a level it cannot read as unknown, with the word the device used', async () => {
+      answerEvents([agentEvent({ level: 'Fehler' }), agentEvent({ level: '' })]);
+      const body = await (await queryEvents('levels=error')).json();
+      expect(body.data[0]).toMatchObject({ level: 'unknown', levelText: 'Fehler' });
+      expect(body.data[1].level).toBe('unknown');
+      expect(body.data[1]).not.toHaveProperty('levelText');
+      expect(body.meta.filterApplied).toBe(true);
+    });
+
+    it('lists up to 500 tasks in one answer and passes on that the list was cut', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ tasks: [], total: 500, truncated: true }) });
+      const res = await app.request(`/system-tools/devices/${deviceId}/tasks?limit=500`);
+      expect(sentPayload().limit).toBe(500);
+      expect((await res.json()).meta).toMatchObject({ total: 500, truncated: true });
+    });
+
+    it('does not call a failed or unreadable service stopped, or an unreadable start type manual', async () => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ services: [
+        { name: 'a', status: 'Failed', startupType: 'Automatic' },
+        { name: 'b', status: 'Unknown', startupType: 'Unknown' },
+        { name: 'c', status: 'PausePending', startupType: 'Manual' },
+        { name: 'd' },
+      ] }) });
+      const { data } = await (await app.request(`/system-tools/devices/${deviceId}/services`)).json();
+      expect(data.map((s: { status: string; startType: string }) => [s.status, s.startType])).toEqual([
+        ['failed', 'auto'], ['unknown', 'unknown'], ['unknown', 'manual'], ['unknown', 'unknown'],
+      ]);
+    });
+  });
+
   it('downloads file content via agent command', async () => {
     mockDeviceSelect();
     const encoded = Buffer.from('hello from device', 'utf8').toString('base64');

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteToolsPage from './RemoteToolsPage';
@@ -73,5 +73,262 @@ describe('RemoteToolsPage registry', () => {
       data: '18446744073709551615',
       expected: { type: 'REG_QWORD', data: '9007199254740993' },
     });
+  });
+});
+
+const task = (name: string, over: Record<string, unknown> = {}) => ({
+  path: `\\${name}`, name, state: 'ready', lastRunTime: '2026-01-02T03:00:00Z', lastRunResult: 0, triggers: [], actions: [], ...over,
+});
+
+describe('RemoteToolsPage scheduled tasks', () => {
+  const list = (tasks: unknown[], meta: Record<string, unknown> = {}) =>
+    on((url) => (url.pathname.endsWith('/tasks') ? answer({ data: tasks, meta: { total: tasks.length, ...meta } }) : undefined));
+  const detail = (name: string, reply: () => Response | Promise<Response>) =>
+    on((url) => (decodeURIComponent(url.pathname).endsWith(`/tasks/\\${name}`) ? reply() : undefined));
+  const history = (name: string, reply: () => Response | Promise<Response>) =>
+    on((url) => (decodeURIComponent(url.pathname).endsWith(`/tasks/\\${name}/history`) ? reply() : undefined));
+
+  it('shows only what the device sent: no conditions or settings', async () => {
+    list([task('Backup')]);
+    detail('Backup', () => answer({ data: task('Backup', { actions: [{ type: 'comhandler' }] }) }));
+    open('tasks');
+    fireEvent.click(await screen.findByText('Backup'));
+    const panel = await screen.findByTestId('task-detail');
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Actions' }));
+    // Not "Start a program": the device named another kind of action.
+    expect(within(panel).getByText('comhandler')).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Conditions' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+
+  it('asks for all the device can list and says when that is not all', async () => {
+    list([task('Backup')], { total: 500, truncated: true });
+    open('tasks');
+    await screen.findByText('Backup');
+    expect(requests('/tasks')[0]!.url.searchParams.get('limit')).toBe('500');
+    expect(screen.getByTestId('tasks-coverage')).toHaveTextContent('500');
+  });
+
+  it('says nothing about a cut list when it is whole', async () => {
+    list([task('Backup')], { total: 1, truncated: true });
+    open('tasks');
+    await screen.findByText('Backup');
+    expect(screen.queryByTestId('tasks-coverage')).toBeNull();
+  });
+
+  it('tells a result that was not sent from a task that never ran', async () => {
+    list([task('NoResult', { lastRunResult: null }), task('NeverRan', { lastRunResult: null, lastRunTime: null }), task('Stopped', { lastRunResult: 267014 })]);
+    open('tasks');
+    const row = async (name: string) => (await screen.findByText(name)).closest('tr')!;
+    expect(await row('NoResult')).toHaveTextContent('Not reported');
+    expect(await row('NoResult')).not.toHaveTextContent('Never run');
+    expect(await row('NeverRan')).toHaveTextContent('Never run');
+    expect(await row('Stopped')).toHaveTextContent('Ended by a user');
+  });
+
+  it('takes the earlier task and its buttons away when the next one cannot be read', async () => {
+    list([task('First'), task('Second')]);
+    detail('First', () => answer({ data: task('First') }));
+    detail('Second', () => answer({ error: 'Access is denied.' }, 500));
+    open('tasks');
+    fireEvent.click(await screen.findByText('First'));
+    const panel = await screen.findByTestId('task-detail');
+    await within(panel).findByRole('button', { name: 'Run' });
+    fireEvent.click(screen.getByText('Second'));
+    // At once, not only when the answer comes.
+    expect(within(screen.getByTestId('task-detail')).queryByRole('button', { name: 'Run' })).toBeNull();
+    const error = await screen.findByTestId('task-detail-error');
+    expect(error).toHaveTextContent('Access is denied.');
+    const after = screen.getByTestId('task-detail');
+    expect(after).toHaveTextContent('Second');
+    expect(after).not.toHaveTextContent('First');
+    for (const name of ['Run', 'Enable', 'Disable']) expect(within(after).queryByRole('button', { name })).toBeNull();
+    detail('Second', () => answer({ data: task('Second') }));
+    fireEvent.click(screen.getByTestId('task-detail-error-retry'));
+    expect(await within(screen.getByTestId('task-detail')).findByRole('button', { name: 'Run' })).toBeInTheDocument();
+  });
+
+  it('ignores the late answer for a task that is no longer chosen', async () => {
+    let answerFirst: (response: Response) => void = () => {};
+    list([task('First'), task('Second')]);
+    detail('First', () => new Promise((resolve) => { answerFirst = resolve; }));
+    detail('Second', () => answer({ data: task('Second') }));
+    on((_url, init) => (init?.method === 'POST' ? answer({ success: true }) : undefined));
+    open('tasks');
+    fireEvent.click(await screen.findByText('First'));
+    fireEvent.click(screen.getByText('Second'));
+    const run = await within(await screen.findByTestId('task-detail')).findByRole('button', { name: 'Run' });
+    await act(async () => { answerFirst(answer({ data: task('First') })); });
+    expect(screen.getByTestId('task-detail')).not.toHaveTextContent('First');
+    fireEvent.click(run);
+    await waitFor(() => expect(requests('/run')).toHaveLength(1));
+    expect(decodeURIComponent(requests('/run')[0]!.url.pathname)).toContain('\\Second/run');
+  });
+
+  it('refuses a panel for another task than the one asked for', async () => {
+    list([task('First')]);
+    detail('First', () => answer({ data: task('Other') }));
+    open('tasks');
+    fireEvent.click(await screen.findByText('First'));
+    await screen.findByTestId('task-detail-error');
+    expect(within(screen.getByTestId('task-detail')).queryByRole('button', { name: 'Run' })).toBeNull();
+  });
+
+  it('says a history that cannot be read is not an empty one', async () => {
+    list([task('First'), task('Second')]);
+    detail('First', () => answer({ data: task('First') }));
+    detail('Second', () => answer({ data: task('Second') }));
+    history('First', () => answer({ data: [{ id: '1', eventId: 102, timestamp: '2026-01-02T03:00:00Z', level: 'info', message: 'first finished' }] }));
+    history('Second', () => answer({ error: 'History is off.' }, 500));
+    open('tasks');
+    fireEvent.click(await screen.findByText('First'));
+    fireEvent.click(await within(await screen.findByTestId('task-detail')).findByRole('button', { name: 'History' }));
+    await screen.findByText('first finished');
+    fireEvent.click(screen.getByText('Second'));
+    fireEvent.click(await within(screen.getByTestId('task-detail')).findByRole('button', { name: 'History' }));
+    expect(await screen.findByTestId('task-history-error')).toHaveTextContent('History is off.');
+    expect(screen.queryByText('first finished')).toBeNull();
+    expect(screen.queryByText('No history available')).toBeNull();
+  });
+});
+
+describe('RemoteToolsPage event log', () => {
+  const event = (recordId: number, over: Record<string, unknown> = {}) => ({
+    recordId, timeCreated: '2026-01-02T03:00:00Z', level: 'error', source: 'Disk', eventId: 7, message: `event ${recordId}`, category: '', user: null, computer: '', ...over,
+  });
+  const events = (reply: (url: URL) => Response | Promise<Response>) =>
+    on((url) => (url.pathname.endsWith('/events') ? reply(url) : undefined));
+  const page = (rows: unknown[], meta: Record<string, unknown> = {}) => answer({ data: rows, meta: { hasMore: false, filterApplied: true, ...meta } });
+  const lastQuery = () => requests('/events').at(-1)!.url.searchParams;
+  const openFilters = () => fireEvent.click(screen.getByRole('button', { name: /Filters/ }));
+
+  it('asks the device for every chosen level, the source, the event id and the dates', async () => {
+    events(() => page([event(5)]));
+    open('eventlog');
+    await screen.findByText('event 5');
+    openFilters();
+    fireEvent.click(screen.getByRole('button', { name: 'Warning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }));
+    await waitFor(() => expect(lastQuery().get('levels')).toBe('warning,error'));
+    fireEvent.change(await screen.findByDisplayValue('All Sources'), { target: { value: 'Disk' } });
+    await waitFor(() => expect(lastQuery().get('source')).toBe('Disk'));
+    fireEvent.change(screen.getByPlaceholderText('e.g., 7036'), { target: { value: '7' } });
+    await waitFor(() => expect(lastQuery().get('eventId')).toBe('7'));
+    fireEvent.change(screen.getByDisplayValue('All Time'), { target: { value: '24h' } });
+    await waitFor(() => expect(lastQuery().get('startTime')).toBeTruthy());
+    const hours = (Date.now() - Date.parse(lastQuery().get('startTime')!)) / 3_600_000;
+    expect(hours).toBeGreaterThan(23.9);
+    expect(hours).toBeLessThan(24.1);
+    expect(lastQuery().get('levels')).toBe('warning,error');
+  });
+
+  it('says how far back the list goes and loads older events from there', async () => {
+    events((url) => (url.searchParams.has('beforeRecordId')
+      ? page([event(3)])
+      : page([event(5), event(4)], { hasMore: true })));
+    open('eventlog');
+    await screen.findByText('event 5');
+    expect(screen.getByTestId('events-coverage')).toHaveTextContent(/2 events loaded/);
+    fireEvent.click(screen.getByTestId('events-load-older'));
+    await screen.findByText('event 3');
+    expect(screen.getByText('event 5')).toBeInTheDocument();
+    expect(lastQuery().get('beforeRecordId')).toBe('4');
+    expect(screen.getByTestId('events-coverage')).toHaveTextContent(/3 events loaded/);
+    expect(screen.queryByTestId('events-load-older')).toBeNull();
+  });
+
+  it('says that the text search covers the loaded events only, and does not ask again per letter', async () => {
+    events(() => page([event(5)], { hasMore: true }));
+    open('eventlog');
+    await screen.findByText('event 5');
+    const before = requests('/events').length;
+    fireEvent.change(screen.getByPlaceholderText('Search events...'), { target: { value: 'nothing like it' } });
+    expect(screen.getByTestId('events-coverage')).toHaveTextContent('The search looks only in the loaded events.');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(requests('/events')).toHaveLength(before);
+  });
+
+  it('says when the device did not use the filter', async () => {
+    events(() => page([], { filterApplied: false }));
+    open('eventlog');
+    expect(await screen.findByTestId('events-filter-ignored')).toBeInTheDocument();
+  });
+
+  it('drops the events of the earlier log when the next one cannot be read', async () => {
+    on((url) => (url.pathname.endsWith('/eventlogs') ? answer({ data: [{ name: 'System', displayName: 'System' }, { name: 'Setup', displayName: 'Setup' }] }) : undefined));
+    events((url) => (url.pathname.includes('/Setup/') ? answer({ error: 'Log is locked.' }, 500) : page([event(5)])));
+    open('eventlog');
+    await screen.findByText('event 5');
+    fireEvent.click(await screen.findByRole('button', { name: 'Setup' }));
+    await screen.findByText('Log is locked.');
+    expect(screen.queryByText('event 5')).toBeNull();
+    expect(screen.queryByTestId('events-coverage')).toBeNull();
+  });
+
+  it('shows a verbose level as verbose and an unreadable one as unknown, with the word of the device', async () => {
+    events(() => page([event(5, { level: 'verbose' }), event(4, { level: 'unknown', levelText: 'Fehler' })]));
+    open('eventlog');
+    expect((await screen.findByText('event 5')).closest('tr')).toHaveTextContent('Verbose');
+    const row = screen.getByText('event 4').closest('tr')!;
+    expect(row).toHaveTextContent('Unknown');
+    expect(row).toHaveTextContent('Fehler');
+    expect(row).not.toHaveTextContent('Information');
+  });
+
+  it('says when the details of an event cannot be read', async () => {
+    events(() => page([event(5)]));
+    on((url) => (url.pathname.endsWith('/events/5') ? answer({ error: 'Event not found.' }, 500) : undefined));
+    open('eventlog');
+    fireEvent.click(await screen.findByText('event 5'));
+    expect(await screen.findByTestId('event-detail-error')).toHaveTextContent('Event not found.');
+  });
+});
+
+describe('RemoteToolsPage services and processes', () => {
+  it('shows a failed service as failed and an unreadable one as unknown', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [
+      { name: 'web', displayName: 'web unit', status: 'failed', startType: 'auto', account: '' },
+      { name: 'odd', displayName: 'odd unit', status: 'unknown', startType: 'unknown', account: '' },
+    ] }) : undefined));
+    open('services');
+    const web = (await screen.findByText('web unit')).closest('tr')!;
+    expect(web).toHaveTextContent('Failed');
+    const odd = screen.getByText('odd unit').closest('tr')!;
+    expect(within(odd).getAllByText('Unknown')).toHaveLength(2);
+    expect(odd).not.toHaveTextContent('Stopped');
+    expect(odd).not.toHaveTextContent('Manual');
+  });
+
+  it('says nothing about dependencies the device did not send', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [
+      { name: 'web', displayName: 'web unit', status: 'running', startType: 'auto', account: '', dependencies: [] },
+    ] }) : undefined));
+    open('services');
+    fireEvent.click(await screen.findByText('web unit'));
+    await screen.findByTestId('service-startup-type');
+    expect(screen.queryByText('Dependent Services')).toBeNull();
+    expect(screen.queryByText('Dependencies')).toBeNull();
+  });
+
+  it('has no status for a process, because the device does not read it', async () => {
+    on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [{ pid: 7, name: 'job', user: 'u', cpuPercent: 0, memoryMb: 1, status: 'running' }] }) : undefined));
+    open('processes');
+    expect((await screen.findByText('job')).closest('tr')).not.toHaveTextContent('Running');
+    expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull();
+  });
+});
+
+describe('RemoteToolsPage device', () => {
+  it('says that the device could not be read, and reads it again', async () => {
+    let status = 500;
+    on((url) => (url.pathname === '/devices/device-1' ? (status === 200 ? answer({ hostname: 'host-real', osType: 'linux' }) : answer({ error: 'Database is busy.' }, status)) : undefined));
+    window.location.hash = '#processes';
+    render(<RemoteToolsPage deviceId="device-1" deviceName="Loading..." deviceOs="windows" />);
+    const error = await screen.findByTestId('remote-tools-device-error');
+    expect(error).toHaveTextContent('Database is busy.');
+    status = 200;
+    fireEvent.click(screen.getByTestId('remote-tools-device-error-retry'));
+    expect(await screen.findByText('host-real (Linux)')).toBeInTheDocument();
+    expect(screen.queryByTestId('remote-tools-device-error')).toBeNull();
   });
 });

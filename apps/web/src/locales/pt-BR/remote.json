@@ -187,6 +187,8 @@
       "critical": "Crítico",
       "error": "Erro",
       "information": "Informação",
+      "unknown": "Desconhecido",
+      "verbose": "Detalhado",
       "warning": "Aviso"
     },
     "logTitle": "Log {{name}}",
@@ -212,7 +214,22 @@
       "minutesAgo": "há {{count}} min"
     },
     "eventCount_one": "{{count}} evento",
-    "eventCount_other": "{{count}} eventos"
+    "eventCount_other": "{{count}} eventos",
+    "detailsFailed": "Não foi possível ler os detalhes deste evento",
+    "detailsFromList": "Abaixo está o que a lista já continha.",
+    "coverage": {
+      "all": "O dispositivo não tem eventos correspondentes mais antigos.",
+      "filterIgnored": "O agente neste dispositivo não usou o filtro. Pode haver mais eventos correspondentes. Atualize o agente para vê-los.",
+      "loaded_one": "{{count}} evento carregado.",
+      "loaded_other": "{{count}} eventos carregados.",
+      "loadedSince_one": "{{count}} evento carregado, desde {{date}}.",
+      "loadedSince_other": "{{count}} eventos carregados, desde {{date}}.",
+      "loadOlder": "Carregar eventos mais antigos",
+      "more": "O dispositivo tem eventos mais antigos.",
+      "olderFailed": "Não foi possível carregar os eventos mais antigos",
+      "search_one": "A busca abrange somente os eventos carregados. {{count}} corresponde.",
+      "search_other": "A busca abrange somente os eventos carregados. {{count}} correspondem."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -332,13 +349,6 @@
     "processes": "Processos",
     "searchPlaceholder": "Pesquisar por nome ou PID...",
     "showing": "Mostrando {{shown}} de {{total}} processos",
-    "status": {
-      "idle": "Ocioso",
-      "running": "Em execução",
-      "sleeping": "Em suspensão",
-      "stopped": "Parado",
-      "zombie": "Zumbi"
-    },
     "title": "Gerenciador de Processos",
     "totalCpu": "CPU total",
     "pid": "PID",
@@ -533,10 +543,12 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "O agente Breeze está reiniciando. O dispositivo se reconectará automaticamente...",
     "agentRestartingTitle": "Agente reiniciando",
+    "deviceRegion": "Dispositivo",
     "errors": {
       "createRegistryKey": "Falha ao criar a chave do Registro",
       "deleteRegistryKey": "Falha ao excluir a chave do Registro",
       "deleteRegistryValue": "Falha ao excluir o valor do Registro",
+      "device": "Não foi possível ler este dispositivo",
       "disableTask": "Falha ao desativar a tarefa",
       "enableTask": "Falha ao ativar a tarefa",
       "eventDetails": "Falha ao buscar os detalhes do evento",
@@ -545,6 +557,7 @@
       "fetchServices": "Falha ao carregar os serviços",
       "fetchTasks": "Falha ao carregar as tarefas",
       "killProcess": "Falha ao encerrar o processo",
+      "otherTask": "O dispositivo respondeu sobre outra tarefa. Atualize a lista e tente novamente.",
       "processDetails": "Falha ao obter os detalhes do processo",
       "queryEvents": "Falha ao consultar os eventos",
       "registryKeys": "Falha ao carregar as chaves do registro",
@@ -588,7 +601,6 @@
     "matching": " correspondente a \"{{query}}\"",
     "nextRun": "Próxima execução",
     "noActions": "Nenhuma ação configurada",
-    "noConditions": "Nenhuma condição configurada",
     "noDescription": "Sem descrição",
     "noHistory": "Nenhum histórico disponível",
     "noTasksAvailable": "Nenhuma tarefa agendada disponível",
@@ -596,10 +608,8 @@
     "noneInFolder": "Nenhuma tarefa agendada nesta pasta",
     "notLoaded": "Nenhuma tarefa agendada foi carregada para este dispositivo",
     "programScript": "Programa/script",
-    "runAs": "Executar como",
     "runNow": "Executar agora",
     "searchPlaceholder": "Pesquisar tarefas...",
-    "startIn": "Iniciar em",
     "startProgram": "Iniciar um programa",
     "status": {
       "disabled": "Desativada",
@@ -610,34 +620,28 @@
     },
     "tabs": {
       "actions": "Ações",
-      "conditions": "Condições",
       "general": "Geral",
       "history": "Histórico",
-      "settings": "Configurações",
       "triggers": "Gatilhos"
     },
     "taskCount": "Quantidade de tarefas",
     "title": "Tarefas Agendadas",
-    "idleConditions": "Condições de inatividade",
-    "powerConditions": "Condições de energia",
-    "networkConditions": "Condições de rede",
-    "generalSettings": "Configurações gerais",
-    "restartOnFailure": "Reiniciar em caso de falha",
-    "waitForIdle": "Aguardar inatividade: {{value}}",
-    "waitTimeout": "Tempo limite de espera: {{value}}",
-    "stopOnIdleEnd": "Parar ao fim da inatividade: {{value}}",
-    "restartOnIdle": "Reiniciar em inatividade: {{value}}",
-    "startOnAcOnly": "Iniciar somente com energia CA: {{value}}",
-    "stopOnBattery": "Parar ao usar bateria: {{value}}",
-    "requiredNetwork": "Obrigatória: {{name}}",
-    "allowOnDemand": "Permitir execução da tarefa sob demanda",
-    "runOnlyIfNetwork": "Executar somente se a rede estiver disponível",
-    "executionTimeLimit": "Limite de tempo de execução: {{value}}",
-    "multipleInstances": "Se houver várias instâncias: {{value}}",
-    "restartCount": "Quantidade de reinícios: {{count}}",
-    "restartInterval": "Intervalo de reinício: {{value}}",
     "taskCount_one": "{{count}} tarefa",
-    "taskCount_other": "{{count}} tarefas"
+    "taskCount_other": "{{count}} tarefas",
+    "result": {
+      "success": "Êxito",
+      "incorrectFunction": "Função incorreta (0x1)",
+      "running": "Em execução",
+      "disabled": "Tarefa desabilitada",
+      "notRunYet": "Ainda não foi executada",
+      "neverRun": "Nunca executada",
+      "endedByUser": "Encerrada por um usuário",
+      "error": "Erro ({{code}})"
+    },
+    "notScheduled": "Não agendada",
+    "detailsFailed": "Não foi possível ler esta tarefa",
+    "historyFailed": "Não foi possível ler o histórico",
+    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a busca abrangem somente as {{count}} listadas."
   },
   "servicesManager": {
     "account": "Conta",
@@ -657,7 +661,6 @@
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",
     "dependencies": "Dependências",
-    "dependentServices": "Serviços dependentes",
     "displayName": "Nome de exibição",
     "executablePath": "Caminho do executável",
     "loading": "Carregando...",
@@ -675,12 +678,25 @@
     "startup": "Inicialização",
     "status": {
       "running": "Em execução",
-      "stopped": "Parado"
+      "stopped": "Parado",
+      "paused": "Pausado",
+      "starting": "Iniciando",
+      "stopping": "Parando",
+      "failed": "Com falha",
+      "unknown": "Desconhecido"
     },
     "stopService": "Parar serviço",
     "summary": "{{shown}} de {{total}} serviços em {{device}}",
     "title": "Gerenciador de Serviços",
-    "monitorThis": "Monitorar isto"
+    "monitorThis": "Monitorar isto",
+    "startupTypes": {
+      "automatic": "Automático",
+      "automaticDelayed": "Automático (atrasado)",
+      "disabled": "Desabilitado",
+      "manual": "Manual",
+      "masked": "Mascarado",
+      "unknown": "Desconhecido"
+    }
   },
   "sessionHistory": {
     "columns": {

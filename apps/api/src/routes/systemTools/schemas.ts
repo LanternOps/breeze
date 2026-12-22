@@ -60,14 +60,20 @@ export const eventLogNameParamSchema = z.object({
   name: z.string().min(1).max(256)
 });
 
+const eventLevelSchema = z.enum(['information', 'warning', 'error', 'critical', 'verbose']);
+
 export const eventLogQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  level: z.enum(['information', 'warning', 'error', 'critical', 'verbose']).optional(),
+  level: eventLevelSchema.optional(),
+  /** Several levels at once, comma-separated. */
+  levels: z.string().transform((value) => value.split(',')).pipe(z.array(eventLevelSchema).min(1)).optional(),
+  /** Only events older than this record: the cursor for the next page. */
+  beforeRecordId: z.string().regex(/^\d{1,15}$/).transform(Number).optional(),
   source: z.string().optional(),
   startTime: z.string().datetime().optional(),
   endTime: z.string().datetime().optional(),
-  eventId: z.string().transform(val => parseInt(val, 10)).optional()
+  eventId: z.string().regex(/^\d{1,5}$/).transform(Number).optional()
 });
 
 export const eventRecordParamSchema = z.object({

@@ -156,7 +156,8 @@ scheduledTasksRoutes.get(
   async (c) => {
     const { deviceId } = c.req.valid('param');
     const query = c.req.valid('query');
-    const { page, limit } = getPagination(query);
+    // The agent lists at most 500 tasks and takes them in one page.
+    const { page, limit } = getPagination(query, 500);
     const folder = query.folder || '\\';
     const search = query.search || '';
     const auth = c.get('auth');
@@ -194,7 +195,9 @@ scheduledTasksRoutes.get(
           total: typeof payload.total === 'number' ? payload.total : tasks.length,
           page: typeof payload.page === 'number' ? payload.page : page,
           limit: typeof payload.limit === 'number' ? payload.limit : limit,
-          totalPages: typeof payload.totalPages === 'number' ? payload.totalPages : 1
+          totalPages: typeof payload.totalPages === 'number' ? payload.totalPages : 1,
+          // The device has more than it listed, or cut a long text in a task.
+          truncated: payload.truncated === true
         }
       });
     } catch (error) {

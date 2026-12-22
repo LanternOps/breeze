@@ -523,7 +523,7 @@ type ScheduledTask struct {
 	Status      string   `json:"status"` // ready, running, disabled
 	LastRun     string   `json:"lastRun,omitempty"`
 	NextRun     string   `json:"nextRun,omitempty"`
-	LastResult  int      `json:"lastResult,omitempty"`
+	LastResult  *int     `json:"lastResult,omitempty"` // nil: no result; 0 is success
 	Triggers    []string `json:"triggers,omitempty"`
 	Author      string   `json:"author,omitempty"`
 	Description string   `json:"description,omitempty"`

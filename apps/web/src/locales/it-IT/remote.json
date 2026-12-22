@@ -187,6 +187,8 @@
       "critical": "Critico",
       "error": "Errore",
       "information": "Informazioni",
+      "unknown": "Sconosciuto",
+      "verbose": "Dettagliato",
       "warning": "Avviso"
     },
     "logTitle": "Registro {{name}}",
@@ -212,7 +214,22 @@
       "minutesAgo": "{{count}} min fa"
     },
     "eventCount_one": "{{count}} evento",
-    "eventCount_other": "{{count}} eventi"
+    "eventCount_other": "{{count}} eventi",
+    "detailsFailed": "Impossibile leggere i dettagli di questo evento",
+    "detailsFromList": "Di seguito è riportato ciò che l’elenco già conteneva.",
+    "coverage": {
+      "all": "Il dispositivo non contiene eventi corrispondenti meno recenti.",
+      "filterIgnored": "L’agent su questo dispositivo non ha usato il filtro. Potrebbero esserci altri eventi corrispondenti. Aggiorna l’agent per vederli.",
+      "loaded_one": "{{count}} evento caricato.",
+      "loaded_other": "{{count}} eventi caricati.",
+      "loadedSince_one": "{{count}} evento caricato, a partire dal {{date}}.",
+      "loadedSince_other": "{{count}} eventi caricati, a partire dal {{date}}.",
+      "loadOlder": "Carica eventi meno recenti",
+      "more": "Il dispositivo contiene eventi meno recenti.",
+      "olderFailed": "Impossibile caricare gli eventi meno recenti",
+      "search_one": "La ricerca riguarda solo gli eventi caricati. {{count}} corrisponde.",
+      "search_other": "La ricerca riguarda solo gli eventi caricati. {{count}} corrispondono."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -332,13 +349,6 @@
     "processes": "Processi",
     "searchPlaceholder": "Cerca per nome o PID...",
     "showing": "Visualizzazione di {{shown}} processi su {{total}}",
-    "status": {
-      "idle": "Inattivo",
-      "running": "In esecuzione",
-      "sleeping": "In sospensione",
-      "stopped": "Arrestato",
-      "zombie": "Zombie"
-    },
     "title": "Gestione processi",
     "totalCpu": "CPU totale",
     "pid": "PID",
@@ -533,10 +543,12 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "L'agente Breeze si sta riavviando. Il dispositivo si riconnetterà automaticamente...",
     "agentRestartingTitle": "Riavvio dell'agente",
+    "deviceRegion": "Dispositivo",
     "errors": {
       "createRegistryKey": "Impossibile creare la chiave del registro",
       "deleteRegistryKey": "Impossibile eliminare la chiave del registro",
       "deleteRegistryValue": "Impossibile eliminare il valore del registro",
+      "device": "Impossibile leggere questo dispositivo",
       "disableTask": "Impossibile disabilitare l'attività",
       "enableTask": "Impossibile abilitare l'attività",
       "eventDetails": "Impossibile recuperare i dettagli dell'evento",
@@ -545,6 +557,7 @@
       "fetchServices": "Impossibile recuperare i servizi",
       "fetchTasks": "Impossibile recuperare le attività",
       "killProcess": "Impossibile terminare il processo",
+      "otherTask": "Il dispositivo ha risposto per un’altra attività. Aggiorna l’elenco e riprova.",
       "processDetails": "Impossibile ottenere i dettagli del processo",
       "queryEvents": "Impossibile interrogare gli eventi",
       "registryKeys": "Impossibile caricare le chiavi di registro",
@@ -588,7 +601,6 @@
     "matching": " corrispondenti a \"{{query}}\"",
     "nextRun": "Prossima esecuzione",
     "noActions": "Nessuna azione configurata",
-    "noConditions": "Nessuna condizione configurata",
     "noDescription": "Nessuna descrizione",
     "noHistory": "Nessuna cronologia disponibile",
     "noTasksAvailable": "Nessuna attività pianificata disponibile",
@@ -596,10 +608,8 @@
     "noneInFolder": "Nessuna attività pianificata in questa cartella",
     "notLoaded": "Non è stata caricata alcuna attività pianificata per questo dispositivo",
     "programScript": "Programma/script",
-    "runAs": "Esegui come",
     "runNow": "Esegui ora",
     "searchPlaceholder": "Cerca attività...",
-    "startIn": "Avvia in",
     "startProgram": "Avvia un programma",
     "status": {
       "disabled": "Disabilitata",
@@ -610,34 +620,28 @@
     },
     "tabs": {
       "actions": "Azioni",
-      "conditions": "Condizioni",
       "general": "Generale",
       "history": "Cronologia",
-      "settings": "Impostazioni",
       "triggers": "Attivazioni"
     },
     "taskCount": "Numero di attività",
     "title": "Attività pianificate",
-    "idleConditions": "Condizioni di inattività",
-    "powerConditions": "Condizioni di alimentazione",
-    "networkConditions": "Condizioni di rete",
-    "generalSettings": "Impostazioni generali",
-    "restartOnFailure": "Riavvia in caso di errore",
-    "waitForIdle": "Attendi inattività: {{value}}",
-    "waitTimeout": "Timeout di attesa: {{value}}",
-    "stopOnIdleEnd": "Arresta al termine dell'inattività: {{value}}",
-    "restartOnIdle": "Riavvia in caso di inattività: {{value}}",
-    "startOnAcOnly": "Avvia solo con alimentazione CA: {{value}}",
-    "stopOnBattery": "Arresta se alimentato a batteria: {{value}}",
-    "requiredNetwork": "Obbligatoria: {{name}}",
-    "allowOnDemand": "Consenti l'esecuzione dell'attività su richiesta",
-    "runOnlyIfNetwork": "Esegui solo se la rete è disponibile",
-    "executionTimeLimit": "Limite del tempo di esecuzione: {{value}}",
-    "multipleInstances": "In caso di più istanze: {{value}}",
-    "restartCount": "Numero di riavvii: {{count}}",
-    "restartInterval": "Intervallo di riavvio: {{value}}",
     "taskCount_one": "{{count}} attività",
-    "taskCount_other": "{{count}} attività"
+    "taskCount_other": "{{count}} attività",
+    "result": {
+      "success": "Riuscito",
+      "incorrectFunction": "Funzione non corretta (0x1)",
+      "running": "In esecuzione",
+      "disabled": "Attività disabilitata",
+      "notRunYet": "Non ancora eseguita",
+      "neverRun": "Mai eseguita",
+      "endedByUser": "Terminata da un utente",
+      "error": "Errore ({{code}})"
+    },
+    "notScheduled": "Non pianificata",
+    "detailsFailed": "Impossibile leggere questa attività",
+    "historyFailed": "Impossibile leggere la cronologia",
+    "listCut": "Il dispositivo elenca solo le prime {{limit}} attività. Le cartelle e la ricerca coprono solo le {{count}} elencate."
   },
   "servicesManager": {
     "account": "Account",
@@ -657,7 +661,6 @@
     "changeStartupType": "Modifica tipo di avvio",
     "confirmAction": "Conferma azione",
     "dependencies": "Dipendenze",
-    "dependentServices": "Servizi dipendenti",
     "displayName": "Nome visualizzato",
     "executablePath": "Percorso eseguibile",
     "loading": "Caricamento",
@@ -675,12 +678,25 @@
     "startup": "Avvio",
     "status": {
       "running": "In esecuzione",
-      "stopped": "Arrestato"
+      "stopped": "Arrestato",
+      "paused": "In pausa",
+      "starting": "Avvio in corso",
+      "stopping": "Arresto in corso",
+      "failed": "Non riuscito",
+      "unknown": "Sconosciuto"
     },
     "stopService": "Arresta servizio",
     "summary": "{{shown}} servizi su {{total}} in {{device}}",
     "title": "Servizi",
-    "monitorThis": "Monitora questo"
+    "monitorThis": "Monitora questo",
+    "startupTypes": {
+      "automatic": "Automatico",
+      "automaticDelayed": "Automatico (ritardato)",
+      "disabled": "Disabilitato",
+      "manual": "Manuale",
+      "masked": "Mascherato",
+      "unknown": "Sconosciuto"
+    }
   },
   "sessionHistory": {
     "columns": {
