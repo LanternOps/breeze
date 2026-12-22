@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
-import { and, eq, getTableColumns, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSlaEvents, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
 import type { SnapshotKeyRoot } from './backupKeyLayout';
 import { selectionLockKey } from './backupJobCreation';
-import { COMPLETE_JOB_STATUSES } from './backupSeedProtection';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
 import { getLocalTimeParts } from './zonedTime';
 
@@ -177,10 +176,6 @@ export function openSeriesParentSql(orgId: string, jobId: string) {
   )`;
 }
 
-// Without a previous base: is there an earlier backup that makes this one not a
-// first backup? An ordinary `partial` one is no base for the next run, so it
-// does not count. A closing backup counts even while it waits for its check:
-// another series must not open beside it.
 async function priorComplete(tx: Tx, selection: Selection, since?: Date, previousBase?: string | null) {
   const [prior] = await tx.select({id: backupSnapshots.id}).from(backupSnapshots)
     .innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(
@@ -189,15 +184,12 @@ async function priorComplete(tx: Tx, selection: Selection, since?: Date, previou
       sql`${backupJobs.featureLinkId} IS NOT DISTINCT FROM ${selection.featureLinkId}`,
       sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${selection.backupMode}`,
       previousBase ? and(
-        inArray(backupJobs.status, COMPLETE_JOB_STATUSES),
+        inArray(backupJobs.status, ['completed', 'completed_with_errors']),
         sql`${backupSnapshots.id} <> ${previousBase}`,
         isNull(backupSnapshots.coverageKind),
         sql`EXISTS (SELECT 1 FROM backup_snapshot_attestations a
           WHERE a.snapshot_db_id = ${backupSnapshots.id} AND a.job_id = ${backupJobs.id} AND a.status = 'verified')`,
-      ) : or(
-        inArray(backupJobs.status, COMPLETE_JOB_STATUSES),
-        and(eq(backupSnapshots.coverageKind, 'selection_complete'), inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)),
-      ),
+      ) : inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
       since ? sql`coalesce(${backupJobs.completedAt}, ${backupJobs.createdAt}) >= ${since.toISOString()}::timestamptz` : undefined,
       sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
     )).limit(1);

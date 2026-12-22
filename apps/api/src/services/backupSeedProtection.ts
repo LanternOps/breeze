@@ -8,7 +8,7 @@ export const PRIVATE_CHECKPOINT = {
 
 type Snapshot = { coverageKind?: string | null; metadata?: unknown };
 
-export const COMPLETE_JOB_STATUSES = ['completed', 'completed_with_errors'] as const;
+const COMPLETE_JOB_STATUSES = ['completed', 'completed_with_errors'] as const;
 
 type Complete = {
   jobStatus: string | null; coverageKind?: string | null; seedPromotedAt?: Date | null; seedDroppedAt?: Date | null;

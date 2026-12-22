@@ -237,7 +237,7 @@ it.each([false, true])('leaves an ordinary partial backup out of the base search
   await snapshot(t, ago(1), {status: 'partial', errorCount: 3});
   const payload = await dispatch(t, t.jobId, true);
   expect(payload.baseSnapshotId).toBe(base?.snapshotId ?? '');
-  expect(await job(t.jobId)).toMatchObject({baseSnapshotId: base?.snapshotId ?? null});
+  expect(await job(t.jobId)).toMatchObject({fullBackupReason: older ? null : 'base_job_not_completed'});
 });
 
 it.each(['partial', 'completed'] as const)('releases the older protected backup once the %s closing backup is verified and indexed', async status => {
@@ -420,14 +420,17 @@ describe('a retry of a later series that ran as an ordinary backup and ended par
 });
 
 describe('an ordinary partial backup and a first backup in parts', () => {
-  it.each([1, 2])('opens a first-backup series after it (capability %i)', async capability => {
+  // The machine finished in one run, so it does not need parts. In a series its
+  // earlier backup could be retired while only parts exist.
+  it.each([1, 2])('stays an ordinary full backup after it (capability %i)', async capability => {
     const t = await tenant();
     await getTestDb().update(devices).set({backupSeedProtocolVersion: capability}).where(eq(devices.id, t.deviceId));
     await snapshot(t, ago(20), {status: 'partial', errorCount: 3});
     const payload = await dispatch(t, t.jobId, true);
-    const rows = await seriesOf(t);
-    expect(rows).toMatchObject([{phase: 'inventorying', epoch: 0, baseSnapshotDbId: null, closedAt: null}]);
-    expect(payload).toMatchObject({baseSnapshotId: '', seed: {seriesId: rows[0]!.id, sliceKind: 'seed', ordinal: 1}});
+    expect(payload.baseSnapshotId).toBe('');
+    expect(payload.seed).toBeUndefined();
+    expect(await seriesOf(t)).toEqual([]);
+    expect(await job(t.jobId)).toMatchObject({fullBackupReason: 'base_job_not_completed', seedOrdinal: null});
   });
 
   it.each(['off', 'no capability'])('stays an ordinary full backup with seeding %s', async state => {
@@ -455,7 +458,7 @@ describe('an ordinary partial backup and a first backup in parts', () => {
   });
 
   it.each(['completed', 'completed_with_errors', 'partial'] as const)(
-    'checks an ordinary %s backup that finished while seeding was off', async status => {
+    'ends a first-backup series after an ordinary %s backup that finished while seeding was off', async status => {
       const t = await tenant();
       await dispatch(t, t.jobId, true);
       const [open] = await seriesOf(t);
@@ -464,21 +467,19 @@ describe('an ordinary partial backup and a first backup in parts', () => {
       const jobId = await nextJob(t);
       await getTestDb().update(backupJobs).set({seedSeriesId: open!.id}).where(eq(backupJobs.id, jobId));
       const payload = await dispatch(t, jobId, true);
-      if (status === 'partial') {
-        expect(payload).toMatchObject({baseSnapshotId: '', seed: {seriesId: open!.id, sliceKind: 'seed', ordinal: 1, baseEpoch: 0}});
-        expect(await seriesOf(t)).toMatchObject([{id: open!.id, closedAt: null}]);
-      } else {
-        expect(payload.baseSnapshotId).toBe(done.snapshotId);
-        expect(await seriesOf(t)).toMatchObject([{id: open!.id, closeReason: 'ordinary_backup_completed'}]);
-      }
+      expect(payload.baseSnapshotId).toBe(status === 'partial' ? '' : done.snapshotId);
+      expect((await job(jobId)).fullBackupReason).toBe(status === 'partial' ? 'base_job_not_completed' : null);
+      if (status === 'partial') expect(payload.seed).toBeUndefined();
+      expect(await seriesOf(t)).toMatchObject([{id: open!.id, closeReason: 'ordinary_backup_completed'}]);
     });
 
-  it('keeps the partial backup as the restore point and the last backup date while the series runs', async () => {
+  // The series was open first. The ordinary backup ran while seeding was off.
+  it('keeps the partial backup as the restore point and the last backup date beside a saved part', async () => {
     const t = await tenant();
     const {orgId, deviceId} = t;
     const at = ago(20 * 24);
-    const old = await snapshot(t, at, {status: 'partial', errorCount: 3}, {expiresAt: ago(1)});
     await dispatch(t, t.jobId, true);
+    const old = await snapshot(t, at, {status: 'partial', errorCount: 3}, {expiresAt: ago(1)});
     const [open] = await seriesOf(t);
     await getTestDb().update(backupJobs).set({status: 'checkpointed', completedAt: new Date()}).where(eq(backupJobs.id, t.jobId));
     const part = await snapshot(t, new Date(), {status: 'checkpointed', seedSeriesId: open!.id, seedOrdinal: 1},
