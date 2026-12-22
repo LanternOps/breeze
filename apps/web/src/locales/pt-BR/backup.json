@@ -816,7 +816,14 @@
     "name": "Nome",
     "size2": "Tamanho",
     "modified": "Modificado",
-    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído."
+    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído.",
+    "applyImmutabilityTitle": "Tornar este snapshot imutável?",
+    "applyImmutabilityMessage": "{{snapshot}} não pode ser excluído antes de {{date}}.",
+    "applyImmutabilityConfirm": "Tornar imutável",
+    "releaseHoldTitle": "Liberar a retenção legal?",
+    "releaseImmutabilityTitle": "Liberar a imutabilidade?",
+    "releaseProtectionMessage": "{{snapshot}} perde esta proteção agora. Se nada mais o proteger, a retenção pode excluí-lo.",
+    "protectionChangeFailed": "Não foi possível alterar a proteção do snapshot. Tente novamente."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar e confirmar",

@@ -816,7 +816,14 @@
     "name": "Nom",
     "size2": "Taille",
     "modified": "Modifié",
-    "noSnapshotsYetFilesAppearHere": "Aucun instantané pour le moment. Les fichiers apparaîtront ici une fois la première sauvegarde terminée."
+    "noSnapshotsYetFilesAppearHere": "Aucun instantané pour le moment. Les fichiers apparaîtront ici une fois la première sauvegarde terminée.",
+    "applyImmutabilityTitle": "Rendre cet instantané immuable ?",
+    "applyImmutabilityMessage": "{{snapshot}} ne peut pas être supprimé avant le {{date}}.",
+    "applyImmutabilityConfirm": "Rendre immuable",
+    "releaseHoldTitle": "Lever la conservation légale ?",
+    "releaseImmutabilityTitle": "Lever l’immutabilité ?",
+    "releaseProtectionMessage": "{{snapshot}} perd cette protection immédiatement. Si rien d’autre ne le protège, la rétention peut le supprimer.",
+    "protectionChangeFailed": "La protection de l’instantané n’a pas pu être modifiée. Veuillez réessayer."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Vérifiez et confirmez",

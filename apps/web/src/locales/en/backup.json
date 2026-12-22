@@ -816,7 +816,14 @@
     "name": "Name",
     "size2": "Size",
     "modified": "Modified",
-    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes."
+    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes.",
+    "applyImmutabilityTitle": "Make this snapshot immutable?",
+    "applyImmutabilityMessage": "{{snapshot}} cannot be deleted before {{date}}.",
+    "applyImmutabilityConfirm": "Make immutable",
+    "releaseHoldTitle": "Release the legal hold?",
+    "releaseImmutabilityTitle": "Release the immutability?",
+    "releaseProtectionMessage": "{{snapshot}} loses this protection now. If nothing else protects it, retention can delete it.",
+    "protectionChangeFailed": "The protection of the snapshot could not be changed. Please try again."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Review & confirm",

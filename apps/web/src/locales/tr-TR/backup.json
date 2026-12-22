@@ -816,7 +816,14 @@
     "name": "Ad",
     "size2": "Boyut",
     "modified": "Değiştirildi",
-    "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür."
+    "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür.",
+    "applyImmutabilityTitle": "Bu anlık görüntü değiştirilemez yapılsın mı?",
+    "applyImmutabilityMessage": "{{snapshot}}, {{date}} tarihinden önce silinemez.",
+    "applyImmutabilityConfirm": "Değiştirilemez yap",
+    "releaseHoldTitle": "Yasal bekletme kaldırılsın mı?",
+    "releaseImmutabilityTitle": "Değiştirilemezlik kaldırılsın mı?",
+    "releaseProtectionMessage": "{{snapshot}} bu korumayı hemen kaybeder. Başka bir koruma yoksa saklama kuralı onu silebilir.",
+    "protectionChangeFailed": "Anlık görüntünün koruması değiştirilemedi. Lütfen yeniden deneyin."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "İncele ve onayla",

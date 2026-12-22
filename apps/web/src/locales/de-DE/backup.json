@@ -816,7 +816,14 @@
     "name": "Name",
     "size2": "Größe",
     "modified": "Geändert",
-    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist."
+    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist.",
+    "applyImmutabilityTitle": "Diesen Snapshot unveränderlich machen?",
+    "applyImmutabilityMessage": "{{snapshot}} kann vor dem {{date}} nicht gelöscht werden.",
+    "applyImmutabilityConfirm": "Unveränderlich machen",
+    "releaseHoldTitle": "Aufbewahrungssperre aufheben?",
+    "releaseImmutabilityTitle": "Unveränderlichkeit aufheben?",
+    "releaseProtectionMessage": "{{snapshot}} verliert diesen Schutz sofort. Wenn nichts anderes ihn schützt, kann die Aufbewahrungsregel ihn löschen.",
+    "protectionChangeFailed": "Der Schutz des Snapshots konnte nicht geändert werden. Bitte versuchen Sie es erneut."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Überprüfen und bestätigen",

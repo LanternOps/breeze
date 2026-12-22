@@ -816,7 +816,14 @@
     "name": "Nombre",
     "size2": "Tamaño",
     "modified": "Modificado",
-    "noSnapshotsYetFilesAppearHere": "Aún no hay instantáneas. Los archivos aparecerán aquí cuando se complete la primera copia de seguridad."
+    "noSnapshotsYetFilesAppearHere": "Aún no hay instantáneas. Los archivos aparecerán aquí cuando se complete la primera copia de seguridad.",
+    "applyImmutabilityTitle": "¿Hacer inmutable esta instantánea?",
+    "applyImmutabilityMessage": "{{snapshot}} no se puede eliminar antes del {{date}}.",
+    "applyImmutabilityConfirm": "Hacer inmutable",
+    "releaseHoldTitle": "¿Liberar la retención legal?",
+    "releaseImmutabilityTitle": "¿Liberar la inmutabilidad?",
+    "releaseProtectionMessage": "{{snapshot}} pierde esta protección ahora. Si nada más la protege, la retención puede eliminarla.",
+    "protectionChangeFailed": "No se pudo cambiar la protección de la instantánea. Inténtelo de nuevo."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar y confirmar",
