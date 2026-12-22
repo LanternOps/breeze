@@ -64,7 +64,8 @@
           "title": "Çalışma Süresi"
         }
       },
-      "dateRangeSelectLabel": "Tarih aralığı"
+      "dateRangeSelectLabel": "Tarih aralığı",
+      "valueNotLoaded": "Bu değer yüklenemedi"
     },
     "chartWidget": {
       "noData": "Veri yok"
@@ -88,12 +89,14 @@
       "operationalHealth": "Operasyonel sağlık",
       "totalDevices": "Toplam cihaz",
       "uptime": "Çalışma Süresi",
-      "warnings": "Uyarılar",
       "weeklyTrend": "Haftalık trend"
     },
     "gaugeWidget": {
+      "criticalBelow": "{{value}} altında kritik",
       "criticalValue": "Kritik {{value}}",
+      "loadFailed": "Uyumluluk değeri yüklenemedi",
       "noData": "Değerlendirilecek uyumluluk denetimi yok",
+      "warnBelow": "{{value}} altında uyarı",
       "warnValue": "Uyarı {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +108,7 @@
         "sum": "Toplam"
       },
       "coverageNote": "Sorgular yalnızca ilk {{count}} çevrimiçi cihazı kapsar. Çevrimdışı cihazlar ve daha büyük bir filonun geri kalanı dahil değildir.",
+      "customRangeIncomplete": "Sorguyu çalıştırmak için önce başlangıç olmak üzere bir başlangıç ve bitiş tarihi seçin.",
       "description": "Çevrimiçi cihazlarınızı sorgulamak için bir ölçüm ve toplama seçin",
       "errors": {
         "failedToExecuteQuery": "Sorgu yürütülemedi",
@@ -137,6 +141,12 @@
         "last7Days": "Son 7 gün"
       },
       "title": "Sorgu Oluşturucu"
+    },
+    "slaAgreements": {
+      "label": "Anlaşma",
+      "loadFailed": "Bu anlaşmanın değeri yüklenemedi",
+      "shown": "{{total}} anlaşmadan 1 tanesi gösteriliyor",
+      "shownCut": "{{total}} anlaşmadan 1 tanesi gösteriliyor. Listede en son değiştirilen {{shown}} anlaşma yer alıyor."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Son 30 gün",

@@ -64,7 +64,8 @@
           "title": "Disponibilité"
         }
       },
-      "dateRangeSelectLabel": "Plage de dates"
+      "dateRangeSelectLabel": "Plage de dates",
+      "valueNotLoaded": "Ce chiffre n'a pas pu être chargé"
     },
     "chartWidget": {
       "noData": "Aucune donnée disponible"
@@ -88,12 +89,14 @@
       "operationalHealth": "Santé opérationnelle",
       "totalDevices": "Nombre total d’appareils",
       "uptime": "Disponibilité",
-      "warnings": "Avertissements",
       "weeklyTrend": "Tendance hebdomadaire"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critique en dessous de {{value}}",
       "criticalValue": "Critique {{value}}",
+      "loadFailed": "Le taux de conformité n'a pas pu être chargé",
       "noData": "Aucun contrôle de conformité à évaluer",
+      "warnBelow": "Avertissement en dessous de {{value}}",
       "warnValue": "Avertir {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +108,7 @@
         "sum": "Somme"
       },
       "coverageNote": "Les requêtes ne couvrent que les {{count}} premiers appareils en ligne. Les appareils hors ligne et le reste d’un parc plus important ne sont pas inclus.",
+      "customRangeIncomplete": "Choisissez une date de début et une date de fin, le début d'abord, pour lancer la requête.",
       "description": "Choisissez une métrique et une agrégation pour interroger vos appareils en ligne",
       "errors": {
         "failedToExecuteQuery": "Impossible d’exécuter une requête",
@@ -137,6 +141,12 @@
         "last7Days": "Les 7 derniers jours"
       },
       "title": "Constructeur de requêtes"
+    },
+    "slaAgreements": {
+      "label": "Accord",
+      "loadFailed": "Le chiffre de cet accord n'a pas pu être chargé",
+      "shown": "1 accord affiché sur {{total}}",
+      "shownCut": "1 accord affiché sur {{total}}. La liste propose les {{shown}} modifiés en dernier."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "30 derniers jours",

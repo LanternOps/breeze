@@ -36,6 +36,7 @@
         "operationalHealth": "Operational health",
         "weekOf": "Week of {{date}}"
       },
+      "valueNotLoaded": "This figure could not be loaded",
       "widgets": {
         "alertTable": {
           "count": "Count",
@@ -88,12 +89,14 @@
       "operationalHealth": "Operational health",
       "totalDevices": "Total devices",
       "uptime": "Uptime",
-      "warnings": "Warnings",
       "weeklyTrend": "Weekly trend"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critical below {{value}}",
       "criticalValue": "Critical {{value}}",
+      "loadFailed": "The compliance figure could not be loaded",
       "noData": "No compliance checks to evaluate",
+      "warnBelow": "Warning below {{value}}",
       "warnValue": "Warn {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +108,7 @@
         "sum": "Sum"
       },
       "coverageNote": "Queries cover the first {{count}} online devices only. Offline devices and the rest of a larger fleet are not included.",
+      "customRangeIncomplete": "Choose a start and an end date, start first, to run the query.",
       "description": "Choose a metric and aggregation to query across your online devices",
       "errors": {
         "failedToExecuteQuery": "Failed to execute query",
@@ -137,6 +141,12 @@
         "last7Days": "Last 7 days"
       },
       "title": "Query Builder"
+    },
+    "slaAgreements": {
+      "label": "Agreement",
+      "loadFailed": "The figure of this agreement could not be loaded",
+      "shown": "Showing 1 of {{total}} agreements",
+      "shownCut": "Showing 1 of {{total}} agreements. The list offers the {{shown}} changed last."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Last 30 days",

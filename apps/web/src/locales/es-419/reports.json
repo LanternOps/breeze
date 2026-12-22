@@ -64,7 +64,8 @@
           "title": "tiempo de actividad"
         }
       },
-      "dateRangeSelectLabel": "Rango de fechas"
+      "dateRangeSelectLabel": "Rango de fechas",
+      "valueNotLoaded": "No se pudo cargar esta cifra"
     },
     "chartWidget": {
       "noData": "No hay datos disponibles"
@@ -88,12 +89,14 @@
       "operationalHealth": "Salud operativa",
       "totalDevices": "Dispositivos totales",
       "uptime": "tiempo de actividad",
-      "warnings": "Advertencias",
       "weeklyTrend": "tendencia semanal"
     },
     "gaugeWidget": {
+      "criticalBelow": "Crítico por debajo de {{value}}",
       "criticalValue": "Crítico {{value}}",
+      "loadFailed": "No se pudo cargar la cifra de cumplimiento",
       "noData": "No hay comprobaciones de cumplimiento para evaluar",
+      "warnBelow": "Advertencia por debajo de {{value}}",
       "warnValue": "Advertir {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +108,7 @@
         "sum": "Suma"
       },
       "coverageNote": "Las consultas solo cubren los primeros {{count}} dispositivos en línea. Los dispositivos sin conexión y el resto de una flota mayor no se incluyen.",
+      "customRangeIncomplete": "Elija una fecha de inicio y una de fin, primero la de inicio, para ejecutar la consulta.",
       "description": "Elija una métrica y una agregación para consultar sus dispositivos en línea",
       "errors": {
         "failedToExecuteQuery": "No se pudo ejecutar la consulta",
@@ -137,6 +141,12 @@
         "last7Days": "últimos 7 días"
       },
       "title": "Generador de consultas"
+    },
+    "slaAgreements": {
+      "label": "Acuerdo",
+      "loadFailed": "No se pudo cargar la cifra de este acuerdo",
+      "shown": "Se muestra 1 de {{total}} acuerdos",
+      "shownCut": "Se muestra 1 de {{total}} acuerdos. La lista ofrece los {{shown}} modificados más recientemente."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "últimos 30 días",

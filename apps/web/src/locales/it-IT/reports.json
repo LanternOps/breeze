@@ -64,7 +64,8 @@
           "title": "Uptime"
         }
       },
-      "dateRangeSelectLabel": "Intervallo di date"
+      "dateRangeSelectLabel": "Intervallo di date",
+      "valueNotLoaded": "Impossibile caricare questo dato"
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile"
@@ -88,12 +89,14 @@
       "operationalHealth": "Stato operativo",
       "totalDevices": "Dispositivi totali",
       "uptime": "Uptime",
-      "warnings": "Avvertimenti",
       "weeklyTrend": "Andamento settimanale"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critico sotto {{value}}",
       "criticalValue": "Critico {{value}}",
+      "loadFailed": "Impossibile caricare il dato di conformità",
       "noData": "Nessun controllo di conformità da valutare",
+      "warnBelow": "Avviso sotto {{value}}",
       "warnValue": "Avviso {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +108,7 @@
         "sum": "Somma"
       },
       "coverageNote": "Le query coprono solo i primi {{count}} dispositivi online. I dispositivi offline e il resto di una flotta più grande non sono inclusi.",
+      "customRangeIncomplete": "Scegli una data di inizio e una di fine, prima l'inizio, per eseguire la query.",
       "description": "Scegli una metrica e un'aggregazione per interrogare i dispositivi online",
       "errors": {
         "failedToExecuteQuery": "Impossibile eseguire la query",
@@ -137,6 +141,12 @@
         "last7Days": "Ultimi 7 giorni"
       },
       "title": "Generatore query"
+    },
+    "slaAgreements": {
+      "label": "Accordo",
+      "loadFailed": "Impossibile caricare il dato di questo accordo",
+      "shown": "Visualizzato 1 accordo su {{total}}",
+      "shownCut": "Visualizzato 1 accordo su {{total}}. L'elenco propone i {{shown}} modificati per ultimi."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Ultimi 30 giorni",

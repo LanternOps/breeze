@@ -1678,7 +1678,7 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
       expect(body.data.remoteSessions).toBe(1);
       expect(body.data.sessions).toBe(2);
       expect(body.data.business_metrics).toEqual({
@@ -1709,7 +1709,7 @@ describe('metrics routes', () => {
           uptime: 0,
           remoteSessions: 0,
           sessions: 0,
-          devices: { total: 0, online: 0, offline: 0, pending: 0 },
+          devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
           business_metrics: {
             devices_total: 0,
             devices_active: 0,
@@ -1762,7 +1762,7 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0, byStatus: { online: 2, offline: 1 } });
       expect(body.data.remoteSessions).toBe(3);
       expect(body.data.sessions).toBe(4);
 

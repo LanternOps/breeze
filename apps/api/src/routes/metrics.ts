@@ -1632,7 +1632,7 @@ function emptyDashboardMetrics() {
       uptime: 0,
       remoteSessions: 0,
       sessions: 0,
-      devices: { total: 0, online: 0, offline: 0, pending: 0 },
+      devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
       business_metrics: {
         devices_total: 0,
         devices_active: 0,
@@ -1695,12 +1695,15 @@ metricsRoutes.get('/', authMiddleware, requireScope('organization', 'partner', '
     let online = 0;
     let offline = 0;
     let pending = 0;
+    // Per status: `offline` here also counts devices in maintenance.
+    const byStatus: Record<string, number> = {};
     for (const row of statusCounts) {
       const n = Number(row.count);
       total += n;
       if (row.status === 'online') online = n;
       if (row.status === 'offline' || row.status === 'maintenance') offline += n;
       if (row.status === 'pending') pending = n;
+      byStatus[row.status] = n;
     }
 
     // Exclude pending (admin pre-created, not yet enrolled) from uptime denominator
@@ -1739,7 +1742,7 @@ metricsRoutes.get('/', authMiddleware, requireScope('organization', 'partner', '
         uptime,
         remoteSessions: activeSessions,
         sessions: totalSessions,
-        devices: { total, online, offline, pending },
+        devices: { total, online, offline, pending, byStatus },
         business_metrics: {
           devices_total: total,
           devices_active: online,

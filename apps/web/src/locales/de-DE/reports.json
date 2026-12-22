@@ -64,7 +64,8 @@
           "title": "Betriebszeit"
         }
       },
-      "dateRangeSelectLabel": "Zeitraum"
+      "dateRangeSelectLabel": "Zeitraum",
+      "valueNotLoaded": "Dieser Wert konnte nicht geladen werden"
     },
     "chartWidget": {
       "noData": "Keine Daten verfügbar"
@@ -88,12 +89,14 @@
       "operationalHealth": "Betriebszustand",
       "totalDevices": "Gesamtzahl der Geräte",
       "uptime": "Betriebszeit",
-      "warnings": "Warnungen",
       "weeklyTrend": "Wöchentlicher Trend"
     },
     "gaugeWidget": {
+      "criticalBelow": "Kritisch unter {{value}}",
       "criticalValue": "Kritisch {{value}}",
+      "loadFailed": "Der Compliance-Wert konnte nicht geladen werden",
       "noData": "Keine Compliance-Prüfungen zur Auswertung",
+      "warnBelow": "Warnung unter {{value}}",
       "warnValue": "Warnung {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +108,7 @@
         "sum": "Summe"
       },
       "coverageNote": "Abfragen umfassen nur die ersten {{count}} Online-Geräte. Offline-Geräte und der Rest einer größeren Flotte sind nicht enthalten.",
+      "customRangeIncomplete": "Wählen Sie ein Start- und ein Enddatum (Start zuerst), um die Abfrage auszuführen.",
       "description": "Wählen Sie eine Metrik und Aggregation für die Abfrage Ihrer Online-Geräte",
       "errors": {
         "failedToExecuteQuery": "Die Abfrage konnte nicht ausgeführt werden",
@@ -137,6 +141,12 @@
         "last7Days": "Letzte 7 Tage"
       },
       "title": "Abfrage-Generator"
+    },
+    "slaAgreements": {
+      "label": "Vereinbarung",
+      "loadFailed": "Der Wert dieser Vereinbarung konnte nicht geladen werden",
+      "shown": "1 von {{total}} Vereinbarungen wird angezeigt",
+      "shownCut": "1 von {{total}} Vereinbarungen wird angezeigt. Die Liste enthält die {{shown}} zuletzt geänderten."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Letzte 30 Tage",
