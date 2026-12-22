@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import * as dbModule from '../../db';
 import {
   accountDeletionRequests,
@@ -528,9 +528,23 @@ accountDeletionAdminRoutes.get(
     const { status, limit, offset } = c.req.valid('query');
 
     const reachable = await resolveReachableUserIds(auth);
+    if (reachable?.length === 0) {
+      return c.json({ requests: [], total: 0, limit, offset });
+    }
 
-    const rows = await runWithSystemDbAccess(async () => {
-      const query = db
+    // The scope is part of the query, so that the page size and the total
+    // apply to the requests this admin can act on.
+    const inScope = and(
+      eq(accountDeletionRequests.status, status),
+      reachable ? inArray(accountDeletionRequests.userId, reachable) : undefined,
+    );
+
+    const { rows, total } = await runWithSystemDbAccess(async () => {
+      const [counted] = await db
+        .select({ total: count() })
+        .from(accountDeletionRequests)
+        .where(inScope);
+      const page = await db
         .select({
           request: accountDeletionRequests,
           user: {
@@ -542,16 +556,16 @@ accountDeletionAdminRoutes.get(
         })
         .from(accountDeletionRequests)
         .leftJoin(users, eq(users.id, accountDeletionRequests.userId))
-        .where(eq(accountDeletionRequests.status, status))
+        .where(inScope)
         .orderBy(desc(accountDeletionRequests.requestedAt), desc(accountDeletionRequests.id))
         .limit(limit)
         .offset(offset);
-      return query;
+      return { rows: page, total: counted?.total ?? 0 };
     });
 
-    const filtered = rows.filter((r) => adminCanReach(auth, reachable, r.request.userId));
     return c.json({
-      requests: filtered.map(serializeAdminRow),
+      requests: rows.map(serializeAdminRow),
+      total,
       limit,
       offset,
     });

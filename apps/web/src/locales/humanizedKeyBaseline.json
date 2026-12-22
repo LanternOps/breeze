@@ -2965,7 +2965,6 @@
   "scripts.testRunner.runAgain",
   "scripts.testRunner.viewHistory",
   "scripts.testRunner.viewOnDevice",
-  "security.aiRiskAiRiskDashboard.failedToLoadData",
   "security.aiRiskAiRiskDashboard.failedToLoadToolExecutions",
   "security.aiRiskAiRiskDashboard.rateLimits",
   "security.aiRiskApprovalHistoryFeed.toolInput",

@@ -59,7 +59,8 @@ type seedCheckpoint struct {
 	closeCrashes func() error
 	state        *os.Root
 	entries      *extsort.Sorter
-	roots        []string
+	selection    []string // the configured paths, for what an earlier manifest recorded
+	roots        []string // where they are walked live
 	liveRoots    map[string]string
 	pendingSeen  map[string]struct{}
 	exclude      *excludeMatcher
@@ -75,8 +76,9 @@ type seedCheckpoint struct {
 	unknownCount, outstandingCount int64
 }
 
-func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
-	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
+func newSeedCheckpoint(dir *extsort.Dir, budget int, selection, excludes []string) *seedCheckpoint {
+	roots, _ := walkRoots(selection, nil)
+	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), selection: selection, roots: roots, exclude: newExcludeMatcher(excludes)}
 	c.coverage = SeedCoverage{RootViews: map[string]string{}, PendingRoots: []string{}, UnknownSubtrees: []string{}, Outstanding: []SeedOutstanding{}}
 	c.pendingSeen = make(map[string]struct{})
 	c.liveRoots = make(map[string]string, len(roots))

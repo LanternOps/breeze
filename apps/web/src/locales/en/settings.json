@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Category",
         "categoryUnresolved": "Suggested — name not available on this view"
+      },
+      "failure": {
+        "failedTitle": "Why this run failed",
+        "blockedTitle": "Why this run was blocked",
+        "notRecorded": "No reason was recorded.",
+        "wallClock": "It reached its time limit before it had a result.",
+        "budget": "It reached its budget for one run before it had a result.",
+        "orgBudget": "The organization's AI budget is used up.",
+        "maxTurns": "It used all its allowed steps before it had a result.",
+        "modelUnavailable": "The AI model could not be reached.",
+        "modelRefused": "The AI model turned this request down.",
+        "modelUnderpowered": "The chosen AI model cannot do this agent's work.",
+        "modelError": "The AI model ended the run with an error.",
+        "badOutput": "The AI model did not give its result in a usable form.",
+        "stalled": "It stopped responding and was ended.",
+        "notStarted": "It could not be started.",
+        "grantInactive": "The permission it worked under was paused, withdrawn or had expired.",
+        "ownership": "The device or the agent no longer belongs to the organization the run started in.",
+        "evidence": "The data it needed could not be read.",
+        "unexpected": "It ended with an unexpected error.",
+        "other": "Error code: {{code}}"
       }
     },
     "headerLinks": {
@@ -2820,7 +2841,11 @@
     "todaysCost": "Today's cost",
     "monthlyCost": "Monthly cost",
     "messagesToday": "Messages today",
-    "tokensThisMonth": "Tokens this month"
+    "tokensThisMonth": "Tokens this month",
+    "usageLoadFailed": "The AI usage could not be loaded",
+    "sessionsLoadFailed": "The AI sessions could not be loaded",
+    "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
+    "noFlaggedSessions": "No flagged AI sessions"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7438,6 +7463,14 @@
         "payment_in_flight": "A payment for the organization being merged away is still in flight. Wait for it to settle, then try the merge again.",
         "lineage_depth": "These organizations have been merged too many times already, and this merge would exceed the maximum merge history depth.",
         "entra_tenant_conflict": "The organization being merged away has a proven Microsoft tenant, and the surviving organization is also linked to a Microsoft tenant. Remove one of the tenant links, then try the merge again."
+      },
+      "progressUnknown": {
+        "title": "The progress of the merge could not be read",
+        "hint": "The merge goes on without this window. You can close it, or try to read the progress again."
+      },
+      "progressNotFound": {
+        "title": "The result of the merge is not known",
+        "hint": "The server has no record of this merge any more. Close this window and check the organization list."
       }
     },
     "archive": {
@@ -7496,7 +7529,8 @@
       "loadAppliedPolicies": "Could not load the policies that also apply here",
       "saveSite": "Failed to save site",
       "assignPolicy": "Failed to assign policy",
-      "removeAssignment": "Failed to remove policy assignment"
+      "removeAssignment": "Failed to remove policy assignment",
+      "loadPolicyChoices": "The policies to choose from could not be loaded"
     },
     "saveStatus": {
       "unsaved": "Unsaved changes",

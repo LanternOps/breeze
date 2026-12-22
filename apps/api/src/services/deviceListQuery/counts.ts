@@ -43,7 +43,7 @@ import {
 import { devices, discoveredAssets, manualAssets } from '../../db/schema';
 import { buildGroupSQLForClass } from './classes';
 import { DeviceListQueryError, invalidListQuery } from './errors';
-import { compileDeviceListFilter, validateDeviceListFilter, withScalarOperands } from './filter';
+import { allOf, compileDeviceListFilterParts, validateDeviceListFilter, withScalarOperands } from './filter';
 import { groupIdsInFilter } from './groups';
 import type { CompiledDeviceListProjections } from './projections/compile';
 import {
@@ -56,7 +56,10 @@ import {
 import type { DeviceListAuth, DeviceListPermissions } from './scope';
 
 /** A count's extra condition on each class's rows; null: the class's whole matching set. */
-type CountConditions = Record<DeviceRowClass, SQL> | null;
+type CountConditions = (Record<DeviceRowClass, SQL> & {
+  /** The joins the agent condition reads (`filterRead` of its projections); the statement joins each once. */
+  agentReads?: ReadonlySet<SQL>;
+}) | null;
 
 /** Each class's table. Read per call: route tests mock the schema module partially. */
 function classTable(cls: DeviceRowClass): SQL {
@@ -194,8 +197,10 @@ function compileCounts(
     try {
       // Compiled in the form the check returns (#14387).
       const filter = validateDeviceListFilter(withScalarOperands(count.filter), fieldNames);
+      const { condition, own, reads } = compileDeviceListFilterParts(filter, projections.filterFields, projections.filterReads);
       return {
-        agent: compileDeviceListFilter(filter, projections.filterFields, projections.filterReads),
+        agent: allOf([...own, condition]),
+        agentReads: reads,
         network: buildGroupSQLForClass(filter, 'network'),
         manual: buildGroupSQLForClass(filter, 'manual'),
       };
@@ -207,13 +212,19 @@ function compileCounts(
 
 const alias = (index: number) => sql.raw(`count_${index}`);
 
-/** Every count in one statement: one scan per listed class, each count a FILTER over that scan, summed. */
+/**
+ * Every count in one statement: one scan per listed class, each count a FILTER
+ * over that scan, summed. A read several counts test (at most one row per
+ * device) is joined to the agents' scan once, not once per count.
+ */
 export function countsStatement(compiled: Pick<CompiledDeviceListQuery, 'classes' | 'where'>, conditions: readonly CountConditions[]): SQL {
   const perClass = compiled.classes.map((cls) => {
     const columns = conditions.map((condition, index) => (condition
       ? sql`count(*) FILTER (WHERE ${condition[cls]}) AS ${alias(index)}`
       : sql`count(*) AS ${alias(index)}`));
-    return sql`SELECT ${sql.join(columns, sql`, `)} FROM ${classTable(cls)} WHERE ${compiled.where[cls]}`;
+    const reads = cls === 'agent' ? [...new Set(conditions.flatMap((condition) => [...(condition?.agentReads ?? [])]))] : [];
+    const from = sql.join([classTable(cls), ...reads], sql` `);
+    return sql`SELECT ${sql.join(columns, sql`, `)} FROM ${from} WHERE ${compiled.where[cls]}`;
   });
   const sums = conditions.map((_, index) => sql`coalesce(sum(per_class.${alias(index)}), 0)::int AS ${alias(index)}`);
   return sql`SELECT ${sql.join(sums, sql`, `)} FROM (${sql.join(perClass, sql` UNION ALL `)}) per_class`;
