@@ -187,7 +187,9 @@ function lanesOf(condition: FilterCondition): OemLane[] | null {
  */
 export function fleetCountsView(hash: string): FleetCountsView {
   const opts = { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
-  const { filter, groupIds, search } = parseListHash(hash, opts);
+  const { filter, unreadableFilter, groupIds, search } = parseListHash(hash, opts);
+  // The list holds on a filter it cannot read; no counts describe it.
+  if (unreadableFilter !== undefined) return HIDDEN;
   if (search.trim() !== '' || groupIds.length > 0) return HIDDEN;
   if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return HIDDEN;
   const conditions = filter?.conditions ?? [];

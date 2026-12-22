@@ -3231,5 +3231,12 @@
       "unknown": "Unknown",
       "none": "None"
     }
+  },
+  "filterBar": {
+    "clear": "Clear filters",
+    "unreadable": {
+      "title": "This link's filter cannot be applied here",
+      "description": "Nothing was loaded, so you don't see rows the filter leaves out. Clear it to load the list, or set a new filter."
+    }
   }
 }

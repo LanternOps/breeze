@@ -77,6 +77,8 @@ describe('fleetCountsView', () => {
     expect(fleetCountsView(`${listHash([hp])}&vendor.q=lap`)).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.q=lap')).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.group=g1')).toEqual(hidden);
+    // A filter that cannot be read is not "no filter": the list shows nothing.
+    expect(fleetCountsView('#vendor-updates&vendor.filters=broken')).toEqual(hidden);
     expect(fleetCountsView('#vendor-updates&vendor.class=all')).toEqual(hidden);
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListQuery, DeviceSummary, FilterConditionGroup } from '@breeze/shared';
 
@@ -290,6 +290,40 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId(`${LIST}-preset`)).toHaveTextContent('Windows devices');
     expect(queries[0]!.filter).toEqual(WINDOWS);
     expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+  });
+
+  it('a filter in the link that cannot be read holds the list: no request, no export, no "Open in Devices", no class counts', async () => {
+    const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
+    fetchMock.mockImplementationOnce(async () =>
+      json({
+        data: [summary(1)],
+        pagination: { page: 1, pageSize: 50, total: 1 },
+        appliedSort: null,
+        evaluatedAt: new Date(0).toISOString(),
+        classCounts: { agent: 1, network: 0, manual: 2 },
+      }),
+    );
+    window.history.replaceState(null, '', '/elsewhere');
+    renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
+    await findRow('host-1');
+    expect(screen.getByTestId(`${LIST}-export`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${LIST}-open-in-devices`)).toBeInTheDocument();
+    expect(screen.getByTestId('device-class-segment')).toBeInTheDocument();
+
+    const asked = queries.length;
+    act(() => {
+      window.history.replaceState(null, '', '/elsewhere#filters=broken');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-open-in-devices`)).toBeNull();
+    expect(screen.queryByTestId('device-class-segment')).toBeNull();
+    // The toolbar stays, so the filter can be replaced.
+    fireEvent.click(screen.getByTestId('toolbar-online'));
+    await waitFor(() => expect(queries.length).toBe(asked + 1));
+    expect(queries[asked]!.filter).toEqual({ operator: 'AND', conditions: [...WINDOWS.conditions, ...ONLINE.conditions] });
   });
 
   it('without a preset there is no "Open in Devices" link', async () => {

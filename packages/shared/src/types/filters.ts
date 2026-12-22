@@ -40,7 +40,7 @@ export type FilterOperator =
   | 'notWithinLast';
 
 /**
- * Field categories for organizing filterable attributes
+ * The device catalog's field categories. A list of another object names its own (`FilterFieldDefinition.category`).
  */
 export type FilterFieldCategory =
   | 'core'
@@ -72,7 +72,10 @@ export type FilterFieldType =
 export interface FilterFieldDefinition {
   key: string;
   label: string;
-  category: FilterFieldCategory;
+  /** Groups fields in a field picker: a `FilterFieldCategory`, or a name of the list's own. */
+  category: string;
+  /** The translated heading for `category`; the picker has its own for the device categories. */
+  categoryLabel?: string;
   type: FilterFieldType;
   operators: FilterOperator[];
   enumValues?: string[];

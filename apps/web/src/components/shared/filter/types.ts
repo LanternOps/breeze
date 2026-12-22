@@ -1,0 +1,83 @@
+import type { ReactNode } from 'react';
+import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+
+/** The filter and search a bar shows, and how it changes them. */
+export interface FilterBarState {
+  filter: FilterConditionGroup | null;
+  setFilter(next: FilterConditionGroup | null): void;
+  search: string;
+  setSearch(next: string): void;
+  /** Clears the filter and the search, and lets an unreadable link go. */
+  clearFilters(): void;
+  /** The link names a filter that cannot be read; the page loads nothing until it is cleared or edited. */
+  unreadable: boolean;
+}
+
+/**
+ * Whether the page's endpoint can be asked for a whole filter group. `path` is
+ * the position of the refused condition or group (`[1, 0]`: the first
+ * condition of the second entry); `[]` is the group itself. `reason` is
+ * translated text.
+ */
+export type FilterSupport =
+  | { ok: true }
+  | { ok: false; unsupported: Array<{ path: number[]; reason: string }> };
+
+export type FilterSupports = (group: FilterConditionGroup) => FilterSupport;
+
+/** A one-click condition. One per field at a time: another value of the same field replaces it. */
+export interface QuickFilter {
+  id: string;
+  label: string;
+  /** Rows it would leave; drawn also when 0. */
+  count?: number;
+  condition: FilterCondition;
+  /** Set together with the chip, and removed with it. */
+  requires?: readonly FilterCondition[];
+  /** Fields whose conditions the chip takes out of the filter. */
+  excludes?: readonly string[];
+  /** The label while it is on, when that reads differently. */
+  activeLabel?: string;
+}
+
+/** What the page's group menu is drawn with; the names are `DeviceGroupMenu`'s own props. */
+export interface FilterGroupMenuProps {
+  value: FilterConditionGroup | null;
+  onApply(filter: FilterConditionGroup | null): void;
+  onSaveAsGroup?(): void;
+  ruleBlockedReason?: string;
+}
+
+export interface FilterBarGroups {
+  /** Draws the group menu. The page gives it, so the bar holds no device code. */
+  menu(props: FilterGroupMenuProps): ReactNode;
+  onSaveAsGroup?(): void;
+  /** Why the filter cannot be a group's rule. */
+  ruleBlockedReason?: string;
+}
+
+export interface FilterBarProps {
+  state: FilterBarState;
+  /** Every field the bar offers. It reads no field catalog of its own. */
+  fields: FilterFieldDefinition[];
+  /** Fields of the device a row belongs to, already named and categorized for this list. */
+  deviceFields?: FilterFieldDefinition[];
+  quickFilters?: readonly QuickFilter[];
+  /** Fields the list pins: never offered. */
+  hiddenFields?: readonly string[];
+  /** Asked before a field, operator or value is offered; a condition it refuses is shown marked, with the reason. */
+  supports?: FilterSupports;
+  /** What the search looks in ("Search alerts by title"), or false for a list with no search. */
+  search?: { scope: string } | false;
+  /** The Groups control, for a list that takes device conditions. Absent: no Groups. */
+  groups?: FilterBarGroups;
+  /** False: the endpoint takes one flat list of conditions, so Advanced is not offered. */
+  advanced?: boolean;
+  /** A filter the page fixes: the first chip of the active row, which cannot be removed. */
+  presetChip?: { label: string };
+  /** Drawn under a condition's value, such as how many rows it would leave. */
+  valueFooter?: (field: FilterFieldDefinition) => ReactNode;
+  /** Controls of the page's own at the end of the bar. */
+  end?: ReactNode;
+  testId: string;
+}

@@ -446,7 +446,9 @@ export function DeviceListView(props: DeviceListViewProps) {
     const sync = () => {
       setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix, defaultClass));
       if (groupReview) {
-        const { filter, groupIds } = parseListHash(window.location.hash, { hashPrefix });
+        const { filter, unreadableFilter, groupIds: named } = parseListHash(window.location.hash, { hashPrefix });
+        // A list held by an unreadable filter shows no group to review.
+        const groupIds = unreadableFilter === undefined ? named : [];
         setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([filter, groupIds]) ? prev : { filter, groupIds }));
       }
     };
@@ -862,7 +864,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   // while another organization or source loads (#14506). A page turn or a sort
   // keeps the rows: All matching stays, and This page is the page still drawn.
   const exportablePage = (api: ListToolbarApi): ShownPage | null => {
-    if (!shownPage) return null;
+    // A held list shows no rows; its last page was of another filter.
+    if (!shownPage || api.held) return null;
     const asked = toQuery({
       filter: api.filter,
       search: api.search,
@@ -965,7 +968,7 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
-      {showClassSegment && classCounts && (
+      {showClassSegment && classCounts && !api.held && (
         <DeviceClassSegment
           value={listClass}
           counts={{
@@ -993,7 +996,8 @@ export function DeviceListView(props: DeviceListViewProps) {
           {...toolbarOptions}
         />
       </div>
-      {preset && preset.openInDevicesFilter !== null && (
+      {/* While held, the link would open the preset without the user's filter. */}
+      {preset && preset.openInDevicesFilter !== null && !api.held && (
         <a
           href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"

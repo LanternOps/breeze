@@ -8,6 +8,7 @@ import { HttpError } from '../../../lib/httpError';
 import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
+import { encodeListFilter, parseListHash } from './useListHashState';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
 vi.mock('../Toast', () => ({ showToast: vi.fn() }));
@@ -1400,5 +1401,133 @@ describe('ObjectList after Retry', () => {
     await settle(calls[1]!, { rows: fruits(2), total: 2 });
     expect(within(region).getByRole('table')).toBeInTheDocument();
     expect(region).toHaveFocus();
+  });
+});
+
+describe('ObjectList: a filter that cannot be applied', () => {
+  const RIPE = { operator: 'AND', conditions: [{ field: 'ripe', operator: 'equals', value: 'yes' }] } as unknown as FilterConditionGroup;
+  const BAD = encodeListFilter({ operator: 'AND', conditions: [{ nope: true }] } as unknown as FilterConditionGroup);
+  const open = (hash: string) => window.history.replaceState(null, '', `/fruit${hash}`);
+  const goTo = (hash: string) =>
+    act(() => {
+      open(hash);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+  const probe = (): { api: () => ListToolbarApi; toolbar: (api: ListToolbarApi) => null } => {
+    let seen: ListToolbarApi | null = null;
+    return { api: () => seen!, toolbar: (api) => ((seen = api), null) };
+  };
+
+  it('an unreadable filter sends no request and draws no rows', async () => {
+    open(`#filters=${BAD}`);
+    const { source } = serverSource();
+    renderList({ source });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(source.load).not.toHaveBeenCalled();
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toHaveTextContent("This link's filter cannot be applied here");
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
+    // The sort and page size a copied link carries are still written, beside the untouched filter.
+    expect(parseListHash(window.location.hash)).toMatchObject({ unreadableFilter: BAD, pageSize: 50 });
+  });
+
+  it('a static source draws no rows either', async () => {
+    open(`#filters=${BAD}`);
+    renderList({ source: { kind: 'static', rows: fruits(3) } });
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    await userEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+  });
+
+  it('the bulk bar and "all matching" are unavailable', async () => {
+    const { source, last, calls } = serverSource();
+    const { api, toolbar } = probe();
+    renderList({ source, toolbar, actions: [action({ id: 'wash' })] });
+    await settle(last(), { rows: fruits(50), total: 120 });
+    await userEvent.click(within(table()).getAllByRole('checkbox')[0]!);
+    expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-bulk')).toBeInTheDocument();
+    goTo(`#filters=${BAD}`);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-bulk')).toBeNull();
+    expect(api()).toMatchObject({ filter: null, unreadable: true, held: true, selection: { mode: 'ids', rowIds: [] } });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('Clear loads the list', async () => {
+    open(`#filters=${BAD}&q=kiwi`);
+    const { source, calls, last } = serverSource();
+    renderList({ source });
+    await userEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
+    expect(calls).toHaveLength(1);
+    expect(last().query).toMatchObject({ filter: null, search: '' });
+    expect(window.location.hash).not.toContain('filters=');
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(table()).toBeInTheDocument();
+    // The button is gone; keyboard focus stays in the list.
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('an edit loads the list with the new filter', async () => {
+    open(`#filters=${BAD}`);
+    const { source, last, calls } = serverSource();
+    const { api, toolbar } = probe();
+    renderList({ source, toolbar });
+    act(() => api().setSearch('kiwi'));
+    expect(calls).toHaveLength(0);
+    act(() => api().setFilter(RIPE));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(last().query).toMatchObject({ filter: RIPE, search: 'kiwi' });
+  });
+
+  it('a filter supports refuses is held the same way', async () => {
+    open(`#filters=${encodeListFilter(RIPE)}`);
+    const { source, calls } = serverSource();
+    const { api, toolbar } = probe();
+    const supports = vi.fn(() => ({ ok: false as const, unsupported: [{ path: [0], reason: 'Not here' }] }));
+    renderList({ source, toolbar, supports });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(0);
+    expect(supports).toHaveBeenCalledWith(RIPE);
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    expect(api()).toMatchObject({ filter: RIPE, unreadable: false, held: true });
+    await userEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
+    expect(calls).toHaveLength(1);
+  });
+
+  const LEGACY = {
+    ripe: (values: string[]) =>
+      values[0] === '1' ? { field: 'ripe', operator: 'equals' as const, value: 'yes' } : null,
+  };
+
+  it('the first request uses the translated filter', async () => {
+    open('#ripe=1&page=2&keep=x');
+    const { source, calls } = serverSource();
+    renderList({ source, legacyFilterKeys: LEGACY });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.query).toMatchObject({ filter: RIPE, page: 2 });
+    expect(window.location.hash).not.toContain('ripe=');
+    expect(window.location.hash).toContain('keep=x');
+  });
+
+  it('an organization switch or Back translates again', async () => {
+    const { source, calls, last } = serverSource();
+    renderList({ source, legacyFilterKeys: LEGACY });
+    await settle(last(), { rows: fruits(1), total: 1 });
+    goTo('#ripe=1');
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(last().query).toMatchObject({ filter: RIPE });
+    expect(window.location.hash).not.toContain('ripe=');
+    // The switch keeps the page mounted, writes the kept hash and announces it.
+    act(() => {
+      useOrgStore.setState({ currentOrgId: 'org-b', allOrgs: false } as never);
+      open('#ripe=maybe');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    expect(parseListHash(window.location.hash).unreadableFilter).toBeTruthy();
   });
 });

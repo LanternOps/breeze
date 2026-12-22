@@ -150,3 +150,58 @@ describe('useListHashState', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 });
+
+describe('a filter that cannot be read', () => {
+  const BAD = encodeListFilter({ operator: 'AND', conditions: [{ nope: true }] } as unknown as FilterConditionGroup);
+
+  it('reports unreadable for a filter that fails the schema', () => {
+    for (const raw of [BAD, '%%%', 'not-base64!', btoa('[1]').replace(/=/g, '')]) {
+      const state = parseListHash(`#filters=${raw}&q=web`);
+      expect(state.filter).toBeNull();
+      expect(state.unreadableFilter).toBeTruthy();
+      expect(state.search).toBe('web');
+    }
+  });
+
+  it('keeps the raw filter when search, sort or page changes', () => {
+    window.history.replaceState(null, '', `/devices#filters=${BAD}&tab=x`);
+    const { result } = renderHook(() => useListHashState());
+    expect(result.current.state.unreadableFilter).toBe(BAD);
+    const patches: Partial<ListHashState>[] = [
+      { search: 'web' },
+      { sort: { key: 'name', dir: 'asc' } },
+      { page: 2 },
+      { pageSize: 25 },
+      { groupIds: ['g1'] },
+      { cls: 'servers' },
+    ];
+    for (const patch of patches) {
+      act(() => result.current.update(patch));
+      expect(parseListHash(window.location.hash).unreadableFilter).toBe(BAD);
+      expect(result.current.state.unreadableFilter).toBe(BAD);
+    }
+    expect(window.location.hash).toContain('tab=x');
+  });
+
+  it('drops it on clear', () => {
+    window.history.replaceState(null, '', `/devices#filters=${BAD}&q=web&page=3`);
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.update({ filter: null }));
+    expect(window.location.hash).toBe('#q=web');
+    expect(result.current.state).toEqual({ ...EMPTY_LIST_HASH_STATE, search: 'web' });
+  });
+
+  it('an edit replaces it', () => {
+    window.history.replaceState(null, '', `/devices#filters=${BAD}`);
+    const { result } = renderHook(() => useListHashState());
+    act(() => result.current.update({ filter: GROUP }));
+    expect(result.current.state.unreadableFilter).toBeUndefined();
+    expect(parseListHash(window.location.hash)).toEqual({ ...EMPTY_LIST_HASH_STATE, filter: GROUP });
+  });
+
+  it('an absent filter is not unreadable', () => {
+    for (const hash of ['', '#q=web', '#filters=', '#filters=&q=web', `#other.filters=${BAD}`]) {
+      expect(parseListHash(hash)).not.toHaveProperty('unreadableFilter');
+    }
+  });
+});

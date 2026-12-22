@@ -11,6 +11,7 @@ interface FieldSelectorProps {
   className?: string;
 }
 
+/** Headings for the device catalog's categories, for definitions that carry no `categoryLabel`. */
 const CATEGORY_LABELS: Record<FilterFieldCategory, string> = {
   core: 'Device',
   os: 'Operating System',
@@ -37,6 +38,9 @@ const CATEGORY_ORDER: FilterFieldCategory[] = [
   'patches'
 ];
 
+const isDeviceCategory = (category: string): category is FilterFieldCategory =>
+  (CATEGORY_ORDER as readonly string[]).includes(category);
+
 export function FieldSelector({
   value,
   onChange,
@@ -61,7 +65,7 @@ export function FieldSelector({
         )
       : fields;
 
-    const groups = new Map<FilterFieldCategory, FilterFieldDefinition[]>();
+    const groups = new Map<string, FilterFieldDefinition[]>();
 
     for (const field of filtered) {
       const existing = groups.get(field.category) || [];
@@ -71,6 +75,8 @@ export function FieldSelector({
 
     return groups;
   }, [fields, searchQuery]);
+  // The device categories in their own order, then any other as its fields come.
+  const categories = [...CATEGORY_ORDER, ...[...groupedFields.keys()].filter((c) => !isDeviceCategory(c))];
 
   // Close dropdown when clicking outside (shared hook).
   useClickOutside(isOpen, dropdownRef, () => {
@@ -124,14 +130,14 @@ export function FieldSelector({
                 {t('filters.noFields')}
               </div>
             ) : (
-              CATEGORY_ORDER.map((category) => {
+              categories.map((category) => {
                 const categoryFields = groupedFields.get(category);
                 if (!categoryFields || categoryFields.length === 0) return null;
 
                 return (
                   <div key={category}>
                     <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
-                      {CATEGORY_LABELS[category]}
+                      {categoryFields.find((f) => f.categoryLabel)?.categoryLabel ?? (isDeviceCategory(category) ? CATEGORY_LABELS[category] : category)}
                     </div>
                     {categoryFields.map((field) => (
                       <button
