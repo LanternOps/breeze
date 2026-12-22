@@ -137,8 +137,8 @@ async function seedUnifiSyncRuns(s: Seed): Promise<string[]> {
   const ids: string[] = [];
   const integration = async (active: boolean) => {
     const id = randomUUID();
-    await exec(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted, is_active)
-      VALUES (${id}::uuid, ${s.partnerId}::uuid, 'enc', ${active})`);
+    await exec(sql`INSERT INTO unifi_integrations (id, partner_id, is_active)
+      VALUES (${id}::uuid, ${s.partnerId}::uuid, ${active})`);
     return id;
   };
   const syncRun = async (integrationId: string, status: string, startedAt: Date) => {
