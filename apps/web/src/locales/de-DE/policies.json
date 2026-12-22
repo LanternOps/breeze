@@ -2599,6 +2599,7 @@
       "stopFailed": "„Weiter entfernen“ konnte nicht deaktiviert werden",
       "removing": "Wird entfernt:",
       "stopped": "Entfernung gestoppt:",
+      "finished": "Entfernung abgeschlossen:",
       "automatic": "Automatisch:",
       "keepRemovingOn": "Weiter entfernen: an",
       "recentFailures": "{{formatted}} in den letzten 24 Stunden fehlgeschlagen",

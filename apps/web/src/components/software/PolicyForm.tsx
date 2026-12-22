@@ -4,6 +4,7 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS } from "@breeze/shared";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 const softwareRuleSchema = z.object({
@@ -117,7 +118,7 @@ export default function PolicyForm({
       enforceMode: false,
       autoUninstall: false,
       autoInstall: false,
-      gracePeriod: 24,
+      gracePeriod: SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS,
       ...defaultValues,
     },
   });
