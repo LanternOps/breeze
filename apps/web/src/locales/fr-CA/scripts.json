@@ -458,7 +458,10 @@
         "marker_too_large": "Le marqueur a dépassé la limite de taille",
         "forbidden_key": "La clé n'est pas autorisée",
         "envelope_unparseable": "Le résultat structuré n'a pas pu être analysé",
-        "envelope_unsupported_version": "Le résultat structuré utilise une version non prise en charge"
+        "envelope_unsupported_version": "Le résultat structuré utilise une version non prise en charge",
+        "too_short": "La valeur est plus courte que ce que le champ autorise",
+        "pattern_mismatch": "La valeur ne respecte pas le modèle du champ",
+        "required": "Le champ est obligatoire et ne peut pas être vidé"
       }
     },
     "actions": {

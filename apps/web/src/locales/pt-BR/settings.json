@@ -1041,7 +1041,8 @@
       "AR": "Argentina",
       "CL": "Chile",
       "CO": "Colômbia"
-    }
+    },
+    "nameRequired": "Informe o nome da empresa."
   },
   "partnerBranding": {
     "trayIcon": "Ícone do Assist na área de notificação",
@@ -2238,9 +2239,7 @@
     "slack": {
       "title": "Integração com Slack",
       "webhookUrl": "URL do webhook",
-      "defaultChannel": "Canal padrão",
-      "test": "Testar",
-      "testSent": "Teste enviado para {{channel}}."
+      "defaultChannel": "Canal padrão"
     },
     "webhooks": {
       "title": "Notificações por webhook",
@@ -2264,7 +2263,8 @@
         "updates": "Atualizações do agente",
         "billing": "Avisos de cobrança"
       }
-    }
+    },
+    "notSet": "Não definido"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2529,7 +2529,9 @@
       "reactivated": "Usuário reativado",
       "disabled": "Usuário desativado",
       "removed": "Usuário removido",
-      "browserAccessGranted": "Acesso pelo navegador concedido"
+      "browserAccessGranted": "Acesso pelo navegador concedido",
+      "resendEmailFailed": "Não foi possível enviar o e-mail de convite.",
+      "pendingInvitedPartly": "Convites enviados: {{sent}}. E-mail não enviado: {{failed}}. Ignorados: {{skipped}}."
     },
     "errors": {
       "load": "Falha ao carregar os usuários do portal.",
@@ -2549,12 +2551,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(Nenhum site nesta organização)",
-      "activeCount": "{{count}} ativo(s)"
-    },
-    "policy": {
-      "title": "Política efetiva",
-      "edit": "Editar política",
-      "empty": "(Nenhuma política de acesso remoto atribuída)"
+      "activeCount": "{{count}} ativo(s)",
+      "search": "Pesquisar sites"
     },
     "allowlist": {
       "title": "Lista de destinos permitidos",
@@ -2573,7 +2571,12 @@
         "discovery": "descoberta",
         "policy": "política",
         "manual": "manual"
-      }
+      },
+      "added": "Regra adicionada",
+      "updated": "Regra atualizada",
+      "deleted": "Regra excluída",
+      "deleteTitle": "Excluir esta regra?",
+      "deleteMessage": "Esta regra deixará de permitir o destino {{pattern}}."
     },
     "tunnels": {
       "title": "Túneis ativos",
@@ -2587,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Destino",
-        "viaAgent": "Via agente",
-        "duration": "Duração",
-        "bytes": "Bytes"
-      }
+        "duration": "Duração"
+      },
+      "openDevice": "Abrir dispositivo",
+      "closed": "Túnel fechado",
+      "closeTitle": "Fechar este túnel?",
+      "closeMessage": "A conexão com {{target}} termina imediatamente para quem a está usando."
     },
     "errors": {
       "loadAllowlist": "Falha ao carregar a lista de permissões",
       "loadActiveTunnels": "Falha ao carregar os túneis ativos",
-      "loadTunnels": "Falha ao carregar os túneis",
       "addRule": "Falha ao adicionar a regra",
       "updateRule": "Falha ao atualizar a regra",
       "deleteRule": "Falha ao excluir a regra",
-      "closeTunnel": "Falha ao fechar o túnel"
+      "closeTunnel": "Falha ao fechar o túnel",
+      "loadSites": "Não foi possível carregar os sites"
+    },
+    "policy": {
+      "note": "As políticas de configuração decidem quais tipos de acesso remoto um dispositivo permite.",
+      "link": "Políticas deste site"
     }
   },
   "accessReviewForm": {
@@ -7867,7 +7871,9 @@
     "ownerScope": {
       "legend": "Aplica-se a",
       "allOrganizations": "Todas as organizações (em todo o parceiro)",
-      "thisOrganizationOnly": "Somente esta organização"
+      "thisOrganizationOnly": "Somente esta organização",
+      "oneOrganizationOnly": "Apenas uma organização",
+      "chooseOrganization": "Escolha uma organização"
     },
     "actions": {
       "add": "Adicionar campo personalizado",
@@ -7884,9 +7890,12 @@
       "nameRequired": "O nome é obrigatório",
       "keyRequired": "A chave do campo é obrigatória",
       "keyFormat": "A chave do campo deve começar com uma letra e conter apenas letras minúsculas, números e sublinhados",
-      "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções",
+      "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções com rótulo e valor",
       "save": "Falha ao salvar o campo personalizado",
-      "delete": "Falha ao excluir o campo personalizado"
+      "delete": "Falha ao excluir o campo personalizado",
+      "organizationRequired": "Escolha a organização à qual este campo se destina.",
+      "organizationUnknown": "Não foi possível determinar a organização. Recarregue a página e tente novamente.",
+      "limitsContradict": "O mínimo não pode ser maior que o máximo."
     },
     "empty": {
       "filtered": "Nenhum campo personalizado corresponde aos seus filtros",
@@ -7951,7 +7960,8 @@
       "deviceTypesHelp": "Deixe em branco para mostrar em todos os tipos de dispositivos",
       "requiredField": "Campo obrigatório",
       "scriptWrite": "Permitir que scripts gravem neste campo",
-      "scriptWriteHelp": "Scripts em execução em um dispositivo podem definir este campo imprimindo ::breeze:custom-fields:: {\"key\": \"value\"}. O valor também aparece na saída salva do script — nunca grave um segredo dessa forma."
+      "scriptWriteHelp": "Scripts em execução em um dispositivo podem definir este campo imprimindo ::breeze:custom-fields:: {\"key\": \"value\"}. O valor também aparece na saída salva do script — nunca grave um segredo dessa forma.",
+      "minLength": "Comprimento mínimo (opcional)"
     },
     "delete": {
       "title": "Excluir campo personalizado",
@@ -9526,5 +9536,10 @@
       "saveError": "Falha ao salvar o aviso",
       "loadFailed": "Falha ao carregar o aviso"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Estas configurações são salvas, mas ainda não são usadas: o Breeze não envia nada com o remetente, o servidor de e-mail, o Slack, os webhooks e os tipos de alerta definidos aqui. Os alertas saem pelos canais de notificação.",
+    "link": "Abrir a entrega de alertas",
+    "partnerText": "As configurações de remetente, servidor de e-mail e Slack são salvas aqui, mas ainda não são usadas: o Breeze não envia nada com elas. As configurações do Pushover são usadas. Os alertas saem pelos canais de notificação."
   }
 }

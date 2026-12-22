@@ -79,3 +79,10 @@ describe('PartnerNotificationsTab: saved channel secrets', () => {
     expect(screen.queryByTestId('partner-notifications-slack-webhook-remove')).toBeNull();
   });
 });
+
+describe('PartnerNotificationsTab: settings nothing uses', () => {
+  it('says that the sender, mail server and Slack settings are not used yet', () => {
+    render(<Harness initial={{}} onChange={vi.fn()} />);
+    expect(screen.getByTestId('partner-notifications-unused')).toHaveTextContent('not used yet');
+  });
+});

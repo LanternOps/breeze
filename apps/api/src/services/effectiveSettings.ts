@@ -470,9 +470,15 @@ export async function assertNotLocked(
   // as the masked marker. A marker that leaves the org's stored value exactly
   // as it is changes nothing, so it is not refused — even though it can never
   // equal the partner's value, which is sealed (and masked in responses).
+  // The same holds for a plain value the org has stored from before the partner
+  // set the field: sent back as it is, it changes nothing, and the partner's
+  // value stays in force. AI budgets are kept in their own table, not here.
+  const keepsStoredValue = (f: string) =>
+    category !== 'aiBudgets' && f in orgCat && isDeepStrictEqual(patch[f], orgCat[f]);
   const lockedFields = Object.keys(patch).filter(
     (f) => f in partnerCat
       && !isDeepStrictEqual(patch[f], partnerCat[f])
+      && !keepsStoredValue(f)
       && !keepsStoredSettingsSecret(category, f, patch[f], orgCat[f]),
   );
 
