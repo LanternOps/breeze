@@ -276,6 +276,32 @@ describe('software report source (#14914)', () => {
     expect(paged.sort()).toEqual(expected);
   });
 
+  runDb('pages rows with equal names without a gap or a repeat', async () => {
+    const f = await seed();
+    const more = await insertDevices(Array.from({ length: 8 }, (_, i) => ({ orgId: f.orgA, siteId: f.site1, hostname: `eq${i}` })));
+    // One name throughout: ten devices, two versions, two vendors, repeated rows.
+    for (const device of [f.a1, f.a2, ...more]) {
+      await agentReports(f.orgA, device, [
+        { name: 'Same', version: '1', vendor: 'Acme', installLocation: 'C:\\one' },
+        { name: 'Same', version: '1', vendor: 'Acme', installLocation: 'C:\\two' },
+        { name: 'Same', version: '1', vendor: 'Other' },
+        { name: 'Same', version: '2', vendor: 'Acme' },
+      ]);
+    }
+    const caller = await orgCaller(f.partnerId, f.orgA);
+    const ids = (await caller.data()).data.map((row) => row.id);
+    expect(new Set(ids).size).toBe(30);
+    // Equal names are ordered by the row's own key.
+    expect(ids).toEqual([...ids].sort());
+    for (const limit of [1, 7]) {
+      const walked: string[] = [];
+      for (let offset = 0; offset < 30; offset += limit) {
+        walked.push(...(await caller.data(`?limit=${limit}&offset=${offset}`)).data.map((row) => row.id));
+      }
+      expect(walked).toEqual(ids);
+    }
+  });
+
   runDb('keeps the device conditions: Quick Support, decommissioned, parked and device group', async () => {
     const f = await seed();
     await seedInventory(f);

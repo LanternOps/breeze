@@ -308,6 +308,8 @@ dataRoutes.get(
 
     // One row per installed title, version and device, with device info
     const title = installedTitleColumns();
+    // Unique per result row: a stored row is in one group only. It ends the
+    // order, so a page neither skips nor repeats a row with an equal name.
     const rowId = sql<string>`min(${softwareInventory.id}::text)`;
     const softwareList = await db
       .select({
