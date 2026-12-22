@@ -5,6 +5,8 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -53,9 +55,9 @@ export async function runWakeAttemptRetention(
   job: RetentionJobData = {},
 ): Promise<WakeAttemptRetentionResult> {
   const startedAt = Date.now();
-  const retentionDays = resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const retentionDays = jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
 
   // postgres-js does not coerce a JS Date in a template-literal param; the
   // column is `timestamptz`, so bind an ISO string with an explicit cast.

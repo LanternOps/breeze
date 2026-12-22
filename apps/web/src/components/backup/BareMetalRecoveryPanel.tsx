@@ -5,6 +5,7 @@
 // Task 7.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -14,6 +15,7 @@ import {
   useUnattestedRestoreStepUp,
   type UnattestedRestoreExtras,
 } from './useUnattestedRestoreStepUp';
+import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
@@ -40,6 +42,7 @@ const TIMELINE_STATUSES: RecoveryStatus[] = [
 ];
 
 interface RecoverySnapshotOption {
+  coverageKind: string | null;
   id: string;
   deviceId: string | null;
   label: string | null;
@@ -79,6 +82,7 @@ function parseSnapshotOptions(payload: unknown): RecoverySnapshotOption[] {
     if (!isRecord(item) || typeof item.id !== 'string') continue;
     out.push({
       id: item.id,
+      coverageKind: toText(item.coverageKind),
       deviceId: toText(item.deviceId),
       label: toText(item.label),
       timestamp: toText(item.createdAt) ?? toText(item.timestamp),
@@ -211,24 +215,29 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   // A backup without an integrity attestation is recovered only after the
   // operator confirms it (two-factor when enabled); the server asks for it.
   const unattestedStepUp = useUnattestedRestoreStepUp();
+  // The recovery code is a credential: the server may first ask for a second
+  // factor, confirmed once even when the integrity confirmation follows.
+  const secondFactor = useSecondFactorStepUp();
+  const { run: runWithSecondFactor } = secondFactor;
 
   const submitCreate = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     setCreateError(null);
     setCreateErrorReasons([]);
-    if (!selectedSnapshotId) {
+    if (!selectedSnapshotId || !snapshots.some((s) => s.id === selectedSnapshotId && !isIncomplete(s))) {
       setCreateError(t('bareMetalRecovery.selectSnapshotFirst'));
       return false;
     }
     setCreating(true);
     try {
-      const result = await runAction<CreatedRecovery>({
+      const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<CreatedRecovery>({
         request: () =>
           fetchWithAuth(`/backup/bmr/recoveries?${orgQuery.slice(0, -1)}`, {
             method: 'POST',
-            body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras }),
+            body: JSON.stringify({ snapshotId: selectedSnapshotId, identity, ...extras, ...(secondFactorGrant ? { secondFactorGrant } : {}) }),
           }),
         errorFallback: t('bareMetalRecovery.createFailed'),
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
+        suppressErrorToast: (status, code) =>
+          suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
         parseSuccess: (data) => {
           const summary = parseRecoverySummary(data);
           const code = isRecord(data) && typeof data.code === 'string' ? data.code : null;
@@ -236,7 +245,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           return { ...summary, code };
         },
         onUnauthorized,
-      });
+      }));
+      if (!outcome.confirmed) return false;
+      const result = outcome.value;
       setCreated(result);
       setActive(result);
       return true;
@@ -257,7 +268,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     } finally {
       setCreating(false);
     }
-  }, [selectedSnapshotId, identity, orgQuery, t, onUnauthorized]);
+  }, [snapshots, selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
@@ -281,7 +292,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   return (
     <div className="space-y-4 rounded-lg border p-4" data-testid="bare-metal-recovery-panel">
       <div>
-        <h3 className="text-sm font-semibold">{t('bareMetalRecovery.title')}</h3>
+        <h3 className="text-sm font-semibold">
+          {t('bareMetalRecovery.title')}
+        </h3>
         <p className="text-xs text-muted-foreground">{t('bareMetalRecovery.description')}</p>
       </div>
 
@@ -299,8 +312,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             >
               <option value="">{t('bareMetalRecovery.selectSnapshotPlaceholder')}</option>
               {snapshots.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {(s.label ?? s.id) + (s.timestamp
+                <option key={s.id} value={s.id} disabled={isIncomplete(s)}
+                  data-testid={isIncomplete(s) ? 'bare-metal-incomplete-backup' : undefined}>
+                  {recoveryOptionLabel(t, s, s.label ?? s.id) + (s.timestamp
                     ? ` — ${formatDateTime(s.timestamp, {
                         year: 'numeric',
                         month: 'short',
@@ -347,6 +361,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             </label>
           </fieldset>
 
+          {secondFactor.prompt}
           {unattestedStepUp.prompt}
           {createError && (
             <div className="text-sm text-destructive" data-testid="bare-metal-recovery-create-error">

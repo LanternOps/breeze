@@ -2,11 +2,17 @@
 title: SLA Management
 description: Define RPO and RTO targets for backup-protected devices, track compliance from the SLA dashboard, and get alerts when backup SLAs are breached.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 10
   label: "SLA Management"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_sla" />
 
 SLA Management lets you define recovery objectives for your backup-protected devices and automatically alerts you when those objectives aren't met. Set RPO (how much data loss you can tolerate) and RTO (how quickly you need to recover) targets, then let Breeze monitor compliance.
 

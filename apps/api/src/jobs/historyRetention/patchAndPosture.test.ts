@@ -13,18 +13,60 @@ describe('patch and posture history targets (#4342 W5)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('exposes three targets in a fixed order, each with its own metric and flag', async () => {
+  it('exposes five targets in a fixed order, each with its own metric and flag', async () => {
     const { PATCH_AND_POSTURE_TARGETS } = await load();
     expect(PATCH_AND_POSTURE_TARGETS.map((e) => [e.target.table, e.target.metricName, e.enforceVar])).toEqual([
       ['patch_job_results', 'patch_job_result_retention', 'PATCH_JOB_RESULT_RETENTION_ENFORCE'],
       ['security_posture_snapshots', 'security_posture_snapshot_retention', 'SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE'],
       ['cis_baseline_results', 'cis_baseline_result_retention', 'CIS_BASELINE_RESULT_RETENTION_ENFORCE'],
+      // Outcomes first: a row a closed record pinned is freed for the NEXT run, so report counts equal
+      // enforce counts (deleting the record first would let enforce remove rows report never counted).
+      ['patch_install_outcomes', 'patch_install_outcome_retention', 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE'],
+      ['device_broken_installs', 'device_broken_install_retention', 'PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE'],
     ]);
     for (const e of PATCH_AND_POSTURE_TARGETS) {
       expect(e.target.action).toEqual({ kind: 'delete' });
-      expect(e.knobs).toEqual({ retentionDays: 365, batchSize: 1000, maxBatches: 100, enforce: false });
       expect(e.maxRetentionDays).toBe(1095);
     }
+    for (const e of PATCH_AND_POSTURE_TARGETS.slice(0, 3)) {
+      expect(e.knobs).toEqual({ retentionDays: 365, batchSize: 1000, maxBatches: 100, enforce: false });
+    }
+    // #14129 (plan P11): 180 days, report-only until enforced.
+    for (const e of PATCH_AND_POSTURE_TARGETS.slice(3)) {
+      expect(e.knobs).toEqual({ retentionDays: 180, batchSize: 1000, maxBatches: 100, enforce: false });
+    }
+  });
+
+  it('patch_install_outcomes: older than the window, never a row a broken-install record opened from', async () => {
+    const { PATCH_INSTALL_OUTCOME_RETENTION_TARGET: t } = await load();
+    const { sql, params } = render(t.where(CUTOFF, NOW));
+    // timestamptz column: compared as timestamptz, not as a UTC wall time.
+    expect(sql).toMatch(/^created_at < \$1::timestamptz/);
+    expect(sql).not.toContain('AT TIME ZONE');
+    // device_broken_installs.opened_outcome_id is NO ACTION: deleting a referenced row would fail the batch.
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM device_broken_installs b WHERE b.opened_outcome_id = patch_install_outcomes.id)');
+    expect(params).toEqual([CUTOFF]);
+  });
+
+  it('device_broken_installs: only closed records, by when they closed', async () => {
+    const { DEVICE_BROKEN_INSTALL_RETENTION_TARGET: t } = await load();
+    const { sql, params } = render(t.where(CUTOFF, NOW));
+    expect(sql).toBe(`status <> 'open' AND closed_at < $1::timestamptz`);
+    expect(params).toEqual([CUTOFF]);
+  });
+
+  it('both outcome targets read PATCH_INSTALL_OUTCOME_RETENTION_DAYS and _ENFORCE, capped at 1095', async () => {
+    vi.stubEnv('PATCH_INSTALL_OUTCOME_RETENTION_DAYS', '99999');
+    vi.stubEnv('PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE', 'true');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { PATCH_AND_POSTURE_TARGETS } = await load();
+    const [outcomes, broken] = PATCH_AND_POSTURE_TARGETS.slice(3);
+    for (const e of [broken!, outcomes!]) {
+      expect(e.knobs.retentionDays).toBe(1095);
+      expect(e.knobs.enforce).toBe(true);
+    }
+    // The other targets are untouched.
+    expect(PATCH_AND_POSTURE_TARGETS[0]!.knobs).toMatchObject({ retentionDays: 365, enforce: false });
   });
 
   it('patch_job_results: terminal rows of a finished job, keeping the newest per (device, patch) and pending-reboot evidence', async () => {

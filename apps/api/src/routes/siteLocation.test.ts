@@ -18,8 +18,6 @@ vi.mock('../db/schema', () => ({
   devices: {},
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn(), writeAuditEvent: vi.fn() }));
-const { isHoldingOrg } = vi.hoisted(() => ({ isHoldingOrg: vi.fn(async (_o: string) => false) }));
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((_c: any, next: any) => next()),
   requireScope: vi.fn((...scopes: string[]) => (c: any, next: any) =>
@@ -65,7 +63,6 @@ beforeEach(() => {
   vi.mocked(db.select).mockReset();
   vi.mocked(db.update).mockReset();
   state.denied.clear();
-  isHoldingOrg.mockResolvedValue(false);
   auth = {
     user: { id: 'user-1' },
     scope: 'organization',
@@ -139,13 +136,7 @@ describe('POST /sites/:id/location', () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 
-  it('409 for the unassigned holding org', async () => {
-    isHoldingOrg.mockResolvedValue(true);
-    mockSite([{ id: SITE, orgId: ORG, name: 'HQ' }]);
-    expect((await post({ latitude: 1, longitude: 2 })).status).toBe(409);
-    expect(db.update).not.toHaveBeenCalled();
-  });
-
+  // Both Breeze-managed types are refused by type (isHiddenOrgType).
   it.each(['quick_support', 'unassigned_pool'])('409 for a hidden org type (%s)', async (type) => {
     mockSite([{ id: SITE, orgId: ORG, name: 'HQ' }], { type, deletedAt: null });
     expect((await post({ latitude: 1, longitude: 2 })).status).toBe(409);

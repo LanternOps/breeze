@@ -100,7 +100,7 @@ export async function resolveImportRequester(input: ImportRequesterInput): Promi
 
   const created = await createContact(
     db,
-    { orgId, email, name: request.name ?? null, roles: [] },
+    { orgId, email, name: request.name ?? null, roles: [], createdVia: 'import' },
     { userId: null, destinationSource: 'import' },
   );
   // The link's updated_at is the contact's as the import left it: createContact

@@ -9,6 +9,7 @@ import {
   vpnList,
   getVpnBadgeClass,
   INACTIVE_VPN_BADGE_CLASS,
+  isVpnTunnelStateUnknown,
 } from './vpnProviders';
 
 function vpn(overrides: Partial<VpnPresence>): VpnPresence {
@@ -186,5 +187,17 @@ describe('getVpnBadgeClass', () => {
 
   it('returns INACTIVE_VPN_BADGE_CLASS when inactive', () => {
     expect(getVpnBadgeClass(vpn({ provider: 'tailscale', active: false }))).toBe(INACTIVE_VPN_BADGE_CLASS);
+  });
+});
+
+describe('isVpnTunnelStateUnknown (#12588)', () => {
+  it('is true for an inactive row seen only by service or process', () => {
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'service' }))).toBe(true);
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'process' }))).toBe(true);
+  });
+  it('is false for active rows and for inactive rows from other sources', () => {
+    expect(isVpnTunnelStateUnknown(vpn({ active: true, detectionSource: 'service' }))).toBe(false);
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'interface' }))).toBe(false);
+    expect(isVpnTunnelStateUnknown(vpn({ active: false, detectionSource: 'adapter' }))).toBe(false);
   });
 });

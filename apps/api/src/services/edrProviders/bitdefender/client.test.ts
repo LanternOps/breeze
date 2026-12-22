@@ -62,7 +62,7 @@ describe('GravityZoneClient transport', () => {
     const { impl, calls } = makeFetch([{ body: fx('quarantine-page.json') }]);
     const { client } = makeClient(impl);
     await client.getQuarantineBetween(new Date('2026-10-01T00:00:00Z'), new Date('2026-10-08T00:00:00Z'));
-    expect(calls[0]!.url).toBe(`${ACCESS_URL}/v1.1/jsonrpc/quarantine/computers`);
+    expect(calls[0]!.url).toBe(`${ACCESS_URL}/v1.0/jsonrpc/quarantine/computers`);
     expect(calls[0]!.body.params.filters).toEqual({
       startDate: '2026-10-01T00:00:00.000Z', endDate: '2026-10-08T00:00:00.000Z',
     });
@@ -441,6 +441,16 @@ describe('GravityZoneClient write calls', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('a write sets an explicit overall deadline equal to its timeout; a read leaves the default (#12788)', async () => {
+    const { impl } = makeFetch([{ body: JSON.stringify({ jsonrpc: '2.0', id: '1', result: true }) }]);
+    const { client } = makeClient(impl);
+    await client.createIsolateEndpointTask('ep1', ACT);
+    expect(vi.mocked(impl).mock.calls[0]![1]).toMatchObject({ timeoutMs: 30_000, deadlineMs: 30_000 });
+    const read = makeFetch([{ body: fx('inventory-page2.json') }]);
+    await makeClient(read.impl).client.call('network', '1.1', 'getNetworkInventoryItems', { page: 1 });
+    expect(vi.mocked(read.impl).mock.calls[0]![1]).not.toHaveProperty('deadlineMs');
+  });
+
   it('never retries a write on a network error', async () => {
     const impl: GuardedFetch = vi.fn(async () => { throw new Error(`socket hang up ${API_KEY}`); });
     const { client, sleep } = makeClient(impl);
@@ -472,6 +482,14 @@ describe('GravityZoneClient write calls', () => {
     expect(b.calls[0]!.body).toMatchObject({ id: ACT, method: 'createRestoreEndpointFromIsolationTask', params: { endpointId: 'ep1' } });
     expect(c.calls[0]!.url).toBe(`${ACCESS_URL}/v1.0/jsonrpc/network`);
     expect(c.calls[0]!.body).toMatchObject({ id: ACT, method: 'createScanTask', params: { targetIds: ['ep1'] } });
+  });
+
+  it('#12822: a scan is a quick scan named after the action, and asks for every task id', async () => {
+    const c = makeFetch([{ body: fx('action-scan-accepted-live.json') }]);
+    await makeClient(c.impl).client.createScanTask('ep1', ACT);
+    expect(c.calls[0]!.body.params).toEqual({
+      targetIds: ['ep1'], type: 1, name: `Breeze scan ${ACT}`, returnAllTaskIds: true,
+    });
   });
 
   it('acquires the actions operation class', async () => {
@@ -516,8 +534,18 @@ describe('GravityZoneClient write calls', () => {
     expect(await makeClient(arr.impl).client.createScanTask('ep1', ACT)).toEqual({ kind: 'task', taskId: '6a0000000000000000000b01' });
     const str = makeFetch([{ body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: '6a0000000000000000000b02' }) }]);
     expect(await makeClient(str.impl).client.createScanTask('ep1', ACT)).toEqual({ kind: 'task', taskId: '6a0000000000000000000b02' });
-    const bool = makeFetch([{ body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: true }) }]);
+    const bool = makeFetch([{ body: fx('action-scan-accepted-live.json') }]);
     expect(await makeClient(bool.impl).client.createScanTask('ep1', ACT)).toEqual({ kind: 'accepted' });
+    // Several tasks for one request: none of them alone stands for it; they are found by name.
+    const many = makeFetch([{ body: JSON.stringify({ jsonrpc: '2.0', id: 1, result: ['6a0000000000000000000b01', '6a0000000000000000000b02'] }) }]);
+    expect(await makeClient(many.impl).client.createScanTask('ep1', ACT)).toEqual({ kind: 'accepted' });
+  });
+
+  it('an uninterpretable scan result is outcome_unknown', async () => {
+    for (const result of [false, null, {}, [], [1], '']) {
+      const { impl } = makeFetch([{ body: JSON.stringify({ jsonrpc: '2.0', id: 1, result }) }]);
+      await expect(makeClient(impl).client.createScanTask('ep1', ACT)).rejects.toMatchObject({ code: 'outcome_unknown' });
+    }
   });
 
   it('an uninterpretable 2xx result is outcome_unknown (the vendor may have acted)', async () => {
@@ -536,27 +564,50 @@ describe('GravityZoneClient write calls', () => {
   });
 });
 
-describe('GravityZoneClient getScanTaskStatus', () => {
-  it('reads network.getScanTasksList filtered by task id and maps the status code', async () => {
-    const { impl, calls } = makeFetch([{ body: fx('action-scan-task-status.json') }]);
-    expect(await makeClient(impl).client.getScanTaskStatus('6a0000000000000000000b01')).toBe('finished');
-    expect(calls[0]!.url).toBe(`${ACCESS_URL}/v1.0/jsonrpc/network`);
-    expect(calls[0]!.body.method).toBe('getScanTasksList');
-    expect(calls[0]!.body.params).toMatchObject({ taskId: '6a0000000000000000000b01' });
+describe('GravityZoneClient getAccountDetails (#12821)', () => {
+  it('reads the key owner account from accounts/v1.0 with no accountId', async () => {
+    const { impl, calls } = makeFetch([{ body: fx('account-details.json') }]);
+    const r = await makeClient(impl).client.getAccountDetails();
+    expect(r.profile?.timezone).toBe('America/New_York');
+    expect(calls[0]!.url).toBe(`${ACCESS_URL}/v1.0/jsonrpc/accounts`);
+    expect(calls[0]!.body).toMatchObject({ method: 'getAccountDetails', params: {} });
   });
 
-  it.each([[1, 'pending'], [2, 'in_progress'], [3, 'finished'], [4, 'failed'], [99, 'unknown']])(
-    'status code %s -> %s', async (code, expected) => {
-      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { items: [{ id: 't1', status: code }] } });
-      expect(await makeClient(makeFetch([{ body }]).impl).client.getScanTaskStatus('t1')).toBe(expected);
-    },
-  );
+  it('a key without the Accounts API is api_not_enabled (operation scope), not a dead key', async () => {
+    const { impl } = makeFetch([{ status: 403, body: fx('error-api-not-enabled-accounts-403.json') }]);
+    expect(await rejection(makeClient(impl).client.getAccountDetails())).toMatchObject({ code: 'api_not_enabled', scope: 'operation', reauth: false });
+  });
+});
 
-  it('absent task / missing status -> unknown', async () => {
-    for (const result of [{ items: [] }, { items: [{ id: 't1' }] }, { items: [{ id: 'other', status: 3 }] }, null]) {
-      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, result });
-      expect(await makeClient(makeFetch([{ body }]).impl).client.getScanTaskStatus('t1')).toBe('unknown');
+describe('GravityZoneClient listScanTasksNamed (#12822)', () => {
+  const NAME = 'Breeze scan 7f0c0000-0000-4000-8000-00000000a003';
+
+  it('reads network.getScanTasksList by name (no taskId: the vendor rejects it) and keeps exact-name tasks only', async () => {
+    const live = JSON.parse(fx('action-scan-task-status.json'));
+    live.result.items.push({ id: 'x2', name: `${NAME}-other`, startDate: '2026-11-27T17:00:00', status: 1 });
+    live.result.total = 2;
+    const { impl, calls } = makeFetch([{ body: JSON.stringify(live) }]);
+    expect(await makeClient(impl).client.listScanTasksNamed(NAME)).toEqual([{ id: '6a0000000000000000000b01', status: 3 }]);
+    expect(calls[0]!.url).toBe(`${ACCESS_URL}/v1.0/jsonrpc/network`);
+    expect(calls[0]!.body).toMatchObject({ method: 'getScanTasksList', params: { name: NAME, page: 1, perPage: 100 } });
+    expect(calls[0]!.body.params).not.toHaveProperty('taskId');
+  });
+
+  it('an empty list is an empty answer', async () => {
+    const { impl } = makeFetch([{ body: fx('scan-tasks-list-empty.json') }]);
+    expect(await makeClient(impl).client.listScanTasksNamed(NAME)).toEqual([]);
+  });
+
+  it('a list with no items array is malformed_response, not "no task"', async () => {
+    for (const result of [null, {}, { items: 'x' }]) {
+      const { impl } = makeFetch([{ body: JSON.stringify({ jsonrpc: '2.0', id: 1, result }) }]);
+      await expect(makeClient(impl).client.listScanTasksNamed(NAME)).rejects.toMatchObject({ code: 'malformed_response' });
     }
+  });
+
+  it('more tasks under the name than one page holds is malformed_response (the name is per action)', async () => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { total: 101, page: 1, perPage: 100, pagesCount: 2, items: [{ id: 'a', name: NAME, status: 3 }] } });
+    await expect(makeClient(makeFetch([{ body }]).impl).client.listScanTasksNamed(NAME)).rejects.toMatchObject({ code: 'malformed_response' });
   });
 });
 

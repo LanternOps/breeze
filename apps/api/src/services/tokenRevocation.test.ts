@@ -27,7 +27,7 @@ import {
   revokeAllUserTokens,
   revokeAllRefreshTokenFamiliesForUser,
   isTokenIssuedBeforePasswordChange,
-  isRefreshTokenJtiRevoked,
+  lookupRefreshTokenJti,
   revokeRefreshTokenJti,
   markRefreshTokenJtiRotated,
   wasRefreshTokenJtiRecentlyRotated
@@ -384,51 +384,51 @@ describe('tokenRevocation', () => {
     });
   });
 
-  describe('isRefreshTokenJtiRevoked', () => {
-    it('returns true (fail-closed) when Redis is unavailable', async () => {
-      mockGetRedis.mockReturnValue(null as unknown as Redis);
+  describe('lookupRefreshTokenJti', () => {
+    const warning = '[token-revocation] Refresh token lookup unavailable';
 
-      const result = await isRefreshTokenJtiRevoked('jti-abc');
+    it.each([
+      { marker: '1', answer: 'revoked' },
+      { marker: null, answer: 'clean' },
+      { marker: '', answer: 'unavailable' },
+      { marker: 'unexpected', answer: 'unavailable' },
+    ])('classifies marker "$marker" as $answer', async ({ marker, answer }) => {
+      const { redis } = createMockRedis({ get: vi.fn(async (_key: string) => marker) });
+      mockGetRedis.mockReturnValue(redis);
 
-      expect(result).toBe(true);
-      expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('Redis unavailable — failing closed (treating refresh token as revoked)')
-      );
+      expect(await lookupRefreshTokenJti('jti-abc')).toBe(answer);
+      expect(vi.mocked(console.warn).mock.calls).toEqual(answer === 'unavailable' ? [[warning]] : []);
     });
 
-    it('returns true when redis.get() throws (fail-closed)', async () => {
+    it('reports unavailable when the client is missing', async () => {
+      mockGetRedis.mockReturnValue(null);
+
+      expect(await lookupRefreshTokenJti('jti-abc')).toBe('unavailable');
+      expect(vi.mocked(console.warn).mock.calls).toEqual([[warning]]);
+    });
+
+    it.each(['Connection closed', 'Command timed out'])('reports unavailable for a rejected GET (%s)', async (message) => {
       const { redis } = createMockRedis({
-        get: vi.fn().mockRejectedValue(new Error('Timeout'))
+        get: vi.fn<(_key: string) => Promise<string | null>>().mockRejectedValue(new Error(message)),
       });
       mockGetRedis.mockReturnValue(redis);
 
-      const result = await isRefreshTokenJtiRevoked('jti-abc');
-
-      expect(result).toBe(true);
-      expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('Failed to check refresh token revocation — failing closed'),
-        expect.any(Error)
-      );
+      expect(await lookupRefreshTokenJti('jti-abc')).toBe('unavailable');
+      expect(vi.mocked(console.warn).mock.calls).toEqual([[warning]]);
     });
 
-    it('returns true when JTI is revoked', async () => {
+    it('reports unavailable after two seconds waiting for a GET', async ({ onTestFinished }) => {
+      vi.useFakeTimers();
+      onTestFinished(() => { vi.useRealTimers(); });
       const { redis } = createMockRedis({
-        get: vi.fn().mockResolvedValue('1')
+        get: vi.fn((_key: string) => new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_001))),
       });
       mockGetRedis.mockReturnValue(redis);
 
-      const result = await isRefreshTokenJtiRevoked('jti-abc');
-
-      expect(result).toBe(true);
-    });
-
-    it('returns false when JTI is not revoked', async () => {
-      const { redis } = createMockRedis();
-      mockGetRedis.mockReturnValue(redis);
-
-      const result = await isRefreshTokenJtiRevoked('jti-abc');
-
-      expect(result).toBe(false);
+      const lookup = lookupRefreshTokenJti('jti-abc');
+      await vi.advanceTimersByTimeAsync(2_001);
+      expect(await lookup).toBe('unavailable');
+      expect(vi.mocked(console.warn).mock.calls).toEqual([[warning]]);
     });
 
     it('queries the correct Redis key', async () => {
@@ -436,7 +436,7 @@ describe('tokenRevocation', () => {
       const { redis } = createMockRedis({ get: mockGet });
       mockGetRedis.mockReturnValue(redis);
 
-      await isRefreshTokenJtiRevoked('jti-xyz');
+      await lookupRefreshTokenJti('jti-xyz');
 
       expect(mockGet).toHaveBeenCalledWith('token:refresh:revoked:jti-xyz');
     });

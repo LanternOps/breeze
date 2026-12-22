@@ -73,6 +73,48 @@ describe('computeInstallPreviewEligibleDeviceCount', () => {
     expect(selectMock).not.toHaveBeenCalled();
   });
 
+  it('a permittedOnly rule with a catalog id contributes no eligible device', async () => {
+    // #7947: a permitted title is never installed, so its catalog id is not a
+    // candidate even where a stale `missing` row would still name it.
+    resolveDeviceIdsMock.mockResolvedValue(['dev-1']);
+    resolveTargetMock.mockResolvedValue({
+      ok: true,
+      target: { kind: 'install_method', catalogId: 'cat-1', installMethodId: 'im-1' },
+    });
+    primeSelects([{ id: 'dev-1', orgId: 'org-1', osType: 'windows' }], [{ eligible: 1, evaluated: 1 }]);
+
+    const count = await computeInstallPreviewEligibleDeviceCount({
+      policyId: 'pol-1',
+      rules: { software: [{ name: 'Zoom', catalogId: 'cat-1', permittedOnly: true }] },
+    });
+
+    expect(count).toBe(0);
+    expect(resolveDeviceIdsMock).not.toHaveBeenCalled();
+    expect(resolveTargetMock).not.toHaveBeenCalled();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('a required rule beside a permittedOnly one is the only candidate catalog id', async () => {
+    resolveDeviceIdsMock.mockResolvedValue(['dev-1']);
+    resolveTargetMock.mockResolvedValue({
+      ok: true,
+      target: { kind: 'install_method', catalogId: 'cat-2', installMethodId: 'im-2' },
+    });
+    primeSelects([{ id: 'dev-1', orgId: 'org-1', osType: 'windows' }], [{ eligible: 1, evaluated: 1 }]);
+
+    await computeInstallPreviewEligibleDeviceCount({
+      policyId: 'pol-1',
+      rules: {
+        software: [
+          { name: 'Zoom', catalogId: 'cat-1', permittedOnly: true },
+          { name: '7-Zip', catalogId: 'cat-2' },
+        ],
+      },
+    });
+
+    expect(resolveTargetMock.mock.calls.map(([arg]) => (arg as { catalogId: string }).catalogId)).toEqual(['cat-2']);
+  });
+
   it('returns 0 without a count query when the policy resolves zero devices', async () => {
     resolveDeviceIdsMock.mockResolvedValue([]);
     const count = await computeInstallPreviewEligibleDeviceCount({

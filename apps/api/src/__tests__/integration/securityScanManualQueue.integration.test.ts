@@ -5,12 +5,16 @@
  * at its queue expiry.
  */
 import './setup';
-import { describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
+import { SECURITY_SCAN_SETTINGS_DEFAULTS } from '@breeze/shared';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { deviceCommands, securityScans } from '../../db/schema';
-import { claimAndDispatchScan } from '../../jobs/securityScanClaim';
+import { claimAndDispatchScan, type ClaimOutcome } from '../../jobs/securityScanClaim';
+import { getSecurityScanQueue, schedulePolicyScans, shutdownSecurityScanWorkers } from '../../jobs/securityScanJobs';
 import { pumpSweeps, type PumpDispatchJob } from '../../jobs/securityScanSweepPump';
+import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import type { AuthContext } from '../../middleware/auth';
 import { cancelDeviceScan, startDeviceScan } from '../../services/securityScanStart';
 import {
@@ -210,3 +214,195 @@ describe('Scan now through the dispatch caps (#10057 gap 2)', () => {
   });
 });
 
+
+describe('scheduled scans reach the queue only after their rows commit', () => {
+  afterAll(async () => {
+    await shutdownSecurityScanWorkers();
+  });
+
+  it('a dispatch job never runs against a scheduled row it cannot see yet, and the row carries a queue expiry', async () => {
+    const w = await seed();
+    const queue = getSecurityScanQueue();
+    const entry = {
+      configPolicyId: randomUUID(),
+      orgId: w.orgId,
+      partnerId: null,
+      settings: { ...SECURITY_SCAN_SETTINGS_DEFAULTS },
+      deviceIds: [w.deviceId],
+    };
+    let scanId: string | undefined;
+    const outcomes: ClaimOutcome['outcome'][] = [];
+    // Plays the queue worker: the moment the dispatch job exists in Redis,
+    // claim it on a separate connection, exactly as a worker process would.
+    const workerPass = async (): Promise<boolean> => {
+      if (!scanId || outcomes.length > 0) return outcomes.length > 0;
+      const job = await queue.getJob(`security-scan-${scanId}`);
+      if (!job) return false;
+      const data = job.data;
+      if (data.type !== 'dispatch-scan') throw new Error('unexpected job type');
+      outcomes.push((await runOutsideDbContext(() => claimAndDispatchScan(data))).outcome);
+      await job.remove();
+      return true;
+    };
+
+    await withSystemDbAccessContext(async () => {
+      expect(await schedulePolicyScans(entry, new Date())).toBe(1);
+      const [row] = await db.select({ id: securityScans.id }).from(securityScans)
+        .where(eq(securityScans.deviceId, w.deviceId));
+      scanId = row!.id;
+      // A worker that polls while the scheduler's transaction is still open.
+      await workerPass();
+    });
+
+    const deadline = Date.now() + 10_000;
+    while (!(await workerPass()) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    expect(outcomes).toEqual(['dispatched']);
+    const row = await scanRow(scanId!);
+    expect(row.status).toBe('running');
+    expect(row.queueExpiresAt).toBeInstanceOf(Date);
+  });
+
+  it('a scheduled row whose dispatch job is lost is expired by the orphan finalizer at its queue expiry', async () => {
+    const w = await seed();
+    const entry = {
+      configPolicyId: randomUUID(),
+      orgId: w.orgId,
+      partnerId: null,
+      settings: { ...SECURITY_SCAN_SETTINGS_DEFAULTS },
+      deviceIds: [w.deviceId],
+    };
+    expect(await withSystemDbAccessContext(() => schedulePolicyScans(entry, new Date()))).toBe(1);
+    const [row] = await getTestDb().select().from(securityScans).where(eq(securityScans.deviceId, w.deviceId));
+    await getSecurityScanQueue().remove(`security-scan-${row!.id}`);
+    expect(row!.queueExpiresAt).toBeInstanceOf(Date);
+
+    const noop = async (_jobs: readonly PumpDispatchJob[]) => {};
+    await pumpSweeps(new Date(row!.queueExpiresAt!.getTime() + 1_000), { enqueue: noop });
+    expect((await scanRow(row!.id)).status).toBe('expired');
+  });
+});
+
+
+describe('scheduled scans to offline devices give their org slots back within the occurrence', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  afterAll(async () => {
+    await shutdownSecurityScanWorkers();
+  });
+
+  /** One org, `offline` offline devices and one online device, the online one LAST in claim order. */
+  async function seedMostlyOffline(offline: number) {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    const offlineIds: string[] = [];
+    for (let i = 0; i < offline; i++) {
+      const d = await createDevice({ orgId: org.id, siteId: site.id });
+      offlineIds.push(d.id);
+    }
+    const online = await createDevice({ orgId: org.id, siteId: site.id });
+    await getTestDb().execute(sql`UPDATE devices SET agent_version = '0.124.0', status = 'offline'
+                                   WHERE org_id = ${org.id} AND id <> ${online.id}`);
+    await getTestDb().execute(sql`UPDATE devices SET agent_version = '0.124.0', status = 'online' WHERE id = ${online.id}`);
+    const entry = {
+      configPolicyId: randomUUID(),
+      orgId: org.id,
+      partnerId: null,
+      settings: { ...SECURITY_SCAN_SETTINGS_DEFAULTS },
+      deviceIds: [...offlineIds, online.id],
+    };
+    return { orgId: org.id, offlineIds, onlineId: online.id, entry };
+  }
+
+  /**
+   * The scheduler tick at `at`, then every dispatch job taken from the real
+   * queue and claimed in device order (offline devices first, the worst order
+   * for the online one). Returns the scan id and claim outcome per device.
+   */
+  async function tickAndClaim(entry: Awaited<ReturnType<typeof seedMostlyOffline>>['entry'], at: Date) {
+    vi.setSystemTime(at);
+    const created = await withSystemDbAccessContext(() => schedulePolicyScans(entry, new Date()));
+    const rows = await getTestDb().select().from(securityScans)
+      .where(sql`${securityScans.deviceId} IN (${sql.join(entry.deviceIds.map((id) => sql`${id}::uuid`), sql`, `)})
+                 AND ${securityScans.status} = 'queued'`);
+    const byDevice = new Map(rows.map((r) => [r.deviceId, r.id]));
+    const queue = getSecurityScanQueue();
+    const result = new Map<string, { scanId: string; outcome: ClaimOutcome['outcome'] }>();
+    for (const deviceId of entry.deviceIds) {
+      const scanId = byDevice.get(deviceId);
+      if (!scanId) continue;
+      let job = await queue.getJob(`security-scan-${scanId}`);
+      // Date is frozen here: bound the wait by polls, not by the clock.
+      for (let i = 0; !job && i < 200; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        job = await queue.getJob(`security-scan-${scanId}`);
+      }
+      if (!job || job.data.type !== 'dispatch-scan') throw new Error(`no dispatch job for scan ${scanId}`);
+      const data = job.data;
+      result.set(deviceId, { scanId, outcome: (await runOutsideDbContext(() => claimAndDispatchScan(data))).outcome });
+      await job.remove();
+    }
+    return { created, result };
+  }
+
+  /** What runs on its own between ticks: the stale-command reaper and the pump's orphan finalizer. */
+  async function backgroundJobsAt(at: Date) {
+    vi.setSystemTime(at);
+    await withSystemDbAccessContext(() => reapStaleDeviceCommands());
+    await pumpSweeps(new Date(), { enqueue: async () => {} });
+  }
+
+  it('forty offline devices hold the org cap only until their delivery window ends; the online device then gets its scan, and again the next day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const w = await seedMostlyOffline(40);
+    const day1 = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 1_000);
+
+    const first = await tickAndClaim(w.entry, day1);
+    expect(first.created).toBe(41);
+    for (const id of w.offlineIds) expect(first.result.get(id)?.outcome).toBe('dispatched');
+    expect(first.result.get(w.onlineId)?.outcome).toBe('throttled');
+
+    // Every offline command must be delivered well before the row's own queue
+    // expiry, or the slot frees only when the waiting online scan expires too.
+    const onlineScan = first.result.get(w.onlineId)!.scanId;
+    const { queueExpiresAt } = await scanRow(onlineScan);
+    const cmds = await getTestDb().select({ deliverBy: deviceCommands.deliverBy }).from(deviceCommands)
+      .where(sql`${deviceCommands.deviceId} IN (${sql.join(w.offlineIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
+    expect(cmds).toHaveLength(40);
+    for (const c of cmds) expect(c.deliverBy!.getTime()).toBeLessThan(queueExpiresAt!.getTime() - 60 * 60_000);
+
+    // Past the delivery window, before the queue expiry: the reaper expires the
+    // undelivered commands, the finalizer frees the slots, and the retried
+    // claim for the online device is dispatched.
+    const deliveryEnd = Math.max(...cmds.map((c) => c.deliverBy!.getTime()));
+    await backgroundJobsAt(new Date(deliveryEnd + 3 * 60_000));
+    for (const id of w.offlineIds) expect((await scanRow(first.result.get(id)!.scanId)).status).toBe('expired');
+    expect(await runOutsideDbContext(() => claimAndDispatchScan({
+      type: 'dispatch-scan', scanId: onlineScan, origin: 'policy_scheduler',
+      configPolicyId: w.entry.configPolicyId, occurrenceIso: new Date(day1.getTime() - 1_000).toISOString(),
+    }))).toMatchObject({ outcome: 'dispatched' });
+    // The agent answers.
+    await getTestDb().execute(sql`UPDATE security_scans SET status = 'completed', completed_at = now() WHERE id = ${onlineScan}`);
+    await getTestDb().execute(sql`UPDATE device_commands SET status = 'completed', executed_at = now(), completed_at = now()
+                                   WHERE device_id = ${w.onlineId}`);
+
+    // The next daily tick: nothing of day 1 is still in flight, so every device
+    // gets a row, and the online device again gets its scan inside the occurrence.
+    const day2 = new Date(day1.getTime() + 24 * 60 * 60_000);
+    const second = await tickAndClaim(w.entry, day2);
+    expect(second.created).toBe(41);
+    expect(second.result.get(w.onlineId)?.outcome).toBe('throttled');
+    const cmds2 = await getTestDb().select({ deliverBy: deviceCommands.deliverBy }).from(deviceCommands)
+      .where(sql`${deviceCommands.deviceId} IN (${sql.join(w.offlineIds.map((id) => sql`${id}::uuid`), sql`, `)})
+                 AND ${deviceCommands.status} = 'pending'`);
+    await backgroundJobsAt(new Date(Math.max(...cmds2.map((c) => c.deliverBy!.getTime())) + 3 * 60_000));
+    expect(await runOutsideDbContext(() => claimAndDispatchScan({
+      type: 'dispatch-scan', scanId: second.result.get(w.onlineId)!.scanId, origin: 'policy_scheduler',
+      configPolicyId: w.entry.configPolicyId, occurrenceIso: new Date(day2.getTime() - 1_000).toISOString(),
+    }))).toMatchObject({ outcome: 'dispatched' });
+  }, 120_000);
+});

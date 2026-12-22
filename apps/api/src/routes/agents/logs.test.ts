@@ -172,10 +172,22 @@ function makeLogEntry(overrides: Partial<Record<string, unknown>> = {}) {
 
 describe('agent logs routes', () => {
   let app: Hono;
+  // The credential agentAuthMiddleware authenticated (routes/agents/index.ts).
+  let credentialRole: 'agent' | 'watchdog';
 
   beforeEach(() => {
     vi.clearAllMocks();
+    credentialRole = 'agent';
     app = new Hono();
+    app.use('/agents/*', async (c, next) => {
+      c.set('agent', {
+        deviceId: DEVICE_ID,
+        agentId: AGENT_ID,
+        orgId: ORG_ID,
+        role: credentialRole,
+      } as never);
+      await next();
+    });
     app.route('/agents', logsRoutes);
     // Default: the #7067 last_log_at update succeeds silently. Tests that
     // care about its call shape override this directly.
@@ -666,6 +678,21 @@ describe('agent logs routes', () => {
     });
   });
 
+  it('refuses the watchdog credential before reading the body or the device', async () => {
+    credentialRole = 'watchdog';
+    const values = mockInsertSuccess();
+
+    const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ logs: [makeLogEntry()] }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(values).not.toHaveBeenCalled();
+  });
+
   describe('daily ingest budget', () => {
     it('drops the batch with 429 once the per-device quota is exceeded', async () => {
       mockDeviceLookup(true);
@@ -685,6 +712,42 @@ describe('agent logs routes', () => {
       expect(res.status).toBe(429);
       expect(await res.json()).toEqual(expect.objectContaining({ received: 0, dropped: 1 }));
       expect(values).not.toHaveBeenCalled();
+    });
+
+    it('a device past its own budget charges nothing to the org budget', async () => {
+      mockDeviceLookup(true);
+      const values = mockInsertSuccess();
+      vi.mocked(checkAndConsumeIngestQuota).mockResolvedValueOnce({
+        allowed: false,
+        rowsUsed: 2_000_100,
+        bytesUsed: 1000,
+      });
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs: [makeLogEntry()] }),
+      });
+
+      expect(res.status).toBe(429);
+      expect(values).not.toHaveBeenCalled();
+      const scopes = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => p.scope);
+      expect(scopes).toEqual(['device']);
+    });
+
+    it('a device within its own budget is charged to the org budget as well', async () => {
+      mockDeviceLookup(true);
+      mockInsertSuccess();
+
+      const res = await app.request(`/agents/${AGENT_ID}/logs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logs: [makeLogEntry()] }),
+      });
+
+      expect(res.status).toBe(201);
+      const calls = vi.mocked(checkAndConsumeIngestQuota).mock.calls.map(([p]) => [p.scope, p.id]);
+      expect(calls).toEqual([['device', DEVICE_ID], ['org', ORG_ID]]);
     });
 
     it('drops the batch with 429 once the per-org quota is exceeded', async () => {

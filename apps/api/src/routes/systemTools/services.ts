@@ -45,7 +45,10 @@ function normalizeServiceStartType(value?: string): ServiceInfo['startType'] {
   const raw = (value ?? '').toLowerCase();
   if (raw.includes('delayed')) return 'auto_delayed';
   if (raw.includes('automatic') || raw === 'enabled' || raw === 'auto') return 'auto';
-  if (raw.includes('disabled') || raw === 'masked') return 'disabled';
+  // systemd refuses to start a masked unit at all; a disabled one only does
+  // not start at boot (#13357). Agents before #13357 report masked as Disabled.
+  if (raw === 'masked') return 'masked';
+  if (raw.includes('disabled')) return 'disabled';
   if (raw.includes('manual')) return 'manual';
   return 'manual';
 }

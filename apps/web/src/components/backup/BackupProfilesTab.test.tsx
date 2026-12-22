@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupProfilesTab from './BackupProfilesTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
@@ -21,11 +24,6 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 describe('BackupProfilesTab validation scroll (#6494)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // jsdom has no layout and so no scrollIntoView implementation; stub it
-    // inline so the assignment keeps the prototype's own call signature
-    // (assigning a separately-typed `ReturnType<typeof vi.fn>` variable here
-    // loses that contextual typing and fails astro check's ts(2322)).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
 
     fetchMock.mockImplementation(async (input, init) => {
       void init;
@@ -52,9 +50,9 @@ describe('BackupProfilesTab validation scroll (#6494)', () => {
     // section further down.
     expect(await screen.findByText('Profile name is required')).toBeInTheDocument();
     await waitFor(() =>
-      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByPlaceholderText('e.g. Server').parentElement, { block: 'center', behavior: 'smooth' })
     );
-    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
 
   it('scrolls to the sources section when only the source selection is invalid', async () => {
@@ -70,8 +68,8 @@ describe('BackupProfilesTab validation scroll (#6494)', () => {
 
     expect(await screen.findByText('Enable at least one data source')).toBeInTheDocument();
     await waitFor(() =>
-      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Enable at least one data source').parentElement, { block: 'center', behavior: 'smooth' })
     );
-    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
 });

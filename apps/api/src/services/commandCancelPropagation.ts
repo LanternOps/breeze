@@ -1,9 +1,11 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
-import { db, getCurrentDbAccessContext, runAfterDbContextExit } from '../db';
+import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
+// Type-only: this module stays a leaf at runtime (see the header comment).
+import type { ClaimCancelReason } from './commandClaimEligibility';
 import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExecutionTerminal';
 
 /**
@@ -29,13 +31,40 @@ import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExe
  * Anything that can run the propagation UPDATEs: the ambient `db`, or a caller's
  * open transaction handle.
  */
-type DbExecutor = Pick<typeof db, 'update' | 'select' | 'insert' | 'transaction'>;
+type DbExecutor = Pick<typeof db, 'update' | 'select' | 'insert' | 'transaction' | 'execute'>;
 
 export type DeviceCommandCancelSubject = {
   id: string;
   type: string;
   payload: Record<string, unknown> | null;
+  /** Reason for the owning `patch_job_results` rows; default `cancelled` (#12493). */
+  patchCancelReason?: ClaimCancelReason;
+  /**
+   * The claim-time re-check's reason, for a type whose claim cancel is
+   * audited: named in the message the deployment result and the automation
+   * action show (see {@link cancelledMessage}).
+   */
+  claimCancelReason?: ClaimCancelReason;
 };
+
+const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
+
+/** Plain words for the claim-time reasons a requester re-check gives. */
+const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
+  scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
+  requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+};
+
+/**
+ * The text a cancelled command leaves on what it owned. A claim-time re-check
+ * of the requester names its reason, so the operator reading the run or the
+ * deployment sees why; every other cancel keeps the generic text (its reason
+ * is on the command's own result).
+ */
+export function cancelledMessage(claimCancelReason?: ClaimCancelReason): string {
+  const text = claimCancelReason ? CLAIM_CANCEL_REASON_TEXT[claimCancelReason] : undefined;
+  return text ? `${CANCELLED_BEFORE_DELIVERY}: ${text} (${claimCancelReason})` : CANCELLED_BEFORE_DELIVERY;
+}
 
 /**
  * Bulk sibling of `propagateCancelledDeviceCommand` for the cancel-on-event
@@ -55,6 +84,8 @@ export async function propagateCancelledDeviceCommands(
       payload: row.payload,
       completedAt,
       executor,
+      ...(row.patchCancelReason ? { patchCancelReason: row.patchCancelReason } : {}),
+      ...(row.claimCancelReason ? { claimCancelReason: row.claimCancelReason } : {}),
     });
   }
 }
@@ -191,10 +222,12 @@ export async function propagateCancelledDeviceCommand(params: {
   executor?: DbExecutor;
   /** Reason for the owning `patch_job_results` row; default `cancelled` (#8909). */
   patchCancelReason?: string;
+  /** A claim-time re-check's reason, named in the message (see {@link cancelledMessage}). */
+  claimCancelReason?: ClaimCancelReason;
 }): Promise<void> {
   const { commandId, type, payload, completedAt } = params;
   const executor: DbExecutor = params.executor ?? db;
-  const errorMessage = 'Cancelled before the device received it';
+  const errorMessage = cancelledMessage(params.claimCancelReason);
 
   if (type === 'script') {
     const executionId =
@@ -348,6 +381,43 @@ export async function propagateCancelledDeviceCommand(params: {
     await failVaultSyncWithoutResult({ commandId, payload, reason: errorMessage, completedAt, executor });
   }
 
+  // #14640 W1: a cancelled policy uninstall leaves its compliance row
+  // `pending` forever otherwise, and the compliance pass reads `pending` as in
+  // progress, so the title is never queued again. Only a command that carries
+  // a policyId is the policy's (a device-tab or removal-run uninstall is not).
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'software_uninstall' && typeof payload?.policyId === 'string' && payload.policyId.length > 0) {
+    const { settleSoftwareUninstallWithoutResult } = await import('../routes/agents/helpers');
+    await settleSoftwareUninstallWithoutResult(executor, {
+      commandId,
+      payload,
+      status: 'cancelled',
+      message: errorMessage,
+    });
+  }
+
+  // #8959 W3b: a cancelled removal-run uninstall (a stop, a claim-time
+  // cancel, a decommission) settles its run target from the run's commands
+  // and recounts the run; a target whose other version is still running stays
+  // open. DYNAMIC import to keep this module a leaf. Unlike the branches above
+  // it is caught, in a savepoint of the caller's transaction: it takes the
+  // run's lock, shared by every device of a large run, and a lock failure must
+  // not cost a heartbeat claim or a stop. The reaper's removalTargets pass
+  // repairs a target this leaves open.
+  if (type === 'software_uninstall' && typeof payload?.removalRunId === 'string' && payload.removalRunId.length > 0) {
+    const { settleRemovalTargetForCommand } = await import('./softwareRemoval/outcomes');
+    try {
+      await executor.transaction((sp) => settleRemovalTargetForCommand(sp, { commandId, payload }));
+    } catch (err) {
+      console.error('[commandCancelPropagation] could not settle a removal run target', {
+        commandId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.cancelSettle' });
+    }
+  }
+
   await executor
     .update(deploymentResults)
     .set({ status: 'cancelled', errorMessage, completedAt })
@@ -388,8 +458,25 @@ export async function propagateCancelledDeviceCommand(params: {
   };
   const scope = getCurrentDbAccessContext()?.scope;
   if (scope !== undefined && scope !== 'system') {
-    runAfterDbContextExit('commandCancelPropagation.automationActionTerminal', terminaliseAutomationAction);
+    // The step runs once the caller's context has ended, whether its
+    // transaction committed or not. A cancel the caller rolled back (a failed
+    // org move, or a move attempt that lost a lock race and was retried) left
+    // the command as it was, so act only on a command stored as cancelled.
+    runAfterDbContextExit('commandCancelPropagation.automationActionTerminal', async () => {
+      if (!(await commandStoredAsCancelled(commandId))) return;
+      await terminaliseAutomationAction();
+    });
     return;
   }
   await terminaliseAutomationAction();
+}
+
+/** The command's committed status is `cancelled`. Read in its own system context, after the caller's has ended. */
+export async function commandStoredAsCancelled(commandId: string): Promise<boolean> {
+  const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+    .select({ status: deviceCommands.status })
+    .from(deviceCommands)
+    .where(eq(deviceCommands.id, commandId))
+    .limit(1)));
+  return row?.status === 'cancelled';
 }

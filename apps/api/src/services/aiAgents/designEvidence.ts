@@ -65,6 +65,7 @@
  * `assembleDesignEvidence` is the pure core (fixture-testable, no DB) that
  * `loadDesignEvidence` wraps with the actual reads.
  */
+import { intentionalSeedStop } from '../backupSeedOutcome';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 
 import { FLEET_DESIGN_PRECURSOR_THRESHOLDS, type FleetDesignBaselineNumbers, type FleetDesignPrecursorCondition } from '@breeze/shared';
@@ -748,7 +749,7 @@ async function loadHealth(orgId: string, siteId: string | null | undefined): Pro
            COUNT(DISTINCT bj.device_id) FILTER (WHERE bj.status = 'failed')::int AS devices_failed
     FROM backup_jobs bj
     JOIN devices d ON d.id = bj.device_id AND d.org_id = ${orgId}
-    WHERE bj.org_id = ${orgId} AND bj.started_at > now() - interval '30 days' ${siteJoinFilter}
+    WHERE bj.org_id = ${orgId} AND NOT ${intentionalSeedStop('bj')} AND bj.started_at > now() - interval '30 days' ${siteJoinFilter}
   `);
   const [missedRow] = await query<{ missed: number | string | null }>(sql`
     SELECT COUNT(DISTINCT bse.device_id)::int AS missed
@@ -1002,7 +1003,7 @@ async function loadPrecursors(orgId: string, siteId: string | null | undefined, 
     JOIN patches p ON p.id = dp.patch_id
     JOIN devices d ON d.id = dp.device_id AND d.org_id = ${orgId}
     WHERE dp.org_id = ${orgId} AND dp.status = 'pending'
-      AND p.release_date < (now() - interval '30 days')::date ${deviceSiteFilter}
+      AND COALESCE(dp.reported_release_date, CASE WHEN p.source = 'microsoft' THEN p.release_date END) < (now() - interval '30 days')::date ${deviceSiteFilter}
   `);
   const [backupRow] = await query<{ total: number | string | null }>(sql`
     SELECT COUNT(DISTINCT bse.device_id)::int AS total

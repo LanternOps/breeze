@@ -47,6 +47,11 @@ describe('SURFACE_REQUIRED_TOOLS (#11394)', () => {
     }
   });
 
+  it('ticket_work requires the three reads plus its outcome tool (#4176 W04)', () => {
+    expect(requiredToolsFor('ai_agents', { profile: 'ticket_work' })).toEqual(
+      ['submit_ticket_findings', 'get_device_details', 'get_device_health', 'get_device_events']);
+  });
+
   it('the identity exposure always passes', () => {
     const e = resolveToolExposure({ surface: 'script_builder', facts: facts({}), surfaceBaseSet: SCRIPT_BUILDER_BASE, extraTools: [] });
     expect(checkSurfaceCoverage('script_builder', e)).toEqual({ ok: true });

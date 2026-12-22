@@ -49,6 +49,8 @@ const EXPECTED: Record<string, Classification> = {
   'POST /:id/rebind': 'allow',
 
   // --- agent-authenticated, refused for a parked device -------------------
+  'POST /:id/assist-credentials': 'deny',
+  'POST /:id/assist-credentials/revoke': 'deny',
   'GET /:id/config': 'deny',
   // #8318 T1: TPM EK collection. Wave T2 opens both to a parked device (§11).
   'POST /:id/attestation/challenge': 'allow',
@@ -90,6 +92,7 @@ const EXPECTED: Record<string, Classification> = {
   'POST /:id/boot-performance': 'deny',
   // #10190 W03: a parked device draws no prompts under an MSP identity.
   'GET /:id/prompt-identity/logo': 'deny',
+  'GET /:id/prompt-identity/tray-icon': 'deny',
   'POST /:id/reliability': 'deny',
   'PUT /:id/changes': 'deny',
   'PUT /:id/peripherals/events': 'deny',
@@ -115,8 +118,8 @@ const EXPECTED: Record<string, Classification> = {
   // Identity issuance: enrollment runs on an enrollment key, before any
   // device exists.
   'POST /enroll': 'outside_agent_auth',
-  // Certificate rotation (ruled in for a parked device): own bearer auth in
-  // mtls.ts, issues nothing but a certificate.
+  // Certificate renewal: own bearer auth in mtls.ts, which refuses a parked
+  // device itself (403 device_pending_assignment, #8318 spec §10.4).
   'POST /renew-cert/challenge': 'outside_agent_auth',
   'POST /renew-cert': 'outside_agent_auth',
   'POST /renew-cert/confirm': 'outside_agent_auth',

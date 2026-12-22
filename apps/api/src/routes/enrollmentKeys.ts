@@ -72,6 +72,11 @@ import { evaluateCapability, requireCapability } from "../services/partnerTrust"
 import { partnerTrustMode } from "../config/partnerTrustMode";
 
 import { notHiddenOrgType } from '../services/unassignedPool/visibility';
+import {
+  managedOrgRefusal,
+  QUICK_SUPPORT_PROTECTED_ORG_ERROR,
+  type ManagedOrgRefusal,
+} from '../services/unassignedPool/protectedOrg';
 // ============================================================
 // Signing-spend caps for the authenticated installer endpoint.
 // These bound how many costly MSI-sign / child-key operations
@@ -288,6 +293,22 @@ async function loadVisibleEnrollmentKey(
   if (!(await ensureOrgAccess(row.orgId, auth))) return null;
   if (!canUseEnrollmentKeySite(auth, row.siteId)) return null;
   return row;
+}
+
+/**
+ * Refusal for deriving an installer (a child key, an installer link or a
+ * bootstrap token) from a parent key in an org Breeze manages, or from a key
+ * that belongs to a Quick Support session; null for an ordinary key. Direct
+ * key creation refuses those orgs the same way; a derived key follows the
+ * same rule.
+ */
+async function managedParentKeyRefusal(
+  parentKey: Pick<typeof enrollmentKeys.$inferSelect, "orgId" | "supportSessionId">,
+): Promise<ManagedOrgRefusal | null> {
+  const managedOrg = await managedOrgRefusal(parentKey.orgId);
+  if (managedOrg) return managedOrg;
+  if (parentKey.supportSessionId != null) return QUICK_SUPPORT_PROTECTED_ORG_ERROR;
+  return null;
 }
 
 /**
@@ -1374,6 +1395,9 @@ enrollmentKeyRoutes.post(
     const orgTarget = await resolveKeyOrg(auth, data.orgId);
     if (!orgTarget.ok) return c.json({ error: orgTarget.error }, orgTarget.status);
     const orgId = orgTarget.orgId;
+    // No key in an org Breeze manages: it would enroll devices there.
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap
     // (fix round 1, #2776 task 3.4). This route has TWO paths to an expiry —
@@ -1550,6 +1574,8 @@ enrollmentKeyRoutes.post(
     const orgTarget = await resolveKeyOrg(auth, requestedOrgId);
     if (!orgTarget.ok) return c.json({ error: orgTarget.error }, orgTarget.status);
     const orgId = orgTarget.orgId;
+    const managedOrg = await managedOrgRefusal(orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const siteError = await checkKeySite(auth, orgId, siteId);
     if (siteError) return c.json({ error: siteError.error }, siteError.status);
@@ -1828,6 +1854,10 @@ enrollmentKeyRoutes.post(
     if (!existingKey) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    // Rotation mints new key material, so it takes the refusal key creation
+    // takes: no key in an org Breeze manages. Deleting one stays allowed.
+    const managedOrg = await managedOrgRefusal(existingKey.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     // Reject (never clamp) a caller-supplied expiresAt above the partner cap
     // (fix round 2, #2776 task 3.4). rotateEnrollmentKeySchema has no
@@ -2010,6 +2040,8 @@ enrollmentKeyRoutes.get(
     if (!parentKey) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    const managedParent = await managedParentKeyRefusal(parentKey);
+    if (managedParent) return c.json(managedParent, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap.
     // Must run after the parent key load — parentKey.orgId is required.
@@ -2500,6 +2532,8 @@ enrollmentKeyRoutes.post(
     if (!parent) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    const managedParent = await managedParentKeyRefusal(parent);
+    if (managedParent) return c.json(managedParent, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap, or
     // above the 30-day bootstrap-token maximum.
@@ -2582,6 +2616,8 @@ enrollmentKeyRoutes.post(
     if (!parentKey) {
       return c.json({ error: "Enrollment key not found" }, 404);
     }
+    const managedParent = await managedParentKeyRefusal(parentKey);
+    if (managedParent) return c.json(managedParent, 409);
 
     // Reject (never clamp) a caller-supplied TTL above the partner cap.
     const capError = await assertTtlWithinCap(parentKey.orgId, childTtlMinutes);
@@ -2906,6 +2942,65 @@ export async function checkInstallerSignSpend(
   }
 }
 
+// Why a public installer link answers 410 (#13820). The same value goes in
+// the body's `reason` and on the request log line (`reason=`), so a person
+// told "this link is used up" can be told apart from one whose link expired.
+// Only the link's own state is named, and only for a link the caller already
+// holds: an unknown code is still a bare 404.
+export type InstallerLinkGoneReason = "expired" | "usage_limit_reached";
+
+const INSTALLER_LINK_GONE_MESSAGES: Record<InstallerLinkGoneReason, string> = {
+  expired: "This link has expired.",
+  usage_limit_reached:
+    "This link has reached its maximum number of uses. Ask for a new link.",
+};
+
+/**
+ * The reason a link can no longer serve an installer, or null while it can.
+ * Expiry wins over a spent count: a new count would not revive it. Expired
+ * means `expiresAt <= now`, matching the claim's `expiresAt > clock` test.
+ */
+export function installerLinkGoneReason(
+  link: { expiresAt: Date | null; maxUsage: number | null; usageCount: number },
+  now: Date = new Date(),
+): InstallerLinkGoneReason | null {
+  if (link.expiresAt && new Date(link.expiresAt) <= now) return "expired";
+  if (link.maxUsage !== null && link.usageCount >= link.maxUsage) {
+    return "usage_limit_reached";
+  }
+  return null;
+}
+
+function installerLinkGone(c: Context, reason: InstallerLinkGoneReason): Response {
+  c.set("rejectReason", reason);
+  return c.json({ error: INSTALLER_LINK_GONE_MESSAGES[reason], reason }, 410);
+}
+
+/**
+ * Answer a HEAD on a public installer route (#13820). Hono runs the GET
+ * handler for HEAD and drops the body, so without this a link scanner's or
+ * prefetcher's HEAD claimed a use, minted a download key and a bootstrap
+ * token, and fetched the MSI. This answers from the link's state alone: no
+ * claim, no mint, no build, no signing-budget debit, no audit row. The
+ * headers describe the download a GET would start, minus its size and the
+ * per-download filename, which only exist once a token is minted.
+ */
+function installerHeadResponse(
+  c: Context,
+  link: { expiresAt: Date | null; maxUsage: number | null; usageCount: number },
+  platform: "windows" | "macos",
+): Response {
+  const gone = installerLinkGoneReason(link);
+  if (gone) return installerLinkGone(c, gone);
+  c.header(
+    "Content-Type",
+    platform === "windows" ? "application/octet-stream" : "application/zip",
+  );
+  c.header("Content-Disposition", "attachment");
+  c.header("Cache-Control", "no-store");
+  return c.body(null, 200);
+}
+
 // serveInstaller is the shared helper for both public-download and short-link routes.
 // `rawToken` is the plaintext enrollment key to embed in the installer.
 // `keyRow`  is the already-resolved enrollment key row (for validation and usage tracking).
@@ -2974,15 +3069,8 @@ async function serveInstaller(
   }
 
   // Validate key is still usable
-  if (keyRow.expiresAt && new Date(keyRow.expiresAt) < new Date()) {
-    return c.json({ error: "This download link has expired" }, 410);
-  }
-  if (keyRow.maxUsage !== null && keyRow.usageCount >= keyRow.maxUsage) {
-    return c.json(
-      { error: "This download link has been used the maximum number of times" },
-      410,
-    );
-  }
+  const gone = installerLinkGoneReason(keyRow);
+  if (gone) return installerLinkGone(c, gone);
   if (parentKeyTooCloseToExpiry(keyRow.expiresAt)) {
     // Public/unauthenticated path — no parent-key detail (name, id) in the
     // response, matching the other rejection messages in this function.
@@ -3155,7 +3243,7 @@ export const publicEnrollmentRoutes = new Hono();
 
 export async function anonymousInstallerDistributionAllowed(
   orgId: string,
-  route: "public-download" | "short-link" | "invite-landing",
+  route: "public-download" | "short-link" | "invite-landing" | "installer-bootstrap",
 ): Promise<boolean> {
   if (partnerTrustMode() === "off") return true;
 
@@ -3197,11 +3285,25 @@ publicEnrollmentRoutes.get(
       );
     }
 
+    // HEAD reads the handle without spending it (#13820), and is held to
+    // the per-IP limit here because it never reaches serveInstaller's.
+    const isHead = c.req.method === "HEAD";
+    if (isHead) {
+      const limited = await enforcePublicInstallerIpRateLimit(c);
+      if (limited) return limited;
+    }
+
     let rawToken: string | null = null;
     if (h) {
-      const { consumeDownloadHandle } =
-        await import("../services/downloadHandle");
-      rawToken = await consumeDownloadHandle(h);
+      if (isHead) {
+        const { peekDownloadHandle } =
+          await import("../services/downloadHandle");
+        rawToken = await peekDownloadHandle(h);
+      } else {
+        const { consumeDownloadHandle } =
+          await import("../services/downloadHandle");
+        rawToken = await consumeDownloadHandle(h);
+      }
     }
     if (!rawToken) {
       return c.json({ error: "Invalid or expired download link" }, 404);
@@ -3233,6 +3335,17 @@ publicEnrollmentRoutes.get(
         return c.json({ error: "Invalid or expired download link" }, 404);
       }
 
+      if (isHead) {
+        // serveInstaller refuses a link key this close to expiry; say so here
+        // too, so the HEAD answer matches the GET it stands in for.
+        if (parentKeyTooCloseToExpiry(enrollmentKey.expiresAt)) {
+          return c.json(
+            { error: "This download link is expiring too soon to build an installer" },
+            410,
+          );
+        }
+        return installerHeadResponse(c, enrollmentKey, platform);
+      }
       return serveInstaller(c, enrollmentKey, platform, finalToken);
     });
   },
@@ -3248,6 +3361,15 @@ publicShortLinkRoutes.get("/:code", async (c) => {
   const code = c.req.param("code");
   if (!code || code.length > 12) {
     return c.json({ error: "Not found" }, 404);
+  }
+
+  // A HEAD (link scanners, prefetchers, download managers) never claims a
+  // use (#13820); see installerHeadResponse. It is held to the
+  // per-IP limit up front because it never reaches serveInstaller's.
+  const isHead = c.req.method === "HEAD";
+  if (isHead) {
+    const limited = await enforcePublicInstallerIpRateLimit(c);
+    if (limited) return limited;
   }
 
   // System context required: public endpoint with no authenticated user, RLS has no org context
@@ -3273,6 +3395,8 @@ publicShortLinkRoutes.get("/:code", async (c) => {
       return c.json({ error: "Not found" }, 404);
     }
 
+    if (isHead) return installerHeadResponse(c, row, row.installerPlatform);
+
     // Per-short-code signing-spend cap (30/hour). Bound to the short code,
     // not the source IP, so an attacker rotating IPs can NOT burn through
     // the (expensive) signing-service budget for a single link.
@@ -3286,28 +3410,15 @@ publicShortLinkRoutes.get("/:code", async (c) => {
 
     // Atomic claim: decrement usage budget with a combined WHERE that
     // includes the expiry check. If this matches zero rows, return 410
-    // without ever inserting a child key.
-    const claim = await db
-      .update(enrollmentKeys)
-      .set({ usageCount: sql`${enrollmentKeys.usageCount} + 1` })
-      .where(
-        and(
-          eq(enrollmentKeys.id, row.id),
-          row.maxUsage !== null
-            ? lt(enrollmentKeys.usageCount, row.maxUsage)
-            : sql`true`,
-          or(
-            isNull(enrollmentKeys.expiresAt),
-            sql`${enrollmentKeys.expiresAt} > NOW()`,
-          ),
-        ),
-      )
-      .returning({ id: enrollmentKeys.id });
-
-    if (claim.length === 0) {
-      return c.json(
-        { error: "This link has expired or reached its maximum usage limit." },
-        410,
+    // without ever inserting a child key. The row read above names the
+    // reason. When it still showed a free use, a capped link lost its last
+    // use to a concurrent request; an uncapped one can only have failed on
+    // expiry (the claim's database clock can run ahead of this process's).
+    if (!(await claimShortLinkUse(row))) {
+      return installerLinkGone(
+        c,
+        installerLinkGoneReason(row) ??
+          (row.maxUsage !== null ? "usage_limit_reached" : "expired"),
       );
     }
 
@@ -3394,6 +3505,39 @@ publicShortLinkRoutes.get("/:code", async (c) => {
  * no savepoint (#11225): a failed statement fails the route's commit, which rolls
  * back the mint and the claim, so no live download key outlives a failed redemption.
  */
+/**
+ * Claim one use of a short link: bump its usage count if it is under its
+ * limit and not expired, in one statement. Returns false when nothing was
+ * claimed.
+ *
+ * The expiry is compared with clock_timestamp(), not now(): now() is this
+ * transaction's start, and a suspension that expires the link while this
+ * statement waits on its row lock stamps a later time, which now() would
+ * still accept.
+ */
+export async function claimShortLinkUse(link: {
+  id: string;
+  maxUsage: number | null;
+}): Promise<boolean> {
+  const claim = await db
+    .update(enrollmentKeys)
+    .set({ usageCount: sql`${enrollmentKeys.usageCount} + 1` })
+    .where(
+      and(
+        eq(enrollmentKeys.id, link.id),
+        link.maxUsage !== null
+          ? lt(enrollmentKeys.usageCount, link.maxUsage)
+          : sql`true`,
+        or(
+          isNull(enrollmentKeys.expiresAt),
+          sql`${enrollmentKeys.expiresAt} > (clock_timestamp() AT TIME ZONE 'UTC')`,
+        ),
+      ),
+    )
+    .returning({ id: enrollmentKeys.id });
+  return claim.length > 0;
+}
+
 async function releaseFailedShortLinkClaim(
   c: Context,
   linkKeyId: string,

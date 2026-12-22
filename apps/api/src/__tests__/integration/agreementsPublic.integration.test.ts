@@ -23,7 +23,7 @@ import { eq, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { organizations, partners, orgMergeEvents } from '../../db/schema';
-import { createOrganization, createPartner, createUser } from './db-utils';
+import { assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 import { rows, sys } from './agreementRequestsFixtures';
 import {
   createAgreementRequest,
@@ -71,6 +71,10 @@ async function seed() {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner.id, name: 'Example Clinic' });
     const tech = await createUser({ partnerId: partner.id, orgId: org.id, withMembership: false });
+    // The creator is told the outcome only while they can still open the request: partner staff who can read agreements.
+    const role = await createRole({ scope: 'partner', partnerId: partner.id });
+    await grantRolePermissions(role.id, [{ resource: 'agreements', action: 'read' }]);
+    await assignUserToPartner(tech.id, partner.id, role.id, 'all');
     const t = rows(await db.execute(sql`
       WITH t AS (
         INSERT INTO contract_templates (partner_id, name) VALUES (${partner.id}::uuid, 'Business Associate Agreement') RETURNING id

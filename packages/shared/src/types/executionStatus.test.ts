@@ -21,7 +21,7 @@ describe('status unions are enumerable', () => {
 
   it('AUTOMATION_RUN_STATUSES is the full widened set, including the not-yet-in-DB cancelled state', () => {
     expect([...AUTOMATION_RUN_STATUSES].sort()).toEqual(
-      ['cancelled', 'completed', 'failed', 'partial', 'running'].sort(),
+      ['cancelled', 'completed', 'failed', 'partial', 'running', 'skipped'].sort(),
     );
   });
 
@@ -29,6 +29,6 @@ describe('status unions are enumerable', () => {
     const e: readonly ExecutionStatus[] = EXECUTION_STATUSES;
     const a: readonly AutomationRunStatus[] = AUTOMATION_RUN_STATUSES;
     expect(e.length).toBe(8);
-    expect(a.length).toBe(5);
+    expect(a.length).toBe(6);
   });
 });

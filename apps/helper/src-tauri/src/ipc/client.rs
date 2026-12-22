@@ -17,19 +17,17 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::consent::{
     ConsentRequest, ConsentTracker, Outbound, RequestAction, UiEvent, CONSENT_PROTOCOL_VERSION,
 };
-use super::chat::{
-    ChatAction, ChatBridge, ChatClose, ChatEvent, ChatReplyResult, ChatShow, ChatTracker, PRESENTED_FAILED as CHAT_PRESENTED_FAILED,
-};
 use super::desktop::{self, ConsentBridge};
 use super::message::{
     MessageRetract, MessageShow, MessageTracker, MsgEvent, ShowAction, PRESENTED_FAILED,
 };
-use super::envelope::{read_frame, write_frame, IpcError, PROTOCOL_VERSION};
+use super::connection_loss::{reason_code, ConnectionLoss, HELPER_LOG_TYPE};
+use super::envelope::{write_frame, FrameReader, IpcError, PROTOCOL_VERSION};
 use super::prompt::{
     self as prompt, Addressed, ClosedReason, CloseOutcome, Decoded, PromptBridge, PromptClose, PromptRef, PromptShow,
     PromptUpdate, ShowOutcome, UpdateOutcome, ADVERTISED_PROMPT_KINDS, PROMPT_PROTOCOL_VERSION,
 };
-use super::token::HelperToken;
+use super::token::{HelperToken, PrincipalToken};
 use super::transport::{
     self_binary_hash, PeerIdentity,
 };
@@ -41,6 +39,8 @@ const ZERO_KEY: [u8; 32] = [0u8; 32];
 
 /// Keepalive interval: if no frame arrives within this window we send a `ping`
 /// to keep the connection alive (mirrors the userhelper keepalive pattern).
+/// Measured from the last frame received (or the last ping sent), not from
+/// the last loop turn: the 250 ms tick restarts the loop far more often.
 const READ_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Reconnect backoff floor and ceiling.
@@ -115,10 +115,12 @@ struct AuthRequest {
     /// `messaging` scope only to an assist helper that says so.
     #[serde(rename = "supportsMessaging")]
     supports_messaging: bool,
-    /// This helper renders the endpoint live chat window (#8743). The agent
-    /// grants the `chat` scope only to an assist helper that says so.
-    #[serde(rename = "supportsChat")]
-    supports_chat: bool,
+    /// The per-person credential exchange this helper speaks
+    /// (`helper_principal_token`, W04 #13240). The agent delivers a
+    /// per-person credential only to an Assist session that sends 1 or more;
+    /// absent means none.
+    #[serde(rename = "principalTokenProtocolVersion", skip_serializing_if = "is_zero_i32")]
+    principal_token_protocol_version: i32,
     /// The prompt host envelope version this helper speaks (#10190). The
     /// broker clamps it to its own; absent (an older helper) means 0.
     #[serde(rename = "promptProtocolVersion")]
@@ -135,10 +137,59 @@ struct AuthRequest {
     /// when the probe found nothing.
     #[serde(rename = "uiLocale", skip_serializing_if = "String::is_empty")]
     ui_locale: String,
+    /// The prompt identity this helper renders (#13240 W02): 2 receives the
+    /// partner's support contact in the branding sync. Omitted when 0.
+    #[serde(rename = "promptIdentityProtocolVersion", skip_serializing_if = "is_zero_u32")]
+    prompt_identity_protocol_version: u32,
 }
+
+/// The prompt identity version this build renders: 2 adds the support
+/// contact, 3 the partner's tray icon.
+const PROMPT_IDENTITY_PROTOCOL_VERSION: u32 = 3;
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+/// The per-person credential exchange this build speaks (W04 #13240).
+pub const PRINCIPAL_TOKEN_PROTOCOL_VERSION: i32 = 1;
+
+/// The Go `HelperPrincipalToken` payload. An empty `token` means the session
+/// holds no per-person credential now. No `Debug`: it carries the value.
+#[derive(Deserialize)]
+struct HelperPrincipalTokenFrame {
+    token: String,
+    #[serde(rename = "expiresAt", default)]
+    expires_at: String,
+    #[serde(rename = "displayName", default)]
+    display_name: String,
+}
+
+/// Tell the main window the per-person credential state changed (status and
+/// account name only, never the value).
+fn publish_principal_state(app: Option<&AppHandle>, principal: &PrincipalToken) {
+    if let Some(app) = app {
+        use tauri::Emitter;
+        let _ = app.emit("principal-updated", principal.state());
+    }
+}
+
+/// Drops the per-person credential when the IPC session ends, however it ends
+/// (disconnect, transport error, panic, stop).
+struct PrincipalClearGuard {
+    principal: PrincipalToken,
+    app: Option<AppHandle>,
+}
+
+impl Drop for PrincipalClearGuard {
+    fn drop(&mut self) {
+        self.principal.clear();
+        publish_principal_state(self.app.as_ref(), &self.principal);
+    }
 }
 
 /// Subset of the Go `AuthResponse` we care about.
@@ -189,11 +240,12 @@ fn build_auth_request(id: &PeerIdentity) -> AuthRequest {
         desktop_context: String::new(),
         consent_protocol_version: CONSENT_PROTOCOL_VERSION,
         supports_messaging: true,
-        supports_chat: true,
+        principal_token_protocol_version: PRINCIPAL_TOKEN_PROTOCOL_VERSION,
         prompt_protocol_version: PROMPT_PROTOCOL_VERSION,
         prompt_kinds: ADVERTISED_PROMPT_KINDS.iter().map(|k| k.to_string()).collect(),
         renderer_version: env!("CARGO_PKG_VERSION").to_string(),
         ui_locale: crate::chrome::os_ui_locale().to_string(),
+        prompt_identity_protocol_version: PROMPT_IDENTITY_PROTOCOL_VERSION,
     }
 }
 
@@ -232,7 +284,6 @@ pub struct DesktopCtx {
     pub bridge: std::sync::Arc<ConsentBridge>,
     pub caller_verify: std::sync::Arc<super::caller_verify::CallerVerifyBridge>,
     pub messages: std::sync::Arc<super::message::MessageBridge>,
-    pub chat: std::sync::Arc<ChatBridge>,
     pub prompts: std::sync::Arc<PromptBridge>,
 }
 
@@ -242,6 +293,7 @@ pub struct DesktopCtx {
 /// The testable core — generic over any duplex byte stream so tests can drive a
 /// fake broker over [`tokio::io::duplex`]. Taking the identity explicitly lets
 /// tests avoid relying on process-global state.
+#[cfg(test)]
 pub async fn run_session_with_identity<S>(
     stream: S,
     token: &HelperToken,
@@ -251,24 +303,57 @@ pub async fn run_session_with_identity<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    run_session(stream, token, identity, desktop_ctx, None).await
+    run_session(stream, token, identity, desktop_ctx, None, &mut None).await
 }
 
-/// [`run_session_with_identity`] with an optional prompt bridge override:
-/// tests inject one whose tracker advertises kinds the W02 build does not.
+/// [`run_session_with_identity`] with an optional prompt bridge override
+/// (tests inject one whose tracker advertises kinds the W02 build does not)
+/// and the previous connection's loss, reported to the agent once this one is
+/// authenticated. `drop_report` is cleared only once that report is written,
+/// so a session that dies before it (a reject, a handshake EOF) leaves it for
+/// the next one. Holds a session-local per-person credential; the driver uses
+/// [`run_session_inner`] with the app's.
+#[cfg_attr(not(test), allow(dead_code))]
 async fn run_session<S>(
     stream: S,
     token: &HelperToken,
     identity: &PeerIdentity,
     desktop_ctx: Option<&DesktopCtx>,
     prompt_override: Option<std::sync::Arc<PromptBridge>>,
+    drop_report: &mut Option<ConnectionLoss>,
 ) -> Result<(), SessionError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let principal = PrincipalToken::new();
+    run_session_inner(stream, token, &principal, identity, desktop_ctx, prompt_override, drop_report).await
+}
+
+/// [`run_session`] holding the per-person credential in `principal`. It is
+/// dropped when this session ends, however it ends.
+async fn run_session_inner<S>(
+    stream: S,
+    token: &HelperToken,
+    principal: &PrincipalToken,
+    identity: &PeerIdentity,
+    desktop_ctx: Option<&DesktopCtx>,
+    prompt_override: Option<std::sync::Arc<PromptBridge>>,
+    drop_report: &mut Option<ConnectionLoss>,
+) -> Result<(), SessionError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let _principal_guard = PrincipalClearGuard {
+        principal: principal.clone(),
+        app: desktop_ctx.map(|c| c.app.clone()),
+    };
     let mut stream = stream;
     let mut send_seq = 0u64;
     let mut recv_seq = 0u64;
+    // Every frame of this connection is read through one cancellation-safe
+    // reader, the handshake included: it may already hold bytes of the next
+    // frame (#12808).
+    let mut frames = FrameReader::new();
 
     // --- Handshake (ZERO key) ---
     let auth_req = build_auth_request(identity);
@@ -285,7 +370,7 @@ where
 
     // The auth_response / pre_auth_reject is still HMAC'd with the ZERO key:
     // the broker calls SetSessionKey only AFTER sending it.
-    let env = read_frame(&mut stream, &ZERO_KEY, &mut recv_seq).await?;
+    let env = frames.read_frame(&mut stream, &ZERO_KEY, &mut recv_seq).await?;
     let session_key: [u8; 32] = match env.typ.as_str() {
         "pre_auth_reject" => {
             let r: PreAuthReject = parse_payload(&env.payload)?;
@@ -358,18 +443,12 @@ where
         caller: desktop_ctx.map(|c| c.caller_verify.clone()),
         app: desktop_ctx.map(|c| c.app.clone()),
         messages: desktop_ctx.map(|c| c.messages.clone()),
-        chat: desktop_ctx.map(|c| c.chat.clone()),
         prompts: Some(prompts.clone()),
     };
     // Endpoint messages (#8293): card events (ack / closed) arrive here.
     let (msg_tx, mut msg_rx) = tokio::sync::mpsc::unbounded_channel::<MsgEvent>();
     if let Some(ctx) = desktop_ctx {
         ctx.messages.set_sender(msg_tx);
-    }
-    // Endpoint live chat (#8743): reply frames from the chat window arrive here.
-    let (chat_tx, mut chat_rx) = tokio::sync::mpsc::unbounded_channel::<ChatEvent>();
-    if let Some(ctx) = desktop_ctx {
-        ctx.chat.set_sender(chat_tx);
     }
     let mut caller_tick = tokio::time::interval(Duration::from_millis(250));
     if desktop_ctx.is_some() {
@@ -383,7 +462,25 @@ where
         )
         .await?;
     }
+    if let Some(report) = drop_report.as_ref() {
+        // The previous connection's loss, told to the agent so it reaches
+        // Agent Logs: Assist's own stderr goes nowhere on Windows (#12808).
+        // A failed write ends this session like any other and keeps the
+        // report for the next one.
+        let record = report.helper_log_record(tokio::time::Instant::now());
+        write_frame(
+            &mut stream,
+            &session_key,
+            &mut send_seq,
+            "",
+            HELPER_LOG_TYPE,
+            Some(to_raw_payload(&record)?),
+        )
+        .await?;
+        *drop_report = None;
+    }
     let mut consent = ConsentTracker::default();
+    let mut idle_since = tokio::time::Instant::now();
 
     // --- Receive loop (session key) ---
     loop {
@@ -419,15 +516,6 @@ where
                 write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
                 continue;
             }
-            // A reply typed in the chat window, already validated and recorded.
-            Some(event) = chat_rx.recv() => {
-                match event {
-                    ChatEvent::Send(frame) => {
-                        write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                    }
-                }
-                continue;
-            }
             // A caller-verification answer (choice, not_me, or timeout).
             Some(response) = caller_rx.recv() => {
                 let payload = serde_json::json!({
@@ -454,11 +542,6 @@ where
                     }
                     // Message cards past `expiresAt` close themselves; the
                     // agent is told `message_dismissed` reason `expired`.
-                    // Chat replies with no result after 30 s fail (retryable).
-                    let stale = ctx.chat.tracker().expire_pending(now_unix_ms());
-                    for id in stale {
-                        publish_chat_view(ctx, &id);
-                    }
                     let due = ctx.messages.tracker().expire_due(now_unix_ms());
                     if !due.is_empty() {
                         desktop::publish_notification_list(&ctx.app);
@@ -479,15 +562,8 @@ where
                 }
                 continue;
             }
-            r = tokio::time::timeout(
-                READ_IDLE_TIMEOUT,
-                read_frame(&mut stream, &session_key, &mut recv_seq),
-            ) => r,
-        };
-
-        let env = match res {
             // Idle: send a keepalive ping and keep listening.
-            Err(_elapsed) => {
+            _ = tokio::time::sleep_until(idle_since + READ_IDLE_TIMEOUT) => {
                 write_frame(
                     &mut stream,
                     &session_key,
@@ -497,12 +573,20 @@ where
                     None,
                 )
                 .await?;
+                idle_since = tokio::time::Instant::now();
                 continue;
             }
-            Ok(Ok(env)) => env,
-            // Transport/protocol error: bubble up so the driver reconnects.
-            Ok(Err(e)) => return Err(SessionError::Transient(e)),
+            // Cancellation safe: when another branch wins, a frame that is
+            // part-read stays in `frames` and the next turn finishes it.
+            r = frames.read_frame(&mut stream, &session_key, &mut recv_seq) => r,
         };
+
+        let env = match res {
+            Ok(env) => env,
+            // Transport/protocol error: bubble up so the driver reconnects.
+            Err(e) => return Err(SessionError::Transient(e)),
+        };
+        idle_since = tokio::time::Instant::now();
 
         match env.typ.as_str() {
             "helper_token_update" => {
@@ -510,6 +594,30 @@ where
                 token.set(upd.token).await;
                 // NEVER log the token value.
                 eprintln!("[helper] helper token received via IPC");
+            }
+            "helper_principal_token" => {
+                // NEVER log the value. A malformed frame holds nothing.
+                match parse_payload::<HelperPrincipalTokenFrame>(&env.payload) {
+                    Ok(frame) => principal.set(frame.token, &frame.expires_at, frame.display_name),
+                    Err(_) => {
+                        principal.set(String::new(), "", String::new());
+                        eprintln!("[helper] malformed per-person credential frame ignored");
+                    }
+                }
+                publish_principal_state(desktop_ctx.map(|c| &c.app), principal);
+                // A credential arrived: the unread badge may be refreshed (W08).
+                if principal.state().status == super::token::PrincipalStatus::Ready {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::Credential);
+                }
+            }
+            "assist_requests_changed" => {
+                // A hint that this person's requests changed (W08). Never
+                // logged; a malformed revision is ignored. The fetch decides.
+                if let Some(revision) =
+                    env.payload.as_ref().and_then(|p| crate::requests_unread::hint_from_payload(p.get()))
+                {
+                    crate::requests_unread::trigger(crate::requests_unread::Trigger::Hint(revision));
+                }
             }
             "consent_request" => match parse_payload::<ConsentRequest>(&env.payload) {
                 Ok(req) => match consent.on_request(&env.id, &req) {
@@ -623,79 +731,6 @@ where
                     }
                 }
             }
-            // Endpoint live chat (#8743). ONLY this arm may build a chat window
-            // (a live chat_open for a conversation with no window: the "incoming
-            // call"); replays are restored silently and every later message,
-            // close and reply result below can badge/flash but never raise.
-            "chat_open" => match parse_payload::<ChatShow>(&env.payload) {
-                Ok(show) => {
-                    let mut frames: Vec<Outbound> = Vec::new();
-                    if let Some(ctx) = desktop_ctx {
-                        let win = desktop::chat_win_state(&ctx.app, &show.conversation_id);
-                        let action = ctx.chat.tracker().on_open(&show, win);
-                        match action {
-                            ChatAction::ShowWindow { conversation_id, created } => {
-                                match desktop::show_chat_window(&ctx.app, &conversation_id, false) {
-                                    Ok(()) => {
-                                        publish_chat_view(ctx, &conversation_id);
-                                        frames.push(chat_presented(&env.id, &show, ""));
-                                    }
-                                    Err(e) => {
-                                        eprintln!("[helper] chat window could not be shown: {}", e);
-                                        ctx.chat.tracker().on_show_failed(&conversation_id, created);
-                                        frames.push(chat_presented(&env.id, &show, CHAT_PRESENTED_FAILED));
-                                    }
-                                }
-                            }
-                            other => frames.extend(apply_chat_action(ctx, &env.id, &show, other)),
-                        }
-                    }
-                    for frame in frames {
-                        write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                    }
-                }
-                Err(e) => {
-                    // Unparseable: no conversation to name, but the agent is
-                    // waiting on this envelope id; answer so it fails fast.
-                    eprintln!("[helper] bad chat_open payload: {}", e);
-                    let frame = ChatTracker::presented(&env.id, "", None, CHAT_PRESENTED_FAILED);
-                    write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                }
-            },
-            "chat_message" => match parse_payload::<ChatShow>(&env.payload) {
-                Ok(show) => {
-                    let mut frames: Vec<Outbound> = Vec::new();
-                    if let Some(ctx) = desktop_ctx {
-                        let win = desktop::chat_win_state(&ctx.app, &show.conversation_id);
-                        let action = ctx.chat.tracker().on_message(&show, win);
-                        frames.extend(apply_chat_action(ctx, &env.id, &show, action));
-                    }
-                    for frame in frames {
-                        write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                    }
-                }
-                Err(e) => {
-                    // Unparseable: no conversation to name, but the agent is
-                    // waiting on this envelope id; answer so it fails fast.
-                    eprintln!("[helper] bad chat_message payload: {}", e);
-                    let frame = ChatTracker::presented(&env.id, "", None, CHAT_PRESENTED_FAILED);
-                    write_outbound(&mut stream, &session_key, &mut send_seq, frame).await?;
-                }
-            },
-            "chat_close" => {
-                if let (Ok(c), Some(ctx)) = (parse_payload::<ChatClose>(&env.payload), desktop_ctx) {
-                    if ctx.chat.tracker().on_close(&c.conversation_id) {
-                        publish_chat_view(ctx, &c.conversation_id);
-                    }
-                }
-            }
-            "chat_reply_result" => {
-                if let (Ok(r), Some(ctx)) = (parse_payload::<ChatReplyResult>(&env.payload), desktop_ctx) {
-                    if ctx.chat.tracker().on_reply_result(&r) {
-                        publish_chat_view(ctx, &r.conversation_id);
-                    }
-                }
-            }
             "banner_show" => {
                 match parse_payload::<desktop::BannerShowRequest>(&env.payload) {
                     Ok(req) => {
@@ -801,57 +836,7 @@ struct BridgeClearGuard {
     caller: Option<std::sync::Arc<super::caller_verify::CallerVerifyBridge>>,
     app: Option<AppHandle>,
     messages: Option<std::sync::Arc<super::message::MessageBridge>>,
-    chat: Option<std::sync::Arc<ChatBridge>>,
     prompts: Option<std::sync::Arc<PromptBridge>>,
-}
-
-/// `chat_presented` for a live `chat_open` / `chat_message`: the SAME envelope
-/// id as the request. Ids are echoed only when canonical, never raw input.
-fn chat_presented(env_id: &str, show: &ChatShow, status: &str) -> Outbound {
-    let message_id = show
-        .messages
-        .first()
-        .map(|m| m.message_id.as_str())
-        .filter(|m| m.len() == 36 && m.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
-    let conversation_id = if show.conversation_id.len() == 36 { show.conversation_id.as_str() } else { "" };
-    ChatTracker::presented(env_id, conversation_id, message_id, status)
-}
-
-/// Push the conversation's current state to its window (if open) and refresh
-/// the tray badge. Never shows or focuses anything.
-fn publish_chat_view(ctx: &DesktopCtx, conversation_id: &str) {
-    if let Some(view) = ctx.chat.view(conversation_id) {
-        desktop::emit_chat_update(&ctx.app, &view);
-    }
-    crate::refresh_chat_tray(&ctx.app);
-}
-
-/// Carry out every action except `ShowWindow` (the `chat_open` arm owns
-/// that) and return the `chat_presented` reply. Nothing here can show,
-/// un-minimise or focus a window: the strongest effect is a taskbar flash on
-/// a window that is already on screen.
-fn apply_chat_action(ctx: &DesktopCtx, env_id: &str, show: &ChatShow, action: ChatAction) -> Vec<Outbound> {
-    match action {
-        ChatAction::UpdateAndFlash { conversation_id } => {
-            publish_chat_view(ctx, &conversation_id);
-            desktop::flash_chat_window(&ctx.app, &conversation_id);
-            vec![chat_presented(env_id, show, "")]
-        }
-        ChatAction::BadgeOnly { conversation_id } | ChatAction::RestoreSilently { conversation_id } => {
-            publish_chat_view(ctx, &conversation_id);
-            // A replay is fire-and-forget; the agent ignores a stray reply.
-            if show.replay { Vec::new() } else { vec![chat_presented(env_id, show, "")] }
-        }
-        ChatAction::Duplicate { .. } => {
-            if show.replay { Vec::new() } else { vec![chat_presented(env_id, show, "")] }
-        }
-        ChatAction::Reject(why) => {
-            eprintln!("[helper] chat frame rejected: {}", why);
-            if show.replay { Vec::new() } else { vec![chat_presented(env_id, show, CHAT_PRESENTED_FAILED)] }
-        }
-        // Only the chat_open arm can build a window.
-        ChatAction::ShowWindow { .. } => Vec::new(),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1156,20 +1141,6 @@ impl Drop for BridgeClearGuard {
                 }
             }
         }
-        // Chat (#8743): the windows and transcripts survive a reconnect (the
-        // agent replays silently), but a reply in flight will never get its
-        // result on this dead session: mark it failed so the user can resend.
-        if let Some(chat) = &self.chat {
-            chat.clear_sender();
-            let changed = chat.tracker().fail_pending_replies();
-            if let Some(app) = &self.app {
-                for id in changed {
-                    if let Some(view) = chat.view(&id) {
-                        desktop::emit_chat_update(app, &view);
-                    }
-                }
-            }
-        }
         // Prompts (#10190) die with the session too: cards close, and an
         // action still waiting for its result is dropped, never replayed on a
         // later session. The agent replays open prompts after the next auth.
@@ -1213,12 +1184,17 @@ impl Drop for BridgeClearGuard {
 /// and reconnect) rather than killing the reconnect task.
 pub async fn run(
     token: HelperToken,
+    principal: PrincipalToken,
     mut stop: tokio::sync::watch::Receiver<bool>,
     desktop_ctx: DesktopCtx,
 ) {
     use super::transport::{connect, current_identity, default_socket_path};
 
     let mut backoff = BACKOFF_MIN;
+    // The oldest loss not yet reported, sent on the next connection that
+    // authenticates (#12808). A later loss never replaces it: the session
+    // that failed to deliver it is usually a symptom of the first.
+    let mut pending_loss: Option<ConnectionLoss> = None;
 
     loop {
         if *stop.borrow() {
@@ -1289,11 +1265,14 @@ pub async fn run(
         // The future is still `select!`ed against `stop.changed()` so a stop
         // request mid-session is honored promptly.
         use futures_util::FutureExt;
-        let session_fut = std::panic::AssertUnwindSafe(run_session_with_identity(
+        let session_fut = std::panic::AssertUnwindSafe(run_session_inner(
             stream,
             &token,
+            &principal,
             &identity,
             Some(&desktop_ctx),
+            None,
+            &mut pending_loss,
         ))
         .catch_unwind();
         let outcome = tokio::select! {
@@ -1320,9 +1299,12 @@ pub async fn run(
                     .or_else(|| panic_payload.downcast_ref::<String>().cloned())
                     .unwrap_or_else(|| "unknown panic".to_string());
                 eprintln!("[helper] IPC session panicked ({msg}); will reconnect");
+                pending_loss = pending_loss.take().or(Some(ConnectionLoss::panicked(started.elapsed(), tokio::time::Instant::now())));
             }
             Some(Ok(Ok(()))) => {
                 // Clean disconnect. Reset backoff if the session was healthy.
+                eprintln!("[helper] ipc: the agent ended the session; will reconnect");
+                pending_loss = carry_loss(pending_loss.take(), &Ok(()), started.elapsed(), tokio::time::Instant::now());
                 if started.elapsed() >= HEALTHY_SESSION {
                     backoff = BACKOFF_MIN;
                 }
@@ -1337,7 +1319,12 @@ pub async fn run(
                 return;
             }
             Some(Ok(Err(SessionError::Transient(e)))) => {
-                eprintln!("[helper] ipc: session ended: {}", e);
+                let outcome = Err(SessionError::Transient(e));
+                if let Err(SessionError::Transient(e)) = &outcome {
+                    let reason = reason_code(e);
+                    eprintln!("[helper] ipc: session ended ({reason}): {e}; will reconnect");
+                }
+                pending_loss = carry_loss(pending_loss.take(), &outcome, started.elapsed(), tokio::time::Instant::now());
                 if started.elapsed() >= HEALTHY_SESSION {
                     backoff = BACKOFF_MIN;
                 }
@@ -1349,6 +1336,19 @@ pub async fn run(
         }
         backoff = next_backoff(backoff);
     }
+}
+
+/// The loss to report on the next connection once a session of length
+/// `session` ended at `now` with `outcome`. The oldest unreported loss wins
+/// (#12808): the session that failed to deliver it is usually a symptom of the
+/// first.
+fn carry_loss(
+    pending: Option<ConnectionLoss>,
+    outcome: &Result<(), SessionError>,
+    session: std::time::Duration,
+    now: tokio::time::Instant,
+) -> Option<ConnectionLoss> {
+    pending.or_else(|| ConnectionLoss::from_outcome(outcome, session, now))
 }
 
 /// Exponential backoff: double, capped at [`BACKOFF_MAX`].
@@ -1426,7 +1426,7 @@ mod tests {
         // Endpoint messaging (#8293): the agent grants the `messaging` scope only
         // to an assist helper that advertises this.
         assert_eq!(v["supportsMessaging"], true);
-        assert_eq!(v["supportsChat"], true);
+        assert!(v.get("supportsChat").is_none());
 
         // 2. Reply auth_response (still ZERO key) with a fixed session key.
         let session_key = [7u8; 32];
@@ -1563,52 +1563,6 @@ mod tests {
         );
     }
 
-    /// A malformed chat_open / chat_message must be answered with
-    /// chat_presented status "failed" on the inbound envelope id, so the agent
-    /// does not wait out its full timeout and report the wrong cause.
-    #[tokio::test]
-    async fn test_malformed_chat_payload_replies_presented_failed() {
-        let (client_half, mut broker_half) = tokio::io::duplex(8192);
-        let token = HelperToken::new();
-        let id = test_identity();
-        let session = tokio::spawn(async move {
-            run_session_with_identity(client_half, &token, &id, None).await
-        });
-        let mut broker_send = 0u64;
-        let mut broker_recv = 0u64;
-        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut broker_recv).await.expect("auth_request");
-        let session_key = [9u8; 32];
-        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(session_key));
-        write_frame(&mut broker_half, &ZERO_KEY, &mut broker_send, &env.id, "auth_response", Some(raw(&resp)))
-            .await
-            .expect("auth_response");
-
-        for (env_id, typ) in [("open-1", "chat_open"), ("msg-1", "chat_message")] {
-            write_frame(
-                &mut broker_half,
-                &session_key,
-                &mut broker_send,
-                env_id,
-                typ,
-                Some(raw(r#"{"conversationId":5,"messages":"nope"}"#)),
-            )
-            .await
-            .expect("write malformed chat frame");
-            let reply = read_frame(&mut broker_half, &session_key, &mut broker_recv)
-                .await
-                .expect("read chat_presented");
-            assert_eq!(reply.typ, "chat_presented", "{typ}");
-            assert_eq!(reply.id, env_id, "{typ}");
-            let p: serde_json::Value = serde_json::from_str(reply.payload.as_ref().unwrap().get()).unwrap();
-            assert_eq!(p["status"], "failed", "{typ}");
-        }
-
-        write_frame(&mut broker_half, &session_key, &mut broker_send, "bye", "disconnect", None)
-            .await
-            .expect("disconnect");
-        let _ = session.await;
-    }
-
     /// A ping from the broker must be answered with a pong carrying the same id.
     #[tokio::test]
     async fn test_ping_is_ponged() {
@@ -1676,6 +1630,402 @@ mod tests {
 
         let res = session.await.expect("join");
         assert!(matches!(res, Ok(())), "expected clean Ok, got {:?}", res);
+    }
+
+    /// #12808: a frame that arrives in pieces, with a pause longer than the
+    /// session loop's 250 ms tick between them, is read whole. Before the fix
+    /// the tick won the `select!` while `read_frame` had consumed part of the
+    /// frame, the partial bytes were dropped with the cancelled future, and
+    /// the next read took body bytes for a length: the session ended and
+    /// Assist reconnected, losing any open prompt. The paused clock makes the
+    /// tick fire inside every gap, deterministically.
+    #[tokio::test(start_paused = true)]
+    async fn test_frames_split_across_ticks_are_not_lost() {
+        use crate::ipc::envelope::encode_frame;
+        use tokio::io::AsyncWriteExt;
+        let (client_half, mut broker_half) = tokio::io::duplex(8192);
+        let token = HelperToken::new();
+        let id = test_identity();
+        let session = tokio::spawn(async move {
+            run_session_with_identity(client_half, &token, &id, None).await
+        });
+
+        let mut broker_send = 0u64;
+        let mut broker_recv = 0u64;
+        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut broker_recv)
+            .await
+            .expect("read auth_request");
+        let session_key = [9u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(session_key));
+        write_frame(&mut broker_half, &ZERO_KEY, &mut broker_send, &env.id, "auth_response", Some(raw(&resp)))
+            .await
+            .expect("write auth_response");
+
+        let gap = Duration::from_millis(600); // > the 250 ms tick, twice over
+        // (ping id, split points into the encoded frame)
+        let cases: [(&str, fn(usize) -> Vec<usize>); 4] = [
+            ("p-header-then-body", |_| vec![4]),
+            ("p-inside-header", |_| vec![2]),
+            ("p-inside-body", |n| vec![4 + (n - 4) / 2]),
+            ("p-every-boundary", |n| vec![1, 3, 4, 10, n - 1]),
+        ];
+        for (ping_id, splits) in cases {
+            let frame = encode_frame(&session_key, &mut broker_send, ping_id, "ping", None).expect("encode");
+            let mut at = 0usize;
+            for cut in splits(frame.len()).into_iter().chain(std::iter::once(frame.len())) {
+                broker_half.write_all(&frame[at..cut]).await.expect("write piece");
+                broker_half.flush().await.expect("flush");
+                at = cut;
+                if at < frame.len() {
+                    tokio::time::sleep(gap).await;
+                }
+            }
+            let pong = match tokio::time::timeout(
+                Duration::from_secs(5),
+                read_frame(&mut broker_half, &session_key, &mut broker_recv),
+            )
+            .await
+            {
+                Ok(Ok(pong)) => pong,
+                _ => {
+                    // Say why the session ended: the cause, not the symptom.
+                    let ended = tokio::time::timeout(Duration::from_secs(1), session).await;
+                    panic!("{ping_id}: no pong; the session ended with {ended:?}");
+                }
+            };
+            assert_eq!((pong.typ.as_str(), pong.id.as_str()), ("pong", ping_id));
+        }
+
+        write_frame(&mut broker_half, &session_key, &mut broker_send, "bye", "disconnect", None)
+            .await
+            .expect("write disconnect");
+        let res = session.await.expect("join");
+        assert!(matches!(res, Ok(())), "expected clean Ok, got {:?}", res);
+    }
+
+    /// #12808: the previous connection's loss is told to the agent as one
+    /// helper_log record right after the next auth, with a fixed reason code.
+    #[tokio::test]
+    async fn test_previous_loss_is_reported_after_the_next_auth() {
+        let (client_half, mut broker_half) = tokio::io::duplex(8192);
+        let token = HelperToken::new();
+        let id = test_identity();
+        let loss = ConnectionLoss::from_outcome(
+            &Err(SessionError::Transient(IpcError::Protocol("message too large: 2065852772 > 16777216".into()))),
+            Duration::from_secs(30),
+            tokio::time::Instant::now(),
+        );
+        let session = tokio::spawn(async move {
+            let mut loss = loss;
+            let res = run_session(client_half, &token, &id, None, None, &mut loss).await;
+            assert!(loss.is_none(), "a delivered report must be cleared");
+            res
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut recv).await.expect("auth_request");
+        let key = [9u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(key));
+        write_frame(&mut broker_half, &ZERO_KEY, &mut send, &env.id, "auth_response", Some(raw(&resp))).await.unwrap();
+        let log = read_frame(&mut broker_half, &key, &mut recv).await.expect("helper_log");
+        assert_eq!(log.typ, "helper_log");
+        let p: serde_json::Value = serde_json::from_str(log.payload.as_ref().unwrap().get()).unwrap();
+        assert_eq!(p["level"], "warn");
+        assert_eq!(p["fields"]["reason"], "frame_too_large");
+        assert_eq!(p["fields"]["lostSessionMs"], "30000");
+        write_frame(&mut broker_half, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        assert!(matches!(session.await.unwrap(), Ok(())));
+    }
+
+    /// A session that dies before it can send the report (here a transient
+    /// reject) leaves the report for the next one.
+    #[tokio::test]
+    async fn test_loss_report_survives_a_session_rejected_before_sending_it() {
+        let (client_half, mut broker_half) = tokio::io::duplex(8192);
+        let token = HelperToken::new();
+        let id = test_identity();
+        let mut loss = Some(ConnectionLoss::panicked(Duration::from_secs(5), tokio::time::Instant::now()));
+        let session = tokio::spawn(async move {
+            let res = run_session(client_half, &token, &id, None, None, &mut loss).await;
+            (res, loss)
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut recv).await.expect("auth_request");
+        let reject = r#"{"code":"busy","reason":"try later","permanent":false}"#;
+        write_frame(&mut broker_half, &ZERO_KEY, &mut send, &env.id, "pre_auth_reject", Some(raw(reject))).await.unwrap();
+        let (res, loss) = session.await.unwrap();
+        assert!(matches!(res, Err(SessionError::Transient(_))), "{res:?}");
+        assert_eq!(loss.as_ref().map(|l| l.reason()), Some("panic"), "the undelivered report was dropped");
+    }
+
+    /// W04 (#13240): Assist advertises the per-person credential exchange.
+    #[test]
+    fn auth_request_advertises_principal_token_protocol() {
+        let req = build_auth_request(&test_identity());
+        let v = serde_json::to_value(&req).unwrap();
+        assert_eq!(v["principalTokenProtocolVersion"], 1);
+    }
+
+    #[test]
+    fn auth_request_does_not_advertise_chat() {
+        let auth = serde_json::to_value(build_auth_request(&test_identity())).unwrap();
+        assert!(auth.get("supportsChat").is_none());
+    }
+
+    #[tokio::test]
+    async fn legacy_chat_frames_are_ignored() {
+        let (client, mut broker) = tokio::io::duplex(8192);
+        let session = tokio::spawn(async move {
+            run_session_with_identity(client, &HelperToken::new(), &test_identity(), None).await
+        });
+        let (mut send, mut recv) = (0, 0);
+        let key = accept_session(&mut broker, &mut send, &mut recv).await;
+        let payload = r#"{"conversationId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}"#;
+        for typ in ["chat_open", "chat_message", "chat_close", "chat_reply_result", "chat_presented"] {
+            write_frame(&mut broker, &key, &mut send, typ, typ, Some(raw(payload))).await.unwrap();
+        }
+        write_frame(&mut broker, &key, &mut send, "bad", "chat_open", Some(raw("{}"))).await.unwrap();
+        // Even malformed legacy frames must be silent. The next reply is the pong.
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        drop(broker);
+        let _ = session.await.unwrap();
+    }
+
+    /// Authenticate a test session and return its key.
+    async fn accept_session(broker: &mut tokio::io::DuplexStream, send: &mut u64, recv: &mut u64) -> [u8; 32] {
+        let env = read_frame(broker, &ZERO_KEY, recv).await.expect("auth_request");
+        let key = [5u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(key));
+        write_frame(broker, &ZERO_KEY, send, &env.id, "auth_response", Some(raw(&resp))).await.unwrap();
+        key
+    }
+
+    /// Wait until the session has handled every frame written before this.
+    async fn round_trip(broker: &mut tokio::io::DuplexStream, key: &[u8; 32], send: &mut u64, recv: &mut u64) {
+        write_frame(broker, key, send, "sync", "ping", None).await.unwrap();
+        let pong = read_frame(broker, key, recv).await.expect("pong");
+        assert_eq!(pong.typ, "pong");
+    }
+
+    #[tokio::test]
+    async fn principal_frame_is_held_and_an_empty_frame_clears_it() {
+        use crate::ipc::token::{select_credential, CredentialKind, PrincipalStatus, PrincipalToken};
+        let (client_half, mut broker) = tokio::io::duplex(8192);
+        let (token, principal, id) = (HelperToken::new(), PrincipalToken::new(), test_identity());
+        let p = principal.clone();
+        let session = tokio::spawn(async move {
+            run_session_inner(client_half, &token, &p, &id, None, None, &mut None).await
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let key = accept_session(&mut broker, &mut send, &mut recv).await;
+
+        let frame = r#"{"token":"brz_p_live","expiresAt":"2999-01-01T00:00:00Z","displayName":"Dana"}"#;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(frame))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        assert_eq!(principal.state().status, PrincipalStatus::Ready);
+        assert_eq!(principal.state().display_name.as_deref(), Some("Dana"));
+        let sent = select_credential(CredentialKind::Principal, &principal, || Ok("brz_device".into()));
+        assert_eq!(sent.as_deref(), Ok("brz_p_live"));
+
+        let clear = r#"{"token":"","expiresAt":"","displayName":""}"#;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(clear))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        assert_eq!(principal.state().status, PrincipalStatus::Unavailable);
+        let sent = select_credential(CredentialKind::Principal, &principal, || Ok("brz_device".into()));
+        assert!(sent.is_err(), "no credential, and never the device one: {sent:?}");
+
+        write_frame(&mut broker, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        assert!(matches!(session.await.unwrap(), Ok(())));
+    }
+
+    #[tokio::test]
+    async fn principal_is_dropped_when_the_ipc_connection_ends() {
+        use crate::ipc::token::{select_credential, CredentialKind, PrincipalStatus, PrincipalToken};
+        for clean in [true, false] {
+            let (client_half, mut broker) = tokio::io::duplex(8192);
+            let (token, principal, id) = (HelperToken::new(), PrincipalToken::new(), test_identity());
+            let p = principal.clone();
+            let session = tokio::spawn(async move {
+                run_session_inner(client_half, &token, &p, &id, None, None, &mut None).await
+            });
+            let (mut send, mut recv) = (0u64, 0u64);
+            let key = accept_session(&mut broker, &mut send, &mut recv).await;
+            let frame = r#"{"token":"brz_p_live","expiresAt":"2999-01-01T00:00:00Z","displayName":"Dana"}"#;
+            write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(frame))).await.unwrap();
+            round_trip(&mut broker, &key, &mut send, &mut recv).await;
+            assert_eq!(principal.state().status, PrincipalStatus::Ready);
+            if clean {
+                write_frame(&mut broker, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+            } else {
+                drop(broker);
+            }
+            let _ = session.await.unwrap();
+            assert_eq!(principal.state().status, PrincipalStatus::Unavailable, "clean={clean}");
+            let sent = select_credential(CredentialKind::Principal, &principal, || Ok("brz_device".into()));
+            assert!(sent.is_err(), "clean={clean}: {sent:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_malformed_principal_frame_leaves_nothing_held() {
+        use crate::ipc::token::{PrincipalStatus, PrincipalToken};
+        let (client_half, mut broker) = tokio::io::duplex(8192);
+        let (token, principal, id) = (HelperToken::new(), PrincipalToken::new(), test_identity());
+        let p = principal.clone();
+        let session = tokio::spawn(async move {
+            run_session_inner(client_half, &token, &p, &id, None, None, &mut None).await
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let key = accept_session(&mut broker, &mut send, &mut recv).await;
+        let frame = r#"{"token":"brz_p_live","expiresAt":"2999-01-01T00:00:00Z","displayName":"Dana"}"#;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(frame))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        write_frame(&mut broker, &key, &mut send, "", "helper_principal_token", Some(raw(r#"{"token":7}"#))).await.unwrap();
+        round_trip(&mut broker, &key, &mut send, &mut recv).await;
+        assert_eq!(principal.state().status, PrincipalStatus::Unavailable);
+        write_frame(&mut broker, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        let _ = session.await.unwrap();
+    }
+
+    /// How the agent's end of a test session goes away.
+    #[derive(Clone, Copy, Debug)]
+    enum AgentEnd {
+        /// Sends `disconnect`.
+        Disconnect,
+        /// Closes its end between frames: an agent restart or upgrade, or a
+        /// session the broker closed (it logs its own reason).
+        CloseBetweenFrames,
+        /// Closes its end after part of a frame.
+        CutMidFrame,
+    }
+
+    /// Runs one authenticated session, ends it from the agent side as `how`,
+    /// and returns what Assist's reconnect driver would carry to the next one.
+    async fn loss_after(how: AgentEnd) -> Option<ConnectionLoss> {
+        use crate::ipc::envelope::encode_frame;
+        use tokio::io::AsyncWriteExt;
+        let (client_half, mut broker_half) = tokio::io::duplex(8192);
+        let token = HelperToken::new();
+        let id = test_identity();
+        let session = tokio::spawn(async move { run_session(client_half, &token, &id, None, None, &mut None).await });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut recv).await.expect("auth_request");
+        let key = [9u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(key));
+        write_frame(&mut broker_half, &ZERO_KEY, &mut send, &env.id, "auth_response", Some(raw(&resp))).await.unwrap();
+        match how {
+            AgentEnd::Disconnect => {
+                write_frame(&mut broker_half, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+            }
+            AgentEnd::CloseBetweenFrames => {}
+            AgentEnd::CutMidFrame => {
+                let frame = encode_frame(&key, &mut send, "p", "ping", None).expect("encode");
+                broker_half.write_all(&frame[..frame.len() / 2]).await.unwrap();
+                broker_half.flush().await.unwrap();
+            }
+        }
+        drop(broker_half);
+        let outcome = session.await.expect("join");
+        carry_loss(None, &outcome, Duration::from_secs(60), tokio::time::Instant::now())
+    }
+
+    /// The first frame Assist sends after the next auth, carrying `pending`.
+    async fn first_frame_after_auth(pending: Option<ConnectionLoss>) -> crate::ipc::envelope::Envelope {
+        let (client_half, mut broker_half) = tokio::io::duplex(8192);
+        let token = HelperToken::new();
+        let id = test_identity();
+        let session = tokio::spawn(async move {
+            let mut pending = pending;
+            run_session(client_half, &token, &id, None, None, &mut pending).await
+        });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut recv).await.expect("auth_request");
+        let key = [9u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(key));
+        write_frame(&mut broker_half, &ZERO_KEY, &mut send, &env.id, "auth_response", Some(raw(&resp))).await.unwrap();
+        // A ping: with nothing to report, the pong is the first frame.
+        write_frame(&mut broker_half, &key, &mut send, "p1", "ping", None).await.unwrap();
+        let first = read_frame(&mut broker_half, &key, &mut recv).await.expect("first frame");
+        write_frame(&mut broker_half, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        drop(broker_half);
+        let _ = session.await;
+        first
+    }
+
+    /// #12808 review: an agent restart or upgrade closes every Assist
+    /// connection cleanly, so reporting that as "lost its connection" would
+    /// raise a warning on every device at every agent update. A clean close by
+    /// the agent produces no warning-level record; a cut mid-frame still does.
+    #[tokio::test]
+    async fn test_a_clean_agent_close_is_not_reported_and_a_mid_frame_cut_is() {
+        for how in [AgentEnd::Disconnect, AgentEnd::CloseBetweenFrames] {
+            let carried = loss_after(how).await;
+            let first = first_frame_after_auth(carried).await;
+            let warn = first.typ == "helper_log"
+                && serde_json::from_str::<serde_json::Value>(first.payload.as_ref().unwrap().get()).unwrap()["level"]
+                    == "warn";
+            assert!(
+                !warn && first.typ == "pong",
+                "{how:?}: a clean close by the agent was reported: first frame {} {:?}",
+                first.typ,
+                first.payload.as_ref().map(|p| p.get().to_string())
+            );
+        }
+
+        let carried = loss_after(AgentEnd::CutMidFrame).await;
+        let first = first_frame_after_auth(carried).await;
+        assert_eq!(first.typ, "helper_log", "a mid-frame cut must still be reported");
+        let p: serde_json::Value = serde_json::from_str(first.payload.as_ref().unwrap().get()).unwrap();
+        assert_eq!(p["level"], "warn");
+        assert_eq!(p["fields"]["reason"], "closed_mid_frame");
+    }
+
+    /// #12808: the idle ping fires after 30 s with no frame from the agent,
+    /// once per quiet window, although the 250 ms tick restarts the loop. (The
+    /// old per-turn timeout restarted with every tick and never fired.)
+    #[tokio::test(start_paused = true)]
+    async fn test_idle_ping_fires_after_thirty_quiet_seconds_only() {
+        let (client_half, mut broker_half) = tokio::io::duplex(8192);
+        let token = HelperToken::new();
+        let id = test_identity();
+        let session = tokio::spawn(async move { run_session_with_identity(client_half, &token, &id, None).await });
+        let (mut send, mut recv) = (0u64, 0u64);
+        let env = read_frame(&mut broker_half, &ZERO_KEY, &mut recv).await.expect("auth_request");
+        let key = [9u8; 32];
+        let resp = format!(r#"{{"accepted":true,"sessionKey":"{}"}}"#, hex::encode(key));
+        write_frame(&mut broker_half, &ZERO_KEY, &mut send, &env.id, "auth_response", Some(raw(&resp))).await.unwrap();
+        let start = tokio::time::Instant::now();
+
+        let first = tokio::time::timeout(Duration::from_secs(60), read_frame(&mut broker_half, &key, &mut recv))
+            .await
+            .expect("no idle ping within 60 s")
+            .expect("idle ping");
+        assert_eq!(first.typ, "ping");
+        let at = start.elapsed();
+        assert!(at >= READ_IDLE_TIMEOUT && at < READ_IDLE_TIMEOUT + Duration::from_secs(1), "first ping at {at:?}");
+
+        // A frame from the agent 20 s into the next window restarts it.
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        write_frame(&mut broker_half, &key, &mut send, "pong-1", "pong", None).await.unwrap();
+        let reset = tokio::time::Instant::now();
+        let second = tokio::time::timeout(Duration::from_secs(60), read_frame(&mut broker_half, &key, &mut recv))
+            .await
+            .expect("no second idle ping within 60 s")
+            .expect("second ping");
+        assert_eq!(second.typ, "ping");
+        let gap = reset.elapsed();
+        assert!(gap >= READ_IDLE_TIMEOUT && gap < READ_IDLE_TIMEOUT + Duration::from_secs(1), "second ping {gap:?} after the frame");
+
+        write_frame(&mut broker_half, &key, &mut send, "bye", "disconnect", None).await.unwrap();
+        assert!(matches!(session.await.unwrap(), Ok(())));
+    }
+
+    /// The relay type must equal the agent's `ipc.TypeHelperLog` literally.
+    #[test]
+    fn helper_log_type_matches_the_go_constant() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../agent/internal/ipc/helperlog.go");
+        let go = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {}", path.display(), e));
+        let want = format!("const TypeHelperLog = \"{HELPER_LOG_TYPE}\"");
+        assert!(go.lines().any(|l| l.trim() == want), "agent helperlog.go has no `{want}`");
     }
 
     /// The capabilities frame is camelCase on the wire (frozen contract).
@@ -1834,7 +2184,7 @@ mod tests {
         let (client_half, mut broker_half) = tokio::io::duplex(65536);
         let token = HelperToken::new();
         let id = test_identity();
-        let session = tokio::spawn(async move { run_session(client_half, &token, &id, None, prompts).await });
+        let session = tokio::spawn(async move { run_session(client_half, &token, &id, None, prompts, &mut None).await });
         let mut broker_send = 0u64;
         let mut broker_recv = 0u64;
         let env = read_frame(&mut broker_half, &ZERO_KEY, &mut broker_recv).await.expect("auth_request");
@@ -2358,11 +2708,12 @@ mod prompt_auth_tests {
             desktop_context: String::new(),
             consent_protocol_version: CONSENT_PROTOCOL_VERSION,
             supports_messaging: true,
-            supports_chat: true,
+            principal_token_protocol_version: 0,
             prompt_protocol_version: super::super::prompt::PROMPT_PROTOCOL_VERSION,
             prompt_kinds: kinds,
             renderer_version: renderer_version.into(),
             ui_locale: String::new(),
+            prompt_identity_protocol_version: 0,
         }
     }
 
@@ -2378,13 +2729,15 @@ mod prompt_auth_tests {
         let got = serde_json::to_value(request(kinds, "0.2.0")).unwrap();
         assert_eq!(got, fixture, "AuthRequest serializes the prompt keys exactly as the fixture names them");
 
-        // The additions are purely additive to the legacy request.
+        // Only the legacy helper advertised endpoint chat.
         let mut w02 = serde_json::to_value(request(Vec::new(), "0.2.0")).unwrap();
         let obj = w02.as_object_mut().unwrap();
         assert!(!obj.contains_key("promptKinds"), "an empty advertisement is omitted");
         assert_eq!(obj.remove("promptProtocolVersion"), Some(serde_json::json!(1)));
         assert_eq!(obj.remove("rendererVersion"), Some(serde_json::json!("0.2.0")));
-        assert_eq!(w02, serde_json::from_str::<serde_json::Value>(AUTH_LEGACY).unwrap());
+        let mut legacy: serde_json::Value = serde_json::from_str(AUTH_LEGACY).unwrap();
+        assert_eq!(legacy.as_object_mut().unwrap().remove("supportsChat"), Some(serde_json::json!(true)));
+        assert_eq!(w02, legacy);
     }
 
     #[test]
@@ -2418,6 +2771,17 @@ mod prompt_auth_tests {
         let json = serde_json::to_value(&req).unwrap();
         assert_eq!(json["promptKinds"], serde_json::json!(want));
         assert_eq!(json["promptProtocolVersion"], 1);
+    }
+
+    // #13240: the agent sends the partner's support contact (identity v2)
+    // and tray icon (v3) in the branding sync only to a renderer that
+    // advertises that version (agent/internal/sessionbroker/prompt.go).
+    #[test]
+    fn auth_request_advertises_prompt_identity_v3() {
+        let id = PeerIdentity { uid: 501, sid: String::new(), username: "tester".into(), pid: 7 };
+        let v = serde_json::to_value(build_auth_request(&id)).unwrap();
+        assert_eq!(v["promptIdentityProtocolVersion"], serde_json::json!(3));
+        assert_eq!(PROMPT_IDENTITY_PROTOCOL_VERSION, 3);
     }
 
     #[test]
@@ -2459,7 +2823,6 @@ mod prompt_auth_tests {
             caller: None,
             app: None,
             messages: None,
-            chat: None,
             prompts: Some(prompts.clone()),
         };
         drop(guard);
@@ -2493,7 +2856,6 @@ mod prompt_auth_tests {
             caller: None,
             app: None,
             messages: Some(messages.clone()),
-            chat: None,
             prompts: Some(prompts.clone()),
         };
         drop(guard);
@@ -2525,10 +2887,10 @@ mod prompt_auth_tests {
         let show = region("\"message_show\" =>", "(Some(action), _) =>");
         assert!(show.contains("desktop::show_message_window(") && show.contains(PUBLISH), "{show}");
         // A retracted card.
-        let retract = region("\"message_retract\" =>", "\"chat_open\" =>");
+        let retract = region("\"message_retract\" =>", "\"banner_show\" =>");
         assert!(retract.contains("on_retract(") && retract.contains(PUBLISH), "{retract}");
         // The session end: the list is emptied, then published.
-        let end = region("impl Drop for BridgeClearGuard", "if let Some(chat) = &self.chat");
+        let end = region("impl Drop for BridgeClearGuard", "if let Some(prompts) = &self.prompts");
         let clear = end.find("messages.tracker().clear()").expect("the session end clears the messages");
         let publish = end.find(PUBLISH).expect("the session end publishes the list");
         assert!(clear < publish);

@@ -56,6 +56,16 @@ vi.mock('../reports/reportExport', () => ({
 vi.mock('./ImpactMeasuredBand', () => ({
   default: () => <div data-testid="ai-impact-measured-band-stub" />,
 }));
+// W01 (#12384): the helpdesk band also fetches its own data and has its own
+// suite (ImpactHelpdeskBand.test.tsx).
+vi.mock('./ImpactHelpdeskBand', () => ({
+  default: ({ window: w }: { window: number }) => <div data-testid="ai-impact-helpdesk-stub" data-window={w} />,
+}));
+// W02 (#12956): the Wisp trust section also fetches its own data and has its
+// own suite (WispTrustSection.test.tsx); here only that it is mounted, with the window.
+vi.mock('./WispTrustSection', () => ({
+  default: ({ window: w }: { window: number }) => <div data-testid="ai-impact-wisp-trust-stub" data-window={w} />,
+}));
 
 // The drawer has its own full test suite (ImpactWeightsDrawer.test.tsx) —
 // stub it here to a thin marker so this page's tests exercise only the
@@ -240,6 +250,28 @@ describe('ImpactPage', () => {
       expect(fetchMock.mock.calls.some(([url]) => url === '/api/ai/agents/impact?window=90')).toBe(true),
     );
     expect(window.location.hash).toBe('#90');
+  });
+
+  it('mounts the Wisp trust section with the page window (#12956 W02)', async () => {
+    window.location.hash = '#7';
+    mockImpact(dto());
+    render(<ImpactPage />);
+
+    const section = await screen.findByTestId('ai-impact-wisp-trust-stub');
+    expect(section).toHaveAttribute('data-window', '7');
+  });
+
+  it('mounts the helpdesk band with the page window, after the measured band and before Wisp (#12384 W01)', async () => {
+    window.location.hash = '#7';
+    mockImpact(dto());
+    render(<ImpactPage />);
+
+    const band = await screen.findByTestId('ai-impact-helpdesk-stub');
+    expect(band).toHaveAttribute('data-window', '7');
+    const measured = screen.getByTestId('ai-impact-measured-band-stub');
+    const wisp = screen.getByTestId('ai-impact-wisp-trust-stub');
+    expect(measured.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(band.compareDocumentPosition(wisp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('adopts the window from the hash on mount', async () => {

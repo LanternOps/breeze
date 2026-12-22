@@ -7,7 +7,7 @@ import {
   partnerServicePrincipals,
   users,
 } from '../../db/schema';
-import { MigrationWindowError } from '../migrationWindows';
+import { MigrationWindowError, openersHoldingOpenPermissions } from '../migrationWindows';
 import type { OpenWindow } from '../ticketWriteMode';
 
 /**
@@ -93,10 +93,12 @@ export function windowWriteContext(window: WindowDescriptor): DbAccessContext {
  *   - `orgId` is one of its orgs (else 403 MIGRATION_WINDOW_ORG_NOT_ALLOWED);
  *   - its principal is active, unexpired, holds tickets:write and has no
  *     active key;
- *   - its opener is active and their credential and MFA epochs still match
- *     the snapshot taken at open.
- * Anything else is 409 MIGRATION_WINDOW_NOT_OPEN. The opener's role is
- * re-checked by the sweep, not per write.
+ *   - its opener is active, their credential and MFA epochs still match
+ *     the snapshot taken at open, and they are still a partner-wide admin of
+ *     the partner whose role grants what opening needs (the same two
+ *     conditions the sweep closes on).
+ * Anything else is 409 MIGRATION_WINDOW_NOT_OPEN. A role change or narrowed
+ * org access therefore refuses the next write, not only the next sweep.
  *
  * FOR SHARE makes close (FOR UPDATE) and write mutually exclusive without
  * serializing writes against each other: a write either commits before a
@@ -181,6 +183,11 @@ export async function lockOpenWindowForWrite(windowId: string, orgId: string): P
   ) {
     throw notOpen('opener_inactive');
   }
+  // Partner-wide membership (org_access 'all') whose role still grants
+  // MIGRATION_WINDOW_OPENER_PERMISSIONS. A role change moves neither epoch
+  // above, so it is read here rather than left to the sweep.
+  const held = await openersHoldingOpenPermissions([{ userId: row.openedBy, partnerId: row.partnerId }]);
+  if (!held.has(`${row.openedBy}:${row.partnerId}`)) throw notOpen('opener_inactive');
 
   // The one place an OpenWindow is minted (spec §4.1).
   return {

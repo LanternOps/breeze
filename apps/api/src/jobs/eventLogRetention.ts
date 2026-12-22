@@ -27,6 +27,7 @@ import { getOrgEventLogRetentionDays } from '../routes/agents/helpers';
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 import {
+  jobBatchBound,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
@@ -78,8 +79,8 @@ export function createEventLogRetentionWorker(): Worker<RetentionJobData> {
     async (job: Job<RetentionJobData>) => {
       {
         const startTime = Date.now();
-        const batchSize = Math.max(1, job.data.batchSize ?? BATCH_SIZE);
-        const maxBatches = Math.max(1, job.data.maxBatches ?? MAX_BATCHES);
+        const batchSize = jobBatchBound(job.data.batchSize, BATCH_SIZE);
+        const maxBatches = jobBatchBound(job.data.maxBatches, MAX_BATCHES);
 
         // The org list comes from `organizations`, not a DISTINCT scan over
         // device_event_logs — see the module header.

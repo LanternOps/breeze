@@ -264,10 +264,44 @@ describe('getVendorManagedClasses: a pending reboot does not hide a lane that st
 
   it('never: a finished run waiting for someone else\'s restart still delivers drivers, however long it waits', async () => {
     givenDevice(
-      { rebootPendingSince: new Date('2027-01-17T03:00:00.000Z'), lastOutcome: 'success_reboot_required' },
+      {
+        manufacturer: 'Microsoft Corporation',
+        model: 'Surface Laptop 5',
+        statusLane: 'surface',
+        rebootPendingSince: new Date('2027-01-17T03:00:00.000Z'),
+        lastOutcome: 'success_reboot_required',
+      },
       link({ reboot: 'never' }),
     );
     expect(await classes()).toEqual(new Set(['driver']));
+  });
+
+  // #14673: under `never` no Dell run is sent at all, so the Dell lane delivers no
+  // class, whatever an earlier run did. Drivers stay with Windows Update.
+  it('never: a Dell lane delivers nothing, since no Dell run is sent without a restart Breeze controls', async () => {
+    givenDevice({}, link({ reboot: 'never' }));
+    expect(await classes()).toEqual(new Set());
+    givenDevice(
+      { rebootPendingSince: new Date('2027-03-17T03:00:00.000Z'), lastOutcome: 'success_reboot_required' },
+      link({ reboot: 'never' }),
+    );
+    expect(await classes()).toEqual(new Set());
+  });
+
+  // #14713: a window too short for a Dell run starts none either.
+  it('a Dell lane under a 2-hour window delivers nothing, and under a 3-hour one it does', async () => {
+    givenDevice({}, link({ schedule: { ...SCHEDULE, windowHours: 2 } }));
+    expect(await classes()).toEqual(new Set());
+    givenDevice({}, link({ schedule: { ...SCHEDULE, windowHours: 3 } }));
+    expect(await classes()).toEqual(new Set(['driver', 'firmware']));
+  });
+
+  it('a Surface lane under a 1-hour window still delivers', async () => {
+    givenDevice(
+      { manufacturer: 'Microsoft Corporation', model: 'Surface Laptop 5', statusLane: 'surface' },
+      link({ schedule: { ...SCHEDULE, windowHours: 1 } }),
+    );
+    expect(await classes()).toEqual(new Set(['driver', 'firmware']));
   });
 });
 
@@ -399,8 +433,8 @@ describe('getVendorManagedClasses: one class without the other', () => {
 
   // The seam drops bios and firmware when Breeze does not control the reboot, so the
   // category being on does not mean the lane delivers it.
-  it('a policy that never reboots delivers drivers and no firmware', async () => {
-    givenDevice({}, link({ reboot: 'never' }));
+  it('a policy that never reboots delivers drivers and no firmware (Surface)', async () => {
+    givenDevice({ manufacturer: 'Microsoft Corporation', model: 'Surface Laptop 5', statusLane: 'surface' }, link({ reboot: 'never' }));
     expect(await classes()).toEqual(new Set(['driver']));
   });
 });

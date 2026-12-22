@@ -15,6 +15,7 @@ import {
   Activity,
   Sparkles,
   BookOpen,
+  MessageSquareReply,
   Menu,
   LifeBuoy,
   CreditCard,
@@ -35,6 +36,9 @@ import {
 } from '../../stores/auth';
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
+import { useJwtClaims } from '../../lib/authScope';
+import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
+import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useHelpStore } from '../../stores/helpStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -82,6 +86,11 @@ export default function Header() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutFailure, setLogoutFailure] = useState<{ message: string } | null>(null);
   const features = useFeaturesStore((s) => s.features);
+  // The billing portal opens for partner and system sessions only (the route
+  // refuses organization scope), so the menu offers it to those alone.
+  const jwt = useJwtClaims();
+  const offerBillingPortal = features.billing === true && jwt.status === 'resolved'
+    && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'system');
   const loadFeatures = useFeaturesStore((s) => s.load);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const themeRef = useRef<HTMLDivElement>(null);
@@ -107,6 +116,11 @@ export default function Header() {
   // that can only 403 for roles without it (UX only; the route re-checks).
   const { can } = usePermissions();
   const canUseAi = can('ai_sessions', 'use');
+  const replyOpen = useDockStore(s => s.active === 'ticketReply');
+  const carried = useTicketSessionStore(s => s.carried);
+  const claimed = useTicketSessionStore(s => s.claimed);
+  const unread = useTicketSessionStore(s => s.unread);
+  const pageTicketId = useTicketSessionStore(s => s.pageTicketId);
   const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
   const { isMobileMenuOpen, toggleMobileMenu } = useUiStore();
 
@@ -449,6 +463,32 @@ export default function Header() {
           </button>
         )}
 
+        {mounted && isAuthenticated && carried && (
+          <button
+            type="button"
+            data-testid="ticket-reply-toggle"
+            onClick={() => {
+              if (pageTicketId && pageTicketId !== carried.ticketId) {
+                void navigateTo('/tickets/' + encodeURIComponent(carried.ticketId));
+              } else if (replyOpen) releaseDock('ticketReply');
+              else claimDock('ticketReply');
+            }}
+            className="relative rounded-md p-2 hover:bg-muted transition-colors"
+            title={t('layout.header.ticketReply')}
+            aria-label={t('layout.header.ticketReply')}
+            aria-pressed={replyOpen}
+          >
+            <MessageSquareReply className="h-5 w-5" />
+            {claimed === carried.ticketId && (
+              <span data-testid="ticket-reply-live-dot" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-success" />
+            )}
+            {/* Both can show: a reply that arrives while live and another tool is open. */}
+            {unread > 0 && (
+              <span data-testid="ticket-reply-unread-dot" className="absolute bottom-1 right-1 h-2 w-2 rounded-full bg-primary" />
+            )}
+          </button>
+        )}
+
         {/* Divider splits assist tools from status + account so the right side
             reads as two small groups instead of one icon wall. Hidden on the
             narrowest screens to conserve horizontal space. */}
@@ -646,12 +686,12 @@ export default function Header() {
               </div>
 
               {/* Billing & support */}
-              {(features.billing || features.support) && (
+              {(offerBillingPortal || features.support) && (
                 <div className="border-t p-1">
                   <p className="px-3 pb-1 pt-1.5 chart-legend-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {t('layout.header.billingSupport')}
                   </p>
-                  {features.billing && (
+                  {offerBillingPortal && (
                     <button
                       type="button"
                       className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted disabled:opacity-50"

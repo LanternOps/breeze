@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import type { ExtensionPageContextV1 } from '@breeze/extension-web-sdk';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredGate } from '@/components/shared/OrgRequiredGate';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import { findExtensionPage, type ResolvedExtensionPage } from '@/lib/extensions/registry';
 import ExtensionElementHost from './ExtensionElementHost';
 
@@ -92,12 +93,17 @@ function ExtensionPageHostContent({
   };
 
   return (
-    <ExtensionElementHost
-      extensionName={state.resolved.extension.name}
-      moduleUrl={state.resolved.extension.moduleUrl}
-      elementName={state.resolved.page.element}
-      context={context}
-    />
+    <>
+      {extensionName === 'workspace' && (path === '/sources' || path === '/dashboard') && (
+        <MaturityBadge feature="knowledge_sources" variant="banner" className="mb-4" />
+      )}
+      <ExtensionElementHost
+        extensionName={state.resolved.extension.name}
+        moduleUrl={state.resolved.extension.moduleUrl}
+        elementName={state.resolved.page.element}
+        context={context}
+      />
+    </>
   );
 }
 

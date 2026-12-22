@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
@@ -45,7 +45,14 @@ function snapThenDevice(deviceRow: Record<string, unknown> | undefined) {
 }
 
 describe('backupVm tools — site scoping', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // The Hyper-V engine of restore_as_vm is a hidden feature (backup_vm_restore_new); preview it.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
   it('restore_as_vm denies a target device in a forbidden site', async () => {
     snapThenDevice({ id: 'd1', siteId: 'site-B' });

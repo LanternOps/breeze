@@ -18,6 +18,7 @@ import {
   agentSupportsOemUpdateRelease,
   agentSupportsOemUpdates,
   OEM_LANES,
+  oemCategoryNeedsRestartControl,
   oemLaneHonoursBlockedUpdateIds,
   oemUpdateReleasePayloadSchema,
   oemUpdateRunPayloadSchema,
@@ -57,7 +58,10 @@ export type OemDispatchInput = {
   trigger: 'scheduled' | 'on_demand';
   requestedCategories: OemCategory[];
   blockedUpdateIds: string[];
-  /** False skips bios and firmware: they need a reboot Breeze controls (spec 4.5). */
+  /**
+   * False skips the lane's categories that need a reboot Breeze controls (spec 4.5,
+   * `OEM_RESTART_CONTROLLED_CATEGORIES`): bios and firmware, and on Dell every category.
+   */
   rebootControlled: boolean;
   /** The agent refuses to start after this, and the row stops being deliverable. */
   notAfter: Date;
@@ -104,10 +108,21 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
       return 'decommissioned';
     case 'device_pending_assignment':
       return 'parked';
+    case 'tenant_inactive':
+      return 'tenant_inactive';
     case 'trust_denied':
       return 'trust_denied';
     case 'backup_helper_update_required':
-      // A backup-only refusal; this type cannot reach it. Refuse rather than assume.
+    // #12321: vendor-update payloads never carry the BitLocker-suspend key.
+    case 'bitlocker_suspend_not_allowed':
+    // #13624: only a `script` command is refused for its requester's authority.
+    case 'requester_no_authority':
+    // #13202: the BitLocker restart refusals apply to restart commands only.
+    case 'bitlocker_agent_too_old':
+    case 'bitlocker_suspend_delay':
+    // #13203: only an operator's console restart carries a BitLocker choice.
+    case 'bitlocker_choice_not_applicable':
+      // Refusals this type cannot reach. Refuse rather than assume.
       return 'not_applicable';
   }
 }
@@ -194,7 +209,7 @@ async function prepareRun(input: OemDispatchInput): Promise<Prepared> {
 
   const open = new Set(openCategoriesForLane(lane, gateScope));
   const requestedOpen = [...new Set(input.requestedCategories)].filter((category) => open.has(category));
-  const categories = requestedOpen.filter((category) => input.rebootControlled || !OEM_FLASH_CATEGORIES.has(category));
+  const categories = requestedOpen.filter((category) => input.rebootControlled || !oemCategoryNeedsRestartControl(lane, category));
   const skippedCategories = requestedOpen.filter((category) => !categories.includes(category));
   if (categories.length === 0) return { ok: false, refusal: 'no_open_categories' };
 
@@ -331,7 +346,43 @@ export type OemReleaseRefusal = Extract<
   | 'decommissioned'
   | 'trust_denied'
   | 'cancelled_at_claim'
+  | 'tenant_inactive'
 > | 'release_in_flight';
+
+/**
+ * The release path's own mapping of an enqueue refusal. Exhaustive on purpose:
+ * a new enqueue refusal does not compile until the release path names it.
+ */
+function releaseRefusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: false }>['code']): OemReleaseRefusal {
+  switch (code) {
+    case 'device_not_found':
+      return 'device_not_found';
+    case 'device_offline':
+      return 'offline';
+    case 'device_decommissioned':
+      return 'decommissioned';
+    case 'device_pending_assignment':
+      return 'parked';
+    case 'tenant_inactive':
+      return 'tenant_inactive';
+    case 'trust_denied':
+      return 'trust_denied';
+    case 'backup_helper_update_required':
+    case 'bitlocker_suspend_not_allowed':
+    // Only a `script` command is refused for its requester's authority.
+    case 'requester_no_authority':
+    // #13202: the BitLocker restart refusals apply to restart commands only.
+    case 'bitlocker_agent_too_old':
+    case 'bitlocker_suspend_delay':
+    // #13203: only an operator's console restart carries a BitLocker choice.
+    case 'bitlocker_choice_not_applicable':
+      return 'not_applicable';
+    default: {
+      const unhandled: never = code;
+      return unhandled;
+    }
+  }
+}
 
 export type OemReleaseResult =
   | { ok: true; commandId: string }
@@ -392,7 +443,7 @@ async function prepareRelease(input: {
     expectedOrgId: input.expectedOrgId,
     deferDelivery: true,
   });
-  if (!dispatched.ok) return { ok: false, refusal: refusalForEnqueueCode(dispatched.code) as OemReleaseRefusal };
+  if (!dispatched.ok) return { ok: false, refusal: releaseRefusalForEnqueueCode(dispatched.code) };
 
   return { ok: true, commandId: dispatched.command.id, dispatched };
 }

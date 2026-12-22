@@ -72,6 +72,9 @@ type SessionCollector struct {
 	// principalReader is the collector-local injection point for tests. A nil
 	// reader means the production OS reader (principalForSession).
 	principalReader func(username, session string, uid uint32) *SessionPrincipal
+
+	// observer, when set, is told of every session event (SetEventObserver).
+	observer func(sessionbroker.SessionEvent)
 }
 
 func (c *SessionCollector) readPrincipal(username, session string, uid uint32) *SessionPrincipal {
@@ -121,10 +124,29 @@ func (c *SessionCollector) Start(stopChan <-chan struct{}) {
 				if !ok {
 					return
 				}
+				if observe := c.eventObserver(); observe != nil {
+					observe(event)
+				}
 				c.applyEvent(event, time.Now())
 			}
 		}
 	}()
+}
+
+// SetEventObserver registers fn to be called with every session event the
+// detector reports (a login or logout appearing in the session list), before
+// the collector records it. fn runs on the collector's goroutine and must not
+// block. Set it before Start.
+func (c *SessionCollector) SetEventObserver(fn func(sessionbroker.SessionEvent)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.observer = fn
+}
+
+func (c *SessionCollector) eventObserver() func(sessionbroker.SessionEvent) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.observer
 }
 
 func (c *SessionCollector) Collect() ([]UserSession, error) {

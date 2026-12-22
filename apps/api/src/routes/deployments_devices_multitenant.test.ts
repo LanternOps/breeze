@@ -475,6 +475,13 @@ describe('deployment routes', () => {
     });
 
     it('should auto-select org for partner with single org', async () => {
+      // The shared ownership check in createDraftDeployment reads devices
+      // before inserting; the single org owns the listed device.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID }])
+        })
+      } as any);
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([makeDeployment()])

@@ -98,13 +98,14 @@ export interface ReconcilablePartner {
  * rather than an allowlist so an unrecognised future Stripe status fails OPEN
  * — see the veto-not-requirement rationale in the header.
  */
-const BILLING_STATUS_VETO = new Set<string>([
+export const BILLING_STATUS_VETO_STATUSES = [
   'incomplete',
   'incomplete_expired',
   'canceled',
   'unpaid',
   'paused',
-]);
+] as const;
+const BILLING_STATUS_VETO = new Set<string>(BILLING_STATUS_VETO_STATUSES);
 
 /**
  * True when the billing mirror positively contradicts a payment stamp, so any

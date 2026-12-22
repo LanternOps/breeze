@@ -120,7 +120,7 @@ describe('config policy automation run RLS visibility (#1855)', () => {
       createConfigPolicyAutomationRun({
         configPolicyId: policyId,
         automation: automationRow,
-        targetDeviceIds: ['dev-1', 'dev-2'],
+        targetDeviceIds: [crypto.randomUUID(), crypto.randomUUID()],
         triggeredBy: 'scheduler',
       }),
     );
@@ -196,7 +196,7 @@ describe('config policy automation run RLS visibility (#1855)', () => {
         createConfigPolicyAutomationRun({
           configPolicyId: policyId,
           automation: orphan,
-          targetDeviceIds: ['dev-1'],
+          targetDeviceIds: [crypto.randomUUID()],
           triggeredBy: 'scheduler',
         }),
       ),
@@ -216,7 +216,7 @@ describe('config policy automation run RLS visibility (#1855)', () => {
       createConfigPolicyAutomationRun({
         configPolicyId: policyId,
         automation: automationRow,
-        targetDeviceIds: ['dev-1'],
+        targetDeviceIds: [crypto.randomUUID()],
         triggeredBy: 'scheduler',
       }),
     );

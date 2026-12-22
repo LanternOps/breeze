@@ -8,6 +8,8 @@ vi.mock('./configurationPolicy', async (importOriginal) => {
   };
 });
 
+vi.mock('./invalidStoredSettingsReport', () => ({ reportInvalidStoredSettings: vi.fn() }));
+
 vi.mock('./unassignedPool/deliveryEligibility', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -52,6 +54,7 @@ import {
   resolveDesktopSessionPolicy,
 } from './remoteAccessPolicy';
 import { resolveEffectiveConfig } from './configurationPolicy';
+import { reportInvalidStoredSettings } from './invalidStoredSettingsReport';
 import { ClusterCacheBus, __setClusterCacheBusForTests } from './clusterCacheBus';
 import { getClusterCacheTarget } from './clusterCacheRegistry';
 
@@ -206,6 +209,222 @@ describe('resolveRemoteAccessForDevice no-policy fallback', () => {
     await expect(checkRemoteAccess(deviceId, 'webrtcDesktop', { bypassCache: true }))
       .resolves.toMatchObject({ allowed: false, policyId: 'policy-disabled' });
     expect(resolveEffectiveConfig).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('resolveRemoteAccessForDevice with a restrict-only remote_access row', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invalidateRemoteAccessCache();
+  });
+
+  const restriction = (inlineSettings: Record<string, unknown>) => ({
+    featureType: 'remote_access',
+    inlineSettings,
+    sourcePolicyName: 'Kiosk lock-down',
+    sourcePolicyId: 'policy-kiosk',
+    sourceLevel: 'device_group',
+    sourceTargetId: 'grp-1',
+  });
+
+  it('applies the restriction over the baseline when no other remote_access policy applies', async () => {
+    const deviceId = `test-device-restrict-baseline-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {},
+      restrictOnlyFeatures: { remote_access: restriction({ webrtcDesktop: false, remoteTools: false }) },
+      inheritanceChain: [],
+    } as any);
+
+    const result = await resolveRemoteAccessForDevice(deviceId);
+    expect(result.settings.webrtcDesktop).toBe(false);
+    expect(result.settings.remoteTools).toBe(false);
+    // Not named by the restriction, so the baseline stands.
+    expect(result.settings.vncRelay).toBe(true);
+  });
+
+  it('takes the more restrictive value per capability from the winner and the restriction', async () => {
+    const deviceId = `test-device-restrict-merge-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {
+        remote_access: {
+          featureType: 'remote_access',
+          inlineSettings: { webrtcDesktop: true, vncRelay: false, idleTimeoutMinutes: 0, maxSessionDurationHours: 4 },
+          sourcePolicyName: 'Org default',
+          sourcePolicyId: 'policy-org',
+        },
+      },
+      restrictOnlyFeatures: {
+        remote_access: restriction({ webrtcDesktop: false, vncRelay: true, idleTimeoutMinutes: 15, maxSessionDurationHours: 10 }),
+      },
+      inheritanceChain: [],
+    } as any);
+
+    const { settings } = await resolveRemoteAccessForDevice(deviceId);
+    expect(settings.webrtcDesktop).toBe(false);
+    expect(settings.vncRelay).toBe(false);
+    // 0 means "never idle out", so any positive timeout is the stricter one.
+    expect(settings.idleTimeoutMinutes).toBe(15);
+    expect(settings.maxSessionDurationHours).toBe(4);
+  });
+
+  it('never widens the winner: a restriction that allows more changes nothing', async () => {
+    const deviceId = `test-device-restrict-widen-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {
+        remote_access: {
+          featureType: 'remote_access',
+          inlineSettings: { webrtcDesktop: false, clipboardHostToViewer: false },
+          sourcePolicyName: 'Org default',
+          sourcePolicyId: 'policy-org',
+        },
+      },
+      restrictOnlyFeatures: { remote_access: restriction({ webrtcDesktop: true, clipboardHostToViewer: true }) },
+      inheritanceChain: [],
+    } as any);
+
+    const { settings } = await resolveRemoteAccessForDevice(deviceId);
+    expect(settings.webrtcDesktop).toBe(false);
+    expect(settings.clipboardHostToViewer).toBe(false);
+  });
+
+  it('denies a capability the restriction turns off and names the restricting policy', async () => {
+    const deviceId = `test-device-restrict-deny-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {
+        remote_access: {
+          featureType: 'remote_access',
+          inlineSettings: { webrtcDesktop: true },
+          sourcePolicyName: 'Org default',
+          sourcePolicyId: 'policy-org',
+        },
+      },
+      restrictOnlyFeatures: { remote_access: restriction({ webrtcDesktop: false }) },
+      inheritanceChain: [],
+    } as any);
+
+    await expect(checkRemoteAccess(deviceId, 'webrtcDesktop')).resolves.toMatchObject({
+      allowed: false,
+      policyId: 'policy-kiosk',
+      policyName: 'Kiosk lock-down',
+    });
+  });
+
+  it('denies the network proxy when the restriction turns it off, over a winner that allows it', async () => {
+    const deviceId = `test-device-restrict-proxy-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {
+        remote_access: {
+          featureType: 'remote_access',
+          inlineSettings: { enableProxy: true, autoEnableProxy: true },
+          sourcePolicyName: 'Org default',
+          sourcePolicyId: 'policy-org',
+        },
+      },
+      restrictOnlyFeatures: { remote_access: restriction({ enableProxy: false, autoEnableProxy: false }) },
+      inheritanceChain: [],
+    } as any);
+
+    await expect(checkRemoteAccess(deviceId, 'proxy')).resolves.toMatchObject({
+      allowed: false,
+      policyId: 'policy-kiosk',
+    });
+    const { settings } = await resolveRemoteAccessForDevice(deviceId);
+    expect(settings.enableProxy).toBe(false);
+    expect(settings.autoEnableProxy).toBe(false);
+  });
+
+  it('treats a malformed restriction as the most restrictive settings, never as the open baseline', async () => {
+    const deviceId = `test-device-restrict-malformed-${Date.now()}`;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {},
+      restrictOnlyFeatures: { remote_access: restriction({ webrtcDesktop: 'yes', maxSessionDurationHours: -3 }) },
+      inheritanceChain: [],
+    } as any);
+
+    const { settings } = await resolveRemoteAccessForDevice(deviceId);
+    expect(settings).toMatchObject({
+      webrtcDesktop: false,
+      vncRelay: false,
+      remoteTools: false,
+      clipboardHostToViewer: false,
+      clipboardViewerToHost: false,
+      enableProxy: false,
+      autoEnableProxy: false,
+      defaultAllowedPorts: [],
+      maxConcurrentTunnels: 0,
+    });
+    await expect(checkRemoteAccess(deviceId, 'remoteTools')).resolves.toMatchObject({
+      allowed: false,
+      policyId: 'policy-kiosk',
+    });
+    warn.mockRestore();
+  });
+
+  it('records an unreadable restriction in the audit log and marks it unreadable', async () => {
+    const deviceId = `test-device-restrict-journal-${Date.now()}`;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {},
+      restrictOnlyFeatures: {
+        remote_access: { ...restriction({ webrtcDesktop: 'yes' }), featureLinkId: 'link-kiosk', deviceOrgId: 'org-1' },
+      },
+      inheritanceChain: [],
+    } as any);
+
+    const resolved = await resolveRemoteAccessForDevice(deviceId);
+    expect(resolved.restriction).toMatchObject({ policyId: 'policy-kiosk', unreadable: true });
+    expect(reportInvalidStoredSettings).toHaveBeenCalledTimes(1);
+    expect(reportInvalidStoredSettings).toHaveBeenCalledWith({
+      feature: 'remote_access',
+      orgId: 'org-1',
+      deviceId,
+      featureLinkId: 'link-kiosk',
+      sourcePolicyId: 'policy-kiosk',
+      issues: ['webrtcDesktop'],
+      fallback: 'every remote capability turned off',
+    });
+    warn.mockRestore();
+  });
+
+  it('records nothing for a readable restriction', async () => {
+    const deviceId = `test-device-restrict-readable-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {},
+      restrictOnlyFeatures: {
+        remote_access: { ...restriction({ webrtcDesktop: false }), featureLinkId: 'link-kiosk', deviceOrgId: 'org-1' },
+      },
+      inheritanceChain: [],
+    } as any);
+
+    const resolved = await resolveRemoteAccessForDevice(deviceId);
+    expect(resolved.restriction).toMatchObject({ unreadable: false });
+    expect(reportInvalidStoredSettings).not.toHaveBeenCalled();
+  });
+
+  it('ships the restricted clipboard and lifetime to the desktop session', async () => {
+    const deviceId = `test-device-restrict-desktop-${Date.now()}`;
+    vi.mocked(resolveEffectiveConfig).mockResolvedValueOnce({
+      deviceId,
+      features: {},
+      restrictOnlyFeatures: {
+        remote_access: restriction({ clipboardViewerToHost: false, idleTimeoutMinutes: 10, maxSessionDurationHours: 2 }),
+      },
+      inheritanceChain: [],
+    } as any);
+
+    const policy = await resolveDesktopSessionPolicy(deviceId);
+    expect(policy.clipboard.viewerToHost).toBe(false);
+    expect(policy.idleTimeoutMinutes).toBe(10);
+    expect(policy.maxSessionDurationHours).toBe(2);
   });
 });
 

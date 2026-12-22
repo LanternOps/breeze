@@ -3,13 +3,13 @@ package backup
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/objectkey"
 )
 
@@ -300,7 +300,7 @@ func (v *VaultManager) checkSnapshotDirectories(snapshotID string, primaryItems 
 
 // readVaultManifest reads one vault manifest with its references.
 func (v *VaultManager) readVaultManifest(key, id string) (*vaultManifest, error) {
-	tmpPath, cleanup, err := v.downloadVaultManifest(key)
+	tmpPath, cleanup, err := v.downloadVaultManifest(key, id)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (v *VaultManager) readVaultManifest(key, id string) (*vaultManifest, error)
 // scanVaultManifest reads one vault manifest, passing each reference to visit
 // (see scanManifestReferences), and returns its timestamp.
 func (v *VaultManager) scanVaultManifest(key, id string, visit func(string, objectkey.Parsed)) (time.Time, error) {
-	tmpPath, cleanup, err := v.downloadVaultManifest(key)
+	tmpPath, cleanup, err := v.downloadVaultManifest(key, id)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -319,19 +319,17 @@ func (v *VaultManager) scanVaultManifest(key, id string, visit func(string, obje
 	return scanManifestReferences(tmpPath, id, visit)
 }
 
-func (v *VaultManager) downloadVaultManifest(key string) (string, func(), error) {
-	tmp, err := os.CreateTemp("", "vault-retention-manifest-*.json")
+func (v *VaultManager) downloadVaultManifest(key, id string) (string, func(), error) {
+	source, err := manifestsource.OpenManifest(v.vault, id, runManifestOptions(v.scratch, key, nil))
 	if err != nil {
-		return "", nil, fmt.Errorf("temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	_ = tmp.Close()
-	cleanup := func() { _ = os.Remove(tmpPath) }
-	if err := v.vault.Download(key, tmpPath); err != nil {
-		cleanup()
 		return "", nil, err
 	}
-	return tmpPath, cleanup, nil
+	file, err := source.File()
+	if err != nil {
+		source.Close()
+		return "", nil, err
+	}
+	return file.Name(), source.Close, nil
 }
 
 func sortedKeys(set map[string]struct{}) []string {

@@ -1011,6 +1011,52 @@ describe('terminal logout transition admission', () => {
   });
 });
 
+describe('terminal logout on an already-retired binding (#13567)', () => {
+  it('admits a retired C1 without reopening it and returns the same deterministic C2', async () => {
+    const retired = seedTransition(browser(), {
+      state: 'retired',
+      generation: 2,
+      retiredAt: new Date(harness.now),
+    });
+    const before = { ...retired };
+
+    const seen: string[] = [];
+    const replacement = await withTerminalLogoutTransition(browser(), async (mutation) => {
+      seen.push(mutation.transition.state);
+      // C2 is already public (the winner returned it), so it must be locked
+      // before the caller takes any user/family lock, as a login on C2 does.
+      expect([...harness.rows.values()].filter((row) => row.state === 'active')).toHaveLength(1);
+      await expect(mutation.markLogoutPending({
+        logoutId: '20000000-0000-4000-8000-000000000009',
+        nonceDigest: 'f'.repeat(64),
+        expiresAt: new Date(harness.now.getTime() + 60_000),
+      })).rejects.toBeInstanceOf(AuthIssuanceCapabilityError);
+      return mutation.retireWithSuccessor();
+    });
+
+    expect(seen).toEqual(['retired']);
+    expect(harness.rows.get(retired.id)).toEqual(before);
+    expect(replacement.value).not.toBe(C1);
+    // The successor a concurrent winner installed — rotation derives the same one.
+    await expect(rotateExpiredBinding(browser())).resolves.toEqual(replacement);
+    expect([...harness.rows.values()].filter((row) => row.state === 'active')).toHaveLength(1);
+  });
+
+  it('still refuses a logout-pending C1', async () => {
+    seedTransition(browser(), {
+      state: 'logout_pending',
+      generation: 2,
+      logoutId: '20000000-0000-4000-8000-000000000008',
+      completionNonceDigest: 'e'.repeat(64),
+      logoutExpiresAt: new Date(harness.now.getTime() + 60_000),
+    });
+    const callback = vi.fn();
+    await expect(withTerminalLogoutTransition(browser(), callback))
+      .rejects.toBeInstanceOf(AuthIssuanceCapabilityError);
+    expect(callback).not.toHaveBeenCalled();
+  });
+});
+
 describe('terminal logout completion', () => {
   const logoutId = '20000000-0000-4000-8000-000000000005';
   const nonce = 'f1'.repeat(32);

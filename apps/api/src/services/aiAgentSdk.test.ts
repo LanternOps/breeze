@@ -163,6 +163,8 @@ vi.mock('./aiAgentSdkTools', () => ({
     browse_device_event_log: 1,
     // #4883: the handler behind script builder's `execute_script_on_device`.
     run_script: 3,
+    // #14795: `remove` reaches Tier 3 via its action (stubbed through checkGuardrails); the card lists its devices.
+    manage_software_inventory: 1,
     // Network-isolation W13 (#10101): four-eyes release.
     release_containment: 3,
     // W16 PR A (#6786): the launch tools, and a control that also names an org.
@@ -343,6 +345,13 @@ vi.mock('./actionIntents/approvalCardContext', async (importOriginal) => {
   };
 });
 
+// #14795: the chat card's removal device list (resolved under the caller's reach; real-Postgres proof in
+// softwareRemovalApprovalDevices.integration.test.ts).
+const mockResolveCallerRemovalDeviceList = vi.fn();
+vi.mock('./approvals/removalDeviceList', () => ({
+  resolveCallerRemovalDeviceList: async (...args: unknown[]) => (await mockResolveCallerRemovalDeviceList(...args)) ?? null,
+}));
+
 vi.mock('./sentry', () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
@@ -437,6 +446,9 @@ function makeActiveSession(overrides: Record<string, unknown> = {}) {
     eventBus: { publish: vi.fn() },
     abortController: new AbortController(),
     activePlanId: null,
+    // The approval request a 'plan-1' plan was approved on, at medium risk
+    // (a Tier 2 step). Applies only while activePlanId is 'plan-1'.
+    planApproval: { planId: 'plan-1', executionId: 'exec-plan-1', approvalRequestId: 'req-plan-1', riskTier: 'medium', approved: true },
     approvedPlanSteps: new Map(),
     currentPlanStepIndex: 0,
     toolUseIdQueue: ['tool-use-1'],
@@ -2194,7 +2206,7 @@ describe('createSessionPreToolUse', () => {
         reason: 'Execute command',
         orgId: 'org-1',
       }));
-      // The ledger row is stamped with the intent id so handleApproval can
+      // The ledger row is stamped with the intent id so the chat decision can
       // detect it's intent-backed (CRITICAL-3).
       expect(mockSet).toHaveBeenCalledWith({ intentId: 'intent-1' });
       expect(session.eventBus.publish).toHaveBeenCalledWith(expect.objectContaining({
@@ -2256,6 +2268,42 @@ describe('createSessionPreToolUse', () => {
       expect(published.ticketContext).toEqual(ticketContext);
       const intentArgs = mockCreateActionIntent.mock.calls[0]![1] as { reason: string };
       expect(intentArgs.reason).toBe('Post PUBLIC comment on ticket #2aad0601... (customer-visible; emails the requester)');
+    });
+
+    it('sends the removal device list, read under the call\'s own reach, on the approval card (#14795)', async () => {
+      vi.mocked(checkGuardrails).mockReturnValue({
+        allowed: true,
+        tier: 3,
+        requiresApproval: true,
+        description: 'Manage software inventory: remove',
+      } as any);
+      const deviceList = {
+        orgName: 'Acme Dental', total: 2, notViewable: 1, notFound: 0,
+        devices: [{ id: '8f14580d-1111-4222-8333-444455556666', displayName: 'Front desk', hostname: 'fd-01' }],
+      };
+      mockResolveCallerRemovalDeviceList.mockResolvedValue(deviceList);
+      mockInsertReturning({ id: 'exec-r' });
+      mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-r', approvalRequestIds: ['appr-r'] }));
+      mockWaitForIntentDecision.mockResolvedValue('rejected');
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+      } as any);
+      const session = makeActiveSession({ approvalMode: 'auto_approve' });
+      const input = {
+        action: 'remove', orgId: session.orgId, softwareName: 'Zoom',
+        deviceIds: ['8f14580d-1111-4222-8333-444455556666', '9a14580d-1111-4222-8333-444455556666'],
+      };
+
+      await createSessionPreToolUse(session)('manage_software_inventory', input);
+
+      expect(mockResolveCallerRemovalDeviceList).toHaveBeenCalledWith(
+        'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
+      );
+      expect(publishedApprovalRequired(session).deviceList).toEqual(deviceList);
+      // The impact line rides on the card too, so the count survives a list that could not be loaded.
+      // As its own sentence after the headline (the headline has no closing punctuation).
+      expect(publishedApprovalRequired(session).description)
+        .toBe('Manage software inventory: remove. Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.');
     });
 
     it('names the device by its display name on the approval card', async () => {
@@ -3947,6 +3995,7 @@ describe('createSessionPreToolUse', () => {
       approvalMode: 'action_plan',
       auditSnapshot: {},
       activePlanId: 'plan-live-deny',
+      planApproval: { planId: 'plan-live-deny', executionId: 'exec-plan', approvalRequestId: 'req-plan', riskTier: 'medium', approved: true },
       approvedPlanSteps: new Map([[0, { toolName: 'take_screenshot', input: { deviceId: 'd-1' } }]]),
     });
 
@@ -6759,6 +6808,14 @@ describe('intentCreationRefusal — device-group run_script refusals', () => {
     expect(text).not.toContain('target_absent');
     expect(text).not.toContain('Failed to create approval record');
     expect(intentCreationRefusal('manage_ai_agent_schedules', {}, refusal('effect_digest_unresolvable', 'x'))).toBe('Failed to create approval record');
+  });
+
+  // #12956 W03a (review B-1): a Wisp promotion is requested only on the Impact
+  // page; the person is told where, not that something failed.
+  it('a Wisp promotion filed from chat says where it is requested', () => {
+    const message = 'A Wisp promotion is requested by a person on the Breeze AI Impact page.';
+    expect(intentCreationRefusal('manage_ai_agents', { lane: 'wisp' }, refusal('wisp_promotion_route_only', message)))
+      .toBe(`wisp_promotion_route_only: ${message}`);
   });
 
   it('keeps the generic message for any other code or tool', () => {

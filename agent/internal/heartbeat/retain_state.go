@@ -141,14 +141,7 @@ func (h *Heartbeat) applyHelperAndRemoteManagement(resp *HeartbeatResponse) {
 	}
 	h.handleHelperEnabled(resp.HelperEnabled)
 	if resp.HelperSettings != nil {
-		h.helperMgr.Apply(&helper.Settings{
-			Enabled:            resp.HelperSettings.Enabled,
-			ShowOpenPortal:     resp.HelperSettings.ShowOpenPortal,
-			ShowDeviceInfo:     resp.HelperSettings.ShowDeviceInfo,
-			ShowRequestSupport: resp.HelperSettings.ShowRequestSupport,
-			PortalUrl:          resp.HelperSettings.PortalUrl,
-			Branding:           resp.HelperSettings.Branding,
-		})
+		h.helperMgr.Apply(helperSettingsFromResponse(resp.HelperSettings))
 		// LifecycleMode is a sessionbroker concern, not an Assist setting, so it
 		// bypasses helperMgr and drives the lifecycle manager directly. Idempotent
 		// and cheap — the manager no-ops when the resolved mode is unchanged.
@@ -197,4 +190,22 @@ func (h *Heartbeat) noteRetainStreak(r RetainState) {
 	noteRetainStreakFeature(&h.retainStreaks.pam, r.PAM, "pam")
 	noteRetainStreakFeature(&h.retainStreaks.helper, r.Helper, "helper")
 	noteRetainStreakFeature(&h.retainStreaks.remoteManagement, r.RemoteManagement, "remoteManagement")
+}
+
+// helperSettingsFromResponse maps the heartbeat's helper settings onto the
+// Assist manager's settings, field by field. LifecycleMode is not an Assist
+// setting (see applyHelperAndRemoteManagement).
+func helperSettingsFromResponse(s *HelperSettings) *helper.Settings {
+	return &helper.Settings{
+		Enabled:            s.Enabled,
+		ShowOpenPortal:     s.ShowOpenPortal,
+		ShowDeviceInfo:     s.ShowDeviceInfo,
+		ShowRequestSupport: s.ShowRequestSupport,
+		PortalUrl:          s.PortalUrl,
+		Branding:           s.Branding,
+		AssistantEnabled:   s.AssistantEnabled,
+		FirstTab:           s.FirstTab,
+		FirstRunNotice:     s.FirstRunNotice,
+		CustomLinks:        s.CustomLinks,
+	}
 }

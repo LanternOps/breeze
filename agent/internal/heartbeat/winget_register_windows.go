@@ -29,6 +29,7 @@ func (h *Heartbeat) registerSystemWinget() {
 			log.Info("winget provider registered (SYSTEM, machine scope + best-effort user scope)",
 				"version", res.Version, "userScopePass", userExec != nil)
 		}
+		h.attachPatchOutcomeSnapshots()
 	} else {
 		log.Info("winget provider not registered", "reason", res.Reason)
 	}

@@ -45,8 +45,9 @@ Returns `200 OK` if the API process is alive. This endpoint does not check backe
 Returns `200 OK` only when the database and Redis are reachable **and every
 queue consumer this process is required to run is attached and connected**.
 Returns `503 Service Unavailable` otherwise. Both paths are served by the same
-cached evaluator (default 5 s cache, 3 s per-probe timeout; the two are clamped
-so a failure or recovery is visible within 10 s). Both are tunable — see
+cached evaluator (default 4 s cache, 3 s per-probe timeout, and twice that for
+the database probe; the cache is clamped so a failure or recovery is visible
+within 10 s). Both are tunable — see
 [`READINESS_CACHE_TTL_MS` and `READINESS_PROBE_TIMEOUT_MS`](/deploy/environment/#readiness-probe-tuning) —
 though the defaults suit every deployment we know of.
 
@@ -187,7 +188,7 @@ backend breeze_api
 
 ## Docker Health Checks
 
-Every container in the Breeze production stack has a built-in health check. Docker (and Docker Compose) use these to determine container status and trigger restarts.
+Every container in the Breeze production stack except Loki has a built-in health check. Docker (and Docker Compose) use these to determine container status and trigger restarts.
 
 | Container | Check Command | Interval | Start Period |
 |---|---|---|---|
@@ -199,7 +200,7 @@ Every container in the Breeze production stack has a built-in health check. Dock
 | Prometheus | `wget http://localhost:9090/-/healthy` | 30s | 10s |
 | Grafana | `wget http://localhost:3000/api/health` | 30s | 30s |
 | Alertmanager | `wget http://localhost:9093/-/healthy` | 30s | 10s |
-| Loki | `wget http://localhost:3100/ready` | 30s | 10s |
+| Loki | None: the image has no HTTP client. `scripts/ops/verify-monitoring.sh` checks `/ready` from the host. | | |
 
 Check container health status at any time:
 

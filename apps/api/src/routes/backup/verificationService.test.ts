@@ -522,6 +522,47 @@ describe('backup verification service', () => {
     expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(409);
   });
 
+  it('answers a device whose organization or partner is not active as its own 409 refusal, not as an enqueue failure', async () => {
+    const { BackupVerificationDispatchError, BackupVerificationTenantInactiveError } = await import('./verificationService');
+    const { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } = await import('../../services/tenantWorkEligibility');
+    const priorCount = backupVerifications.length;
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
+      error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+      refusal: 'tenant_inactive',
+    });
+
+    const err = await runBackupVerification({
+      orgId: 'org-123',
+      deviceId: 'dev-001',
+      verificationType: 'integrity',
+      source: 'test'
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BackupVerificationTenantInactiveError);
+    expect(err).toBeInstanceOf(BackupVerificationDispatchError);
+    expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(409);
+    expect((err as Error).message).toBe(TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE);
+    expect(recordBackupDispatchFailure).not.toHaveBeenCalled();
+    expect(backupVerifications.length).toBe(priorCount);
+  });
+
+  it('keeps counting any other queue failure as an enqueue failure with its 502', async () => {
+    const { BackupVerificationDispatchError, BackupVerificationTenantInactiveError } = await import('./verificationService');
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ error: 'Failed to queue command' });
+
+    const err = await runBackupVerification({
+      orgId: 'org-123',
+      deviceId: 'dev-001',
+      verificationType: 'integrity',
+      source: 'test'
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BackupVerificationDispatchError);
+    expect(err).not.toBeInstanceOf(BackupVerificationTenantInactiveError);
+    expect((err as InstanceType<typeof BackupVerificationDispatchError>).statusCode).toBe(502);
+    expect(recordBackupDispatchFailure).toHaveBeenCalledWith('backup_verification', 'enqueue_failed');
+  });
+
   it('does not let a manual source string select scheduled system authority', async () => {
     vi.mocked(queueCommandForExecution).mockResolvedValueOnce({
       command: { id: 'cmd-manual-source', status: 'sent' } as any,
@@ -540,6 +581,22 @@ describe('backup verification service', () => {
     const index = backupVerifications.findIndex((row) => row.id === verification.id);
     if (index >= 0) backupVerifications.splice(index, 1);
     verificationOrgById.delete(verification.id);
+  });
+
+  it('identifies a snapshot removed after scheduling without queuing a command', async () => {
+    const { BackupVerificationSnapshotUnavailable } = await import('./verificationService');
+    const job = backupJobs.find(row => row.id === 'job-001')!;
+    const original = job.snapshotId;
+    try {
+      job.snapshotId = 'removed';
+      await expect(runScheduledBackupVerification({
+        orgId: 'org-123', deviceId: job.deviceId, backupJobId: job.id,
+        verificationType: 'integrity', source: 'post-backup-integrity-check',
+      })).rejects.toBeInstanceOf(BackupVerificationSnapshotUnavailable);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    } finally {
+      job.snapshotId = original;
+    }
   });
 
   it('captures fixed scheduler authority and gates current device/snapshot lineage before dispatch', async () => {
@@ -900,6 +957,20 @@ describe('timeoutStaleVerifications', () => {
 
 describe('toVerificationListItem', () => {
   const base = { id: 'v1', status: 'failed' } as any;
+
+  it('separates live checks from passed files even after repeated projection', () => {
+    const live = toVerificationListItem({ ...base, status: 'running', filesVerified: 42 });
+    expect(toVerificationListItem(live)).toMatchObject({ filesChecked: 42, filesVerified: 0 });
+    expect(toVerificationListItem({ ...base, filesVerified: 9 })).not.toHaveProperty('filesChecked');
+  });
+
+  it('keeps listed-file scope without leaking agent details or changing ordinary rows', () => {
+    const scope = { coverageKind: 'seed_checkpoint', scope: 'listed files only' };
+    const passed = { ...base, status: 'passed' };
+    expect(toVerificationListItem({ ...passed, details: { ...scope, commandId: 'private', files: ['secret'] } }).details)
+      .toStrictEqual(scope);
+    expect(toVerificationListItem({ ...passed, details: { scope: 'private', coverageKind: 'other' } }).details).toBeNull();
+  });
 
   it('exposes only a bounded failure reason for failed rows', () => {
     const out = toVerificationListItem({

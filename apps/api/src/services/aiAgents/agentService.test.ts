@@ -137,6 +137,11 @@ vi.mock('./managedAutomation', () => ({
 }));
 
 vi.mock('../auditService', () => ({ createAuditLog: state.audit }));
+// #12951 — switching an agent off stops its live runs once the write commits.
+// `agentWasSwitchedOff` (agentSwitchOff.ts) stays REAL — it is the rule under test here; the
+// post-commit sweep itself is covered in aiAgentRunStop.integration.test.ts.
+const scheduleStopRunsOfSwitchedOffAgent = vi.hoisted(() => vi.fn());
+vi.mock('./runStop', () => ({ scheduleStopRunsOfSwitchedOffAgent }));
 vi.mock('./scheduleService', () => ({ ensureDefaultPatchSchedule: state.ensureDefaultPatchSchedule }));
 vi.mock('../eventBus', () => ({ getEventBus: () => ({ publish: state.publish }) }));
 // W05 (#7603) / W08 (#7606): a policy binds by offering id, judged for the
@@ -174,6 +179,7 @@ import {
   InvalidSupervisedActionKeysError,
   ModeNotAllowedForKindError,
   SupervisedKeysGrantOnlyError,
+  UnknownToolCapabilityError,
   UnsupportedAgentModeError,
   assertOrgRowSupervisedKeysGrantOnly,
   createAgent,
@@ -991,6 +997,44 @@ describe('agent mutations', () => {
     expect(state.setManagedAutomationEnabled).toHaveBeenCalledWith('a1', false);
   });
 
+  it('#12951: disabling an agent schedules the stop of its live runs, naming the person', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = { ...storedRow, enabled: false, disabledAt: new Date() };
+
+    await disableAgent(auth(), 'a1');
+
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledTimes(1);
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'a1', orgId: 'o1', partnerId: null, kind: storedRow.kind }),
+      { userId: 'u1', email: 'u@x' },
+    );
+  });
+
+  it.each([
+    ['enabled → false', { enabled: false }],
+    ["mode → 'off'", { mode: 'off' }],
+  ])('#12951: switching an agent off by PATCH (%s) schedules the stop of its live runs', async (_label, patch) => {
+    state.currentRow = { ...storedRow, kind: 'triage' };
+    state.returnedRow = { ...storedRow, kind: 'triage', ...patch };
+
+    await updateAgent(auth(), 'a1', patch as never);
+
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledTimes(1);
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'a1', kind: 'triage' }),
+      { userId: 'u1', email: 'u@x' },
+    );
+  });
+
+  it('#12951: an edit that leaves the agent live stops nothing', async () => {
+    state.currentRow = { ...storedRow, kind: 'triage' };
+    state.returnedRow = { ...storedRow, kind: 'triage', name: 'Renamed' };
+
+    await updateAgent(auth(), 'a1', { name: 'Renamed' });
+
+    expect(scheduleStopRunsOfSwitchedOffAgent).not.toHaveBeenCalled();
+  });
+
   it('syncs a renamed agent to its managed automation', async () => {
     state.currentRow = { ...storedRow, kind: 'triage' };
     state.returnedRow = { ...storedRow, kind: 'triage', name: 'Renamed' };
@@ -1465,5 +1509,100 @@ describe('research create pinning: offeringId (final fix F6)', () => {
       ...createInput, kind: 'research', mode: 'act', name: 'Org research', offeringId: 'opus',
     } as never);
     expect(bindAgentOffering).toHaveBeenCalledWith({ orgId: 'o1', partnerId: null }, null, { userId: 'u1' });
+  });
+});
+
+describe('toolCapabilitiesChosen write path (agent tool grants W2, #13236)', () => {
+  it('create stores the sorted, de-duplicated list', async () => {
+    state.returnedRow = storedRow;
+    await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, toolCapabilitiesChosen: ['tickets', 'alerts_monitoring', 'tickets'],
+    } as never);
+    expect(state.insertedValues?.toolCapabilitiesChosen).toEqual(['alerts_monitoring', 'tickets']);
+  });
+
+  it('create with the schema default [] stores []', async () => {
+    state.returnedRow = storedRow;
+    await createAgent(auth(), { orgId: 'o1', partnerId: null }, { ...createInput, toolCapabilitiesChosen: [] } as never);
+    expect(state.insertedValues?.toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('create with an id not in AGENT_CAPABILITIES throws UnknownToolCapabilityError before any write', async () => {
+    state.returnedRow = storedRow;
+    const err = await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, toolCapabilitiesChosen: ['tickets', 'no_such_capability', 'also_unknown'],
+    } as never).catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownToolCapabilityError);
+    expect((err as UnknownToolCapabilityError).code).toBe('unknown_tool_capability');
+    expect((err as UnknownToolCapabilityError).unknown).toEqual(['also_unknown', 'no_such_capability']);
+    expect(state.insertedValues).toBeNull();
+  });
+
+  it('update without the field puts no toolCapabilitiesChosen key in .set()', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { name: 'Renamed' });
+    expect(state.updatedValues).not.toBeNull();
+    expect('toolCapabilitiesChosen' in (state.updatedValues as object)).toBe(false);
+  });
+
+  it('update with [] clears, and with ids stores them sorted and de-duplicated', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: [] });
+    expect(state.updatedValues?.toolCapabilitiesChosen).toEqual([]);
+    await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets', 'network', 'tickets'] });
+    expect(state.updatedValues?.toolCapabilitiesChosen).toEqual(['network', 'tickets']);
+  });
+
+  it('update with an unknown id throws UnknownToolCapabilityError before any write', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    const err = await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['bogus'] }).catch((e) => e);
+    expect(err).toBeInstanceOf(UnknownToolCapabilityError);
+    expect((err as UnknownToolCapabilityError).unknown).toEqual(['bogus']);
+    expect(state.updatedValues).toBeNull();
+  });
+
+  it('a metadata-only update never reaches the allowlist column', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = storedRow;
+    await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets'] });
+    expect(state.updatedValues?.toolCapabilitiesChosen).toEqual(['tickets']);
+    expect('toolAllowlist' in (state.updatedValues as object)).toBe(false);
+  });
+
+  it('research create stores [] whatever was sent', async () => {
+    state.returnedRow = { ...storedRow, kind: 'research' };
+    await createAgent(auth(), { orgId: 'o1', partnerId: null }, {
+      ...createInput, kind: 'research', mode: 'act', name: 'Org research', toolCapabilitiesChosen: ['tickets'],
+    } as never);
+    expect(state.insertedValues?.toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('research PATCH carrying the field is refused by its existing guard', async () => {
+    const research = {
+      ...storedRow, orgId: null, partnerId: 'p1', kind: 'research', mode: 'act', toolAllowlist: [],
+      recipients: { userIds: [], roleIds: [] }, createdBy: null, provisionedBy: 'system:remediation_research',
+    };
+    state.currentRow = research;
+    state.returnedRow = research;
+    const err = await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets'] }).catch((e) => e);
+    expect(err).toBeInstanceOf(ResearchAgentEditError);
+    expect((err as ResearchAgentEditError).fields).toEqual(['toolCapabilitiesChosen']);
+    expect(state.updatedValues).toBeNull();
+  });
+
+  it('troubleshoot PATCH carrying the field is refused by its existing guard', async () => {
+    const troubleshoot = {
+      ...storedRow, orgId: null, partnerId: 'p1', kind: 'troubleshoot', mode: 'shadow', toolAllowlist: [],
+      createdBy: null, provisionedBy: 'system:troubleshoot',
+    };
+    state.currentRow = troubleshoot;
+    state.returnedRow = troubleshoot;
+    const err = await updateAgent(auth(), 'a1', { toolCapabilitiesChosen: ['tickets'] }).catch((e) => e);
+    expect(err).toBeInstanceOf(TroubleshootAgentEditError);
+    expect((err as TroubleshootAgentEditError).fields).toEqual(['toolCapabilitiesChosen']);
+    expect(state.updatedValues).toBeNull();
   });
 });

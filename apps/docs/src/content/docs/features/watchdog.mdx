@@ -82,7 +82,7 @@ FAILOVER ───ipc connected────→ MONITORING
 </Aside>
 
 <Aside type="caution">
-  Because the watchdog restarts an agent that stays down past its standby window, `breeze-agent service stop` is **temporary** while the watchdog is installed — the agent comes back after the standby grace period. To stop the agent durably, stop or uninstall the watchdog as well.
+  Because the watchdog restarts an agent that stays down past its standby window, `breeze-agent service stop` is **temporary** while the watchdog is installed — the agent comes back after the standby grace period. To stop the agent durably, stop or uninstall the watchdog as well. Breeze does not block a local administrator from stopping or removing the agent.
 </Aside>
 
 <Aside type="note" title="Known wrinkle on Linux">

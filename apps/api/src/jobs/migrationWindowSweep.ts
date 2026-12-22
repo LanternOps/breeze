@@ -15,8 +15,10 @@
  *
  * Each close is its own system transaction holding the window FOR UPDATE.
  * A write that arrives between a closing condition and the sweep is refused
- * by the write-time check (wave 1b), so the sweep's delay never extends a
- * window. There is no enable flag: closing is what bounds a window.
+ * by the write-time check (wave 1b; services/ticketImport/windowLock.ts),
+ * which checks every condition above, the opener's partner-wide membership
+ * and role grants included, so the sweep's delay never extends a window.
+ * There is no enable flag: closing is what bounds a window.
  */
 
 import { Queue, Worker, Job } from 'bullmq';

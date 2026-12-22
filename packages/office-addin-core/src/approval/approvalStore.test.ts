@@ -173,6 +173,23 @@ describe('ApprovalStore', () => {
       });
     });
 
+    it('a write received under Ask stays a card even if Auto is turned on while its preview builds', async () => {
+      let releasePreview!: () => void;
+      const buildPreview = vi.fn(
+        (_toolName: string, input: Record<string, unknown>) =>
+          new Promise<WritePreview>((resolve) => {
+            releasePreview = () => resolve(gridPreview([['']], (input.cells as string[][]) ?? [['hello']]));
+          }),
+      );
+      const { store, execute } = makeStore({ buildPreview });
+      const pending = store.enqueue(writeRequest('tu-ask-then-auto'));
+      store.setAutoApply(true);
+      releasePreview();
+      await pending;
+      expect(execute).not.toHaveBeenCalled();
+      expect(store.getPending().map((p) => p.toolUseId)).toEqual(['tu-ask-then-auto']);
+    });
+
     it('toggling back to Ask resumes parking writes', async () => {
       const { store } = makeStore();
       store.setAutoApply(true);
@@ -394,6 +411,33 @@ describe('ApprovalStore', () => {
       expect(postToolResult).not.toHaveBeenCalled();
     });
 
+    it('revertChange records why a refused undo did not run, so the panel can say so', async () => {
+      const buildPreview = vi.fn(async () => gridPreview([['original']], [['hello']]));
+      const execute = vi.fn<Execute>(async () => ({
+        status: 'success' as const,
+        output: { address: 'Sheet1!B2', rowsWritten: 1, columnsWritten: 1 },
+      }));
+      const { store } = makeStore({ buildPreview, execute });
+      await store.enqueue(writeRequest('tu-rev-refused'));
+      await store.apply('tu-rev-refused');
+      const id = store.getAppliedChanges()[0]!.id;
+      execute.mockResolvedValueOnce({
+        status: 'error' as const,
+        output: { error: 'The worksheet this change was proposed for no longer exists' },
+      });
+      const notified = vi.fn();
+      store.subscribe(notified);
+
+      await store.revertChange(id);
+
+      expect(store.getAppliedChanges()[0]).toMatchObject({
+        id,
+        reverted: false,
+        revertError: 'The worksheet this change was proposed for no longer exists',
+      });
+      expect(notified).toHaveBeenCalled();
+    });
+
     it('revertChange is a no-op for a non-revertible entry', async () => {
       const buildPreview = vi.fn(async (toolName: string) => ({
         kind: 'summary' as const,
@@ -432,5 +476,275 @@ describe('ApprovalStore', () => {
       await store.revertChange(id);
       expect(execute).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('ApprovalStore — discardPending', () => {
+  it('drops queued cards so a later Apply executes and posts nothing', async () => {
+    const { store, execute, postToolResult } = makeStore();
+    await store.enqueue(writeRequest('tu-a'));
+    store.discardPending();
+    expect(store.getPending()).toEqual([]);
+    await store.apply('tu-a');
+    expect(execute).not.toHaveBeenCalled();
+    expect(postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('does not post the result of an Apply that was still running when the conversation changed', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((r) => {
+      finish = r;
+    });
+    const execute: Execute = vi.fn(async () => {
+      await gate;
+      return { status: 'success' as const, output: { ok: true } };
+    });
+    const { store, postToolResult } = makeStore({ execute });
+    await store.enqueue(writeRequest('tu-b'));
+    const applying = store.apply('tu-b');
+    // The write is running when the conversation changes.
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+    store.discardPending();
+    finish();
+    await applying;
+    expect(postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('does not run an Apply whose target was still being confirmed when the conversation changed', async () => {
+    let release!: () => void;
+    const checking = new Promise<void>((r) => {
+      release = r;
+    });
+    const targetCheck = vi.fn(async () => {
+      await checking;
+      return null;
+    });
+    const { store, execute, postToolResult } = makeStore({
+      buildPreview: async () => ({ ...gridPreview([['']], [['hello']]), targetCheck }),
+    });
+    await store.enqueue(writeRequest('tu-chk'));
+    const applying = store.apply('tu-chk');
+    await vi.waitFor(() => expect(targetCheck).toHaveBeenCalledTimes(1));
+    store.discardPending();
+    release();
+    await applying;
+    expect(execute).not.toHaveBeenCalled();
+    expect(postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('does not report a preview failure that lands after the conversation changed', async () => {
+    let fail!: (err: Error) => void;
+    const building = new Promise<never>((_r, reject) => {
+      fail = reject;
+    });
+    const { store, postToolResult } = makeStore({ buildPreview: () => building });
+    const enqueuing = store.enqueue(writeRequest('tu-fail'));
+    store.discardPending();
+    fail(new Error('bad address'));
+    await enqueuing;
+    expect(postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a card whose preview finished after the conversation changed', async () => {
+    let finish!: (p: WritePreview) => void;
+    const building = new Promise<WritePreview>((r) => {
+      finish = r;
+    });
+    const { store } = makeStore({ buildPreview: () => building });
+    const enqueuing = store.enqueue(writeRequest('tu-late'));
+    store.discardPending();
+    finish(gridPreview([['']], [['hello']]));
+    await enqueuing;
+    expect(store.getPending()).toEqual([]);
+  });
+
+  describe('Auto-apply', () => {
+    it('does not run an automatic write whose target was still being confirmed when the conversation changed', async () => {
+      let release!: () => void;
+      const checking = new Promise<void>((r) => {
+        release = r;
+      });
+      const targetCheck = vi.fn(async () => {
+        await checking;
+        return null;
+      });
+      const { store, execute, postToolResult } = makeStore({
+        buildPreview: async () => ({ ...gridPreview([['']], [['hello']]), targetCheck }),
+      });
+      store.setAutoApply(true);
+      const enqueuing = store.enqueue(writeRequest('tu-auto-chk'));
+      await vi.waitFor(() => expect(targetCheck).toHaveBeenCalledTimes(1));
+      store.discardPending();
+      release();
+      await enqueuing;
+      expect(execute).not.toHaveBeenCalled();
+      expect(postToolResult).not.toHaveBeenCalled();
+    });
+
+    it('does not post the result of an automatic write still running when the conversation changed', async () => {
+      let finish!: () => void;
+      const gate = new Promise<void>((r) => {
+        finish = r;
+      });
+      const execute: Execute = vi.fn(async () => {
+        await gate;
+        return { status: 'success' as const, output: { ok: true } };
+      });
+      const { store, postToolResult } = makeStore({ execute });
+      store.setAutoApply(true);
+      const enqueuing = store.enqueue(writeRequest('tu-auto-run'));
+      await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+      store.discardPending();
+      finish();
+      await enqueuing;
+      expect(postToolResult).not.toHaveBeenCalled();
+    });
+  });
+
+  it('posts an Apply that finished before the conversation changed', async () => {
+    const { store, postToolResult } = makeStore();
+    await store.enqueue(writeRequest('tu-c'));
+    await store.apply('tu-c');
+    store.discardPending();
+    expect(postToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolUseId: 'tu-c', status: 'success' }));
+  });
+});
+
+describe('ApprovalStore — target captured at proposal time', () => {
+  function previewWithCheck(check: () => Promise<string | null>): WritePreview {
+    return { kind: 'summary', toolName: 'insert_text', target: 'selection', description: 'Insert', targetCheck: check };
+  }
+
+  it('refuses Apply when the target moved since the card was proposed, and asks for a new proposal', async () => {
+    const { store, execute, postToolResult } = makeStore({
+      buildPreview: async () => previewWithCheck(async () => 'The selection changed after this change was proposed.'),
+    });
+    await store.enqueue(writeRequest('tu-moved'));
+    await store.apply('tu-moved');
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(store.getAppliedChanges()).toEqual([]);
+    expect(postToolResult).toHaveBeenCalledTimes(1);
+    const posted = postToolResult.mock.calls[0]![0];
+    expect(posted).toMatchObject({ toolUseId: 'tu-moved', status: 'error' });
+    const error = (posted.output as { error: string }).error;
+    expect(error).toContain('The selection changed after this change was proposed.');
+    expect(error).toMatch(/nothing was changed/i);
+    expect(error).toMatch(/propose/i);
+  });
+
+  it('refuses Apply when the target check itself fails', async () => {
+    const { store, execute, postToolResult } = makeStore({
+      buildPreview: async () =>
+        previewWithCheck(async () => {
+          throw new Error('host unavailable');
+        }),
+    });
+    await store.enqueue(writeRequest('tu-err'));
+    await store.apply('tu-err');
+    expect(execute).not.toHaveBeenCalled();
+    expect(postToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolUseId: 'tu-err', status: 'error' }));
+  });
+
+  it('applies when the target is unchanged (honest path)', async () => {
+    const { store, execute, postToolResult } = makeStore({
+      buildPreview: async () => previewWithCheck(async () => null),
+    });
+    await store.enqueue(writeRequest('tu-same'));
+    await store.apply('tu-same');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(postToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolUseId: 'tu-same', status: 'success' }));
+  });
+
+  it('Auto-apply also refuses when the target moved while the preview was built', async () => {
+    const { store, execute, postToolResult } = makeStore({
+      buildPreview: async () => previewWithCheck(async () => 'The open email changed.'),
+    });
+    store.setAutoApply(true);
+    await store.enqueue(writeRequest('tu-auto'));
+    expect(execute).not.toHaveBeenCalled();
+    expect(postToolResult).toHaveBeenCalledWith(expect.objectContaining({ toolUseId: 'tu-auto', status: 'error' }));
+  });
+});
+
+describe('ApprovalStore — write pinned to the target captured at proposal', () => {
+  function pinnedPreview(): WritePreview {
+    return { ...gridPreview([['old']], [['hello']]), targetInput: { sheetId: 'sheet-id-1' } };
+  }
+
+  it('Apply executes against the pinned target, not whatever is current', async () => {
+    const { store, execute } = makeStore({ buildPreview: async () => pinnedPreview() });
+    await store.enqueue({ ...writeRequest('tu-pin'), input: { address: 'B2', cells: [['hello']], sheetId: 'other' } });
+    await store.apply('tu-pin');
+    expect(execute).toHaveBeenCalledWith('write_range', {
+      address: 'B2',
+      cells: [['hello']],
+      sheetId: 'sheet-id-1',
+    });
+  });
+
+  it('Auto-apply executes against the pinned target too', async () => {
+    const { store, execute } = makeStore({ buildPreview: async () => pinnedPreview() });
+    store.setAutoApply(true);
+    await store.enqueue(writeRequest('tu-pin-auto'));
+    expect(execute).toHaveBeenCalledWith('write_range', {
+      address: 'B2',
+      cells: [['hello']],
+      sheetId: 'sheet-id-1',
+    });
+  });
+
+  it('Revert writes the before-grid back to the same pinned target', async () => {
+    const { store, execute } = makeStore({ buildPreview: async () => pinnedPreview() });
+    await store.enqueue(writeRequest('tu-pin-rev'));
+    await store.apply('tu-pin-rev');
+    const change = store.getAppliedChanges()[0]!;
+    await store.revertChange(change.id);
+    expect(execute).toHaveBeenLastCalledWith('write_range', {
+      address: 'Sheet1!B2',
+      cells: [['old']],
+      sheetId: 'sheet-id-1',
+    });
+  });
+});
+
+describe('ApprovalStore — Auto-apply switched off', () => {
+  it('a write accepted under Auto but not yet run when Auto is switched off is not run, and the model is told', async () => {
+    let release!: () => void;
+    const checking = new Promise<void>((r) => {
+      release = r;
+    });
+    const targetCheck = vi.fn(async () => {
+      await checking;
+      return null;
+    });
+    const { store, execute, postToolResult } = makeStore({
+      buildPreview: async () => ({ ...gridPreview([['']], [['hello']]), targetCheck }),
+    });
+    store.setAutoApply(true);
+    const enqueuing = store.enqueue(writeRequest('tu-off'));
+    await vi.waitFor(() => expect(targetCheck).toHaveBeenCalledTimes(1));
+    store.setAutoApply(false);
+    release();
+    await enqueuing;
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(store.getAppliedChanges()).toEqual([]);
+    expect(postToolResult).toHaveBeenCalledTimes(1);
+    const posted = postToolResult.mock.calls[0]![0];
+    expect(posted).toMatchObject({ toolUseId: 'tu-off', status: 'error' });
+    const error = (posted.output as { error: string }).error;
+    expect(error).toMatch(/approval/i);
+    expect(error).toMatch(/nothing was changed/i);
+    expect(error).toMatch(/propose/i);
+  });
+
+  it('a write that arrives after Auto is switched off waits for a click (honest path)', async () => {
+    const { store, execute } = makeStore();
+    store.setAutoApply(true);
+    store.setAutoApply(false);
+    await store.enqueue(writeRequest('tu-ask'));
+    expect(execute).not.toHaveBeenCalled();
+    expect(store.getPending()).toHaveLength(1);
   });
 });

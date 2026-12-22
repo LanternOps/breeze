@@ -180,7 +180,9 @@ export async function applyProposalInTx(tx: DbExecutor, proposal: EquivalencePro
       if (!monitor) {
         monitor = await createMonitorDefinition({ ...proposed, ownerScope: policy.orgId ? 'organization' : 'partner',
           orgId: policy.orgId ?? undefined, recurrenceActions: [], pauseResponsesOnEscalation: true,
-        } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: policy.partnerId ?? auth.partnerId }, {}, tx);
+        } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: policy.partnerId ?? auth.partnerId },
+        // The converted source's own channels, carried over.
+        { heldDeliveryChannelIds: proposed.deliveryChannelIds }, tx);
         visibleDefinitions.push(monitor);
         monitorsCreated++;
       }

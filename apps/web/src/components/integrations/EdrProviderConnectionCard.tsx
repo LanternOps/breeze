@@ -106,8 +106,15 @@ function StreamRow({
         )}
       </div>
       <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-        <span data-testid={`${testId}-last`}>
-          {lastAt ? t("edrProviders.lastSync", { relative: formatRelativeTime(lastAt) }) : t("edrProviders.neverSynced")}
+        <span
+          data-testid={`${testId}-last`}
+          className={!lastAt && lastStatus === "error" ? "text-destructive" : undefined}
+        >
+          {lastAt
+            ? t("edrProviders.lastSync", { relative: formatRelativeTime(lastAt) })
+            : lastStatus === "error"
+              ? t("edrProviders.neverSyncedFailed") // a failed first sync, not a neutral "never" (#13360)
+              : t("edrProviders.neverSynced")}
         </span>
         {lastStatus && (
           <span data-testid={`${testId}-status`}>{t(/* i18n-dynamic */ `edrProviders.syncStatus.${lastStatus}`)}</span>

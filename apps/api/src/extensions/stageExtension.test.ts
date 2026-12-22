@@ -7,6 +7,7 @@ import type {
 } from '@breeze/extension-sdk';
 import { defaultStageExtension } from './stageExtension';
 import { ExtensionContributionRegistry } from './contributionRegistry';
+import { DbPoolAcquireTimeoutError } from '../db/prologueDeadline';
 
 describe('defaultStageExtension (v1 contract)', () => {
   const defaultTenancy = {
@@ -112,5 +113,34 @@ describe('defaultStageExtension (v1 contract)', () => {
     };
     await defaultStageExtension(module, makeManifest(), new ExtensionContributionRegistry());
     await expect(captured!.tenancy.installedOrgs()).rejects.toThrow(/server-scoped/);
+  });
+
+  // #13222: an extension's onError replaces the host's on its routes, so the
+  // context hands it the host's database 503s.
+  it('runtime context errorResponse gives the host database 503s and declines anything else', async () => {
+    let captured: ExtensionRuntimeContext | undefined;
+    const module: BreezeExtensionV1 = {
+      register: (_registrar, context) => { captured = context; },
+    };
+    await defaultStageExtension(module, makeManifest(), new ExtensionContributionRegistry());
+    const errors: Record<string, Error> = {
+      saturated: new DbPoolAcquireTimeoutError({ contextLabel: 'test', elapsedMs: 5000, timeoutMs: 5000 }),
+      timedOut: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+      other: new Error('connection reset'),
+    };
+    const app = new Hono();
+    app.get('/:kind', (c) => { throw errors[c.req.param('kind')]; });
+    app.onError((error, c) => captured!.errorResponse?.(error, c) ?? c.json({ error: 'fallback' }, 500));
+
+    const saturated = await app.request('/saturated');
+    expect(saturated.status).toBe(503);
+    expect(saturated.headers.get('retry-after')).toMatch(/^\d+$/);
+    expect(await saturated.json()).toMatchObject({ code: 'DB_POOL_SATURATED' });
+
+    const timedOut = await app.request('/timedOut');
+    expect(timedOut.status).toBe(503);
+    expect(await timedOut.json()).toMatchObject({ code: 'DB_STATEMENT_TIMEOUT' });
+
+    expect((await app.request('/other')).status).toBe(500);
   });
 });

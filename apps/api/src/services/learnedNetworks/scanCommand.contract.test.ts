@@ -28,6 +28,7 @@ const CLASSES: Record<string, Class> = {
   'routes/agents/commands.ts': { kind: 'paired' },
   'services/partnerTrust.ts': { kind: 'paired' },
   'services/commandOfflinePolicy.ts': { kind: 'paired' },
+  'services/commandReconcilePolicy.ts': { kind: 'paired' },
   'services/aiToolsNetwork.ts': AI_TOOL('the tool definition and aiExecuteCommand\'s tool-name argument'),
   'services/aiAgentSdkTools.ts': AI_TOOL('tier and SDK registration'),
   'services/aiToolStandingVerbs.ts': AI_TOOL('standing verb'),

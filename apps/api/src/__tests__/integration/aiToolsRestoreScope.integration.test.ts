@@ -18,7 +18,7 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 
@@ -255,6 +255,12 @@ describe('AI restore tools — org binding and cross-site permission', () => {
   beforeEach(async () => {
     vi.mocked(aiQueueCommandForExecution).mockClear();
     await clearPermissionCache();
+    // restore_as_vm's Hyper-V engine is a hidden feature (backup_vm_restore_new); preview it here.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe.each(RESTORE_CASES)('$tool', ({ tool, input }) => {

@@ -1,10 +1,9 @@
 import TopologyEntry from '../topology/TopologyEntry';
+import type { FeatureKey } from "@breeze/shared";
 import { useState, useEffect, useReducer, useRef, useCallback, type ReactNode } from "react";
+import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
 import { eventLogFilterFromHash, type EventLogFilter } from "@/lib/deviceEventLogLink";
-import { usePermissions } from "@/lib/permissions";
-import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
-import DeviceChatPanel from "../endpointMessages/DeviceChatPanel";
 import { fetchWithAuth } from "../../stores/auth";
 import {
   Monitor,
@@ -38,11 +37,10 @@ import {
   Cloud,
   History,
   Bot,
-  MessageSquare,
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
 import { formatUptime } from "../../lib/utils";
-import type { Device, DeviceStatus } from "./DeviceList";
+import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -51,7 +49,7 @@ import UninstallStateBadge from "./UninstallStateBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
 import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
-import DeviceActions from "./DeviceActions";
+import DeviceActions, { type DeviceActionOptions } from "./DeviceActions";
 import DeviceInfoTab from "./DeviceInfoTab";
 import DeviceHardwareInventory from "./DeviceHardwareInventory";
 import DeviceSoftwareInventory from "./DeviceSoftwareInventory";
@@ -95,6 +93,7 @@ import DeviceBackupTab from "../backup/DeviceBackupTab";
 import DeviceTicketsTab from "../tickets/DeviceTicketsTab";
 import OperatorTaskActivityFeed from "../aiOperator/OperatorTaskActivityFeed";
 import DeviceAnomaliesPanel from "./DeviceAnomaliesPanel";
+import DeviceStorageCard from "./storage/DeviceStorageCard";
 import { useMlFeatureFlags } from "@/hooks/useMlFeatureFlags";
 import type { DeviceTabCounts } from "./deviceTabCounts";
 import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
@@ -140,8 +139,7 @@ type CoreTab =
   | "backup"
   | "linked-profiles"
   | "tickets"
-  | "operator-tasks"
-  | "chat";
+  | "operator-tasks";
 
 /**
  * Extension-contributed `device.detail.tabs` tab id:
@@ -161,7 +159,8 @@ type Tab = CoreTab | ExtTab;
 type DeviceDetailsProps = {
   device: Device;
   timezone?: string;
-  onAction?: (action: string, device: Device) => void;
+  /** Passed straight to DeviceActions, whose confirms may add their answers (`opts`). */
+  onAction?: (action: string, device: Device, opts?: DeviceActionOptions) => void;
   /**
    * Timestamp of the newest CPU/RAM sample behind `device.cpuPercent` /
    * `ramPercent`; `null` = the device has no sample in the last 24h. Omitted =
@@ -281,7 +280,6 @@ const VALID_TABS: CoreTab[] = [
   "linked-profiles",
   "tickets",
   "operator-tasks",
-  "chat",
 ];
 
 // Mirrors the character set an `ExtensionSlotDescriptor.key` can contain:
@@ -300,6 +298,7 @@ const EXT_TAB_RE = /^ext:[a-z][a-z0-9-]{1,31}:[a-z0-9._:-]+$/;
 export function tabFromHash(hash: string): Tab | undefined {
   // `&k=v` filters may follow the tab segment (`#eventlog&from=…`); strip them.
   const seg = hash.split("/")[0]?.split("&")[0] ?? "";
+  if (seg === "chat") return "tickets";
   if (VALID_TABS.includes(seg as CoreTab)) return seg as CoreTab;
   if (EXT_TAB_RE.test(seg)) return seg as ExtTab;
   return undefined;
@@ -308,6 +307,13 @@ export function tabFromHash(hash: string): Tab | undefined {
 function anomalyIdFromHash(hash: string): string | undefined {
   const [tab, anomalyId] = hash.split("/");
   return tab === "anomalies" && anomalyId ? anomalyId : undefined;
+}
+
+// #13090 (contract C6) — `#performance/storage` selects the Performance tab
+// (tabFromHash reads only the first segment) and focuses its Storage card.
+export function performanceSectionFromHash(hash: string): "storage" | undefined {
+  const [tab, section] = hash.split("/");
+  return tab === "performance" && section === "storage" ? "storage" : undefined;
 }
 
 // #4886 — mirrors anomalyIdFromHash: `#scripts/<executionId>` both selects the
@@ -377,8 +383,8 @@ export default function DeviceDetails({
   const deviceName = device.displayName || device.hostname;
   const showHostname = Boolean(device.hostname) && device.hostname !== deviceName;
   const statsCurrent = metricsAreCurrent(device.status, metricsSampledAt);
-  const formatStat = (value: number) =>
-    statsCurrent && Number.isFinite(value)
+  const formatStat = (value: number | null) =>
+    statsCurrent && value !== null && Number.isFinite(value)
       ? formatPercent(value / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
       : "—";
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
@@ -391,13 +397,25 @@ export default function DeviceDetails({
   // Never throws — a registry failure or zero enabled contributions simply
   // appends no extension tabs (see useExtensionSlotDescriptors).
   const extensionTabDescriptors = useExtensionSlotDescriptors("device.detail.tabs", 1);
-  const [hashTab, setActiveTab] = useHashState<Tab>("overview", tabFromHash);
+  const [hashTab, setActiveTab] = useHashState<Tab>("overview", (hash) => {
+    // Normalize legacy links before Tickets reads its selection. replaceState
+    // does not emit hashchange, so do this on hash adoption, including reload.
+    const legacy = parseHashGrammar(hash, ["chat"]);
+    if (legacy.tab === "chat") {
+      const next = writeHashKeys("#tickets", { chat: legacy.selection ? [legacy.selection] : null }, ["tickets"]);
+      window.history.replaceState(window.history.state, "", next);
+    }
+    return tabFromHash(hash);
+  });
   const [focusedAnomalyId, setFocusedAnomalyId] = useHashState<
     string | undefined
   >(undefined, anomalyIdFromHash);
   const [highlightedExecutionId, setHighlightedExecutionId] = useHashState<
     string | undefined
   >(undefined, scriptExecutionIdFromHash);
+  const [performanceSection, setPerformanceSection] = useHashState<
+    "storage" | undefined
+  >(undefined, performanceSectionFromHash);
   // Wave F (#9791): `#eventlog[/<source>]&from=&to=` hands the reliability
   // scoring window (and, where one exists, the exact source) to the Event log tab.
   const [eventLogFilter, setEventLogFilter] = useHashState<
@@ -441,6 +459,7 @@ export default function DeviceDetails({
     setFocusedAnomalyId(undefined);
     setHighlightedExecutionId(undefined);
     setEventLogFilter(undefined);
+    setPerformanceSection(undefined);
   };
 
   // Use provided timezone or browser default
@@ -457,13 +476,8 @@ export default function DeviceDetails({
   // about linkage, so a `#linked-profiles` deep link on an unlinked device
   // would otherwise select a tab that has no button and no panel — a blank
   // content area. Resolve it back to Overview here, where linkage is known.
-  // Chat (#8743) is hidden unless the build enables endpoint messaging AND the
-  // user may send (UX gate; every chat route re-checks server-side). A
-  // `#chat/<conversationId>` deep link without access falls back to Overview.
-  const { can } = usePermissions();
-  const canChat = ENABLE_ENDPOINT_MESSAGING && can("endpoint_messages", "send");
   const activeTab: Tab =
-    (hashTab === "linked-profiles" && !isLinked) || (hashTab === "chat" && !canChat)
+    hashTab === "linked-profiles" && !isLinked
       ? "overview"
       : hashTab;
 
@@ -529,6 +543,7 @@ export default function DeviceDetails({
     primary?: boolean;
     group?: string;
     count?: number;
+    feature?: FeatureKey;
   }[] = [
     // --- Summary ---
     {
@@ -738,19 +753,9 @@ export default function DeviceDetails({
       label: t("deviceDetails.security"),
       icon: <Shield className="h-4 w-4" />,
     },
-    ...(canChat
-      ? [
-          {
-            id: "chat" as Tab,
-            group: groups.management,
-            label: t("endpointChat.tabLabel"),
-            icon: <MessageSquare className="h-4 w-4" />,
-            title: t("endpointChat.tabTitle"),
-          },
-        ]
-      : []),
     {
       id: "playbooks",
+      feature: "playbooks",
       group: groups.management,
       label: t("deviceDetails.playbooks"),
       icon: <Activity className="h-4 w-4" />,
@@ -829,6 +834,7 @@ export default function DeviceDetails({
       icon: tab.icon,
       title: tab.title,
       count: tab.count,
+      feature: tab.feature,
       group: tab.group,
       secondary: !tab.primary,
       separator: tab.primary ? Boolean(tab.group && prev?.group !== tab.group) : undefined,
@@ -875,7 +881,7 @@ export default function DeviceDetails({
                 {/* #8318: this record took over a reinstalled machine. */}
                 <ReinstalledBadge lastReattachedAt={device.lastReattachedAt} />
                 <DeviceIsolationBadge deviceId={device.id} />
-                <DeviceBackupActivityBadge deviceId={device.id} />
+                <DeviceBackupActivityBadge deviceId={device.id} orgId={device.orgId || undefined} />
                 {device.pendingReboot && (
                   <span
                     data-testid="device-pending-reboot-badge"
@@ -1221,14 +1227,6 @@ export default function DeviceDetails({
 
       {activeTab === "tickets" && <DeviceTicketsTab deviceId={device.id} orgId={device.orgId || undefined} />}
 
-      {activeTab === "chat" && (
-        <DeviceChatPanel
-          deviceId={device.id}
-          osType={device.os}
-          agentVersion={device.agentVersion}
-        />
-      )}
-
       {activeTab === "operator-tasks" && (
         <OperatorTaskActivityFeed deviceId={device.id} />
       )}
@@ -1249,6 +1247,7 @@ export default function DeviceDetails({
             deviceId={device.id}
             offlineSince={device.status === "offline" ? device.lastSeen : undefined}
           />
+          <DeviceStorageCard deviceId={device.id} focused={performanceSection === "storage"} />
           <DeviceAnomaliesPanel deviceId={device.id} compact onChanged={refreshTabCounts} />
         </div>
       )}

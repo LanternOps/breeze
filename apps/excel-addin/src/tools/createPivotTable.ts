@@ -69,7 +69,7 @@ export async function createPivotTable(input: Record<string, unknown>): Promise<
   }
 
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, sourceAddress);
+    const sheet = await resolveSheet(context, sheetName, sourceAddress, optionalString(input, 'sheetId'));
     sheet.load('name');
     await context.sync();
 

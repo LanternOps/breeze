@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 // The wire types here mirror packages/shared/src/validators/oemUpdates.ts. The
@@ -71,7 +73,9 @@ const (
 	SkipPower           = "power"
 )
 
-// Takeover values. W02 never takes over a vendor schedule (W06 adds it).
+// Takeover values, mirroring the wire enum. No lane takes a vendor schedule over
+// (#12267), so the agent reports only not_attempted; ok and policy_locked stay
+// valid for results from older agents.
 const (
 	TakeoverOK           = "ok"
 	TakeoverPolicyLocked = "policy_locked"
@@ -635,6 +639,18 @@ type ExecSpec struct {
 	// Path is the absolute executable path, already verified by the caller.
 	Path string
 	Args []string
+	// StdoutFile, when set, is an absolute path in an agent-owned directory
+	// that receives the process's stdout directly, instead of a pipe. A process
+	// that outlives the agent keeps writing it, so the next agent start can read
+	// what the run printed (#14541). The file is truncated first.
+	StdoutFile string
+	// ReadOnly says the process only looks at the device: it installs nothing
+	// and hands nothing to another process that does. Until a run starts one
+	// that is not, an interrupted run applied nothing (Marker.ScanOnly).
+	ReadOnly bool
+	// OnStart, when set, is called once the process exists, before it is
+	// waited on, with its identity.
+	OnStart func(procident.Ref)
 }
 
 // ExecResult is how a process ended.
@@ -710,6 +726,33 @@ type ToolFreeLane interface {
 type HardwareCheckedLane interface {
 	Lane
 	CheckHardware() (Outcome, error)
+}
+
+// ToolConfigCheckedLane is a lane whose vendor tool must be present and
+// configured a set way before Breeze installs, replaces or runs it (Dell:
+// installed already, and in manual-updates mode, #12267).
+// EnsureTool asks before it fetches or installs anything, and the runner asks
+// again before the flash guard and Apply, so an install or a change in between is
+// caught. It can only refuse. It must not spawn a process or write anything.
+type ToolConfigCheckedLane interface {
+	Lane
+	CheckToolConfig() (Outcome, error)
+}
+
+// detachedInstaller is a lane whose installs run outside the processes it
+// starts (Dell: under Dell's own service, captured 2026-12-19). Its flash
+// guard section does not end merely because those processes exited; the agent
+// ends it when it reads the finished run (#14541).
+type detachedInstaller interface {
+	installsOutsideTool() bool
+}
+
+// FinishedRunReader is a lane whose vendor tool can outlive the agent, and
+// whose finished run can be read afterwards from what the tool left (#14541).
+// It must not spawn a process.
+type FinishedRunReader interface {
+	Lane
+	ReadFinishedRun(store Store, m Marker) (RunResult, bool)
 }
 
 // Lane is one vendor's update path.

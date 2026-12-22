@@ -21,13 +21,14 @@ import {
   MIN_AGENT_VERSION_CLEANUP_GUARD,
   agentSupportsCleanupGuard,
   runCleanupExecution,
+  undeletableCleanupPaths,
   wasDispatched,
 } from './filesystemCleanupExecution';
 import { db, runOutsideDbContext, withDbAccessContext } from '../db';
 import { devices, deviceCommands, deviceFilesystemCleanupRuns, users } from '../db/schema';
 import { eq, and, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
-import type { AiTool } from './aiTools';
+import type { AiTool, PreFilingVerdict } from './aiTools';
 import { AGENT_MAX_FILE_WRITE_BYTES } from '../routes/systemTools/schemas';
 import { isAgentConfigPath } from '../routes/systemTools/sensitiveTargets';
 import { aiPathRefusal } from './aiPathRestriction';
@@ -205,6 +206,123 @@ function describePermanentDeleteResult(result: FileCommandResult): DescribedDele
   };
 }
 
+/** A cleanup-run read or write, in its own committed context for the device's org. */
+function inDeviceOrgContext<T>(orgId: string, fn: () => Promise<T>): Promise<T> {
+  return runOutsideDbContext(() =>
+    withDbAccessContext({ scope: 'organization', orgId, accessibleOrgIds: [orgId] }, fn));
+}
+
+/**
+ * The key a preview's run is remembered under. Assistant origin is minted by
+ * the session manager; caller arguments cannot choose another conversation's
+ * pin. Autonomous runs use explicit IDs.
+ */
+function cleanupSessionKey(auth: AuthContext, deviceId: string): string | undefined {
+  return auth.aiOrigin?.kind === 'ai_assistant'
+    ? `${auth.aiOrigin.sessionId}:${auth.user.id}:${deviceId}` : undefined;
+}
+
+/** The run an execute acts on: the explicit id, else this conversation's own preview. */
+function cleanupRunIdFor(input: Record<string, unknown>, sessionKey: string | undefined): string | undefined {
+  return typeof input.cleanupRunId === 'string' && input.cleanupRunId
+    ? input.cleanupRunId
+    : sessionKey ? pinnedCleanupRunFor(sessionKey) : undefined;
+}
+
+function stringPaths(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function cleanupPreviewExpired(requestedAt: Date): boolean {
+  return !Number.isFinite(requestedAt.getTime())
+    || Date.now() - requestedAt.getTime() > CLEANUP_PREVIEW_TTL_HOURS * 3_600_000;
+}
+
+// Every refusal below says that nobody was asked, and what does work. The
+// agent's plain file_delete moves the item to its trash; only `permanent`
+// removes it (agent/internal/remote/tools/fileops.go, DeleteFile). An error
+// string reaches the model cut at 600 characters (aiToolErrors), so each stays
+// under that, with the way forward before any list of paths.
+const NOTHING_FILED = 'Nothing was sent for approval.';
+const PREVIEW_AGAIN = 'Run disk_cleanup preview again, then execute only paths it lists.';
+const NAMED_FILE_ALTERNATIVE = 'To delete any other file a person named, use file_operations delete with permanent: true, one file per call; without permanent the file only moves to the agent trash.';
+
+const MAX_LISTED_PATHS = 3;
+const MAX_LISTED_PATH_CHARS = 60;
+
+/** The first few paths, each cut from its front: the file name is what tells them apart. */
+function listPaths(paths: string[]): string {
+  const shown = paths.slice(0, MAX_LISTED_PATHS)
+    .map((path) => (path.length > MAX_LISTED_PATH_CHARS ? `...${path.slice(3 - MAX_LISTED_PATH_CHARS)}` : path));
+  return `${shown.join(', ')}${paths.length > shown.length ? ` and ${paths.length - shown.length} more` : ''}`;
+}
+
+/**
+ * `precheckBeforeFiling` for disk_cleanup (#11287): the refusals the execute
+ * handler would return, and the paths it would drop, judged before a person is
+ * asked to approve them. A technician approved four named files with step-up
+ * and only then read `cleanup_run_required`.
+ *
+ * Read only: it does not claim the run, so the handler still does, atomically,
+ * and repeats every check here. A mix of listed and unlisted paths is refused
+ * too: the handler would delete the listed ones and drop the rest, which is not
+ * what the card said.
+ */
+async function precheckCleanupExecute(input: Record<string, unknown>, auth: AuthContext): Promise<PreFilingVerdict> {
+  if (input.action !== 'execute') return { ok: true };
+  const requestedPaths = stringPaths(input.paths);
+  // The schema's refusal, not this check's.
+  if (requestedPaths.length === 0) return { ok: true };
+  const refuse = (error: string): PreFilingVerdict => ({ ok: false, error });
+
+  const deviceId = input.deviceId as string;
+  const access = await inToolDbPhase(auth, () => verifyDeviceAccess(deviceId, auth, true));
+  if ('error' in access) return refuse(access.error);
+  const { device } = access;
+  if (!agentSupportsCleanupGuard(device.agentVersion)) {
+    return refuse(`agent_update_required: ${NOTHING_FILED} disk_cleanup execute and file_operations delete with permanent: true both need agent ${MIN_AGENT_VERSION_CLEANUP_GUARD} or newer; this device runs ${device.agentVersion || 'an unknown version'}. Upgrade the agent first.`);
+  }
+
+  const runId = cleanupRunIdFor(input, cleanupSessionKey(auth, deviceId));
+  if (!runId) {
+    return refuse(`cleanup_run_required: ${NOTHING_FILED} execute deletes only paths from a disk_cleanup preview of this device in this conversation, and there is none. A preview lists temp files, browser and package caches and trash. ${NAMED_FILE_ALTERNATIVE}`);
+  }
+  const [run] = await inDeviceOrgContext(device.orgId, async () => db
+    .select({
+      kind: deviceFilesystemCleanupRuns.kind,
+      status: deviceFilesystemCleanupRuns.status,
+      requestedAt: deviceFilesystemCleanupRuns.requestedAt,
+      plan: deviceFilesystemCleanupRuns.plan,
+    })
+    .from(deviceFilesystemCleanupRuns)
+    .where(and(
+      eq(deviceFilesystemCleanupRuns.id, runId),
+      eq(deviceFilesystemCleanupRuns.deviceId, deviceId),
+      eq(deviceFilesystemCleanupRuns.orgId, device.orgId),
+    ))
+    .limit(1));
+  if (!run) return refuse(`cleanup_run_not_found: ${NOTHING_FILED} No preview run ${runId} exists for this device. ${PREVIEW_AGAIN}`);
+  if (run.kind !== 'files') {
+    return refuse(`cleanup_run_kind_mismatch: ${NOTHING_FILED} Run ${runId} is a system_cleanup run, not a disk_cleanup preview. ${PREVIEW_AGAIN}`);
+  }
+  if (run.status !== 'previewed') {
+    return refuse(`run_not_previewed: ${NOTHING_FILED} Preview run ${runId} was already used (status: ${run.status}); each preview executes once. ${PREVIEW_AGAIN}`);
+  }
+  if (cleanupPreviewExpired(new Date(run.requestedAt))) {
+    return refuse(`preview_expired: ${NOTHING_FILED} Preview run ${runId} is older than ${CLEANUP_PREVIEW_TTL_HOURS} hours. ${PREVIEW_AGAIN}`);
+  }
+
+  const undeletable = undeletableCleanupPaths({
+    os: toCleanupOs(device.osType), requestedPaths, candidates: readPlanPreviewCandidates(run.plan),
+  });
+  if (undeletable.length === 0) return { ok: true };
+  const total = new Set(requestedPaths).size;
+  const which = undeletable.length === total
+    ? `None of the ${total} requested paths can be deleted from this preview.`
+    : `Execute again without these ${undeletable.length} of ${total} paths: ${listPaths(undeletable)}`;
+  return refuse(`paths_not_in_preview: ${NOTHING_FILED} disk_cleanup deletes only the exact paths its preview lists (temp files, browser and package caches, trash). ${NAMED_FILE_ALTERNATIVE} ${which}`);
+}
+
 // #6745 (A-W05 follow-up): the largest preview page of realistic candidates
 // that fits the chat budget uncompacted (aiToolsFilesystem.diskCleanup.outputShape.test.ts).
 const DISK_CLEANUP_DEFAULT_CANDIDATES = 35;
@@ -225,7 +343,7 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'file_operations',
-      description: 'File operations on a device. list auto-executes; read/write/delete/mkdir/rename need approval (runs as root). delete moves the item to the agent trash on the same volume, which frees no disk space; to free space use disk_cleanup or permanent: true. The AI data policy may refuse profile folders.',
+      description: 'File operations on a device. list auto-executes; read/write/delete/mkdir/rename need approval (runs as root). delete moves the item to the agent trash and frees no space; permanent: true deletes for good (disk_cleanup covers only temp, caches, trash). AI data policy may refuse profile folders.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -528,9 +646,10 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
     // contexts (inCleanupContext); only the access check needed one. `preview`
     // only touches the DB and keeps the per-call transaction.
     selfManagedDbContext: ['execute'],
+    precheckBeforeFiling: precheckCleanupExecute,
     definition: {
       name: 'disk_cleanup',
-      description: 'Preview or execute disk cleanup. Preview is read-only. Execute deletes approved safe candidates and reports reclaimed space. Actions: preview, execute.',
+      description: 'Clean temp files, browser and package caches and trash on a device. preview (read-only) lists candidates; execute permanently deletes only paths from this conversation\'s preview and reports reclaimed space. For any other file a person names, use file_operations delete with permanent: true.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -549,18 +668,12 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
     handler: async (input, auth) => {
       const deviceId = input.deviceId as string;
       const action = input.action as 'preview' | 'execute';
-      // Assistant origin is minted by the session manager; caller arguments
-      // cannot choose another conversation's pin. Autonomous runs use explicit IDs.
-      const sessionKey = auth.aiOrigin?.kind === 'ai_assistant'
-        ? `${auth.aiOrigin.sessionId}:${auth.user.id}:${deviceId}` : undefined;
+      const sessionKey = cleanupSessionKey(auth, deviceId);
 
       const access = await inToolDbPhase(auth, () => verifyDeviceAccess(deviceId, auth, action === 'execute'));
       if ('error' in access) return JSON.stringify({ error: access.error });
 
-      const inCleanupContext = <T>(fn: () => Promise<T>) => runOutsideDbContext(() =>
-        withDbAccessContext({
-          scope: 'organization', orgId: access.device.orgId, accessibleOrgIds: [access.device.orgId],
-        }, fn));
+      const inCleanupContext = <T>(fn: () => Promise<T>) => inDeviceOrgContext(access.device.orgId, fn);
 
       if (action === 'preview') {
         // Review fix (#3826 Task 5 follow-up): `device_filesystem_cleanup_runs
@@ -643,16 +756,15 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
         });
       }
 
-      const runId = typeof input.cleanupRunId === 'string' && input.cleanupRunId
-        ? input.cleanupRunId
-        : sessionKey ? pinnedCleanupRunFor(sessionKey) : undefined;
+      // `precheckCleanupExecute` judged all of this before the approval card in
+      // chat. Repeated here: state moves while a card waits, and the other
+      // surfaces (MCP, agent runs, release worker) have no such check.
+      const runId = cleanupRunIdFor(input, sessionKey);
       if (!runId) {
         return JSON.stringify({ error: 'cleanup_run_required', message: 'Run disk_cleanup preview in this conversation or provide cleanupRunId.' });
       }
 
-      const requestedPaths = Array.isArray(input.paths)
-        ? input.paths.filter((v): v is string => typeof v === 'string')
-        : [];
+      const requestedPaths = stringPaths(input.paths);
       if (requestedPaths.length === 0) {
         return JSON.stringify({ error: 'paths are required for execute action' });
       }
@@ -705,8 +817,7 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
       const requestedAt = claimed.requestedAt instanceof Date
         ? claimed.requestedAt
         : new Date(claimed.requestedAt as unknown as string);
-      if (!Number.isFinite(requestedAt.getTime())
-        || Date.now() - requestedAt.getTime() > CLEANUP_PREVIEW_TTL_HOURS * 3_600_000) {
+      if (cleanupPreviewExpired(requestedAt)) {
         await releaseClaim();
         return JSON.stringify({ error: 'preview_expired', cleanupRunId: runId, ttlHours: CLEANUP_PREVIEW_TTL_HOURS });
       }

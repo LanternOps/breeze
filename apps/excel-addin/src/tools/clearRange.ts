@@ -19,7 +19,7 @@ export async function clearRange(input: Record<string, unknown>): Promise<unknow
       formats: Excel.ClearApplyTo.formats,
       all: Excel.ClearApplyTo.all,
     };
-    const sheet = await resolveSheet(context, sheetName, address);
+    const sheet = await resolveSheet(context, sheetName, address, optionalString(input, 'sheetId'));
     const range = sheet.getRange(stripSheet(address));
     range.clear(applyTo[what]);
     range.load('address');

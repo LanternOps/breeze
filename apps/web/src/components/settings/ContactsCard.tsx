@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
@@ -54,6 +55,9 @@ type Contact = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  createdVia?: string | null;
+  requesterConfirmedBy?: string | null;
+  requesterConfirmedAt?: string | null;
 };
 
 type SiteOption = { id: string; name: string };
@@ -178,6 +182,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   // portal-users list is reachable (partner/system scope).
   const portal = useContactPortalAccess(orgId);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [portalBusyId, setPortalBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [grantPortal, setGrantPortal] = useState(false);
@@ -421,6 +426,32 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       await Promise.all([portal.reload(), loadContacts()]);
     }
   }
+
+  // A contact made by email, AI or an unknown path is not a trusted requester
+  // until staff confirm it. Confirming only affects NEW tickets from it.
+  const requesterUnconfirmed = (c: Contact) =>
+    !isRequesterTrustedContact({ createdVia: (c.createdVia ?? null) as never, requesterConfirmedBy: c.requesterConfirmedBy ?? null });
+
+  async function confirmRequesters(ids: string[], url: string, body?: unknown) {
+    if (confirmBusy || ids.length === 0) return;
+    setConfirmBusy(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(url, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }),
+        errorFallback: t('contactsCard.requesterConfirm.failed'),
+        successMessage: t('contactsCard.requesterConfirm.confirmed'),
+        onUnauthorized: unauthorized,
+      });
+      setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+    } catch (err) {
+      handleActionError(err, t('contactsCard.requesterConfirm.failed'));
+    } finally {
+      setConfirmBusy(false);
+      await loadContacts();
+    }
+  }
+
+  const selectedUnconfirmedIds = contacts.filter((c) => selected.has(c.id) && requesterUnconfirmed(c)).map((c) => c.id);
 
   function toggleSelected(id: string) {
     setSelected((prev) => {
@@ -729,6 +760,21 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
+      {selectedUnconfirmedIds.length > 0 && (
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            data-testid="contacts-requester-confirm-selected"
+            onClick={() => void confirmRequesters(selectedUnconfirmedIds, `/orgs/organizations/${orgId}/contacts/confirm-requester`, { contactIds: selectedUnconfirmedIds })}
+            disabled={confirmBusy}
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {t('contactsCard.requesterConfirm.confirmSelected', { count: selectedUnconfirmedIds.length })}
+          </button>
+          <span className="text-xs text-muted-foreground">{t('contactsCard.requesterConfirm.hint')}</span>
+        </div>
+      )}
+
       {!loadError && contacts.length > 0 && (
         <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
           <table className="w-full text-sm" data-testid="org-contacts-table">
@@ -777,6 +823,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                     )}
                     <td className="px-3 py-2">
                       <span className="font-medium">{c.name ?? '—'}</span>
+                      {requesterUnconfirmed(c) && (
+                        <span
+                          data-testid="contact-requester-unconfirmed"
+                          className="ml-2 inline-flex rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs text-warning-ink"
+                        >
+                          {t('contactsCard.requesterConfirm.badge')}
+                        </span>
+                      )}
                       {c.isPrimary && (
                         <span
                           data-testid={`org-contacts-primary-${c.id}`}
@@ -833,6 +887,18 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           {portalState.status === 'none'
                             ? t('contactsCard.portal.actions.give')
                             : t('contactsCard.portal.actions.resend')}
+                        </button>
+                      )}
+                      {requesterUnconfirmed(c) && (
+                        <button
+                          type="button"
+                          data-testid="contact-requester-confirm"
+                          title={t('contactsCard.requesterConfirm.hint')}
+                          onClick={() => void confirmRequesters([c.id], `/orgs/contacts/${c.id}/confirm-requester`)}
+                          disabled={confirmBusy}
+                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted disabled:opacity-50"
+                        >
+                          {t('contactsCard.requesterConfirm.confirm')}
                         </button>
                       )}
                       {callerVerificationEnabled && (

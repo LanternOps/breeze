@@ -1,14 +1,13 @@
 import { and, eq, ne, or, not, gt, gte, lt, lte, like, ilike, inArray, isNull, isNotNull, sql, SQL } from 'drizzle-orm';
 import { db } from '../db';
+import { readPriorMs } from '../db/lockTimeout';
 import { sqlTextArray, sqlValue } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { PG_UUID_REGEX } from '../utils/uuid';
-import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceMetrics, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
+import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
+import { isSampleColumn, latestSampleSelect } from './metricsStore';
 import type {
   FilterOperator,
-  FilterFieldCategory,
-  FilterFieldType,
-  FilterFieldDefinition,
   FilterCondition,
   FilterValue,
   FilterConditionGroup,
@@ -16,9 +15,18 @@ import type {
   FilterPreviewResult,
   FilterPreviewDevice
 } from '@breeze/shared/types/filters';
-import { DEVICE_FUNCTION_KEYS, softwareVersionValueSchema } from '@breeze/shared/validators';
+import { softwareVersionValueSchema } from '@breeze/shared/validators';
 import { logShippingFailingPredicate } from './logShippingFailingPredicate';
 import { normalizeSoftwareVersion } from './softwareVersionCompare';
+import {
+  FILTER_FIELDS,
+  getAllFilterableFields,
+  getCustomFieldKey,
+  getFieldDefinition,
+  getFieldsByCategory,
+  validateFilterDefinition,
+} from './filterFieldCatalog';
+export { FILTER_FIELDS, getAllFilterableFields, getFieldDefinition, getFieldsByCategory };
 export type {
   FilterOperator,
   FilterFieldCategory,
@@ -36,23 +44,6 @@ export type {
 // Field Definitions
 // ============================================
 
-const OPERATORS_BY_TYPE: Record<FilterFieldType, FilterOperator[]> = {
-  string: ['equals', 'notEquals', 'contains', 'notContains', 'startsWith', 'endsWith', 'matches', 'in', 'notIn', 'isNull', 'isNotNull'],
-  number: ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEquals', 'lessThan', 'lessThanOrEquals', 'between', 'isNull', 'isNotNull'],
-  boolean: ['equals', 'notEquals', 'isNull', 'isNotNull'],
-  date: ['equals', 'notEquals', 'before', 'after', 'between', 'withinLast', 'notWithinLast', 'isNull', 'isNotNull'],
-  datetime: ['equals', 'notEquals', 'before', 'after', 'between', 'withinLast', 'notWithinLast', 'isNull', 'isNotNull'],
-  array: ['hasAny', 'hasAll', 'isEmpty', 'isNotEmpty', 'contains'],
-  enum: ['equals', 'notEquals', 'in', 'notIn']
-};
-
-const CUSTOM_FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
-
-// Upper bound on a user-supplied `matches` (regex) pattern. Postgres regex is
-// susceptible to catastrophic backtracking; capping the pattern length is a
-// cheap guard against query-time DoS (issue #1044, item 2).
-const MAX_REGEX_PATTERN_LENGTH = 250;
-
 // Escape LIKE/ILIKE wildcards in a user value so `%` and `_` match literally
 // (default ESCAPE is backslash). Without this a value of `%` matches every row
 // — a matching-semantics surprise, not injection (issue #1044, item 1).
@@ -60,122 +51,6 @@ export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-function getCustomFieldKey(field: string): string | null {
-  if (!field.startsWith('custom.')) {
-    return null;
-  }
-  const customField = field.slice('custom.'.length);
-  if (!CUSTOM_FIELD_KEY_PATTERN.test(customField)) {
-    return null;
-  }
-  return customField;
-}
-
-export const FILTER_FIELDS: FilterFieldDefinition[] = [
-  // Core Device fields
-  { key: 'hostname', label: 'Hostname', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'displayName', label: 'Display Name', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'status', label: 'Status', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending'] },
-  { key: 'agentVersion', label: 'Agent Version', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  // #6751 — installed Breeze Assist helper version (devices.helper_version).
-  { key: 'helperVersion', label: 'Helper Version', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'enrolledAt', label: 'Enrolled At', category: 'core', type: 'datetime', operators: OPERATORS_BY_TYPE.datetime },
-  { key: 'lastSeenAt', label: 'Last Seen At', category: 'core', type: 'datetime', operators: OPERATORS_BY_TYPE.datetime },
-  { key: 'tags', label: 'Tags', category: 'core', type: 'array', operators: OPERATORS_BY_TYPE.array },
-  { key: 'deviceRole', label: 'Device Role', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum,
-    enumValues: ['workstation', 'server', 'printer', 'router', 'switch', 'firewall', 'access_point', 'phone', 'iot', 'camera', 'nas', 'unknown'] },
-  // Fleet Designer W02 (#5652): the ACTIVE device function projection. Known
-  // keys come from the shared SSOT; a custom:<slug> key is matchable through
-  // equals/in with the value typed by hand.
-  { key: 'deviceFunction', label: 'Device Function', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum,
-    enumValues: [...DEVICE_FUNCTION_KEYS] },
-  { key: 'lastUser', label: 'Last User', category: 'core', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'isHeadless', label: 'Headless', category: 'core', type: 'boolean', operators: OPERATORS_BY_TYPE.boolean },
-  // Workload host inventory (#8193): denormalised from device_workload_runtimes
-  // by the agent-report ingest; devices.hosts_workloads / devices.workload_runtimes.
-  { key: 'hostsWorkloads', label: 'Hosts Workloads', category: 'core', type: 'boolean', operators: OPERATORS_BY_TYPE.boolean, description: 'Device is a container/VM host (Docker, Podman, Hyper-V, Proxmox, containerd)' },
-  { key: 'workloadRuntimes', label: 'Workload Runtimes', category: 'core', type: 'array', operators: OPERATORS_BY_TYPE.array, description: 'Workload runtimes detected on the device (docker, podman, hyperv, proxmox, containerd)' },
-  { key: 'uptimeSeconds', label: 'Uptime (seconds)', category: 'core', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'watchdogStatus', label: 'Watchdog Status', category: 'core', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['connected', 'failover', 'offline'] },
-  { key: 'quarantinedAt', label: 'Quarantined At', category: 'core', type: 'datetime', operators: OPERATORS_BY_TYPE.datetime },
-  { key: 'lastSeenIp', label: 'Last Seen IP', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-
-  // OS fields
-  { key: 'osType', label: 'OS Type', category: 'os', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['windows', 'macos', 'linux'] },
-  { key: 'osVersion', label: 'OS Version', category: 'os', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'osBuild', label: 'OS Build', category: 'os', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'architecture', label: 'Architecture', category: 'os', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['x64', 'x86', 'arm64'] },
-
-  // Hardware fields
-  { key: 'hardware.manufacturer', label: 'Manufacturer', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.model', label: 'Model', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.serialNumber', label: 'Serial Number', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.cpuModel', label: 'CPU Model', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.cpuCores', label: 'CPU Cores', category: 'hardware', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'hardware.ramTotalMb', label: 'RAM (MB)', category: 'hardware', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'hardware.diskTotalGb', label: 'Disk Size (GB)', category: 'hardware', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'hardware.gpuModel', label: 'GPU Model', category: 'hardware', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'hardware.health', label: 'Hardware Health', category: 'hardware', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['ok', 'warning', 'critical', 'unknown'], description: 'Storage/RAID health rollup; devices with no hardware report match none' },
-  // #9863 — stored device_warranty.status (the value the Warranty card shows).
-  { key: 'warranty.status', label: 'Warranty Status', category: 'hardware', type: 'enum', operators: OPERATORS_BY_TYPE.enum, enumValues: ['active', 'expiring', 'expired', 'unknown', 'subscription_active'], description: 'Warranty status from the last warranty sync; devices with no warranty record count as unknown, so "not expired" includes them' },
-
-  // Network fields
-  { key: 'network.ipAddress', label: 'IP Address', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'network.publicIp', label: 'Public IP', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-  { key: 'network.macAddress', label: 'MAC Address', category: 'network', type: 'string', operators: OPERATORS_BY_TYPE.string },
-
-  // Metrics fields (from latest metrics)
-  { key: 'metrics.cpuPercent', label: 'CPU %', category: 'metrics', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'metrics.ramPercent', label: 'RAM %', category: 'metrics', type: 'number', operators: OPERATORS_BY_TYPE.number },
-  { key: 'metrics.diskPercent', label: 'Disk %', category: 'metrics', type: 'number', operators: OPERATORS_BY_TYPE.number },
-
-  // Software fields (EXISTS against software_inventory)
-  { key: 'software.installed', label: 'Has Software Installed', category: 'software', type: 'string', operators: ['contains', 'notContains', 'equals', 'in', 'hasAny', 'hasAll'], description: 'Match devices with matching installed software' },
-  { key: 'software.notInstalled', label: 'Missing Software', category: 'software', type: 'string', operators: ['contains', 'equals', 'in', 'hasAny'], description: 'Match devices missing the named software' },
-  { key: 'software.version', label: 'Software Version', category: 'software', type: 'string', operators: ['below', 'atLeast', 'equals'], description: 'Match any install by exact name and numeric version; value is { name, version }' },
-  { key: 'software.vendor', label: 'Software Vendor', category: 'software', type: 'string', operators: ['contains', 'equals'], description: 'Match devices with software from a vendor' },
-
-  // Device-state predicates (virtual EXISTS fields against related tables)
-  { key: 'networkIsolation.active', label: 'Network Isolated', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an unresolved network isolation episode' },
-  { key: 'patches.pending', label: 'Has Pending Patches', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has at least one pending patch' },
-  { key: 'alerts.critical', label: 'Has Critical Alerts', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an active critical alert' },
-  { key: 'system.rebootRequired', label: 'Reboot Required', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device OS reports a reboot is pending' },
-  // #8611: online device whose log shipping has been failing for >= 30 min
-  // (same verdict as deriveLogShipping; see logShippingFailingPredicate).
-  { key: 'logShippingFailing', label: 'Log Shipping Failing', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Online device whose log shipping has been failing for at least 30 minutes' },
-
-  // Hierarchy fields
-  { key: 'orgId', label: 'Organization', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
-  { key: 'siteId', label: 'Site', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
-  { key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'], description: 'Group membership. Excluding a dynamic group uses its last evaluated membership.' },
-
-  // Computed fields
-  { key: 'daysSinceLastSeen', label: 'Days Since Last Seen', category: 'computed', type: 'number', operators: OPERATORS_BY_TYPE.number, computed: true },
-  { key: 'daysSinceEnrolled', label: 'Days Since Enrolled', category: 'computed', type: 'number', operators: OPERATORS_BY_TYPE.number, computed: true }
-];
-
-export function getFieldDefinition(fieldKey: string): FilterFieldDefinition | undefined {
-  // Check for custom fields
-  const customFieldKey = getCustomFieldKey(fieldKey);
-  if (customFieldKey) {
-    return {
-      key: fieldKey,
-      label: customFieldKey,
-      category: 'custom',
-      type: 'string', // Default type, actual type determined at runtime
-      operators: OPERATORS_BY_TYPE.string
-    };
-  }
-  return FILTER_FIELDS.find(f => f.key === fieldKey);
-}
-
-export function getFieldsByCategory(category: FilterFieldCategory): FilterFieldDefinition[] {
-  return FILTER_FIELDS.filter(f => f.category === category);
-}
-
-export function getAllFilterableFields(): FilterFieldDefinition[] {
-  return FILTER_FIELDS;
-}
 
 // ============================================
 // Field provenance (server-controlled vs. agent-reported vs. execution-refused)
@@ -218,7 +93,7 @@ export function getAllFilterableFields(): FilterFieldDefinition[] {
 // | hostname                       | `routes/agents/heartbeat.ts` writes `data.hostname` unconditionally | refused        |
 // | displayName                    | not set by any agent-authenticated route today (admin-only field-set) — refused anyway: any future agent write path lands closed by default | refused |
 // | tags                           | no agent-authenticated route writes `devices.tags` today (admin `routes/tags.ts` / session `PATCH devices` only), but it is reachable through the general `devices:write` API-key surface a device-run script can hold | refused |
-// | deviceRole                     | `heartbeat.ts` writes agent-reported `data.deviceRole` (privileged-role flips are separately gated by `shouldAutoApplyAgentReportedDeviceRole`; non-privileged transitions are still agent-set) | refused |
+// | deviceRole                     | agent-reported `data.deviceRole` is written by `heartbeat.ts` and by the in-place re-enrollment of both enrollment paths (`enrollmentDeviceWrite.ts` `reenrollDeviceSet`), both through `resolveAgentReportedDeviceRole` (`services/agentReportedDeviceRole.ts`): flips into or out of a privileged role are withheld, and only a role the agent set itself (`deviceRoleSource = 'auto'`) follows the report; non-privileged transitions are still agent-set. A new device's first role is its enrollment report | refused |
 // | deviceFunction                 | written only through `services/deviceFunction.ts`: the fleet-design apply (`routes/fleetDesign.ts`, `requireDevicesWrite` + `requireMfa()`), PUT `/devices/:id/function` (`devices:write` + MFA) and the AI `manage_device_function:set` (W13 #6783: supervised, MFA, AGENT_HUMAN_ONLY_ACTIONS) — admin-approved writes, never a device or agent write path | allowed (admin-gated, not agent-set) |
 // | custom.*                       | `routes/devices/customFieldValues.ts` (`devices:write` API key) and `services/customFields/scriptWriteBack.ts` (device-run script write-back) both write per-definition custom field values | refused |
 // | lastUser/helperVersion/agentVersion | free-text strings the agent reports every heartbeat            | refused           |
@@ -231,6 +106,7 @@ export function getAllFilterableFields(): FilterFieldDefinition[] {
 // | status/watchdogStatus/isHeadless/uptimeSeconds/lastSeenIp | agent-reported device state         | allowed           |
 // | patches.pending/alerts.critical/system.rebootRequired | derived server-side signals, not a raw agent string | allowed |
 // | logShippingFailing             | derived from the agent's own heartbeat `logShipping` report (`devices.log_shipping_*`, #8607); the device chooses what it reports, so it can opt itself in or out of the set at will | refused |
+// | hasBrokenInstall               | an open `device_broken_installs` row (#14129), opened from the agent's own install-outcome report (`missing`); the device can report its way into the set | refused |
 //
 // A per-group acknowledged override (letting an admin explicitly accept a
 // self-reported field for one specific group) is intentionally NOT built
@@ -274,6 +150,9 @@ const EXECUTION_REFUSED_AGENT_FIELDS: ReadonlySet<string> = new Set([
   // agent-reported log-shipping health (#8611): an observational signal the
   // device's own heartbeat drives — never an execution-targeting key.
   'logShippingFailing',
+  // #14129: an open broken-install record is opened from the agent's own
+  // install-outcome report, so the device can put itself in the set.
+  'hasBrokenInstall',
 ]);
 
 export function isAgentReportedFilterField(fieldKey: string): boolean {
@@ -463,11 +342,16 @@ function getColumnForField(field: string): { table: 'devices' | 'hardware' | 'ne
  * prefix (Postgres ARE supports the non-capturing inner group), then drop only
  * whole trailing zero segments. numeric[] keeps long build numbers exact and
  * compares lexicographically after that normalization. No prefix yields NULL.
- * Trim the same whitespace as JS String.trim(), including tabs and Unicode.
+ * Trims as JS `trim()` does (`jsTrimSql`).
  */
 export function softwareVersionKeySql(expr: SQL<unknown>): SQL<unknown> {
+  return sql`string_to_array(regexp_replace(substring(${jsTrimSql(expr)} from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+}
+
+/** `btrim` of the whitespace JS `String.prototype.trim()` removes, tabs and Unicode spaces included. */
+export function jsTrimSql(expr: SQL<unknown>): SQL<unknown> {
   const trimChars = sql.raw("'\u0009\u000A\u000B\u000C\u000D\u0020\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'");
-  return sql`string_to_array(regexp_replace(substring(btrim(${expr}, ${trimChars}) from '^[vV]?([0-9]+(?:\\.[0-9]+)*)'), '(\\.0+)+$', ''), '.')::numeric[]`;
+  return sql`btrim(${expr}, ${trimChars})`;
 }
 
 export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
@@ -478,9 +362,13 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   // on devices.id and needs no join. The chip bar emits `equals 'yes'`/`'no'`;
   // the advanced builder may send a real boolean — treat false/'no'/'false' as
   // the negative, and `notEquals` flips the polarity.
-  if (field === 'patches.pending' || field === 'alerts.critical' || field === 'system.rebootRequired' || field === 'networkIsolation.active') {
+  if (field === 'patches.pending' || field === 'alerts.critical' || field === 'system.rebootRequired' || field === 'networkIsolation.active' || field === 'hasBrokenInstall') {
     let inner: SQL<unknown>;
-    if (field === 'networkIsolation.active') {
+    if (field === 'hasBrokenInstall') {
+      // #14129: an app went missing after an update and is still missing
+      // (device_broken_installs_open_uq: at most one open row per package).
+      inner = sql`EXISTS (SELECT 1 FROM device_broken_installs WHERE device_id = ${devices.id} AND status = 'open')`;
+    } else if (field === 'networkIsolation.active') {
       // Matches device_network_isolations_one_unresolved_uniq, including local releases awaiting acknowledgement.
       inner = sql`EXISTS (SELECT 1 FROM device_network_isolations WHERE device_id = ${devices.id} AND state NOT IN ('released', 'expired', 'failed', 'uninstalled'))`;
     } else if (field === 'patches.pending') {
@@ -513,6 +401,10 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   }
 
   const fieldInfo = getColumnForField(field);
+  // Refused here too (#14387): some callers compile without validateFilter,
+  // and Postgres would otherwise fail the whole query on the value.
+  const unreadable = unreadableColumnValueMessage(field, operator, value);
+  if (unreadable) throw new FilterValueError(unreadable);
 
   // Installed-software predicates use an EXISTS subquery against
   // software_inventory — the table the agent inventory ingest actually
@@ -595,6 +487,10 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     if (message) throw new FilterValueError(message);
     return applyOperator(fieldInfo.computed, operator, value);
   }
+  // #14329: ILIKE has no operator for a text[] column (Postgres 42883).
+  if (field === 'tags' && operator === 'contains') {
+    return tagsContainsSQL(sql`${devices.tags}`, value);
+  }
   // Array semantics for the workload runtime array: the scalar fallback for
   // `contains` is ILIKE (errors on varchar[]), and a bare JS array interpolated
   // into sql`` becomes a row tuple, not an array, so build ARRAY[...] explicitly.
@@ -641,14 +537,11 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     return sql`EXISTS (SELECT 1 FROM ${deviceNetwork} WHERE ${deviceNetwork.deviceId} = ${devices.id} AND ${applyOperator(sql`${col}`, operator, value)})`;
   }
   if (fieldInfo.table === 'metrics') {
-    const col = deviceMetrics[fieldInfo.column as keyof typeof deviceMetrics];
-    if (!col) {
+    if (!isSampleColumn(fieldInfo.column)) {
       throw new Error(`Unknown metrics field: ${fieldInfo.column}`);
     }
-    // device_metrics is time-series; filter on the latest sample per device.
-    // The (device_id, timestamp) PK makes the per-device lookup an index scan.
-    const latest = sql`(SELECT ${col} FROM ${deviceMetrics} WHERE ${deviceMetrics.deviceId} = ${devices.id} ORDER BY ${deviceMetrics.timestamp} DESC LIMIT 1)`;
-    return applyOperator(latest, operator, value);
+    // Samples are a time series: filter on the device's latest one.
+    return applyOperator(sql`(${latestSampleSelect(devices.id, [fieldInfo.column])})`, operator, value);
   }
   if (fieldInfo.table === 'groups') {
     // Membership test against device_group_memberships. group_id is a uuid
@@ -677,6 +570,38 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     throw new Error(`Unsupported operator for groupId: ${operator}`);
   }
   throw new Error(`Unsupported table: ${fieldInfo.table}`);
+}
+
+/** Why a `tags contains` value is refused (#14329). */
+export const TAGS_CONTAINS_VALUE_MESSAGE = 'tags contains takes one text value';
+
+/**
+ * The text a `tags contains` value reads as (#14329), or null when it is not
+ * one text. One text is a string, or a list of exactly one string; the empty
+ * string is a text (it matches every row with at least one tag). Anything else
+ * (a nested list, null, an object, a number, a boolean, an empty list, several
+ * items) is null. Validation (`validateFilter`, the device list's
+ * `operandShapeError`) and compilation (`tagsContainsSQL`) all read the value
+ * here, so they cannot disagree.
+ */
+export function tagsContainsText(value: unknown): string | null {
+  const item = Array.isArray(value) && value.length === 1 ? value[0] : value;
+  return typeof item === 'string' ? item : null;
+}
+
+/**
+ * `tags contains` (#14329) on any text-array tags expression: true when at
+ * least one tag contains the text, ignoring case, with the same pattern
+ * (wildcards escaped) as the scalar `contains`. NULL or empty tags unnest to
+ * no rows, so they never match. A value that is not one text
+ * ({@link tagsContainsText}) is refused, never compiled. Exported for the
+ * device list's network and manual asset classes
+ * (services/deviceListQuery/classes.ts).
+ */
+export function tagsContainsSQL(tags: SQL<unknown>, value: FilterValue): SQL<unknown> {
+  const text = tagsContainsText(value);
+  if (text === null) throw new FilterValueError(TAGS_CONTAINS_VALUE_MESSAGE);
+  return sql`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag(value) WHERE tag.value ILIKE ${'%' + escapeLikePattern(text) + '%'})`;
 }
 
 /**
@@ -711,7 +636,7 @@ function unknownEnumValueMessage(field: string, known: readonly string[], operat
   const values = Array.isArray(value) ? (value as unknown[]) : [value];
   const unknown = values.find((v) => typeof v !== 'string' || !known.includes(v));
   if (unknown === undefined) return null;
-  return `Unknown value ${JSON.stringify(unknown)} for ${field}; expected one of ${known.join(', ')}`;
+  return `Unknown value ${shownValue(unknown)} for ${field}; expected one of ${known.join(', ')}`;
 }
 
 function assertKnownEnumValues(col: unknown, field: string, operator: FilterOperator, value: FilterValue): void {
@@ -739,6 +664,289 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
   return undefined;
 }
 
+/**
+ * How a typed column reads a filter value (#14387). Postgres raises 22P02,
+ * 22007 or 22008 for a value its column cannot read (an empty site id, a word
+ * for a number, a blank date), which failed the whole query with a 500. A
+ * value Postgres reads keeps working: the checks below take every form the
+ * columns' input functions take that the app or a stored rule can carry.
+ */
+type ColumnValueKind = 'id' | 'wholeNumber' | 'number' | 'dateTime' | 'yesNo';
+
+// uuid_in: 32 hex digits, a hyphen allowed after any group of four, optionally in braces.
+const PG_UUID_INPUT = /^(?:\{[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}\}|[0-9a-f]{4}(?:-?[0-9a-f]{4}){7})$/i;
+// int4in (Postgres 16): decimal, hex, octal or binary, an underscore allowed between digits.
+const WHOLE_NUMBER_TEXT = /^\s*[+-]?(?:\d+(?:_\d+)*|0x[0-9a-f]+(?:_[0-9a-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*)\s*$/i;
+// The forms both numeric_in and float4in read, the special values included.
+// One way to split any digit run: `\d+(?:\.\d*)?` cannot re-split it the way
+// `\d+\.?\d*` could (security review, #14387).
+const NUMBER_TEXT = /^\s*(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|nan|[+-]?infinity)\s*$/i;
+// boolin: any unambiguous prefix of true/false/yes/no, on/off and 1/0, any case.
+const PG_BOOLEAN_TEXT = /^\s*(?:t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)\s*$/i;
+// Special date/time inputs Postgres reads that Date.parse does not.
+const PG_DATE_WORDS = new Set(['now', 'today', 'tomorrow', 'yesterday', 'epoch', 'infinity', '-infinity']);
+// Forms of a timestamp Postgres reads that Date.parse does not: a zone of two
+// or four digits ("+05", "+0530"), ISO basic ("20260101T100000Z") and a zone
+// name after the time ("2026-01-01 10:00 America/New_York").
+const ISO_BASIC_DATE_TIME = /^(\d{4})(\d{2})(\d{2})(?:T?(\d{2})(\d{2})(\d{2})?(\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+// A zone name ("America/New_York"), matched against the last blank-separated
+// token alone (see `withoutZoneName`), never searched for across the text.
+const ZONE_NAME = /^[a-z_]+(?:\/[a-z0-9_+-]+)+$/i;
+// A zone of four digits ("+0530") or two ("+05") at the end of a time.
+const SHORT_ZONE_FOUR_DIGITS = /([+-]\d{2})(\d{2})$/;
+const SHORT_ZONE_TWO_DIGITS = /(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*[+-]\d{2})$/;
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// The calendar date a text names, where it names one by numbers (ISO, ISO
+// basic, slashes) or by a month name, so a day the month does not have can be
+// refused: Date.parse rolls 30 February over into March, Postgres refuses it.
+const NUMERIC_DATE = /^([+-]?\d{4})(?:([-/])(\d{1,2})\2(\d{1,2})|(\d{2})(\d{2}))(?!\d)/;
+const MONTH_NAME_DATE = /^(?:[a-z]+,?\s+)?([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b|^(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})\b/i;
+
+function namedCalendarDate(value: string): { year: number; month: number; day: number } | null {
+  const numeric = NUMERIC_DATE.exec(value);
+  if (numeric) {
+    return { year: Number(numeric[1]), month: Number(numeric[3] ?? numeric[5]), day: Number(numeric[4] ?? numeric[6]) };
+  }
+  const named = MONTH_NAME_DATE.exec(value);
+  if (!named) return null;
+  const month = MONTHS.indexOf((named[1] ?? named[5])!.toLowerCase()) + 1;
+  return month > 0 ? { year: Number(named[3] ?? named[6]), month, day: Number(named[2] ?? named[4]) } : null;
+}
+
+function isRealCalendarDate({ year, month, day }: { year: number; month: number; day: number }): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(2000, month, 0)).getUTCDate() - (month === 2 && !isLeapYear(year) ? 1 : 0);
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** The text without a trailing zone name ("2026-01-01 10:00 America/New_York"). */
+function withoutZoneName(value: string): string {
+  let at = value.length;
+  while (at > 0 && !/\s/.test(value[at - 1]!)) at--;
+  if (at === 0 || !ZONE_NAME.test(value.slice(at))) return value;
+  return value.slice(0, at).trimEnd();
+}
+
+function readsAsDateTime(text: string): boolean {
+  const value = text.trim();
+  if (value === '') return false;
+  const calendar = namedCalendarDate(value);
+  if (calendar && !isRealCalendarDate(calendar)) return false;
+  if (PG_DATE_WORDS.has(value.toLowerCase()) || Number.isFinite(Date.parse(value))) return true;
+  const basic = ISO_BASIC_DATE_TIME.exec(value);
+  const normalized = basic
+    ? `${basic[1]}-${basic[2]}-${basic[3]}${basic[4] ? `T${basic[4]}:${basic[5]}:${basic[6] ?? '00'}${basic[7] ?? ''}` : ''}${basic[8] ?? ''}`
+    : withoutZoneName(value);
+  const zoned = normalized
+    .replace(SHORT_ZONE_FOUR_DIGITS, '$1:$2')
+    .replace(SHORT_ZONE_TWO_DIGITS, '$1:00');
+  return Number.isFinite(Date.parse(zoned));
+}
+
+/**
+ * The longest text a typed column's value may be (security review, #14387).
+ * Generous for every form the columns read (a uuid in braces is 38, a date and
+ * time with a zone name well under 64), and measured before any pattern,
+ * BigInt, Date.parse, trim or replace reads the value, in validation and
+ * compilation alike. Each item of a list and each end of a range is measured.
+ * Text columns are not measured here.
+ */
+export const MAX_COLUMN_VALUE_LENGTH = 128;
+
+function tooLongForColumn(value: unknown): boolean {
+  return typeof value === 'string' && value.length > MAX_COLUMN_VALUE_LENGTH;
+}
+
+// How a refused value is shown in a message: whole when short, else a short
+// prefix and its length, so a message never carries a long value.
+const SHOWN_VALUE_PREFIX = 32;
+function shownValue(value: unknown): string {
+  if (typeof value === 'string' && value.length > SHOWN_VALUE_PREFIX) {
+    return `"${JSON.stringify(value.slice(0, SHOWN_VALUE_PREFIX)).slice(1, -1)}…" (${value.length} characters)`;
+  }
+  if (typeof value === 'string') return JSON.stringify(value);
+  const text = JSON.stringify(value ?? null) ?? String(value);
+  return text.length > SHOWN_VALUE_PREFIX ? `${text.slice(0, SHOWN_VALUE_PREFIX)}…` : text;
+}
+
+/**
+ * The patterns the typed-column check runs, exported for the linear-time
+ * tests. Each is anchored or fixed-width where it can repeat, and no two of
+ * its quantifiers can take the same characters, so it scans in linear time
+ * whatever the input; the length cap is the first protection, not the only one.
+ */
+export const COLUMN_VALUE_PATTERNS: Readonly<Record<string, RegExp>> = Object.freeze({
+  PG_UUID_INPUT, WHOLE_NUMBER_TEXT, NUMBER_TEXT, PG_BOOLEAN_TEXT, ISO_BASIC_DATE_TIME,
+  ZONE_NAME, SHORT_ZONE_FOUR_DIGITS, SHORT_ZONE_TWO_DIGITS, NUMERIC_DATE, MONTH_NAME_DATE,
+});
+
+const DURATION_UNITS: ReadonlySet<string> = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
+
+const KIND_OF_COLUMN_TYPE: Record<string, ColumnValueKind> = {
+  PgUUID: 'id',
+  PgSmallInt: 'wholeNumber', PgInteger: 'wholeNumber', PgBigInt53: 'wholeNumber', PgBigInt64: 'wholeNumber',
+  PgReal: 'number', PgDoublePrecision: 'number', PgNumeric: 'number',
+  PgTimestamp: 'dateTime', PgTimestampString: 'dateTime', PgDate: 'dateTime', PgDateString: 'dateTime',
+  PgBoolean: 'yesNo',
+};
+
+const VALUE_KIND_TEXT: Record<ColumnValueKind, string> = {
+  id: 'an id',
+  wholeNumber: 'a whole number',
+  number: 'a number',
+  dateTime: 'a date',
+  yesNo: 'yes or no',
+};
+
+// The kind of value a field's column reads, or null for a field that reads any
+// value (text, enums, arrays, the yes/no predicates that read a polarity word,
+// software, group membership, custom fields).
+// The kind, and for a column the SQL type its column declares (whole numbers
+// take that type's range).
+function columnValueType(field: string): { kind: ColumnValueKind; sqlType?: string } | null {
+  const definition = getFieldDefinition(field);
+  if (!definition || definition.category === 'custom') return null;
+  let info: ReturnType<typeof getColumnForField>;
+  try {
+    info = getColumnForField(field);
+  } catch {
+    return null;
+  }
+  if (info.table === 'software' || info.table === 'groups') return null;
+  const table = info.table === 'devices' ? devices : info.table === 'hardware' ? deviceHardware : info.table === 'network' ? deviceNetwork : null;
+  if (!info.computed && table) {
+    const col = table[info.column as keyof typeof table] as { columnType?: string; getSQLType?: () => string } | undefined;
+    const kind = col?.columnType ? KIND_OF_COLUMN_TYPE[col.columnType] : undefined;
+    if (kind) return { kind, sqlType: col?.getSQLType?.() };
+  }
+  // Computed expressions and the latest metric sample: the catalog type.
+  if (definition.type === 'number') return { kind: 'number' };
+  if (definition.type === 'date' || definition.type === 'datetime') return { kind: 'dateTime' };
+  return null;
+}
+
+/**
+ * The kind of value a field's column reads, or null for a field that reads
+ * any value. For the request-rule check (`requestRule.ts`), which stores a
+ * value in the kind its column reads (#14387).
+ */
+export function columnValueKind(field: string): ColumnValueKind | null {
+  return columnValueType(field)?.kind ?? null;
+}
+export type { ColumnValueKind };
+
+// Bits of the whole-number types Postgres declares; another type sets no range here.
+const WHOLE_NUMBER_BITS: Record<string, bigint> = { smallint: 16n, integer: 32n, bigint: 64n };
+
+/**
+ * Whether a whole number fits the column's SQL type (`smallint`, `integer`,
+ * `bigint`, as the column declares it), so a number its column cannot hold is
+ * refused rather than failing in Postgres with "out of range". A value that is
+ * not a whole number at all is `readsAs`'s to refuse.
+ */
+export function wholeNumberFitsColumn(sqlType: string | undefined, value: unknown): boolean {
+  // Measured before anything reads it.
+  if (tooLongForColumn(value)) return false;
+  const bits = sqlType ? WHOLE_NUMBER_BITS[sqlType] : undefined;
+  if (bits === undefined) return true;
+  let n: bigint;
+  if (typeof value === 'number') {
+    if (!Number.isInteger(value)) return true;
+    n = BigInt(value);
+  } else if (typeof value === 'string' && WHOLE_NUMBER_TEXT.test(value)) {
+    const text = value.trim().replace(/_/g, '');
+    const negative = text.startsWith('-');
+    const digits = text.replace(/^[+-]/, '');
+    n = BigInt(digits) * (negative ? -1n : 1n);
+  } else {
+    return true;
+  }
+  const limit = 1n << (bits - 1n);
+  return n >= -limit && n < limit;
+}
+
+function readsAs(kind: ColumnValueKind, value: unknown): boolean {
+  if (tooLongForColumn(value)) return false;
+  switch (kind) {
+    case 'id':
+      return typeof value === 'string' && PG_UUID_INPUT.test(value);
+    case 'wholeNumber':
+      return (typeof value === 'number' && Number.isInteger(value)) || (typeof value === 'string' && WHOLE_NUMBER_TEXT.test(value));
+    case 'number':
+      return (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && NUMBER_TEXT.test(value));
+    case 'dateTime':
+      if (value instanceof Date) return Number.isFinite(value.getTime());
+      return typeof value === 'string' && readsAsDateTime(value);
+    case 'yesNo':
+      return typeof value === 'boolean' || value === 0 || value === 1
+        || (typeof value === 'string' && PG_BOOLEAN_TEXT.test(value));
+  }
+}
+
+/** The scalars an operator hands its column, or null for an operator whose value is not a column value. */
+// A value of the wrong shape for its operator (a list for greaterThan, a
+// scalar for between) is not read here: the operand-shape checks word it.
+function columnScalars(operator: FilterOperator, value: FilterValue): unknown[] | null {
+  const isRecord = value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+  switch (operator) {
+    case 'equals': case 'notEquals':
+    case 'greaterThan': case 'greaterThanOrEquals': case 'lessThan': case 'lessThanOrEquals':
+    case 'before': case 'after':
+      // No value at all is the operand-shape checks' to word, as before.
+      return Array.isArray(value) || isRecord || value === null || value === undefined ? null : [value];
+    case 'in': case 'notIn':
+      return Array.isArray(value) ? (value as unknown[]) : null;
+    case 'between':
+      return isRecord && 'from' in value && 'to' in value ? [value.from, value.to] : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Why a condition's value cannot be read by its column, naming the field, or
+ * null when it can (#14387). `validateFilter` reports it so the preview, the
+ * device list and the group routes answer 400; `buildConditionSQL` throws it
+ * as a FilterValueError for callers that compile without validating.
+ */
+function unreadableColumnValueMessage(field: string, operator: FilterOperator, value: FilterValue): string | null {
+  const type = columnValueType(field);
+  if (!type) return null;
+  const { kind, sqlType } = type;
+  if (operator === 'withinLast' || operator === 'notWithinLast') {
+    if (!value || typeof value !== 'object' || !('amount' in value) || !('unit' in value)) return null;
+    const { amount, unit } = value as { amount?: unknown; unit?: unknown };
+    const long = [amount, unit].find(tooLongForColumn);
+    if (long !== undefined) {
+      return `${field} ${operator} takes an amount and a unit of at most ${MAX_COLUMN_VALUE_LENGTH} characters; ${shownValue(long)} is not one`;
+    }
+    const n = typeof amount === 'number' ? amount : typeof amount === 'string' && amount.trim() !== '' ? Number(amount) : Number.NaN;
+    if (Number.isFinite(n) && n > 0 && typeof unit === 'string' && DURATION_UNITS.has(unit)) return null;
+    return `${field} ${operator} takes an amount above 0 and a unit (minutes, hours, days, weeks or months)`;
+  }
+  const scalars = columnScalars(operator, value) ?? [];
+  // Measured first, each list item and range end on its own.
+  const long = scalars.findIndex(tooLongForColumn);
+  if (long >= 0) {
+    return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]} of at most ${MAX_COLUMN_VALUE_LENGTH} characters; ${shownValue(scalars[long])} is not one`;
+  }
+  const unread = scalars.findIndex((v) => !readsAs(kind, v));
+  const outOfRange = kind === 'wholeNumber' && sqlType && unread < 0
+    ? scalars.findIndex((v) => !wholeNumberFitsColumn(sqlType, v))
+    : -1;
+  if (outOfRange >= 0) {
+    const limit = 1n << (WHOLE_NUMBER_BITS[sqlType!]! - 1n);
+    return `${field} ${operator} takes a whole number from ${-limit} to ${limit - 1n}; ${shownValue(scalars[outOfRange])} is not one`;
+  }
+  const at = unread;
+  if (at < 0) return null;
+  return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${shownValue(scalars[at] ?? null)} is not one`;
+}
+
 // Build a SQL predicate applying an operator to a column expression. The
 // expression may be a plain device column or a correlated subquery (related
 // tables / latest-metric), so this stays purely about operator semantics.
@@ -749,10 +957,14 @@ function pgEnumValuesForField(field: string): readonly string[] | undefined {
 // the raw JS object — for a `Date` that throws ERR_INVALID_ARG_TYPE at the
 // driver's Bind step, and because the request runs inside a `begin()`
 // transaction the throw escapes as an HTTP 500 rather than a handled error.
-// `FilterValue` really does carry live `Date`s here: `filterValueSchema` parses
-// a `between` range through `z.coerce.date()`, so the advanced filter builder's
-// date-range picker produces them on every `POST /devices/filters/preview`.
-function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
+// `FilterValue` can carry a live `Date` from an internal caller. A request's
+// rule no longer does: the shared schema coerces nothing, and the request-rule
+// check (`requestRule.ts`) stores a Date as its ISO text (#14387).
+//
+// Exported for the device list's network and manual asset branches
+// (services/deviceListQuery/classes.ts), which compare their own columns with
+// the same operator semantics.
+export function applyOperator(columnRef: SQL<unknown>, operator: FilterOperator, value: FilterValue): SQL<unknown> {
   switch (operator) {
     case 'equals':
       return sql`${columnRef} = ${sqlValue(value)}`;
@@ -867,7 +1079,7 @@ function getIntervalSQL(amount: number, unit: string): SQL<unknown> {
   }
 }
 
-function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
+export function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
   if (group.conditions.length === 0) {
     return sql`TRUE`;
   }
@@ -959,9 +1171,9 @@ function decommissionedScopeCondition(excludeDecommissioned: boolean | undefined
 // characters and still pathological — so a crafted short pattern could otherwise
 // pin a worker (ReDoS). This caps the *execution time* of any filter query with a
 // transaction-local statement_timeout, which the length cap cannot do on its own.
-const FILTER_QUERY_TIMEOUT_MS = 500;
+export const FILTER_QUERY_TIMEOUT_MS = 500;
 
-type FilterQueryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type FilterQueryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * The bounded `statement_timeout` above cancelled the filter query (SQLSTATE
@@ -994,30 +1206,70 @@ export class FilterQueryTimeoutError extends Error {
  * posture are identical to running the query directly — this only adds the bound.
  * Queries MUST run on the passed `tx` (not the `db` proxy) so they execute inside
  * the transaction where the timeout is set.
+ *
+ * Exported for every caller that renders filter-engine SQL (`buildGroupSQL`)
+ * outside this module, e.g. the `get_fleet_device_stats` AI tool (#12655): the
+ * bound is the caller's to apply, so run the statements here. Catch
+ * {@link FilterQueryTimeoutError} OUTSIDE this call, and do not start it beside
+ * sibling statements in a `Promise.all` (it opens savepoints when a request
+ * context is held; docs/agents/tenancy-rls.md). `timeoutMs` exists for tests
+ * only; production callers take the default.
+ *
+ * `run` may lower the limit further. The limit in force before the call is
+ * back when it returns or throws.
  */
-async function withFilterStatementTimeout<T>(
-  run: (tx: FilterQueryTx) => Promise<T>
+export async function withFilterStatementTimeout<T>(
+  run: (tx: FilterQueryTx) => Promise<T>,
+  options: { timeoutMs?: number } = {},
 ): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? FILTER_QUERY_TIMEOUT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    throw new Error('withFilterStatementTimeout: timeoutMs must be a positive integer');
+  }
   return db.transaction(async (tx) => {
+    // Whole milliseconds (`pg_settings` reports this setting in its base unit),
+    // so the restore below can carry it as an integer literal.
     const previousResult = await tx.execute(
-      sql`select current_setting('statement_timeout', true) as value`
+      sql`select setting::bigint as prior_ms from pg_catalog.pg_settings where name = 'statement_timeout'`
     );
-    const previousRow = (Array.isArray(previousResult)
-      ? previousResult[0]
-      : (previousResult as unknown as { rows: Array<{ value: string | null }> }).rows[0]
-    ) as { value: string | null } | undefined;
-    // `statement_timeout` is a built-in setting, so PostgreSQL normally returns
-    // `0` when no timeout is configured. Keep the fallback for pool/session
-    // configurations that surface an empty value.
-    const previousTimeout = previousRow?.value || '0';
+    const previousMs = readPriorMs(previousResult);
+    // Nothing to put back means no way to keep the promise below: refuse
+    // before any read rather than leave the bound, or no bound, in force.
+    if (previousMs === null) {
+      const rows = Array.isArray(previousResult) ? previousResult : (previousResult as { rows?: unknown[] }).rows;
+      const got = (rows?.[0] as { prior_ms?: unknown } | undefined)?.prior_ms;
+      throw new Error(
+        `withFilterStatementTimeout: could not read the statement_timeout to restore (got ${rows ? `${typeof got} ${String(got)}` : 'no rows'})`
+      );
+    }
     await tx.execute(
-      sql`select set_config('statement_timeout', ${`${FILTER_QUERY_TIMEOUT_MS}ms`}, true)`
+      sql`select set_config('statement_timeout', ${`${timeoutMs}ms`}, true)`
     );
     try {
-      // Isolate a timed-out filter statement in its own savepoint. PostgreSQL
-      // rejects all commands after a statement error until that savepoint is
-      // rolled back, including the restoration in `finally` below.
-      return await tx.transaction((queryTx) => run(queryTx));
+      // A savepoint of its own, so a statement `run` fails AND swallows (the
+      // driver rethrows it when its scope ends) is still classified below.
+      const result = await tx.transaction((queryTx) => run(queryTx));
+      // Every read has finished. The restore runs under whatever limit `run`
+      // left, as low as GROUP_CHECK_MIN_STATEMENT_MS (#12715), so it is one
+      // `SET LOCAL` with nothing to bind and no function to call:
+      //   - no parameters: postgres.js sends a statement with parameters that
+      //     is not prepared on the connection (drizzle's `execute` does not
+      //     prepare) as Parse/Describe/Flush, waits for the reply, then sends
+      //     Bind/Execute, and the server's statement timer runs across that
+      //     wait, so an event-loop stall here cancelled it. Without parameters
+      //     it is one simple-protocol Query message, which the server parses
+      //     and executes with no client round trip in between.
+      //   - no function: `set_config` resolves through the search_path `run`
+      //     may have changed; `SET` does not.
+      // `previousMs` is an integer that readPriorMs range-checked, so the literal
+      // cannot carry anything else.
+      //
+      // It stays inside this try: should even this be cancelled, that is still
+      // a timeout and the check is refused, never passed (#12656). Only on
+      // success: every throw rolls `tx` back, which reverts the limit, and a
+      // statement sent on the way out could replace the error being reported.
+      await tx.execute(sql.raw(`SET LOCAL statement_timeout = ${previousMs}`));
+      return result;
     } catch (error) {
       // Anything that is not a cancellation — a bad column, a lock error, a
       // dropped connection — is a real fault and keeps its existing 500 path.
@@ -1036,10 +1288,6 @@ async function withFilterStatementTimeout<T>(
       // it does not — every other SQLSTATE still propagates untouched.
       if (pgErrorCode(error) === '57014') throw new FilterQueryTimeoutError({ cause: error });
       throw error;
-    } finally {
-      await tx.execute(
-        sql`select set_config('statement_timeout', ${previousTimeout}, true)`
-      );
     }
   });
 }
@@ -1194,6 +1442,129 @@ export async function deviceMatchesFilter(
 }
 
 /**
+ * The most filters one statement of {@link deviceMatchesFilters} evaluates.
+ * A chunk of the heaviest filter shapes plans far below `jit_above_cost`
+ * (checked in groupMembership.parity.integration.test.ts), so JIT compile
+ * time does not eat the chunk's statement limit.
+ */
+export const DEVICE_FILTER_CHUNK_SIZE = 25;
+
+/**
+ * SQLSTATE and Postgres's own message for a failed chunk: the innermost
+ * error that carries a SQLSTATE. The driver's wrapper message, which holds the
+ * statement and its bound filter values, is left out.
+ */
+function describeChunkFailure(error: unknown): string {
+  for (let current = error, depth = 0; current && depth < 5; depth++) {
+    const { code, message } = current as { code?: unknown; message?: unknown };
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return `${code} ${String(message ?? '')}`.trim();
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error instanceof Error ? error.name : typeof error;
+}
+
+export interface DeviceFilterMatches {
+  /** Keys whose filter matches the device. */
+  matched: Set<string>;
+  /** Keys whose filter could not be evaluated, each with the error {@link deviceMatchesFilter} raised for it alone. */
+  failed: Map<string, unknown>;
+}
+
+/**
+ * One chunk's statement for {@link deviceMatchesFilters}: branch `i` has the
+ * single-filter query's WHERE and LIMIT 1 for `wheres[i]` and selects `i` when
+ * the device matches. `wheres` is non-empty and in chunk order; the caller
+ * maps each returned index back to its filter. Exported for the plan-cost
+ * check in groupMembership.parity.integration.test.ts.
+ */
+export function deviceFiltersChunkSQL(
+  deviceId: string,
+  wheres: readonly SQL<unknown>[],
+  options: DeviceMatchesFilterOptions = {}
+): SQL<unknown> {
+  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
+  // The index is a literal from this loop, not caller input.
+  return sql.join(
+    wheres.map((where, i) => sql`(select ${sql.raw(String(i))} as k from ${devices} where ${and(eq(devices.id, deviceId), statusScope, where)} limit 1)`),
+    sql` union all `
+  );
+}
+
+/**
+ * {@link deviceMatchesFilter} for many filters of one device (#13870), up to
+ * DEVICE_FILTER_CHUNK_SIZE per statement. Each filter is one `UNION ALL`
+ * branch with the single-filter query's WHERE (device, status scope, filter)
+ * and LIMIT 1, selecting its index in the chunk. Postgres plans each branch as
+ * it plans that query alone, so a filter fails or matches in a branch exactly
+ * when it does alone. (A filter written into a select list instead is not
+ * planned the same way: a `matches` pattern Postgres cannot compile fails the
+ * single-filter query while planning, whatever the device row, but only fails
+ * a select-list expression once a row reaches it.) Same caller DB context and
+ * RLS, same tables read.
+ *
+ * Each chunk runs under FILTER_QUERY_TIMEOUT_MS, the limit one filter gets,
+ * not a multiple of it. A chunk that fails for any reason (a filter Postgres
+ * refuses, the time limit, a bind error) is evaluated again one filter at a
+ * time through deviceMatchesFilter, so every error belongs to one filter and
+ * the other filters keep their answers; a chunk that times out costs its own
+ * limit plus up to one limit per filter evaluated again. A filter the engine
+ * refuses to compile, or the only compilable filter of a chunk, is evaluated
+ * alone; a compile refusal is recorded in `failed` with the same error. Every
+ * statement runs through withFilterStatementTimeout, so a failure rolls back
+ * only that statement (a savepoint when the caller holds a transaction).
+ * Throws on a duplicate key.
+ */
+export async function deviceMatchesFilters(
+  deviceId: string,
+  filters: ReadonlyArray<{ key: string; filter: FilterConditionGroup }>,
+  options: DeviceMatchesFilterOptions = {}
+): Promise<DeviceFilterMatches> {
+  const seen = new Set<string>();
+  for (const { key } of filters) {
+    if (seen.has(key)) throw new Error(`deviceMatchesFilters: duplicate key ${key}`);
+    seen.add(key);
+  }
+  const result: DeviceFilterMatches = { matched: new Set(), failed: new Map() };
+  const evaluateAlone = async (entry: { key: string; filter: FilterConditionGroup }) => {
+    try {
+      if (await deviceMatchesFilter(deviceId, entry.filter, options)) result.matched.add(entry.key);
+    } catch (error) {
+      result.failed.set(entry.key, error);
+    }
+  };
+  for (let offset = 0; offset < filters.length; offset += DEVICE_FILTER_CHUNK_SIZE) {
+    const compiled: Array<{ key: string; filter: FilterConditionGroup; where: SQL<unknown> }> = [];
+    for (const entry of filters.slice(offset, offset + DEVICE_FILTER_CHUNK_SIZE)) {
+      let where: SQL<unknown>;
+      try {
+        where = buildGroupSQL(entry.filter);
+      } catch {
+        await evaluateAlone(entry);
+        continue;
+      }
+      compiled.push({ ...entry, where });
+    }
+    if (compiled.length === 1) await evaluateAlone(compiled[0]!);
+    if (compiled.length <= 1) continue;
+    const statement = deviceFiltersChunkSQL(deviceId, compiled.map(({ where }) => where), options);
+    let rows: Array<{ k: unknown }>;
+    try {
+      rows = [...await withFilterStatementTimeout(async (tx) => tx.execute<{ k: unknown }>(statement))];
+    } catch (error) {
+      console.warn(`[filterEngine] ${compiled.length} filters for device ${deviceId} failed as one statement (${describeChunkFailure(error)}); evaluating each on its own`);
+      for (const entry of compiled) await evaluateAlone(entry);
+      continue;
+    }
+    for (const { k } of rows) {
+      const entry = compiled[Number(k)];
+      if (!entry) throw new Error(`deviceMatchesFilters: unexpected branch index ${String(k)}`);
+      result.matched.add(entry.key);
+    }
+  }
+  return result;
+}
+
+/**
  * Extract all field keys used in a filter (for optimization)
  */
 export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCondition): string[] {
@@ -1215,63 +1586,44 @@ export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCon
 /**
  * Validate a filter structure
  */
-export function validateFilter(filter: FilterConditionGroup | FilterCondition): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
+export interface ValidateFilterOptions {
+  /**
+   * The rule is one already stored and read as it was accepted: a group's rule
+   * read for targeting, a saved filter being converted, or the stored rule
+   * sent back unchanged on a partner group or saved filter save. A value its
+   * column cannot read is then left to evaluation, which refuses it as before,
+   * so such a rule does not newly fail to load or be renamed (#14387). A rule
+   * being written, previewed, or put into effect by the save (an org group's
+   * rule, a static group made dynamic) is checked in full.
+   */
+  storedRule?: boolean;
+}
 
-  if ('conditions' in filter) {
-    // Validate group
-    if (!['AND', 'OR'].includes(filter.operator)) {
-      errors.push(`Invalid group operator: ${filter.operator}`);
-    }
-    if (!Array.isArray(filter.conditions) || filter.conditions.length === 0) {
-      errors.push('Group must have at least one condition');
-    }
+export const SITE_EXCLUSION_EMPTY_MESSAGE = 'Choose at least one site to exclude';
+const SITE_EXCLUSION_LIST_MESSAGE = 'siteId notIn takes a list of site ids';
 
-    // Validate nested conditions
-    for (const condition of filter.conditions) {
-      const nested = validateFilter(condition as FilterConditionGroup | FilterCondition);
-      errors.push(...nested.errors);
-    }
-  } else if ('field' in filter) {
-    // Validate single condition
-    const fieldDef = getFieldDefinition(filter.field);
-    if (filter.field.startsWith('custom.') && !getCustomFieldKey(filter.field)) {
-      errors.push(`Invalid custom field key: ${filter.field}`);
-    }
-    if (!fieldDef && !filter.field.startsWith('custom.')) {
-      errors.push(`Unknown field: ${filter.field}`);
-    }
-    if (fieldDef && !fieldDef.operators.includes(filter.operator)) {
-      errors.push(`Operator ${filter.operator} not valid for field ${filter.field}`);
-    }
-    if (filter.field === 'software.version') {
-      const parsed = softwareVersionValueSchema.safeParse(filter.value);
-      if (!parsed.success) {
-        errors.push('software.version requires a non-empty name (max 500 characters) and version (max 100 characters)');
-      } else if (normalizeSoftwareVersion(parsed.data.version) === null) {
-        // A target with no numeric prefix normalises to NULL in SQL and would
-        // silently match nothing; refuse it so the rule author sees why.
-        errors.push('software.version version must start with a number, for example 10.0.5');
-      }
-    }
-    if (filter.field === 'software.vendor' && typeof filter.value !== 'string') {
-      errors.push('software.vendor requires a string');
-    }
-    if (
-      filter.operator === 'matches' &&
-      typeof filter.value === 'string' &&
-      filter.value.length > MAX_REGEX_PATTERN_LENGTH
-    ) {
-      errors.push(`Regex pattern too long for field ${filter.field} (max ${MAX_REGEX_PATTERN_LENGTH} characters)`);
-    }
+export function validateFilter(
+  filter: FilterConditionGroup | FilterCondition,
+  options: ValidateFilterOptions = {},
+): { valid: boolean; errors: string[] } {
+  return validateFilterDefinition(filter, (condition) => {
     // Same check buildConditionSQL enforces, reported here so the preview and
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
-    const enumValues = pgEnumValuesForField(filter.field);
-    const enumError = enumValues && unknownEnumValueMessage(filter.field, enumValues, filter.operator, filter.value);
-    if (enumError) errors.push(enumError);
-  } else {
-    errors.push('Invalid filter structure');
-  }
-
-  return { valid: errors.length === 0, errors };
+    if (condition.field === 'tags' && condition.operator === 'contains' && tagsContainsText(condition.value) === null) {
+      return TAGS_CONTAINS_VALUE_MESSAGE;
+    }
+    // `siteId notIn []` compiles to TRUE (applyOperator): a rule holding it
+    // would match every device its owner can see. A value that is not a list
+    // would fail at compile with a plain Error (a 500). Both refused for stored
+    // rules too; none can hold them, as the operator was not offered before #8957.
+    if (condition.field === 'siteId' && condition.operator === 'notIn') {
+      if (!Array.isArray(condition.value)) return SITE_EXCLUSION_LIST_MESSAGE;
+      if (condition.value.length === 0) return SITE_EXCLUSION_EMPTY_MESSAGE;
+    }
+    const enumValues = pgEnumValuesForField(condition.field);
+    return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value))
+      // A value its column cannot read (an empty site id), #14387.
+      || (options.storedRule ? null : unreadableColumnValueMessage(condition.field, condition.operator, condition.value))
+      || null;
+  });
 }

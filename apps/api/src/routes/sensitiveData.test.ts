@@ -12,6 +12,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runAfterDbContextCommit: vi.fn(),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -91,7 +92,7 @@ vi.mock('../services/commandQueue', () => ({
 }));
 
 vi.mock('../jobs/sensitiveDataJobs', () => ({
-  enqueueSensitiveDataScan: vi.fn().mockResolvedValue('job-1')
+  enqueueSensitiveDataScan: vi.fn().mockResolvedValue({ jobId: 'job-1', added: true })
 }));
 
 vi.mock('../services/eventBus', () => ({
@@ -102,10 +103,22 @@ vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
 }));
 
-import { db } from '../db';
+vi.mock('../services/sentry', () => ({
+  captureException: vi.fn(),
+}));
+
+vi.mock('./metrics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./metrics')>()),
+  recordSensitiveDataScanQueued: vi.fn(),
+}));
+
+import { db, runAfterDbContextCommit } from '../db';
 import { authMiddleware } from '../middleware/auth';
+import { enqueueSensitiveDataScan } from '../jobs/sensitiveDataJobs';
 import { queueCommand } from '../services/commandQueue';
 import { writeRouteAudit } from '../services/auditEvents';
+import { captureException } from '../services/sentry';
+import { recordSensitiveDataScanQueued } from './metrics';
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { policyScopeSchema, sensitiveDataRoutes } from './sensitiveData';
 
@@ -152,13 +165,21 @@ function mockSelectFromWhere(rows: any[]) {
 
 // db.select().from().where().limit() — used by policy update/delete existing lookup
 function mockSelectFromWhereLimit(rows: any[]) {
+  mockSelectLimitThenLock(rows, rows);
+}
+
+// A `.limit()` read that can also be awaited through `.for('update')`; the
+// locked read can return a newer version of the row than the plain one.
+function mockSelectLimitThenLock(plainRows: any[], lockedRows: any[]) {
+  const lock = vi.fn().mockResolvedValue(lockedRows);
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       where: vi.fn().mockReturnValue({
-        limit: vi.fn().mockResolvedValue(rows)
+        limit: vi.fn().mockReturnValue(Object.assign(Promise.resolve(plainRows), { for: lock }))
       })
     })
   } as any);
+  return lock;
 }
 
 // db.update().set().where() — status-flip / destructive metadata writes
@@ -240,6 +261,8 @@ describe('sensitive data routes', () => {
   });
 
   it('reuses recent scans for matching idempotency requests', async () => {
+    // The device-site check runs before the replay lookup.
+    mockDeviceLookup([{ id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' }]);
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
@@ -274,6 +297,189 @@ describe('sensitive data routes', () => {
     expect(body.data.idempotentReuse).toBe(true);
     expect(body.data.scans).toHaveLength(1);
     expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
+  });
+
+  it('an idempotent replay from a caller without the device site gets 403, not the earlier scans', async () => {
+    // One row shaped as both a prior scan and the device, so the test holds
+    // whichever lookup runs first: the replay must never answer before the
+    // device-site check.
+    const row = {
+      id: scanId, orgId: '11111111-1111-1111-1111-111111111111', deviceId, status: 'queued',
+      createdAt: new Date('2026-02-26T00:00:00Z'), hostname: 'host-1',
+      siteId: '33333333-3333-3333-3333-333333333333',
+    };
+    const chain: any = Promise.resolve([row]);
+    chain.from = () => chain;
+    chain.where = () => chain;
+    chain.orderBy = () => chain;
+    vi.mocked(db.select).mockReturnValueOnce(chain).mockReturnValueOnce(chain);
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer token', 'Content-Type': 'application/json',
+        'Idempotency-Key': 'idem-abc-123',
+        'x-restrict-site': '22222222-2222-2222-2222-222222222222',
+      },
+      body: JSON.stringify({ deviceIds: [deviceId], detectionClasses: ['credential'] }),
+    });
+    vi.mocked(db.select).mockReset();
+
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(await res.json())).not.toContain(scanId);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('queues the scan dispatch only after the request transaction commits', async () => {
+    mockDeviceLookup([{ id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' }]);
+    mockInsertReturning([{ id: scanId, deviceId, orgId: '11111111-1111-1111-1111-111111111111' }]);
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [deviceId], detectionClasses: ['credential'] }),
+    });
+
+    expect(res.status).toBe(202);
+    expect(enqueueSensitiveDataScan).not.toHaveBeenCalled();
+    expect(runAfterDbContextCommit).toHaveBeenCalledTimes(1);
+    await (vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<unknown>)();
+    expect(enqueueSensitiveDataScan).toHaveBeenCalledWith(scanId);
+  });
+
+  it('a manual scan job that cannot be enqueued after commit is reported to error reporting, not thrown', async () => {
+    mockDeviceLookup([{ id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' }]);
+    mockInsertReturning([{ id: scanId, deviceId, orgId: '11111111-1111-1111-1111-111111111111' }]);
+    vi.mocked(enqueueSensitiveDataScan).mockRejectedValueOnce(new Error('redis down'));
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [deviceId], detectionClasses: ['credential'] }),
+    });
+
+    expect(res.status).toBe(202);
+    await expect((vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<unknown>)()).resolves.toBeUndefined();
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureException).mock.calls[0]![0]).toMatchObject({ message: 'redis down' });
+  });
+
+  it('counts manual scans as queued only for the jobs enqueued after commit', async () => {
+    const secondScanId = '55555555-5555-5555-5555-555555555555';
+    const secondDeviceId = '66666666-6666-6666-6666-666666666666';
+    mockDeviceLookup([
+      { id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' },
+      { id: secondDeviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-2', status: 'online' },
+    ]);
+    mockInsertReturning([
+      { id: scanId, deviceId, orgId: '11111111-1111-1111-1111-111111111111' },
+      { id: secondScanId, deviceId: secondDeviceId, orgId: '11111111-1111-1111-1111-111111111111' },
+    ]);
+    vi.mocked(enqueueSensitiveDataScan)
+      .mockResolvedValueOnce({ jobId: 'job-1', added: true })
+      .mockRejectedValueOnce(new Error('redis down'));
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [deviceId, secondDeviceId], detectionClasses: ['credential'] }),
+    });
+
+    expect(res.status).toBe(202);
+    expect(recordSensitiveDataScanQueued).not.toHaveBeenCalled();
+    await (vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<unknown>)();
+    expect(recordSensitiveDataScanQueued).toHaveBeenCalledTimes(1);
+    expect(recordSensitiveDataScanQueued).toHaveBeenCalledWith(1);
+  });
+
+  it('does not count a scan whose pending dispatch job was reused as newly queued', async () => {
+    const secondScanId = '55555555-5555-5555-5555-555555555555';
+    const secondDeviceId = '66666666-6666-6666-6666-666666666666';
+    mockDeviceLookup([
+      { id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' },
+      { id: secondDeviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-2', status: 'online' },
+    ]);
+    mockInsertReturning([
+      { id: scanId, deviceId, orgId: '11111111-1111-1111-1111-111111111111' },
+      { id: secondScanId, deviceId: secondDeviceId, orgId: '11111111-1111-1111-1111-111111111111' },
+    ]);
+    vi.mocked(enqueueSensitiveDataScan)
+      .mockResolvedValueOnce({ jobId: 'job-1', added: true })
+      .mockResolvedValueOnce({ jobId: 'sensitive-scan-existing', added: false });
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [deviceId, secondDeviceId], detectionClasses: ['credential'] }),
+    });
+
+    expect(res.status).toBe(202);
+    await (vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<unknown>)();
+    expect(recordSensitiveDataScanQueued).toHaveBeenCalledWith(1);
+  });
+
+  it('an idempotent replay does not enqueue a queued scan the worker already throttled and rescheduled', async () => {
+    const throttledScanId = '88888888-8888-8888-8888-888888888888';
+    mockDeviceLookup([{ id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' }]);
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockResolvedValue([
+            { id: scanId, orgId: '11111111-1111-1111-1111-111111111111', deviceId, status: 'queued', createdAt: new Date('2026-02-26T00:00:00Z'), summary: null },
+            {
+              id: throttledScanId, orgId: '11111111-1111-1111-1111-111111111111', deviceId, status: 'queued',
+              createdAt: new Date('2026-02-25T00:00:00Z'),
+              summary: { throttle: { throttled: true, reason: 'org_queue_limit', requeuedAt: '2026-02-25T00:00:05Z' } },
+            },
+          ])
+        })
+      })
+    } as any);
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json', 'Idempotency-Key': 'idem-abc-123' },
+      body: JSON.stringify({ deviceIds: [deviceId], detectionClasses: ['credential'] }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.queued).toBe(2);
+    await (vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<unknown>)();
+    expect(enqueueSensitiveDataScan).toHaveBeenCalledTimes(1);
+    expect(enqueueSensitiveDataScan).toHaveBeenCalledWith(scanId);
+    // The throttle state is read for this decision only, not answered.
+    expect(body.data.scans[1]).not.toHaveProperty('summary');
+  });
+
+  it('an idempotent replay enqueues its still-queued scans again after commit', async () => {
+    const doneScanId = '77777777-7777-7777-7777-777777777777';
+    mockDeviceLookup([{ id: deviceId, orgId: '11111111-1111-1111-1111-111111111111', hostname: 'host-1', status: 'online' }]);
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockResolvedValue([
+            { id: scanId, orgId: '11111111-1111-1111-1111-111111111111', deviceId, status: 'queued', createdAt: new Date('2026-02-26T00:00:00Z') },
+            { id: doneScanId, orgId: '11111111-1111-1111-1111-111111111111', deviceId, status: 'completed', createdAt: new Date('2026-02-25T00:00:00Z') },
+          ])
+        })
+      })
+    } as any);
+
+    const res = await app.request('/sensitive-data/scan', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json', 'Idempotency-Key': 'idem-abc-123' },
+      body: JSON.stringify({ deviceIds: [deviceId], detectionClasses: ['credential'] }),
+    });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.idempotentReuse).toBe(true);
+    expect(enqueueSensitiveDataScan).not.toHaveBeenCalled();
+    expect(runAfterDbContextCommit).toHaveBeenCalledTimes(1);
+    await (vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<unknown>)();
+    expect(enqueueSensitiveDataScan).toHaveBeenCalledTimes(1);
+    expect(enqueueSensitiveDataScan).toHaveBeenCalledWith(scanId);
+    expect(db.insert).not.toHaveBeenCalled();
   });
 
   it('returns a scan status with findings summary', async () => {
@@ -830,6 +1036,134 @@ describe('sensitive data routes', () => {
         resourceId: policyId
       })
     );
+  });
+
+  it('refuses DELETE of an organization-wide policy to a site-restricted caller (403, no delete, no audit)', async () => {
+    mockSelectFromWhereLimit([{ id: policyId, name: 'My Policy', orgId }]);
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer token', 'x-restrict-site': '22222222-2222-2222-2222-222222222222' },
+    });
+
+    expect(res.status).toBe(403);
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('refuses PUT of an organization-wide policy to a site-restricted caller (403, no update, no audit)', async () => {
+    mockSelectFromWhereLimit([
+      { id: policyId, orgId, name: 'Old Name', scope: {}, detectionClasses: ['credential'], schedule: null, isActive: true }
+    ]);
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer token', 'Content-Type': 'application/json',
+        'x-restrict-site': '22222222-2222-2222-2222-222222222222',
+      },
+      body: JSON.stringify({ name: 'New Name' }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(db.update).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('lets a site-restricted caller DELETE a policy whose stored authority stays within their sites', async () => {
+    const site = '22222222-2222-2222-2222-222222222222';
+    mockSelectFromWhereLimit([{
+      id: policyId, name: 'Site policy', orgId, createdBy: 'someone-else',
+      executionAuthorityKind: 'organization_restricted', executionAuthoritySiteIds: [site],
+    }]);
+    mockDeleteWhere();
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer token', 'x-restrict-site': site },
+    });
+
+    expect(res.status).toBe(200);
+    expect(db.delete).toHaveBeenCalled();
+  });
+
+  it('lets a site-restricted caller change their own policy that has no schedule (it reaches no site by itself)', async () => {
+    mockSelectFromWhereLimit([{
+      id: policyId, orgId, name: 'Old Name', scope: {}, detectionClasses: ['credential'], schedule: null, isActive: true,
+      createdBy: 'user-1', executionAuthorityKind: null, executionAuthoritySiteIds: null,
+    }]);
+    mockUpdateSetWhereReturning([{ id: policyId, orgId, name: 'New Name', createdAt: new Date(), updatedAt: new Date() }]);
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer token', 'Content-Type': 'application/json',
+        'x-restrict-site': '22222222-2222-2222-2222-222222222222',
+      },
+      body: JSON.stringify({ name: 'New Name' }),
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  // The site check judges the policy as it stands when the write lands: the
+  // read is taken under a row lock, so a concurrent change that widened the
+  // policy's stored authority (here to the whole organization) is seen.
+  it('judges a site-restricted PUT on the policy read under a row lock', async () => {
+    const site = '22222222-2222-2222-2222-222222222222';
+    const earlier = {
+      id: policyId, orgId, name: 'Site policy', scope: {}, detectionClasses: ['credential'], schedule: null, isActive: true,
+      createdBy: 'user-1', executionAuthorityKind: 'organization_restricted', executionAuthoritySiteIds: [site],
+    };
+    const current = { ...earlier, executionAuthorityKind: 'organization', executionAuthoritySiteIds: null, createdBy: 'someone-else' };
+    const lock = mockSelectLimitThenLock([earlier], [current]);
+    mockUpdateSetWhereReturning([{ id: policyId, orgId, name: 'New Name', createdAt: new Date(), updatedAt: new Date() }]);
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json', 'x-restrict-site': site },
+      body: JSON.stringify({ name: 'New Name' }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(lock).toHaveBeenCalledWith('update');
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('judges a site-restricted DELETE on the policy read under a row lock', async () => {
+    const site = '22222222-2222-2222-2222-222222222222';
+    const earlier = {
+      id: policyId, name: 'Site policy', orgId, createdBy: 'someone-else',
+      executionAuthorityKind: 'organization_restricted', executionAuthoritySiteIds: [site],
+    };
+    const current = { ...earlier, executionAuthorityKind: 'organization', executionAuthoritySiteIds: null };
+    const lock = mockSelectLimitThenLock([earlier], [current]);
+    mockDeleteWhere();
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer token', 'x-restrict-site': site },
+    });
+
+    expect(res.status).toBe(403);
+    expect(lock).toHaveBeenCalledWith('update');
+    expect(db.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a site-restricted caller a policy restricted to sites beyond their own', async () => {
+    mockSelectFromWhereLimit([{
+      id: policyId, name: 'Two sites', orgId, createdBy: 'user-1',
+      executionAuthorityKind: 'organization_restricted',
+      executionAuthoritySiteIds: ['22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333'],
+    }]);
+
+    const res = await app.request(`/sensitive-data/policies/${policyId}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer token', 'x-restrict-site': '22222222-2222-2222-2222-222222222222' },
+    });
+
+    expect(res.status).toBe(403);
+    expect(db.delete).not.toHaveBeenCalled();
   });
 
   // --- Partner-wide policy write gate (#2131) ---

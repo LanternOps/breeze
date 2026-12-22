@@ -49,6 +49,8 @@ func (m *PatchManager) Scan() ([]AvailablePatch, error) {
 // ErrScanSkipped (couldn't run, e.g. winget without a user helper session) or
 // failed with an error is NOT covered: its previously reported patches must
 // not be treated as gone just because this scan didn't include them (#2217).
+// A provider that returned *ScanDegradedError contributes the patches it found
+// but is likewise not covered, and its error is returned (#13263).
 func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 	var patches []AvailablePatch
 	covered := make([]string, 0, len(m.providers))
@@ -57,6 +59,14 @@ func (m *PatchManager) ScanWithCoverage() ([]AvailablePatch, []string, error) {
 	for _, provider := range m.providers {
 		providerPatches, err := provider.Scan()
 		if errors.Is(err, ErrScanSkipped) {
+			continue
+		}
+		var degraded *ScanDegradedError
+		if errors.As(err, &degraded) {
+			// Report what was found, but do not count the provider as
+			// covered and keep the error with the result (#13263).
+			errs = append(errs, fmt.Errorf("%s %w", provider.ID(), err))
+			patches = append(patches, m.decorateAvailable(provider.ID(), providerPatches)...)
 			continue
 		}
 		if err != nil {
@@ -118,10 +128,9 @@ func (m *PatchManager) InstallWithHook(patchID string, before BeforeInstallFunc)
 		}
 		result, err = provider.Install(localID)
 	}
-	if err != nil {
-		return InstallResult{}, err
-	}
-
+	// A provider's result is kept on error too, ids normalised, so structured
+	// detail it filled in is not lost (#14130). Callers that only read err
+	// are unaffected.
 	if result.Provider == "" {
 		result.Provider = providerID
 	}
@@ -131,7 +140,7 @@ func (m *PatchManager) InstallWithHook(patchID string, before BeforeInstallFunc)
 		result.PatchID = m.formatPatchID(providerID, result.PatchID)
 	}
 
-	return result, nil
+	return result, err
 }
 
 // Uninstall removes a patch by ID.
@@ -149,26 +158,60 @@ func (m *PatchManager) Uninstall(patchID string) error {
 	return provider.Uninstall(localID)
 }
 
-// GetInstalled aggregates installed patches from all providers.
+// GetInstalled aggregates installed patches from all providers, without the
+// coverage (see GetInstalledWithCoverage: a provider whose listing is skipped
+// with ErrScanSkipped contributes nothing and no error).
 func (m *PatchManager) GetInstalled() ([]InstalledPatch, error) {
+	installed, _, err := m.GetInstalledWithCoverage()
+	return installed, err
+}
+
+// GetInstalledWithCoverage aggregates installed patches from all providers and
+// also reports which provider IDs produced a complete listing this run
+// (#14480): the provider implements CompleteInstalledLister and its listing
+// came back complete with no error. A provider without that interface, an
+// incomplete run, and a failed, skipped (ErrScanSkipped) or degraded
+// (*ScanDegradedError) listing are not covered; a degraded one still
+// contributes the items it found, and its error is returned. The covered
+// slice is never nil.
+func (m *PatchManager) GetInstalledWithCoverage() ([]InstalledPatch, []string, error) {
 	var installed []InstalledPatch
+	covered := make([]string, 0, len(m.providers))
 	var errs []error
 
 	for _, provider := range m.providers {
-		providerInstalled, err := provider.GetInstalled()
+		var providerInstalled []InstalledPatch
+		var complete bool
+		var err error
+		if lister, ok := provider.(CompleteInstalledLister); ok {
+			providerInstalled, complete, err = lister.GetInstalledWithCompleteness()
+		} else {
+			providerInstalled, err = provider.GetInstalled()
+		}
+		if errors.Is(err, ErrScanSkipped) {
+			continue
+		}
+		if _, degraded := errors.AsType[*ScanDegradedError](err); degraded {
+			errs = append(errs, fmt.Errorf("%s installed %w", provider.ID(), err))
+			installed = append(installed, m.decorateInstalled(provider.ID(), providerInstalled)...)
+			continue
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s installed scan failed: %w", provider.ID(), err))
 			continue
 		}
 
+		if complete {
+			covered = append(covered, provider.ID())
+		}
 		installed = append(installed, m.decorateInstalled(provider.ID(), providerInstalled)...)
 	}
 
 	if len(installed) == 0 && len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, covered, errors.Join(errs...)
 	}
 
-	return installed, errors.Join(errs...)
+	return installed, covered, errors.Join(errs...)
 }
 
 func (m *PatchManager) splitPatchID(patchID string) (string, string, error) {

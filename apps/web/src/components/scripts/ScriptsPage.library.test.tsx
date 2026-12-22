@@ -46,10 +46,10 @@ describe('ScriptsPage LAST RUN column', () => {
 
     render(<ScriptsPage />);
 
-    const ranRow = await screen.findByTestId('script-row-ran');
+    const ranRow = await screen.findByTestId('script-table-row-ran');
     expect(ranRow).toHaveTextContent('2h ago');
     expect(ranRow).not.toHaveTextContent('Never');
-    expect(screen.getByTestId('script-row-never')).toHaveTextContent('Never');
+    expect(screen.getByTestId('script-table-row-never')).toHaveTextContent('Never');
   });
 });
 
@@ -66,11 +66,11 @@ describe('ScriptsPage built-in provenance', () => {
     fireEvent.change(filter, { target: { value: 'system' } });
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/system-library'));
     expect(screen.getByTestId('scripts-library-dialog')).toHaveTextContent('Built-in cleanup');
-    expect(screen.getByTestId('script-row-custom')).toBeInTheDocument();
+    expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
     expect(filter).toHaveValue('all');
     fireEvent.click(screen.getByTestId('scripts-library-close'));
     expect(screen.queryByTestId('scripts-library-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('script-row-custom')).toBeInTheDocument();
+    expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
   });
 });
 

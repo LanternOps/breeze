@@ -79,6 +79,16 @@ describe('applyBrandingColors', () => {
     applyBrandingColors({ primaryColor: '#1F3A93' });
     applyBrandingColors({});
     expect(style().getPropertyValue('--ws-accent')).toBe('');
+    expect(style().getPropertyValue('--ws-band-bg')).toBe('');
+  });
+
+  it('sets the band tokens only when an ink reaches 4.5 on the colour', () => {
+    applyBrandingColors({ primaryColor: '#FDE047' });
+    expect(style().getPropertyValue('--ws-band-bg')).toBe('#FDE047');
+    expect(style().getPropertyValue('--ws-band-fg')).toBe('#191A1F');
+    applyBrandingColors({ primaryColor: '#777777' });
+    expect(style().getPropertyValue('--ws-band-bg')).toBe('');
+    expect(style().getPropertyValue('--ws-band-fg')).toBe('');
   });
 });
 

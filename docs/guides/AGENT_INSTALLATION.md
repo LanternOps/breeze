@@ -444,7 +444,7 @@ The enrollment key is an optional positional argument (`breeze-agent enroll [enr
 | `[enrollment-key]` | Enrollment key from the web console (positional), or set `BREEZE_AGENT_ENROLLMENT_KEY` |
 | `--server` | Breeze server URL |
 | `--enrollment-secret` | Enrollment secret, when the server requires one (`AGENT_ENROLLMENT_SECRET`) |
-| `--device-role` | Device role override (e.g. `workstation`, `server`) |
+| `--device-role` | Device role override (e.g. `workstation`, `server`). Sets the role of a new device. On `--force` re-enrollment of an enrolled device it does not move the device into or out of the `server` role, and does not replace a role set in the console; set the role in the console instead |
 | `--force` | Re-enroll even if already enrolled; replaces the agent ID and auth token on success |
 | `--quiet` | Suppress progress output (errors still go to stderr) |
 

@@ -62,9 +62,9 @@ class MockWebSocket {
     this.onerror?.({});
   }
 
-  fireClose() {
+  fireClose(code?: number) {
     this.readyState = MockWebSocket.CLOSED;
-    this.onclose?.({});
+    this.onclose?.(code === undefined ? {} : { code });
   }
 
   /** True once every handler slot has been detached. */
@@ -89,6 +89,7 @@ function makeDeps() {
     onDisconnected: vi.fn<() => void>(),
     onError: vi.fn<(message: string) => void>(),
     onFrame: vi.fn<(data: ArrayBuffer) => void>(),
+    onAgentMoved: vi.fn<() => void>(),
   } satisfies WebSocketDeps;
 }
 
@@ -100,7 +101,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mintTicket.mockReset();
   let n = 0;
-  mintTicket.mockImplementation(async () => `ticket-${++n}`);
+  mintTicket.mockImplementation(async (apiUrl: string) => ({ ticket: `ticket-${++n}`, apiUrl }));
 });
 
 afterEach(() => {
@@ -291,5 +292,90 @@ describe('connectWebSocket — established session (post-open behaviour preserve
     ws.fireMessage(JSON.stringify({ type: 'error', message: 'agent gone' }));
     expect(deps.onError).toHaveBeenCalledWith('agent gone');
     expect(ws.closeCalls).toBeGreaterThan(0);
+  });
+});
+
+describe('connectWebSocket — slot url', () => {
+  it('without a slot url asks for the ticket and opens the socket on the api url as before', async () => {
+    const pending = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mintTicket.mock.calls).toEqual([['https://api.example.com', 'tok-1', 'sess-1']]);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(latestSocket().url).toBe('wss://api.example.com/api/v1/desktop-ws/sess-1/ws?ticket=ticket-1');
+    latestSocket().fireError();
+    await pending;
+  });
+
+  it('opens the socket under the slot that came with the ticket', async () => {
+    mintTicket.mockResolvedValueOnce({ ticket: 'tk', apiUrl: 'https://api.example.com/i/api-2' });
+    const pending = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(latestSocket().url).toBe('wss://api.example.com/i/api-2/api/v1/desktop-ws/sess-1/ws?ticket=tk');
+    latestSocket().fireError();
+    await pending;
+  });
+
+  it('does not keep the slot for the next ticket', async () => {
+    mintTicket.mockResolvedValueOnce({ ticket: 'tk', apiUrl: 'https://api.example.com/i/api-2' });
+    const first = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    latestSocket().fireError();
+    await first;
+    const second = connectWebSocket(auth, makeDeps());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mintTicket.mock.calls[1]![0]).toBe('https://api.example.com');
+    expect(latestSocket().url).toBe('wss://api.example.com/api/v1/desktop-ws/sess-1/ws?ticket=ticket-1');
+    latestSocket().fireError();
+    await second;
+  });
+});
+
+describe('connectWebSocket - agent moved (#14258)', () => {
+  const movedFrame = JSON.stringify({
+    type: 'error',
+    code: 'AGENT_MOVED',
+    retryable: true,
+    message: 'The connection to the device was interrupted and this session ended. Start the session again from Breeze.',
+  });
+
+  async function opened() {
+    const deps = makeDeps();
+    const pending = connectWebSocket(auth, deps);
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = latestSocket();
+    ws.fireOpen();
+    await pending;
+    return { deps, ws };
+  }
+
+  it('the AGENT_MOVED frame then close 4043 calls onAgentMoved exactly once, with no error or disconnect', async () => {
+    const { deps, ws } = await opened();
+    ws.fireMessage(movedFrame);
+    ws.fireClose(4043);
+    expect(deps.onAgentMoved).toHaveBeenCalledTimes(1);
+    expect(deps.onError).not.toHaveBeenCalled();
+    expect(deps.onDisconnected).not.toHaveBeenCalled();
+  });
+
+  it('close 4043 alone (frame lost) still calls onAgentMoved once, with no disconnect callback', async () => {
+    const { deps, ws } = await opened();
+    ws.fireClose(4043);
+    expect(deps.onAgentMoved).toHaveBeenCalledTimes(1);
+    expect(deps.onDisconnected).not.toHaveBeenCalled();
+    expect(deps.onError).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary unexpected close still reports onDisconnected (reconnect trigger)', async () => {
+    const { deps, ws } = await opened();
+    ws.fireClose(1006);
+    expect(deps.onDisconnected).toHaveBeenCalledTimes(1);
+    expect(deps.onAgentMoved).not.toHaveBeenCalled();
+  });
+
+  it('other error frames keep reporting onError with their message', async () => {
+    const { deps, ws } = await opened();
+    ws.fireMessage(JSON.stringify({ type: 'error', code: 'OTHER', message: 'boom' }));
+    expect(deps.onError).toHaveBeenCalledWith('boom');
+    expect(deps.onAgentMoved).not.toHaveBeenCalled();
   });
 });

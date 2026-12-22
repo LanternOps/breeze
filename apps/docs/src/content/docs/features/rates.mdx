@@ -21,6 +21,8 @@ The Rates screen is one grid: **rows are billing profiles, columns are work type
 
 A **work type** is a label for what the work was -- Remote, On-site, Project, After hours -- picked on the time entry. It says nothing about price by itself; a work type is partner-wide, so one list of work types covers every ticket across every customer organization you manage, and one ticket can mix work types across its logged time (an on-site visit followed by remote follow-up, for example).
 
+Anyone whose role can log time (`time_entries:write`) can pick a work type: the picker lists the names of the active work types, nothing priced. Viewing the Rates screen and its billing profiles still needs `billing_profiles:read`, and adding, renaming or archiving a work type needs `billing_profiles:write`.
+
 Work-type names are case-insensitive within your partner, so "On-site" and "ON-SITE" cannot both exist.
 
 A ticket category can name a **default work type**, set in the category editor under **Settings → Ticketing**. When a technician logs time on a ticket without picking one, Breeze stamps the category's default on the entry as it is saved -- on the server, so this applies no matter how the entry was created (quick-add, timer, mobile, the AI tools, or the Outlook add-in). Picking a work type explicitly always wins over the category default. Clearing the work type on an entry that already has one removes it outright; it does not re-apply the category default.

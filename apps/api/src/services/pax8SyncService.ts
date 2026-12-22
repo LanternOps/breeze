@@ -14,6 +14,7 @@ import { decryptForColumn, encryptSecret } from './secretCrypto';
 import { DEFAULT_PAX8_API_BASE_URL, DEFAULT_PAX8_TOKEN_URL, Pax8Client, type Pax8CompanyRecord, type Pax8SubscriptionRecord } from './pax8Client';
 
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
+import { managedOrgRefusalForType } from './unassignedPool/protectedOrg';
 function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
@@ -469,6 +470,7 @@ export async function mapPax8Company(input: {
       .limit(1);
     if (!org || org.partnerId !== input.partnerId) throw new Pax8MapRefusedError('Target organization does not belong to this partner');
     if (isUnassignedPoolOrgType(org.type)) throw new Pax8MapRefusedError('The unassigned-device holding area cannot be a mapping target');
+    if (managedOrgRefusalForType(org.type)) throw new Pax8MapRefusedError('The Quick Support organization cannot be a mapping target');
   }
 
   const [updated] = await db.update(pax8CompanyMappings).set({

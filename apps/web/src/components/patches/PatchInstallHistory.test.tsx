@@ -60,3 +60,21 @@ describe('PatchInstallHistory restore-point badge (#4759)', () => {
     expect(screen.queryByTestId('restore-point-badge')).toBeNull();
   });
 });
+
+describe('PatchInstallHistory pagination (#14189)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('gives the previous and next page buttons accessible names', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ history: [entry({ installedCount: 1, failedCount: 0 })], total: 30 }),
+    } as unknown as Response);
+    render(<PatchInstallHistory deviceId="device-1" />);
+
+    expect(await screen.findByRole('button', { name: 'Previous page' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeTruthy();
+  });
+});

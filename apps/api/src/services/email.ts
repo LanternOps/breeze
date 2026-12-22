@@ -10,6 +10,7 @@ import {
   renderLayout,
   renderLinkRow,
 } from './emailLayout';
+import { defaultEmailReplyTo } from './emailReplyTo';
 import { mailPurposePolicy, type MailPurpose, type PartnerLaneMailPurpose, type PlatformMailPurpose } from './emailDomains/mailPurposes';
 import { platformFallbackFrom, resolveSender, type HeldReason, type SendTrigger } from './emailDomains/senderResolution';
 
@@ -425,6 +426,12 @@ type SmtpProviderConfig = {
   host: string;
   port: number;
   secure: boolean;
+  /**
+   * SMTP_REQUIRE_TLS — on a connection that does not start in TLS (`secure`
+   * false), refuse to send unless the server offers STARTTLS and the upgrade
+   * succeeds. Off by default: nodemailer then upgrades only when offered.
+   */
+  requireTLS: boolean;
   from: string;
   user?: string;
   pass?: string;
@@ -450,11 +457,19 @@ export class EmailService {
   private smtpTransport: Transporter | null = null;
   private mailgunConfig: MailgunProviderConfig | null = null;
   private defaultFrom: string;
+  /**
+   * EMAIL_REPLY_TO (#3363), for platform-lane sends whose call site sets none.
+   * An invalid value is ignored here (undefined) rather than failing the
+   * service: the boot validator already warned about it once, and refusing to
+   * send password resets over a reply address would be the worse outcome.
+   */
+  private defaultReplyTo: string | undefined;
 
   constructor() {
     const config = resolveEmailProviderConfig();
     this.provider = config.provider;
     this.defaultFrom = config.from;
+    this.defaultReplyTo = defaultEmailReplyTo();
 
     if (config.provider === 'resend') {
       this.resend = new Resend(config.apiKey);
@@ -483,6 +498,7 @@ export class EmailService {
       host: config.host,
       port: config.port,
       secure: config.secure,
+      ...(config.requireTLS ? { requireTLS: true } : {}),
       connectionTimeout: config.timeoutMs,
       greetingTimeout: config.timeoutMs,
       socketTimeout: config.timeoutMs,
@@ -560,14 +576,14 @@ export class EmailService {
       // before the feature existed. Deliberately rebuilt from the ORIGINAL
       // params: no X-Breeze-Outbound, no partner tags, and the call site's own
       // Reply-To rather than the identity's, whose domain is the one that just
-      // refused us.
+      // refused us (then the platform default, as on any platform-lane send).
       await this.deliverRaw({
         to,
         cc,
         subject,
         html,
         text,
-        replyTo,
+        replyTo: replyTo ?? this.defaultReplyTo,
         headers,
         attachments,
         from: platformFallbackFrom(params.purpose, this.defaultFrom, params.partnerName ?? null),
@@ -575,13 +591,19 @@ export class EmailService {
       return;
     }
 
+    // Platform lane: the call site's Reply-To, then EMAIL_REPLY_TO (#3363),
+    // then none. `??`, not `||`, so a call site that sets one (tickets set the
+    // partner's inbound ticket address) always wins. The partner lane above
+    // never takes the platform default: it sends from the partner's own
+    // domain, and the default would route the partner's customers' replies to
+    // the platform operator.
     await this.deliverRaw({
       to,
       cc,
       subject,
       html,
       text,
-      replyTo,
+      replyTo: replyTo ?? this.defaultReplyTo,
       headers,
       attachments,
       from: resolved.from,
@@ -1051,6 +1073,28 @@ function parseSmtpSecure(): boolean {
   throw new EmailConfigValueError(`SMTP_SECURE must be a boolean value (received "${raw}")`);
 }
 
+/**
+ * SMTP_REQUIRE_TLS. Unset is false (opportunistic STARTTLS, the long-standing
+ * default). An unrecognised value is rejected like SMTP_SECURE: a typo in a
+ * setting meant to require encryption must not quietly send in the clear.
+ */
+function parseSmtpRequireTls(): boolean {
+  const raw = getEnvString('SMTP_REQUIRE_TLS');
+  if (!raw) {
+    return false;
+  }
+
+  const normalized = raw.toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) {
+    return true;
+  }
+  if (['false', '0', 'no', 'off'].includes(normalized)) {
+    return false;
+  }
+
+  throw new EmailConfigValueError(`SMTP_REQUIRE_TLS must be a boolean value (received "${raw}")`);
+}
+
 function resolveResendConfig(resendApiKey: string | undefined, emailFrom: string | undefined): ResendProviderConfig {
   if (!resendApiKey) {
     throw new Error('RESEND_API_KEY is not set');
@@ -1087,6 +1131,7 @@ function resolveSmtpConfig(
     host: smtpHost,
     port: parseSmtpPort(),
     secure: parseSmtpSecure(),
+    requireTLS: parseSmtpRequireTls(),
     from: smtpFrom,
     user: smtpUser,
     pass: smtpPass,

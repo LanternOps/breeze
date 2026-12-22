@@ -382,7 +382,8 @@ async function normalizeOriginal(input: CertifiedAgreementInput): Promise<{ pdf:
       // slot (pngDecodeLimits.ts), so only one is in memory at a time.
       return await withPngDecodeSlot(pdfData, async () => {
         const out = await PDFDocument.create({ updateMetadata: false });
-        const image = mime === 'image/png' ? await out.embedPng(pdfData) : await out.embedJpg(pdfData);
+        // pdf-lib's JPEG reader ignores byteOffset, so a pooled Buffer is copied to its own memory.
+        const image = mime === 'image/png' ? await out.embedPng(pdfData) : await out.embedJpg(new Uint8Array(pdfData));
         const [pw, ph] = input.pageSize === 'letter' ? PageSizes.Letter : PageSizes.A4;
         const page = out.addPage([pw, ph]);
         const margin = 36;

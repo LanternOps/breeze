@@ -230,12 +230,32 @@ export const PATCH_INELIGIBLE_REASONS = [
   'held_by_deferral',
   'blocked_by_category',
   'blocked_by_app_rule',
+  /**
+   * The version THIS device is offered (its own `available_version`) is held
+   * for the partner (`patch_version_holds`, #14133): a manual hold, or an
+   * automatic one when the ring follows them. A device that reported no version
+   * is held when the package has any held version. Beats a manual approval.
+   */
+  'held_version',
   /** The ring's Windows feature-update policy (block, or a pin on another release) excludes this feature release. */
   'blocked_by_feature_update_policy',
   /** A vendor lane is really delivering this driver or firmware on this device, so Breeze patch jobs leave it to the lane (spec 4.6). */
   'managed_by_vendor_updates',
   /** No manual approval and no auto-approve rule admits it. */
   'awaiting_manual_approval',
+  /**
+   * An update (any source) with no known category: neither its device's own
+   * report nor the curated catalog gives one (a row its device has not
+   * reported since devices kept their own category). Category rules and the
+   * ring's severity and third-party settings wait for the device's next
+   * scan; a manual approval still admits it (Install on the device needs
+   * only that; scheduled installs stay subject to the ring's category lists
+   * and feature-update policy). Also the reason a manually approved Windows
+   * Update with no title from its device (and no category from it, or the
+   * `feature` category) is left out of scheduled installs by a ring that
+   * blocks or pins feature updates.
+   */
+  'awaiting_device_report',
   /** An operator explicitly declined this patch (`patch_approvals.status='rejected'`) — terminal, beats auto-approve (#9369). */
   'explicitly_declined',
   /** The device resolves to no update ring, so only a manual approval could admit it — and none does. */

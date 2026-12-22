@@ -22,7 +22,7 @@ import {
   type FlowDetailDto,
   type FlowUsageDto,
   type FlowWebhookInfoDto,
-  type FlowDocumentV1,
+  type FlowDocument,
   type FlowStatus,
   type FlowSummaryDto,
   type FlowValidationResult,
@@ -50,8 +50,10 @@ import {
   resetShadowIfChanged,
   shadowPlaceholderAllowance,
 } from './conversion/ledger';
-import type { ScriptReadExecutor } from './ownedReferences';
+import { restrictedReferenceReach, type ScriptReadExecutor } from './ownedReferences';
 import { ownerForFlowRow, takenFlowSlugs } from './repository';
+import { triggerTypesJson } from './definitionSql';
+import { adoptFlowTriggerIds, storedFlowTriggers, storedWebhookTrigger } from './triggerIds';
 
 const FLOW_SLUG_MAX = 48;
 const EDITABLE_STATUSES: readonly FlowStatus[] = ['draft', 'disabled', 'paused'];
@@ -95,16 +97,22 @@ function iso(d: Date | string): string {
   return d instanceof Date ? d.toISOString() : new Date(d).toISOString();
 }
 
-function triggerTypeOf(definition: unknown): string {
-  const t = (definition as { trigger?: { type?: unknown } } | null)?.trigger?.type;
-  return typeof t === 'string' ? t : 'unknown';
+/** Every trigger's kind, of either document version; read as stored, like `triggerTypesJson` reads it in SQL. */
+function triggerTypesOf(definition: unknown): string[] {
+  const d = definition as { trigger?: { type?: unknown }; triggers?: unknown } | null;
+  if (Array.isArray(d?.triggers)) {
+    const kinds = (d.triggers as Array<{ kind?: unknown } | null>).map((t) => (typeof t?.kind === 'string' ? t.kind : 'unknown'));
+    return kinds.length > 0 ? kinds : ['manual'];
+  }
+  const t = d?.trigger?.type;
+  return [typeof t === 'string' ? t : 'unknown'];
 }
 
 type SummaryRow = Pick<FlowRow,
   | 'id' | 'slug' | 'name' | 'orgId' | 'partnerId' | 'status' | 'effectiveTier' | 'definitionVersion' | 'updatedAt'
   | 'lastAdmissionRefusalAt' | 'lastAdmissionRefusalCode'>;
 
-function toSummaryDto(row: SummaryRow, triggerType: string): FlowSummaryDto {
+function toSummaryDto(row: SummaryRow, triggerTypes: string[]): FlowSummaryDto {
   return {
     // W5: the last admission refusal (a monthly cap or the active queue), for the list badge and the banner.
     lastAdmissionRefusal: row.lastAdmissionRefusalAt && row.lastAdmissionRefusalCode
@@ -118,7 +126,8 @@ function toSummaryDto(row: SummaryRow, triggerType: string): FlowSummaryDto {
     partnerId: row.partnerId,
     status: row.status,
     effectiveTier: row.effectiveTier as 1 | 2 | 3,
-    triggerType,
+    triggerType: triggerTypes[0] ?? 'unknown',
+    triggerTypes,
     definitionVersion: row.definitionVersion,
     updatedAt: iso(row.updatedAt),
   };
@@ -143,10 +152,10 @@ function flowWebhookUrl(flowId: string): string {
   return `${base}/api/v1/webhooks/flows/${flowId}`;
 }
 
-/** W5: the webhook block of a flow whose DRAFT trigger is a webhook; else null. */
+/** W5: the webhook block of a flow whose DRAFT has a webhook trigger; else null. */
 function webhookInfo(row: FlowRow): FlowWebhookInfoDto | null {
-  const trigger = (row.definition as { trigger?: { type?: unknown; auth?: unknown } } | null)?.trigger;
-  if (trigger?.type !== 'webhook') return null;
+  const trigger = storedWebhookTrigger(row.definition);
+  if (!trigger) return null;
   return {
     url: flowWebhookUrl(row.id),
     authMode: trigger.auth === 'token' ? 'token' : 'hmac',
@@ -159,9 +168,9 @@ function webhookInfo(row: FlowRow): FlowWebhookInfoDto | null {
 
 export function toDetailDto(row: FlowRow, extras: FlowDetailExtras = NO_EXTRAS): FlowDetailDto {
   return {
-    ...toSummaryDto(row, triggerTypeOf(row.definition)),
+    ...toSummaryDto(row, triggerTypesOf(row.definition)),
     description: row.description,
-    definition: row.definition as unknown as FlowDocumentV1,
+    definition: row.definition as unknown as FlowDocument,
     createdByUserId: row.createdByUserId,
     aiSessionId: row.aiSessionId,
     createdAt: iso(row.createdAt),
@@ -275,7 +284,10 @@ async function createDraft(auth: AuthContext, input: SaveDraftFlowInput): Promis
   if (baseSlug !== null && !isValidFlowSlug(baseSlug)) return { saved: false, error: 'invalid_slug' };
 
   // W06: a converted Job's draft names the scripts its switch will generate (save time only).
-  const checked = await validateFlowDocument(input.document, { owner });
+  const callerReach = restrictedReferenceReach(auth);
+  // #13824: a new flow has no triggers of its own yet, so no sent id is kept.
+  const sent = adoptFlowTriggerIds(input.document, []);
+  const checked = await validateFlowDocument(sent, callerReach ? { owner, callerReach } : { owner });
   const validation = input.convertedFrom && hasScriptOwnershipRefusal(checked)
     ? allowGeneratedScriptPlaceholders(checked, generatedScriptPlaceholderIdsFor(input.convertedFrom.automationId, input.convertedFrom.actions))
     : checked;
@@ -335,10 +347,12 @@ async function updateDraft(auth: AuthContext, flowId: string, input: SaveDraftFl
 
   const owner = await ownerForFlowRow(existing);
   if (!owner) return { saved: false, error: 'flow_not_found' };
-  const checked = await validateFlowDocument(
-    input.document,
-    input.scriptReadExecutor ? { owner, scriptReadExecutor: input.scriptReadExecutor } : { owner },
-  );
+  const callerReach = restrictedReferenceReach(auth);
+  const checked = await validateFlowDocument(adoptFlowTriggerIds(input.document, storedFlowTriggers(existing.definition)), {
+    owner,
+    ...(input.scriptReadExecutor ? { scriptReadExecutor: input.scriptReadExecutor } : {}),
+    ...(callerReach ? { callerReach } : {}),
+  });
   // W06: while the flow's conversion is in shadow, its own generated-script
   // placeholders are excused at save (never at enable).
   const validation = hasScriptOwnershipRefusal(checked)
@@ -429,7 +443,7 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
       updatedAt: flows.updatedAt,
       lastAdmissionRefusalAt: flows.lastAdmissionRefusalAt,
       lastAdmissionRefusalCode: flows.lastAdmissionRefusalCode,
-      triggerType: sql<string>`${flows.definition}->'trigger'->>'type'`,
+      triggerTypes: triggerTypesJson(flows.definition),
     })
     .from(flows)
     .where(where)
@@ -438,7 +452,7 @@ export async function listFlows(auth: AuthContext, f: ListFlowsFilter): Promise<
     .offset(offset);
 
   return {
-    flows: rows.map((r) => toSummaryDto(r, r.triggerType ?? 'unknown')),
+    flows: rows.map((r) => toSummaryDto(r, r.triggerTypes ?? ['unknown'])),
     total: Number(count?.n ?? 0),
   };
 }

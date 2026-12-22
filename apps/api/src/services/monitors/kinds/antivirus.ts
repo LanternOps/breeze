@@ -16,7 +16,10 @@ export const antivirusKind: MonitorKindSpec<C> = {
   defaultSeverity: 'high',
   agentDelivered: false,
   titleTemplate: 'Antivirus Issue on {{deviceName}}',
-  messageTemplate: '{{ruleName}}: {{actualValue}}',
+  // `description` is the met-handler text (withMetConditionDescriptions), which
+  // every outcome returns and which carries the number for the numeric checks.
+  // `actualValue` is only set by definitions_stale / threats_present (#14476).
+  messageTemplate: '{{ruleName}}: {{description}}',
   toAlertCondition: (c) => ({
     type: 'antivirus',
     check: c.check,

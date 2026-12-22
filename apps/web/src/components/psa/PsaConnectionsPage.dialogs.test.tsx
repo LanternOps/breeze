@@ -122,3 +122,30 @@ describe('PsaConnectionsPage modals are real dialogs (Escape closes)', () => {
     await expectDialogClosesOnEscape('Connection Test Result');
   });
 });
+
+// #12853: a connection failure ("the connection was refused") was followed by
+// "Verify the credentials and API permissions…", which points away from the
+// cause. The hint now names the server address first and fits either failure.
+describe('PsaConnectionsPage failed test hint', () => {
+  it('does not point only at the credentials when the connection was refused', async () => {
+    fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url.startsWith('/psa/tickets')) return jsonResponse({ data: [] });
+      if (method === 'GET' && url === '/psa/connections') return jsonResponse({ data: [CONNECTION] });
+      if (method === 'GET' && url === '/psa/connections/c1') return jsonResponse({ data: DETAILS });
+      if (method === 'POST' && url === '/psa/connections/c1/test') {
+        return jsonResponse({ success: false, error: 'the connection was refused' });
+      }
+      throw new Error(`Unexpected fetchWithAuth call: ${method} ${url}`);
+    });
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await screen.findByTestId('psa-test-connection'));
+    const dialog = await screen.findByRole('dialog', { name: 'Connection Test Result' });
+    expect(dialog).toHaveTextContent('the connection was refused');
+    expect(dialog).toHaveTextContent("Check this connection's server address, credentials and API permissions.");
+    expect(dialog).not.toHaveTextContent('Verify the credentials and API permissions');
+  });
+});

@@ -80,6 +80,10 @@ export type PartnerAiConnectionRow = typeof partnerAiConnections.$inferSelect;
 export const PARTNER_AI_MODEL_SOURCES = ['platform', 'discovered', 'manual', 'catalog'] as const;
 export type PartnerAiModelSource = (typeof PARTNER_AI_MODEL_SOURCES)[number];
 
+/** The Chat Completions output-limit field an OpenAI-compatible endpoint needs for a model (#13800). */
+export const AI_TOKEN_LIMIT_FIELDS = ['max_tokens', 'max_completion_tokens'] as const;
+export type AiTokenLimitField = (typeof AI_TOKEN_LIMIT_FIELDS)[number];
+
 const priceColumn = (name: string) => numeric(name, { precision: 20, scale: 6, mode: 'number' });
 
 /**
@@ -122,6 +126,9 @@ export const partnerAiModels = pgTable('partner_ai_models', {
   contextWindowObserved: integer('context_window_observed'),
   contextWindowObservedAt: timestamp('context_window_observed_at', { withTimezone: true }),
   contextWindowObservedConfigVersion: integer('context_window_observed_config_version'),
+  /** Learned from the endpoint's own rejection; counts only under that connection config_version (#13800). */
+  tokenLimitField: text('token_limit_field').$type<AiTokenLimitField>(),
+  tokenLimitFieldConfigVersion: integer('token_limit_field_config_version'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -146,6 +153,7 @@ export const partnerAiModels = pgTable('partner_ai_models', {
   check('partner_ai_models_tool_profile_chk', sql`${t.toolProfile} IN (${sql.raw(TOOL_PROFILE_CHECK_LITERALS)})`),
   check('partner_ai_models_tool_allowlist_chk', sql`(${t.toolProfile} = 'custom') = (${t.toolAllowlist} IS NOT NULL)`),
   check('partner_ai_models_context_window_override_chk', sql`${t.contextWindowOverride} IS NULL OR ${t.contextWindowOverride} BETWEEN 1024 AND 100000000`),
+  check('partner_ai_models_token_limit_field_chk', sql`num_nulls(${t.tokenLimitField}, ${t.tokenLimitFieldConfigVersion}) IN (0, 2) AND (${t.tokenLimitField} IS NULL OR ${t.tokenLimitField} IN ('max_tokens', 'max_completion_tokens'))`),
   check('partner_ai_models_context_window_observed_chk', sql`num_nulls(${t.contextWindowObserved}, ${t.contextWindowObservedAt}, ${t.contextWindowObservedConfigVersion}) IN (0, 3)`),
 ]);
 

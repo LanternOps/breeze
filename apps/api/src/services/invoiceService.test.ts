@@ -936,7 +936,7 @@ describe('invoiceService guards', () => {
       expect(assignProfileToOrg).toHaveBeenCalledWith('org1', 'p1', billingProfileId, 'u1', db);
       expect(clearOrgAssignment).not.toHaveBeenCalled();
     }
-    expect(mergeBillingContact).toHaveBeenCalledWith(db, 'org1', { name: 'AP' }, 'u1');
+    expect(mergeBillingContact).toHaveBeenCalledWith(db, 'org1', { name: 'AP' }, 'staff', 'u1');
   });
 
   it.each(['profile1', null])('rejects a missing or cross-partner org before changing profile %s', async billingProfileId => {
@@ -1029,7 +1029,7 @@ describe('invoiceService guards', () => {
     const row = await svc.updateOrgBillingSettings('org1', { billingContactEmail: 'new@x.example', billingContactName: 'AP Dept' }, actor);
 
     expect(mergeBillingContact).toHaveBeenCalledTimes(1);
-    const [, orgIdArg, patchArg, actorArg] = (mergeBillingContact as unknown as Mock).mock.calls[0]!;
+    const [, orgIdArg, patchArg, , actorArg] = (mergeBillingContact as unknown as Mock).mock.calls[0]!;
     expect(orgIdArg).toBe('org1');
     expect(patchArg).toEqual({ email: 'new@x.example', name: 'AP Dept' });
     expect(actorArg).toBe('u1');
@@ -1037,6 +1037,17 @@ describe('invoiceService guards', () => {
     // not issue a column UPDATE of its own.
     expect(db.update).not.toHaveBeenCalled();
     expect(row.billingContact).toEqual({ email: 'new@x.example', name: 'AP Dept' });
+  });
+
+  it('updateOrgBillingSettings hands the caller recipient authority to the billing contact merge', async () => {
+    queueResult([{ id: 'org1' }]); // existence probe
+    queueResult([{ id: 'org1', billingContact: { email: 'new@x.example' } }]); // projection read-back
+    const authority = { auth: { user: { id: 'u1' } }, permissions: undefined } as never;
+    const actor = { userId: 'u1', partnerId: 'p1', accessibleOrgIds: ['org1'], reportRecipientAuthority: authority };
+
+    await svc.updateOrgBillingSettings('org1', { billingContactEmail: 'new@x.example' }, actor);
+
+    expect(mergeBillingContact).toHaveBeenCalledWith(db, 'org1', { email: 'new@x.example' }, 'staff', 'u1', authority);
   });
 
   it('updateOrgBillingSettings 404s on an unknown org instead of tripping the contacts FK', async () => {
@@ -3266,6 +3277,25 @@ describe('voidInvoice refuses an invoice with applied payments (#5180)', () => {
     await expect(svc.voidInvoice('i1', 'duplicate', {}, actor)).resolves.toBeDefined();
     expect(enqueueAccountingInvoiceVoidMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).toHaveBeenCalled();
+  });
+
+  it('answers 404 INVOICE_NOT_FOUND for an invoice in an organization the actor cannot access, as for a missing id', async () => {
+    queueResult([sentInvoice({ orgId: 'org-other' })]); // invoice FOR UPDATE: exists, another org
+    await expect(svc.voidInvoice('i1', 'duplicate', {}, actor))
+      .rejects.toMatchObject({ status: 404, code: 'INVOICE_NOT_FOUND' });
+    expect(setCalls.calls).toEqual([]);
+    expect(enqueueAccountingInvoiceVoidMock).not.toHaveBeenCalled();
+
+    queueResult([]); // invoice FOR UPDATE: no such id
+    await expect(svc.voidInvoice('i1', 'duplicate', {}, actor))
+      .rejects.toMatchObject({ status: 404, code: 'INVOICE_NOT_FOUND' });
+  });
+
+  it('still answers 403 SITE_DENIED to a site-restricted actor inside the invoice organization', async () => {
+    queueResult([sentInvoice({ siteId: 'site-b' })]);
+    await expect(svc.voidInvoice('i1', 'duplicate', {}, { ...actor, allowedSiteIds: ['site-a'] }))
+      .rejects.toMatchObject({ status: 403, code: 'SITE_DENIED' });
+    expect(setCalls.calls).toEqual([]);
   });
 
   it('refuses a fully-refunded-looking row too: any non-zero applied total blocks it', async () => {

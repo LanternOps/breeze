@@ -127,3 +127,17 @@ describe('wispStateFromThread lastSessionId (#11672)', () => {
     expect(wispStateFromThread(withLast(value))?.lastSessionId).toBeNull();
   });
 });
+
+describe('wispStateFromThread assessmentAutonomy (#12956)', () => {
+  it.each(['record_only', 'ask', 'act_within_policy', 'full_auto'])('keeps the live level %s as the server sent it', (level) => {
+    expect(wispStateFromThread(body({ assessmentAutonomy: level }))!.assessmentAutonomy).toBe(level);
+  });
+
+  it('an older payload without the field reads as Ask first, the column default', () => {
+    expect(wispStateFromThread(body({}))!.assessmentAutonomy).toBe('ask');
+  });
+
+  it.each([['warp'], [null], [1], ['ASK']])('a present but unknown value (%s) reads as the lowest level, never higher', (value) => {
+    expect(wispStateFromThread(body({ assessmentAutonomy: value }))!.assessmentAutonomy).toBe('record_only');
+  });
+});

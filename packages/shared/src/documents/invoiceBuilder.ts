@@ -33,6 +33,7 @@ const STATUS_TONE: Record<Exclude<InvoiceStatus, 'draft'>, HeaderTone> = {
   overdue: 'danger',
   paid: 'success',
   void: 'neutral',
+  refunded: 'neutral',
 };
 
 type RowTax = DocumentMoney | 'exempt' | null;
@@ -121,7 +122,9 @@ export function buildInvoiceDocumentModel(dto: CustomerInvoiceDocument, labels: 
     ? { ...base, columns: { description, qty, unitPrice, tax, amount, notTaxable: labels.notTaxable }, groups: buildGroups(rowTax) }
     : { ...base, columns: { description, qty, unitPrice, tax: null, amount }, groups: buildGroups(() => null) };
 
-  const isPaid = invoice.status === 'paid';
+  // Settled = nothing owed and nothing payable: paid, or refunded in full (terminal).
+  // Both read "Balance" (never "Balance due") and carry no deposit strip.
+  const isPaid = invoice.status === 'paid' || invoice.status === 'refunded';
   const pct = safeRate > 0 ? String(Number((safeRate * 100).toFixed(3))) : null;
   const rows: DocumentTotalsRow[] = [
     { key: 'subtotal', label: labels.totals.subtotal, value: money(invoice.subtotal), weight: 'regular', ruleAbove: 'none' },

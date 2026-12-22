@@ -629,7 +629,7 @@ it('template group preserves two targets and disabled member in exactly one live
   expect(h.persisted().get(monitorConversionOutputs)).toHaveLength(2);
   expect(assignPolicy).toHaveBeenCalledWith(expect.any(String), 'organization', 'o', 0, 'u', undefined, undefined, h.tx);
   expect(assignPolicy).toHaveBeenCalledWith(expect.any(String), 'site', 'site', 0, 'u', undefined, undefined, h.tx);
-  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }), expect.anything(), {}, h.tx);
+  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array) }, h.tx);
   expect(h.mutations.filter((m) => m.table === alertRules).every((m) => !('isActive' in m.value) && !('overrideSettings' in m.value))).toBe(true);
 });
 
@@ -767,7 +767,7 @@ it('template group preserves effective autoResolve overrides', async () => {
   expect(preview.blockedBy).toBeNull();
   expect(preview.plans[0]!.mapped).toMatchObject({ ok: true, proposed: [expect.objectContaining({ autoResolve: false })] });
   await convertTemplateGroup('template', preview.previewHash, auth, h.tx);
-  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ autoResolve: false }), expect.anything(), {}, h.tx);
+  expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ autoResolve: false }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array) }, h.tx);
 });
 
 it('template group refuses custom autoResolve conditions before staging', async () => {

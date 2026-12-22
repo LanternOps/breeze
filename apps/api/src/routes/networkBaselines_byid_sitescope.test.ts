@@ -17,7 +17,7 @@ vi.mock('../services', () => ({}));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../services/redis', () => ({ isRedisAvailable: vi.fn(() => true) }));
 vi.mock('../jobs/networkBaselineWorker', () => ({
-  enqueueBaselineScan: vi.fn().mockResolvedValue('job-123'),
+  runManualBaselineScan: vi.fn().mockResolvedValue({ queued: true, discoveryJobId: 'discovery-123' }),
 }));
 vi.mock('../services/networkBaseline', () => ({
   normalizeBaselineScanSchedule: vi.fn((s) => s ?? { enabled: false, intervalHours: 24 }),

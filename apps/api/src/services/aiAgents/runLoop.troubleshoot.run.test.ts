@@ -264,6 +264,7 @@ function snapshot(effective: AiAgentPolicy, kind: 'troubleshoot' | 'triage'): Ai
 
 function ceiling(): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: 'g1', revisionId: 'r1', partnerId: PARTNER_ID, grantorUserId: 'u1', scopeOrgId: null, partnerWide: true,
     orgIds: new Set([ORG_ID]), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
     deniedTools: new Set(), orgTerms: new Map(), status: 'active',
@@ -306,7 +307,7 @@ function scriptQuery(calls: Call[] = []) {
 /** Calls the first intent-minting tool, then (after the 15 s ceiling memo) a call under a dead grant. */
 function mintThenGrantDies(): Call[] {
   return [
-    { tool: 'set_device_context', input: { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' } },
+    { tool: 'set_device_context', input: { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' } },
     {
       tool: 'get_device_details',
       input: { deviceId: DEVICE_ID },
@@ -403,7 +404,7 @@ describe('device_troubleshooting finish (#11084)', () => {
 
   it('a clean finish with a pending intent is awaiting_approval, and delivers no notification', async () => {
     seedRun('device_troubleshooting');
-    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' } }]);
+    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' } }]);
     await executeAgentRun(RUN_ID);
 
     const final = finalTransition()!;
@@ -456,7 +457,7 @@ describe('device_troubleshooting post-back (W2 #11085)', () => {
 
   it('an awaiting_approval finish posts too', async () => {
     seedRun('device_troubleshooting');
-    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' } }]);
+    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' } }]);
     await executeAgentRun(RUN_ID);
     expect(finalTransition()!.to).toBe('awaiting_approval');
     expect(postSpecialistResult).toHaveBeenCalledWith(RUN_ID);
@@ -468,7 +469,7 @@ describe('device_troubleshooting post-back (W2 #11085)', () => {
     seedRun('device_troubleshooting');
     let postedFirst = false;
     settleApprovalParkedRun.mockImplementationOnce(async () => { postedFirst = postSpecialistResult.mock.calls.length > 0; return false; });
-    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' } }]);
+    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' } }]);
     await executeAgentRun(RUN_ID);
     expect(finalTransition()!.to).toBe('awaiting_approval');
     expect(settleApprovalParkedRun).toHaveBeenCalledTimes(1);
@@ -485,7 +486,7 @@ describe('device_troubleshooting post-back (W2 #11085)', () => {
 
     seedRun('device_troubleshooting');
     settleApprovalParkedRun.mockRejectedValueOnce(new Error('settle down'));
-    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, summary: 'Outlook profile corrupt' } }]);
+    scriptQuery([{ tool: 'set_device_context', input: { deviceId: DEVICE_ID, contextType: 'issue', summary: 'Outlook profile corrupt' } }]);
     await expect(executeAgentRun(RUN_ID)).resolves.not.toThrow();
     expect(finalTransition()!.to).toBe('awaiting_approval');
   });

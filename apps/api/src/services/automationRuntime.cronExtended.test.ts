@@ -234,3 +234,18 @@ describe('isCronDue (extended)', () => {
     expect(isCronDue('*/15 */2 * * *', 'UTC', date2)).toBe(false);
   });
 });
+
+describe('schedule trigger five-field rule (shared with the job trigger list, #13837)', () => {
+  it('is the shared predicate, re-exported', async () => {
+    const runtime = await import('./automationRuntime');
+    const shared = await import('@breeze/shared');
+    expect(runtime.isFiveFieldCron).toBe(shared.isFiveFieldCron);
+  });
+
+  it('a standalone schedule trigger still refuses a six-field cron and accepts five fields', async () => {
+    const { normalizeAutomationTrigger, AutomationValidationError } = await import('./automationRuntime');
+    expect(() => normalizeAutomationTrigger({ type: 'schedule', cron: '0 0 6 * * *' })).toThrow(AutomationValidationError);
+    expect(() => normalizeAutomationTrigger({ type: 'schedule', cron: '0 0 6 * * *' })).toThrow('schedule trigger cron expression must have 5 fields');
+    expect(normalizeAutomationTrigger({ type: 'schedule', cron: ' 0 6 * * 1-5 ' })).toMatchObject({ type: 'schedule' });
+  });
+});

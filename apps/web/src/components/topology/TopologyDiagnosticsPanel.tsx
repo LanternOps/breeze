@@ -6,6 +6,7 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { topologyRead, topologyWrite } from './topologyApi';
 import { parseTopologyHash, writeTopologyHash } from './topologyHash';
 import TraceResultPanel from './TraceResultPanel';
+import { randomUuid } from '@/lib/randomUuid';
 const terminal = (run: TopologyDiagnosticRun) => ['completed', 'failed', 'cancelled', 'expired'].includes(run.state);
 
 export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevision, onClose }: { siteId: string; subject: CreateTopologyDiagnosticRequest['subject']; graphRevision: string; onClose: () => void }) {
@@ -65,7 +66,7 @@ export default function TopologyDiagnosticsPanel({ siteId, subject, graphRevisio
     try {
       for (const requestedFamily of family === 'both' ? ['ipv4', 'ipv6'] as const : [family]) {
         const run = await runAction({
-          request: () => topologyWrite(`${base}/diagnostic-runs`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ recipeId, recipeVersion: 1, subject, graphRevision, family: requestedFamily, originDeviceId: selected.origin.deviceId, contextKey: selected.origin.contextKey, ...(tracing ? { trace: { maxHops, probesPerHop } } : {}) }) }),
+          request: () => topologyWrite(`${base}/diagnostic-runs`, { method: 'POST', headers: { 'Idempotency-Key': randomUuid() }, body: JSON.stringify({ recipeId, recipeVersion: 1, subject, graphRevision, family: requestedFamily, originDeviceId: selected.origin.deviceId, contextKey: selected.origin.contextKey, ...(tracing ? { trace: { maxHops, probesPerHop } } : {}) }) }),
           errorFallback: t('diagnosticFailed'), successMessage: t('diagnosticAccepted'), parseSuccess: (data) => topologyDiagnosticRunSchema.parse(data),
         });
         accepted.push(run); if (active.current) remember([...accepted]);

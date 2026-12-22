@@ -22,6 +22,12 @@ describe('connection registry shape', () => {
     }
   });
 
+  it('labels the knowledge extension without the Wisp prefix', () => {
+    const entry = CONNECTION_REGISTRY.find((e) => e.id === 'workspace-extension');
+    expect(entry?.label).toBe('Knowledge connector (pgvector)');
+    expect(entry?.vars.map((v) => v.name)).toContain('BREEZE_WISP_CONNECTOR_ENABLED');
+  });
+
   it('lists every env var in at most one entry', () => {
     const names = allVars.map((v) => v.name);
     const dupes = names.filter((name, i) => names.indexOf(name) !== i);
@@ -125,8 +131,10 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'BREEZE_BINARIES_VERSION',
   'BREEZE_SERVER',
   'BREEZE_VERSION',
+  'BREEZE_WISP_ASSESSMENT_ACT_ENABLED',
   'BREEZE_WISP_CONNECTOR_ENABLED',
   'BREEZE_WISP_ENABLED',
+  'BREEZE_WISP_EVIDENCE_ENABLED',
   'BREEZE_WORKSPACE_ENABLED',
   'C2C_M365_CLIENT_ID',
   'CF_ACCESS_TEAM_DOMAIN',
@@ -142,6 +150,7 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'EMAIL_DOMAINS_STATIC_ALLOWED',
   'EMAIL_FROM',
   'EMAIL_PROVIDER',
+  'EMAIL_REPLY_TO',
   'EMAIL_SUPPORT_ADDRESS',
   'ENROLLMENT_SECRET_ENFORCEMENT_MODE',
   'FORCE_HTTPS',
@@ -195,9 +204,12 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'OAUTH_RESOURCE_URL',
   'OPS_ALERT_EMAIL',
   'OPS_ALERT_LABEL',
+  'PATCH_ADVISORY_FEED_ENABLED',
+  'PATCH_ADVISORY_FEED_URL',
   'PORTAL_BASE_PATH',
   'PORTAL_ENTRA_CLIENT_ID',
   'PORTAL_GOOGLE_CLIENT_ID',
+  'PORTAL_SSR_RELAY_HOSTS',
   'PUBLIC_ACTIVATION_BASE_URL',
   'PUBLIC_API_URL',
   'PUBLIC_APP_URL',
@@ -219,6 +231,7 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'SMTP_FROM',
   'SMTP_HOST',
   'SMTP_PORT',
+  'SMTP_REQUIRE_TLS',
   'SMTP_SECURE',
   'SMTP_TIMEOUT_MS',
   'STRIPE_ACCOUNT_CACHE_REFRESH_ENABLED',
@@ -267,5 +280,25 @@ describe('flows entry follows the FLOWS_ENABLED default (on since #5221 R1)', ()
     [{ FLOWS_ENABLED: '0' }, 'disabled'],
   ] as const)('%j is %s', (env, expected) => {
     expect(flows.status(env as Record<string, string>).status).toBe(expected);
+  });
+});
+
+describe('patch-advisory-feed entry (#14137)', () => {
+  const feed = CONNECTION_REGISTRY.find((entry) => entry.id === 'patch-advisory-feed')!;
+  const RAW_KEY = Buffer.alloc(32, 7).toString('base64');
+  const URL_OK = 'https://feed.example.com/patch-advisories';
+  it.each([
+    [{}, 'disabled'],
+    [{ PATCH_ADVISORY_FEED_ENABLED: 'false', PATCH_ADVISORY_FEED_URL: URL_OK, PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'disabled'],
+    [{ PATCH_ADVISORY_FEED_ENABLED: 'maybe' }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: 'http://feed.example.com/x', PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: `${URL_OK}?instance=1`, PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK, PATCH_ADVISORY_FEED_PUBLIC_KEYS: 'not-a-key' }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK, RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK, PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'enabled'],
+  ] as const)('%j is %s', (env, expected) => {
+    expect(feed.status(env as Record<string, string>).status).toBe(expected);
   });
 });

@@ -20,7 +20,7 @@ func TestDiscoverVMs_ReturnsNotSupported(t *testing.T) {
 }
 
 func TestExportVM_ReturnsNotSupported(t *testing.T) {
-	result, err := ExportVM("test-vm", "/tmp/export", "application")
+	result, err := ExportVM(context.Background(), "test-vm", "/tmp/export", "application")
 	if !errors.Is(err, ErrHyperVNotSupported) {
 		t.Errorf("expected ErrHyperVNotSupported, got %v", err)
 	}

@@ -58,15 +58,17 @@ func RestartWithHelper(_ BinaryPair, _ *BinaryPair, _ *BinaryPair) error {
 
 func deferRollbackSwapToRestart() bool { return false }
 
-func RestartAfterRollback(_ string) error { return Restart() }
+// RestartAfterRollback restarts the service; on Unix the swap already ran in
+// process, so the journal is not read here.
+func RestartAfterRollback(_ string, _ RollbackJournalBinding) error { return Restart() }
 
 // RestartSelf restarts the agent service from inside the service process.
 // systemd and launchd run the restart job outside this process, so Restart()
 // is safe here; Windows needs a detached helper (restart_windows.go).
 func RestartSelf() error { return Restart() }
 
-func recoverRollbackSwapPlatform(journalPath string) error {
-	return recoverRollbackSwapInline(journalPath)
+func recoverRollbackSwapPlatform(journalPath string, journal rollbackSwapJournal) error {
+	return recoverRollbackSwapInline(journalPath, journal)
 }
 
 func replaceRollbackFile(stagedPath, livePath string) error {

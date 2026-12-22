@@ -16,6 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { TICKET_AUTHOR_ROLES, TICKET_COMMENT_CHANNELS } from '@breeze/shared';
 import {
   TICKET_CHILD_TABLES,
   TICKET_CHILD_WRITERS,
@@ -32,6 +33,7 @@ const SRC = path.resolve(__dirname, '..');
 
 const DRIZZLE_TABLE_VARS: Record<string, TicketChildTable> = {
   ticketComments: 'ticket_comments',
+  assistRequests: 'assist_requests',
   ticketAttachments: 'ticket_attachments',
   timeEntries: 'time_entries',
   ticketParts: 'ticket_parts',
@@ -232,6 +234,35 @@ function guardedBefore(body: string, before: number, lockNames: readonly string[
     && (locks.some((l) => l <= g) || wraps.test(body.slice(g))));
 }
 
+function commentProvenanceIssues(row: ts.Expression | undefined): string[] {
+  const fields = new Map<string, string | undefined>();
+  if (row && ts.isObjectLiteralExpression(row)) {
+    for (const prop of row.properties) {
+      if (!prop.name || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) continue;
+      let value = ts.isPropertyAssignment(prop) ? prop.initializer : undefined;
+      while (value && (ts.isAsExpression(value) || ts.isParenthesizedExpression(value) || ts.isSatisfiesExpression(value))) {
+        value = value.expression;
+      }
+      fields.set(prop.name.text, value && ts.isStringLiteralLike(value) ? value.text : undefined);
+    }
+  }
+  const issues: string[] = [];
+  const missing = ['channel', 'authorRole'].filter((key) => !fields.has(key));
+  if (missing.length) issues.push(`missing ${missing.join(', ')}`);
+  const channel = fields.get('channel');
+  const role = fields.get('authorRole');
+  if (channel !== undefined && !TICKET_COMMENT_CHANNELS.some(c => c === channel)) issues.push(`invalid channel '${channel}'`);
+  if (channel === 'assist' && role !== 'requester') issues.push("assist requires authorRole 'requester'");
+  if (role !== undefined) {
+    if (!TICKET_AUTHOR_ROLES.some(r => r === role)) issues.push(`invalid authorRole '${role}'`);
+    const authors = [fields.get('authorType'), fields.get('originPrincipalKind')];
+    const systemComment = ['status_change', 'assignment', 'time_entry', 'system'].includes(fields.get('commentType') ?? '');
+    if ((systemComment || authors.includes('system')) && role !== 'system') issues.push("expected authorRole 'system'");
+    if (authors.includes('ai_agent') && role !== 'ai_assistant') issues.push("expected authorRole 'ai_assistant'");
+  }
+  return issues;
+}
+
 describe('ticket-child writer registry (#8972 W0, spec §3.5)', () => {
   let files: ScannedFile[] = [];
   let writes: WriteHit[] = [];
@@ -276,9 +307,52 @@ describe('ticket-child writer registry (#8972 W0, spec §3.5)', () => {
     expect(orphans).toEqual([]);
   });
 
+  it('every ticket_comments insert sets channel and authorRole', () => {
+    const gaps: string[] = [];
+    let inserts = 0;
+    const check = ({ rel, sf }: ScannedFile) => {
+      const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && node.expression.name.text === 'values') {
+          const insert = node.expression.expression;
+          if (ts.isCallExpression(insert) && ts.isPropertyAccessExpression(insert.expression)
+            && insert.expression.name.text === 'insert' && insert.arguments[0]?.getText(sf) === 'ticketComments') {
+            inserts++;
+            const values = node.arguments[0];
+            const rows = values && ts.isArrayLiteralExpression(values) ? values.elements : [values];
+            for (const row of rows) {
+              for (const issue of commentProvenanceIssues(row)) {
+                const line = sf.getLineAndCharacterOfPosition((row ?? insert).getStart(sf)).line + 1;
+                gaps.push(`${rel}:${line} ${issue}`);
+              }
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    };
+    for (const file of files) if (file.text.includes('ticketComments')) check(file);
+    for (const full of walk(path.resolve(SRC, '../../../ee'))) {
+      const raw = readFileSync(full, 'utf8');
+      if (raw.includes('ticketComments')) check(scanFile(full, raw));
+    }
+    expect(inserts).toBeGreaterThan(0);
+    expect(gaps).toEqual([]);
+  });
+
   it('every ticket-child writer is registered', () => {
     const missing = [...new Set(writes.map((w) => w.key))].filter((k) => !(k in TICKET_CHILD_WRITERS)).sort();
     expect(missing, 'classify each in services/ticketChildWriters.ts').toEqual([]);
+  });
+
+  it('classifies every ticket_comments writer for Assist activity', () => {
+    for (const [key, entry] of Object.entries(TICKET_CHILD_WRITERS)) {
+      if (!entry.tables.includes('ticket_comments')) continue;
+      const writers = scanned(relOfKey(key)).functions.get(key) ?? [];
+      const bumps = writers.some((fn) => callIndex(fn.text, ['noteAssistStaffActivity']) >= 0);
+      expect(entry.assistActivity, key).toBe(bumps ? 'bump' : 'none');
+    }
   });
 
   it('every registered writer names every table it writes', () => {

@@ -97,7 +97,7 @@ function up(force: boolean): void {
     pgPort,
     redisPort,
     databaseUrl: `postgresql://breeze_test:breeze_test@localhost:${pgPort}/breeze_test`,
-    redisUrl: `redis://localhost:${redisPort}`,
+    redisUrl: `redis://:breeze_test@localhost:${redisPort}`,
     envTest: envTestPath(ROOT),
   }, null, 2));
 }

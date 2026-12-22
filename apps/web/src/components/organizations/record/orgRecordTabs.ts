@@ -100,11 +100,11 @@ const TAB_IDS = new Set<string>(ORG_RECORD_TABS);
 
 /**
  * `'#tickets'` / `'tickets'` → `'tickets'`; a nested in-tab deep link such
- * as `#contacts/<id>/verification` keeps its owning tab; anything else →
+ * as `#contacts/<id>/verification` keeps its owning tab (so does a list's own `&key=value` hash keys); anything else →
  * undefined.
  */
 export function tabFromHash(hash: string): OrgRecordTab | undefined {
-  const raw = hash.replace(/^#/, '').split('/')[0] ?? '';
+  const raw = hash.replace(/^#/, '').split(/[/&]/)[0] ?? '';
   return TAB_IDS.has(raw) ? (raw as OrgRecordTab) : undefined;
 }
 

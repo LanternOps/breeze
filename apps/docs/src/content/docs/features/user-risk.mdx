@@ -4,6 +4,9 @@ description: Composite user risk scores from behavioral signals and security eve
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="user_risk" />
 
 User Risk Scoring provides a composite risk score for every user in your organization, calculated from behavioral signals, security events, and access patterns. Scores range from 0 (lowest risk) to 100 (highest risk) and update continuously as new events occur. When a user's score crosses a configurable threshold, Breeze can automatically assign security training, send notifications, and flag the user for access review.
 

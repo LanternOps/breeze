@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 
@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   storeWisp: null as null | { threadId: string },
   railProps: [] as Array<Record<string, unknown>>,
   threadProps: [] as Array<Record<string, unknown>>,
+  wide: true,
+  loadWispConcerns: vi.fn(),
 }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: h.fetchWithAuth }));
 vi.mock('@/stores/aiStore', () => ({
@@ -19,8 +21,9 @@ vi.mock('@/stores/aiStore', () => ({
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: (sel: (s: unknown) => unknown) => sel({ organizations: [{ id: 'org-a', name: 'Greenwood' }] }),
 }));
-// Wide viewport: the rail sits in the aside beside the column.
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => true }));
+// Wide viewport by default: the rail sits in the aside beside the column.
+vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
+vi.mock('@/lib/wispConcernsApi', () => ({ loadWispConcerns: (...a: unknown[]) => h.loadWispConcerns(...a) }));
 vi.mock('./wispActivity', () => ({ fetchWispActivity: (...a: unknown[]) => h.fetchActivity(...a) }));
 vi.mock('./WispRail', () => ({
   default: (props: Record<string, unknown>) => {
@@ -49,6 +52,7 @@ const payload = (o: { grant?: Record<string, unknown>; thread?: Record<string, u
     },
   },
 });
+const count = (total: number) => ({ total, bySeverity: { high: 0, medium: total, low: 0, info: 0 } });
 const res = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
 const lastRail = () => h.railProps[h.railProps.length - 1]!;
 const lastThread = () => h.threadProps[h.threadProps.length - 1]!;
@@ -58,6 +62,8 @@ beforeEach(() => {
   h.railProps = [];
   h.threadProps = [];
   h.storeWisp = null;
+  h.wide = true;
+  h.loadWispConcerns.mockResolvedValue({ concerns: [], needsYouCount: count(0) });
   h.fetchActivity.mockResolvedValue({ items: [], nextCursor: null, current: null });
   h.fetchWithAuth.mockResolvedValue(res(200, payload()));
 });
@@ -272,5 +278,44 @@ describe('WispThreadPage (W06 T7, W01 T13 companion layout)', () => {
     act(() => (lastRail().onWispChange as (p: unknown) => void)({ status: 'paused', pausedReason: 'user_paused' }));
     await act(async () => { release(res(200, payload())); });
     expect(screen.getByTestId('wisp-rail').getAttribute('data-status')).toBe('paused');
+  });
+});
+
+describe('WispThreadPage: the narrow strip shows what needs you (#12979)', () => {
+  it("shows the server's count of waiting concerns, read grant-wide like the rail's list", async () => {
+    h.wide = false;
+    h.loadWispConcerns.mockResolvedValue({ concerns: [], needsYouCount: count(3) });
+    render(<WispThreadPage threadId="t1" />);
+    expect(await screen.findByTestId('wisp-rail-strip-needs-you')).toHaveTextContent('3 items');
+    expect(h.loadWispConcerns).toHaveBeenCalledWith('g1', ['open', 'snoozed'], { crossOrg: true });
+  });
+
+  it('shows nothing when nothing waits, or when the count cannot be read', async () => {
+    h.wide = false;
+    render(<WispThreadPage threadId="t1" />);
+    await screen.findByTestId('wisp-rail-strip');
+    await waitFor(() => expect(h.loadWispConcerns).toHaveBeenCalled());
+    expect(screen.queryByTestId('wisp-rail-strip-needs-you')).toBeNull();
+    cleanup();
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.loadWispConcerns.mockRejectedValue(new Error('db down'));
+    render(<WispThreadPage threadId="t1" />);
+    await screen.findByTestId('wisp-rail-strip');
+    await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('needs-you count'), expect.any(Error)));
+    expect(screen.queryByTestId('wisp-rail-strip-needs-you')).toBeNull();
+    error.mockRestore();
+  });
+
+  it("a reload of the rail's list (in the drawer) brings its count to the strip", async () => {
+    h.wide = false;
+    h.loadWispConcerns.mockResolvedValue({ concerns: [], needsYouCount: count(4) });
+    render(<WispThreadPage threadId="t1" />);
+    expect(await screen.findByTestId('wisp-rail-strip-needs-you')).toHaveTextContent('4 items');
+    fireEvent.click(screen.getByTestId('wisp-rail-details'));
+    await screen.findByTestId('wisp-rail');
+    expect(lastRail()).toMatchObject({ needsYouCount: 4 });
+    act(() => (lastRail().onNeedsYouCountChange as (n: number) => void)(1));
+    expect(screen.getByTestId('wisp-rail-strip-needs-you')).toHaveTextContent('1 item');
   });
 });

@@ -65,6 +65,7 @@ const SESSION = '00000000-0000-4000-8000-0000000000e1';
 const GRANT = { grantId: 'g-1', revisionId: 'r-1', threadId: 't-1' };
 
 const ceiling = (o: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: 'g-1', revisionId: 'r-1', partnerId: 'p-1', grantorUserId: 'u-1', scopeOrgId: ORG_A, partnerWide: false,
   status: 'active', orgIds: new Set([ORG_A]), siteIds: null,
   permissionKeys: new Set(['scripts:execute', 'external_tools:write']),

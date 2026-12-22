@@ -18,6 +18,20 @@ export interface FeaturePrecedence {
   reached: number;
   /** Of those, the devices where another policy wins this feature. */
   outranked: number;
+  /**
+   * Remote access and containment only: the devices where this policy comes
+   * through a group that matches on details the device reports, so it applies
+   * only as a restriction over the policy that otherwise wins.
+   */
+  restricting?: number;
+  /** This policy's own groups that do it. */
+  restrictingGroups?: Array<{ id: string; name: string | null }>;
+  /**
+   * Peripheral control only (#14069): of the `restricting` devices, those not
+   * admitted to the reviewed group yet. The policy applies to them in full
+   * once they are.
+   */
+  awaitingAdmission?: number;
 }
 
 export type PolicyPrecedence =
@@ -30,9 +44,20 @@ const isFeatureType = (key: string): key is FeatureType => Object.prototype.hasO
 
 function parseFeaturePrecedence(raw: unknown): FeaturePrecedence | null {
   if (!isRecord(raw)) return null;
-  const { reached, outranked } = raw;
+  const { reached, outranked, restricting, restrictingGroups, awaitingAdmission } = raw;
   if (!isCount(reached) || !isCount(outranked) || outranked > reached) return null;
-  return { reached, outranked };
+  const parsed: FeaturePrecedence = { reached, outranked };
+  if (isCount(restricting) && restricting <= reached) {
+    parsed.restricting = restricting;
+    parsed.restrictingGroups = Array.isArray(restrictingGroups)
+      ? restrictingGroups.flatMap((g) =>
+          isRecord(g) && typeof g.id === 'string' && (typeof g.name === 'string' || g.name === null)
+            ? [{ id: g.id, name: g.name }]
+            : [])
+      : [];
+    if (isCount(awaitingAdmission) && awaitingAdmission <= restricting) parsed.awaitingAdmission = awaitingAdmission;
+  }
+  return parsed;
 }
 
 /** The precedence answer, or null when the body is not that shape. */
@@ -86,4 +111,16 @@ export function outrankedFor(
   state: FeatureState,
 ): FeatureOutranked | null {
   return featureInEffect(state) ? featureOutranked(precedence, featureType) : null;
+}
+
+/** Where this policy applies only as a restriction, or null when nowhere (or unknown). */
+export function restrictingFor(
+  precedence: PolicyPrecedence | null,
+  featureType: FeatureType,
+  state: FeatureState,
+): { count: number; groups: Array<{ id: string; name: string | null }>; awaitingAdmission: number } | null {
+  if (!precedence || precedence.capped || !featureInEffect(state)) return null;
+  const entry = precedence.features[featureType];
+  if (!entry?.restricting) return null;
+  return { count: entry.restricting, groups: entry.restrictingGroups ?? [], awaitingAdmission: entry.awaitingAdmission ?? 0 };
 }

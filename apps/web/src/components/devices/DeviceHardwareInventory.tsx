@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Cpu, HardDrive, MemoryStick, Network } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import AssetCircuitCard from "./AssetCircuitCard";
+import HashLink from "../shared/HashLink";
 import StorageHealthSection from "./hardware/StorageHealthSection";
 import { formatNumber } from "@/lib/i18n/format";
 import { useTranslation } from "react-i18next";
@@ -577,9 +578,18 @@ export default function DeviceHardwareInventory({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border bg-card p-6 shadow-xs">
-          <h3 className="text-sm font-semibold">
-            {t("deviceHardwareInventory.diskDrives")}
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              {t("deviceHardwareInventory.diskDrives")}
+            </h3>
+            <HashLink
+              hash="performance/storage"
+              data-testid="hardware-disks-storage-link"
+              className="text-xs font-medium text-primary hover:underline"
+            >
+              {t("deviceHardwareInventory.storageHistoryLink")}
+            </HashLink>
+          </div>
           <div className="mt-4 overflow-hidden rounded-md border">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">

@@ -40,6 +40,7 @@ import {
 } from './aiToolsTicketOpsShared';
 import { getUserPermissions, hasPermission, PERMISSIONS } from './permissions';
 import { lockTicketForWrite } from './ticketRowLock';
+import { deleteTicketAttachmentRow } from './ticketAttachmentRowDelete';
 import { isMergedTombstone, TicketMergedError } from './ticketMerge/errors';
 import { AttachmentExpiredError, deleteBytes, openBytes } from './ticketAttachmentStorage';
 
@@ -274,8 +275,12 @@ export function registerTicketAttachmentTools(aiTools: Map<string, AiTool>): voi
         } catch {
           return jsonError('Attachment storage is unavailable — try again shortly', 'STORAGE_UNAVAILABLE');
         }
-        await lockTicketForWrite(db, ticket.id);
-        await db.delete(ticketAttachments).where(eq(ticketAttachments.id, att.id));
+        // Ticket lock, then the row (ticketAttachmentRowDelete.ts outcomes).
+        const outcome = await deleteTicketAttachmentRow(ticket.id, att.id);
+        if (outcome === 'already_deleted') return jsonError('Attachment not found', 'ATTACHMENT_NOT_FOUND');
+        if (outcome === 'out_of_reach') {
+          return jsonError('The attachment changed while it was being deleted — reload the ticket', 'ATTACHMENT_DELETE_INCOMPLETE');
+        }
         return json({ deleted: true, attachmentId: att.id });
       } catch (err) {
         const mapped = serviceErrorJson(err);

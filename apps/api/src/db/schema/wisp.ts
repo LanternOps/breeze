@@ -1,3 +1,4 @@
+import type { AssessmentAutonomyLevel } from '@breeze/shared';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -72,6 +73,15 @@ export type WispCeilingSnapshot = {
    * so work pinned to an older revision never gains it. Absent = false.
    */
   unattendedReads?: boolean;
+  /**
+   * #12956: the highest assessment autonomy level the grantor authorized on
+   * this revision. On UPDATE, `wisp_grants.assessment_autonomy` may rise above
+   * `'ask'` only as far as the current revision pins it
+   * (wisp_grants_update_guard). Absent = `'ask'`. Written by the step-up
+   * refresh (`refreshGrant`, W03b): a raise above Ask pins it on the new
+   * revision, an unrelated refresh copies the current pin.
+   */
+  assessmentAutonomy?: AssessmentAutonomyLevel;
 };
 
 export type WispFactorProof = { method: string; verifiedAt: string };
@@ -108,6 +118,14 @@ export const wispGrants = pgTable('wisp_grants', {
    * deterministic digest is the summary. Spend, not authority: no revision pin.
    */
   summaryRefine: boolean('summary_refine').notNull().default(false),
+  /**
+   * #12956 (2027-02-02-120100): the live autonomy level for what assessments
+   * find. Grantor-only; above 'ask' only while the current revision's
+   * `ceiling_snapshot.assessmentAutonomy` pins at least as high; a level above
+   * 'ask' drops to 'ask' when the revision is erased. All enforced by
+   * wisp_grants_update_guard / wisp_grants_insert_guard.
+   */
+  assessmentAutonomy: text('assessment_autonomy').$type<AssessmentAutonomyLevel>().notNull().default('ask'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
@@ -134,6 +152,7 @@ export const wispGrants = pgTable('wisp_grants', {
   pausedReasonChk: check('wisp_grants_paused_reason_chk', sql`${t.pausedReason} IS NULL OR ${t.pausedReason} IN ('grantor_access_lost','grantor_suspended','factor_expired','entitlement_lost','budget_exhausted','user_paused','partner_disabled')`),
   pausedShapeChk: check('wisp_grants_paused_shape_chk', sql`(${t.status} = 'paused') = (${t.pausedReason} IS NOT NULL)`),
   budgetChk: check('wisp_grants_budget_chk', sql`${t.budgetCentsPerDay} >= 0 AND ${t.floorTickMinutes} BETWEEN 15 AND 240`),
+  assessmentAutonomyChk: check('wisp_grants_assessment_autonomy_chk', sql`${t.assessmentAutonomy} IN ('record_only','ask','act_within_policy','full_auto')`),
 }));
 
 export const wispGrantRevisions = pgTable('wisp_grant_revisions', {

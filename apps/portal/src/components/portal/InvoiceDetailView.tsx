@@ -224,6 +224,7 @@ export function InvoiceDetailView({ detail: detailProp = null, initial, error, s
         </Notice>
       )}
       {invoice.status === 'paid' && !detail.autopayStatus && <Notice tone="success" title="Paid. Thank you." />}
+      {invoice.status === 'refunded' && <Notice tone="neutral" title="Refunded. This invoice was refunded in full." data-testid="invoice-refunded-notice" />}
       {payError && (
         <Notice tone="destructive" title={payError} data-testid="invoice-pay-error">
           {/* A terminal 409 leaves a dead button; the customer still has a bill.

@@ -14,7 +14,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
 
-const { mockDb, ctxState, agentRelayMock, topologyMock, selectionMock } = vi.hoisted(() => ({
+const { mockDb, ctxState, agentRelayMock, topologyMock, selectionMock, tenantStateMock } = vi.hoisted(() => ({
+  // The dispatch-time tenant re-read; 'active' unless a test says otherwise.
+  tenantStateMock: vi.fn(async (_orgId: string): Promise<'active' | 'draining' | null> => 'active'),
   topologyMock: { prepare: vi.fn() },
   selectionMock: { resolvePinned: vi.fn(), loadCandidates: vi.fn() },
   mockDb: {
@@ -185,6 +187,11 @@ vi.mock('../services/topology/discoveryDispatch', () => ({
   prepareDiscoveryTopologyDispatch: topologyMock.prepare,
 }));
 
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: tenantStateMock,
+}));
+
 const { __testables } = await import('./discoveryWorker');
 const { pinnedAgentNotConnectedMessage } = await import('./discoveryAgentSelection');
 
@@ -221,6 +228,57 @@ beforeEach(() => {
   agentRelayMock.isAgentConnectedAnywhere.mockResolvedValue(true);
   agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
   selectionMock.loadCandidates.mockResolvedValue([]);
+  tenantStateMock.mockReset();
+  tenantStateMock.mockResolvedValue('active');
+});
+
+describe('the tenant is re-read before a scan is sent', () => {
+  const REQUESTED = { agentId: 'agent-manual', orgId: 'org-1', siteId: 'site-1', status: 'online', isEphemeral: false };
+
+  it('a scan queued before its organization was suspended is not sent, and the job is failed', async () => {
+    tenantStateMock.mockResolvedValue(null);
+    queueSelects([JOB_ROW_SCHEDULED], [PROFILE_PINNED]);
+    selectionMock.resolvePinned.mockResolvedValue({ ok: true, agentId: 'agent-pinned', label: 'scanner-01' });
+
+    const result = await __testables.processDispatchScan(DATA);
+
+    expect(result).toMatchObject({ dispatched: false, agentId: null });
+    expect(tenantStateMock).toHaveBeenCalledWith('org-1');
+    expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    expect(updates.find((u) => u.status === 'running')).toBeUndefined();
+    expect(failure()).toMatchObject({ errors: { message: expect.stringMatching(/organization is not active/i) } });
+  });
+
+  it('a scan for an offboarding organization is not sent', async () => {
+    tenantStateMock.mockResolvedValue('draining');
+    queueSelects([JOB_ROW_SCHEDULED], [PROFILE_PINNED]);
+    selectionMock.resolvePinned.mockResolvedValue({ ok: true, agentId: 'agent-pinned', label: 'scanner-01' });
+
+    const result = await __testables.processDispatchScan(DATA);
+
+    expect(result).toMatchObject({ dispatched: false, agentId: null });
+    expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  it('a scan started from the scan route on a named agent for a suspended organization is not sent', async () => {
+    tenantStateMock.mockResolvedValue(null);
+    queueSelects([JOB_ROW_SCHEDULED], [PROFILE_UNPINNED], [REQUESTED]);
+
+    const result = await __testables.processDispatchScan({ ...DATA, agentId: 'agent-manual' });
+
+    expect(result).toMatchObject({ dispatched: false, agentId: null });
+    expect(tenantStateMock).toHaveBeenCalledWith('org-1');
+    expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  it('a scan for an active organization is sent', async () => {
+    queueSelects([JOB_ROW_SCHEDULED], [PROFILE_UNPINNED], [REQUESTED]);
+
+    const result = await __testables.processDispatchScan({ ...DATA, agentId: 'agent-manual' });
+
+    expect(result).toMatchObject({ dispatched: true, agentId: 'agent-manual' });
+    expect(tenantStateMock).toHaveBeenCalledWith('org-1');
+  });
 });
 
 describe('pinned profile (#7969)', () => {

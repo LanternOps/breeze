@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono, type Context } from 'hono';
 import { db, runOutsideDbContext } from '../../db';
+import { runDetachedFromRequest } from '../../db/requestStatementBudget';
 import { partners, tickets } from '../../db/schema';
 import { zValidator } from '../../lib/validation';
 import { officeAddinTechAuthMiddleware, requireAddinCapability } from '../../middleware/officeAddinTechAuth';
@@ -17,7 +18,8 @@ import { applyDlp } from '../../services/clientAiDlp';
 import { getOrgPolicy } from '../../services/clientAiPolicy';
 import { captureException } from '../../services/sentry';
 import { ticketThreadAnchor } from '../../services/inboundEmail/outboundThreading';
-import { insertEmailAuthoredComment } from '../../services/inboundEmail/emailComments';
+import { matchContactByEmail } from '../../services/contacts/crud';
+import { emailAuthorRole, insertEmailAuthoredComment } from '../../services/inboundEmail/emailComments';
 import { resolveConfirmedContact, findPortalUserByEmail } from '../../services/officeAddin/addinContacts';
 import { draftTicketFromEmail, EmailDraftFailedError } from '../../services/officeAddin/aiEmailDraft';
 import { LlmUnavailableError } from '../../services/llm/llmUnavailableError';
@@ -157,6 +159,8 @@ const SUMMARY_COLUMNS = {
   priority: tickets.priority,
   ticketType: tickets.ticketType,
   updatedAt: tickets.updatedAt,
+  submittedBy: tickets.submittedBy,
+  requesterContactId: tickets.requesterContactId,
   submitterEmail: tickets.submitterEmail,
   emailThreadKey: tickets.emailThreadKey,
 };
@@ -177,8 +181,10 @@ interface TicketRowForSummary {
 // Delegates to ticketService.toAddinTicketSummary so the add-in sees ONE
 // ticket shape (the @breeze/shared wire type) across /email-context and this
 // route.
-function toSummary(row: TicketRowForSummary, submitterEmail: string | null): AddinTicketSummary {
-  return toAddinTicketSummary(row, submitterEmail);
+function toSummary(row: NonNullable<Awaited<ReturnType<typeof loadTicket>>>, submitterEmail: string | null): AddinTicketSummary {
+  // The serializer spreads the row. Keep the role lookup fields out of the response.
+  const { submittedBy: _submittedBy, requesterContactId: _requesterContactId, ...summary } = row;
+  return toAddinTicketSummary(summary, submitterEmail);
 }
 
 /**
@@ -201,7 +207,7 @@ async function loadTicket(
   ticketId: string,
   partnerId: string,
   opts: { excludeDeleted?: boolean } = {}
-): Promise<TicketRowForSummary | null> {
+) {
   const rows = await db
     .select(SUMMARY_COLUMNS)
     .from(tickets)
@@ -213,7 +219,7 @@ async function loadTicket(
       )
     )
     .limit(1);
-  return (rows[0] as TicketRowForSummary | undefined) ?? null;
+  return rows[0] ?? null;
 }
 
 /**
@@ -545,9 +551,11 @@ officeAddinTicketRoutes.post(
         // callback must not inherit the request's transaction: it runs after
         // that transaction has closed, so accounting opens a fresh context.
         // W09: the reservation held is the hop IN FLIGHT; the late result
-        // settles on the hop that actually served (or failed) it.
+        // settles on the hop that actually served (or failed) it. Nor does it
+        // carry the request's statement budget: it settles after the response
+        // (requestStatementBudget.ts).
         await markDraftReservationIndeterminate(input.orgId, reservationId);
-        void runOutsideDbContext(() => draftPromise.then(
+        void runDetachedFromRequest(() => runOutsideDbContext(() => draftPromise.then(
           ({ value: lateDraft, hop: lateServed }) => settleOn(lateServed, lateDraft.attempts),
           (lateErr) => {
             if (lateErr instanceof EmailDraftFailedError && lateErr.attempts.length > 0) {
@@ -559,7 +567,7 @@ officeAddinTicketRoutes.post(
             }
             return undefined;
           },
-        )).catch((meterErr) => {
+        ))).catch((meterErr) => {
           const message = safeErrorMessage(meterErr);
           console.error('[office-addin] late draft usage accounting failed', { reservationId, error: message });
           captureException(new Error(`office draft late usage settlement failed: ${message}`), undefined, {
@@ -775,7 +783,7 @@ officeAddinTicketRoutes.post(
       },
     });
 
-    return c.json({ ticket: toSummary(created, input.from.email), alreadyExisted: false }, 201);
+    return c.json({ ticket: toAddinTicketSummary(created, input.from.email), alreadyExisted: false }, 201);
   }
 );
 
@@ -854,11 +862,20 @@ officeAddinTicketRoutes.post(
         let newCommentId: string;
         if (input.visibility === 'public') {
           const sender = await findPortalUserByEmail(ticket.orgId, input.from.email);
+          const senderPortalUserId = sender?.id ?? null;
+          // Only verified inbound mail stamps the contact on the comment.
+          const match = await matchContactByEmail(db, ticket.orgId, input.from.email);
           const authorName = sender?.name ?? input.from.name?.trim() ?? input.from.email;
           const inserted = await insertEmailAuthoredComment({
             ticketId: ticket.id,
-            orgId: ticket.orgId,
-            senderPortalUserId: sender?.id ?? null,
+            authorRole: emailAuthorRole({
+              ticket,
+              senderPortalUserId,
+              senderContactId: match.kind === 'contact' ? match.contactId : null,
+              fromEmail: input.from.email,
+              technicianEmail: auth.user.email,
+            }),
+            senderPortalUserId,
             authorName,
             content,
           });

@@ -17,11 +17,24 @@ import {enqueueAutopayNotice, type AutopayTerms} from './chargingNotice';
 import { createInvoicePayLink } from '../invoiceCheckout';
 const provider = vi.hoisted(() => ({ search: vi.fn(), create: vi.fn(), retrieve: vi.fn(), confirm: vi.fn(), cancel: vi.fn(),
   accountRetrieve: vi.fn(), probeUpdate: vi.fn(), setupRetrieve: vi.fn(), mandateRetrieve: vi.fn(), eventList: vi.fn(), sessionCreate: vi.fn(), sessionExpire: vi.fn(), sessionRetrieve: vi.fn(), methodRetrieve:vi.fn(),methodDetach:vi.fn() }));
-vi.mock('../partnerStripeClient', () => ({
-  getPartnerStripeClient: vi.fn(async (partnerId: string, options?: {reconciliationAccountId?: string}) => ({ stripeAccountId: options?.reconciliationAccountId ?? accountsByPartner.get(partnerId) ?? 'acct_autopay_test', defaultCurrency: 'USD',
-    stripe: { accounts: {retrieve: provider.accountRetrieve}, customers: {update: provider.probeUpdate}, setupIntents: {update: provider.probeUpdate, retrieve: provider.setupRetrieve}, mandates: {retrieve: provider.mandateRetrieve}, events: {list: provider.eventList}, paymentMethods:{update: provider.probeUpdate, retrieve:provider.methodRetrieve,detach:provider.methodDetach}, paymentIntents: { search: provider.search, update: provider.probeUpdate, create: provider.create, retrieve: provider.retrieve, confirm: provider.confirm, cancel: provider.cancel },
-      checkout: { sessions: { create: provider.sessionCreate, expire: provider.sessionExpire, retrieve: provider.sessionRetrieve } } } })),
-}));
+vi.mock('../partnerStripeClient', () => {
+  const stripe = () => ({ accounts: {retrieve: provider.accountRetrieve}, customers: {update: provider.probeUpdate}, setupIntents: {update: provider.probeUpdate, retrieve: provider.setupRetrieve}, mandates: {retrieve: provider.mandateRetrieve}, events: {list: provider.eventList}, paymentMethods:{update: provider.probeUpdate, retrieve:provider.methodRetrieve,detach:provider.methodDetach}, paymentIntents: { search: provider.search, update: provider.probeUpdate, create: provider.create, retrieve: provider.retrieve, confirm: provider.confirm, cancel: provider.cancel },
+      checkout: { sessions: { create: provider.sessionCreate, expire: provider.sessionExpire, retrieve: provider.sessionRetrieve } } });
+  return {
+    getPartnerStripeClient: vi.fn(async (partnerId: string, options?: {reconciliationAccountId?: string}) => ({ stripeAccountId: options?.reconciliationAccountId ?? accountsByPartner.get(partnerId) ?? 'acct_autopay_test', defaultCurrency: 'USD',
+      stripe: stripe() })),
+    // Money moves only on the partner's connected live account (the real client reads the same row).
+    getPartnerStripeChargeClient: vi.fn(async (partnerId: string, accountId: string) => {
+      const { db: database } = await import('../../db');
+      const { stripeConnectAccounts: connections } = await import('../../db/schema');
+      const { eq: equals } = await import('drizzle-orm');
+      const [row] = await database.select().from(connections).where(equals(connections.partnerId, partnerId)).limit(1);
+      if (!row || row.status !== 'connected' || !row.apiKey) throw Object.assign(new Error('Online payment is not available'), { code: 'NO_STRIPE_KEY' });
+      if (row.stripeAccountId !== accountId) throw Object.assign(new Error('Stripe account changed'), { code: 'STRIPE_CONNECTION_CHANGED' });
+      return { stripeAccountId: accountId, defaultCurrency: 'USD', stripe: stripe() };
+    }),
+  };
+});
 vi.mock('../invoiceEvents', () => ({ emitInvoiceEvent: vi.fn() }));
 vi.mock('../../jobs/accountingSyncWorker', () => ({ enqueueAccountingInvoicePush: vi.fn(), enqueueAccountingInvoiceVoid: vi.fn(),
   enqueueAccountingPaymentPush: vi.fn(), enqueueAccountingPaymentDelete: vi.fn() }));
@@ -2513,4 +2526,77 @@ it.each(['suspended','deleted'] as const)('the orphan notice sweep does not re-p
  for(let run=0;run<3;run++)await sweepOrphanAutopayNotices();
  expect(await counts()).toEqual(before);
  expect(await scheduleFor(f)).toMatchObject({state:'not_needed',stateReason:'charging_disabled'});
+});
+// A confirm the processor refuses for the partner's key, when the cancel needs the same key
+// and is refused as well: the attempt is marked and from then on only ever cancelled.
+const keyRefusal=(type:string,statusCode:number)=>Object.assign(new Error(type),{type,statusCode});
+it.each([['StripeAuthenticationError',401],['StripePermissionError',403]] as const)('a confirm refused for the key is never sent again, and the attempt ends once a key works (%s)',async(type,statusCode)=>{
+ const f=await fixture();
+ const {reconcilePendingStripePayments}=await import('../../jobs/stripeReconcileSweep');
+ provider.confirm.mockRejectedValue(keyRefusal(type,statusCode));
+ provider.cancel.mockRejectedValue(keyRefusal(type,statusCode));
+ const read=provider.retrieve.getMockImplementation()!;
+ // 401: a rolled key with no working archived key, so reads fail after the refused confirm too.
+ if(type==='StripeAuthenticationError')provider.retrieve.mockImplementationOnce(read).mockRejectedValue(keyRefusal(type,statusCode));
+ expect(await attemptCollection(inputFor(f))).toMatchObject({outcome:'created',state:'confirming'});
+ expect((await attempts(f.invoice.id))[0]).toMatchObject({state:'confirming',failureCode:'key_rejected'});
+ if(type==='StripeAuthenticationError')await expect(reconcilePendingStripePayments()).rejects.toThrow('Every autopay reconciliation failed');
+ else await reconcilePendingStripePayments();
+ expect(provider.confirm).toHaveBeenCalledOnce();
+ expect((await attempts(f.invoice.id))[0]).toMatchObject({state:'confirming',failureCode:'key_rejected'});
+ // The invoice stays held while the payment is open at the processor.
+ await expect(createInvoicePayLink(f.invoice.id,f.actor)).rejects.toMatchObject({status:409});
+ // The partner's key works again.
+ provider.retrieve.mockImplementation(read);
+ provider.cancel.mockImplementation(async()=>{currentPi={...currentPi,status:'canceled'};return currentPi;});
+ await reconcilePendingStripePayments();
+ expect(provider.confirm).toHaveBeenCalledOnce();
+ expect(currentPi.status).toBe('canceled');
+ const [ended]=await attempts(f.invoice.id);
+ expect(ended).toMatchObject({state:'canceled',failureCode:'authority_changed'});
+ expect(await scheduleFor(f)).toMatchObject({state:'cancelled',stateReason:'authority_changed'});
+ // Released: the invoice can be collected again, here by the client's own payment.
+ provider.sessionCreate.mockResolvedValue({id:'cs_after_key',url:'https://checkout.stripe.com/c/pay/after-key',payment_intent:null});
+ await expect(createInvoicePayLink(f.invoice.id,f.actor)).resolves.toMatchObject({url:'https://checkout.stripe.com/c/pay/after-key'});
+ expect(provider.confirm).toHaveBeenCalledOnce();
+});
+it('a pass that loaded the attempt before another pass marked it cancels instead of confirming',async()=>{
+ const f=await fixture();
+ provider.confirm.mockRejectedValueOnce(new Error('connection reset'));
+ await expect(attemptCollection(inputFor(f))).rejects.toThrow('connection reset');
+ const [open]=await attempts(f.invoice.id);
+ expect(open).toMatchObject({state:'confirming',failureCode:null});
+ const read=provider.retrieve.getMockImplementation()!;
+ provider.retrieve.mockImplementationOnce(async(...args:unknown[])=>{
+  await withSystemDbAccessContext(()=>db.update(invoiceCollectionAttempts).set({failureCode:'key_rejected'}).where(eq(invoiceCollectionAttempts.id,open!.id)));
+  return read(...args);
+ });
+ await resumeCollectionAttempt(open!.id);
+ expect(provider.confirm).toHaveBeenCalledOnce();
+ expect(provider.cancel).toHaveBeenCalledOnce();
+ expect((await attempts(f.invoice.id))[0]).toMatchObject({state:'canceled',failureCode:'authority_changed'});
+});
+it('two passes at once on a marked attempt: no confirm, one cancel outcome',async()=>{
+ const f=await fixture();
+ provider.confirm.mockRejectedValue(keyRefusal('StripePermissionError',403));
+ provider.cancel.mockRejectedValueOnce(keyRefusal('StripePermissionError',403));
+ await attemptCollection(inputFor(f));
+ const [marked]=await attempts(f.invoice.id);
+ expect(marked).toMatchObject({state:'confirming',failureCode:'key_rejected'});
+ // Both passes reach the processor's cancel before either records an outcome.
+ const both=barrier();let waiting=0;
+ provider.cancel.mockImplementation(async()=>{
+  if(++waiting===2)both.release();
+  await both.wait;
+  currentPi={...currentPi,status:'canceled'};return currentPi;
+ });
+ await Promise.all([resumeCollectionAttempt(marked!.id),resumeCollectionAttempt(marked!.id)]);
+ expect(provider.confirm).toHaveBeenCalledOnce();
+ expect(provider.cancel).toHaveBeenCalledTimes(3);
+ const after=await attempts(f.invoice.id);
+ expect(after).toHaveLength(1);
+ expect(after[0]).toMatchObject({state:'canceled',failureCode:'authority_changed'});
+ const [mapping]=await withSystemDbAccessContext(()=>db.select().from(invoiceStripePayments).where(eq(invoiceStripePayments.invoiceId,f.invoice.id)));
+ expect(mapping).toMatchObject({status:'failed'});
+ expect(await scheduleFor(f)).toMatchObject({state:'cancelled',stateReason:'authority_changed'});
 });

@@ -55,3 +55,16 @@ describe('EDR provider framework promotion + feed source (#8166)', () => {
     expect(listIncidentFeedSchema.safeParse({ source: 'not-a-provider' }).success).toBe(false);
   });
 });
+
+describe('incident create ids are stored in one form', () => {
+  it('lowercases related alert, affected device and assignee ids', () => {
+    const upper = 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE';
+    const parsed = createIncidentSchema.parse({
+      title: 'Upper ids', classification: 'malware', severity: 'p2',
+      relatedAlerts: [upper], affectedDevices: [upper], assignedTo: upper,
+    });
+    expect(parsed.relatedAlerts).toEqual([upper.toLowerCase()]);
+    expect(parsed.affectedDevices).toEqual([upper.toLowerCase()]);
+    expect(parsed.assignedTo).toBe(upper.toLowerCase());
+  });
+});

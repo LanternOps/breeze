@@ -20,8 +20,8 @@ import {
   devices,
   logCorrelationRules,
   logCorrelations,
-  metricRollups,
 } from '../db/schema';
+import { inclusiveEnd, rcaRollupEvidence } from './metricsStore';
 
 type AlertRow = typeof alerts.$inferSelect;
 type CorrelationRow = typeof alertCorrelations.$inferSelect;
@@ -158,6 +158,15 @@ const RCA_LOG_EVIDENCE_OVERALL_CAP = 10;
  * cause"). Capping PER DEVICE at the query layer — not just truncating the
  * merged result — removes the incentive: no device's own volume can cost
  * another device its fair share of the cap.
+ *
+ * The per-device fetch can return more rows than the overall cap (three
+ * devices fetch four each). The rows are taken round-robin across devices,
+ * each device's own rows newest first, until the overall cap is reached, so
+ * every device keeps its share whatever times its rows carry; only the kept
+ * rows are then sorted by time for the timeline. A device's timestamps decide
+ * only which of its OWN rows come first. With more devices than the cap, the
+ * devices whose alerts fired first (the order of `deviceIds`) get one row
+ * each.
  */
 async function fetchPerDeviceLogEvidence<T extends { timestamp: Date }>(
   deviceIds: string[],
@@ -165,13 +174,20 @@ async function fetchPerDeviceLogEvidence<T extends { timestamp: Date }>(
 ): Promise<T[]> {
   if (deviceIds.length === 0) return [];
   const perDeviceCap = Math.max(1, Math.ceil(RCA_LOG_EVIDENCE_OVERALL_CAP / deviceIds.length));
-  const rowsPerDevice = await Promise.all(
+  const byTimeDesc = (a: T, b: T) => asDate(b.timestamp).getTime() - asDate(a.timestamp).getTime();
+  const rowsPerDevice = (await Promise.all(
     deviceIds.map((deviceId) => fetchForDevice(deviceId, perDeviceCap)),
-  );
-  return rowsPerDevice
-    .flat()
-    .sort((a, b) => asDate(b.timestamp).getTime() - asDate(a.timestamp).getTime())
-    .slice(0, RCA_LOG_EVIDENCE_OVERALL_CAP);
+  )).map((rows) => rows.slice(0, perDeviceCap).sort(byTimeDesc));
+
+  const kept: T[] = [];
+  for (let round = 0; round < perDeviceCap && kept.length < RCA_LOG_EVIDENCE_OVERALL_CAP; round++) {
+    for (const rows of rowsPerDevice) {
+      if (kept.length >= RCA_LOG_EVIDENCE_OVERALL_CAP) break;
+      const row = rows[round];
+      if (row) kept.push(row);
+    }
+  }
+  return kept.sort(byTimeDesc);
 }
 
 function clampConfidence(value: number): number {
@@ -794,21 +810,13 @@ export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promis
       .orderBy(desc(agentLogs.timestamp))
       .limit(perDeviceCap));
 
+  // `windowEnd` is inclusive.
   const metricRows = deviceIds.length > 0
-    ? await db
-        .select()
-        .from(metricRollups)
-        .where(and(
-          eq(metricRollups.orgId, options.orgId),
-          eq(metricRollups.sourceTable, 'device_metrics'),
-          eq(metricRollups.bucketSeconds, 300),
-          inArray(metricRollups.deviceId, deviceIds),
-          inArray(metricRollups.metricName, ['cpu_percent', 'ram_percent', 'disk_percent']),
-          gte(metricRollups.bucketStart, windowStart),
-          lte(metricRollups.bucketStart, windowEnd)
-        ))
-        .orderBy(desc(metricRollups.bucketStart))
-        .limit(15)
+    ? await rcaRollupEvidence(
+        { orgIds: [options.orgId], deviceIds },
+        { from: windowStart, to: inclusiveEnd(windowEnd) },
+        15,
+      )
     : [];
 
   if (correlationRows.length === 0) gaps.push('No correlation edge evidence was found for the grouped alerts.');

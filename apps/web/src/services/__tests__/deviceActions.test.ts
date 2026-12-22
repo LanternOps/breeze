@@ -4,6 +4,7 @@ import {
   bulkDecommissionDevices,
   decommissionDevice,
   executeScript,
+  forceRebootDevice,
   requestBulkWakeCommand,
   sendBulkCommand,
   sendDeviceCommand,
@@ -22,6 +23,7 @@ import {
   type BulkCommandFailed,
   type BulkWakeFailed
 } from '../deviceActions';
+import { i18n } from '../../lib/i18n';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -39,6 +41,42 @@ const makeResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 describe('deviceActions service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('bitLockerChoice request field (#13204)', () => {
+    const sentBody = () => JSON.parse((fetchWithAuthMock.mock.calls[0][1] as RequestInit).body as string);
+
+    it('sendDeviceCommand sends bitLockerChoice at the top level only when asked', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ command: { id: 'c1' } }));
+      await sendDeviceCommand('dev-1', 'reboot', undefined, { bitLockerChoice: 'none' });
+      expect(sentBody()).toEqual({ type: 'reboot', bitLockerChoice: 'none' });
+
+      fetchWithAuthMock.mockClear();
+      await sendDeviceCommand('dev-1', 'reboot', { force: true });
+      expect(sentBody()).not.toHaveProperty('bitLockerChoice');
+      expect(sentBody()).toEqual({ type: 'reboot', payload: { force: true } });
+    });
+
+    it('sendBulkCommand sends bitLockerChoice at the top level only when asked', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ data: { commands: [], failed: [] } }));
+      await sendBulkCommand(['a', 'b'], 'reboot_safe_mode', undefined, { bitLockerChoice: 'none' });
+      expect(sentBody()).toEqual({ deviceIds: ['a', 'b'], type: 'reboot_safe_mode', bitLockerChoice: 'none' });
+
+      fetchWithAuthMock.mockClear();
+      await sendBulkCommand(['a'], 'reboot');
+      expect(sentBody()).not.toHaveProperty('bitLockerChoice');
+    });
+
+    it('forceRebootDevice passes bitLockerChoice in the body only when given', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ data: { ok: true } }));
+      await forceRebootDevice('dev-1', { stepUpGrant: 'g', bitLockerChoice: 'none' });
+      expect(fetchWithAuthMock.mock.calls[0][0]).toBe('/devices/dev-1/force-reboot');
+      expect(sentBody()).toEqual({ stepUpGrant: 'g', bitLockerChoice: 'none' });
+
+      fetchWithAuthMock.mockClear();
+      await forceRebootDevice('dev-1', {});
+      expect(sentBody()).not.toHaveProperty('bitLockerChoice');
+    });
   });
 
   describe('sendDeviceCommand', () => {
@@ -562,6 +600,18 @@ describe('deviceActions service', () => {
   // DECOMMISSIONED case had no test at all, even though its sibling
   // bulkWakeFailureLabel does.
   describe('summarizeBulkCommandFailures', () => {
+    it('shows the tenant-not-active text for TENANT_INACTIVE instead of the raw code, other codes unchanged', () => {
+      const failed: BulkCommandFailed[] = [
+        { deviceId: '1', code: 'TENANT_INACTIVE', message: 'm' },
+        { deviceId: '2', code: 'TENANT_INACTIVE', message: 'm' },
+        { deviceId: '3', code: 'INSERT_FAILED', message: '' },
+      ];
+      const out = summarizeBulkCommandFailures(failed);
+      expect(out).not.toContain('TENANT_INACTIVE');
+      expect(out).toContain(`${i18n.getFixedT('en', 'errors')('TENANT_INACTIVE')} (2)`);
+      expect(out).toMatch(/1 could not be queued \(server error\)/);
+    });
+
     it('returns empty string when nothing failed', () => {
       expect(summarizeBulkCommandFailures([])).toBe('');
     });

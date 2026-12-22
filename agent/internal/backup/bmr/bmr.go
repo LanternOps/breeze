@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
+	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -152,8 +153,15 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	}
 	manifest, manifestSHA256, manifestWarnings, err := downloadManifest(ctx, cfg.SnapshotID, provider, cfg.Integrity)
 	if err != nil {
+		if providers.IsManifestDiskFull(err) {
+			result.Error = err.Error()
+			return result, err
+		}
 		result.Error = fmt.Sprintf("failed to download manifest: %s", err.Error())
 		result.Code = integrity.FailureCode(err)
+		if errors.Is(err, manifestsource.ErrInvalid) {
+			result.Code = manifestsource.ErrInvalid.Error()
+		}
 		return result, err
 	}
 	result.Warnings = append(result.Warnings, manifestWarnings...)
@@ -187,6 +195,31 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 		"files", len(manifest.Files),
 		"snapshotSize", manifest.Size,
 	)
+
+	// Resolve every entry's destination before the first write — the
+	// system-state phase below already writes to the live system. A
+	// mapping that matches nothing, or one that cannot be honoured as
+	// given, refuses the whole recovery here (#12650).
+	targetPlan, planErr := planTargetPaths(manifest, cfg.TargetPaths)
+	if planErr != nil {
+		result.Error = planErr.Error()
+		return result, planErr
+	}
+	// Junctions are planned here too, before the first write: where each
+	// goes, what it points at, and which are skipped or refused. They are
+	// created after the files (step 3b).
+	junctions := planJunctions(manifest.Junctions, targetPlan, recoverHostGOOS)
+	// A run that stops before the junction pass (cancellation) still says
+	// how many recorded junctions it never recreated.
+	junctionPassRan := false
+	defer func() {
+		if junctionPassRan || len(manifest.Junctions) == 0 {
+			return
+		}
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"%d junction(s) recorded in the snapshot were not recreated: the recovery stopped before the junction pass", len(manifest.Junctions)))
+		slog.Warn("bmr: junctions not recreated, recovery stopped first", "recorded", len(manifest.Junctions))
+	}()
 
 	// 2. Download and apply system state.
 	if checkCancelled() {
@@ -228,13 +261,29 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	if checkCancelled() {
 		return result, ctx.Err()
 	}
-	filesRestored, bytesRestored, fileWarnings, failedFiles, filesErr := restoreFiles(ctx, manifest, cfg, provider)
+	filesRestored, bytesRestored, fileWarnings, failedFiles, filesErr := restoreFiles(ctx, manifest, targetPlan, cfg, provider)
 	result.FilesRestored = filesRestored
 	result.BytesRestored = bytesRestored
 	result.FailedFiles = failedFiles
 	result.Warnings = append(result.Warnings, fileWarnings...)
 	if filesErr != nil {
 		appendRecoveryError(result, fmt.Sprintf("file restore errors: %s", filesErr.Error()))
+	}
+	if checkCancelled() {
+		return result, ctx.Err()
+	}
+
+	// 3b. Junctions, after every file, so none is written through one
+	// (#13338). A skipped junction is a warning; a failed one makes the run
+	// partial, like a failed file.
+	junctionResult := junctions.install(ctx)
+	junctionPassRan = true
+	result.FilesRestored += junctionResult.restored
+	result.FailedFiles += junctionResult.failed
+	result.Warnings = append(result.Warnings, junctionResult.warnings...)
+	junctionErr := junctionResult.err(len(manifest.Junctions))
+	if junctionErr != nil {
+		appendRecoveryError(result, junctionErr.Error())
 	}
 	if checkCancelled() {
 		return result, ctx.Err()
@@ -274,7 +323,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// "completed" (D15/O10) purely because filesErr/stateErr were both nil.
 	stateBlocksCompletion := stateResult.manifestFound && !stateResult.applied
 	switch {
-	case filesErr == nil && stateErr == nil && !stateBlocksCompletion:
+	case filesErr == nil && junctionErr == nil && stateErr == nil && !stateBlocksCompletion:
 		result.Status = "completed"
 	case result.FilesRestored > 0 || result.StateApplied:
 		result.Status = "partial"
@@ -304,6 +353,9 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 		"status", result.Status,
 		"filesRestored", result.FilesRestored,
 		"failedFiles", result.FailedFiles,
+		"junctionsRecorded", len(manifest.Junctions),
+		"junctionsRecreated", junctionResult.restored,
+		"junctionsSkipped", junctionResult.skipped,
 		"bytesRestored", result.BytesRestored,
 		"stateApplied", result.StateApplied,
 		"validated", result.Validated,
@@ -334,7 +386,11 @@ func appendRecoveryError(result *RecoveryResult, reason string) {
 type snapshotManifest struct {
 	ID    string         `json:"id"`
 	Files []manifestFile `json:"files"`
-	Size  int64          `json:"size"`
+	// Junctions mirrors backup.Snapshot.Junctions (#7325): NTFS junctions
+	// captured as links, recreated by the junction pass (junctions.go,
+	// #13338) after every file.
+	Junctions []manifestJunction `json:"junctions,omitempty"`
+	Size      int64              `json:"size"`
 }
 
 type manifestFile struct {
@@ -428,49 +484,90 @@ func restoreSourcePath(file manifestFile) string {
 // still compares the same digest with the file index afterwards. Without an
 // attested expectation the download is exactly the one it has always been.
 func downloadManifest(ctx context.Context, snapshotID string, provider providers.BackupProvider, e *integrity.Expectation) (*snapshotManifest, string, []string, error) {
-	manifestKey := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
-	if e.Attested() {
-		data, warnings, err := integrity.FetchControlObject(ctx, provider, e, integrity.RoleManifest, manifestKey, "")
-		if err != nil {
-			return nil, "", nil, fmt.Errorf("bmr: manifest integrity check: %w", err)
-		}
-		var manifest snapshotManifest
-		if err := json.Unmarshal(data, &manifest); err != nil {
-			return nil, "", nil, fmt.Errorf("bmr: decode manifest: %w", err)
-		}
-		return &manifest, integrity.DigestBytes(data), warnings, nil
-	}
-	m, sum, err := downloadManifestUnchecked(manifestKey, provider)
-	return m, sum, nil, err
+	return readRecoveryManifest(ctx, snapshotID, provider, e, false)
 }
 
-// downloadManifestUnchecked is the manifest download used when the server
-// sent no attested expectation.
-func downloadManifestUnchecked(manifestKey string, provider providers.BackupProvider) (*snapshotManifest, string, error) {
+func readRecoveryManifest(ctx context.Context, snapshotID string, provider providers.BackupProvider, e *integrity.Expectation, forScope bool) (*snapshotManifest, string, []string, error) {
+	opts := manifestsource.Options{Key: path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)}
+	pattern, suffix := "bmr-manifest-*.json", ""
+	if forScope {
+		opts.Key = "snapshots/" + snapshotID + "/manifest.json"
+		pattern, suffix = "bmr-scope-manifest-*.json", " for scope check"
+	}
 
-	tmpFile, err := os.CreateTemp("", "bmr-manifest-*.json")
+	// Keep the unchecked download and its stage-specific diagnostics. Once
+	// Download succeeds, any local open/hash failure is a read error.
+	stage := "manifest integrity check"
+	if !e.Attested() {
+		opts.FetchRoot = func(key, dir string) (string, string, error) {
+			stage = "create temp file"
+			tmp, err := os.CreateTemp(dir, pattern)
+			if err != nil {
+				return "", "", err
+			}
+			_ = tmp.Close()
+			stage = "download manifest" + suffix
+			if err := provider.Download(key, tmp.Name()); err != nil {
+				_ = os.Remove(tmp.Name())
+				return "", "", err
+			}
+			stage = "read manifest" + suffix
+			return tmp.Name(), "", nil
+		}
+	}
+	src, warnings, err := openRecoveryManifest(ctx, provider, snapshotID, e, opts)
 	if err != nil {
-		return nil, "", fmt.Errorf("bmr: create temp file: %w", err)
+		if providers.IsManifestDiskFull(err) || errors.Is(err, manifestsource.ErrInvalid) {
+			return nil, "", nil, err
+		}
+		return nil, "", nil, fmt.Errorf("bmr: %s: %w", stage, err)
 	}
-	tmpPath := tmpFile.Name()
-	_ = tmpFile.Close()
-	defer os.Remove(tmpPath)
-
-	if err := provider.Download(manifestKey, tmpPath); err != nil {
-		return nil, "", fmt.Errorf("bmr: download manifest: %w", err)
-	}
-
-	data, err := os.ReadFile(tmpPath)
-	if err != nil {
-		return nil, "", fmt.Errorf("bmr: read manifest: %w", err)
-	}
-	sum := sha256.Sum256(data)
-
+	defer src.Close()
 	var manifest snapshotManifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, "", fmt.Errorf("bmr: decode manifest: %w", err)
+	if err := manifestsource.Decode(src, &manifest, &manifest.Files); err != nil {
+		if providers.IsManifestDiskFull(err) {
+			return nil, "", nil, err
+		}
+		if src.Format == "single" {
+			if _, ok := errors.AsType[*os.PathError](err); ok {
+				return nil, "", nil, fmt.Errorf("bmr: %s: %w", stage, err)
+			}
+		}
+		return nil, "", nil, fmt.Errorf("bmr: decode manifest%s: %w", suffix, err)
 	}
-	return &manifest, hex.EncodeToString(sum[:]), nil
+	root, err := src.RootDigest()
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("bmr: %s: %w", stage, err)
+	}
+	return &manifest, root.SHA256, warnings, nil
+}
+
+// OpenRecoveryManifest keeps the scope gate and rebuild preflight on the
+// same attestation chain. The server's file index binds the stored root
+// even when the files come from segments. The caller must close the source.
+func OpenRecoveryManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation) (*manifestsource.ManifestSource, []string, error) {
+	opts := manifestsource.Options{Key: path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)}
+	return openRecoveryManifest(ctx, provider, snapshotID, e, opts)
+}
+
+func openRecoveryManifest(ctx context.Context, provider providers.BackupProvider, snapshotID string, e *integrity.Expectation, opts manifestsource.Options) (*manifestsource.ManifestSource, []string, error) {
+	var warnings []string
+	if e.Attested() {
+		opts.FetchRoot = func(key, dir string) (string, string, error) {
+			file, w, err := integrity.DownloadVerifiedControlObject(ctx, provider, e, integrity.RoleManifest, key, dir)
+			warnings = w
+			if err == nil {
+				obj, _ := e.Object(integrity.RoleManifest)
+				return file, strings.ToLower(obj.SHA256), nil
+			}
+			return file, "", err
+		}
+	}
+	opts.FetchPart = func(key, dst string, limit int64) error {
+		return manifestsource.Download(ctx, provider, key, dst, limit)
+	}
+	src, err := manifestsource.OpenManifest(provider, snapshotID, opts)
+	return src, warnings, err
 }
 
 // systemStateResult carries applySystemState's outcome. It replaced a
@@ -1043,9 +1140,12 @@ func subtractStrings(a, b []string) []string {
 	return out
 }
 
+// restoreFiles restores every manifest entry to the destination plan gives
+// it (see target_paths.go); a nil plan restores each to its original path.
 func restoreFiles(
 	ctx context.Context,
 	manifest *snapshotManifest,
+	plan *targetPathPlan,
 	cfg RecoveryConfig,
 	provider providers.BackupProvider,
 ) (filesRestored int, bytesRestored int64, warnings []string, failedFiles int, err error) {
@@ -1102,14 +1202,21 @@ func restoreFiles(
 		// RecoveryConfig.TargetPaths's doc comment: "original -> target
 		// path overrides") — under VSS, file.SourcePath is a per-run
 		// shadow-copy device path a caller would never know to key an
-		// override by (D8).
+		// override by (D8). An exact source wins; otherwise the longest
+		// folder source above the entry places it under that folder's
+		// target (#12650, target_paths.go).
 		origPath := restoreSourcePath(file)
-		targetPath := origPath
-		overridden := false
-		if override, ok := cfg.TargetPaths[origPath]; ok {
-			targetPath = override
-			overridden = true
+		dest, resolveErr := plan.resolve(origPath)
+		if resolveErr != nil {
+			addFailure("restore refused for %s: %s", origPath, resolveErr.Error())
+			if consecutiveFailures >= maxConsecutiveDownloadFailures {
+				breakerTripped = true
+				break
+			}
+			continue
 		}
+		targetPath := dest.path
+		overridden := dest.mapped
 
 		// On Windows a component carrying a stream separator or ending in a
 		// dot or space is not the file it names (an alternate data stream,
@@ -1137,14 +1244,63 @@ func restoreFiles(
 		// to do with this restore (e.g. /var -> private/var on macOS,
 		// /var/run -> /run on many Linux distros) — walking those from "/"
 		// would refuse every single in-place restore on such a system.
+		//
+		// A folder mapping (#12650) names the trusted root itself: the
+		// mapping's target directory, whatever its shape — so the guard
+		// walks from there rather than from symlinkAncestorBase, which
+		// derives a root only when the target ends in the original's own
+		// relative path. On top of that, a mapped entry is refused when it
+		// would land at or below a symlink entry this same manifest maps
+		// (one this run, or an interrupted earlier run, recreates), and a
+		// folder-mapped entry that is not itself a link is never written
+		// through a link already at its destination.
 		if overridden {
-			if err := ensureNoSymlinkAncestor(symlinkAncestorBase(origPath, targetPath), targetPath); err != nil {
+			// A folder mapping's target must still be a real directory
+			// when this entry is written beneath it (planTargetPaths
+			// checked it before the first write; this catches one that
+			// changed since).
+			if ft, ok := plan.requiredDirectory(dest, file.Kind); ok {
+				if err := checkFolderTarget(ft.target, ft.source, os.Lstat); err != nil {
+					addFailure("refusing to write %s: %s", targetPath, err.Error())
+					if consecutiveFailures >= maxConsecutiveDownloadFailures {
+						breakerTripped = true
+						break
+					}
+					continue
+				}
+			}
+			base := symlinkAncestorBase(origPath, targetPath)
+			if dest.folderRoot != "" {
+				base = dest.folderRoot
+			}
+			// Below a folder mapping's target every existing component
+			// must be a real directory, the same rule as for the target
+			// itself (so a Windows junction is refused there too).
+			if err := ensureNoLinkAncestor(base, targetPath, dest.folderRoot != ""); err != nil {
 				addFailure("%s", err.Error())
 				if consecutiveFailures >= maxConsecutiveDownloadFailures {
 					breakerTripped = true
 					break
 				}
 				continue
+			}
+			if link, through := plan.throughPlannedLink(targetPath, file.Kind == "symlink"); through {
+				addFailure("refusing to write %s: %s is a symlink or junction restored by this recovery", targetPath, link)
+				if consecutiveFailures >= maxConsecutiveDownloadFailures {
+					breakerTripped = true
+					break
+				}
+				continue
+			}
+			if dest.folderRoot != "" && file.Kind != "symlink" {
+				if info, lerr := os.Lstat(targetPath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+					addFailure("refusing to write %s: it is a symlink", targetPath)
+					if consecutiveFailures >= maxConsecutiveDownloadFailures {
+						breakerTripped = true
+						break
+					}
+					continue
+				}
 			}
 		}
 
@@ -1348,6 +1504,13 @@ func applyRestoredFileMetadata(targetPath, origPath string, file manifestFile, a
 // root; review finding, PR #5520). Kept local for the same
 // deliberately-independent-mirror reason as restoreContentlessEntry below.
 func ensureNoSymlinkAncestor(base, target string) error {
+	return ensureNoLinkAncestor(base, target, false)
+}
+
+// ensureNoLinkAncestor is ensureNoSymlinkAncestor; with realDirs it also
+// refuses any existing component that is not a real directory (on Windows,
+// os.Lstat reports a junction as irregular, not as a directory or symlink).
+func ensureNoLinkAncestor(base, target string, realDirs bool) error {
 	if base == "" {
 		// symlinkAncestorBase returns "" when it has nothing safe to
 		// derive a trusted root from — explicitly a no-op, not "walk from
@@ -1376,6 +1539,9 @@ func ensureNoSymlinkAncestor(base, target string) error {
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("refusing to write %s: ancestor %s is a symlink", target, cur)
+		}
+		if realDirs && !info.IsDir() {
+			return fmt.Errorf("refusing to write %s: ancestor %s is not a directory", target, cur)
 		}
 	}
 	return nil

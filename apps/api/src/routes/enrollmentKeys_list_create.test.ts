@@ -15,6 +15,13 @@ const dbMock = vi.hoisted(() => {
   return m;
 });
 
+// The generic key mint routes refuse an org Breeze manages; these tests
+// target ordinary orgs.
+vi.mock('../services/unassignedPool/protectedOrg', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/unassignedPool/protectedOrg')>()),
+  managedOrgRefusal: vi.fn(async () => null),
+}));
+
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
@@ -755,6 +762,40 @@ describe('enrollment key routes — list & create', () => {
         expect(hashEnrollmentKey).not.toHaveBeenCalled();
       },
     );
+
+    it('refuses an org Breeze manages with 409 before minting anything', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'managed', code: 'ORG_PROTECTED' } as any);
+      await useOrganizationSiteScope(undefined);
+
+      const res = await app.request('/enrollment-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Managed Key' }),
+      });
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses an Add Device parent key in an org Breeze manages with 409', async () => {
+      const { managedOrgRefusal } = await import('../services/unassignedPool/protectedOrg');
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'managed', code: 'ORG_PROTECTED' } as any);
+      await useOrganizationSiteScope(undefined);
+
+      const res = await app.request('/enrollment-keys/add-device-parent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ siteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+      });
+
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toMatchObject({ code: 'ORG_PROTECTED' });
+      expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
 
     it('allows a restricted organization caller to create a key for an allowed current site', async () => {
       await useOrganizationSiteScope([SITE_A]);

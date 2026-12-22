@@ -435,6 +435,28 @@ describe('ScriptPickerModal session targeting', () => {
     expect(screen.getByText(/bob/)).toBeDefined();
   });
 
+  // #13072: agents list the console at the Windows sign-in screen (no user,
+  // signInScreen:true) for the desktop picker. Nobody is signed in there, so it
+  // is no target for a user-context script and must not be offered.
+  it('does not offer the sign-in screen console as a script session target', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      url.startsWith('/devices/')
+        ? makeJsonResponse({ data: { deviceId: 'dev-1', sessions: [
+          { sessionId: 1, username: '', state: 'connected', type: 'console', helperConnected: false, idleMinutes: null, signInScreen: true },
+          { sessionId: 5, username: 'bob', state: 'disconnected', type: 'rdp', helperConnected: false, idleMinutes: 90, signInScreen: false },
+        ] } })
+        : makeJsonResponse(SCRIPTS_DATA)
+    );
+    render(
+      <ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} deviceHostname="rds-01"
+        deviceOs="windows" deviceId="dev-1" helperLifecycleMode="on-demand" />
+    );
+    fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'user' } });
+    await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+    const values = Array.from((screen.getByTestId('script-session-target') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toEqual(['', '5']);
+  });
+
   it('never shows the dropdown without deviceId (bulk runs) or on always-on devices', () => {
     routeFetchMock();
     const { rerender } = render(
@@ -637,5 +659,252 @@ describe('ScriptPickerModal source badge (#9935)', () => {
     render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} />);
     await screen.findByTestId('script-picker-row-p1');
     expect(screen.queryByTestId('script-source-badge-p1')).toBeNull();
+  });
+});
+
+// #13076 — the picker used to start every run at `system`, whatever the
+// script was saved with, so a script saved and tested as a logged-in-user
+// script ran as SYSTEM/root from the device page unless the operator noticed
+// and changed the select. The Scripts page Run dialog starts from the saved
+// value; both now share `launchRunContextFor`.
+describe('ScriptPickerModal saved Run As (#13076)', () => {
+  const PARAM = { name: 'message', type: 'string', required: false, defaultValue: 'hi' };
+  const RUN_AS_SCRIPTS = [
+    { id: 'u0', name: 'User Quick', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'user' },
+    { id: 's0', name: 'System Quick', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'system' },
+    { id: 'e0', name: 'Elevated Quick', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'elevated' },
+    { id: 'n0', name: 'Unset Quick', language: 'bash', category: 'General', osTypes: ['linux'] },
+    { id: 'u1', name: 'User Params', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'user', parameters: [PARAM] },
+    { id: 'u2', name: 'User Params Two', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'user', parameters: [PARAM] },
+    { id: 's1', name: 'System Params', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'system', parameters: [PARAM] },
+    {
+      id: 'us', name: 'User Secret', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'user',
+      parameters: [
+        PARAM,
+        { name: 'api_token', type: 'string', required: true, source: 'tenantSecret', variableKey: 'vendor_password' },
+      ],
+    },
+  ];
+
+  // Device-page shape: one on-demand device, so the session-target control is
+  // eligible whenever the run context is `user`.
+  const renderDevicePicker = () => {
+    const onSelect = vi.fn();
+    render(
+      <ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} deviceHostname="ws-01"
+        deviceId="dev-1" helperLifecycleMode="on-demand" />
+    );
+    return { onSelect };
+  };
+
+  const pick = async (name: string) => {
+    await waitFor(() => expect(screen.getByText(name)).toBeDefined());
+    fireEvent.click(screen.getByText(name));
+  };
+
+  const paramRunAs = () => screen.getByTestId('script-param-run-as') as HTMLSelectElement;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    perms.granted = new Set(['scripts:execute', 'devices:read', 'devices:execute']);
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      url.startsWith('/devices/') ? makeJsonResponse(SESSIONS_RESPONSE) : makeJsonResponse(RUN_AS_SCRIPTS)
+    );
+  });
+
+  it('quick-runs a saved user-context script as the user when nothing is touched', async () => {
+    const { onSelect } = renderDevicePicker();
+    await pick('User Quick');
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect.mock.calls[0][0]).toMatchObject({ id: 'u0', runAs: 'user' });
+    expect(onSelect.mock.calls[0][1]).toBe('user');
+    // No session was chosen (the list-step dropdown never showed), so none is sent.
+    expect(onSelect.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it.each([
+    ['System Quick', 'system'],
+    // Same mapping as the Scripts page: `elevated` is save-time only, and a
+    // row with no saved value falls back to system.
+    ['Elevated Quick', 'system'],
+    ['Unset Quick', 'system'],
+  ])('quick-runs %s as %s', async (name, expected) => {
+    const { onSelect } = renderDevicePicker();
+    await pick(name);
+    expect(onSelect.mock.calls[0][1]).toBe(expected);
+  });
+
+  it('starts the list-step control at "Script default", not System', async () => {
+    renderDevicePicker();
+    await waitFor(() => expect(screen.getByText('User Quick')).toBeDefined());
+    expect((screen.getByTestId('script-run-as') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('submits an explicit list-step override as chosen on the quick-run path', async () => {
+    const { onSelect } = renderDevicePicker();
+    await waitFor(() => expect(screen.getByText('User Quick')).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'system' } });
+    await pick('User Quick');
+    expect(onSelect.mock.calls[0][1]).toBe('system');
+  });
+
+  it('prefills the parameter step with the saved context and submits it untouched', async () => {
+    const { onSelect } = renderDevicePicker();
+    await pick('User Params');
+    expect(paramRunAs().value).toBe('user');
+
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0][1]).toBe('user');
+  });
+
+  it('submits a system-context script with parameters as system', async () => {
+    const { onSelect } = renderDevicePicker();
+    await pick('System Params');
+    expect(paramRunAs().value).toBe('system');
+
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0][1]).toBe('system');
+  });
+
+  it('submits a manual override on the parameter step as chosen', async () => {
+    const { onSelect } = renderDevicePicker();
+    await pick('User Params');
+    fireEvent.change(paramRunAs(), { target: { value: 'system' } });
+
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0][1]).toBe('system');
+  });
+
+  it('keeps an override for the same script and resets it for a different one', async () => {
+    renderDevicePicker();
+    await pick('User Params');
+    fireEvent.change(paramRunAs(), { target: { value: 'system' } });
+
+    // Back, then the same script again: the override stands.
+    fireEvent.click(screen.getByLabelText('Back to script list'));
+    await pick('User Params');
+    expect(paramRunAs().value).toBe('system');
+
+    // Back, then a different script: its own saved value.
+    fireEvent.click(screen.getByLabelText('Back to script list'));
+    await pick('User Params Two');
+    expect(paramRunAs().value).toBe('user');
+  });
+
+  it('shows the session target on the parameter step for a saved user-context script', async () => {
+    renderDevicePicker();
+    await pick('User Params');
+    await waitFor(() => expect(screen.getByTestId('script-session-target')).toBeDefined());
+
+    fireEvent.change(paramRunAs(), { target: { value: 'system' } });
+    expect(screen.queryByTestId('script-session-target')).toBeNull();
+  });
+
+  it('passes a session chosen on the parameter step to onSelect', async () => {
+    const { onSelect } = renderDevicePicker();
+    await pick('User Params');
+    await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-session-target'), { target: { value: '5' } });
+
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0][1]).toBe('user');
+    expect(onSelect.mock.calls[0][3]).toBe(5);
+  });
+
+  it.each([
+    ['system', 'User Params'],
+    ['user', 'System Params'],
+  ])('carries an explicit list-step %s into the parameter step for %s', async (choice, name) => {
+    const { onSelect } = renderDevicePicker();
+    await waitFor(() => expect(screen.getByText(name)).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: choice } });
+    await pick(name);
+    expect(paramRunAs().value).toBe(choice);
+
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0][1]).toBe(choice);
+  });
+
+  it.each(['User Quick', 'System Quick'])(
+    'sends a session chosen with an explicit list-step Logged-in user on the quick-run of %s',
+    async (name) => {
+      const { onSelect } = renderDevicePicker();
+      await waitFor(() => expect(screen.getByText(name)).toBeDefined());
+      fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'user' } });
+      await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+      fireEvent.change(screen.getByTestId('script-session-target'), { target: { value: '5' } });
+
+      await pick(name);
+      expect(onSelect.mock.calls[0][1]).toBe('user');
+      expect(onSelect.mock.calls[0][3]).toBe(5);
+    }
+  );
+
+  it('drops the secrets warning once a saved user-context script is overridden to System', async () => {
+    renderDevicePicker();
+    await pick('User Secret');
+    await waitFor(() => expect(screen.getByTestId('script-picker-secrets-require-system')).toBeDefined());
+
+    fireEvent.change(paramRunAs(), { target: { value: 'system' } });
+    expect(screen.queryByTestId('script-picker-secrets-require-system')).toBeNull();
+  });
+
+  it('does not carry a session chosen for one script into a different script', async () => {
+    const { onSelect } = renderDevicePicker();
+    await pick('User Params');
+    await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-session-target'), { target: { value: '5' } });
+    fireEvent.click(screen.getByLabelText('Back to script list'));
+
+    // Quick-run path: the list-step session control was never on screen.
+    await pick('User Quick');
+    expect(onSelect.mock.calls[0][1]).toBe('user');
+    expect(onSelect.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it('does not carry a session into a different script on the parameter step', async () => {
+    renderDevicePicker();
+    await pick('User Params');
+    await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-session-target'), { target: { value: '5' } });
+    fireEvent.click(screen.getByLabelText('Back to script list'));
+
+    await pick('User Params Two');
+    expect((screen.getByTestId('script-session-target') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('warns about secrets for a saved user-context script without the operator touching Run as', async () => {
+    renderDevicePicker();
+    await pick('User Secret');
+    await waitFor(() => expect(screen.getByText('Run Script')).toBeDefined());
+    expect(screen.getByTestId('script-picker-secrets-require-system')).toBeDefined();
+  });
+
+  it('names a saved user-context script on its row before it is run', async () => {
+    renderDevicePicker();
+    await waitFor(() => expect(screen.getByText('User Quick')).toBeDefined());
+    expect(screen.getByTestId('script-run-context-u0')).toHaveTextContent('Logged-in user');
+    expect(screen.queryByTestId('script-run-context-s0')).toBeNull();
+  });
+
+  it('hands a host that hides the selector the saved context, not system', async () => {
+    const onSelect = vi.fn();
+    render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} showRunAsSelector={false} />);
+    await pick('User Quick');
+    expect(onSelect.mock.calls[0][1]).toBe('user');
+    expect(screen.queryByTestId('script-run-as')).toBeNull();
+  });
+
+  it('starts from the saved value again after the modal is reopened', async () => {
+    const onSelect = vi.fn();
+    const { rerender } = render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} />);
+    await waitFor(() => expect(screen.getByText('User Quick')).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'system' } });
+
+    rerender(<ScriptPickerModal isOpen={false} onClose={vi.fn()} onSelect={onSelect} />);
+    rerender(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={onSelect} />);
+    await pick('User Quick');
+    expect(onSelect.mock.calls[0][1]).toBe('user');
   });
 });

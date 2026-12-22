@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { aiTools } from './aiToolNames';
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { toolInputSchemas } from './aiToolSchemas';
 import { buildBreezeSdkTools } from './aiAgentSdkTools';
 import { buildScriptBuilderTools } from './scriptBuilderTools';
@@ -28,7 +28,7 @@ const propsOf = (name: string): Props =>
 const LIMIT_TEXT = /^Max(imum)? [a-z][a-z /-]*[^()]*\(default \d+, max \d+\)$/;
 
 describe('AI tool output budget (A-W05)', () => {
-  const names = getAllRegisteredToolNames();
+  const names = getAllRegisteredToolNamesIncludingHidden();
 
   it('registers enough tools for these assertions to mean something', () => {
     expect(names.length).toBeGreaterThan(150);

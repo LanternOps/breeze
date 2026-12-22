@@ -76,6 +76,7 @@ function productionTools(surface: SurfaceTurnSurface, f: ToolProfileFacts) {
   if (surface === 'script_builder') return scriptBuilderServerTools(deny as never, undefined, undefined, () => ({ toolExposure: session.exposure }));
   return breezeServerTools(deny, undefined, undefined, undefined, [], {
     ...(surface === 'chat' ? (session.onlyTools ? { onlyTools: session.onlyTools } : {}) : { onlyTools: capture.onlyTools! }),
+    helperRequestProposal: capture.helperRequestProposal,
     ...(session.exposure.names ? { toolExposure: session.exposure } : {}),
   });
 }

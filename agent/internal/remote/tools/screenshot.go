@@ -69,7 +69,7 @@ func TakeScreenshotWithCapture(payload map[string]any, capFn CaptureFunc) Comman
 	}
 	defer capturer.Close()
 
-	img, err = capturer.Capture()
+	img, err = desktop.CaptureOneShot(capturer)
 	if err != nil {
 		return NewErrorResult(fmt.Errorf("failed to capture screen: %w", err), time.Since(start).Milliseconds())
 	}

@@ -35,6 +35,7 @@ import { redactLogMessage } from '../services/logRedaction';
 import { SsrfBlockedError } from '../services/urlSafety';
 import { publishEvent, EVENT_TYPES } from '../services/eventBus';
 import { attachWorkerObservability } from './workerObservability';
+import { parsePendingRemovals, pendingRemovalsAfterSync } from '../services/dnsPolicyPendingRemovals';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -65,7 +66,25 @@ interface SyncAllJobData {
 
 interface PolicySyncOperation {
   add: string[];
-  remove: string[];
+  /**
+   * Never removed from the provider: removals come from
+   * `dns_policies.pending_removals` (services/dnsPolicyPendingRemovals.ts).
+   * Only a job queued before that record existed carries this field. Any
+   * domain listed here that the record does not hold (and that is not back in
+   * the policy) is reported on the policy instead of being marked synced.
+   */
+  remove?: string[];
+}
+
+const UNRECORDED_REMOVALS_NAMED_MAX = 10;
+
+function unrecordedRemovalsSyncError(domains: string[]): string {
+  const named = domains.slice(0, UNRECORDED_REMOVALS_NAMED_MAX).join(', ');
+  const more = domains.length > UNRECORDED_REMOVALS_NAMED_MAX
+    ? ` and ${domains.length - UNRECORDED_REMOVALS_NAMED_MAX} more`
+    : '';
+  return `These domains were removed before an upgrade and may still be on the provider's list: ${named}${more}. `
+    + 'Add each one to this policy and remove it again to sync the removal.';
 }
 
 interface SyncPolicyJobData {
@@ -111,8 +130,9 @@ const SYNC_ERROR_MAX_LENGTH = 2000;
  * Build the message to persist in a tenant-visible sync-error column
  * (`dns_filter_integrations.lastSyncError` / `dns_policies.syncError`).
  *
- * SECURITY: For a {@link DnsProviderHttpError} we store ONLY the body-free
- * `.message` (the `HTTP <status> <statusText>` status line). The upstream
+ * SECURITY: For a {@link DnsProviderHttpError} we store ONLY its `.message`
+ * (the `HTTP <status> <statusText>` status line; the DNSFilter provider adds
+ * DNSFilter's own vetted error text, see DnsProviderHttpError). The raw upstream
  * response body lives on `.responseBody` and is logged server-side by the
  * caller — never returned to the tenant, because for self-hosted Pi-hole/AdGuard
  * the tenant controls the endpoint host and an echoed body would be a
@@ -127,7 +147,7 @@ export function tenantVisibleSyncError(error: unknown): string {
   if (error instanceof SsrfBlockedError) return SSRF_BLOCKED_SYNC_ERROR;
   const message =
     error instanceof DnsProviderHttpError
-      ? error.message // "HTTP <status> <statusText>", body-free by construction
+      ? error.message // "HTTP <status> <statusText>"; DNSFilter adds its own vetted error text (see DnsProviderHttpError)
       : error instanceof Error
         ? error.message
         : String(error);
@@ -429,11 +449,10 @@ export async function schedulePolicySync(
     {
       type: 'sync-policy',
       policyId,
+      // Only the additions travel with the job; removals are read from the
+      // policy's server-side record when the job runs.
       operations: operations
-        ? {
-          add: normalizeDomainList(operations.add),
-          remove: normalizeDomainList(operations.remove)
-        }
+        ? { add: normalizeDomainList(operations.add) }
         : undefined
     },
     bullmqJobId('sync-policy', policyId),
@@ -968,9 +987,19 @@ export async function processPolicySync(data: SyncPolicyJobData): Promise<{
     } else {
       addDomains = policyDomains;
     }
-    const removeDomains = data.operations
-      ? normalizeDomainList(data.operations.remove).filter((domain) => !stillPresent.has(domain))
-      : [];
+    // Removals come only from the server's record of domains this policy
+    // dropped (written by the edit paths), never from the queued job: a job
+    // cannot name a domain for removal that this policy never held. A
+    // recorded domain that is back in the policy is not removed.
+    const recordedRemovals = parsePendingRemovals(row.policy.pendingRemovals);
+    const removeDomains = normalizeDomainList(recordedRemovals.map((entry) => entry.domain))
+      .filter((domain) => !stillPresent.has(domain));
+    // A job queued before the record existed may list removals the record
+    // never received. They are not acted on (see above), and the policy must
+    // not read as synced while they may still be on the provider's list.
+    const recordedDomains = new Set(normalizeDomainList(recordedRemovals.map((entry) => entry.domain)));
+    const unrecordedRemovals = normalizeDomainList(data.operations?.remove ?? [])
+      .filter((domain) => !recordedDomains.has(domain) && !stillPresent.has(domain));
 
     // Phase 2 — push domain mutations to the provider with NO DB context held
     // (#1105/#1697): this is a sequential loop of ~20s-timeout HTTP calls and
@@ -992,15 +1021,19 @@ export async function processPolicySync(data: SyncPolicyJobData): Promise<{
       }
     });
 
-    // Phase 3 — mark the policy synced in a short context.
+    // Phase 3 — mark the policy synced (or flag unrecorded removals) in a short context.
     await runWithSystemDbAccess(() =>
       db
         .update(dnsPolicies)
         .set({
-          syncStatus: 'synced',
+          ...(unrecordedRemovals.length > 0
+            ? { syncStatus: 'error' as const, syncError: unrecordedRemovalsSyncError(unrecordedRemovals) }
+            : { syncStatus: 'synced' as const, syncError: null }),
           lastSynced: syncStartedAt,
-          syncError: null,
-          updatedAt: new Date()
+          updatedAt: new Date(),
+          // Clear exactly the record entries this run acted on; an edit that
+          // recorded a removal while it ran keeps its entry for the next run.
+          ...(recordedRemovals.length > 0 ? { pendingRemovals: pendingRemovalsAfterSync(recordedRemovals) } : {})
         })
         .where(eq(dnsPolicies.id, row.policy.id))
     );

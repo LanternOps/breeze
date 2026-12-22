@@ -38,11 +38,13 @@ const { getLogCorrelationDetectionJobMock } = vi.hoisted(() => ({
 const {
   captureLogReadAuthorityMock,
   correlationResultWithinCurrentDeviceCeilingMock,
+  isLogReadAuthorityCurrentMock,
   resolveCurrentLogReadDeviceIdsMock,
   revalidateLogReadAuthorityMock,
 } = vi.hoisted(() => ({
   captureLogReadAuthorityMock: vi.fn(),
   correlationResultWithinCurrentDeviceCeilingMock: vi.fn(),
+  isLogReadAuthorityCurrentMock: vi.fn(),
   resolveCurrentLogReadDeviceIdsMock: vi.fn(),
   revalidateLogReadAuthorityMock: vi.fn(),
 }));
@@ -100,6 +102,7 @@ vi.mock('../services/logReadAuthority', () => ({
     const rightSet = new Set(right);
     return left.filter((id: string) => rightSet.has(id));
   }),
+  isLogReadAuthorityCurrent: isLogReadAuthorityCurrentMock,
   resolveCurrentLogReadDeviceIds: resolveCurrentLogReadDeviceIdsMock,
   revalidateLogReadAuthority: revalidateLogReadAuthorityMock,
 }));
@@ -225,6 +228,7 @@ describe('logs routes', () => {
       allowedSiteIds: null,
     });
     correlationResultWithinCurrentDeviceCeilingMock.mockResolvedValue(true);
+    isLogReadAuthorityCurrentMock.mockReturnValue(true);
   });
 
   it('applies saved query filters and request overrides in POST /logs/search', async () => {
@@ -747,5 +751,47 @@ describe('logs routes', () => {
 
     const res = await app.request('/logs/correlation/detect/nonexistent-job');
     expect(res.status).toBe(404);
+  });
+  describe('a detection job whose authority this server cannot verify', () => {
+    function job(requesterId: string, state = 'completed') {
+      return {
+        id: 'job-earlier', name: 'pattern-detect', state,
+        data: {
+          type: 'pattern', orgId: '11111111-1111-1111-1111-111111111111',
+          pattern: 'panic', isRegex: false, queuedAt: '2026-02-21T19:00:00.000Z',
+          authority: { requesterId, fingerprint: 'e'.repeat(64) },
+        },
+        result: { mode: 'pattern', detected: true, result: { sampleLogs: [{ deviceId: 'd', message: 'line' }], affectedDevices: [] } },
+        failedReason: state === 'failed' ? 'Log detection authority is no longer valid' : null,
+        attemptsMade: 1, processedOn: null, finishedOn: null,
+      };
+    }
+
+    it.each(['completed', 'failed', 'waiting'])('answers its requester 410 "run it again" and returns nothing of a %s job', async (state) => {
+      getLogCorrelationDetectionJobMock.mockResolvedValue(job('user-1', state));
+      isLogReadAuthorityCurrentMock.mockReturnValue(false);
+
+      const res = await app.request('/logs/correlation/detect/job-earlier');
+      expect(res.status).toBe(410);
+      const body = await res.json();
+      expect(body).toEqual({
+        error: 'This detection job has expired. Run the detection again.',
+        code: 'detection_job_expired',
+      });
+      expect(isLogReadAuthorityCurrentMock).toHaveBeenCalledWith(job('user-1').data.authority);
+      expect(revalidateLogReadAuthorityMock).not.toHaveBeenCalled();
+    });
+
+    it('still answers anyone else 404', async () => {
+      getLogCorrelationDetectionJobMock.mockResolvedValue(job('other-user'));
+      isLogReadAuthorityCurrentMock.mockReturnValue(false);
+      expect((await app.request('/logs/correlation/detect/job-earlier')).status).toBe(404);
+    });
+
+    it('a job whose authority verifies but is no longer held by its requester stays 404', async () => {
+      getLogCorrelationDetectionJobMock.mockResolvedValue(job('user-1'));
+      revalidateLogReadAuthorityMock.mockResolvedValue(null);
+      expect((await app.request('/logs/correlation/detect/job-earlier')).status).toBe(404);
+    });
   });
 });

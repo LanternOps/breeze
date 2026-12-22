@@ -138,10 +138,13 @@ export function dropUnparseableAbortDate(headers: Record<string, string | undefi
 
 /*
  * The same value can arrive as an `<AbortDate>` element in the XML BODY of
- * CreateMultipartUpload / ListParts instead of (or as well as) the header. The
- * SDK reads every body member, AbortDate included, before it applies header
- * bindings, so dropping the header alone does not help: the parser throws on
- * the body member first.
+ * CreateMultipartUpload / ListParts instead of (or as well as) the header.
+ * Before @smithy/core 3.41.0 the SDK read every body member, AbortDate
+ * included, before it applied header bindings, so dropping the header alone
+ * did not help: the parser threw on the body member first. From 3.41.0
+ * HttpBindingProtocol reads the body against a schema of only the members
+ * with no HTTP binding, so the SDK ignores the element. The rewrite is kept
+ * so the client does not depend on which @smithy/core the lockfile resolves.
  *
  * For those two commands only, a 2xx body is buffered (bounded by
  * `abortDateBodyCapBytes`), an `<AbortDate>` element whose text is not an
@@ -275,8 +278,9 @@ async function dropUnparseableAbortDateFromBody(response: RawResponse, commandNa
   if (status < 200 || status >= 300) return;
   const headers = response.headers ?? {};
   const cap = abortDateBodyCapBytes;
-  // Skipping is safe (the SDK sees the store's answer as-is), but it means a
-  // bad <AbortDate> would still fail the call, so each skip is logged.
+  // Skipping is safe (the SDK sees the store's answer as-is), but on an SDK
+  // that parses the body element a bad <AbortDate> would still fail the call,
+  // so each skip is logged.
   const skipped = (reason: string): void =>
     warnOncePerHost(`skip:${reason}`, host, `left a multipart response body unchecked for <AbortDate>: ${reason}`, {
       command: commandName,

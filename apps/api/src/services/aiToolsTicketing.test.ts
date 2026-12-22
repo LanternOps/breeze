@@ -177,7 +177,8 @@ describe('manage_tickets tool', () => {
       auth
     );
     expect(serviceMocks.createTicket).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'ai' }),
+      // W03: the actor is the user, but the AI chose any device (W00 C5).
+      expect.objectContaining({ source: 'ai', deviceLinkSource: 'ai' }),
       expect.objectContaining({ userId: 'u-1' })
     );
     expect(JSON.parse(out)).toHaveProperty('ticket');

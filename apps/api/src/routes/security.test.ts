@@ -86,6 +86,12 @@ vi.mock('../middleware/auth', () => ({
   })
 }));
 
+// The recovery-key reveal route's second-factor gate verifies codes through
+// the auth helpers; this file never reaches it, so keep their import chain out.
+vi.mock('./auth/helpers', () => ({
+  userIsMfaProtected: vi.fn(async () => true),
+  requireFreshMfaStepUp: vi.fn(async () => null),
+}));
 vi.mock('../services/permissions', () => ({
   // Returning `undefined` matches the production behavior when the user has no
   // permissions row — the site-scope gate skips the check and lets org gating

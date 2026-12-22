@@ -66,15 +66,16 @@ var powerSites = map[site]admission{
 	{"internal/patching/reboot_surface.go", "NewRebootManagerWithSeams", "execOSReboot"}:  {"internal/patching/reboot_manager.go", "runOSReboot"},
 
 	// Remote reboot, shutdown, force reboot and safe mode.
-	{"internal/remote/tools/system.go", "shutdownArgv", "shutdown"}:                                  {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Reboot", "buildShutdownCommand"}:                            {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Shutdown", "buildShutdownCommand"}:                          {"internal/remote/tools/system.go", "Shutdown"},
-	{"internal/remote/tools/system.go", packageLevel, "runShutdownCommand"}:                          {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Reboot", "runShutdownCommand"}:                              {"internal/remote/tools/system.go", "Reboot"},
-	{"internal/remote/tools/system.go", "Shutdown", "runShutdownCommand"}:                            {"internal/remote/tools/system.go", "Shutdown"},
-	{"internal/remote/tools/system.go", "ForceReboot", "runShutdownCommand"}:                         {"internal/remote/tools/system.go", "ForceReboot"},
-	{"internal/remote/tools/system.go", "ForceReboot", "ForceRebootArgv"}:                            {"internal/remote/tools/system.go", "ForceReboot"},
-	{"internal/remote/tools/system_safemode_windows.go", "RebootToSafeMode", "buildShutdownCommand"}: {"internal/remote/tools/system_safemode_windows.go", "RebootToSafeMode"},
+	{"internal/remote/tools/system.go", "shutdownArgv", "shutdown"}:                          {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "RebootAs", "buildShutdownCommand"}:                  {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "Shutdown", "buildShutdownCommand"}:                  {"internal/remote/tools/system.go", "Shutdown"},
+	{"internal/remote/tools/system.go", packageLevel, "runShutdownCommand"}:                  {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "RebootAs", "runShutdownCommand"}:                    {"internal/remote/tools/system.go", "RebootAs"},
+	{"internal/remote/tools/system.go", "Shutdown", "runShutdownCommand"}:                    {"internal/remote/tools/system.go", "Shutdown"},
+	{"internal/remote/tools/system.go", "ForceRebootAs", "runShutdownCommand"}:               {"internal/remote/tools/system.go", "ForceRebootAs"},
+	{"internal/remote/tools/system.go", "ForceRebootAs", "ForceRebootArgv"}:                  {"internal/remote/tools/system.go", "ForceRebootAs"},
+	{"internal/remote/tools/system_safemode.go", "rebootToSafeMode", "buildShutdownCommand"}: {"internal/remote/tools/system_safemode.go", "rebootToSafeMode"},
+	{"internal/remote/tools/system_safemode.go", "rebootToSafeMode", "runShutdownCommand"}:   {"internal/remote/tools/system_safemode.go", "rebootToSafeMode"},
 
 	// Agent replacement and restart.
 	{"internal/heartbeat/heartbeat.go", "doUpgradeAttempt", "UpdateToWithOptions"}:              {"internal/heartbeat/heartbeat.go", "doUpgradeAttempt"},
@@ -403,23 +404,27 @@ func callsGuard(fn *ast.FuncDecl) bool {
 	return found
 }
 
-// Safe mode's order matters and its code only compiles on Windows: a refused
-// reboot must not have set the BCD flag already, or the next boot, whatever
-// triggers it, lands in Safe Mode. Checked from source so it holds in every CI job.
+// Safe mode's order matters: a refused reboot must not have set the BCD flag
+// already, or the next boot, whatever triggers it, lands in Safe Mode. The
+// flag is set through ops.setFlag (safemode.SetSafeBootNetwork on Windows).
+// Checked from source so it holds in every CI job.
 func TestSafeModeAdmitsBeforeSettingTheBootFlag(t *testing.T) {
 	for _, f := range parseAgentSource(t) {
-		if f.rel != "internal/remote/tools/system_safemode_windows.go" {
+		if f.rel != "internal/remote/tools/system_safemode.go" {
 			continue
 		}
 		var admit, setFlag token.Pos
 		ast.Inspect(f.file, func(n ast.Node) bool {
+			if fn, ok := n.(*ast.FuncDecl); ok && fn.Name.Name != "rebootToSafeMode" {
+				return false
+			}
 			if sel, ok := n.(*ast.SelectorExpr); ok {
 				// The first of each: any flag set ahead of the first admission is
 				// the bug, wherever a later one sits.
 				switch {
 				case sel.Sel.Name == "AdmitPowerAction" && admit == token.NoPos:
 					admit = sel.Pos()
-				case sel.Sel.Name == "SetSafeBootNetwork" && setFlag == token.NoPos:
+				case sel.Sel.Name == "setFlag" && setFlag == token.NoPos:
 					setFlag = sel.Pos()
 				}
 			}
@@ -433,7 +438,7 @@ func TestSafeModeAdmitsBeforeSettingTheBootFlag(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("system_safemode_windows.go not found")
+	t.Fatal("system_safemode.go not found")
 }
 
 // Enter's countdown check only sees the reboot manager if this call is in place.

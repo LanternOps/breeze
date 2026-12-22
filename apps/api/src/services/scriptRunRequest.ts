@@ -17,6 +17,9 @@
 import { z } from 'zod';
 import { scriptParametersSchema, scriptRunGroupTargetSchema } from '@breeze/shared';
 
+/** Per-request device cap of a script run, before and after target resolution. */
+export const SCRIPT_RUN_MAX_DEVICES = 500;
+
 export const executeScriptSchema = z
   .object({
     // Capped at 500: queueCommand fires an un-awaited, fire-and-forget audit
@@ -30,8 +33,8 @@ export const executeScriptSchema = z
     // Exactly one of `deviceIds` / `target` (refine below). A `target` is
     // resolved server-side to concrete device ids (`resolveScriptRunTargets`)
     // and held to the same 500 cap AFTER resolution — never truncated.
-    deviceIds: z.array(z.string().guid()).min(1).max(500, {
-      message: 'Cannot target more than 500 devices in a single script execution',
+    deviceIds: z.array(z.string().guid()).min(1).max(SCRIPT_RUN_MAX_DEVICES, {
+      message: `Cannot target more than ${SCRIPT_RUN_MAX_DEVICES} devices in a single script execution`,
     }).optional(),
     // #8598 — one or more saved device groups, resolved at execution time from
     // materialized membership. Request-shaped only: nothing stores the group id.

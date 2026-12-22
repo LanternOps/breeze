@@ -8,7 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * automation action that dispatched it.
  */
 
-const { finalizeMock, applyAutomationMock, captureExceptionMock, updateMock, contextMock, afterExitMock } = vi.hoisted(() => ({
+const { finalizeMock, applyAutomationMock, captureExceptionMock, updateMock, contextMock, afterExitMock, storedStatus } = vi.hoisted(() => ({
+  // The command's status as committed, read by a deferred step once the
+  // caller's transaction has settled.
+  storedStatus: { value: 'cancelled' as string | null },
   contextMock: vi.fn(),
   afterExitMock: vi.fn(),
   finalizeMock: vi.fn(),
@@ -18,15 +21,23 @@ const { finalizeMock, applyAutomationMock, captureExceptionMock, updateMock, con
 }));
 
 vi.mock('../db', () => ({
-  db: { update: (...a: unknown[]) => updateMock(...(a as [])), select: vi.fn() },
+  db: {
+    update: (...a: unknown[]) => updateMock(...(a as [])),
+    select: vi.fn(() => ({
+      from: () => ({ where: () => ({ limit: async () => (storedStatus.value === null ? [] : [{ status: storedStatus.value }]) }) }),
+    })),
+  },
   getCurrentDbAccessContext: () => contextMock(),
   runAfterDbContextExit: (...a: unknown[]) => afterExitMock(...(a as [])),
+  runOutsideDbContext: (fn: () => unknown) => fn(),
+  withSystemDbAccessContext: (fn: () => unknown) => fn(),
 }));
 vi.mock('../db/schema', () => ({
   deploymentResults: {
     deviceCommandId: 'deployment_results.device_command_id',
     status: 'deployment_results.status',
   },
+  deviceCommands: { id: 'device_commands.id', status: 'device_commands.status' },
 }));
 vi.mock('./scriptExecutionTerminal', () => ({
   finalizeScriptExecutionTerminal: (...a: unknown[]) => finalizeMock(...(a as [])),
@@ -70,6 +81,7 @@ function executor() {
 describe('propagateCancelledDeviceCommand (#5128 §G)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    storedStatus.value = 'cancelled';
     contextMock.mockReturnValue(undefined);
     finalizeMock.mockResolvedValue({ terminalised: true });
     applyAutomationMock.mockResolvedValue(true);
@@ -124,6 +136,52 @@ describe('propagateCancelledDeviceCommand (#5128 §G)', () => {
     expect(sets).toEqual([{ status: 'cancelled', errorMessage: ERROR, completedAt: COMPLETED_AT }]);
   });
 
+  // A claim-time re-check that cancels an install names its reason on the
+  // deployment result and on the automation action the run shows, instead of
+  // the generic text every other cancel leaves.
+  it('names a claim-time cancel reason on the deployment result and the automation action', async () => {
+    const { handle, sets } = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1',
+      type: 'software_install',
+      payload: { deploymentId: 'dep-1' },
+      completedAt: COMPLETED_AT,
+      executor: handle,
+      claimCancelReason: 'scope_changed',
+    } as Parameters<typeof propagateCancelledDeviceCommand>[0]);
+
+    const message = sets[0]?.errorMessage as string;
+    expect(message).toMatch(/^Cancelled before the device received it: /);
+    expect(message).toContain('devices:execute');
+    expect(message).toContain('(scope_changed)');
+    expect(applyAutomationMock.mock.calls[0]![0]).toMatchObject({ error: message });
+  });
+
+  it('keeps the generic text for a claim cancel that is not about the requester (device moved org)', async () => {
+    const { handle, sets } = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1',
+      type: 'software_install',
+      payload: { deploymentId: 'dep-1' },
+      completedAt: COMPLETED_AT,
+      executor: handle,
+      claimCancelReason: 'device_moved_org',
+    } as Parameters<typeof propagateCancelledDeviceCommand>[0]);
+    expect(sets[0]?.errorMessage).toBe(ERROR);
+  });
+
+  it('keeps the generic text for a cancel with no claim reason', async () => {
+    const { handle, sets } = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1',
+      type: 'software_install',
+      payload: { deploymentId: 'dep-1' },
+      completedAt: COMPLETED_AT,
+      executor: handle,
+    });
+    expect(sets[0]?.errorMessage).toBe(ERROR);
+  });
+
   it('terminalises the automation action that dispatched the command', async () => {
     const { handle } = executor();
     await propagateCancelledDeviceCommand({
@@ -161,6 +219,36 @@ describe('propagateCancelledDeviceCommand (#5128 §G)', () => {
     expect(afterExitMock).toHaveBeenCalledTimes(1);
     await (afterExitMock.mock.calls[0]![1] as () => Promise<void>)();
     expect(applyAutomationMock).toHaveBeenCalledWith(expect.objectContaining({ commandId: 'cmd-1', terminalStatus: 'cancelled' }));
+  });
+
+  it('a deferred automation step does nothing when the caller rolled the cancel back (a failed or retried org move)', async () => {
+    // The step outlives the transaction that queued it. A move attempt that
+    // loses a lock race rolls its cancels back and may be retried; the command
+    // is then still pending, and its automation action must keep waiting.
+    contextMock.mockReturnValue({ scope: 'organization' });
+    storedStatus.value = 'pending';
+    const { handle } = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1',
+      type: 'reboot',
+      payload: null,
+      completedAt: COMPLETED_AT,
+      executor: handle,
+    });
+    expect(afterExitMock).toHaveBeenCalledTimes(1);
+    await (afterExitMock.mock.calls[0]![1] as () => Promise<void>)();
+    expect(applyAutomationMock).not.toHaveBeenCalled();
+  });
+
+  it('a deferred automation step does nothing when the command row is gone', async () => {
+    contextMock.mockReturnValue({ scope: 'organization' });
+    storedStatus.value = null;
+    const { handle } = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1', type: 'reboot', payload: null, completedAt: COMPLETED_AT, executor: handle,
+    });
+    await (afterExitMock.mock.calls[0]![1] as () => Promise<void>)();
+    expect(applyAutomationMock).not.toHaveBeenCalled();
   });
 
   it('a deferred automation failure is still reported', async () => {

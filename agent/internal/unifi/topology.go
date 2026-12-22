@@ -170,9 +170,10 @@ func clientListResource(siteID string, lr listResult, clis []Client, badElems in
 // ---- device details (GET /sites/{siteId}/devices/{deviceId}) ----
 
 type detailPortWire struct {
-	Idx       *int64 `json:"idx"`
-	State     string `json:"state"`
-	SpeedMbps *int64 `json:"speedMbps"`
+	Idx       *int64          `json:"idx"`
+	State     string          `json:"state"`
+	SpeedMbps *int64          `json:"speedMbps"`
+	Poe       json.RawMessage `json:"poe"`
 }
 
 type detailWire struct {
@@ -183,18 +184,23 @@ type detailWire struct {
 	Interfaces json.RawMessage `json:"interfaces"`
 }
 
-// parseDeviceDetail maps only fields the documented detail schema defines:
-// uplink.deviceId and interfaces.ports[].idx/state/speedMbps. The schema carries
-// no uplink port index, port name or PoE mode, so those stay null.
-func parseDeviceDetail(deviceID string, body []byte) (TopologyDeviceDetailRow, error) {
+// parseDetail maps only fields the documented detail schema defines:
+// uplink.deviceId and interfaces.ports[].idx/state/speedMbps into the topology
+// row, and interfaces.ports[].poe.standard/type/enabled/state into the PoE
+// ports (see PoePort). The schema carries no uplink port index, no port name
+// and no PoE *mode* (only standard/type/enabled/state), so the topology row's
+// uplinkPortIndex, name and poeMode stay null. poe is a non-nil slice even when
+// no port carries PoE: the detail was read, and it reported none.
+func parseDetail(deviceID string, body []byte) (TopologyDeviceDetailRow, []PoePort, error) {
 	var w detailWire
 	if err := json.Unmarshal(body, &w); err != nil {
-		return TopologyDeviceDetailRow{}, err
+		return TopologyDeviceDetailRow{}, nil, err
 	}
 	if w.ID != "" && w.ID != deviceID {
-		return TopologyDeviceDetailRow{}, fmt.Errorf("detail for %q answered as %q", deviceID, w.ID)
+		return TopologyDeviceDetailRow{}, nil, fmt.Errorf("detail for %q answered as %q", deviceID, w.ID)
 	}
 	row := TopologyDeviceDetailRow{RowKey: deviceID, DeviceID: deviceID, Ports: []TopologyPort{}}
+	poe := []PoePort{}
 	if w.Uplink != nil {
 		row.UplinkDeviceID = keyPtr(w.Uplink.DeviceID)
 	}
@@ -227,43 +233,59 @@ func parseDeviceDetail(deviceID string, body []byte) (TopologyDeviceDetailRow, e
 			port.SpeedMbps = &v
 		}
 		row.Ports = append(row.Ports, port)
+		if pp, ok := poePortOf(idx, port.LinkUp, port.SpeedMbps, p.Poe); ok {
+			poe = append(poe, pp)
+		}
 	}
 	sort.Slice(row.Ports, func(i, j int) bool { return row.Ports[i].PortIndex < row.Ports[j].PortIndex })
 	if len(row.Ports) > maxDetailPorts {
 		row.Ports = row.Ports[:maxDetailPorts]
 	}
-	return row, nil
+	sort.Slice(poe, func(i, j int) bool { return poe[i].PortIdx < poe[j].PortIdx })
+	if len(poe) > maxDetailPorts {
+		poe = poe[:maxDetailPorts]
+	}
+	return row, poe, nil
 }
 
 // CollectDeviceDetails reads one device's detail through the documented
 // Integration API endpoint. A 404 is `unsupported` for that device only.
 func (c *APIClient) CollectDeviceDetails(ctx context.Context, siteID, deviceID string) (TopologyDeviceDetailRow, topologycanon.Outcome, error) {
-	row, _, outcome, err := c.collectDeviceDetail(ctx, siteID, deviceID, false)
-	return row, outcome, err
+	d, outcome, err := c.collectDeviceDetail(ctx, siteID, deviceID, false)
+	return d.row, outcome, err
 }
 
-// collectDeviceDetail is CollectDeviceDetails plus, when wifi is set, the v2
-// radio/capability extraction from the same response (no extra request).
-func (c *APIClient) collectDeviceDetail(ctx context.Context, siteID, deviceID string, wifi bool) (TopologyDeviceDetailRow, detailV2, topologycanon.Outcome, error) {
+// deviceDetail is everything one detail response yields: the topology row, the
+// PoE ports, and (wifi only) the v2 radio/capability extraction.
+type deviceDetail struct {
+	row   TopologyDeviceDetailRow
+	poe   []PoePort
+	extra detailV2
+}
+
+// collectDeviceDetail is CollectDeviceDetails plus the PoE ports and, when wifi
+// is set, the v2 radio/capability extraction from the same response (no extra
+// request).
+func (c *APIClient) collectDeviceDetail(ctx context.Context, siteID, deviceID string, wifi bool) (deviceDetail, topologycanon.Outcome, error) {
 	path := fmt.Sprintf("%s/sites/%s/devices/%s", apiBase, url.PathEscape(siteID), url.PathEscape(deviceID))
 	body, status, err := c.getPage(ctx, path, 0)
 	if err != nil {
-		return TopologyDeviceDetailRow{}, detailV2{}, topologycanon.Failed, err
+		return deviceDetail{}, topologycanon.Failed, err
 	}
 	if status == http.StatusNotFound {
-		return TopologyDeviceDetailRow{}, detailV2{}, topologycanon.Unsupported, nil
+		return deviceDetail{}, topologycanon.Unsupported, nil
 	}
-	row, err := parseDeviceDetail(deviceID, body)
+	row, poe, err := parseDetail(deviceID, body)
 	if err != nil {
-		return TopologyDeviceDetailRow{}, detailV2{}, topologycanon.Failed, fmt.Errorf("unifi api %s: %w", path, err)
+		return deviceDetail{}, topologycanon.Failed, fmt.Errorf("unifi api %s: %w", path, err)
 	}
-	var extra detailV2
+	d := deviceDetail{row: row, poe: poe}
 	if wifi {
-		if extra, err = parseDetailV2(body); err != nil {
-			return TopologyDeviceDetailRow{}, detailV2{}, topologycanon.Failed, fmt.Errorf("unifi api %s: %w", path, err)
+		if d.extra, err = parseDetailV2(body); err != nil {
+			return deviceDetail{}, topologycanon.Failed, fmt.Errorf("unifi api %s: %w", path, err)
 		}
 	}
-	return row, extra, topologycanon.Complete, nil
+	return d, topologycanon.Complete, nil
 }
 
 // detailKey addresses one device in the poll's (site index, device id) space.
@@ -279,9 +301,11 @@ type detailTally struct {
 
 // collectDetailWindow fetches at most opts.DetailBudget device details, walking
 // the poll's sorted (site, device) list from opts.DetailCursor and wrapping, so
-// successive polls cover large sites without any extra schedule.
-func (c *APIClient) collectDetailWindow(ctx context.Context, sites []SiteRef, siteDevices [][]Device, deviceLists []Resource, opts PollOptions) ([]Resource, int, map[detailKey]detailV2) {
+// successive polls cover large sites without any extra schedule. poe holds the
+// PoE ports of every device whose detail was read this poll.
+func (c *APIClient) collectDetailWindow(ctx context.Context, sites []SiteRef, siteDevices [][]Device, deviceLists []Resource, opts PollOptions) ([]Resource, int, map[detailKey]detailV2, map[detailKey][]PoePort) {
 	extras := map[detailKey]detailV2{}
+	poe := map[detailKey][]PoePort{}
 	out := make([]Resource, len(sites))
 	type target struct {
 		site int
@@ -303,7 +327,7 @@ func (c *APIClient) collectDetailWindow(ctx context.Context, sites []SiteRef, si
 		}
 	}
 	if opts.DetailBudget <= 0 {
-		return out, opts.DetailCursor, extras
+		return out, opts.DetailCursor, extras, poe
 	}
 	tallies := make([]detailTally, len(sites))
 	next := 0
@@ -324,12 +348,13 @@ func (c *APIClient) collectDetailWindow(ctx context.Context, sites []SiteRef, si
 				tallies[t.site].skipped++
 				continue
 			}
-			row, extra, outcome, _ := c.collectDeviceDetail(dctx, sites[t.site].ID, t.id, opts.Wifi)
+			d, outcome, _ := c.collectDeviceDetail(dctx, sites[t.site].ID, t.id, opts.Wifi)
 			switch outcome {
 			case topologycanon.Complete:
-				tallies[t.site].rows = append(tallies[t.site].rows, row)
+				tallies[t.site].rows = append(tallies[t.site].rows, d.row)
+				poe[detailKey(t)] = d.poe
 				if opts.Wifi {
-					extras[detailKey(t)] = extra
+					extras[detailKey(t)] = d.extra
 				}
 			case topologycanon.Unsupported:
 				tallies[t.site].unsupported++
@@ -350,7 +375,7 @@ func (c *APIClient) collectDetailWindow(ctx context.Context, sites []SiteRef, si
 		}
 		finishDetails(&out[i], tallies[i], deviceLists[i].Outcome)
 	}
-	return out, next, extras
+	return out, next, extras, poe
 }
 
 func finishDetails(r *Resource, t detailTally, listOutcome topologycanon.Outcome) {

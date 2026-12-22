@@ -9,6 +9,7 @@ const identity: PromptIdentity = {
   partnerName: 'Example IT Services',
   primaryColor: '#1F5FAD',
   logo: null,
+  support: null,
 };
 
 describe('IdentityHeader', () => {

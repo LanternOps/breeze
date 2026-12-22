@@ -10,6 +10,7 @@ import { hypervOptionsSchema, isAbsoluteRebuildPath } from './bareMetalRebuildSc
 import { queueCommandForExecution, queueCommandForExecutionWithSystemPrecheck } from './commandQueue';
 import { CommandTypes } from './commandTypes';
 import { encryptSensitivePayloadFields } from './sensitiveCommandPayload';
+import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 
 const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -41,7 +42,12 @@ type QueueBareMetalRebuildInput = {
   payload: BareMetalRebuildPayload;
   userId?: string;
 };
-type QueueBareMetalRebuildResult = { command: { id: string; status: string } | null; error: string | null };
+type QueueBareMetalRebuildResult = {
+  command: { id: string; status: string } | null;
+  error: string | null;
+  /** Set when the host's organization or partner is not active. */
+  refusal?: 'tenant_inactive';
+};
 
 async function queueBareMetalRebuildVia(
   dispatch: (
@@ -49,7 +55,7 @@ async function queueBareMetalRebuildVia(
     type: string,
     payload: Record<string, unknown>,
     options: { userId?: string; expectedOrgId: string },
-  ) => Promise<{ command?: { id: string; status: string } | null; error?: string }>,
+  ) => Promise<{ command?: { id: string; status: string } | null; error?: string; refusal?: string }>,
   input: QueueBareMetalRebuildInput,
 ): Promise<QueueBareMetalRebuildResult> {
   // `token` is registered in SENSITIVE_PAYLOAD_FIELDS: encrypted at rest here,
@@ -85,7 +91,7 @@ async function queueBareMetalRebuildVia(
     // Already retried + Sentry-captured inside createAuditLogAsync.
   });
 
-  return { command, error };
+  return isTenantInactiveRefusal(res) ? { command, error, refusal: 'tenant_inactive' } : { command, error };
 }
 
 /** Ambient-context callers (e.g. a route already inside a request transaction). */

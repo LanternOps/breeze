@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
-  deviceGroupMemberships,
   devices,
   organizations,
   peripheralPolicies,
@@ -12,10 +11,14 @@ import {
   type PeripheralPolicyTargetIds,
   type PeripheralPolicyTargetType,
 } from '../db/schema';
+import { executionGroupsForDevice, storedGroupIdsForDevice } from './executionGroupMembers';
 import {
   loadLinkedPeripheralPolicyIds,
-  resolvePeripheralControlPolicyForDevice,
+  loadPeripheralControlLinkCandidates,
+  peripheralControlLinkWinner,
+  type PeripheralControlLinkCandidate,
 } from './featureConfigResolver';
+import { restrictOnlyPeripheralWinners } from './peripheralStrictness';
 
 export type PeripheralPolicyClass = 'storage' | 'all_usb' | 'bluetooth' | 'thunderbolt';
 
@@ -249,6 +252,45 @@ export async function loadAndResolveEffectivePeripheralPolicySet(
     loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext(deviceId)));
 }
 
+/** One device class of a device's peripheral rule, with the policy's name. */
+export interface PeripheralClassRule {
+  deviceClass: PeripheralPolicyClass;
+  policyId: string;
+  /** Null when the policy row could not be named. */
+  policyName: string | null;
+  action: PeripheralPolicyAction;
+}
+
+/**
+ * The device's peripheral rule per device class, exactly as the push job
+ * resolves it ({@link loadAndResolveEffectivePeripheralPolicySet}), with each
+ * policy's name: one entry per class that has a rule (a class with none is
+ * allowed), in the resolver's order. Null when the device or its organization
+ * is gone. Runs in a system context like the device's effective-peripheral
+ * endpoint (`routes/peripheralControl.ts`): the caller must have authorised
+ * access to the device first, and it names only the policies that apply to it.
+ */
+export async function loadPeripheralClassRulesForDevice(deviceId: string): Promise<PeripheralClassRule[] | null> {
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const resolved = await loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext(deviceId);
+    if (!resolved) return null;
+    const ids = [...new Set(resolved.effectivePolicies.map((policy) => policy.policyId))];
+    const rows = ids.length > 0
+      ? await db
+          .select({ id: peripheralPolicies.id, name: peripheralPolicies.name })
+          .from(peripheralPolicies)
+          .where(inArray(peripheralPolicies.id, ids))
+      : [];
+    const names = new Map(rows.map((row) => [row.id, row.name]));
+    return resolved.effectivePolicies.map((policy) => ({
+      deviceClass: policy.effectiveClass,
+      policyId: policy.policyId,
+      policyName: names.get(policy.policyId) ?? null,
+      action: policy.action,
+    }));
+  }));
+}
+
 export async function loadAndResolveEffectivePeripheralPolicySetInCurrentDbContext(
   deviceId: string,
 ): Promise<{ identity: PeripheralDeviceIdentity; effectivePolicies: PeripheralPolicyV2[] } | null> {
@@ -266,23 +308,10 @@ export async function loadAndResolveEffectivePeripheralPolicySetInCurrentDbConte
     .limit(1);
   if (!organization) return null;
 
-  // Field-provenance tiering — NOT gated by field provenance,
-  // deliberately. Peripheral policy only ever RESTRICTS the device it applies
-  // to (blocks/allows USB and other peripheral classes) — same direction as
-  // `peripheral_control` in configFeatureTypes.ts's config-policy tiering. A
-  // device that reports its way INTO a group that carries a stricter
-  // peripheral policy only tightens its own restrictions; it gains nothing.
-  // Leaving a group's filter match by misreporting is a general property of
-  // dynamic-group membership (not specific to this resolver, and not what the
-  // field-provenance-tiering execution-target gate covers), so it is out of
-  // scope here and not gated.
-  const membershipRows = await db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(and(
-      eq(deviceGroupMemberships.deviceId, device.id),
-      eq(deviceGroupMemberships.orgId, device.orgId),
-    ));
+  // The device's stored groups. A reviewed group the device is not admitted
+  // to, or a refused group, may only make its peripheral rule stricter: see
+  // restrictOnlyPeripheralGroups below.
+  const storedGroupIds = await storedGroupIdsForDevice(device.id);
 
   const policyRows = await db
     .select()
@@ -296,24 +325,69 @@ export async function loadAndResolveEffectivePeripheralPolicySetInCurrentDbConte
     ));
 
   // Config-policy link governance (#9619): see PeripheralConfigLinkResolution.
-  const [linkedPolicyIds, winningPolicyId] = await Promise.all([
+  const [linkedPolicyIds, linkCandidates] = await Promise.all([
     loadLinkedPeripheralPolicyIds(device.id, policyRows.map((row) => row.id)),
-    resolvePeripheralControlPolicyForDevice(device.id),
+    loadPeripheralControlLinkCandidates(device.id),
   ]);
+  const candidates = linkCandidates ?? [];
 
   const identity: PeripheralDeviceIdentity = {
     deviceId: device.id,
     orgId: device.orgId,
     partnerId: organization.partnerId,
     siteId: device.siteId,
-    groupIds: membershipRows.map((row) => row.groupId).sort(compareText),
+    groupIds: [...storedGroupIds].sort(compareText),
   };
-  return {
+  const withGroups = resolveEffectivePeripheralPolicySet({
     identity,
-    effectivePolicies: resolveEffectivePeripheralPolicySet({
-      identity,
-      policies: policyRows,
-      configLinks: { linkedPolicyIds, winningPolicyId },
-    }),
+    policies: policyRows,
+    configLinks: { linkedPolicyIds, winningPolicyId: peripheralControlLinkWinner(candidates) },
+  });
+
+  const restrictOnly = await restrictOnlyPeripheralGroups(device.id, identity.groupIds, policyRows, linkedPolicyIds, candidates);
+  if (restrictOnly.size === 0) return { identity, effectivePolicies: withGroups };
+  // The rules the device has without those groups; per device class, a
+  // group's rule applies only where it is at least as strict
+  // (peripheralStrictness.ts).
+  const withoutGroups = resolveEffectivePeripheralPolicySet({
+    identity: { ...identity, groupIds: identity.groupIds.filter((id) => !restrictOnly.has(id.toLowerCase())) },
+    policies: policyRows,
+    configLinks: { linkedPolicyIds, winningPolicyId: peripheralControlLinkWinner(candidates, restrictOnly) },
+  });
+  return { identity, effectivePolicies: restrictOnlyPeripheralWinners(withGroups, withoutGroups) };
+}
+
+/**
+ * The device's stored groups that carry a peripheral rule for it (a
+ * standalone policy targeting the group, or a `peripheral_control` link
+ * assigned to it) and in which it does not execute: a reviewed group it is not
+ * admitted to, or a refused group. Lower-cased. The device's groups are judged
+ * only when one of them carries such a rule, so a device with no group rule
+ * pays no extra statement. An admitted device and an ordinary group's member
+ * execute in the group, so its rule applies as before.
+ */
+async function restrictOnlyPeripheralGroups(
+  deviceId: string,
+  storedGroupIds: readonly string[],
+  policies: readonly PeripheralPolicyCandidate[],
+  linkedPolicyIds: ReadonlySet<string>,
+  linkCandidates: readonly PeripheralControlLinkCandidate[],
+): Promise<Set<string>> {
+  if (storedGroupIds.length === 0) return new Set();
+  const stored = new Map(storedGroupIds.map((id) => [id.toLowerCase(), id]));
+  const carrying = new Map<string, string>();
+  const consider = (groupId: string) => {
+    const id = stored.get(groupId.toLowerCase());
+    if (id) carrying.set(id.toLowerCase(), id);
   };
+  for (const policy of policies) {
+    // A linked policy is targeted by its link, never by its own group list.
+    if (!policy.isActive || policy.targetType !== 'group' || linkedPolicyIds.has(policy.id)) continue;
+    for (const groupId of policy.targetIds?.groupIds ?? []) consider(groupId);
+  }
+  for (const row of linkCandidates) if (row.assignmentLevel === 'device_group') consider(row.assignmentTargetId);
+  if (carrying.size === 0) return new Set();
+  const { executionGroupIds } = await executionGroupsForDevice(deviceId, { scope: 'device', candidateGroupIds: [...carrying.values()] });
+  const executing = new Set(executionGroupIds.map((id) => id.toLowerCase()));
+  return new Set([...carrying.keys()].filter((id) => !executing.has(id)));
 }

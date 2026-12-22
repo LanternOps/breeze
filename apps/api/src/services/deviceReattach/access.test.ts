@@ -65,8 +65,42 @@ describe('canActorReattach (#8318 §8)', () => {
   describe('a technician limited to selected orgs', () => {
     const tech = (reachableOrgIds: string[]) => actor({}, { orgAccess: 'selected', reachableOrgIds });
 
+    // A source that was never parked (no holding-area ledger rows), as
+    // loadTechnicianTriageFacts reads it. The switch does not matter here.
+    const neverParked = (evidenceLevel: 'hint' | 'tpm_continuity' = 'hint'): ReattachAccessScope => ({
+      ...realSource,
+      triage: { technicianAccess: false, keyParked: false, evidenceLevel },
+    });
+
     it('may reattach when both the target org and the real source org are theirs', () => {
-      expect(canActorReattach(tech([ORG_A, ORG_B]), realSource)).toEqual({ allowed: true, fullAdmin: false });
+      expect(canActorReattach(tech([ORG_A, ORG_B]), neverParked())).toEqual({ allowed: true, fullAdmin: false });
+    });
+
+    // #14051 review: assigning a key-parked device out of the holding area
+    // does not clear its provenance, so a hint-only reattach of it stays with
+    // full partner admins wherever it sits now, switch on or off.
+    it.each([
+      [true, 'hint', false],
+      [true, 'tpm_continuity', true],
+      [false, 'hint', true],
+    ] as const)('an assigned source: key-parked=%s, %s: allowed=%s', (keyParked, level, allowed) => {
+      for (const technicianAccess of [true, false]) {
+        expect(canActorReattach(tech([ORG_A, ORG_B]), {
+          ...realSource,
+          triage: { technicianAccess, keyParked, evidenceLevel: level },
+        })).toEqual(allowed ? { allowed: true, fullAdmin: false } : { allowed: false, code: 'full_admin_required' });
+      }
+    });
+
+    it('a full partner admin may reattach hint-only from an assigned key-parked source', () => {
+      expect(canActorReattach(actor(), {
+        ...realSource,
+        triage: { technicianAccess: false, keyParked: true, evidenceLevel: 'hint' },
+      })).toEqual({ allowed: true, fullAdmin: true });
+    });
+
+    it('fails closed for a real source when the facts were not read', () => {
+      expect(canActorReattach(tech([ORG_A, ORG_B]), realSource)).toEqual({ allowed: false, code: 'full_admin_required' });
     });
 
     it('is refused without the target org', () => {
@@ -77,8 +111,45 @@ describe('canActorReattach (#8318 §8)', () => {
       expect(canActorReattach(tech([ORG_B]), realSource)).toEqual({ allowed: false, code: 'org_access_denied' });
     });
 
-    it('needs a full partner admin for a parked source until wave H', () => {
+    it('needs a full partner admin for a parked source while technician triage is off (§9)', () => {
       expect(canActorReattach(tech([ORG_B]), parkedSource)).toEqual({ allowed: false, code: 'full_admin_required' });
+      expect(canActorReattach(tech([ORG_B]), {
+        ...parkedSource,
+        triage: { technicianAccess: false, keyParked: false, evidenceLevel: 'tpm_continuity' },
+      })).toEqual({ allowed: false, code: 'full_admin_required' });
+    });
+
+    // §9.3 (wave H): with the switch on, a technician may reattach a parked
+    // source into an org they reach, except hint-only onto a key-parked one.
+    describe('technician triage on (§9.3)', () => {
+      const on = (keyParked: boolean, evidenceLevel: 'hint' | 'tpm_continuity') => ({
+        ...parkedSource,
+        triage: { technicianAccess: true, keyParked, evidenceLevel },
+      });
+
+      it.each([
+        [true, 'tpm_continuity', true],
+        [false, 'tpm_continuity', true],
+        [false, 'hint', true],
+        [true, 'hint', false],
+      ] as const)('key-parked=%s, %s: allowed=%s', (keyParked, level, allowed) => {
+        expect(canActorReattach(tech([ORG_B]), on(keyParked, level))).toEqual(
+          allowed ? { allowed: true, fullAdmin: false } : { allowed: false, code: 'full_admin_required' },
+        );
+      });
+
+      it('a full partner admin may still reattach hint-only from a key-parked source', () => {
+        expect(canActorReattach(actor(), on(true, 'hint'))).toEqual({ allowed: true, fullAdmin: true });
+      });
+
+      it('the target org must still be theirs', () => {
+        expect(canActorReattach(tech([ORG_C]), on(false, 'tpm_continuity'))).toEqual({ allowed: false, code: 'org_access_denied' });
+      });
+
+      it('still needs devices:write and devices:delete', () => {
+        const writeOnly = actor({}, { orgAccess: 'selected', reachableOrgIds: [ORG_B], grants: [WRITE_DELETE[0]!] });
+        expect(canActorReattach(writeOnly, on(false, 'tpm_continuity'))).toEqual({ allowed: false, code: 'permission_denied' });
+      });
     });
 
     it('a parked source without the target org is an org refusal first', () => {

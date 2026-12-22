@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamPage from './PamPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useEventStream } from '../../hooks/useEventStream';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) is read by the tab
   // components PamPage renders (PamRulesTab, PamSignerGroupsTab,
@@ -73,6 +74,11 @@ describe('PamPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-stat-active')).toBeInTheDocument();
     });
+  });
+
+  it('labels the heading Beta', () => {
+    render(<PamPage />);
+    expect(within(screen.getByTestId('pam-heading')).getByTestId('maturity-badge-pam')).toBeInTheDocument();
   });
 
   it('subscribes to elevation events on mount', () => {

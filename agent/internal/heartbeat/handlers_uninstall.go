@@ -99,6 +99,20 @@ func handleSelfUninstall(h *Heartbeat, cmd Command) tools.CommandResult {
 		"removeConfig", removeConfig,
 	)
 
+	// #12321: switch BitLocker back on if this agent suspended it, so removing
+	// the agent never leaves the drive suspended on Breeze's account. A resume
+	// that cannot be verified is reported (event and log) but does not block
+	// the uninstall: Windows' own count still ends the suspension.
+	// New suspensions are refused from here on (selfUninstallInProgress).
+	resumeCtx, cancelResume := context.WithTimeout(context.Background(), 2*time.Minute)
+	bitLockerNote := ""
+	if err := restartSuspendBeforeUninstallFn(resumeCtx); err != nil {
+		log.Warn("BitLocker protection could not be switched back on before the uninstall", "error", err.Error())
+		bitLockerNote = "BitLocker protection could not be switched back on: " + err.Error() +
+			"; Windows' own count ends the suspension within two restarts"
+	}
+	cancelResume()
+
 	if err := releaseIsolationForUninstallFn(h); err != nil {
 		admissionDone()
 		selfUninstallInProgress.Store(false)
@@ -129,9 +143,13 @@ func handleSelfUninstall(h *Heartbeat, cmd Command) tools.CommandResult {
 			logging.KeyCommandID, cmd.ID)
 		return tools.CommandResult{Status: tools.StatusResultHandedOff, DurationMs: time.Since(start).Milliseconds()}
 	}
-	return tools.NewSuccessResult(map[string]string{
+	result := map[string]string{
 		"message": "self-uninstall initiated: detached teardown handed off",
-	}, time.Since(start).Milliseconds())
+	}
+	if bitLockerNote != "" {
+		result["bitLocker"] = bitLockerNote
+	}
+	return tools.NewSuccessResult(result, time.Since(start).Milliseconds())
 }
 
 // selfUninstallRequest is what the platform hand-off needs from the command.

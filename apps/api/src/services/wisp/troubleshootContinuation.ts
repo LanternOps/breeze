@@ -10,21 +10,18 @@
  * org, and `continuationOf` refuses a prior run of another org, device or
  * grant before anything of it is read into a seed.
  */
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
-import { approvalRequests } from '../../db/schema/approvals';
 import {
   TROUBLESHOOT_MAX_CONTINUATION_CHAIN,
   renderContinuationSeed,
   type ContinuationStep,
 } from '../aiAgents/troubleshootProfile';
+import { loadRunContinuationSteps } from '../aiAgents/runContinuationSteps';
 
 /** A prior run may be continued only once it has settled. */
 const SETTLED = new Set(['completed', 'failed', 'awaiting_approval', 'cancelled']);
-/** The seed lists at most this many of the prior run's steps (it proposes at most 3). */
-const SEED_STEP_LIMIT = 20;
 
 export type ContinuationRefusalDetail =
   | 'not_found' | 'not_troubleshooting' | 'other_org' | 'other_device' | 'other_grant' | 'not_settled' | 'chain_limit';
@@ -87,41 +84,10 @@ export async function continuationOf(args: {
  * by structure and fits the whole to TROUBLESHOOT_CONTINUATION_SEED_MAX_BYTES.
  */
 export async function buildContinuationSeed(priorRunId: string): Promise<string> {
-  const { summary, steps } = await systemRead(async () => {
-    const [run] = await db
-      .select({ orgId: aiAgentRuns.orgId, summary: aiAgentRuns.summary })
-      .from(aiAgentRuns)
-      .where(eq(aiAgentRuns.id, priorRunId))
-      .limit(1);
-    if (!run) return { summary: null, steps: [] as ContinuationStep[] };
-    const intents = await db
-      .select({
-        id: actionIntents.id,
-        status: actionIntents.status,
-        actionName: actionIntents.actionName,
-        result: actionIntents.result,
-        errorCode: actionIntents.errorCode,
-      })
-      .from(actionIntents)
-      .where(and(eq(actionIntents.requestingAgentRunId, priorRunId), eq(actionIntents.orgId, run.orgId)))
-      .orderBy(asc(actionIntents.createdAt))
-      .limit(SEED_STEP_LIMIT);
-    const labels = intents.length > 0
-      ? await db
-        .select({ intentId: approvalRequests.intentId, actionLabel: approvalRequests.actionLabel })
-        .from(approvalRequests)
-        .where(inArray(approvalRequests.intentId, intents.map((i) => i.id)))
-      : [];
-    const labelOf = new Map(labels.map((l) => [l.intentId, l.actionLabel]));
-    return {
-      summary: run.summary,
-      steps: intents.map((i): ContinuationStep => ({
-        label: labelOf.get(i.id) ?? i.actionName,
-        status: i.status,
-        result: i.result,
-        errorCode: i.errorCode,
-      })),
-    };
+  const { summary, steps } = await loadRunContinuationSteps(priorRunId);
+  return renderContinuationSeed({
+    fromRunId: priorRunId,
+    summary,
+    steps: steps.map(({ label, status, result, errorCode }): ContinuationStep => ({ label, status, result, errorCode })),
   });
-  return renderContinuationSeed({ fromRunId: priorRunId, summary, steps });
 }

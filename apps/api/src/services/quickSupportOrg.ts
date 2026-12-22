@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import { ensureDefaultProfile } from './billingProfileService';
-import { and, eq, ne, sql, type SQL } from 'drizzle-orm';
+import { and, eq, ne, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, organizations, partners, sites } from '../db/schema';
 
@@ -28,6 +29,22 @@ export function isQuickSupportOrgType(type: string | null | undefined): boolean 
   return type === 'quick_support';
 }
 
+/** Statuses under which a Quick Support org serves sessions as-is. */
+const QUICK_SUPPORT_LIVE_STATUSES = new Set(['active', 'trial']);
+/**
+ * Statuses owned by a running lifecycle operation (offboarding drain, merge,
+ * archive, purge). A member's request never revives one of these: reviving
+ * would race the operation, and for an offboarding drain it would cancel the
+ * drain's queued uninstalls from a request path.
+ */
+const QUICK_SUPPORT_FROZEN_STATUSES = ['offboarding', 'merging', 'archived', 'purging'] as const;
+
+/** Set when the lookup brought a deleted or suspended row back to `active`. */
+export interface QuickSupportOrgReactivation {
+  priorStatus: string;
+  wasDeleted: boolean;
+}
+
 /**
  * Resolve (creating on first use) the hidden 'quick_support' organization for a
  * partner, plus its default site.
@@ -38,16 +55,31 @@ export function isQuickSupportOrgType(type: string | null | undefined): boolean 
  * accessibleOrgIds (so RLS lets them read their own support_sessions) but is
  * filtered out of every user-facing org enumeration and device/billing count.
  *
+ * Self-healing: the one-per-partner index has no `deleted_at` term, so a
+ * soft-deleted or deactivated row still answers the lookup. Handing that id
+ * back would create sessions in an org that is outside every member's
+ * accessible set (which admits only active/trial orgs). A deleted, suspended
+ * or churned row (what the generic org surfaces could leave behind before
+ * they refused this org) is reactivated in place instead: undeleted and set
+ * back to `active`, and reported as `reactivated` so the caller records it in
+ * its audit row. A row held by a lifecycle operation is refused. Agent
+ * credentials of earlier sessions' ephemeral devices are deliberately NOT
+ * restored; new sessions mint their own.
+ *
+ * Partner-level containment (partner suspension, trust restriction, partner
+ * offboarding) lives on the partner row and is enforced before a session
+ * reaches this lookup; no product surface sets this org's own status.
+ *
  * Runs in a fresh system context: a just-created org id is not in the caller's
  * accessible_org_ids yet, so RLS would reject both the INSERT and its RETURNING
  * under the request context. Same pattern as POST /organizations.
  */
 export async function getOrCreateQuickSupportOrg(
   partnerId: string,
-): Promise<{ orgId: string; siteId: string }> {
+): Promise<{ orgId: string; siteId: string; reactivated?: QuickSupportOrgReactivation }> {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const findOrg = () => db
-      .select({ id: organizations.id })
+      .select({ id: organizations.id, status: organizations.status, deletedAt: organizations.deletedAt })
       .from(organizations)
       .where(and(
         eq(organizations.partnerId, partnerId),
@@ -56,6 +88,26 @@ export async function getOrCreateQuickSupportOrg(
       .limit(1);
 
     let [org] = await findOrg();
+    let reactivated: QuickSupportOrgReactivation | undefined;
+    if (org && (org.deletedAt || !QUICK_SUPPORT_LIVE_STATUSES.has(org.status))) {
+      const status = org.status;
+      if ((QUICK_SUPPORT_FROZEN_STATUSES as readonly string[]).includes(status)) {
+        throw new Error(`quick support org ${org.id} is held by the ${status} lifecycle and cannot serve sessions`);
+      }
+      const orgId = org.id;
+      const [restored] = await db
+        .update(organizations)
+        .set({ status: 'active', deletedAt: null, updatedAt: new Date() })
+        .where(and(
+          eq(organizations.id, orgId),
+          notInArray(organizations.status, [...QUICK_SUPPORT_FROZEN_STATUSES]),
+        ))
+        .returning({ id: organizations.id });
+      // A lifecycle operation took the row between the read and the write.
+      if (!restored) throw new Error(`quick support org ${orgId} could not be reactivated`);
+      reactivated = { priorStatus: status, wasDeleted: Boolean(org.deletedAt) };
+      console.warn('[quickSupportOrg] reactivated the Quick Support org', { orgId, partnerId, ...reactivated });
+    }
     if (!org) {
       const [partnerRow] = await db
         .select({ currencyCode: partners.currencyCode })
@@ -69,45 +121,51 @@ export async function getOrCreateQuickSupportOrg(
       // onConflictDoNothing + re-select rather than catching a 23505: postgres.js
       // rethrows errors handled inside begin(), so relying on transaction-abort
       // recovery would surface as a 500 under concurrent creation.
-      await db.insert(organizations).values({
+      const defaultSlug = `quick-support-${partnerId}`;
+      const insertQuickSupportOrg = (slug: string) => db.insert(organizations).values({
         partnerId,
         currencyCode: partnerRow.currencyCode,
         name: 'Quick Support',
         // Full uuid, not an 8-char prefix. Org slugs are unique per partner
         // (organizations_partner_slug_uniq, #3967) and both HTTP create
         // schemas accept an arbitrary string, so nothing makes this slug
-        // collision-PROOF — the full uuid just makes an accidental
-        // within-partner collision astronomically less likely than a truncated
-        // prefix would. A partner who deliberately slugs one of their own orgs
-        // 'quick-support-<their own partner uuid>' does wedge their own Quick
-        // Support here: loudly, via the throw below (which names the blocking
-        // org), and only inside their own tenant.
-        slug: `quick-support-${partnerId}`,
+        // collision-PROOF; the full uuid makes an accidental within-partner
+        // collision astronomically unlikely, and a deliberate or historical
+        // one is handled below.
+        slug,
         type: 'quick_support',
         status: 'active',
       }).onConflictDoNothing();
 
+      await insertQuickSupportOrg(defaultSlug);
       [org] = await findOrg();
       if (!org) {
         // The insert conflicted on something OTHER than the quick-support
-        // partial index and onConflictDoNothing swallowed which one (#3967).
-        // In practice that means a customer org under this partner already
-        // holds the slug, which wedges Quick Support permanently until a human
-        // renames it — so name the blocker instead of throwing a bare
-        // "provisioning failed" that gives the on-call nothing to go on.
+        // partial index and onConflictDoNothing swallowed which one (#3967):
+        // in practice another org of this partner holds the default slug, for
+        // example a Quick Support org that was retyped to a customer org. Take
+        // a free slug instead of wedging Quick Support until someone renames
+        // that org. A concurrent creator that wins the partial index is still
+        // found by the re-select.
         const [slugHolder] = await db
           .select({ id: organizations.id, name: organizations.name })
           .from(organizations)
           .where(and(
             eq(organizations.partnerId, partnerId),
-            sql`lower(${organizations.slug}) = lower(${`quick-support-${partnerId}`})`,
+            sql`lower(${organizations.slug}) = lower(${defaultSlug})`,
           ))
           .limit(1);
-        throw new Error(
-          slugHolder
-            ? `quick support org provisioning failed: slug quick-support-${partnerId} is already held by organization ${slugHolder.id} ("${slugHolder.name}") — rename it to unblock Quick Support`
-            : 'quick support org provisioning failed',
-        );
+        if (slugHolder) {
+          await insertQuickSupportOrg(`${defaultSlug}-${randomBytes(4).toString('hex')}`);
+          [org] = await findOrg();
+        }
+        if (!org) {
+          throw new Error(
+            slugHolder
+              ? `quick support org provisioning failed: slug ${defaultSlug} is already held by organization ${slugHolder.id} ("${slugHolder.name}") and a free slug did not converge either`
+              : 'quick support org provisioning failed',
+          );
+        }
       }
     }
 
@@ -128,6 +186,6 @@ export async function getOrCreateQuickSupportOrg(
     // much later as an opaque redeem failure. Fail at the source instead.
     if (!site) throw new Error('quick support site provisioning failed');
 
-    return { orgId: org.id, siteId: site.id };
+    return reactivated ? { orgId: org.id, siteId: site.id, reactivated } : { orgId: org.id, siteId: site.id };
   }));
 }

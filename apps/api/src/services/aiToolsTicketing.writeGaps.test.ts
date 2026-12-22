@@ -184,7 +184,10 @@ describe('manage_tickets write-gap actions', () => {
     expect(serviceMocks.updateTicketFields).toHaveBeenCalledWith(
       TICKET_ID,
       { subject: 'Updated' },
-      expect.objectContaining({ userId: 'user-1', name: 'Tech User' })
+      expect.objectContaining({ userId: 'user-1', name: 'Tech User' }),
+      // W03: an attended update_fields stamps any device it sets as 'ai'.
+      undefined,
+      { deviceLinkSource: 'ai' },
     );
     expect(mockLimit.mock.invocationCallOrder[0]).toBeLessThan(
       serviceMocks.updateTicketFields.mock.invocationCallOrder[0]!

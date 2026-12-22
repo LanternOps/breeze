@@ -266,9 +266,8 @@ route:
       receiver: 'slack'
 
 receivers:
+  # Empty: delivers nothing. Breeze does not receive Alertmanager webhooks.
   - name: 'default'
-    webhook_configs:
-      - url: 'http://api:3001/webhooks/alerts'
 
   - name: 'slack'
     slack_configs:
@@ -378,24 +377,12 @@ loki:
     - monitoring
 ```
 
-2. **Configure Promtail** (log shipper):
-
-```yaml
-promtail:
-  image: grafana/promtail:2.9.0
-  container_name: breeze-promtail
-  volumes:
-    - /var/log:/var/log:ro
-    - ./monitoring/promtail.yml:/etc/promtail/config.yml:ro
-  command: -config.file=/etc/promtail/config.yml
-  profiles:
-    - monitoring
-```
+2. **Log shipper**: `docker-compose.monitoring.yml` runs Grafana Alloy with `monitoring/alloy-config.alloy`. It tails the Docker JSON log files read-only, without the Docker socket.
 
 3. **Query logs in Grafana**:
 
 ```logql
-{job="breeze-api"} |= "error"
+{job="docker", stream="stderr"} |= "error"
 ```
 
 ### Option 2: ELK Stack (Elasticsearch, Logstash, Kibana)

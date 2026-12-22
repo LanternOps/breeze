@@ -94,6 +94,13 @@ test('1. buildKpiRecord computes the gated KPIs from the fixtures', () => {
   assert.deepEqual(rec.stack, STACK);
 });
 
+test('1a. idle CPU leaves out boot work in the first 30 s of the idle sample (#13769)', () => {
+  const at = (i) => new Date(Date.parse('2026-10-13T03:10:00Z') + i * 10_000);
+  // 300 ms every 10 s, after 3 s of boot work in the first two intervals.
+  const idle = Array.from({ length: 13 }, (_, i) => ({ ts: at(i), cpuSeconds: 41 + i * 0.3 + Math.min(i, 2) * 1.5, scrapeOk: true }));
+  assert.ok(Math.abs(build({ idle }).kpis.idleCpuMsPerMin - 1800) < 1);
+});
+
 test('1b. non-2xx outside crawl-config are recorded in notes; a clean report has none', () => {
   assert.deepEqual(build().notes, []);
   const report = readJson('agentsim-report.json');
@@ -196,6 +203,15 @@ test('6. compare refuses runs that did not measure what the baseline measured', 
   // kernel / docker differences are information only (D9)
   const r = compare(baseline(), withHw({ kernel: '7.0.0', dockerVersion: '28.0.0' }));
   assert.equal(r.verdict, 'pass');
+});
+
+test('6a. stack.autoPrepare is informational: it never makes two records incomparable (#13937)', () => {
+  // A baseline without the field (as the committed one is) must stay comparable.
+  const base = baseline();
+  assert.equal(base.stack.autoPrepare, undefined);
+  for (const autoPrepare of ['on', 'off']) {
+    assert.equal(compare(base, candidate({}, { stack: { ...STACK, autoPrepare } })).verdict, 'pass');
+  }
 });
 
 test('6b. baselineGrade: false never compares against a baseline-grade record', () => {

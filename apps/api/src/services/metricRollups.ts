@@ -1,7 +1,9 @@
 import { sql, type SQL } from 'drizzle-orm';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { extractRowCount } from '../db/rowCount';
 import { metricRollupRawWriteFloor } from './metricRollupRetention';
+import { recordMetricRowsWritten } from './metricsStore';
 import { shouldProduceMlOutput } from './mlFeatureFlags';
 import { recordRollupRun } from './retentionMetrics';
 
@@ -125,6 +127,8 @@ export interface MetricRollupResult {
   to: string;
   statements: number;
   skipped: boolean;
+  /** Set when the org was no longer a live tenant when its job ran (jobs/metricRollups.ts). */
+  skippedReason?: 'tenant_inactive';
   /**
    * #7531 — where the raw (5-minute) passes actually started, when the 5-minute
    * retention floor moved it later than `from`; `null` when the whole window
@@ -206,9 +210,10 @@ function inRollupDbContext<T>(label: string, fn: () => Promise<T>): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
 }
 
-/** One rollup statement, in its own context. */
-function execInRollupDbContext(label: string, statement: SQL): Promise<unknown> {
-  return inRollupDbContext(label, () => db.execute(statement));
+/** One rollup upsert, in its own context; its rows are counted once that has committed. */
+async function execInRollupDbContext(label: string, statement: SQL): Promise<void> {
+  const result = await inRollupDbContext(label, () => db.execute(statement));
+  recordMetricRowsWritten('metric_rollups', extractRowCount(result));
 }
 
 function expandRangeToBucketBounds(from: Date, to: Date, bucketSeconds: number): { from: Date; to: Date } {

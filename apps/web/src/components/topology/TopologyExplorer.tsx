@@ -26,6 +26,7 @@ import TopologyDiagnosticsPanel from './TopologyDiagnosticsPanel';
 import TopologyConfiguration from './TopologyConfiguration';
 import MonitoringPolicyPanel from './MonitoringPolicyPanel';
 import RecentChangesPanel from './RecentChangesPanel';
+import { randomUuid } from '@/lib/randomUuid';
 
 const sameBoxes = (a: LayoutBox[], b: LayoutBox[]) => a.length === b.length && a.every((box, index) => {
   const other = b[index]!;
@@ -170,7 +171,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   /** `userAction`: Arrange, Reflow, Use grouped layout or a drag. Only those make the draft an unsaved change (#7880). */
   const arrange = useCallback(async (mode: 'incremental' | 'reflow', userAction: boolean) => {
     if (!graph || !boxes.length) return;
-    const result = await controller.run({ requestId: crypto.randomUUID(), graphRevision: graph.revisions.graph, layoutRevision: draft.revision,
+    const result = await controller.run({ requestId: randomUuid(), graphRevision: graph.revisions.graph, layoutRevision: draft.revision,
       measurementRevision: JSON.stringify(boxes), algorithmVersion: LAYOUT_VERSION, nodes: boxes,
       edges: (render?.edges ?? []).map((edge) => {
         const canonical = graph.relationships.find((relationship) => relationship.id === edge.id);

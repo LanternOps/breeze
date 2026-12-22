@@ -39,6 +39,7 @@ import {
 } from './patchJobExecutor';
 import { captureException } from '../services/sentry';
 import { buildPatchesSnapshot } from '../services/patchJobSnapshot';
+import { insertScheduledOccurrenceJob } from '../services/patchScheduleOccurrence';
 import { finalizePatchJobDevice } from '../services/patchJobFinalizer';
 import { terminalPayloadErasureSet } from '../services/sensitiveCommandPayload';
 import {
@@ -52,6 +53,7 @@ import {
   resolveAssignmentDevices,
   type AssignmentToExpand,
 } from '../services/configPolicyAssignmentDevices';
+import { createExecutionTargetScan, type ExecutionTargetScan } from '../services/executionTargetGating';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -333,12 +335,14 @@ async function resolveDeviceIdsForAssignment(
   // null for partner-owned library policies (#1724, #2280).
   policyOrgId: string | null,
   // Re-clamps subset levels when policyOrgId is null (#2280 TOCTOU).
-  policyPartnerId: string | null
+  policyPartnerId: string | null,
+  // Shared by every assignment of one scheduler pass, so each group is judged once.
+  scan: ExecutionTargetScan = createExecutionTargetScan(),
 ): Promise<string[]> {
   const { deviceIds } = await resolveAssignmentDevices(
     assignment,
     { policyOrgId, policyPartnerId },
-    { refusedGroups: 'resolve', auditAction: 'patch_schedule.execution_target_refused_agent_reported_fields' }
+    { refusedGroups: 'resolve', auditAction: 'patch_schedule.execution_target_refused_agent_reported_fields', scan }
   );
   return deviceIds;
 }
@@ -557,6 +561,10 @@ async function scanAndCreateJobs(): Promise<{
   // #9632: each device's winning patch policy, resolved once per tick and
   // shared by every policy that reaches the device.
   const closestWins: ClosestWinsCache = { winners: new Map(), schedulable: new Map(), retriesExhausted: false };
+  // Each device group's execution-target verdict, read once per pass. Every
+  // read runs under system context and the rows do not depend on the org; the
+  // org checks stay with each assignment's expansion.
+  const executionTargets = createExecutionTargetScan();
 
   const patchPoliciesWithSchedules = await runWithSystemDbAccess(() =>
     db
@@ -621,7 +629,7 @@ async function scanAndCreateJobs(): Promise<{
       const allDeviceIds = new Set<string>();
       for (const assignment of assignments) {
         const ids = await runWithSystemDbAccess(() =>
-          resolveDeviceIdsForAssignment(assignment, policyOrgId, policyPartnerId)
+          resolveDeviceIdsForAssignment(assignment, policyOrgId, policyPartnerId, executionTargets)
         );
         for (const id of ids) allDeviceIds.add(id);
       }
@@ -706,10 +714,13 @@ async function scanAndCreateJobs(): Promise<{
         // supersede it anyway.
         const nextOccurrenceAt = getNextOccurrenceAt(policyLocal.settings, group.timezone, now);
 
-        const [job] = await runWithSystemDbAccess(() =>
-          db
-          .insert(patchJobs)
-          .values({
+        // The occurrence key is unique in the database
+        // (patch_jobs_schedule_occurrence_unique, over rows the insert marks):
+        // the existence read above is a plain read in its own transaction, so
+        // a scan in another process can pass it too. The insert that loses
+        // does nothing and returns no row.
+        const job = await runWithSystemDbAccess(() =>
+          insertScheduledOccurrenceJob({
             orgId: group.orgId,
             configPolicyId: row.configPolicyId,
             ringId: policyLocal.ring.ringId,
@@ -724,13 +735,16 @@ async function scanAndCreateJobs(): Promise<{
               scheduleOccurrenceKey: group.occurrenceKey,
               scheduleNextOccurrenceAt: nextOccurrenceAt ? nextOccurrenceAt.toISOString() : null,
             },
-            status: 'scheduled',
             scheduledAt: now,
-            devicesTotal: eligibleDeviceIds.length,
-            devicesPending: eligibleDeviceIds.length,
+            deviceCount: eligibleDeviceIds.length,
           })
-          .returning()
         );
+
+        if (!job) {
+          console.log(
+            `[PatchScheduler] Config policy ${row.configPolicyId} occurrence ${group.occurrenceKey} (${group.timezone}) in ${group.orgId} was already created by another scan`
+          );
+        }
 
         if (job) {
           enqueueJobIds.push(job.id);

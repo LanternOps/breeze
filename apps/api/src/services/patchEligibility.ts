@@ -37,7 +37,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { PatchIneligibleReason } from '@breeze/shared';
-import { DEFAULT_RING_FEATURE_UPDATES, featureUpdateAllowed, isWindowsFeatureUpdateCandidate } from '@breeze/shared/validators';
+import { DEFAULT_RING_FEATURE_UPDATES, featureUpdateGate } from '@breeze/shared/validators';
 import { db } from '../db';
 import {
   devicePatches, devices, organizations, patches, patchPolicies,
@@ -47,14 +47,25 @@ import { loadPolicyLocalPatchConfig } from './configPolicyPatching';
 import { resolvePatchConfigPolicyForDevice } from './featureConfigResolver';
 import { getVendorLaneDelivery, type VendorManagedClass } from './oemUpdates/laneDelivery';
 import { captureException } from './sentry';
+import { loadHeldVersions } from './patchHolds/resolver';
+import { patchProviderKey } from './patchOutcomes/providerKey';
 import { resolveLatestManualDecisions, selectManualDecisionRows } from './patchManualDecisions';
 import { EFFECTIVE_PATCH_CATEGORY_SQL, EFFECTIVE_PATCH_SEVERITY_SQL } from './patchSeverityOverlay';
+import {
+  EFFECTIVE_PATCH_PACKAGE_ID_SQL,
+  EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+  EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
+  EFFECTIVE_PATCH_TITLE_SQL,
+  PATCH_TITLE_REPORTED_SQL,
+  EFFECTIVE_PATCH_VERSION_SQL,
+} from './patchReportedAttributes';
 import {
   buildAllowedPatchSources,
   buildAppRuleMap,
   canonicalizePatchCategory,
   decidePatchApproval,
   evaluateAppRuleSets,
+  heldVersionVerdict,
   isCategoryAllowed,
   isThirdPartyPatchSource,
   parseRingAutoApprove,
@@ -82,7 +93,9 @@ export interface PatchIneligibleEntry {
   reason: PatchIneligibleReason;
   /**
    * Present only for `held_by_deferral`: ISO time the deferral window ends,
-   * or null when the patch cannot prove its age (#7625).
+   * or null when the patch cannot prove its age (#7625). And for
+   * `held_version`: when the hold expires, or null when it lasts until
+   * released (#14133).
    */
   holdUntil?: string | null;
 }
@@ -173,20 +186,33 @@ export async function evaluatePatchInstallEligibility(args: {
       patchId: devicePatches.patchId,
       status: devicePatches.status,
       externalId: patches.externalId,
-      title: patches.title,
+      // THIS device's own title unless the curated catalog names the row
+      // (patchReportedAttributes.ts). The feature-update policy reads it.
+      title: EFFECTIVE_PATCH_TITLE_SQL,
+      // Whether that title is this device's own (or curated), not the shared one.
+      titleReported: PATCH_TITLE_REPORTED_SQL,
       // Effective values: the shared, trusted classification when known, else
       // THIS device's own reported severity/category (device_patches is
       // already scoped to deviceId+orgId in the WHERE below, so this can
       // never pull in another tenant's report) — see patchSeverityOverlay.ts.
       category: EFFECTIVE_PATCH_CATEGORY_SQL,
       severity: EFFECTIVE_PATCH_SEVERITY_SQL,
-      releaseDate: patches.releaseDate,
-      requiresReboot: patches.requiresReboot,
+      // THIS device's own release date: the anchor of its deferral window.
+      releaseDate: EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+      // THIS device's own report of whether the update needs a restart; the
+      // shared value only for a row it has not reported since the per-device
+      // column existed (patchReportedAttributes.ts). Feeds the patch job's
+      // per-patch reboot flag.
+      requiresReboot: EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
       source: patches.source,
-      packageId: patches.packageId,
+      // THIS device's own package id, for app-rule matching.
+      packageId: EFFECTIVE_PATCH_PACKAGE_ID_SQL,
       supersededBy: patches.supersededBy,
       // Pins use THIS device's observed version, so another tenant's agent cannot move the global version out from under a pin.
-      version: sql<string | null>`COALESCE(${devicePatches.availableVersion}, ${patches.version})`,
+      version: EFFECTIVE_PATCH_VERSION_SQL,
+      // THIS device's own reported version and nothing else (no shared-row
+      // fallback): what a version hold is judged on (#14133). NULL = unknown.
+      offeredVersion: devicePatches.availableVersion,
       // First-seen timestamp for this device+patch. Third-party (#2218) and
       // Linux (#7800) entries have no vendor releaseDate, so deferral windows
       // anchor on when we first saw the patch instead of failing closed.
@@ -262,7 +288,8 @@ export async function evaluatePatchInstallEligibility(args: {
   // previously had no approval-path consumer, so excluding a category did
   // nothing. Like source and app-rule filtering they only narrow the candidate
   // set — so, consistently with those gates, they also override an explicit
-  // manual approval (an excluded category is never installed).
+  // manual approval (an excluded category is never installed). A row whose
+  // device has not reported a category passes neither list until it does.
   const hasCategoryFilter =
     (ringConfig.categories?.length ?? 0) > 0 || (ringConfig.excludeCategories?.length ?? 0) > 0;
   const categoryFiltered = hasCategoryFilter
@@ -285,10 +312,24 @@ export async function evaluatePatchInstallEligibility(args: {
   // allow, or pin to one release. Like the source/category/app-rule gates it
   // only narrows the candidate set and therefore overrides a manual approval —
   // a blocked or off-pin release is never installed. Non-feature patches pass.
+  // A Windows Update row with no category of its own and a release title
+  // counts as a feature release here until its device reports a category. A
+  // Windows Update row with no title of its own and no category of its own
+  // (or the `feature` category) has only the shared title, which decides
+  // nothing: under block or pin it is not scheduled until its device's next
+  // scan. It stays a candidate so a
+  // decline or a missing approval keeps its own reason; one that would
+  // otherwise be scheduled is denied as awaiting_device_report below. The
+  // shared helper (featureUpdateGate) holds the rule.
   const featurePolicy = ringConfig.featureUpdates ?? DEFAULT_RING_FEATURE_UPDATES;
+  const awaitingFeatureReport = new Set<string>();
   const featureFiltered = categoryFiltered.filter((p) => {
-    if (!isWindowsFeatureUpdateCandidate(p)) return true;
-    if (featureUpdateAllowed(featurePolicy, p.title)) return true;
+    const verdict = featureUpdateGate(featurePolicy, p);
+    if (verdict === 'pass') return true;
+    if (verdict === 'awaiting_device_report') {
+      awaitingFeatureReport.add(p.patchId);
+      return true;
+    }
     const policyLabel = featurePolicy.mode === 'pin'
       ? `pin ${featurePolicy.product} ${featurePolicy.targetVersion}`
       : featurePolicy.mode;
@@ -333,6 +374,34 @@ export async function evaluatePatchInstallEligibility(args: {
 
   if (appRuleFiltered.length === 0) return { eligible, ineligible, ringId: ringConfig.ringId, resolvedAt };
 
+  // Version holds (#14133, spec §8.4.1-2): a version held for the partner is
+  // not installed, whatever approves it. Judged on THIS device's own offered
+  // version, so two devices offered different versions of one package are
+  // judged apart, and another tenant's report never decides. One resolver read
+  // for every winget candidate (manual holds always; automatic ones when the
+  // ring follows them). Only a device with such a candidate pays for it, and a
+  // failed read throws as the reads above do.
+  const heldKeys = appRuleFiltered.flatMap((p) => {
+    const key = patchProviderKey({ source: p.source, externalId: p.externalId });
+    return key ? [key] : [];
+  });
+  const heldIndex = heldKeys.length > 0
+    ? await loadHeldVersions(orgId, heldKeys, { includeAutomatic: ringConfig.holdFailingVersions !== false })
+    : null;
+  const unheld = heldIndex
+    ? appRuleFiltered.filter((p) => {
+      const { hold } = heldVersionVerdict({ source: p.source, externalId: p.externalId, version: p.offeredVersion }, heldIndex);
+      if (!hold) return true;
+      console.warn(
+        `[PatchApproval] device ${deviceId}: patch ${p.patchId} (${p.externalId} v${p.offeredVersion ?? '?'}) excluded by a version hold (${hold.origin}, ${hold.reasonCode})`
+      );
+      ineligible.push({ patchId: p.patchId, reason: 'held_version', holdUntil: hold.expiresAt ? hold.expiresAt.toISOString() : null });
+      return false;
+    })
+    : appRuleFiltered;
+
+  if (unheld.length === 0) return { eligible, ineligible, ringId: ringConfig.ringId, resolvedAt };
+
   // One owner per update class (spec 4.6): a driver or firmware update a vendor lane
   // is really delivering here is left to it. Read now and never frozen in a job's
   // snapshot, so a lane that goes Overdue hands the class back on the next job. Like
@@ -340,10 +409,10 @@ export async function evaluatePatchInstallEligibility(args: {
   // install on the device (routes/devices/patches.ts) bypasses this evaluator. Only
   // a device with such a candidate pays for the read, and a failed read throws as
   // the reads above do, rather than guessing either way.
-  const delivery = appRuleFiltered.some((p) => vendorManagedClassOf(p) !== null)
+  const delivery = unheld.some((p) => vendorManagedClassOf(p) !== null)
     ? await getVendorLaneDelivery(deviceId)
     : null;
-  const finalCandidates = appRuleFiltered.filter((p) => {
+  const finalCandidates = unheld.filter((p) => {
     const vendorClass = vendorManagedClassOf(p);
     if (!delivery?.lane || !vendorClass || !delivery.classes.has(vendorClass) || p.reportedUpdateOwner !== delivery.lane) {
       return true;
@@ -386,7 +455,12 @@ export async function evaluatePatchInstallEligibility(args: {
   const now = new Date();
   for (const patch of finalCandidates) {
     const decision = decidePatchApproval(patch, ringConfig, manualApprovalSet, categoryRuleMap, ringAutoApprove, now, declinedSet);
-    if ('approved' in decision) {
+    if ('approved' in decision && awaitingFeatureReport.has(patch.patchId)) {
+      console.warn(
+        `[PatchApproval] device ${deviceId}: patch ${patch.patchId} has no title from this device to say which release it is; the ring feature-update policy (${featurePolicy.mode}) leaves it out until its next scan`
+      );
+      deny(patch.patchId, 'awaiting_device_report');
+    } else if ('approved' in decision) {
       eligible.push({
         patchId: patch.patchId,
         devicePatchId: patch.devicePatchId,
@@ -503,7 +577,15 @@ function coerceCategoryRules(raw: unknown[], ringId: string): CategoryRule[] {
 }
 
 /** Manual approvals only: the config for a device with no patch policy at all. */
-const NO_POLICY_CONFIG: ApprovalEvaluationConfig = { ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0 };
+const NO_POLICY_CONFIG: ApprovalEvaluationConfig = {
+  ringId: null,
+  categoryRules: [],
+  autoApprove: {},
+  deferralDays: 0,
+  // No ring → the switches' column default (on), #14133.
+  holdFailingVersions: true,
+  restorePreviousOnMissing: true,
+};
 
 /**
  * The device's CURRENT effective patch config, resolved through the same
@@ -561,6 +643,10 @@ export async function resolveDevicePatchEvaluation(
     ringAppRules: ringId ? ring.appRules : [],
     // The ring's Windows feature-release policy; no ring → block.
     featureUpdates: ringId ? ring.featureUpdates : DEFAULT_RING_FEATURE_UPDATES,
+    // The ring's outcome switches (#14133); no ring, or a resolution without
+    // them, means on (the column default).
+    holdFailingVersions: ringId ? ring.holdFailingVersions !== false : true,
+    restorePreviousOnMissing: ringId ? ring.restorePreviousOnMissing !== false : true,
   };
 
   if (ringId) {

@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import { normalizePatch, normalizeRing } from './patchHelpers';
 
+// #13529: the details drawer needs the category to keep a macOS major upgrade
+// out of its auto-approval projection.
+describe('normalizePatch — category', () => {
+  it('keeps a non-blank category string and drops anything else', () => {
+    expect(normalizePatch({ id: 'p1', title: 'macOS Tahoe 26', category: 'feature' }, 0).category).toBe('feature');
+    expect(normalizePatch({ id: 'p1', title: 'KB1', category: '  ' }, 0).category).toBeNull();
+    expect(normalizePatch({ id: 'p1', title: 'KB1', category: 3 }, 0).category).toBeNull();
+    expect(normalizePatch({ id: 'p1', title: 'KB1' }, 0).category).toBeNull();
+  });
+});
+
 // #2215: rows from endpoints that omit the derived scalar `os` (historically
 // the ring-scoped patches endpoint) must fall back to the raw osTypes[] array
 // instead of rendering every row as "Unknown".

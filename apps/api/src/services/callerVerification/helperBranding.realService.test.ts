@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, Record<string, unknown>>>,
   redis: new Map<string, string>(),
   safeFetch: vi.fn(),
+  defaultCalendar: vi.fn(async () => []),
 }));
 
 vi.mock('../../db', async () => {
@@ -49,7 +50,14 @@ vi.mock('../../db', async () => {
     return chain;
   };
   return {
-    db: { select },
+    db: {
+      select,
+      execute: async (query: unknown) => {
+        if (!renderSql(query).sql.includes('FROM business_calendars c')) throw new Error('Unexpected SQL');
+        return h.defaultCalendar();
+      },
+    },
+    withDbTransaction: async (fn: () => unknown) => fn(),
     runOutsideDbContext: async (fn: () => unknown) => fn(),
     withSystemDbAccessContext: async (fn: () => unknown) => fn(),
   };
@@ -76,6 +84,7 @@ function setPartnerLogo(partnerId: string, logoUrl: string | null) {
 
 beforeEach(() => {
   h.redis.clear();
+  h.defaultCalendar.mockClear();
   h.safeFetch.mockReset();
   __resetPromptLogoMemoForTests();
   __setPromptLogoDeadlineForTests(null);
@@ -99,6 +108,15 @@ describe('callerHelperLogo (real services)', () => {
     expect(block?.state).toBe('set');
     expect(block?.state === 'set' ? block.logo?.sha256 : undefined).toBe(logo?.sha256);
     expect(block?.state === 'set' ? block.logo?.mime : undefined).toBe(logo?.mime);
+  });
+
+  it('keeps the partner name and verified logo when the support calendar read fails', async () => {
+    h.defaultCalendar.mockRejectedValueOnce(new Error('calendar unavailable'));
+    const block = await buildHeartbeatPromptIdentity(DEVICE_A);
+    expect(h.defaultCalendar).toHaveBeenCalled();
+    expect(block).toMatchObject({ state: 'set', partnerName: 'Example IT A', logo: { sha256: sha(A_BYTES), mime: 'image/png' } });
+    expect(block).not.toHaveProperty('support.hours');
+    expect(await callerHelperLogo(DEVICE_A)).toEqual({ sha256: sha(A_BYTES), mime: 'image/png' });
   });
 
   it('the shape is exactly {sha256, mime}: no byte count, no source URL, no bytes', async () => {

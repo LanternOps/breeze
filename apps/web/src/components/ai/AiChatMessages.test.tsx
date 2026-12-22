@@ -299,6 +299,30 @@ describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
     expect(approvalDialog.props.at(-1)!.ticketContext).toEqual(ticketContext);
   });
 
+  it('forwards the removal device list to the approval card (#14795)', () => {
+    approvalDialog.props.length = 0;
+    const deviceList = {
+      orgName: 'Acme Dental', total: 1, notViewable: 0, notFound: 0,
+      devices: [{ id: 'd1', displayName: null, hostname: 'fd-01' }],
+    };
+
+    render(
+      <AiChatMessages
+        {...baseProps}
+        messages={[{ id: '1', role: 'user', content: 'remove Zoom' }] as never}
+        pendingApproval={{
+          executionId: 'e1',
+          toolName: 'manage_software_inventory',
+          input: { action: 'remove', softwareName: 'Zoom', deviceIds: ['d1'] },
+          description: 'Manage software inventory: remove',
+          deviceList,
+        }}
+      />,
+    );
+
+    expect(approvalDialog.props.at(-1)!.deviceList).toEqual(deviceList);
+  });
+
   it('remounts the approval card for each new execution so decide state cannot leak', () => {
     // pendingApproval is REPLACED in place by every approval_required event.
     // Without key={executionId} React reconciles the same instance and the

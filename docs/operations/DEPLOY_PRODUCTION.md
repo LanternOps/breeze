@@ -88,7 +88,7 @@ What the script does:
 2. Validates the production Compose configuration.
 3. Starts Redis and waits for readiness.
 4. Runs `pnpm db:migrate` against `DATABASE_URL`.
-5. Starts the full stack (edge, app, billing, monitoring, Loki/Promtail).
+5. Starts the full stack (edge, app, billing, monitoring, Loki/Alloy).
 6. Runs smoke checks.
 
 ## 3) Verify
@@ -107,7 +107,7 @@ You can also run:
 
 ## 4) Notes
 
-- `redis` is not host-published. `prometheus`, `grafana`, `alertmanager`, `loki`, and `promtail` bind to `127.0.0.1` only.
+- `redis` is not host-published. `prometheus`, `grafana`, `alertmanager`, and `loki` bind to `127.0.0.1` only. `alloy` publishes no port.
 - Public ingress is only through Caddy on `80/443`.
 - In Cloudflare Tunnel mode, Caddy trusts client-IP headers only from the configured `BREEZE_CLOUDFLARED_IP`, and the API trusts forwarded headers only from `BREEZE_CADDY_IP`. Keep `CADDY_TRUSTED_PROXIES` and `TRUSTED_PROXY_CIDRS` pinned to exact proxy hops, not broad private ranges.
 - **An exact-host `TRUSTED_PROXY_CIDRS` pin REQUIRES the proxy container to have a static IP.** Docker bridge IPs are not stable across container recreates, so a `/32` pin is only safe when the proxy service is given a fixed `ipv4_address` on the compose network — `deploy/docker-compose.prod.yml` already does this for Caddy (`ipv4_address: ${BREEZE_CADDY_IP:-172.30.0.11}`, matching the default `TRUSTED_PROXY_CIDRS` pin). If you recreate containers **without** a static proxy IP, the pin goes stale and client-IP attribution breaks **silently**: the API (correctly) stops trusting forwarded headers, every per-IP rate limit pools all clients onto the proxy's IP (mass 429s under aggregate load), and audit logs record the proxy IP as every client's source address. The API now detects this at runtime — watch for `[proxy-trust] MISCONFIGURATION` warnings in the API logs and the `breeze_proxy_trust_untrusted_peer_total` Prometheus counter; both should stay at zero in a healthy deployment.

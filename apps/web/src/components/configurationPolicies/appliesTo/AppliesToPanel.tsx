@@ -28,6 +28,7 @@ import {
   type ApplyFailure,
   type ConfigPolicyReach,
 } from './appliesToApi';
+import { DRY_RUN_DEBOUNCE_MS, useAssignmentPreview } from './useAssignmentPreview';
 import { targetNameKey, useTargetNames } from './useTargetNames';
 
 // The one applies-to editor (#12467, plan W02c P3; spec "Applies-to editor").
@@ -36,7 +37,7 @@ import { targetNameKey, useTargetNames } from './useTargetNames';
 // with one Apply, which first states how many devices it adds and removes
 // (a dry run of the same request, debounced). Nothing is written before Apply.
 
-export const DRY_RUN_DEBOUNCE_MS = 400;
+export { DRY_RUN_DEBOUNCE_MS };
 /** Answers that say "try again later", not "this change is not allowed". */
 const TRANSIENT_STATUSES = new Set([408, 425, 429]);
 
@@ -74,7 +75,7 @@ type AppliesToPanelProps = {
 type DeltaState =
   | { kind: 'idle' }
   | { kind: 'counting' }
-  | { kind: 'ready'; delta: AssignmentDelta }
+  | { kind: 'ready'; delta: AssignmentDelta; warnings: string[] }
   /** The API refused the draft; `keys` maps its `entry` back to the row. */
   | { kind: 'refused'; failure: ApplyFailure; keys: ApplyPayloadKeys }
   | { kind: 'unavailable' };
@@ -106,6 +107,7 @@ export default function AppliesToPanel({
 
   const dirty = draftIsDirty(rows);
   const names = useTargetNames(rows, owner, summary);
+  const previews = useAssignmentPreview(rows, owner, policyId);
   const { payload, keys } = useMemo(() => draftToApplyPayload(rows), [rows]);
   const payloadSig = JSON.stringify(payload);
 
@@ -166,7 +168,7 @@ export default function AppliesToPanel({
     const timer = setTimeout(() => {
       void dryRunAssignments(policyId, payload).then((outcome) => {
         if (req !== dryRunReq.current) return;
-        if (outcome.ok) setDelta({ kind: 'ready', delta: outcome.delta });
+        if (outcome.ok) setDelta({ kind: 'ready', delta: outcome.delta, warnings: outcome.warnings ?? [] });
         else if (outcome.status >= 400 && outcome.status < 500 && !TRANSIENT_STATUSES.has(outcome.status)) {
           setDelta({ kind: 'refused', failure: outcome.failure, keys });
         }
@@ -350,6 +352,7 @@ export default function AppliesToPanel({
                   onRemove={() => dispatch({ type: 'remove', key: row.key })}
                   onRestore={() => dispatch({ type: 'restore', key: row.key })}
                   problem={shownProblems[row.key]}
+                  preview={previews[row.key]}
                   disabled={applying}
                 />
               );
@@ -368,6 +371,7 @@ export default function AppliesToPanel({
         <h3 id="applies-to-add-heading" className="text-sm font-semibold">{t('configurationPolicies.appliesToPanel.addTargetHeading')}</h3>
         <TargetPicker
           owner={owner}
+          policyId={policyId}
           offerOrganization={!allOrgs}
           isListed={isListed}
           disabled={applying || activating}
@@ -402,6 +406,17 @@ export default function AppliesToPanel({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {t('configurationPolicies.appliesToPanel.zeroMatching')}
           </p>
+        )}
+        {delta.kind === 'ready' && delta.warnings.length > 0 && (
+          <div data-testid="applies-to-group-warnings" role="status" className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p className="flex items-start gap-2 font-medium text-warning">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              {t('configurationPolicies.appliesToPanel.selfReportedGroupWarningHeading')}
+            </p>
+            <ul className="list-disc space-y-1 pl-6 text-xs text-foreground">
+              {delta.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+            </ul>
+          </div>
         )}
         <div data-testid="applies-to-delta" aria-live="polite" className="text-xs text-muted-foreground">
           {delta.kind === 'counting' && t('configurationPolicies.appliesToPanel.counting')}

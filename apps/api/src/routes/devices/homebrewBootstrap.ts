@@ -6,6 +6,7 @@ import { CommandTypes, queueCommandForExecution } from '../../services/commandQu
 import { writeRouteAudit } from '../../services/auditEvents';
 import { commandAuditDetails } from '../../services/commandAudit';
 import { homebrewBootstrapPayload } from '../../services/homebrewBootstrap';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 export const homebrewBootstrapRoutes = new Hono();
 
@@ -54,6 +55,7 @@ homebrewBootstrapRoutes.post(
     );
 
     if (!queued.command) {
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       return c.json({ error: queued.error || 'Failed to queue homebrew_bootstrap command' }, 503);
     }
 

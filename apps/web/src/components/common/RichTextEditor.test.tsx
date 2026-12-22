@@ -139,6 +139,29 @@ describe('RichTextEditor', () => {
     expect(emitted).not.toContain('mailto:');
   });
 
+  it.each([
+    ['a tab', 'java\tscript:alert(1)'],
+    ['a newline', 'java\nscript:alert(1)'],
+    ['a leading control character', '\u0001javascript:alert(1)'],
+    ['an inner zero-width space', 'java\u200bscript:alert(1)'],
+    ['an inner no-break space', 'java\u00a0script:alert(1)'],
+    ['an inner ideographic space', 'java\u3000script:alert(1)'],
+    ['a leading byte-order mark', '\ufeffjavascript:alert(1)'],
+  ])('refuses a link whose scheme is split by %s, as the server does', async (_label, url) => {
+    vi.spyOn(window, 'prompt').mockReturnValue(url);
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    const onChange = vi.fn();
+    render(
+      <RichTextEditor value="<p>Hello</p>" onChange={onChange} ariaLabel="Proposal text" testId="rte-test" />,
+    );
+
+    fireEvent.click(screen.getByTestId('rte-link'));
+
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+    const emitted = onChange.mock.calls.map((c) => c[0] as string).join('');
+    expect(emitted).not.toContain('script:');
+  });
+
   it('rejects a protocol-relative link (//host) with a validation alert and sets no link', async () => {
     // The server sanitizer (richTextSanitize.ts, allowProtocolRelative:false)
     // strips `//evil.example`, so the editor must reject it up front rather than

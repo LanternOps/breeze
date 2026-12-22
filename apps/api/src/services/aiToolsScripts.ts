@@ -31,7 +31,7 @@ import {
   executionStatusEnum,
 } from '../db/schema';
 import { eq, and, desc, gte, sql, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
-import { riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
+import { isCancelledBeforeDelivery, riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { escapeLike } from '../utils/sql';
@@ -56,6 +56,7 @@ import { inToolDbPhase } from './aiToolDbContext';
 import { aiPathRefusal, PATH_BLOCKED_MESSAGE } from './aiPathRestriction';
 import { findProfilePathInScript } from './aiScriptProfilePathScan';
 import { resolveDevicePolicyForGate } from './aiDevicePathPolicy';
+import { executeCommandDispatchPayload, wispServiceDispatchName, wispServiceNameRule } from './wisp/serviceNames';
 
 // Fix 4b: headroom under MAX_TOOL_RESULT_CHARS (8000) for the rest of the
 // get_script_execution envelope once stdout/stderr are counted at their
@@ -911,26 +912,19 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
       if ('error' in access) return JSON.stringify({ error: access.error });
       const { device } = access;
 
-      const payload: Record<string, unknown> = pinned
-        ? { ...pinned.payload }
-        : { ...((input.payload as Record<string, unknown>) ?? {}) };
-
       // The tool description tells the model to send { serviceName } for the
       // three service commands — the same key manage_services' own input
-      // schema takes — but unlike manage_services (which normalizes it to
-      // `name` at ~L668 before calling executeCommand), this handler used to
-      // forward the payload verbatim. The agent only reads payload["name"]
+      // schema takes — but the agent only reads payload["name"]
       // (agent/internal/remote/tools/services.go), so a model-issued
       // serviceName call silently no-oped on the device while the approval
       // headline still confidently named the service. Accept either key;
-      // `name` wins if a caller somehow sends both.
-      if (
-        (commandType === 'start_service' || commandType === 'stop_service' || commandType === 'restart_service') &&
-        payload.serviceName !== undefined
-      ) {
-        if (payload.name === undefined) payload.name = payload.serviceName;
-        delete payload.serviceName;
-      }
+      // `name` wins if a caller somehow sends both. One function folds it here
+      // and in the Wisp effect identity (#12956), so the two spellings of a
+      // call are one effect.
+      const payload: Record<string, unknown> = executeCommandDispatchPayload(
+        commandType,
+        pinned ? { ...pinned.payload } : { ...((input.payload as Record<string, unknown>) ?? {}) },
+      );
 
       // file_list / file_read through execute_command used to skip BOTH the
       // default AI path restriction (file_operations applies it in its schema)
@@ -1125,12 +1119,21 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         required: ['deviceId', 'action']
       }
     },
-    handler: async (input, auth) => {
+    // #12956 W02 (R2): EVERY path reports its device command through
+    // `context.reportDeviceCommand` (supplied by the intent release worker for
+    // a Wisp attempt) before it returns. The worker decides whether the
+    // command was sent from this typed report, never from the string below,
+    // which artifact capture and truncation may replace.
+    handler: async (input, auth, context) => {
+      const report = context?.reportDeviceCommand;
       const deviceId = input.deviceId as string;
       const action = input.action as string;
 
       const access = await verifyDeviceAccess(deviceId, auth, true);
-      if ('error' in access) return JSON.stringify({ error: access.error });
+      if ('error' in access) {
+        report?.({ provenance: 'refused_before_send', status: 'failed' });
+        return JSON.stringify({ error: access.error });
+      }
 
       const commandTypeMap: Record<string, string> = {
         list: 'list_services',
@@ -1140,12 +1143,34 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
       };
 
       const commandType = commandTypeMap[action];
-      if (!commandType) return JSON.stringify({ error: `Unknown action: ${action}` });
+      if (!commandType) {
+        report?.({ provenance: 'refused_before_send', status: 'failed' });
+        return JSON.stringify({ error: `Unknown action: ${action}` });
+      }
 
+      // #12956 W02: the name sent is the one name the Wisp effect identity
+      // keys and the release check reads — trimmed, and on Linux without one
+      // trailing `.service` (the agent's systemd control appends it). A name
+      // that cannot be sent as the service it names (another systemd unit
+      // suffix) is never proposed by Wisp; any other caller sends it trimmed.
+      const rawName = input.serviceName;
+      let name: unknown = rawName;
+      if (typeof rawName === 'string') {
+        const dispatch = wispServiceDispatchName(rawName, wispServiceNameRule(access.device.osType));
+        name = dispatch.ok ? dispatch.name : rawName.trim();
+      }
       const result = await aiExecuteCommand(auth, 'manage_services', deviceId, commandType, {
-        name: input.serviceName
+        name
       }, { userId: auth.user.id, timeoutMs: 30000 });
 
+      // A result without provenance cannot prove anything was or was not sent.
+      report?.({
+        provenance: result.provenance ?? 'server_outcome',
+        // The agent's own answer when there is one (a parked row's stored
+        // status is the server's marker, not the agent's).
+        status: result.agentStatus ?? result.status,
+        ...(result.commandId ? { commandId: result.commandId } : {}),
+      });
       return JSON.stringify(result);
     }
   });
@@ -1572,6 +1597,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           createdAt: scriptExecutions.createdAt,
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
+          cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         })
         .from(scriptExecutions)
         .innerJoin(devices, eq(devices.id, scriptExecutions.deviceId))
@@ -1582,8 +1608,9 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         .limit(limit + 1);
 
       const hasMore = results.length > limit;
-      const executions = results.slice(0, limit).map((execution) => ({
+      const executions = results.slice(0, limit).map(({ cancelPrevStatus, ...execution }) => ({
         ...execution,
+        ...neverReachedDeviceFields(execution.status, cancelPrevStatus),
         ...(execution.stdout && execution.stdout.length > 16_384
           ? { stdout: execution.stdout.slice(0, 16_384), stdoutTruncated: true }
           : {}),
@@ -1666,6 +1693,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
           createdAt: scriptExecutions.createdAt,
+          cancelPrevStatus: scriptExecutions.cancelPrevStatus,
         })
         .from(scriptExecutions)
         // LEFT, not INNER: a proposal-backed row has no scripts parent.
@@ -1685,7 +1713,8 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: 'Execution not found' });
       }
 
-      const { deviceSiteId: _siteId, stdoutChars: stdoutCharsRaw, stderrChars: stderrCharsRaw, ...result } = execution;
+      const { deviceSiteId: _siteId, stdoutChars: stdoutCharsRaw, stderrChars: stderrCharsRaw, cancelPrevStatus, ...rest } = execution;
+      const result = { ...rest, ...neverReachedDeviceFields(rest.status, cancelPrevStatus) };
       const stdoutChars = Number(stdoutCharsRaw);
       const stderrChars = Number(stderrCharsRaw);
       // Fix 4b: a raw-char cap alone doesn't bound the JSON-escaped cost
@@ -2039,4 +2068,18 @@ function executionStatusCountColumns(): Record<string, SQL<number>> {
       sql<number>`count(*) filter (where ${scriptExecutions.status} = ${status})::int`,
     ]),
   );
+}
+
+/**
+ * #13159 — a run cancelled while still pending/queued never reached the device.
+ * Its startedAt→completedAt span is queue time to cancel time, not a runtime, so
+ * say so explicitly instead of letting a model read it as "ran for 23s".
+ */
+function neverReachedDeviceFields(status: string, cancelPrevStatus: string | null | undefined) {
+  return isCancelledBeforeDelivery(status, cancelPrevStatus)
+    ? {
+        reachedDevice: false,
+        note: 'Cancelled before it reached the device: the script never started. startedAt/completedAt are queue and cancel times, not a runtime; there is no duration or exit code.',
+      }
+    : {};
 }

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useBulkActions } from './useBulkActions';
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n } from '@/lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -53,6 +54,45 @@ describe('useBulkActions', () => {
     });
     // Should NOT be reported as a generic failure.
     expect(result.current.bulkError).not.toMatch(/^Install failed/);
+  });
+
+  it('reports a device whose organization or partner is not active with the tenant-not-active text, not as pending approval', async () => {
+    const message = 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: message, message, code: 'TENANT_INACTIVE' }, false, 409));
+
+    const { result } = renderHook(() =>
+      useBulkActions(new Set([deviceId]), vi.fn(), vi.fn(), {
+        resolveInstallPatchIds: async () => ({ patchIds: ['p-1'] }),
+      })
+    );
+
+    await act(async () => {
+      await result.current.handleBulkInstall([deviceId]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkError).toMatch(/Install failed on 1 of 1 devices/i);
+    });
+    expect(result.current.bulkError).toContain(i18n.getFixedT('en', 'errors')('TENANT_INACTIVE'));
+    expect(result.current.bulkError).not.toMatch(/pending approval/i);
+  });
+
+  it('keeps treating any other 409 as an approval-state rejection', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Conflict', code: 'SOMETHING_ELSE' }, false, 409));
+
+    const { result } = renderHook(() =>
+      useBulkActions(new Set([deviceId]), vi.fn(), vi.fn(), {
+        resolveInstallPatchIds: async () => ({ patchIds: ['p-1'] }),
+      })
+    );
+
+    await act(async () => {
+      await result.current.handleBulkInstall([deviceId]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.bulkError).toMatch(/pending approval, refresh and retry/i);
+    });
   });
 
   it('reports patches skipped pending approval in the success message', async () => {

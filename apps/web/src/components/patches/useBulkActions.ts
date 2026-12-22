@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { i18n } from '@/lib/i18n';
 
 export type ResolvedInstallPatchIds = {
   /** Patch ids approved for install. */
@@ -109,9 +110,15 @@ export function useBulkActions(
           // rejection (409) from a generic failure. Be defensive: the body
           // may not be JSON.
           const body = await response.json().catch(() => null) as
-            | { error?: string; unapprovedPatchIds?: unknown; missingPatchIds?: unknown }
+            | { error?: string; code?: unknown; unapprovedPatchIds?: unknown; missingPatchIds?: unknown }
             | null;
-          if (response.status === 409) {
+          if (response.status === 409 && body?.code === 'TENANT_INACTIVE') {
+            // The device's organization or partner is not active: not an
+            // approval state, so retrying does not help. Shown like runAction
+            // shows a coded error.
+            failed.push(deviceId);
+            genericErrors.add(i18n.t('errors:TENANT_INACTIVE'));
+          } else if (response.status === 409) {
             approvalFailed.push(deviceId);
           } else {
             failed.push(deviceId);

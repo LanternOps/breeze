@@ -6,8 +6,9 @@ import type { LegacySoftwareInventoryReport, SoftwareInventoryObservationV2 } fr
 // touches these — `decideSoftwareInventoryAcceptance` and
 // `replaceSoftwareInventoryProjection` take a `tx` argument directly and never
 // reach the module-level `db` import, so mocking it here doesn't affect them.
-const { transactionMock, tightenLockTimeoutMock, captureMessageMock, requestDeviceGroupReevaluationAfterCommitMock } = vi.hoisted(() => ({
+const { transactionMock, tightenLockTimeoutMock, captureMessageMock, requestDeviceGroupReevaluationAfterCommitMock, settleRemovalAfterReportMock } = vi.hoisted(() => ({
   requestDeviceGroupReevaluationAfterCommitMock: vi.fn(),
+  settleRemovalAfterReportMock: vi.fn(async () => undefined),
   transactionMock: vi.fn(),
   tightenLockTimeoutMock: vi.fn(async () => null),
   captureMessageMock: vi.fn(),
@@ -30,6 +31,10 @@ vi.mock('../jobs/deviceGroupJobs', () => ({
 beforeEach(() => requestDeviceGroupReevaluationAfterCommitMock.mockReset());
 
 vi.mock('./sentry', () => ({ captureMessage: captureMessageMock }));
+
+vi.mock('./softwareRemoval/outcomes', () => ({
+  settleRemovalTargetsAfterInventoryReport: settleRemovalAfterReportMock,
+}));
 
 import {
   decideSoftwareInventoryAcceptance,
@@ -561,6 +566,23 @@ describe('ingestSoftwareInventoryReport group re-evaluation (#10497)', () => {
     ingestTx([{ name: 'C', version: '2', vendor: null }, { name: 'A', version: '2', vendor: null }]);
     await ingest();
     expect(requestDeviceGroupReevaluationAfterCommitMock).not.toHaveBeenCalled();
+  });
+
+  // #8959 W3b: only a complete report says whether an uninstalled title is gone.
+  it('an accepted complete report settles the device\'s uninstalled removal targets, in the ingest transaction', async () => {
+    settleRemovalAfterReportMock.mockClear();
+    const tx = ingestTx(['A', 'B']);
+    expect((await ingest()).reasonCode).toBe('accepted_complete');
+    expect(settleRemovalAfterReportMock).toHaveBeenCalledExactlyOnceWith(tx, inventoryDevice.id, expect.any(Date));
+  });
+
+  it('a rejected or legacy report settles no removal target', async () => {
+    settleRemovalAfterReportMock.mockClear();
+    ingestTx(['A', 'B'], { latest_received_at: new Date(receivedAt.getTime() + 1000) });
+    expect((await ingest()).reasonCode).toBe('rejected_out_of_order');
+    ingestTx(['A', 'B'], { has_accepted_v2: false }, true);
+    await ingestSoftwareInventoryReport({ device: inventoryDevice, report: { software: [{ name: 'A' }] }, receivedAt });
+    expect(settleRemovalAfterReportMock).not.toHaveBeenCalled();
   });
 
   it('does not request one for a rejected_out_of_order report', async () => {

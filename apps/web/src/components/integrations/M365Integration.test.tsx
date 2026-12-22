@@ -124,7 +124,8 @@ describe("M365Integration", () => {
       render(<M365Integration />);
       await screen.findByTestId("m365-not-enabled");
       expect(screen.queryAllByRole("heading", { level: 1 })).toHaveLength(0);
-      expect(screen.getByRole("heading", { level: 2, name: "Microsoft 365" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: /^Microsoft 365/ })).toBeInTheDocument();
+      expect(screen.getByTestId("maturity-badge-m365")).toBeInTheDocument();
     });
 
     it("asks for confirmation before disconnecting and does nothing when declined", async () => {

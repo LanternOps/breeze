@@ -1,10 +1,14 @@
 ---
 import ErrorLayout from '../layouts/ErrorLayout.astro';
 import { tServer } from '../lib/i18n/server';
+import { loginPathFor } from '../lib/authNext';
+import NotFoundSignIn from '../components/auth/NotFoundSignIn';
 
 Astro.response.status = 404;
 
 const locale = Astro.locals.locale;
+// A rewritten preview page (#13663) keeps its own address, so sign-in returns there.
+const signInHref = loginPathFor(Astro.originPathname.replace(/(.)\/$/, '$1') + Astro.url.search);
 ---
 
 <ErrorLayout titleKey="titles.notFound" statusCode={404}>
@@ -20,10 +24,11 @@ const locale = Astro.locals.locale;
       {tServer(locale, 'errorPage.dashboardLink')}
     </a>
     <a
-      href="/login"
+      href={signInHref}
       class="inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted"
     >
       {tServer(locale, 'errorPage.signInLink')}
     </a>
   </div>
+  <NotFoundSignIn client:only="react" />
 </ErrorLayout>

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build only the isolated executor workspace from the frozen monorepo lockfile.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
 RUN npm install -g pnpm@10.34.5
 WORKDIR /app
 
@@ -20,7 +20,7 @@ RUN pnpm --filter=@breeze/m365-graph-actions-executor build && \
 # The runner contains the compiled entrypoint and production dependencies only.
 # Credentials, identity tokens, JWKs, and tenant descriptors are injected by the
 # identity-capable deployment environment at runtime; none enter this image.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runner
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 # Build identity served by GET /version (no secrets).
@@ -33,7 +33,8 @@ ENV M365_GRAPH_ACTIONS_EXECUTOR_AUTOSTART=1
 # CVE-2026-14456: the pinned base digest predates fixed libcrypto3/libssl3 3.5.8-r0,
 # so upgrade those packages; remove the bundled npm/npx package managers because
 # the runtime entrypoint is `node` and never invokes them.
-RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+# CVE-2026-124747: the base also ships busybox 1.38.0-r9; fixed in 1.38.0-r12.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 COPY --from=build --chown=node:node /deployed/node_modules ./node_modules

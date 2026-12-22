@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultTicketTypeForSource } from './ticketType';
 
 describe('defaultTicketTypeForSource (#7900, Open Decision 3)', () => {
-  it.each(['portal', 'email', 'alert', 'manual', 'api', 'ai'] as const)('%s -> incident', (source) => {
+  it.each(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] as const)('%s -> incident', (source) => {
     expect(defaultTicketTypeForSource(source)).toBe('incident');
   });
 

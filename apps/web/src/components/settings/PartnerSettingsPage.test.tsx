@@ -516,6 +516,26 @@ describe('PartnerSettingsPage Company tab', () => {
     },
   });
 
+  it('Company tab saves the support phone and email', async () => {
+    const partner = partnerWithSignature(null);
+    const contact = { phone: '123', email: 'office@example.test', supportPhone: '456', supportEmail: 'old@example.test' };
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ ...partner, settings: { ...partner.settings, contact } }));
+    render(<PartnerSettingsPage />);
+    const phone = await screen.findByLabelText(/^support phone$/i);
+    const email = screen.getByLabelText(/^support email$/i);
+    expect(phone).toHaveValue('456');
+    expect(email).toHaveValue('old@example.test');
+    const user = userEvent.setup();
+    await user.clear(phone);
+    await user.type(phone, '789');
+    await user.clear(email);
+    await user.type(email, 'help@example.test');
+    await user.click(screen.getByRole('button', { name: /save settings/i }));
+    const patch = fetchWithAuthMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patch?.[1]?.body)).settings.contact)
+      .toEqual({ ...contact, supportPhone: '789', supportEmail: 'help@example.test' });
+  });
+
   it('shows the saved email signature and sends an edited value at the payload top level', async () => {
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [] }));
     fetchWithAuthMock.mockResolvedValueOnce(

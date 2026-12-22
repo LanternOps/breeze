@@ -7,7 +7,7 @@ export async function createTable(input: Record<string, unknown>): Promise<unkno
   const sheetName = optionalString(input, 'sheetName');
   const hasHeaders = input.hasHeaders === undefined ? true : input.hasHeaders === true;
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, address);
+    const sheet = await resolveSheet(context, sheetName, address, optionalString(input, 'sheetId'));
     sheet.load('name');
     await context.sync();
     const qualified = `${sheet.name}!${stripSheet(address)}`;

@@ -7,6 +7,7 @@ import {
   uploadOwnerColumns,
   uploadOwnerOf,
   uploadOwnerSessionCondition,
+  uploadOwnerSessionCreateLockSql,
 } from './softwareUploadOwner';
 
 const dialect = new PgDialect();
@@ -61,6 +62,20 @@ describe('uploadOwnerSessionCondition', () => {
     const q = render(uploadOwnerSessionCondition({ kind: 'partner', partnerId: 'partner-1' }));
     expect(q.sql).toBe('("software_upload_sessions"."org_id" is null and "software_upload_sessions"."partner_id" = $1)');
     expect(q.params).toEqual(['partner-1']);
+  });
+});
+
+describe('uploadOwnerSessionCreateLockSql', () => {
+  it('locks an org owner on its org key', () => {
+    const q = render(uploadOwnerSessionCreateLockSql({ kind: 'organization', orgId: 'org-1' }));
+    expect(q.sql).toContain('pg_advisory_xact_lock');
+    expect(q.params).toEqual(['software-upload-session-create:org:org-1']);
+  });
+
+  it('locks a partner owner on its partner key, distinct from any org key', () => {
+    const q = render(uploadOwnerSessionCreateLockSql({ kind: 'partner', partnerId: 'partner-1' }));
+    expect(q.sql).toContain('pg_advisory_xact_lock');
+    expect(q.params).toEqual(['software-upload-session-create:partner:partner-1']);
   });
 });
 

@@ -45,7 +45,10 @@ vi.mock('../../../stores/auth', () => ({
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: vi.fn(() => Promise.resolve()) }));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 const orgStoreState = vi.hoisted(() => ({

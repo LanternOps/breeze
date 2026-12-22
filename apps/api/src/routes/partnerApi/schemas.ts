@@ -716,7 +716,7 @@ export const partnerAlertFeedEnvelopeSchema = z.object({
 
 export const PARTNER_TICKET_STATUSES = ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] as const;
 export const PARTNER_TICKET_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
-export const PARTNER_TICKET_SOURCES = ['portal', 'email', 'alert', 'manual', 'api', 'ai'] as const;
+export const PARTNER_TICKET_SOURCES = ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] as const;
 export const PARTNER_TICKET_WORK_KINDS = ['support', 'deliverable', 'project_task'] as const;
 // #7900: the fixed ITIL classification (separate from workKind).
 export const PARTNER_TICKET_TYPES = ['incident', 'service_request', 'problem', 'change'] as const;

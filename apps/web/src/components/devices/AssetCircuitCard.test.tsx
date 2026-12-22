@@ -1,11 +1,12 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AssetCircuitCard from './AssetCircuitCard';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -72,10 +73,36 @@ function route(get: () => Response, patch?: (body: unknown) => Response) {
 
 const patchCalls = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
 
+describe('AssetCircuitCard — hidden feature (asset_circuits)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    canMock.mockReturnValue(true);
+  });
+
+  it('renders nothing and never requests circuits while the feature is hidden', async () => {
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
+    fetchMock.mockResolvedValue(res(payload()));
+    const { container } = render(<AssetCircuitCard subject="device" id={ID} />);
+    await act(async () => {});
+    expect(container.innerHTML).toBe('');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/circuits'))).toBe(false);
+  });
+
+  it('renders nothing while /config is still loading', () => {
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [] });
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    const { container } = render(<AssetCircuitCard subject="device" id={ID} />);
+    expect(container.innerHTML).toBe('');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/circuits'))).toBe(false);
+  });
+});
+
 describe('AssetCircuitCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     canMock.mockReturnValue(true);
+    // The card is a hidden feature; these cases cover it once previewed.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['asset_circuits'] });
   });
 
   it('shows a loading skeleton first', () => {

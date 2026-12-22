@@ -215,3 +215,11 @@ describe('resolvedLiveQueryKey (#11395)', () => {
     expect(resolvedLiveQueryKey(minimal).startsWith(`${liveQueryKey(turnBindingFrom(minimal))}|tx:`)).toBe(true);
   });
 });
+
+it('keeps the offered personal helper proposal under a constrained device tool profile', () => {
+  const allowedTools = ['mcp__breeze__get_device_details', 'mcp__breeze__propose_request'];
+  const result = finalizeSessionToolExposure(input({
+    surface: 'helper', allowedTools, facts: facts({ toolProfile: 'minimal' }),
+  }));
+  expect(result.allowedTools).toEqual(allowedTools);
+});

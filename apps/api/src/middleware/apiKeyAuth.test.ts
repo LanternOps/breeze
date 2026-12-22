@@ -6,6 +6,7 @@ vi.mock('../db', () => ({
     select: vi.fn(),
     update: vi.fn()
   },
+  withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
@@ -56,7 +57,8 @@ vi.mock('drizzle-orm', async (importOriginal) => ({
 }));
 
 import type { Context } from 'hono';
-import { db, withDbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { getRedis, rateLimiter } from '../services';
 import { getActiveOrgTenant } from '../services/tenantStatus';
 import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from '../services/apiKeyAuthorization';
@@ -325,6 +327,52 @@ describe('apiKeyAuth middleware', () => {
       message: 'API key owner is not active'
     });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    ['human', {}],
+    ['service-principal', { principalType: 'service', principalId: 'principal-1' }],
+  ])('a %s key whose owning organization is managed by Breeze', (_label, principal) => {
+    it.each(['quick_support', 'unassigned_pool'])('is refused with 401 when the org type is %s', async (orgType) => {
+      buildSelectMock([
+        {
+          id: 'key-managed-org',
+          orgId: 'org-managed',
+          name: 'Key',
+          keyPrefix: 'brz_',
+          keyHash: 'hash',
+          scopes: ['devices:read'],
+          expiresAt: null,
+          rateLimit: 10,
+          usageCount: 0,
+          status: 'active',
+          createdBy: 'user-1',
+          source: 'manual',
+          ...principal
+        }
+      ]);
+      vi.mocked(getActiveOrgTenant).mockResolvedValue({ orgId: 'org-managed', partnerId: 'partner-1', orgType });
+      vi.mocked(authorizeServicePrincipalKey).mockResolvedValue({
+        ok: true,
+        permissions: null,
+        allowedSiteIds: undefined,
+        clampedScopes: ['devices:read']
+      });
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) })
+      } as any);
+
+      const c = createContext({ 'X-API-Key': 'brz_managed_org' });
+      const next = vi.fn();
+
+      await expect(apiKeyAuthMiddleware(c, next)).rejects.toMatchObject({
+        status: 401,
+        message: 'API key owner organization is managed by Breeze'
+      });
+      expect(next).not.toHaveBeenCalled();
+      expect(authorizeHumanApiKeyCreator).not.toHaveBeenCalled();
+      expect(authorizeServicePrincipalKey).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects when API key creator is disabled', async () => {
@@ -761,7 +809,7 @@ describe('apiKeyAuth middleware', () => {
     expect(c.get('apiKeyOrgId')).toBe('org-2');
     expect(next).toHaveBeenCalled();
     expect(whereFn).toHaveBeenCalled();
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId: 'org-2',
@@ -812,7 +860,7 @@ describe('apiKeyAuth middleware', () => {
 
     await apiKeyAuthMiddleware(c, next);
 
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId: 'org-3',
@@ -862,7 +910,7 @@ describe('apiKeyAuth middleware', () => {
     const next = vi.fn();
     await apiKeyAuthMiddleware(c, next);
 
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId: 'org-4',
@@ -1043,7 +1091,7 @@ describe('apiKeyAuth middleware', () => {
   });
 
   describe('B-W02 (#6156): mcpDomains on the principal context', () => {
-    const keyRow = (mcpDomains: string[] | null) => ({
+    const keyRow = (mcpDomains: string[] | null, mcpToolListMode: string | null) => ({
       id: 'key-mcp',
       orgId: 'org-2',
       name: 'Key',
@@ -1056,10 +1104,11 @@ describe('apiKeyAuth middleware', () => {
       status: 'active',
       createdBy: 'user-2',
       mcpDomains,
+      mcpToolListMode,
     });
 
-    const run = async (mcpDomains: string[] | null) => {
-      buildSequentialSelectMock([[keyRow(mcpDomains)], [{ status: 'active' }]]);
+    const run = async (mcpDomains: string[] | null, mcpToolListMode: string | null = null) => {
+      buildSequentialSelectMock([[keyRow(mcpDomains, mcpToolListMode)], [{ status: 'active' }]]);
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) })
       } as any);
@@ -1082,6 +1131,13 @@ describe('apiKeyAuth middleware', () => {
       const ctx = c.get('apiKey');
       expect('mcpDomains' in ctx).toBe(true);
       expect(ctx.mcpDomains).toBeNull();
+    });
+
+    it.each(['full', 'progressive', null])('sets mcpToolListMode from the same key row (#12429): %s', async (mode) => {
+      const c = await run(null, mode);
+      expect(Object.keys(vi.mocked(db.select).mock.calls[0]![0] as object)).toContain('mcpToolListMode');
+      expect('mcpToolListMode' in c.get('apiKey')).toBe(true);
+      expect(c.get('apiKey').mcpToolListMode).toBe(mode);
     });
   });
 });
@@ -1220,7 +1276,7 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
     } as any);
   });
 
-  it('skips the ambient withDbAccessContext wrap when the MCP tenant-tool-call flag is set', async () => {
+  it('skips the ambient withRequestDbAccessContext wrap when the MCP tenant-tool-call flag is set', async () => {
     const c = createContext({ 'X-API-Key': 'brz_valid' });
     c.set(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY, true);
     const next = vi.fn();
@@ -1228,6 +1284,8 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
     await apiKeyAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
+    expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // No ambient request transaction of either kind.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
@@ -1238,6 +1296,32 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
     await apiKeyAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the request-long wrap', false],
+    ['the MCP self-managed tool call (no wrap)', true],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, skip) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      // This describe does not clear mocks between tests.
+      vi.mocked(withRequestDbAccessContext).mockClear();
+      const c = createContext({ 'X-API-Key': 'brz_valid' });
+      if (skip) c.set(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY, true);
+      let seen: number | undefined;
+      const next = vi.fn(async () => { seen = getRequestStatementBudgetMs(); });
+
+      await apiKeyAuthMiddleware(c, next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledTimes(skip ? 0 : 1);
+      expect(seen).toBe(4321);
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 });

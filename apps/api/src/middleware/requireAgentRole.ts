@@ -19,3 +19,19 @@ export async function requireAgentRole(c: Context, next: Next) {
   }
   return next();
 }
+
+/**
+ * requireAgentContext refuses a request that reached an agent route without
+ * an authenticated agent. The agents router mounts it ahead of every route
+ * that needs one, so a path whose first segment skips agent-token auth
+ * (`enroll`, `org`, ...; see AGENT_AUTH_SKIP_ID_SEGMENTS) but matches no
+ * public route is answered here, before any body limit or validator reads the
+ * request body.
+ */
+export async function requireAgentContext(c: Context, next: Next) {
+  const agent = c.get('agent');
+  if (!agent?.deviceId) {
+    return c.json({ error: 'Agent context not found' }, 401);
+  }
+  return next();
+}

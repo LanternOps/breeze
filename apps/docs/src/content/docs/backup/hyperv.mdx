@@ -2,11 +2,17 @@
 title: Hyper-V VM Backup
 description: Discover, back up, and restore Hyper-V virtual machines with application-consistent or crash-consistent snapshots.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   order: 7
   label: "Hyper-V"
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="backup_hyperv" />
 
 Breeze can discover, back up, and restore Hyper-V virtual machines directly from the Backup dashboard. Every backup is a full `Export-VM` of the VM, in either application-consistent or crash-consistent mode — there is no incremental backup and no use of Resilient Change Tracking (RCT).
 
@@ -48,24 +54,152 @@ Use the search box and state filter to find specific VMs. There's no VM pick-lis
 1. On the **Hyper-V** tab, find the VM you want to back up.
 2. Click the **Backup** button on the VM row.
 3. Select the consistency type:
-   - **Application-consistent** (default) — uses Hyper-V's own VSS integration. Because the running VM's memory state is captured as part of the export, a VM restored from an application-consistent backup comes back in **Saved** state, not Off.
+   - **Application-consistent** (default) — a guest-quiesced disk image without the VM's memory. For a **Running** VM the agent asks Hyper-V for a data-consistent export (`Export-VM -CaptureLiveState CaptureDataConsistentState`, Hyper-V's production checkpoint technology): the guest's backup integration service freezes it for the copy, through VSS in a Windows guest (applications such as SQL Server are told to flush and freeze) and through `hv_vss_daemon` in a Linux guest (file systems are frozen; applications are not quiesced unless they have their own freeze hooks). A VM that is **Off** is exported as-is. The backup fails with the reason, and never falls back to copying the VM's memory, when the guest cannot be quiesced (the VM's **Backup** integration service, Hyper-V Volume Shadow Copy Requestor, is turned off, or its guest side, `vmicvss` in Windows or `hv_vss_daemon` in Linux, is not running), when the VM is **Saved** or **Paused**, or when the host's Hyper-V is older than Windows Server 2016 / Windows 10. An export that still contains the VM's memory is failed too. Fix the guest, or choose crash-consistent for that VM.
    - **Crash-consistent** — for a running VM, the agent saves it (`Save-VM`), exports it, then resumes it (`Start-VM`), minimizing how long the source VM is paused. A VM that is **Off** or **Saved** is already consistent on disk, so it is exported as-is and left in that state. A **Paused** VM is saved and exported, then left **Saved** rather than resumed, so the guest doesn't run without you; the job records a warning. A VM in a transitional state (starting, stopping, saving, …) or a critical state is refused; retry once it settles.
 4. Confirm to start the export.
 </Steps>
 
 The backup job appears in the Recent Jobs feed on the Overview tab.
 
-<Aside type="caution" title="No export destination path">
-  There's no field to choose where the export goes. Breeze stages it on the Hyper-V host's **system drive**, under the Windows system temp folder, before uploading — so a VM export needs free space on the system drive roughly equal to the VM's size. A configurable path and cleanup of the staging directory are tracked in [issue #5460](https://github.com/LanternOps/breeze/issues/5460).
-</Aside>
-
 ### Scheduled Backup
 
-To back up VMs automatically, create a [backup policy](/backup/policies/) with the **Hyper-V** mode. By default, every VM on an assigned host is included; there's no VM pick-list. Add VMs to the policy's exclude list to skip specific ones (e.g., test or development VMs).
+To back up VMs automatically, create a [backup policy](/backup/policies/) with the **Hyper-V** mode. By default, every VM on an assigned host is included; there's no VM pick-list. Add VMs to the policy's exclude list to skip specific ones (e.g., test or development VMs). The policy can also set where each export is staged on the host; see [Where the export is staged](#where-the-export-is-staged).
 
 <Aside type="note">
   Hyper-V mode uses **all-by-default targeting**, but it's all-by-default against the **discovered** inventory, not a live scan of the host — see the discovery note above. A VM created after the last discovery scan isn't protected by a scheduled run until you discover it.
 </Aside>
+
+### Where the export is staged
+
+Every Hyper-V backup writes the whole VM to a staging folder on the host with `Export-VM`, uploads it, then removes the folder. You can set the folder on the backup policy (see **Staging location on the policy** below) or in the agent's `agent.yaml`.
+
+The agent picks the folder in this order: the policy's **Staging location**, then `backup_staging_dir` in `agent.yaml`, then the automatic choice described next.
+
+**When neither the policy nor `agent.yaml` sets a staging folder**, Breeze picks a volume for each VM, from the host's local fixed drives (never removable or network drives). It takes the first of these that passes the space check below:
+
+1. the data volume holding the VM's virtual hard disks,
+2. otherwise the other data volume with the most free space,
+3. otherwise the system drive, even when the VM's disks are on it.
+
+On a data volume the staging folder is `Breeze\backup-staging` at the root of the volume (for example `D:\Breeze\backup-staging`); on the system drive it is `C:\ProgramData\Breeze\backup-staging`. Breeze creates it so that only SYSTEM and Administrators can open it: local users cannot read the exported disks. If a `Breeze` folder already exists at the root of a data volume and anyone else can change it, or it is a junction or link, Breeze does not stage there: it uses the next volume and the job records a warning naming the folder. If Breeze cannot estimate the VM's size, it never picks the system drive: it uses the VM's own data volume, or the data volume with the most free space, and the job records a warning.
+
+The backup's snapshot details record the staging folder used (`stagingDir`) and where the choice came from (`stagingSource`: `policy`, `agent_yaml` or `default`). If no volume has room, the job fails with **Staging drive low on space**, and its message lists each volume and how much more space it needs.
+
+To choose the staging folder yourself, set `backup_staging_dir` in the agent's `agent.yaml` to a directory on a volume with more room, then restart the Breeze Agent service. Breeze always uses that folder, even when another volume has more room, and does not change its permissions. The setting also applies to devices whose backups come from a policy: the policy chooses the destination, and `agent.yaml` chooses the staging folder unless the policy sets a Staging location, which takes precedence.
+
+```yaml
+backup_staging_dir: 'D:\BreezeStaging'
+```
+
+#### Staging location on the policy
+
+In the backup feature of a [configuration policy](/features/configuration-policies/), the **Staging location** field sets the staging folder for every device the policy reaches. It shows when the backup type is Hyper-V, or when the linked backup profile includes Hyper-V. In the API it is the top-level `stagingDir` key of the backup feature link's `inlineSettings`, for both custom and profile-linked links. On-demand backups and restores cannot override it in the request.
+
+Enter a local Windows path such as `D:\BackupStaging`: a drive letter and `:\`, at most 260 characters. Network paths (`\\server\share`), `/`, `.` or `..` segments, and the characters `< > " | ? *` are rejected. Leave it empty to not set it.
+
+- **Folder creation.** The agent creates the folder if it is missing, private to SYSTEM and Administrators, and creates every missing folder above it the same way. An existing folder must already be private to SYSTEM and Administrators and must not be a link or junction; otherwise the job fails and the folder is left unchanged.
+- **Folders above it.** Every existing folder between the drive root and the staging location must also be private to SYSTEM and Administrators and must not be a link or junction. An account that can change a folder can rename what is inside it, so it could swap the staging folder for its own. The drive root itself is exempt. A location directly under the drive root, such as `D:\BreezeStaging`, always passes this check. `D:\Data\Staging` fails unless `D:\Data` is restricted. The simplest choice is a folder directly under the drive root that does not exist yet. The agent runs as SYSTEM and deletes leftover staging folders there, so a location other accounts can reach is never used.
+- **Space check.** The same free-space check applies. If the location lacks room, the job fails with a message starting `staging_volume_low:` that tells you to free space or change the Staging location on the policy. Breeze never moves to another volume.
+- **Unusable location.** An invalid path, a path not on a local fixed drive, a folder that cannot be created, or a link fails as a configuration error naming the path and the policy setting.
+- **Clean-up.** Each run removes leftover staging folders a crashed run left in that location. The agent also remembers recently used policy locations, so its start-up clean-up covers them.
+- **Restores** use the Staging location of the policy on the **target** device, the host the VM is restored to.
+- **Older agents.** An agent whose backup component predates this setting refuses any Hyper-V backup or restore whose policy sets a Staging location, with: "Update the Breeze agent on this device, then try again. This device's backup policy sets a Hyper-V staging location, and the backup component on this device does not support it yet, so it would stage on the system drive instead." Update the agent to use the setting, or clear the field to let the older agent run as before.
+
+**Before the export starts**, Breeze checks that the staging volume has room for the VM's estimated export size (its virtual disks plus its memory) plus headroom:
+
+| Staging volume | Headroom on top of the export size |
+|---|---|
+| Any volume other than the system drive | The larger of 10 GiB and 10% of the volume |
+| The system drive | The larger of 20 GiB and 15% of the volume |
+
+If it does not fit, the backup is refused before anything is written. The job fails with **Staging drive low on space**, and its message names the volume, how much the backup needs and how much is free. If Breeze cannot estimate the VM's size or read the volume's free space, the backup is refused when staging is on the system drive. On any other volume it runs, and the job records a warning that the check was skipped.
+
+Some VMs are refused whatever the staging volume, with a message about the VM rather than about space: no VM on the host has the backup's VM name (it was removed or renamed), more than one VM has that name, or the VM has no virtual hard disk files because its disks are all pass-through disks, which a Hyper-V export does not copy. Back up a pass-through-only VM from inside the guest instead. A VM with pass-through disks beside its virtual hard disks is backed up, and the job records a warning that the pass-through disks are not in the backup.
+
+**While the backup runs**, Breeze checks free space on the staging volume every 10 seconds, during the export and during the upload. Hyper-V reserves the full size of each virtual disk as soon as the export starts, so free space can drop by most of the VM's size at once. If free space falls below the larger of 5 GiB and 5% of the volume, Breeze:
+
+- stops the export in Hyper-V,
+- removes the partial copy,
+- starts the VM again if a crash-consistent backup had saved it,
+- fails the job with **Staging drive low on space**.
+
+**Stopping a backup.** **Stop** on a running Hyper-V backup ends it the same way: the export is stopped in Hyper-V, the partial copy is removed and a VM that a crash-consistent backup saved is started again. The job then shows **Cancelled**. If the VM could not be started again, or the export could not be confirmed stopped in Hyper-V, the job's message says so: start the VM in Hyper-V Manager, and cancel the export there if Hyper-V Manager still shows the VM exporting. A Stop that arrives while the backup is still waiting for another backup on the device to finish cancels it before it starts. An agent older than this change does not stop a running Hyper-V export.
+
+If the staging folder cannot be removed straight away (Hyper-V can hold the files for a moment after the export stops), the job's message says so, and the agent removes the folder the next time its backup component starts. At start-up the agent also removes staging folders left behind by a backup that was killed mid-export, in `backup_staging_dir`, the Windows temp folder and the `Breeze\backup-staging` folder of every fixed drive.
+
+---
+
+## Checkpoint method (preview)
+
+<Aside type="caution">
+  The checkpoint method is a preview and is **not available yet**. It is off by default, and a policy set to `checkpoint` runs the export method until the rollout switch is turned on for the organization (see [Availability](#availability)). Export remains the default method.
+</Aside>
+
+The export method described above copies the whole VM into a staging folder on the host before it uploads anything. The checkpoint method avoids that local copy:
+
+1. The agent creates a **production checkpoint** of the VM.
+2. It uploads the VM's virtual disks from where they sit, without first copying them to a staging folder. The disks Hyper-V freezes at the checkpoint are read in place, and the VM keeps writing to new differencing disks.
+3. When the upload ends, it deletes the checkpoint, and Hyper-V merges the changes back into the VM's disks.
+
+The checkpoint method always tries an **application-consistent** (production) checkpoint first, whatever the consistency setting says. The export method's consistency type does not apply to it. Neither an application-consistent export nor a production checkpoint captures the VM's memory.
+
+### VMs the checkpoint method refuses
+
+The agent checks the VM before it creates anything and refuses a backup with `hyperv_checkpoint_unsupported` when the VM:
+
+- has **pass-through disks**, which a checkpoint cannot include;
+- has a **shared virtual hard disk** (shared VHDX or VHD Set);
+- takes part in **Hyper-V Replica**, as primary or replica;
+- has **checkpoints disabled** (enable production checkpoints for it in Hyper-V Manager);
+- is in any state other than **Running** or **Off**;
+- uses a configuration version below 6.2, which stores its configuration as XML.
+
+The job message says which rule applied. Back such a VM up with the export method.
+
+### Linux guests
+
+A production checkpoint of a Linux VM needs the Hyper-V VSS daemon (`hv_vss_daemon`) running in the guest. Without it Hyper-V cannot take a production checkpoint, and the backup fails with a message that names the cause.
+
+A policy can allow a **crash-consistent fallback** (`crashConsistentFallback`): when the production checkpoint is refused, the agent takes a standard checkpoint instead. It saves no memory to the backup. This option sits behind a switch on the agent and may not be offered on your agents yet.
+
+### Free space
+
+A checkpoint makes the VM write to new differencing disks on the volume that holds the VM's disks, and they grow while the upload runs. The checkpoint method does not use the staging location. Before it starts, the agent estimates the space needed on each volume holding one of the VM's disks (the changes expected while the upload runs, based on the disks' recent write rate, plus headroom) and refuses the backup if the volume does not have it.
+
+While the backup runs, the agent keeps watching free space on those volumes. If it falls below the floor, the agent stops the upload, deletes the checkpoint so Hyper-V can merge it back, and fails the job with `staging_volume_low`. The message says whether the checkpoint was deleted and merged, or could not be deleted. If it could not be deleted, delete it in Hyper-V Manager; the agent also retries.
+
+### Checkpoints it did not create
+
+The agent only deletes the checkpoint it created for the backup, which it records when it makes it. It never deletes a checkpoint it did not create, including your own checkpoints and a backup checkpoint another run left. Checkpoints that a crashed run left behind are cleaned up the next time the backup component starts.
+
+### Restoring a checkpoint backup
+
+A checkpoint backup holds the VM's disk chain as it was at the checkpoint, plus the VM's configuration.
+
+- The backup's **ancestor disks** are written straight into the new VM's folder on the target host. The staging folder holds only the leaf disks and the configuration, so the staging volume needs far less room than for an export restore.
+- Each drive is bound to its disk by its controller slot, and the imported chain is checked against the backup before staging is removed.
+- **User checkpoints are not restored.** The restored VM has no checkpoints.
+- **vTPM:** restoring a VM with a virtual TPM (or one whose backup did not record whether it has one) onto a different host returns a warning, which is also written to the audit log. The VM starts only if the target host trusts the source host's guardian key. This case is not certified yet.
+
+### Availability
+
+The method needs both of these:
+
+- **The server switch.** Self-hosters set `BACKUP_HYPERV_CHECKPOINT` to `off` (default), `canary` or `on`. With `canary`, only the organizations listed in `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` have the method. See [Environment Variables](/deploy/environment/).
+- **An updated agent.** The device's backup helper must report checkpoint support. If it does not, the backup is refused with a message to update the Breeze agent, and nothing runs on the host.
+
+With the switch off for an organization, a policy set to `checkpoint` runs the **export** method instead of failing. Restores of either kind are never blocked by the switch.
+
+### Choosing the method
+
+In a backup policy (see [Configuration Policies](/features/configuration-policies/#backup)) or a backup profile's Hyper-V selection, set `method` to `export` (default) or `checkpoint`, and optionally `crashConsistentFallback`.
+
+For on-demand use the API accepts the same choice:
+
+- `POST /backup/hyperv/backup` takes an optional `method` of `export` or `checkpoint`; without it the device policy's method applies. An explicit `checkpoint` request for an organization without the method answers `409` with the code `hyperv_checkpoint_disabled`. The crash-consistent fallback is allowed only when the device policy itself uses the checkpoint method with the fallback on.
+- The AI assistant's Hyper-V backup always uses the device policy's method.
+- `GET /backup/hyperv/checkpoint-availability?orgId=<org>` answers `{ "data": { "available": true | false } }`.
+- `GET /backup/snapshots` returns `backupKind` (`hyperv_export` or `hyperv_checkpoint`), `vmName` and `vmId` on Hyper-V snapshots. Each is `null` when the snapshot's metadata does not carry it; `vmId` is `null` unless it is a GUID.
 
 ---
 
@@ -88,25 +222,9 @@ Expand a VM row to see its checkpoint (snapshot) tree. Each checkpoint shows its
 
 The restore runs in the background. Starting it queues the import on the host and returns straight away; follow its progress and final result like any other restore job — see [Monitoring a Restore](/backup/restoring/#monitoring-a-restore). Before v0.117.0 a Hyper-V restore that ran longer than 10 minutes was reported as failed even though the host was still importing.
 
-The restore does an `Import-VM -Copy` into the target host's **default** virtual machine and virtual hard disk paths — there's no option to import somewhere else today. Budget roughly **twice** the VM's size in free space on the host's system drive: the export is downloaded, then copied into place. The imported VM comes back in whatever state its backup captured — **Saved** for an application-consistent backup, **Off** for a crash-consistent one — start it manually when you're ready.
+The restore does an `Import-VM -Copy` into the target host's **default** virtual machine and virtual hard disk paths — there's no option to import somewhere else today. The snapshot is first downloaded into a staging folder on the host, then copied into place. Before the download starts, Breeze checks both volumes with the same rules as a backup: the staging volume needs the snapshot's size plus headroom, and the volume holding the host's default virtual hard disk path needs the snapshot's size again. When both are the system drive, budget roughly **twice** the VM's size plus the larger of 20 GiB and 15% of the drive. With no `backup_staging_dir`, the staging folder is chosen as for a backup (without a VM disk volume to prefer), and a volume that also holds the default virtual hard disk path must have room for both copies. The download is watched and can be stopped like a backup's export, and fails with **Staging drive low on space** if the staging volume runs low. Once the import has started it is not interrupted. The imported VM comes back in whatever state its backup captured — **Off** for an application-consistent backup, which holds no memory (a backup of a running VM taken by an earlier agent did hold it and restores **Saved**), and **Off** for a crash-consistent one — start it manually when you're ready.
 
 From v0.118.0 (with the 0.118 agent), the restore refuses a VM name that already exists on the target host. Rename the VM in the restore dialog, or remove the existing VM first.
-
-### Restore as New VM
-
-You can also restore a backup snapshot as a new VM from the Restore Wizard. This lets you adjust hardware specs (CPU count, memory, disk size) and select a virtual switch before creating the VM.
-
-From v0.118.0 (with the 0.118 agent), a restore as new VM that cannot place every file fails before any VM is created. Earlier releases could report it as completed.
-
-A restore as new VM copies the snapshot's files onto the new disk and leaves the restored Windows installation as it was: no drivers are added to it on the Hyper-V host. The VM is Generation 2, which needs a Windows 8 / Windows Server 2012 or later guest, and those already include the Hyper-V storage and network drivers. Install any other drivers from inside the running VM.
-
-### Instant Boot
-
-For fast recovery validation, use **Instant Boot** to boot a VM directly from a snapshot without fully restoring it. This lets you verify that the backup is usable without waiting for a full import. Instant boot status is tracked on the Hyper-V tab.
-
-From v0.118.0 (with the 0.118 agent), the background sync runs inside the instant-boot command and must finish within the command's run time. If it does not finish in time, the VM keeps running, is reported as **degraded**, and the partial staging data is removed.
-
-Instant boot writes the VM's boot files with the host's own `bcdboot.exe`. If `bcdboot` fails, the instant boot fails before any VM is created, and the job's error shows `bcdboot`'s exit code and output. Earlier agents logged the failure and reported the VM as booted.
 
 ---
 

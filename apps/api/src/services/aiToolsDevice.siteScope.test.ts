@@ -126,6 +126,8 @@ describe('get_device_details — public device projection', () => {
       .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve([]) }) }) })
       // #8134 physical placement
       .mockReturnValueOnce(limited([]))
+      // #13096 stored volume forecasts
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([]) }) }) }) })
       .mockReturnValueOnce(limited([{ name: 'Allowed site' }]));
 
     const parsed = JSON.parse(await handlerFor('get_device_details')({ deviceId: 'd1' }, makeAuth(['site-A'])));
@@ -149,6 +151,8 @@ describe('get_device_details — public device projection', () => {
       .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve([]) }) }) })
       // #8134 physical placement
       .mockReturnValueOnce(limited([]))
+      // #13096 stored volume forecasts
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([]) }) }) }) })
       .mockReturnValueOnce(limited([{ name: 'Allowed site' }]));
 
     const parsed = JSON.parse(await handlerFor('get_device_details')({ deviceId: 'd1' }, makeAuth(['site-A'])));

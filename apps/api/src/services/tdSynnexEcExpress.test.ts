@@ -46,6 +46,7 @@ import {
   testEcExpressConnection,
   lookupEcExpressProducts,
   redactProviderError,
+  TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES,
 } from './tdSynnexEcExpress';
 import { createCatalogItem } from './catalogService';
 
@@ -344,6 +345,29 @@ describe('tdSynnexEcExpress service', () => {
       expect(setArg.lastTestStatus).toBe('failed');
       // Generic auth message — never echoes provider auth text.
       expect(setArg.lastTestError).toBe('TD SYNNEX authentication failed');
+    });
+
+    it('caps the vendor response body at 16 MiB', async () => {
+      mocks.db.select.mockReturnValueOnce(selectChain([fullRow]));
+      mocks.safeFetch.mockResolvedValueOnce(xmlResponse(PA_NOTFOUND_XML));
+      mocks.db.update.mockReturnValueOnce(updateChain([{ ...fullRow, lastTestStatus: 'success', lastTestError: null }]));
+
+      await testEcExpressConnection(actor);
+
+      expect(mocks.safeFetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ maxBytes: 16 * 1024 * 1024 }));
+      expect(TD_SYNNEX_EC_EXPRESS_MAX_RESPONSE_BYTES).toBe(16 * 1024 * 1024);
+    });
+
+    it('a response over the cap is a provider error, recorded as a failed test', async () => {
+      mocks.db.select.mockReturnValueOnce(selectChain([fullRow]));
+      const tooLarge = Object.assign(new Error('response body exceeded maxBytes (16777216)'), { name: 'ResponseTooLargeError' });
+      mocks.safeFetch.mockResolvedValueOnce({ ok: true, status: 200, text: () => Promise.reject(tooLarge) });
+      const updateChainMock = updateChain([]);
+      mocks.db.update.mockReturnValueOnce(updateChainMock);
+
+      await expect(testEcExpressConnection(actor))
+        .rejects.toMatchObject({ code: 'EC_PROVIDER_ERROR', message: 'TD SYNNEX response was too large' });
+      expect(updateChainMock.set.mock.calls[0]![0].lastTestStatus).toBe('failed');
     });
 
     it('throws EC_NOT_CONFIGURED when no integration row exists', async () => {

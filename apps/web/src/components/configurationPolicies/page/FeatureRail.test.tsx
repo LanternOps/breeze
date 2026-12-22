@@ -63,7 +63,7 @@ describe('FeatureRail (#12469)', () => {
     });
     expect(screen.getByTestId('config-policy-rail-tab-patch')).toHaveAccessibleName('Patches, Set here');
     expect(screen.getByTestId('config-policy-rail-tab-backup')).toHaveAccessibleName('Backup, Changed here');
-    expect(screen.getByTestId('config-policy-rail-tab-pam')).toHaveAccessibleName('Privileged Access, From parent');
+    expect(screen.getByTestId('config-policy-rail-tab-pam')).toHaveAccessibleName('Privileged Access (Beta), From parent');
     expect(screen.getByTestId('config-policy-rail-tab-monitors')).toHaveAccessibleName('Monitors, Not set');
     expect(screen.getByTestId('config-policy-rail-tab-onedrive_helper')).toHaveAccessibleName(
       'OneDrive Helper, Unavailable on this policy',
@@ -72,6 +72,21 @@ describe('FeatureRail (#12469)', () => {
     expect(screen.getByTestId('config-policy-rail-tab-patch')).toHaveTextContent('Set here');
     // Compliance Status is a results view: no state line.
     expect(screen.getByTestId('config-policy-rail-tab-compliance_status')).toHaveAccessibleName('Compliance Status');
+  });
+
+  it('Beta policy features carry the Beta tag on their rail item; others do not', () => {
+    renderRail();
+    for (const [featureType, key] of [
+      ['pam', 'pam'],
+      ['peripheral_control', 'peripheral_control'],
+      ['wake_on_lan', 'wol_policy'],
+    ] as const) {
+      const item = screen.getByTestId(`config-policy-rail-tab-${featureType}`);
+      expect(within(item).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
+    }
+    expect(
+      screen.getByTestId('config-policy-rail-tab-patch').querySelector('[data-testid^="maturity-badge-"]'),
+    ).toBeNull();
   });
 
   it('the rail item of a dirty feature shows the unsaved dot', () => {
@@ -110,7 +125,7 @@ describe('FeatureRail (#12469)', () => {
     expect(patch).toHaveAccessibleName('Patches, Set here · Outranked on 3 devices');
     expect(patch).toHaveTextContent('Set here · Outranked on 3 devices');
     expect(screen.getByTestId('config-policy-rail-tab-pam')).toHaveAccessibleName(
-      'Privileged Access, From parent · Outranked on 1 device',
+      'Privileged Access (Beta), From parent · Outranked on 1 device',
     );
     // Zero outranked: the plain state.
     expect(screen.getByTestId('config-policy-rail-tab-backup')).toHaveAccessibleName('Backup, Set here');

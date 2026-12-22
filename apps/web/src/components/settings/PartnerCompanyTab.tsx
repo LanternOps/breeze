@@ -3,6 +3,7 @@ import type { PartnerSettings } from '@breeze/shared';
 import { isHttpUrl, httpUrlErrorMessage } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import SettingBadge from './partnerSettings/SettingBadge';
 
 type Address = NonNullable<PartnerSettings['address']>;
 type Contact = NonNullable<PartnerSettings['contact']>;
@@ -218,6 +219,29 @@ export default function PartnerCompanyTab({
               </p>
             )}
           </div>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="contact-support-email" className="text-sm font-medium">{t('orgPortalSettingsEditor.support.email')}</label>
+              <SettingBadge fieldId="contact.supportEmail" />
+            </div>
+            <input id="contact-support-email" type="email" maxLength={255}
+              value={contact.supportEmail || ''} placeholder={contact.email}
+              aria-describedby="company-support-fallback"
+              onChange={(e) => setContact('supportEmail', e.target.value)} className={inputClass} />
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="contact-support-phone" className="text-sm font-medium">{t('orgPortalSettingsEditor.support.phone')}</label>
+              <SettingBadge fieldId="contact.supportPhone" />
+            </div>
+            <input id="contact-support-phone" type="tel" maxLength={50}
+              value={contact.supportPhone || ''} placeholder={contact.phone}
+              aria-describedby="company-support-fallback"
+              onChange={(e) => setContact('supportPhone', e.target.value)} className={inputClass} />
+          </div>
+          <p id="company-support-fallback" className="text-sm text-muted-foreground sm:col-span-2">
+            {t('partnerCompany.supportFallback')}
+          </p>
         </div>
       </section>
 

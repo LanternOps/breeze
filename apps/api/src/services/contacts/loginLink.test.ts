@@ -97,7 +97,7 @@ describe('linkLoginToContact', () => {
     // against each other for the rest of the transaction, and there is nothing
     // to look up anyway.
     const r = recorder([]);
-    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, email: '   ', name: 'X', actor });
+    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: '   ', name: 'X', actor });
 
     expect(result).toEqual({ contactId: null, outcome: 'unusable-address' });
     expect(r.executes).toHaveLength(0);
@@ -108,7 +108,7 @@ describe('linkLoginToContact', () => {
 
   it('refuses a null address the same way', async () => {
     const r = recorder([]);
-    expect(await linkLoginToContact(r.exec, { orgId: ORG_ID, email: null, actor })).toEqual({
+    expect(await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: null, actor })).toEqual({
       contactId: null,
       outcome: 'unusable-address',
     });
@@ -119,7 +119,7 @@ describe('linkLoginToContact', () => {
     const r = recorder([[]]);
     createContactMock.mockResolvedValueOnce({ id: 'ct-made' });
 
-    await linkLoginToContact(r.exec, { orgId: ORG_ID, email: '  Fresh@Acme.Example ', actor });
+    await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: '  Fresh@Acme.Example ', actor });
 
     expect(r.executes).toHaveLength(1);
     const { sql: lockSql, params } = compile(r.executes[0]!);
@@ -136,14 +136,14 @@ describe('linkLoginToContact', () => {
     // which would turn the FK write into a raw 23503. Taking the lock in the
     // same statement as the read leaves no window between them.
     const r = recorder([[{ id: 'ct-1', roles: ['portal'] }]]);
-    await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'known@acme.example', actor });
+    await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'known@acme.example', actor });
     expect(r.forShares).toBe(1);
   });
 
   it('scopes the lookup to the org AND the lower-cased address', async () => {
     const r = recorder([[{ id: 'ct-1', roles: ['portal'] }]]);
 
-    await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'Known@Acme.Example', actor });
+    await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'Known@Acme.Example', actor });
 
     expect(r.wheres).toHaveLength(1);
     const { sql: whereSql, params } = compile(r.wheres[0]!);
@@ -159,7 +159,7 @@ describe('linkLoginToContact', () => {
   it('links the one existing contact and unions the portal role it lacked', async () => {
     const r = recorder([[{ id: 'ct-1', roles: ['billing'] }]]);
 
-    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'known@acme.example', actor });
+    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'known@acme.example', actor });
 
     expect(result).toEqual({ contactId: 'ct-1', outcome: 'linked' });
     expect(createContactMock).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ describe('linkLoginToContact', () => {
   it('writes nothing when the contact ALREADY holds the portal role', async () => {
     const r = recorder([[{ id: 'ct-1', roles: ['portal', 'technical'] }]]);
 
-    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'known@acme.example', actor });
+    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'known@acme.example', actor });
 
     expect(result).toEqual({ contactId: 'ct-1', outcome: 'linked' });
     expect(updateContactMock).not.toHaveBeenCalled();
@@ -184,7 +184,7 @@ describe('linkLoginToContact', () => {
   it('treats a null roles column as empty rather than throwing', async () => {
     const r = recorder([[{ id: 'ct-1', roles: null }]]);
 
-    await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'known@acme.example', actor });
+    await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'known@acme.example', actor });
 
     expect((updateContactMock.mock.calls[0]![3] as { roles: string[] }).roles).toEqual(['portal']);
   });
@@ -194,7 +194,7 @@ describe('linkLoginToContact', () => {
     createContactMock.mockResolvedValueOnce({ id: 'ct-made' });
 
     const result = await linkLoginToContact(r.exec, {
-      orgId: ORG_ID,
+      orgId: ORG_ID, createdVia: 'portal',
       email: 'Fresh@Acme.Example',
       name: 'Fresh Cust',
       actor,
@@ -211,11 +211,27 @@ describe('linkLoginToContact', () => {
     expect(passedActor).toEqual(actor);
   });
 
+  it("the caller's createdVia reaches the created contact; an existing contact keeps its own", async () => {
+    const created = recorder([[]]);
+    createContactMock.mockResolvedValueOnce({ id: 'ct-made' });
+    await linkLoginToContact(created.exec, { orgId: ORG_ID, email: 'via@acme.example', actor, createdVia: 'portal' });
+    expect(createContactMock.mock.calls[0]![1]).toMatchObject({ createdVia: 'portal' });
+
+    createContactMock.mockClear();
+    updateContactMock.mockClear();
+    const existing = recorder([[{ id: 'ct-1', roles: [] }]]);
+    await linkLoginToContact(existing.exec, { orgId: ORG_ID, email: 'known@acme.example', actor, createdVia: 'portal' });
+    expect(createContactMock).not.toHaveBeenCalled();
+    for (const call of updateContactMock.mock.calls) {
+      expect(call[3]).not.toHaveProperty('createdVia');
+    }
+  });
+
   it('passes a null name through rather than inventing one', async () => {
     const r = recorder([[]]);
     createContactMock.mockResolvedValueOnce({ id: 'ct-made' });
 
-    await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'fresh@acme.example', actor });
+    await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'fresh@acme.example', actor });
 
     expect(createContactMock.mock.calls[0]![1]).toMatchObject({ name: null });
   });
@@ -230,7 +246,7 @@ describe('linkLoginToContact', () => {
     createContactMock.mockResolvedValueOnce({ id: 'ct-made' });
 
     await linkLoginToContact(r.exec, {
-      orgId: ORG_ID,
+      orgId: ORG_ID, createdVia: 'portal',
       email: 'fresh@acme.example',
       actor,
       roles: [],
@@ -246,7 +262,7 @@ describe('linkLoginToContact', () => {
     const r = recorder([[{ id: 'ct-1', roles: ['billing'] }]]);
 
     const result = await linkLoginToContact(r.exec, {
-      orgId: ORG_ID,
+      orgId: ORG_ID, createdVia: 'portal',
       email: 'known@acme.example',
       actor,
       roles: [],
@@ -262,7 +278,7 @@ describe('linkLoginToContact', () => {
     const r = recorder([[{ id: 'ct-1', roles: ['billing'] }]]);
 
     await linkLoginToContact(r.exec, {
-      orgId: ORG_ID,
+      orgId: ORG_ID, createdVia: 'portal',
       email: 'known@acme.example',
       actor,
       roles: ['portal'],
@@ -279,7 +295,7 @@ describe('linkLoginToContact', () => {
     // ticket history to whoever got the login.
     const r = recorder([[{ id: 'ct-a', roles: [] }, { id: 'ct-b', roles: [] }]]);
 
-    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'support@acme.example', actor });
+    const result = await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'support@acme.example', actor });
 
     expect(result).toEqual({ contactId: null, outcome: 'ambiguous' });
     expect(createContactMock).not.toHaveBeenCalled();
@@ -292,7 +308,7 @@ describe('linkLoginToContact', () => {
     const r = recorder([[]]);
     createContactMock.mockResolvedValueOnce({ id: 'ct-made' });
 
-    await linkLoginToContact(r.exec, { orgId: ORG_ID, email: 'sso@acme.example', actor: { userId: null } });
+    await linkLoginToContact(r.exec, { orgId: ORG_ID, createdVia: 'portal', email: 'sso@acme.example', actor: { userId: null } });
 
     expect(createContactMock.mock.calls[0]![2]).toEqual({ userId: null });
   });

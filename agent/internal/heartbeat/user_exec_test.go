@@ -317,7 +317,7 @@ func TestPendingPayloadCarriesUserScopeCoverage(t *testing.T) {
 
 			pendingErr, _ := h.sendPatchInventoryData(
 				[]map[string]any{{"name": "Chrome", "source": "third_party"}},
-				nil, "", true, []string{"third_party"},
+				nil, "", true, []string{"third_party"}, nil,
 			)
 			if pendingErr != nil {
 				t.Fatal(pendingErr)

@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 const m=vi.hoisted(()=>({ingest:vi.fn(),authIds:[] as string[]}));
 vi.mock('../../db',()=>({db:{select:()=>({from:()=>({where:()=>({limit:async()=>[{id:'11111111-1111-4111-8111-111111111111',orgId:'22222222-2222-4222-8222-222222222222'}]})})})}}));
 vi.mock('../../services/hardwareHealth/ingest',()=>({ingestHardwareHealthSnapshot:m.ingest,InvalidHardwareSnapshotError:class extends Error{constructor(public path:string){super(path);}}}));
-vi.mock('../../middleware/agentAuth',()=>({agentAuthMiddleware:async(c:any,next:any)=>{m.authIds.push(c.req.param('id'));c.set('agent',{role:'agent'});return next();}}));
+vi.mock('../../middleware/agentAuth',()=>({agentAuthMiddleware:async(c:any,next:any)=>{m.authIds.push(c.req.param('id'));c.set('agent',{role:'agent',deviceId:'device-1'});return next();}}));
 vi.mock('./download',async()=>({downloadRoutes:new (await import('hono')).Hono()}));
 vi.mock('./enrollment',async()=>({enrollmentRoutes:new (await import('hono')).Hono()}));
 vi.mock('./heartbeat',async()=>({heartbeatRoutes:new (await import('hono')).Hono()}));

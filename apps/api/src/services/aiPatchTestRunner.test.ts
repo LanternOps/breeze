@@ -16,6 +16,16 @@ describe('runWingetReleaseTest validation', () => {
     ).rejects.toBeInstanceOf(mod.ValidationError);
   });
 
+  // #14566 widened the winget id rule to allow "+" everywhere an id reaches
+  // the agent as an argv element. This runner puts the id into a remote shell
+  // command over SSH, so it keeps the narrower pattern on purpose.
+  it('refuses a "+" winget id the agent accepts (remote shell command)', async () => {
+    const mod = await import('./aiPatchTestRunner');
+    await expect(
+      mod.runWingetReleaseTest({ packageId: 'Notepad++.Notepad++', version: '8.7.1' })
+    ).rejects.toBeInstanceOf(mod.ValidationError);
+  });
+
   it('throws ValidationError for invalid version', async () => {
     const mod = await import('./aiPatchTestRunner');
     await expect(

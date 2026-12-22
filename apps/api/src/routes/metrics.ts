@@ -6,11 +6,11 @@
 
 import { Hono } from 'hono';
 import { routePath as honoRoutePath } from 'hono/route';
-import { avg, and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { Counter, Gauge, Histogram } from 'prom-client';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deviceMetrics, devices, metricRollups, recoveryReadiness as recoveryReadinessTable, remoteSessions } from '../db/schema';
+import { devices, recoveryReadiness as recoveryReadinessTable, remoteSessions } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../middleware/auth';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { metricsRegistry } from '../services/metricsRegistry';
@@ -38,6 +38,7 @@ import {
   recordBackupVerificationSkip,
   recordRestoreTimeout,
   setLowReadinessDevices,
+  recordBackupGcUnitMetric,
   setBackupMetricsRecorder,
 } from '../services/backupMetrics';
 import {
@@ -48,6 +49,7 @@ import {
 import {
   setAnomalyMetricsRecorder,
   type AuthenticatorL4Outcome,
+  AUTH_RATE_LIMITED_ROUTES,
 } from '../services/anomalyMetrics';
 import { authenticatorPlatformBoundBasisEnum } from '../db/schema/authenticatorDevices';
 import { setAuthTransitionMetricsRecorder } from '../services/authTransitionMetrics';
@@ -72,6 +74,13 @@ import { envFloat } from '../utils/envFloat';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { admissionRouteLabelOf } from '../services/safeRequestLabel';
 import { resolveAnalyticsDateWindow, resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import {
+  dailyRollupAverages,
+  openEndedTo,
+  rawDailyCpuRam,
+  scopeOrgIds,
+  type TenantScope,
+} from '../services/metricsStore';
 export {
   recordBackupCommandTimeout,
   recordBackupDispatchFailure,
@@ -331,7 +340,7 @@ const backupStorageSessionCallsTotal = new Counter({
 
 const backupStorageSessionObjectsTotal = new Counter({
   name: 'breeze_backup_storage_session_objects_total',
-  help: 'Presigned object URLs issued through storage sessions by session scope and method',
+  help: 'Presigned object URLs and HEAD metadata returned through storage sessions by session scope and method',
   labelNames: ['scope', 'method'] as const,
   registers: [register]
 });
@@ -394,8 +403,16 @@ const backupAttestationsTotal = new Counter({
 
 const backupSnapshotFileIndexTotal = new Counter({
   name: 'breeze_backup_snapshot_file_index_total',
-  help: 'Snapshot file index events: inline_dropped (a result arrived without its file list because it did not fit), hydration (a run building the index from the manifest ended) and statistics (a large publish refreshed the table\'s planner statistics), by outcome (dropped, complete, skipped, a failure code, or analyzed/busy/error)',
+  help: 'Snapshot file index events: inline_dropped (a result arrived without its file list because it did not fit), hydration (a run building the index from the manifest ended) statistics (a large publish refreshed the table\'s planner statistics) and publish (a hydration published its index, counting the rows it wrote), by outcome (dropped, complete, skipped, a failure code, analyzed/busy/error, or for publish the format: rows, delta, checkpoint)',
   labelNames: ['event', 'outcome'] as const,
+  registers: [register]
+});
+
+// 0.05 is the checkpoint rebase threshold: past it the publisher writes a new checkpoint.
+const backupSnapshotIndexDeltaRatio = new Histogram({
+  name: 'breeze_backup_snapshot_index_delta_ratio',
+  help: 'Per delta publish of the snapshot file index, (adds + tombstones) / checkpoint entries: how far a snapshot drifted from the checkpoint it diffs against',
+  buckets: [0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1],
   registers: [register]
 });
 
@@ -511,6 +528,16 @@ const failedLoginsTotal = new Counter({
   registers: [register]
 });
 
+// Sign-up and verify-email requests refused by their per-client limiter.
+// Kept apart from breeze_failed_logins_total: they are not login attempts and
+// must not page the failed-login alert.
+const authRateLimitedTotal = new Counter({
+  name: 'breeze_auth_rate_limited_total',
+  help: 'Sign-up and verify-email requests refused by the per-client limiter, by route',
+  labelNames: ['route'] as const,
+  registers: [register]
+});
+
 // #1374: the label sets are derived from the Drizzle enum (single source of
 // truth) rather than re-listed, so a new basis can never ship without its
 // zero-init series.
@@ -619,6 +646,15 @@ const supportCodeMissBudgetTripsTotal = new Counter({
   help: 'Times the deployment-wide Quick Support miss backstop was exhausted in a rolling window (broadly distributed attack; 429s all callers)',
   registers: [register]
 });
+// Refused lookups on the public caller-verification link card, by cause: the
+// source's request limit, the source's miss budget or the per-link limit. A
+// closed three-value label.
+const callerVerificationLinkRefusalsTotal = new Counter({
+  name: 'breeze_caller_verification_link_refusals_total',
+  help: 'Caller-verification link lookups answered 429, by reason (source_limit, source_budget, link_limit)',
+  labelNames: ['reason'] as const,
+  registers: [register]
+});
 
 // ── Runtime-extension request + job signals ──────────────────────────────────
 // Labels are restricted to the manifest-bounded closed sets `extension`,
@@ -705,6 +741,9 @@ function initializeMetricDefaults(): void {
   s1ActionDispatchTotal.labels('isolate', 'accepted').inc(0);
   s1ActionPollTransitionsTotal.labels('queued').inc(0);
   failedLoginsTotal.labels('invalid_password', 'redacted').inc(0);
+  for (const route of AUTH_RATE_LIMITED_ROUTES) {
+    authRateLimitedTotal.labels(route).inc(0);
+  }
   // #1374: zero-init EVERY basis x outcome series. An absent series is
   // indistinguishable from a scrape gap in Prometheus, and "no denials since
   // the flag flipped" is exactly the assertion this metric exists to support —
@@ -723,6 +762,9 @@ function initializeMetricDefaults(): void {
   supportCodeLookupMissesTotal.inc(0);
   supportCodeSourceBudgetTripsTotal.inc(0);
   supportCodeMissBudgetTripsTotal.inc(0);
+  callerVerificationLinkRefusalsTotal.labels('source_limit').inc(0);
+  callerVerificationLinkRefusalsTotal.labels('source_budget').inc(0);
+  callerVerificationLinkRefusalsTotal.labels('link_limit').inc(0);
   extensionRequestsTotal.labels('unknown', 'unknown').inc(0);
   extensionRequestErrorsTotal.labels('unknown', 'unknown').inc(0);
   extensionJobsTotal.labels('unknown', 'unknown').inc(0);
@@ -1032,7 +1074,7 @@ function recordStorageSessionCallMetric(scope: string, op: string, status: numbe
     .inc(safeCount);
 }
 
-const STORAGE_SESSION_OBJECT_METHODS = new Set(['GET', 'PUT', 'UPLOAD_PART']);
+const STORAGE_SESSION_OBJECT_METHODS = new Set(['GET', 'PUT', 'UPLOAD_PART', 'HEAD']);
 
 function recordStorageSessionObjectsMetric(scope: string, method: string, count = 1): void {
   const safeCount = safeMetricCount(count);
@@ -1069,6 +1111,11 @@ function recordSnapshotFileIndexMetric(event: string, outcome: string, count = 1
   backupSnapshotFileIndexTotal
     .labels(normalizeMetricLabel(event, 'unknown'), normalizeMetricLabel(outcome, 'unknown'))
     .inc(safeCount);
+}
+
+function recordSnapshotIndexDeltaRatioMetric(ratio: number): void {
+  if (!Number.isFinite(ratio) || ratio < 0) return;
+  backupSnapshotIndexDeltaRatio.observe(ratio);
 }
 
 function recordRestoreIntegrityMetric(commandType: string, status: string, reason: string, count = 1): void {
@@ -1283,6 +1330,7 @@ function bindMetricsRecorders(): void {
   });
 
   setBackupMetricsRecorder({
+    onGcUnit: recordBackupGcUnitMetric,
     onDispatchFailure: recordBackupDispatchFailureMetric,
     onVerificationSkip: recordBackupVerificationSkipMetric,
     onRestoreTimeout: recordRestoreTimeoutMetric,
@@ -1302,6 +1350,7 @@ function bindMetricsRecorders(): void {
     onSnapshotPublishRefused: recordSnapshotPublishRefusedMetric,
     onRestoreIntegrity: recordRestoreIntegrityMetric,
     onSnapshotFileIndex: recordSnapshotFileIndexMetric,
+    onSnapshotIndexDeltaRatio: recordSnapshotIndexDeltaRatioMetric,
   });
 
   setAnomalyMetricsRecorder({
@@ -1309,6 +1358,7 @@ function bindMetricsRecorders(): void {
     onAgentEnrollment: recordAgentEnrollmentMetric,
     onCommandDispatch: recordCommandDispatchMetric,
     onAuthenticatorL4Basis: recordAuthenticatorL4BasisMetric,
+    onAuthRateLimited: (route) => authRateLimitedTotal.labels(route).inc(),
   });
 
   setAuthTransitionMetricsRecorder({
@@ -1331,6 +1381,7 @@ function bindMetricsRecorders(): void {
     onMiss: () => supportCodeLookupMissesTotal.inc(),
     onSourceBudgetTrip: () => supportCodeSourceBudgetTripsTotal.inc(),
     onGlobalBudgetTrip: () => supportCodeMissBudgetTripsTotal.inc(),
+    onCallerVerificationRefusal: (reason) => callerVerificationLinkRefusalsTotal.labels(reason).inc(),
   });
 
   setExtensionMetricsRecorder({
@@ -1743,7 +1794,6 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
   if (!orgScope.ok) {
     return c.json({ error: orgScope.error }, orgScope.status);
   }
-  const orgCondition = orgScope.orgCondition(devices.orgId);
   // Custom range (`startDate`/`endDate`) wins over the `range` preset (#9649).
   const dateWindow = resolveAnalyticsDateWindow(
     { range: c.req.query('range'), startDate: c.req.query('startDate'), endDate: c.req.query('endDate') },
@@ -1755,27 +1805,12 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
   const { since, until } = dateWindow;
 
   try {
-    const rollupOrgCondition = orgScope.orgCondition(metricRollups.orgId);
-    const rollupCondition = and(
-      eq(metricRollups.sourceTable, 'device_metrics'),
-      eq(metricRollups.bucketSeconds, 86400),
-      inArray(metricRollups.metricName, ['cpu_percent', 'ram_percent']),
-      gte(metricRollups.bucketStart, since),
-      ...(until ? [lt(metricRollups.bucketStart, until)] : []),
-      sql`${metricRollups.sampleCount} > 0`,
-      sql`${metricRollups.avgValue} IS NOT NULL`,
-      ...(rollupOrgCondition ? [rollupOrgCondition] : [])
-    );
-    const rollupRows = await db
-      .select({
-        bucket: metricRollups.bucketStart,
-        metricName: metricRollups.metricName,
-        value: sql<number>`sum(${metricRollups.avgValue} * ${metricRollups.sampleCount}) / nullif(sum(${metricRollups.sampleCount}), 0)`
-      })
-      .from(metricRollups)
-      .where(rollupCondition)
-      .groupBy(metricRollups.bucketStart, metricRollups.metricName)
-      .orderBy(metricRollups.bucketStart);
+    // The selected org (`?orgId=`) only narrows the token's reach.
+    const orgIds = await scopeOrgIds(auth, orgScope.orgId);
+    if (orgIds.length === 0) return c.json([]);
+    const scope: TenantScope = { orgIds };
+    const window = { from: since, to: until ?? openEndedTo() };
+    const rollupRows = await dailyRollupAverages(scope, window, ['cpu_percent', 'ram_percent']);
 
     if (rollupRows.length > 0) {
       const byBucket = new Map<string, { timestamp: string; cpu: number; memory: number }>();
@@ -1792,22 +1827,7 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
       return c.json(Array.from(byBucket.values()));
     }
 
-    const trendsCondition = and(
-      gte(deviceMetrics.timestamp, since),
-      ...(until ? [lt(deviceMetrics.timestamp, until)] : []),
-      ...(orgCondition ? [orgCondition] : [])
-    );
-    const rows = await db
-      .select({
-        bucket: sql<string>`date_trunc('day', ${deviceMetrics.timestamp})`.as('bucket'),
-        cpu: avg(deviceMetrics.cpuPercent).as('cpu'),
-        memory: avg(deviceMetrics.ramPercent).as('memory')
-      })
-      .from(deviceMetrics)
-      .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-      .where(trendsCondition)
-      .groupBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`)
-      .orderBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`);
+    const rows = await rawDailyCpuRam(scope, window);
 
     if (rows.length > 0) {
       return c.json(

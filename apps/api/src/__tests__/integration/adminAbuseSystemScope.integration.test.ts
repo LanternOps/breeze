@@ -247,6 +247,15 @@ describe('platform admin with a partner-scoped request context acting on another
   it('POST /admin/partners/:id/suspend-for-abuse suspends partner B', async () => {
     const s = await seed({ platformAdmin: true });
     const app = await buildApp();
+    // An enrollment key and an outstanding installer token in partner B's org.
+    await getTestDb().execute(sql`
+      WITH k AS (
+        INSERT INTO enrollment_keys (org_id, name, key, expires_at)
+        VALUES (${s.orgB.id}::uuid, 'abuse key', ${`abuse-${s.orgB.id}`}, now() + interval '30 days')
+        RETURNING id, org_id
+      )
+      INSERT INTO installer_bootstrap_tokens (token_hash, org_id, parent_enrollment_key_id, max_usage, created_at, expires_at)
+      SELECT ${`abuse-token-${s.orgB.id}`}, k.org_id, k.id, 1, now() - interval '1 day', now() + interval '5 days' FROM k`);
 
     const res = await app.request(
       `/admin/partners/${s.partnerB.id}/suspend-for-abuse`,
@@ -275,6 +284,15 @@ describe('platform admin with a partner-scoped request context acting on another
       .from(auditLogs)
       .where(and(eq(auditLogs.action, 'partner.suspended_for_abuse'), eq(auditLogs.resourceId, s.partnerB.id)));
     expect(audit?.actorId).toBe(s.caller.id);
+    // The org's installer tokens and enrollment keys are expired with it, and
+    // the response counts them.
+    expect(body).toMatchObject({ enrollmentKeyCount: 1, installerTokenCount: 1 });
+    const credentials = (await getTestDb().execute(sql`
+      SELECT
+        (SELECT bool_and(expires_at <= (now() AT TIME ZONE 'UTC')) FROM enrollment_keys WHERE org_id = ${s.orgB.id}::uuid) AS keys_expired,
+        (SELECT bool_and(expires_at <= now()) FROM installer_bootstrap_tokens WHERE org_id = ${s.orgB.id}::uuid) AS tokens_expired`,
+    )) as unknown as Array<{ keys_expired: boolean; tokens_expired: boolean }>;
+    expect(credentials[0]).toEqual({ keys_expired: true, tokens_expired: true });
     // The caller's own partner is untouched.
     expect(await partnerStatus(s.partnerA.id)).toBe('active');
     expectRequestScopeUnchanged();

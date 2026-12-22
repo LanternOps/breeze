@@ -121,8 +121,11 @@ describe('a job that names its patches is judged under the device\'s live policy
       })
       .returning();
     if (!patch) throw new Error('patch fixture insert failed');
+    // The device's own classification: the shared row's is not read on Windows
+    // Update rows (services/patchSeverityOverlay.ts).
     await getTestDb().insert(devicePatches).values({
       deviceId, patchId: patch.id, orgId: env.organization.id, status: 'pending',
+      reportedSeverity: patch.severity, reportedCategory: patch.category,
     });
     return patch;
   }
@@ -322,6 +325,7 @@ describe('a job that names its patches is judged under the device\'s live policy
     const device2 = await makeDevice();
     await getTestDb().insert(devicePatches).values({
       deviceId: device2.id, patchId: ringScoped.id, orgId: env.organization.id, status: 'pending',
+      reportedSeverity: ringScoped.severity, reportedCategory: ringScoped.category,
     });
     const refused = await makeAiJob([ringScoped.id], [device2.id]);
     expect((await dispatchDevice(refused.id, device2.id)).kind).toBe('skipped');

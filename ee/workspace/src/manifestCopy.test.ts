@@ -9,8 +9,12 @@ describe('manifest copy vs identity', () => {
   it('keeps the technical identity unchanged', () => {
     expect(manifest.name).toBe('workspace');
     expect(manifest.routeNamespace).toBe('workspace');
-    for (const page of manifest.web.pages) expect(page.path).toMatch(/^\/extensions\/workspace\//);
-    for (const nav of manifest.web.navigation) expect(nav.path).toMatch(/^\/extensions\/workspace\//);
+    // Page and navigation paths are relative to the extension (#13372): the
+    // host serves `/sources` at `/extensions/workspace/sources`.
+    for (const { path } of [...manifest.web.pages, ...manifest.web.navigation]) {
+      expect(path.startsWith('/')).toBe(true);
+      expect(path.split('/')[1]).not.toBe('extensions');
+    }
   });
 
   it('labels navigation entries as Knowledge', () => {

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import { aiTools } from '../aiToolNames';
 import '../aiTools'; // populates the registry
 import { TOOL_TIERS } from '../aiAgentSdkTools';
@@ -13,6 +14,16 @@ import {
 } from './agentToolCatalog';
 
 const capabilityIds = new Set(AGENT_CAPABILITIES.map((c) => c.id));
+
+// The classification pinned here covers every registered tool. Tools owned by a hidden feature
+// (feature maturity registry) leave these lists until previewed; aiToolFeatureMaturity.contract.test.ts
+// covers that, so this file previews every hidden feature.
+beforeAll(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('agentToolCatalog contract', () => {
   it('maps EVERY registered headless tool to a capability, and nothing else', () => {
@@ -269,7 +280,7 @@ describe('W06 PSA configuration and ticket ops in the agent catalog (#6776)', ()
 // Their tier-3 actions still become proposals for a human (none is
 // policy-decidable), and manage_tags add/remove stay human-only (QV2).
 const W02_AGENT_REACHABLE = [
-  'manage_tickets', 'manage_quotes', 'manage_billing_catalog', 'manage_saved_filters',
+  'manage_tickets', 'manage_quotes', 'manage_billing_catalog',
   'manage_tags', 'manage_notification_channels', 'test_webhook',
 ] as const;
 

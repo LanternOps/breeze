@@ -20,6 +20,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/netcache"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/systemrestore"
 	"github.com/breeze-rmm/agent/internal/wire"
@@ -68,6 +69,13 @@ type Config struct {
 	// dial. nil means defaultStartDialWindow (10 s); a value is clamped to
 	// [0, 10 s]. Tests that start a client set it to 0.
 	StartDialWindow *time.Duration
+	// Parked is the process's holding-area state (#8318 D-1a). While it
+	// reads parked the loop does not dial: it waits for the state to change
+	// (and redials at once when the device is assigned), probing once every
+	// parkedProbeInterval. A refused upgrade that names
+	// device_pending_assignment is reported into it. Nil keeps the old
+	// behaviour.
+	Parked *parked.State
 }
 
 // Command represents a command received via WebSocket
@@ -75,6 +83,9 @@ type Command struct {
 	ID      string         `json:"id"`
 	Type    string         `json:"type"`
 	Payload map[string]any `json:"payload"`
+	// RedeliveryOf is set only on a reconcile re-send (#14621): the requestId
+	// of the request in which this agent answered that it never accepted ID.
+	RedeliveryOf string `json:"redeliveryOf,omitempty"`
 }
 
 // CommandResult is the WS wire form of a command execution result.
@@ -123,6 +134,9 @@ type CommandHandler func(cmd Command) CommandResult
 
 // Client manages the WebSocket connection to the server
 type Client struct {
+	// BeginBackupStartup shares the first-contact backup report with HTTP.
+	BeginBackupStartup func(context.Context, http.Header) func(bool)
+
 	config               *Config
 	serverURLMu          sync.RWMutex
 	tlsConfigMu          sync.RWMutex
@@ -539,6 +553,9 @@ func (c *Client) connect() error {
 		return fmt.Errorf("auth token is nil or zeroed — cannot connect")
 	}
 
+	// Warn-only (#12729): the dial below is unchanged either way.
+	warnPlaintextDial(wsURL)
+
 	dialer := c.newDialer()
 	headers := http.Header{
 		"Authorization": {"Bearer " + c.config.AuthToken.Reveal()},
@@ -560,7 +577,17 @@ func (c *Client) connect() error {
 		case <-dialCtx.Done():
 		}
 	}()
+	var finishStartup func(bool)
+	if c.BeginBackupStartup != nil {
+		finishStartup = c.BeginBackupStartup(dialCtx, headers)
+		if finishStartup == nil && dialCtx.Err() != nil {
+			return dialCtx.Err()
+		}
+	}
 	conn, resp, err := dialer.DialContext(dialCtx, wsURL, headers)
+	if finishStartup != nil {
+		finishStartup(err == nil)
+	}
 	if err != nil {
 		// gorilla also returns the response for a 101 with malformed
 		// handshake headers; that is not a refusal.
@@ -641,12 +668,21 @@ func (c *Client) reconnectLoop() {
 		if c.stopped() {
 			return
 		}
+		if !c.waitWhileParked() {
+			return
+		}
 
 		var sleep time.Duration
 		c.drain = drainHint{} // a hint belongs to one socket
 		if err := c.connect(); err != nil {
 			if c.stopped() {
 				return // a dial cancelled or discarded by Stop is not a failure
+			}
+			if c.notePendingAssignment(err) {
+				// Expected while parked: the loop top waits for assignment.
+				// Entering the state logged once; no per-attempt warning.
+				log.Debug("upgrade refused: device awaiting assignment")
+				continue
 			}
 			sleep = backoff.afterDialFailure(err)
 			log.Warn("connection failed", "error", err.Error(), "retryIn", sleep)
@@ -1085,10 +1121,11 @@ func (c *Client) processCommand(cmd Command) {
 	result.CommandID = cmd.ID
 
 	// #11154: another process owns this result (the Windows self_uninstall
-	// helper). Not sent, not outboxed, and not handed off: the heartbeat keeps
-	// the command's journal entry for a restart to report.
+	// helper, or for a vendor update run the next agent start, #14818). Not
+	// sent, not outboxed, and not handed off: the heartbeat keeps the command's
+	// journal entry for a restart to report.
 	if result.Status == wire.ResultStatusHandedOff {
-		log.Info("command result handed to another process; not sending it", "commandId", cmd.ID, "commandType", cmd.Type)
+		log.Info("command result is reported separately; not sending one now", "commandId", cmd.ID, "commandType", cmd.Type)
 		return
 	}
 

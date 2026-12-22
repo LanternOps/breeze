@@ -17,7 +17,7 @@ Open a device's **Hardware** tab and find **Storage & RAID**. It shows controlle
 
 Breeze detects installed tools and reads their output. It never downloads or bundles vendor utilities, changes controller configuration, starts a rebuild or clears a foreign configuration. Collection works on supported Windows and Linux hosts with an agent; it is capability-detected rather than restricted to devices classified as servers. macOS and agentless hypervisors are outside this feature.
 
-The device list has an optional **Hardware** column. Enable it in the column picker for the rollup pill and component-count tooltip. To filter on it, use **Add filter → Hardware Health** in the device filter bar (values `ok`, `warning`, `critical`, `unknown`); the same field works in saved filters and dynamic groups, and group membership re-evaluates when a device's rollup changes. A dash means no rollup has been received; it is distinct from an observed Unknown rollup, and such devices match no Hardware Health value.
+The device list has an optional **Hardware** column. Enable it in the column picker for the rollup pill and component-count tooltip. To filter on it, use **Add filter → Hardware Health** in the device filter bar (values `ok`, `warning`, `critical`, `unknown`). To keep the filter, open the **Groups** menu on the Devices list and select **Save as group** to save it as a dynamic device group (see [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group)); group membership re-evaluates when a device's rollup changes. A dash means no rollup has been received; it is distinct from an observed Unknown rollup, and such devices match no Hardware Health value.
 
 ## Supported tools
 
@@ -45,6 +45,8 @@ The device list has an optional **Hardware** column. Enable it in the column pic
 </Aside>
 
 The Broadcom-family preference is **storcli → perccli → MegaCli**. Dell OMSA storage is used only when none of those is installed. HPE ssacli and Microchip arcconf run independently when present. The footer identifies superseded tools so installed-but-unused does not look like a failure.
+
+On Windows, agent 0.133.0 and later read `omreport`, `megacli`, `ssacli` and `arcconf` output correctly. Earlier agents could drop whole sections of it (for example, every virtual disk and battery from `omreport` on a server with more than one controller) and report the source as unrecognized or incomplete output.
 
 Management-controller address/firmware collection is available through installed `ipmitool`, `racadm` or `hponcfg` tools. The Hardware tab’s **Management controller** card shows the in-band address, MAC, vendor and firmware, collected at most daily, and links to the matching discovered asset when there is one. Chassis sensors, SEL ingestion and out-of-band Redfish/SNMP monitoring remain outside this feature.
 
@@ -103,7 +105,7 @@ The editor also offers the `hardware_health` kind for custom monitors. A rebuild
 
 Alerts are **per component**: two failing disk slots produce two alerts and notifications. Recovery resolves each subject independently when auto-resolve is enabled and enough recovery snapshots have arrived. Device automation responses run at most once for the shared monitor/device incident.
 
-A degraded virtual disk is critical; **rebuilding is warning**. A critical array alert may therefore recover after enough rebuilding observations rather than waiting for optimal. Unknown, stale, disabled or unavailable evidence is not recovery: **unknown does not resolve** an existing alert. Brief one-poll failures or recoveries do not satisfy the consecutive-snapshot threshold.
+A degraded virtual disk is critical; **rebuilding is warning**. A **missing** cache battery is a warning (v0.133.0; earlier releases rated it critical), and a failed one stays critical. A critical array alert may therefore recover after enough rebuilding observations rather than waiting for optimal. Unknown, stale, disabled or unavailable evidence is not recovery: **unknown does not resolve** an existing alert. Brief one-poll failures or recoveries do not satisfy the consecutive-snapshot threshold.
 
 Rows absent from a complete successful source report turn stale. Rows older than three times their source tier's interval also show “not seen since”, even when the source never produced a complete report proving removal. Both are greyed in the Hardware tab. Stale component rows remain for seven days; event history is retained for 180 days, with the latest 50 shown on the tab.
 

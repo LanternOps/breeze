@@ -1,6 +1,8 @@
 /**
  * Notification and session history targets (#4342 W5). Each is REPORT-ONLY
- * until its own `<NAME>_RETENTION_ENFORCE=true`.
+ * until its own `<NAME>_RETENTION_ENFORCE=true`, except read notifications,
+ * which ENFORCE by default (`USER_NOTIFICATION_READ_RETENTION_ENFORCE=false`
+ * opts out).
  *
  * user_notifications (two targets, one metric each)
  *   - read: a read notification goes `read_at` + 90 d.
@@ -40,7 +42,7 @@ const AUTH_SESSION_MAX_DAYS = 365;
 const MAX_DAYS = 1095;
 
 const USER_NOTIFICATION_READ_DAYS = resolveRetentionDays(process.env.USER_NOTIFICATION_READ_RETENTION_DAYS, 90, READ_NOTIFICATION_MAX_DAYS, LOG_PREFIX);
-const USER_NOTIFICATION_READ_ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'USER_NOTIFICATION_READ_RETENTION_ENFORCE', false);
+const USER_NOTIFICATION_READ_ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'USER_NOTIFICATION_READ_RETENTION_ENFORCE', true);
 const USER_NOTIFICATION_DAYS = resolveRetentionDays(process.env.USER_NOTIFICATION_RETENTION_DAYS, 365, MAX_DAYS, LOG_PREFIX);
 const USER_NOTIFICATION_ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'USER_NOTIFICATION_RETENTION_ENFORCE', false);
 const REMOTE_SESSION_DAYS = resolveRetentionDays(process.env.REMOTE_SESSION_RETENTION_DAYS, 365, MAX_DAYS, LOG_PREFIX);

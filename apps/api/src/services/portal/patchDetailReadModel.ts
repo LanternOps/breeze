@@ -5,6 +5,7 @@ import {
   AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL,
   EFFECTIVE_PATCH_SEVERITY_SQL,
 } from '../patchSeverityOverlay';
+import { EFFECTIVE_PATCH_TITLE_SQL, EFFECTIVE_PATCH_VERSION_SQL } from '../patchReportedAttributes';
 
 // W05 (#7735): closed patch projection; the organization comes from portalAuth.
 // 'missing' is a tombstone (not a pending patch) and 'skipped' is policy noise,
@@ -84,9 +85,10 @@ export async function patchDetailSummary(orgId: string, args: PageArgs) {
       .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
       .where(orgCondition(orgId)),
     db.select({
-      title: patches.title,
+      // The org's own devices' reports (services/patchReportedAttributes.ts).
+      title: sql<string>`MAX(${EFFECTIVE_PATCH_TITLE_SQL})`,
       severity: AGGREGATED_EFFECTIVE_PATCH_SEVERITY_SQL,
-      version: patches.version,
+      version: sql<string | null>`MAX(${EFFECTIVE_PATCH_VERSION_SQL})`,
       kbArticleUrl: patches.kbArticleUrl,
       pendingDevices: countWhere('pending'),
       failedDevices: countWhere('failed'),
@@ -124,9 +126,9 @@ export async function patchDetailDevicePage(orgId: string, deviceId: string, arg
     db.select({ total: sql<number>`count(*)::int` }).from(devicePatches)
       .innerJoin(devices, eq(devices.id, devicePatches.deviceId)).where(condition),
     db.select({
-      title: patches.title,
+      title: EFFECTIVE_PATCH_TITLE_SQL,
       severity: EFFECTIVE_PATCH_SEVERITY_SQL,
-      version: patches.version,
+      version: EFFECTIVE_PATCH_VERSION_SQL,
       kbArticleUrl: patches.kbArticleUrl,
       status: devicePatches.status,
       installedAt: devicePatches.installedAt,

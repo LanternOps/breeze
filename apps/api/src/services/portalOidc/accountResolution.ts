@@ -44,6 +44,7 @@ import {
 } from '../portalAccountState';
 import { isSignInMethodAllowed, resolvePortalAccessPolicy } from '../portalAccessPolicy';
 import { createIdentityOnlyAccount } from '../portalIdentityAccounts';
+import { LOGIN_SELF_PROVISIONED_ADDRESS } from '../contacts/types';
 import {
   findPortalUserIdByEntraIdentity,
   findPortalUserIdByIdentity,
@@ -421,10 +422,6 @@ async function resolveKnownIdentity(r: Resolution): Promise<PortalOidcSignInOutc
 
 /** Step 2: an invitation-bound sign-in activates the invited account and links the identity. */
 async function acceptInvite(r: Resolution, inviteTokenHash: string): Promise<PortalOidcSignInOutcome> {
-  // D11: a conflict that is knowable before consumption never spends the invite
-  // (Entra: a login holding the key on the legacy columns; see the adapter).
-  if (await r.adapter.legacyKeyHeld(r.identity)) return denied('identity_conflict', r.orgId);
-
   const consumed = await r.inviteConsumer(inviteTokenHash);
   if (!consumed || consumed.orgId !== r.orgId) return denied('invite_invalid', r.orgId);
 
@@ -539,6 +536,9 @@ async function resolveNewPerson(r: Resolution): Promise<PortalOidcSignInOutcome>
           actorUserId: null,
           writer: 'sso_instant',
           now: r.now,
+          // The address is the signing-in identity's own verified email, not one
+          // an org editor chose, so the series recipient-growth check does not apply.
+          seriesRecipientGrowth: LOGIN_SELF_PROVISIONED_ADDRESS,
         });
         // The writer may have linked a contact and inserted the login: roll back.
         if (outcome.kind === 'identity_linked') throw new ResolutionRefusal('identity_conflict');

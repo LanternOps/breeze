@@ -37,9 +37,10 @@ import {
 } from '../services/discoveredAssetClassification';
 import type { discoveredAssetTypeEnum } from '../db/schema';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
-import { buildEventFingerprint, normalizeBaselineScanSchedule } from '../services/networkBaseline';
+import { buildEventFingerprint, compareBaselineScan, normalizeBaselineScanSchedule } from '../services/networkBaseline';
 import { linkBmcAssetFromAgentReport, normalizeBmcMac } from '../services/discovery/agentReportedBmcLink';
 import { reconcilePlacementOnLinkOrThrow } from '../services/assetPlacement';
+import { lockDeviceBeforeLinkedAsset } from '../services/deviceAssetLockOrder';
 import { captureException } from '../services/sentry';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
@@ -60,10 +61,11 @@ import {
   rankDiscoveryAgentCandidates,
   resolvePinnedDiscoveryAgent,
 } from './discoveryAgentSelection';
-import { prepareDiscoveryTopologyDispatch, type DiscoveryTopologyCommandBlock } from '../services/topology/discoveryDispatch';
+import { prepareDiscoveryTopologyDispatch, readDiscoveryJobTargets, type DiscoveryTopologyCommandBlock } from '../services/topology/discoveryDispatch';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import type { DiscoveryJobError, ExpectedNetwork, IneligibleReason, VerifiedNetwork } from '@breeze/shared';
 import { lockSitesForNetworkGate } from '../services/learnedNetworks/siteLock';
+import { buildAgentTenantActivePredicate, getAgentTenantState } from '../services/tenantStatus';
 import { evaluateDiscoveryGate, gateProfileFromRow } from '../services/learnedNetworks/gate';
 import {
   explainGuardedAgent, explainNoEligibleAgent, loadEligibleGuardedAgents,
@@ -449,7 +451,13 @@ async function expireStaleRunningJobs(): Promise<number> {
         errors: { message: 'Job timed out after 15 minutes without completing' },
         updatedAt: new Date()
       })
-      .where(eq(discoveryJobs.id, job.id));
+      // Re-tested in the write: a job that completed, was cancelled or was
+      // refreshed after the read above keeps what that writer set.
+      .where(and(
+        eq(discoveryJobs.id, job.id),
+        eq(discoveryJobs.status, 'running'),
+        sql`${discoveryJobs.updatedAt} < ${staleThreshold.toISOString()}::timestamptz`
+      ));
   }
 
   console.warn(`[DiscoveryWorker] Expired ${staleJobs.length} stale running job(s)`);
@@ -570,7 +578,8 @@ async function processScheduleProfiles(): Promise<{ enqueued: number }> {
       schedule: discoveryProfiles.schedule
     })
     .from(discoveryProfiles)
-    .where(eq(discoveryProfiles.enabled, true));
+    // No new scheduled scans for an org or partner that is not active.
+    .where(and(eq(discoveryProfiles.enabled, true), buildAgentTenantActivePredicate(discoveryProfiles.orgId)));
 
   if (profiles.length === 0) return { enqueued: 0 };
 
@@ -1014,6 +1023,18 @@ async function processDispatchScan(data: DispatchScanJobData): Promise<{
     `[DiscoveryWorker] Selected agent ${agentId} (${chosen.label}) for job ${data.jobId} (profile=${data.profileId}, org=${inputs.job.orgId}, site=${inputs.job.siteId}, source=${selectionSource}${requestedAgentId ? `, requestedAgent=${requestedAgentId}` : ''})`
   );
 
+  // Every source of this job (profile scheduler, baseline scheduler, the
+  // undispatched-job sweep, the scan route, a job queued before a status
+  // change) passes here: run only for an active org under an active partner.
+  // The job is failed so the sweep does not send it again.
+  if ((await getAgentTenantState(inputs.job.orgId)) !== 'active') {
+    console.warn(`[DiscoveryWorker] Not sending job ${data.jobId}: org ${inputs.job.orgId} is not active`);
+    await runWithSystemDbAccess(() =>
+      markJobFailed(data.jobId, 'The organization is not active, so the scan was not run.')
+    );
+    return { dispatched: false, agentId: null, durationMs: Date.now() - startTime };
+  }
+
   // Phase 3 — re-decide and record the attempt ('running', its agent and the
   // network_dispatch record) in one short system context, BEFORE the send. A
   // job recorded here whose send never completes is failed by the 15-minute
@@ -1164,95 +1185,94 @@ export function buildMonitoredAssetConditions(
  * Process discovery results — upsert discovered assets
  */
 /** The baseline whose comparison a stored scan owes: the one whose `lastScanJobId` is still this job. */
-type BaselineComparisonTarget = { baselineId: string; orgId: string; siteId: string };
+type BaselineComparisonTarget = { baselineId: string; orgId: string; siteId: string; lastScanAt: Date | null };
 
 async function loadBaselineComparisonTarget(jobId: string): Promise<BaselineComparisonTarget | undefined> {
   const [baseline] = await db
     .select({
       id: networkBaselines.id,
       orgId: networkBaselines.orgId,
-      siteId: networkBaselines.siteId
+      siteId: networkBaselines.siteId,
+      lastScanAt: networkBaselines.lastScanAt
     })
     .from(networkBaselines)
     .where(eq(networkBaselines.lastScanJobId, jobId))
     .limit(1);
-  return baseline ? { baselineId: baseline.id, orgId: baseline.orgId, siteId: baseline.siteId } : undefined;
+  return baseline
+    ? { baselineId: baseline.id, orgId: baseline.orgId, siteId: baseline.siteId, lastScanAt: baseline.lastScanAt ?? null }
+    : undefined;
 }
 
 /**
- * The process-results job (#12502): stores the scan in one system transaction (under the shared site lock), then,
- * after that transaction has committed, enqueues the baseline comparison it owes. A failed enqueue throws so
- * BullMQ retries the job; the retry finds the discovery job `completed`, stores nothing again, and only delivers
- * the comparison with the hosts this job data carries.
+ * The process-results job (#12502): stores the scan, and compares it with the baseline it was run for, in one
+ * system transaction under the shared site lock. No queue I/O follows the commit.
  */
 async function processResultsJob(data: ProcessResultsJobData): Promise<{
   newAssets: number;
   updatedAssets: number;
   durationMs: number;
 }> {
-  const { baselineComparison, ...result } = await runWithSystemDbAccess(() => processResults(data));
-  if (baselineComparison) {
-    try {
-      const { enqueueBaselineComparison } = await import('./networkBaselineWorker');
-      await enqueueBaselineComparison(
-        baselineComparison.baselineId,
-        data.jobId,
-        baselineComparison.orgId,
-        baselineComparison.siteId,
-        data.hosts
-      );
-    } catch (error) {
-      console.error(
-        `[DiscoveryWorker] Failed to enqueue baseline comparison for baseline=${baselineComparison.baselineId} job=${data.jobId}:`,
-        error instanceof Error ? error.message : error
-      );
-      throw error; // Let BullMQ retry; the retry only delivers the comparison
-    }
-  }
-  return result;
+  return runWithSystemDbAccess(() => processResults(data));
 }
 
 /**
- * The storing transaction of a process-results job. Runs inside the caller's DB context and does no queue I/O:
- * it returns the baseline comparison the scan owes, which `processResultsJob` enqueues after commit (#12502).
+ * The storing transaction of a process-results job. Runs inside the caller's DB context and does no queue I/O.
+ * The baseline comparison the scan owes runs at the end, in the same transaction (`compareOwedBaseline`).
  */
 export async function processResults(data: ProcessResultsJobData): Promise<{
   newAssets: number;
   updatedAssets: number;
   durationMs: number;
-  baselineComparison?: BaselineComparisonTarget;
 }> {
   const startTime = Date.now();
 
-  // Check if job was cancelled before processing results
+  // The job row, not the queue payload, says which org, site and profile a result belongs to. Both result paths
+  // enqueue the row's own values, so a payload that names a missing job or disagrees with the row is not one of
+  // them: it is dropped without touching the job, which stays the row's honest result path to settle.
   const [currentJob] = await db
     .select({
       status: discoveryJobs.status,
+      orgId: discoveryJobs.orgId,
       siteId: discoveryJobs.siteId,
       profileId: discoveryJobs.profileId,
       networkDispatch: discoveryJobs.networkDispatch,
+      topologyDispatch: discoveryJobs.topologyDispatch,
+      completedAt: discoveryJobs.completedAt,
     })
     .from(discoveryJobs)
     .where(eq(discoveryJobs.id, data.jobId))
     .limit(1);
 
-  if (currentJob?.status === 'cancelled') {
+  if (!currentJob) {
+    console.warn(`[DiscoveryWorker] Discarding results for job ${data.jobId}: no such discovery job`);
+    return { newAssets: 0, updatedAssets: 0, durationMs: Date.now() - startTime };
+  }
+
+  if (currentJob.status === 'cancelled') {
     console.log(`[DiscoveryWorker] Job ${data.jobId} was cancelled — skipping result processing`);
     return { newAssets: 0, updatedAssets: 0, durationMs: Date.now() - startTime };
   }
 
-  // A retry after the comparison enqueue failed (#12502): the scan was stored and the job completed in an
-  // earlier attempt. Store nothing again, and do not verify again (a later assignment change must not stop the
-  // comparison of a scan already stored); only report the comparison still owed. If the baseline has moved on
-  // to a newer scan, that scan delivers its own comparison and nothing is owed here.
-  if (currentJob?.status === 'completed') {
-    console.log(`[DiscoveryWorker] Job ${data.jobId} already completed — delivering only the baseline comparison`);
-    return {
-      newAssets: 0,
-      updatedAssets: 0,
-      durationMs: Date.now() - startTime,
-      baselineComparison: await loadBaselineComparisonTarget(data.jobId),
-    };
+  if (
+    currentJob.orgId !== data.orgId
+    || currentJob.siteId !== data.siteId
+    || (data.profileId !== undefined && data.profileId !== currentJob.profileId)
+  ) {
+    console.warn(
+      `[DiscoveryWorker] Discarding results for job ${data.jobId}: the result names org ${data.orgId}, site ${data.siteId}`
+      + ` but the job belongs to org ${currentJob.orgId}, site ${currentJob.siteId}`
+    );
+    return { newAssets: 0, updatedAssets: 0, durationMs: Date.now() - startTime };
+  }
+
+  // A redelivered job whose scan is already stored. Its comparison committed with it, so nothing is owed,
+  // unless an earlier release stored the scan and then failed to queue its comparison (it retried the whole job):
+  // the baseline that launched the scan has then not been compared since the scan completed. Compared once here,
+  // reporting no disappeared device, since a later scan may have re-stamped the rows read as this scan's hosts.
+  if (currentJob.status === 'completed') {
+    await compareOwedBaseline(data.jobId, { completedAt: currentJob.completedAt ?? null });
+    console.log(`[DiscoveryWorker] Job ${data.jobId} already completed — nothing to store`);
+    return { newAssets: 0, updatedAssets: 0, durationMs: Date.now() - startTime };
   }
 
   // Learned networks (#12369 spec §8.4): verify again in the storing
@@ -1260,13 +1280,13 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
   // so a result admitted under an older assignment cannot write anything the
   // current state does not allow. Uncaught on purpose: a failed read fails the
   // transaction rather than being caught next to a later write.
-  const resultSiteId = currentJob?.siteId ?? data.siteId;
+  const resultSiteId = currentJob.siteId;
   await lockSitesForNetworkGate([resultSiteId], 'shared');
   const verification = await verifyDiscoveryResult({
-    orgId: data.orgId,
+    orgId: currentJob.orgId,
     siteId: resultSiteId,
-    profileId: currentJob?.profileId ?? data.profileId ?? null,
-    attempt: attemptFromRecord(currentJob?.networkDispatch ?? null),
+    profileId: currentJob.profileId,
+    attempt: attemptFromRecord(currentJob.networkDispatch ?? null),
     verifiedNetwork: data.verifiedNetwork,
   });
   if (!verification.ok) {
@@ -1448,6 +1468,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
         detectedTypeSource: discoveredAssets.detectedTypeSource,
         autoLinkSuppressedAt: discoveredAssets.autoLinkSuppressedAt,
         linkSource: discoveredAssets.linkSource,
+        linkedDeviceId: discoveredAssets.linkedDeviceId,
         lastNetworkId: discoveredAssets.lastNetworkId,
         lastSeenAt: discoveredAssets.lastSeenAt
       })
@@ -1516,6 +1537,9 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
 
     let upsertedAssetId: string | null = null;
     let alreadyLinked = false;
+    // Set when the asset was linked to a device this transaction does not hold
+    // between the unlocked read and the asset write (see linkedDeviceHeld).
+    let linkMadeInWindow = false;
     let autoLinkedDeviceId: string | null = null;
     let bmcIdentityMatched = existing?.linkSource === 'agent_report';
 
@@ -1546,6 +1570,15 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
           crossNetworkCount++;
         }
       }
+      // Device before asset (services/deviceAssetLockOrder.ts): the device
+      // this asset links, read above without a lock, is locked before the
+      // asset row. The link is read again below, under the asset lock.
+      if (existing.linkedDeviceId) {
+        await lockDeviceBeforeLinkedAsset(db, existing.linkedDeviceId);
+      }
+      // The sighting is stored by this write. The approval write below also
+      // sets it, and is skipped when the link changed in the window.
+      updateSet.isOnline = true;
       await db
         .update(discoveredAssets)
         .set(updateSet)
@@ -1570,6 +1603,15 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
         .limit(1);
       alreadyLinked = !!currentAsset?.linkedDeviceId
         && currentAsset.linkedDeviceSiteId === existing.siteId;
+      // A link made between the read above and the asset lock names a device
+      // this transaction does not hold. The asset row is not written again for
+      // this host: a second write of a row this transaction already wrote makes
+      // Postgres re-check the link's foreign key, which locks that device after
+      // the asset. The MAC check and the auto-link below are skipped for it too;
+      // the next scan sees the link from the start.
+      const linkedDeviceHeld = !currentAsset?.linkedDeviceId
+        || currentAsset.linkedDeviceId === existing.linkedDeviceId;
+      linkMadeInWindow = alreadyLinked && !linkedDeviceHeld;
       if (currentAsset?.linkedDeviceId && !alreadyLinked) {
         // Keyed by id alone: a site predicate pinned to the job's site would
         // silently match zero rows for a moved asset and leave the stale
@@ -1589,7 +1631,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       // the device that does). A scan without a MAC is no new evidence, so the
       // link stays. Manual, agent_report and pre-provenance (NULL) links are
       // never touched.
-      if (alreadyLinked && currentAsset?.linkSource === 'auto' && assetData.macAddress) {
+      if (alreadyLinked && linkedDeviceHeld && currentAsset?.linkSource === 'auto' && assetData.macAddress) {
         const linkedDeviceId = currentAsset.linkedDeviceId!;
         const [ownedNic] = await db
           .select({ deviceId: deviceNetwork.deviceId })
@@ -1846,8 +1888,10 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
           alertSettings
         });
 
-    // Update approvalStatus and isOnline
-    if (upsertedAssetId) {
+    // Update approvalStatus and isOnline. Not when the link changed in the
+    // window (see linkMadeInWindow): the linking writer set the approval, and
+    // the asset write above already stored the sighting.
+    if (upsertedAssetId && !linkMadeInWindow) {
       await db.update(discoveredAssets)
         .set({
           // Guards against a concurrent agent_report ingest link made after
@@ -2031,9 +2075,33 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
     }
   }
 
+  // Adjacency sources are bound to the targets the server recorded for this
+  // job (its dispatch snapshot, else its own profile's ranges), not to the
+  // result's host list alone. Read outside the catch below, like the reads above.
+  const [jobProfile] = currentJob?.profileId ? await db
+    .select({ subnets: discoveryProfiles.subnets, excludeIps: discoveryProfiles.excludeIps })
+    .from(discoveryProfiles)
+    .where(eq(discoveryProfiles.id, currentJob.profileId))
+    .limit(1) : [];
+  const { targets: adjacencyTargets, unreadableSnapshot } = readDiscoveryJobTargets(currentJob, jobProfile);
+  if (unreadableSnapshot) {
+    // Fail closed, but say why: reconciliation below sees no allowed target and
+    // drops every adjacency block of this job. Reported once per job.
+    const adjacencyBlocks = data.adjacency?.length ?? 0;
+    console.warn('[DiscoveryWorker] Topology dispatch snapshot unreadable; adjacency refused for this job', {
+      jobId: data.jobId, orgId: data.orgId, siteId: data.siteId, snapshotVersion: unreadableSnapshot.version, adjacencyBlocks,
+    });
+    captureException(
+      new Error(`[DiscoveryWorker] Topology dispatch snapshot unreadable for job ${data.jobId}; ${adjacencyBlocks} adjacency block(s) refused`),
+      undefined,
+      { discovery_site: 'adjacency.unreadable_snapshot' },
+      { fingerprint: ['discovery', 'adjacency.unreadable_snapshot'] },
+    );
+  }
+
   // Reconcile topology: materialize measured infra↔infra edges from LLDP/CDP adjacency.
   try {
-    await reconcileTopology(data.orgId, data.siteId, data.hosts, data.adjacency ?? []);
+    await reconcileTopology(data.orgId, data.siteId, data.hosts, data.adjacency ?? [], adjacencyTargets);
   } catch (err) {
     console.error(`[DiscoveryWorker] Topology reconciliation failed for job ${data.jobId}:`, err);
   }
@@ -2051,7 +2119,8 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
     }
   }
 
-  // Update the job record
+  // Update the job record. A cancel that landed while the results were being
+  // stored wins: the stored assets stay, the job stays cancelled.
   await db
     .update(discoveryJobs)
     .set({
@@ -2064,14 +2133,44 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       ...(scanNetworkId ? { networkId: scanNetworkId, crossNetworkAssetUpdates: crossNetworkCount } : {}),
       updatedAt: new Date()
     })
-    .where(eq(discoveryJobs.id, data.jobId));
+    .where(and(eq(discoveryJobs.id, data.jobId), ne(discoveryJobs.status, 'cancelled')));
 
-  // If this discovery job was launched by a network baseline, the comparison is
-  // enqueued by processResultsJob once this transaction has committed (#12502).
-  const baselineComparison = await loadBaselineComparisonTarget(data.jobId);
+  await compareOwedBaseline(data.jobId);
 
   console.log(`[DiscoveryWorker] Job ${data.jobId} completed: ${newCount} new, ${updatedCount} updated`);
-  return { newAssets: newCount, updatedAssets: updatedCount, durationMs: Date.now() - startTime, baselineComparison };
+  return { newAssets: newCount, updatedAssets: updatedCount, durationMs: Date.now() - startTime };
+}
+
+/**
+ * Compares a just-stored scan with the baseline that launched it, inside the storing transaction. The comparison
+ * reads the scan as the org's assets whose last writer is this job. The rows this transaction wrote stay locked
+ * until it commits, so no later scan of the org can re-stamp one of them before the comparison reads it. The
+ * comparison runs in a savepoint of its own (`withDbTransactionIfHeld`, which also binds the ambient `db` its
+ * helpers use to that savepoint), with the catch outside it: a failed comparison rolls back alone and is reported;
+ * the stored scan is kept, and the baseline's next scan compares again.
+ */
+async function compareOwedBaseline(
+  jobId: string,
+  redelivered?: { completedAt: Date | null },
+): Promise<void> {
+  const target = await loadBaselineComparisonTarget(jobId);
+  if (!target) return;
+  // A redelivered job compares only when the baseline has not been compared since the scan completed.
+  if (redelivered && target.lastScanAt && redelivered.completedAt && target.lastScanAt >= redelivered.completedAt) {
+    return;
+  }
+  try {
+    await dbModule.withDbTransactionIfHeld(() => compareBaselineScan({
+      baselineId: target.baselineId, orgId: target.orgId, siteId: target.siteId, jobId,
+      ...(redelivered ? { reportDisappeared: false } : {}),
+    }));
+  } catch (error) {
+    console.error(
+      `[DiscoveryWorker] Baseline comparison failed for baseline=${target.baselineId} job=${jobId}:`,
+      error instanceof Error ? error.message : error
+    );
+    captureException(error);
+  }
 }
 
 // device_network stores a MAC as the agent reported it; compare in one
@@ -2340,7 +2439,8 @@ async function scheduleRecurringProfilePlanner(): Promise<void> {
 
 /**
  * The worker's `failed` listener: BullMQ emits it after every failed attempt, retried or not. Updates the
- * discoveryJobs row so the UI doesn't show "running" forever. Never rewrites a `completed` job: a process-results
+ * discoveryJobs row so the UI doesn't show "running" forever. Writes only a `scheduled` or `running` job. Never
+ * rewrites a `completed` job: a process-results
  * job whose baseline comparison enqueue failed after its storing transaction committed is retried only to deliver
  * that comparison, and its scan is stored (#12502). Never throws.
  */
@@ -2361,7 +2461,9 @@ async function recordWorkerJobFailure(
           errors: { message: error?.message ?? 'Unknown worker error' },
           updatedAt: new Date()
         })
-        .where(and(eq(discoveryJobs.id, jobId), ne(discoveryJobs.status, 'completed')));
+        // Only a job still in flight is failed, so an operator's cancel (or a completion) is never
+        // overwritten. A job already failed is included so a retried attempt's last error is the one shown.
+        .where(and(eq(discoveryJobs.id, jobId), inArray(discoveryJobs.status, ['scheduled', 'running', 'failed'])));
     });
   } catch (dbErr) {
     console.error(`[DiscoveryWorker] Failed to mark job ${jobId} as failed in DB:`, dbErr);

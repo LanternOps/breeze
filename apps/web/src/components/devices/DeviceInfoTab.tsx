@@ -22,6 +22,7 @@ import {
   vpnList,
   getVpnProviderLabel,
   getVpnProviderIcon,
+  isVpnTunnelStateUnknown,
 } from "@/lib/vpnProviders";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
@@ -50,6 +51,8 @@ import { dropdownChoiceLabel } from "../../lib/customFieldChoice";
 import DeviceTagsCard from "./DeviceTagsCard";
 import PurchaseDateRow from "./PurchaseDateRow";
 import DeviceWarrantyCard from "./DeviceWarrantyCard";
+import MaturityBadge from "../shared/MaturityBadge";
+import { maturityForOs } from "@/lib/maturityForOs";
 
 type DeviceInfoTabProps = {
   deviceId: string;
@@ -104,6 +107,11 @@ type DeviceInfo = {
     errorClass: string;
     since: string | null;
   } | null;
+  /**
+   * #12729: non-null when the agent reported connecting to the server over
+   * plain http:// / ws:// to a non-loopback host.
+   */
+  plaintextServerConnection?: { observedAt: string } | null;
   /**
    * Control-plane block notice (#8868): a network filter, captive portal or
    * untrusted TLS interceptor answered in place of the server. Derived by the
@@ -301,6 +309,9 @@ function AssistStatusRow({
       case "unmanagedInstall":
         reason = t("deviceInfoTab.assistStatus.reason.unmanagedInstall");
         break;
+      case "noDesktopSession":
+        reason = t("deviceInfoTab.assistStatus.reason.noDesktopSession");
+        break;
       case "awaitingServerOffer":
         reason = t("deviceInfoTab.assistStatus.reason.awaitingServerOffer");
         break;
@@ -410,6 +421,40 @@ function ControlPlaneBlockNotice({ block }: { block: DeviceInfo["controlPlaneBlo
         className="text-primary underline"
       >
         {t("deviceInfoTab.controlPlaneBlock.howToFix")}
+      </a>
+    </div>
+  );
+}
+
+const PLAINTEXT_SERVER_CONNECTION_DOCS_URL = `${DOCS_BASE_URL}/agents/installation/#configuration-file`;
+
+/**
+ * Plaintext server connection notice (#12729): the agent reported that its
+ * server_url is http:// (a plain ws:// WebSocket) to a non-loopback host.
+ * Renders nothing when the API sends null/undefined.
+ */
+function PlaintextServerConnectionNotice({
+  connection,
+}: {
+  connection: DeviceInfo["plaintextServerConnection"];
+}) {
+  const { t } = useTranslation("devices");
+  if (!connection) return null;
+  return (
+    <div
+      data-testid="plaintext-server-connection-notice"
+      role="status"
+      className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+    >
+      <p className="font-medium">{t("deviceInfoTab.plaintextServerConnection.title")}</p>
+      <p>{t("deviceInfoTab.plaintextServerConnection.message")}</p>
+      <a
+        href={PLAINTEXT_SERVER_CONNECTION_DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-primary underline"
+      >
+        {t("deviceInfoTab.plaintextServerConnection.howToFix")}
       </a>
     </div>
   );
@@ -633,10 +678,12 @@ function GpuInfoRow({ value }: { value: string | null | undefined }) {
 
 function Section({
   title,
+  badge,
   icon,
   children,
 }: {
   title: string;
+  badge?: React.ReactNode;
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -646,6 +693,7 @@ function Section({
       <div className="flex items-center gap-2 mb-4">
         {icon}
         <h2 className="text-sm font-semibold">{title}</h2>
+        {badge}
       </div>
       <dl className="divide-y">{children}</dl>
     </div>
@@ -663,6 +711,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   // `remote` is loaded for the desktop-access copy shared with ConnectDesktopButton.
   const { t } = useTranslation(["devices", "remote"]);
   const [info, setInfo] = useState<DeviceInfo | null>(null);
+  const desktopMaturity = maturityForOs(info?.osType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [fieldDefs, setFieldDefs] = useState<CustomFieldDef[]>([]);
@@ -1370,7 +1419,9 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                         value={
                           vpn.active
                             ? t("deviceInfoTab.vpnConnected")
-                            : t("deviceInfoTab.vpnDisconnected")
+                            : isVpnTunnelStateUnknown(vpn)
+                              ? t("deviceInfoTab.vpnClientRunning")
+                              : t("deviceInfoTab.vpnDisconnected")
                         }
                       />
                       {vpn.interfaceName && (
@@ -1501,6 +1552,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                   return t("deviceInfoTab.helperInstallIssue.crashLoop", { since });
                 case "unmanagedInstall":
                   return t("deviceInfoTab.helperInstallIssue.unmanagedInstall", { since });
+                case "noDesktopSession":
+                  return t("deviceInfoTab.helperInstallIssue.noDesktopSession", { since });
                 default:
                   return t("deviceInfoTab.helperInstallIssue.unknown", { since });
               }
@@ -1509,6 +1562,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         ) : null}
         <WatchdogInstallNotice watchdogInstall={info?.watchdogInstall} />
         <ControlPlaneBlockNotice block={info?.controlPlaneBlock} />
+        <PlaintextServerConnectionNotice connection={info?.plaintextServerConnection} />
         <LogShippingRow logShipping={info?.logShipping} />
         {info?.logsNotArriving ? (
           <div className="flex justify-between py-2">
@@ -1555,6 +1609,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
       {info?.osType === "macos" && info?.desktopAccess && (
         <Section
           title={t("deviceInfoTab.desktopAccess")}
+          badge={desktopMaturity ? <MaturityBadge feature={desktopMaturity} /> : null}
           icon={<Monitor className="h-4 w-4 text-muted-foreground" />}
         >
           <InfoRow

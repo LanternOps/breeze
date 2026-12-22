@@ -44,11 +44,13 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   pruneInCtidBatches,
   resolveRetentionDays,
-  warnOnRetentionBacklog,
   type BatchedPruneResult,
+  warnOnRetentionBacklog,
 } from './retentionBatch';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
@@ -120,7 +122,7 @@ export interface DnsSecurityRetentionResult {
   durationMs: number;
 }
 
-export type DnsIntegrationDeleteStatus = 'deleted' | 'continuing' | 'gone' | 'skipped_active';
+export type DnsIntegrationDeleteStatus = 'deleted' | 'continuing' | 'gone' | 'skipped_active' | 'skipped_not_deleting';
 
 export interface DnsIntegrationDeleteResult {
   status: DnsIntegrationDeleteStatus;
@@ -189,11 +191,11 @@ export async function runDnsSecurityRetention(
   job: DnsSecurityRetentionJobData = {},
 ): Promise<DnsSecurityRetentionResult> {
   const startedAt = Date.now();
-  const defaultDays = resolveRetentionDays(
+  const defaultDays = jobRetentionDays(
     job.defaultRetentionDays, DEFAULT_DNS_SECURITY_RETENTION_DAYS, MAX_RETENTION_DAYS,
   );
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
 
   const integrations = await inFreshSystemContext('dnsSecurityRetention.list', () =>
     db
@@ -295,41 +297,42 @@ export async function runDnsIntegrationDelete(
   job: DnsIntegrationDeleteJobData,
 ): Promise<DnsIntegrationDeleteResult> {
   const { integrationId } = job;
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
   const result: DnsIntegrationDeleteResult = { status: 'gone', aggregationsDeleted: 0, eventsDeleted: 0 };
 
-  // Re-assert the marker on every run. A sync slice that was already in flight
-  // when the route deactivated the row still finishes with its own
-  // `last_sync_status` write ('success'/'error'), which would hide the row from
-  // the UI's "Deleting…" state, the 409 guards, and the nightly re-enqueue of a
-  // lost delete. `is_active` is the authority here (the sync never sets it);
-  // the status is display and recovery metadata.
-  const marked = await inFreshSystemContext('dnsIntegrationDelete.mark', () =>
+  // The job deletes only what the DELETE route marked: inactive AND
+  // last_sync_status='deleting', both written by that route in one UPDATE. It
+  // never writes the marker itself, so an integration that is merely paused
+  // (inactive, any other status) keeps its history. Every sync status write is
+  // guarded on is_active = true (jobs/dnsSyncJob.ts), so a sync slice still in
+  // flight when the route deactivated the row cannot overwrite the marker, and
+  // the routes refuse to edit or re-enable a row that carries it.
+  const [row] = await inFreshSystemContext('dnsIntegrationDelete.read', () =>
     db
-      .update(dnsFilterIntegrations)
-      .set({ lastSyncStatus: DNS_INTEGRATION_DELETING_STATUS })
-      .where(and(eq(dnsFilterIntegrations.id, integrationId), eq(dnsFilterIntegrations.isActive, false)))
-      .returning({ id: dnsFilterIntegrations.id }),
+      .select({
+        id: dnsFilterIntegrations.id,
+        isActive: dnsFilterIntegrations.isActive,
+        lastSyncStatus: dnsFilterIntegrations.lastSyncStatus,
+      })
+      .from(dnsFilterIntegrations)
+      .where(eq(dnsFilterIntegrations.id, integrationId)),
   );
-  if (marked.length === 0) {
-    const [row] = await inFreshSystemContext('dnsIntegrationDelete.read', () =>
-      db
-        .select({ id: dnsFilterIntegrations.id })
-        .from(dnsFilterIntegrations)
-        .where(eq(dnsFilterIntegrations.id, integrationId)),
-    );
-    if (!row) return result;
-    // Only the DELETE route enqueues this job, and only after deactivating the
-    // row. An active row here means it was re-enabled: never delete it.
+  if (!row) return result;
+  if (row.isActive) {
+    // An active row here means it was re-enabled: never delete it.
     console.warn(`${LOG_PREFIX} Skipping delete of integration ${integrationId}: it is active`);
     return { ...result, status: 'skipped_active' };
+  }
+  if (row.lastSyncStatus !== DNS_INTEGRATION_DELETING_STATUS) {
+    console.warn(`${LOG_PREFIX} Skipping delete of integration ${integrationId}: it is not marked for deletion`);
+    return { ...result, status: 'skipped_not_deleting' };
   }
 
   const continuation = async (): Promise<DnsIntegrationDeleteResult> => {
     await getDnsSecurityRetentionQueue().add(
       DELETE_JOB_NAME,
-      { integrationId, batchSize: job.batchSize, maxBatches: job.maxBatches },
+      { integrationId, batchSize, maxBatches },
       DELETE_JOB_OPTIONS,
     );
     return { ...result, status: 'continuing' };
@@ -355,15 +358,19 @@ export async function runDnsIntegrationDelete(
   result.eventsDeleted = events.deleted;
   if (events.hasMore) return continuation();
 
-  // Final step in one transaction. The row lock re-checks the marker against a
-  // concurrent re-enable; the FKs cascade (2027-01-05-100300), so any event or
+  // Final step in one transaction. The row lock re-checks the full marker
+  // (inactive + deleting) against a concurrent change; the FKs cascade (2027-01-05-100300), so any event or
   // aggregation a still-running sync slice inserted after the drain goes with
   // the parent instead of blocking it.
   const removed = await inFreshSystemContext('dnsIntegrationDelete.final', async () => {
     const locked = await db
       .select({ id: dnsFilterIntegrations.id })
       .from(dnsFilterIntegrations)
-      .where(and(eq(dnsFilterIntegrations.id, integrationId), eq(dnsFilterIntegrations.isActive, false)))
+      .where(and(
+        eq(dnsFilterIntegrations.id, integrationId),
+        eq(dnsFilterIntegrations.isActive, false),
+        eq(dnsFilterIntegrations.lastSyncStatus, DNS_INTEGRATION_DELETING_STATUS),
+      ))
       .for('update');
     if (locked.length === 0) return false;
     await db.delete(dnsPolicies).where(eq(dnsPolicies.integrationId, integrationId));

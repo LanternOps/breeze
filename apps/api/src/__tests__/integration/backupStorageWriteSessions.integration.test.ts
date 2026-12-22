@@ -37,6 +37,7 @@ import {
   createWriteSessionMultipart,
   deleteWriteSessionKeys,
   ensureWriteSessionLive,
+  headWriteSessionObjects,
   listWriteSessionPrefix,
   mintBackupWriteSession,
   resolveWriteSessionObjects,
@@ -679,6 +680,58 @@ describe('write sessions resolve physical keys from the reservation key root', (
       `);
     });
   }
+
+  runDb('heads only reserved physical keys without spending the URL ceiling', async () => {
+    const t = await seedWriteTenant();
+    const { minted, session } = await mintWith(t, recordingDeps([]));
+    const key = `snapshots/${minted.snapshotId}/files/a`;
+    const other = 'snapshots/snapshot-20261108T120000Z-0123456789abcdef01234567/files/a';
+    const reservation = await asAgent(t, session, async (r) => r);
+    const metadata = { size: 4, sha256: null, etag: '"e"' };
+    const head = vi.fn(async (k: string) => k.endsWith('/a') ? metadata : null);
+    const result = await headWriteSessionObjects(session, reservation, [key, other, key + 'b'], runFor(t), () => head);
+    expect(head.mock.calls.map(([k]) => k)).toEqual([`${PREFIX}/${key}`, `${PREFIX}/${key}b`]);
+    expect(result).toEqual({ status: 200, body: {
+      objects: [{ key, ...metadata }],
+      denied: [{ key: other, code: 'outside_reservation' }, { key: key + 'b', code: 'not_found' }],
+    } });
+    expect(await sessionRow(session.id)).toMatchObject({ call_count: 1, resolved_object_count: 0 });
+    await getTestDb().execute(sql`UPDATE backup_storage_sessions SET resolved_object_count = max_resolved_objects WHERE id = ${session.id}`);
+    expect(await headWriteSessionObjects(session, reservation, [key], runFor(t), () => head))
+      .toMatchObject({ status: 200, body: { objects: [{ key, ...metadata }] } });
+    expect(head).toHaveBeenCalledTimes(3);
+    await getTestDb().execute(sql`UPDATE backup_storage_sessions SET call_count = max_calls WHERE id = ${session.id}`);
+    expect(await headWriteSessionObjects(session, reservation, [key], runFor(t), () => head))
+      .toMatchObject({ status: 410, code: 'budget_exhausted' });
+    expect(head).toHaveBeenCalledTimes(3);
+    expect(await sessionRow(session.id)).toMatchObject({ revoked_reason: 'budget_exhausted' });
+  });
+
+  runDb('passes digests through reservation checks for PUT and open multipart uploads', async () => {
+    const t = await seedWriteTenant();
+    const deps = recordingDeps([]);
+    const { minted, session } = await mintWith(t, deps);
+    const key = `snapshots/${minted.snapshotId}/files/a`;
+    const sha256 = Buffer.alloc(32).toString('base64');
+    const md5 = Buffer.alloc(16).toString('base64');
+    const put = vi.spyOn(deps.storage, 'presignPut');
+    const part = vi.spyOn(deps.storage, 'presignPart');
+    const create = vi.spyOn(deps.storage, 'createMultipart');
+    const opened = await createWriteSessionMultipart(session, key, runFor(t), deps, 'SHA256');
+    expect(opened.status).toBe(200);
+    if (opened.status !== 200) return;
+    expect(create.mock.calls[0]![3]).toBe('SHA256');
+    const { uploadId } = opened.body;
+    const result = await asAgent(t, session, (r) => resolveWriteSessionObjects(session, r, [
+      { method: 'PUT', key: key + '1', size: 1, sha256 },
+      { method: 'PUT', key: key + '2', size: 1, md5 },
+      { method: 'UPLOAD_PART', key, uploadId, partNumber: 1, size: 1, sha256 },
+    ], deps));
+    expect(result).toMatchObject({ status: 200, body: { denied: [] } });
+    expect(put.mock.calls[0]![4]).toMatchObject({ sha256 });
+    expect(put.mock.calls[1]![4]).toMatchObject({ md5 });
+    expect(part.mock.calls[0]![6]).toBe(sha256);
+  });
 
   runDb('(1) mint records the root on the reservation; PUT/PART presign the physical key, the answer keeps the logical key', async () => {
     const t = await seedWriteTenant();

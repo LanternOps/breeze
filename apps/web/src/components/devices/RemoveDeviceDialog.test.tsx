@@ -62,4 +62,13 @@ describe('RemoveDeviceDialog', () => {
     expect(screen.getByText('1 online, 2 not currently online.')).toBeInTheDocument();
     expect(screen.queryByText(/offline/i)).toBeNull();
   });
+
+  it('bulk: with devices of unknown status it gives no online count and says both cases', () => {
+    render(<RemoveDeviceDialog open targets={[
+      { hostname: 'A', status: 'online' },
+      { hostname: 'B', status: 'unknown' },
+    ]} onClose={() => {}} onConfirm={() => {}} />);
+    expect(screen.queryByTestId('remove-dialog-summary')).toBeNull();
+    expect(screen.getByText('Online devices collect it within moments; the rest run it on their next check-in.')).toBeInTheDocument();
+  });
 });

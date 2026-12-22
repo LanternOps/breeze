@@ -34,12 +34,47 @@ export interface ScriptLaneEnableGrantResource {
     unattendedAllowedClasses: string[];
     maxUnattendedPerHour: number;
     protectedResourcesEmptied: boolean;
+    /** The protected resources the save leaves in force. The server binds the
+     *  grant to these entries (order and duplicates aside), so a grant cannot
+     *  be redeemed for a save that keeps a different set. */
+    protectedResources: ScriptLaneEnableSaveBody['protectedResources'];
     proposingEnabled: boolean;
+  };
+}
+
+function copyProtectedResources(pr: ScriptLaneEnableSaveBody['protectedResources']): ScriptLaneEnableSaveBody['protectedResources'] {
+  return {
+    services: [...pr.services],
+    paths: [...pr.paths],
+    registryKeys: [...pr.registryKeys],
+    deviceTags: [...pr.deviceTags],
   };
 }
 
 function protectedResourcesEmpty(pr: ScriptLaneEnableSaveBody['protectedResources']): boolean {
   return pr.services.length === 0 && pr.paths.length === 0 && pr.registryKeys.length === 0 && pr.deviceTags.length === 0;
+}
+
+/** A stored protected-resources value; a row may carry null or a partial object. */
+export type ProtectedResourcesValue = Partial<ScriptLaneEnableSaveBody['protectedResources']> | null | undefined;
+
+const PROTECTED_RESOURCE_KEYS = ['services', 'paths', 'registryKeys', 'deviceTags'] as const;
+
+/**
+ * True when `next` drops any entry that `saved` protects, in any of the four
+ * lists. This is the single rule both script-policy routes (org grant and
+ * partner ceiling) and this client mirror use to decide whether a save NARROWS
+ * the protected set, which loosens what the unattended lane may touch and is
+ * therefore a widening save. Removing one entry counts the same as emptying the
+ * set; adding entries never counts. Entries compare as exact strings (the
+ * routes trim them on input), so editing an entry counts as removing it.
+ */
+export function protectedResourcesNarrowed(saved: ProtectedResourcesValue, next: ProtectedResourcesValue): boolean {
+  if (!saved) return false;
+  return PROTECTED_RESOURCE_KEYS.some((key) => {
+    const kept = new Set(next?.[key] ?? []);
+    return (saved[key] ?? []).some((entry) => !kept.has(entry));
+  });
 }
 
 /** The full values a save arms, in the widening-delta shape the enable
@@ -51,6 +86,7 @@ function enableWidening(body: ScriptLaneEnableSaveBody): ScriptLaneEnableGrantRe
     unattendedAllowedClasses: [...body.unattendedAllowedClasses],
     maxUnattendedPerHour: body.maxUnattendedPerHour,
     protectedResourcesEmptied: protectedResourcesEmpty(body.protectedResources),
+    protectedResources: copyProtectedResources(body.protectedResources),
     proposingEnabled: body.proposingEnabled,
   };
 }
@@ -84,7 +120,10 @@ export interface ScriptLaneSavedValues {
  *
  * Note `protectedResourcesEmptied` here is the TRANSITION (non-empty → empty),
  * not "is empty" as in the enable branch — the two branches hash different
- * values and a grant minted with the wrong one never redeems (#8096).
+ * values and a grant minted with the wrong one never redeems (#8096). Whether
+ * the save widens at all is decided by {@link protectedResourcesNarrowed}: any
+ * removed entry counts, so a save that drops all but one entry still needs the
+ * grant even though `protectedResourcesEmptied` is false.
  */
 export function scriptLaneWidening(
   saved: ScriptLaneSavedValues,
@@ -95,8 +134,9 @@ export function scriptLaneWidening(
   const rateWidened = body.maxUnattendedPerHour > saved.maxUnattendedPerHour;
   const protectedResourcesEmptied = !protectedResourcesEmpty(saved.protectedResources)
     && protectedResourcesEmpty(body.protectedResources);
+  const protectedWidened = protectedResourcesNarrowed(saved.protectedResources, body.protectedResources);
   const proposingWidened = body.proposingEnabled && !saved.proposingEnabled;
-  if (!tierWidened && !classesWidened && !rateWidened && !protectedResourcesEmptied && !proposingWidened) {
+  if (!tierWidened && !classesWidened && !rateWidened && !protectedWidened && !proposingWidened) {
     return null;
   }
   return {
@@ -104,6 +144,7 @@ export function scriptLaneWidening(
     unattendedAllowedClasses: [...body.unattendedAllowedClasses],
     maxUnattendedPerHour: body.maxUnattendedPerHour,
     protectedResourcesEmptied,
+    protectedResources: copyProtectedResources(body.protectedResources),
     proposingEnabled: body.proposingEnabled,
   };
 }

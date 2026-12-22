@@ -24,6 +24,9 @@ export const ticketPartsRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
 const readPerm = requirePermission(PERMISSIONS.TICKETS_READ.resource, PERMISSIONS.TICKETS_READ.action);
 const writePerm = requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action);
+// Per-ticket time data (entries, minutes, rates, amounts) is time-entry data:
+// it needs the same grant as the standalone time list and the billables export.
+const timeReadPerm = requirePermission(PERMISSIONS.TIME_ENTRIES_READ.resource, PERMISSIONS.TIME_ENTRIES_READ.action);
 
 function handleServiceError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
   // #8972 W1: a write reached a merged tombstone → 409 with the survivor id.
@@ -86,7 +89,7 @@ ticketPartsRoutes.post('/:id/parts', scopes, writePerm, zValidator('param', idPa
   }
 });
 
-ticketPartsRoutes.get('/:id/time-entries', scopes, readPerm, zValidator('param', idParam), zValidator('query', listTimeEntriesQuerySchema), async (c) => {
+ticketPartsRoutes.get('/:id/time-entries', scopes, readPerm, timeReadPerm, zValidator('param', idParam), zValidator('query', listTimeEntriesQuerySchema), async (c) => {
   const auth = c.get('auth');
   const ticket = await getScopedTicketOr404(auth, c.req.valid('param').id);
   if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
@@ -101,7 +104,7 @@ ticketPartsRoutes.get('/:id/time-entries', scopes, readPerm, zValidator('param',
   return c.json({ data: entries, total });
 });
 
-ticketPartsRoutes.get('/:id/billing-summary', scopes, readPerm, zValidator('param', idParam), async (c) => {
+ticketPartsRoutes.get('/:id/billing-summary', scopes, readPerm, timeReadPerm, zValidator('param', idParam), async (c) => {
   const auth = c.get('auth');
   const ticket = await getScopedTicketOr404(auth, c.req.valid('param').id);
   if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);

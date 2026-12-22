@@ -1,13 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// open() lazily imports ./aiStore to close the AI panel; stub it so tests
-// don't pull in the real aiStore (network/auth) module.
-vi.mock('./aiStore', () => ({
-  useAiStore: {
-    getState: () => ({ close: vi.fn() })
-  }
-}));
-
+import { registerDockTool, useDockStore } from './dockStore';
 import { getDocsForPath, DOCS_BASE_URL } from '@breeze/shared';
 import { rebaseDocsUrl, useHelpStore } from './helpStore';
 
@@ -21,12 +14,25 @@ const setPathname = (pathname: string) => {
 
 describe('help store open() href hardening', () => {
   beforeEach(() => {
+    useDockStore.setState({ active: null });
     useHelpStore.setState({
       isOpen: false,
       docsUrl: DOCS_BASE_URL,
       label: 'Documentation'
     });
     setPathname('/devices');
+  });
+
+  it('closes Breeze AI synchronously and releases the dock on close', ({ onTestFinished }) => {
+    const close = vi.fn();
+    onTestFinished(registerDockTool('ai', { close }));
+
+    useHelpStore.getState().open();
+    expect(close).toHaveBeenCalledOnce();
+    expect(useDockStore.getState().active).toBe('help');
+
+    useHelpStore.getState().close();
+    expect(useDockStore.getState().active).toBeNull();
   });
 
   it('keeps a DOCS_BASE_URL-prefixed url as docsUrl and opens', () => {

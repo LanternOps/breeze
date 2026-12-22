@@ -291,6 +291,7 @@ import { createAuditLog } from '../../services/auditService';
 import { beginAuthIssuance } from '../../services/authBrowserTransition';
 import { activatePendingPartnerAndInvalidateSessions } from '../../services/partnerActivation';
 import { writeAuthAudit } from './helpers';
+import { setAnomalyMetricsRecorder } from '../../services/anomalyMetrics';
 import { getEmailService } from '../../services/email';
 import { partnerTrustMode } from '../../config/partnerTrustMode';
 import { enqueueIpClassify } from '../../services/ipClassify';
@@ -490,15 +491,21 @@ describe('POST /verify-email', () => {
     expect(res.status).toBe(503);
   });
 
-  it('returns 429 and audits a denied event when rate-limited', async () => {
-    vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: false } as any);
-    const res = await postJson('/verify-email', { token: 'x' });
-    expect(res.status).toBe(429);
-    expect(consumeVerificationToken).not.toHaveBeenCalled();
-    expect(writeAuthAudit).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ action: 'auth.email_verify_failed', reason: 'rate_limited' })
-    );
+  it('returns 429 when rate-limited, counting the refusal as a limited request (not a failed login) instead of writing an audit row', async () => {
+    const onFailedLogin = vi.fn();
+    const onAuthRateLimited = vi.fn();
+    setAnomalyMetricsRecorder({ onFailedLogin, onAuthRateLimited });
+    try {
+      vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: false } as any);
+      const res = await postJson('/verify-email', { token: 'x' });
+      expect(res.status).toBe(429);
+      expect(consumeVerificationToken).not.toHaveBeenCalled();
+      expect(writeAuthAudit).not.toHaveBeenCalled();
+      expect(onAuthRateLimited).toHaveBeenCalledWith('verify_email');
+      expect(onFailedLogin).not.toHaveBeenCalled();
+    } finally {
+      setAnomalyMetricsRecorder(null);
+    }
   });
 
   it('returns a GENERIC 400 that does not leak the reason when consume fails, but audits the real reason', async () => {

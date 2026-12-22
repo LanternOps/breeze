@@ -50,6 +50,7 @@ vi.mock('bullmq', () => ({
 vi.mock('../db', () => ({
   db: { select: selectMock },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
@@ -72,6 +73,10 @@ vi.mock('../services/eventBus', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  // The automation's own target is checked for unmanaged rows; every device is in it here.
+  automationTargetIncludesDevice: vi.fn(async () => ({ included: true, warnings: [], problems: [], targetNotes: [] })),
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: executeAutomationRunMock,
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -91,6 +96,14 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveAutomationsForDevice: vi.fn(),
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
+}));
+
+// The managed branch reads the triggering alert's row; here it is an open
+// alert of the event's device.
+vi.mock('../services/automationTriggerAlert', () => ({
+  loadOpenTriggerAlert: vi.fn(async (alertId: unknown) => (
+    typeof alertId === 'string' ? { id: alertId, severity: 'high', ruleId: 'rule-1' } : null
+  )),
 }));
 
 vi.mock('../services/redis', () => ({
@@ -136,7 +149,7 @@ function mockAutomation(row: Record<string, unknown>) {
 }
 
 function mockUnmanagedAutomation(row: Record<string, unknown>) {
-  for (const rows of [[row], [{ orgId: row.orgId, partnerId: row.partnerId }]]) {
+  for (const rows of [[row], [{ id: 'dev-1', orgId: row.orgId, partnerId: row.partnerId }]]) {
     selectMock.mockReturnValueOnce({
       from: vi.fn().mockReturnThis(),
       innerJoin: vi.fn().mockReturnThis(),
@@ -205,6 +218,44 @@ describe('monitor-managed automation event-target binding (#5289)', () => {
     expect(createAutomationRunRecordMock).toHaveBeenCalledWith(
       expect.objectContaining({ boundDeviceIds: ['dev-1'] }),
     );
+  });
+
+  it('matches the trigger filter on the alert row\'s rule, not the rule the event payload names', async () => {
+    mockAutomation(MONITOR_AUTOMATION);
+
+    // The alert row (mocked above) carries rule-1; the payload names another rule.
+    await __testOnly.processTriggerEvent({
+      ...BASE_EVENT,
+      eventPayload: { alertId: 'alert-1', ruleId: 'rule-other', deviceId: 'dev-1', severity: 'high' },
+    });
+
+    expect(createAutomationRunRecordMock).toHaveBeenCalledWith(
+      expect.objectContaining({ boundDeviceIds: ['dev-1'] }),
+    );
+  });
+
+  it('refuses an event whose payload names the filtered rule when the alert row\'s rule differs', async () => {
+    mockAutomation({ ...MONITOR_AUTOMATION, trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: 'rule-2' } } });
+
+    const result = await __testOnly.processTriggerEvent({
+      ...BASE_EVENT,
+      eventPayload: { alertId: 'alert-1', ruleId: 'rule-2', deviceId: 'dev-1', severity: 'high' },
+    });
+
+    expect(result).toEqual({ skipped: 'filter_mismatch' });
+    expect(createAutomationRunRecordMock).not.toHaveBeenCalled();
+  });
+
+  it('matches a severity filter on the alert row\'s severity, not the payload\'s', async () => {
+    mockAutomation({ ...MONITOR_AUTOMATION, trigger: { type: 'event', event: 'alert.triggered', filter: { severity: 'critical' } } });
+
+    const result = await __testOnly.processTriggerEvent({
+      ...BASE_EVENT,
+      eventPayload: { alertId: 'alert-1', ruleId: 'rule-1', deviceId: 'dev-1', severity: 'critical' },
+    });
+
+    expect(result).toEqual({ skipped: 'filter_mismatch' });
+    expect(createAutomationRunRecordMock).not.toHaveBeenCalled();
   });
 
   it('a row whose managedByMonitorId is absent is treated as UNMANAGED: bound to the event device, no triggerContext', async () => {

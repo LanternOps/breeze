@@ -209,12 +209,16 @@ export async function getUserPermissions(
   }
 
   const cacheKey = userId + ':' + (context.partnerId || '') + ':' + (context.orgId || '');
-  const versions = await getPermissionCacheVersions(userId);
-  const cached = permissionCache.get(cacheKey);
+  // #12956 W03b (B6): an uncached read touches no cache metadata at all. Its
+  // caller (the unattended claim) holds the kill row's share lock, so a slow
+  // or failing Redis must not stand between it and the database answer.
+  const bypassCache = options?.bypassCache === true;
+  const versions = bypassCache ? null : await getPermissionCacheVersions(userId);
+  const cached = bypassCache ? undefined : permissionCache.get(cacheKey);
 
   const forceFresh = uncachedPermissionsFor.getStore()?.userId === userId;
   if (
-    !options?.bypassCache
+    !bypassCache
     && !forceFresh
     && cached
     && cached.expiresAt > Date.now()

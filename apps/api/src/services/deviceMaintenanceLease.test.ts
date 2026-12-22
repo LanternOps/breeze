@@ -5,6 +5,13 @@ vi.mock('../db/schema', async (importOriginal) => {
   return { ...actual };
 });
 
+const { requestStatusTransitionReevaluationMock } = vi.hoisted(() => ({
+  requestStatusTransitionReevaluationMock: vi.fn(),
+}));
+vi.mock('../jobs/deviceGroupJobs', () => ({
+  requestStatusTransitionReevaluation: requestStatusTransitionReevaluationMock,
+}));
+
 import {
   MAINTENANCE_ENTRY_ALLOWED_STATUSES,
   MaintenanceLeaseError,
@@ -76,6 +83,10 @@ describe('applyMaintenanceEntry', () => {
       maintenanceStartedBy: ACTOR,
       maintenanceUntil: hoursFromNow(2),
       maintenanceReason: 'scheduled patching',
+    });
+    // From the status read under the lock to the one written.
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: DEVICE, orgId: 'org-1', from: 'online', to: 'maintenance',
     });
   });
 
@@ -191,6 +202,9 @@ describe('clearMaintenanceLease', () => {
     const result = await clearMaintenanceLease(tx, { deviceId: DEVICE, now: NOW });
     expect(result.resolvedStatus).toBe('offline');
     expect(captured[0]).toMatchObject({ status: 'offline' });
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith({
+      deviceId: DEVICE, orgId: 'org-1', from: 'maintenance', to: 'offline',
+    });
   });
 
   it('leaves a non-maintenance status untouched while still clearing the lease', async () => {
@@ -203,6 +217,10 @@ describe('clearMaintenanceLease', () => {
     expect(result.resolvedStatus).toBe('updating');
     expect(captured[0]).not.toHaveProperty('status');
     expect(captured[0]).toMatchObject({ maintenanceUntil: null });
+    // Status unchanged: the helper is handed updating -> updating, a no-op.
+    expect(requestStatusTransitionReevaluationMock).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'updating', to: 'updating' }),
+    );
   });
 
   it('is a no-op with changed:false when there is no lease and status is not maintenance', async () => {

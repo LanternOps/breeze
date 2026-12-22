@@ -24,6 +24,7 @@ export function redisCommandError(error: unknown): TicketingRedisError {
   const code = 'code' in error ? error.code : undefined;
   if (!REDIS_ERROR_NAMES.has(error.name) &&
       !(typeof code === 'string' && REDIS_NETWORK_CODES.has(code)) &&
+      error.message !== 'Command timed out' &&
       error.message !== 'Connection is closed.' &&
       error.message !== "Stream isn't writeable and enableOfflineQueue options is false") throw error;
   return new TicketingRedisError(error.message, { cause: error });

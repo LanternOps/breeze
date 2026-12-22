@@ -106,7 +106,7 @@ export type BackupSnapshot = {
   immutabilityEnforcement?: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement?: 'application' | 'provider' | null;
   immutabilityFallbackReason?: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'immutable_until' | null;
+  retentionBlockedReason?: 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
 };
 
 export type SnapshotTreeItem = {
@@ -156,6 +156,7 @@ export type BackupVerification = {
   completedAt?: string | null;
   restoreTimeSeconds?: number | null;
   filesVerified: number;
+  filesChecked?: number;
   filesFailed: number;
   sizeBytes?: number | null;
   details?: Record<string, unknown> | null;

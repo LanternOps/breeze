@@ -17,7 +17,9 @@ import { createAuditLog } from '../../services/auditService';
 import { revokeAllPartnerOauthArtifacts } from '../../oauth/grantRevocation';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from '../../services/authLifecycle';
 import { cancelPendingEmailChange } from '../../services/pendingEmailCancellation';
-import { restorePartnerTenantAccess } from '../../services/tenantLifecycle';
+import { closeAgentConnectionsForInactivePartner, restorePartnerTenantAccess } from '../../services/tenantLifecycle';
+import { expireEnrollmentCredentialsForOrgIds, lockEnrollmentCredentialsForOrgIds } from '../../services/enrollmentCredentialExpiry';
+import { retryOnTransientLockError } from '../../utils/pgErrors';
 import { terminateUserRemoteSessions, TEARDOWN_FAILED } from '../../services/remoteSessionTeardown';
 import { getBreezeBillingClient, type CloseOpenCheckoutsResult } from '../../services/breezeBillingClient';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
@@ -115,7 +117,10 @@ export async function suspendPartnerForAbuse(
     const auth = c.get('auth');
     const callerId = auth.user.id;
 
-    const result = await withAdminSystemScope(async () => {
+    // A transaction Postgres aborts for a lost lock race (deadlock, lock
+    // timeout) runs again whole, at most three times, then the suspend fails
+    // with nothing changed.
+    const result = await retryOnTransientLockError('admin.suspendPartnerForAbuse', () => withAdminSystemScope(async () => {
       return db.transaction(async (tx) => {
         const [partner] = await tx
           .select({ id: partners.id, status: partners.status })
@@ -131,6 +136,17 @@ export async function suspendPartnerForAbuse(
           .update(partners)
           .set({ status: 'suspended', updatedAt: new Date() })
           .where(eq(partners.id, partnerId));
+
+        const partnerOrgs = await tx
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.partnerId, partnerId));
+        const orgIds = partnerOrgs.map((o) => o.id);
+
+        // Lock order (tenantLifecycle.ts): the orgs' enrollment keys before
+        // their devices (queueing a command locks its device), and installer
+        // tokens and keys before API keys, as an org merge takes them.
+        if (orgIds.length > 0) await lockEnrollmentCredentialsForOrgIds(orgIds, tx);
 
         // Collect device IDs under this partner (one query, used for both queueing
         // uninstalls and cancelling other pending commands).
@@ -208,13 +224,19 @@ export async function suspendPartnerForAbuse(
           await cancelPendingEmailChange(tx, id);
         }
 
-        // Revoke API keys for orgs under this partner.
-        const partnerOrgs = await tx
-          .select({ id: organizations.id })
-          .from(organizations)
-          .where(eq(organizations.partnerId, partnerId));
-        const orgIds = partnerOrgs.map((o) => o.id);
+        // Installer tokens, then enrollment keys, for every org under the
+        // partner, through the same function the org lifecycle suspension
+        // uses, inside this transaction. Unsuspending does not revive them:
+        // new installers and keys must be issued.
+        let enrollmentKeyCount = 0;
+        let installerTokenCount = 0;
+        if (orgIds.length > 0) {
+          const expired = await expireEnrollmentCredentialsForOrgIds(orgIds, tx);
+          enrollmentKeyCount = expired.enrollmentKeysExpired;
+          installerTokenCount = expired.installerTokensExpired;
+        }
 
+        // Revoke API keys for orgs under this partner.
         let apiKeyCount = 0;
         if (orgIds.length > 0) {
           const apiKeyResult = await tx
@@ -230,12 +252,14 @@ export async function suspendPartnerForAbuse(
           deviceCount,
           userCount,
           apiKeyCount,
+          enrollmentKeyCount,
+          installerTokenCount,
           affectedUserIds: partnerUserRows
             .filter((u) => !(u.isPlatformAdmin && u.id === callerId))
             .map((u) => u.id),
         };
       });
-    }, 'admin.suspendPartnerForAbuse');
+    }, 'admin.suspendPartnerForAbuse'));
 
     if (result.notFound) {
       return c.json({ error: 'partner not found' }, 404);
@@ -362,6 +386,8 @@ export async function suspendPartnerForAbuse(
           deviceCount: result.deviceCount,
           userCount: result.userCount,
           apiKeyCount: result.apiKeyCount,
+          enrollmentKeyCount: result.enrollmentKeyCount,
+          installerTokenCount: result.installerTokenCount,
           requestedBy: callerId,
           remoteSessionTeardownFailures,
           oauthGrantsRevoked: oauthRevocationResult?.grantsRevoked ?? 0,
@@ -419,6 +445,8 @@ export async function suspendPartnerForAbuse(
           deviceCount: result.deviceCount,
           userCount: result.userCount,
           apiKeyCount: result.apiKeyCount,
+          enrollmentKeyCount: result.enrollmentKeyCount,
+          installerTokenCount: result.installerTokenCount,
           queuedUninstalls: result.deviceCount,
           billingSubscriptionCanceled,
           ...(billingCancelError !== null ? { billingCancelFailed: true } : {}),
@@ -434,6 +462,8 @@ export async function suspendPartnerForAbuse(
       deviceCount: result.deviceCount,
       userCount: result.userCount,
       apiKeyCount: result.apiKeyCount,
+      enrollmentKeyCount: result.enrollmentKeyCount,
+      installerTokenCount: result.installerTokenCount,
       queuedUninstalls: result.deviceCount,
       remoteSessionTeardownFailures,
       oauthGrantsRevoked: oauthRevocationResult?.grantsRevoked ?? 0,
@@ -543,6 +573,17 @@ abuseRoutes.post(
         agentRestoreError = err instanceof Error ? err.message : String(err);
         captureException(err, c);
       }
+    } else {
+      // A partner left `pending` is not active: close any agent connection
+      // still open under it, as the partner status route does for `pending`.
+      // Best-effort and never throws; credentials are unchanged. It runs in a
+      // system context of its own, which commits after the status commit
+      // above and before anything later in this request, so the close does
+      // not depend on the rest of the request succeeding.
+      await withAdminSystemScope(
+        () => closeAgentConnectionsForInactivePartner(partnerId),
+        'admin.unsuspendPartner.closeAgentConnections',
+      );
     }
 
     await createAuditLog({

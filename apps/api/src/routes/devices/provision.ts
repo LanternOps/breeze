@@ -22,6 +22,7 @@ import {
   PROVISION_HANDLE_TOKEN_PATTERN,
   generateProvisionHandleToken,
   provisionHandleExpiresAt,
+  retireProvisionCredentialHandle,
 } from '../../services/provisionCredentialHandle';
 import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
 import {
@@ -30,8 +31,8 @@ import {
   type PartnerDeviceCapacityResult,
 } from '../../services/partnerDeviceCapacity';
 
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
+import { admitAgentEnrollTrust, trustDenyBody, type GateDecision } from '../../services/partnerTrust';
 export const provisionRoutes = new Hono();
 
 provisionRoutes.use('*', authMiddleware);
@@ -80,9 +81,11 @@ provisionRoutes.post(
     if (!auth.canAccessOrg(data.orgId)) {
       return c.json({ error: 'Caller does not have access to target organization' }, 403);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(data.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(data.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     // ----------- validate the target site belongs to the target org -----------
     const [targetSite] = await db
       .select({ id: sites.id })
@@ -169,6 +172,10 @@ provisionRoutes.post(
     // transaction below re-validates org -> partner, locks that exact partner,
     // re-reads its cap, counts the whole partner fleet, and inserts before
     // releasing the lock. Enrollment uses the same primitive and lock key.
+    // The partner trust rule for adding a credentialed device (agent_enroll)
+    // runs in the same transaction, after the device limit as in enrollment:
+    // a restricted partner is refused and a probation enrollment is counted
+    // under the partner row lock, committing or rolling back with the device.
     const [targetOrg] = await db
       .select({ id: organizations.id, partnerId: organizations.partnerId })
       .from(organizations)
@@ -182,6 +189,7 @@ provisionRoutes.post(
     const orgPartnerId = targetOrg.partnerId;
     let device: typeof devices.$inferSelect | undefined;
     let deviceLimit: PartnerDeviceCapacityResult | null = null;
+    let trustDecision: GateDecision | null = null;
     try {
       const result = await runOutsideDbContext(() => withSystemDbAccessContext(
         () => db.transaction(async (tx) => {
@@ -189,7 +197,15 @@ provisionRoutes.post(
             orgId: data.orgId,
             expectedPartnerId: orgPartnerId,
           });
-          if (!admission.allowed) return { admission, inserted: undefined };
+          if (!admission.allowed) return { admission, trust: null, inserted: undefined };
+
+          const trust = await admitAgentEnrollTrust(tx, {
+            partnerId: orgPartnerId,
+            orgId: data.orgId,
+            userId: auth.user?.id,
+            via: 'console_provision',
+          });
+          if (!trust.allow) return { admission, trust, inserted: undefined };
 
           const [inserted] = await tx
             .insert(devices)
@@ -218,11 +234,12 @@ provisionRoutes.post(
           if (!inserted) {
             throw new Error('Failed to insert provisioned device');
           }
-          return { admission, inserted };
+          return { admission, trust, inserted };
         }),
         'devices.provision.capacity',
       ));
       deviceLimit = result.admission;
+      trustDecision = result.trust;
       device = result.inserted;
     } catch (err) {
       if (err instanceof PartnerDeviceCapacityError) {
@@ -243,6 +260,17 @@ provisionRoutes.post(
         currentDevices: deviceLimit.activeCount,
         maxDevices: deviceLimit.maxDevices,
       }, 403);
+    }
+    if (trustDecision && !trustDecision.allow) {
+      writeRouteAudit(c, {
+        orgId: data.orgId,
+        action: 'device.provision',
+        resourceType: 'device',
+        resourceName: data.hostname,
+        details: { reason: trustDecision.reason, siteId: data.siteId },
+        result: 'denied',
+      });
+      return c.json(trustDenyBody(trustDecision, false), 403);
     }
     if (!device) return c.json({ error: 'Failed to provision device' }, 500);
 
@@ -343,9 +371,14 @@ provisionRoutes.post(
  *
  * One-time retrieval of the provisioning credential blob created by
  * POST /devices/provision (#917 L-3). The handle token is the bearer
- * credential; the caller must additionally be an authenticated admin with
- * access to the owning org (defense-in-depth on top of the unguessable
- * token). The handle is single-use: the first successful fetch returns the
+ * credential; the caller must additionally pass the same scope, DEVICES_WRITE
+ * and MFA gates as the POST that minted it, have access to the owning org
+ * (defense-in-depth on top of the unguessable token), and be the user who
+ * provisioned the device: the blob is a full device credential, so reading it
+ * is a device write, not a read. A handle with no recorded creator is refused;
+ * handles live minutes (PROVISION_HANDLE_TTL_MINUTES, default 5), so one
+ * written before the creator was checked expires instead of being fetched.
+ * The handle is single-use: the first successful fetch returns the
  * blob and atomically deletes the row, so a replay 404s. Expired handles
  * are rejected with 410.
  *
@@ -353,9 +386,14 @@ provisionRoutes.post(
  * which condition was hit. The same caller fetches immediately after
  * provisioning, so the 5-minute default TTL is generous.
  */
-provisionRoutes.get('/provision/fetch/:token', async (c) => {
+provisionRoutes.get(
+  '/provision/fetch/:token',
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.DEVICES_WRITE.resource, PERMISSIONS.DEVICES_WRITE.action),
+  requireMfa(),
+  async (c) => {
   const auth = c.get('auth');
-  const token = c.req.param('token');
+  const token = c.req.param('token') ?? '';
 
   if (!PROVISION_HANDLE_TOKEN_PATTERN.test(token)) {
     return c.json({ error: 'invalid token' }, 400);
@@ -374,18 +412,25 @@ provisionRoutes.get('/provision/fetch/:token', async (c) => {
     return c.json({ error: 'handle invalid, expired, or already used' }, 404);
   }
 
-  // ── 2. Org-access check (defense-in-depth on top of the token) ──────────
+  // ── 2. Org-access and creator checks (defense-in-depth on top of the token)
+  // Only the user who provisioned the device fetches its credentials; any
+  // other caller, and a handle with no recorded creator, gets the same answer
+  // as an unknown handle.
   if (!auth.canAccessOrg(row.orgId)) {
     return c.json({ error: 'handle invalid, expired, or already used' }, 404);
   }
+  if (!row.createdBy || row.createdBy !== auth.user?.id) {
+    return c.json({ error: 'handle invalid, expired, or already used' }, 404);
+  }
+  // The caller, by the check above.
+  const fetchingUserId = row.createdBy;
 
   // ── 3. Expiry ───────────────────────────────────────────────────────────
   if (new Date(row.expiresAt) < new Date()) {
-    // Best-effort cleanup of the expired row; ignore failures.
-    // Savepoint so a failed delete cannot poison the request transaction (#11203).
-    await withDbTransaction(async () => db
-      .delete(provisionCredentialHandles)
-      .where(eq(provisionCredentialHandles.id, row.id)))
+    // Best-effort retirement of the expired handle and of the pending device
+    // credentials it carries; ignore failures (the scheduled sweep retries).
+    // Savepoint so a failed write cannot poison the request transaction (#11203).
+    await withDbTransaction(() => retireProvisionCredentialHandle(row, { userId: fetchingUserId }))
       .catch(() => {});
     return c.json({ error: 'handle expired' }, 410);
   }

@@ -74,6 +74,39 @@ describe('DeviceDetailPage script admission', () => {
     expect(window.location.hash).toBe('');
   });
 
+  it('toasts the server sentence, not the raw reason code, when dispatch refuses the script (#12801)', async () => {
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'rejected',
+      targets: [{ requestedDeviceId: DEVICE_ID, admission: 'excluded', reasonCode: 'secret_delivery_unavailable' }],
+    } as never);
+
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Choose Cleanup'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1));
+    const { message } = vi.mocked(showToast).mock.calls[0][0] as { message: string };
+    expect(message).toContain('Secret delivery is not configured on this server');
+    expect(message).not.toContain('secret_delivery_unavailable');
+  });
+
+  it('does not leak an unknown reason code into the toast (#12801)', async () => {
+    vi.mocked(executeScript).mockResolvedValue({
+      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      status: 'rejected',
+      targets: [{ requestedDeviceId: DEVICE_ID, admission: 'excluded', reasonCode: 'brand_new_code' }],
+    } as never);
+
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Choose Cleanup'));
+
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1));
+    const { message } = vi.mocked(showToast).mock.calls[0][0] as { message: string };
+    expect(message).not.toContain('brand_new_code');
+  });
+
   // #4886 — after a successful queue, the operator should land where the
   // result appears (the device's own Scripts tab) instead of staying wherever
   // they happened to trigger the run from.

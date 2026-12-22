@@ -2,7 +2,9 @@ package prompthost
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -66,6 +68,112 @@ func fixtureIdentity(t *testing.T) (*promptidentity.Identity, []byte) {
 		PrimaryColor: fx.PrimaryColor,
 		Logo:         &promptidentity.Logo{Sha256: fx.Logo.Sha256, Mime: fx.Logo.Mime, Data: data},
 	}, raw
+}
+
+func TestBrandingSync_CarriesSupport(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(fixtureDir, "v2", "branding_sync.support.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx ipc.PromptBrandingSync
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	data, err := base64.StdEncoding.DecodeString(fx.Logo.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hbRaw, err := os.ReadFile(filepath.Join(fixtureDir, "..", "prompt-catalog", "heartbeat-identity.support.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, err := promptidentity.DecodeBlock(hbRaw)
+	if err != nil || blk == nil {
+		t.Fatal(err)
+	}
+	store := promptidentity.Open(t.TempDir(), promptidentity.Options{})
+	if _, _, err := store.Apply(blk); err != nil {
+		t.Fatal(err)
+	}
+	id, ok := store.Current()
+	if !ok || id.Support == nil {
+		t.Fatalf("store lost support: %+v", id)
+	}
+	id.Logo = &promptidentity.Logo{Sha256: fx.Logo.Sha256, Mime: fx.Logo.Mime, Data: data}
+
+	a := assistRenderer("assist-1", "notice.info@1")
+	a.UILocale = "de-DE"
+	dir := &fakeDir{renderers: []RendererSession{a}}
+	ident := &fakeIdentity{}
+	ident.set(&id)
+	h := newBrandingHost(dir, ident, nil)
+	h.RendererConnected(a)
+	h.Tick()
+	got := brandingSent(dir.take())["assist-1"]
+	if len(got) != 1 {
+		t.Fatalf("syncs = %+v", got)
+	}
+	out, _ := json.Marshal(got[0])
+	if canonicalJSON(t, out) != canonicalJSON(t, raw) {
+		t.Fatalf("branding sync\n got %s\nwant %s", out, raw)
+	}
+}
+
+func TestBrandingSyncSendsVerifiedTrayIconAndItsRemoval(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(fixtureDir, "v3", "branding_sync.tray_icon.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx ipc.PromptBrandingSync
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	if fx.TrayIcon == nil {
+		t.Fatal("v3 fixture must include the tray icon")
+	}
+	data, err := base64.StdEncoding.DecodeString(fx.TrayIcon.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := fixtureIdentity(t)
+	r := assistRenderer("assist-1", "notice.info@1")
+	dir := &fakeDir{renderers: []RendererSession{r}}
+	source := &fakeIdentity{}
+	h := newBrandingHost(dir, source, nil)
+	iconWithMatchingSHA := func(data []byte) *promptidentity.TrayIcon {
+		sum := sha256.Sum256(data)
+		return &promptidentity.TrayIcon{Sha256: hex.EncodeToString(sum[:]), Data: data}
+	}
+	for _, tc := range []struct {
+		name string
+		icon *promptidentity.TrayIcon
+		want bool
+	}{
+		{"verified", iconWithMatchingSHA(data), true},
+		{"removed", nil, false},
+		{"changed digest", &promptidentity.TrayIcon{Sha256: id.Logo.Sha256, Data: data}, false},
+		{"incorrect PNG signature", iconWithMatchingSHA([]byte("not a PNG")), false},
+		{"undersized logo as tray icon", iconWithMatchingSHA(id.Logo.Data), false},
+		{"above byte cap", iconWithMatchingSHA(append(bytes.Clone(data), make([]byte, 65536)...)), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id.TrayIcon = tc.icon
+			source.set(id)
+			h.IdentityChanged()
+			msgs := brandingSent(dir.take())[r.Key]
+			if len(msgs) != 1 || msgs[0].PartnerName != id.PartnerName || msgs[0].Logo == nil {
+				t.Fatalf("branding sync = %+v", msgs)
+			}
+			icon := msgs[0].TrayIcon
+			if tc.want {
+				if icon == nil || *icon != *fx.TrayIcon {
+					t.Fatalf("tray icon = %+v", icon)
+				}
+			} else if icon != nil {
+				t.Fatalf("tray icon in sync = %+v", icon)
+			}
+		})
+	}
 }
 
 func newBrandingHost(dir *fakeDir, ident IdentitySource, osLocale func() string) *Host {

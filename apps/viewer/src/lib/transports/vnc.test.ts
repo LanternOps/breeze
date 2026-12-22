@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { connectVnc, type VncDeps } from './vnc';
 
 // Mock the noVNC wrapper. RFB is a constructor that records listeners.
@@ -27,12 +27,34 @@ vi.mock('../novnc', () => {
   };
 });
 
+// The tunnel socket is opened by connectVnc and handed to RFB as its channel,
+// so the close code is observable. Listeners only: noVNC owns on* handlers.
+class MockWebSocket {
+  static instances: MockWebSocket[] = [];
+  url: string;
+  protocols: unknown;
+  binaryType = 'blob';
+  listeners: Record<string, Array<(e: any) => void>> = {};
+  constructor(url: string, protocols?: unknown) {
+    this.url = url;
+    this.protocols = protocols;
+    MockWebSocket.instances.push(this);
+  }
+  addEventListener(ev: string, cb: (e: any) => void) { (this.listeners[ev] ||= []).push(cb); }
+  removeEventListener() {}
+  close() {}
+  fireClose(code: number, reason = '') {
+    for (const cb of this.listeners.close ?? []) cb({ code, reason });
+  }
+}
+
 function makeDeps(overrides: Partial<VncDeps> = {}): VncDeps {
   return {
     container: document.createElement('div'),
     onStatus: vi.fn(),
     onError: vi.fn(),
     onCredentialsRequired: vi.fn(),
+    onAgentMoved: vi.fn(),
     ...overrides,
   };
 }
@@ -43,7 +65,77 @@ async function fireEvent(rfb: any, ev: string, detail?: unknown) {
 }
 
 describe('connectVnc', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    MockWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', MockWebSocket);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('opens the tunnel socket with the binary subprotocol and hands it to RFB as the channel', async () => {
+    await connectVnc({ tunnelId: 't1', wsUrl: 'wss://api/x' }, makeDeps());
+    const { RFB } = await import('../novnc');
+    const rfb = (RFB as unknown as { mock: { results: Array<{ value: any }> } }).mock.results[0].value;
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(MockWebSocket.instances[0].url).toBe('wss://api/x');
+    expect(MockWebSocket.instances[0].protocols).toEqual(['binary']);
+    expect(rfb._wsUrl).toBe(MockWebSocket.instances[0]);
+  });
+
+  it('closes that socket when RFB cannot be constructed', async () => {
+    const { RFB } = await import('../novnc');
+    vi.mocked(RFB as unknown as () => unknown).mockImplementationOnce(() => { throw new Error('no canvas'); });
+    const close = vi.spyOn(MockWebSocket.prototype, 'close');
+    await expect(connectVnc({ tunnelId: 't1', wsUrl: 'wss://api/x' }, makeDeps())).rejects.toThrow('no canvas');
+    expect(close).toHaveBeenCalledTimes(1);
+    close.mockRestore();
+  });
+
+  describe('agent moved (close 4043)', () => {
+    async function setup() {
+      const deps = makeDeps();
+      await connectVnc({ tunnelId: 't1', wsUrl: 'wss://api/x' }, deps);
+      const { RFB } = await import('../novnc');
+      const rfb = (RFB as unknown as { mock: { results: Array<{ value: any }> } }).mock.results[0].value;
+      return { deps, rfb, ws: MockWebSocket.instances[0] };
+    }
+
+    it('calls onAgentMoved once and neither reconnects (disconnected) nor reports an error', async () => {
+      const { deps, rfb, ws } = await setup();
+      ws.fireClose(4043, 'agent_moved');
+      await fireEvent(rfb, 'disconnect', { clean: true });
+      expect(deps.onAgentMoved).toHaveBeenCalledTimes(1);
+      expect(deps.onStatus).not.toHaveBeenCalledWith('disconnected');
+      expect(deps.onStatus).not.toHaveBeenCalledWith('error');
+      expect(deps.onError).not.toHaveBeenCalled();
+    });
+
+    it('also holds when noVNC reports the close as unclean (still connecting)', async () => {
+      const { deps, rfb, ws } = await setup();
+      ws.fireClose(4043, 'agent_moved');
+      await fireEvent(rfb, 'disconnect', { clean: false });
+      expect(deps.onAgentMoved).toHaveBeenCalledTimes(1);
+      expect(deps.onStatus).not.toHaveBeenCalledWith('error');
+      expect(deps.onError).not.toHaveBeenCalled();
+    });
+
+    it('keeps today\'s ending for any other close code (clean -> disconnected, unclean -> error)', async () => {
+      const a = await setup();
+      a.ws.fireClose(1006);
+      await fireEvent(a.rfb, 'disconnect', { clean: true });
+      expect(a.deps.onStatus).toHaveBeenCalledWith('disconnected');
+      expect(a.deps.onAgentMoved).not.toHaveBeenCalled();
+
+      MockWebSocket.instances = [];
+      vi.clearAllMocks();
+      const b = await setup();
+      b.ws.fireClose(4042);
+      await fireEvent(b.rfb, 'disconnect', { clean: false });
+      expect(b.deps.onStatus).toHaveBeenCalledWith('error');
+      expect(b.deps.onError).toHaveBeenCalledWith(expect.stringMatching(/lost/i));
+      expect(b.deps.onAgentMoved).not.toHaveBeenCalled();
+    });
+  });
 
   it('returns a TransportSession with kind=vnc and clipboardChannel capability', async () => {
     const deps = makeDeps();

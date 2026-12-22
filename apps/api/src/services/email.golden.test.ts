@@ -67,11 +67,13 @@ const GOLDEN: Array<{ name: string; params: SendEmailParams; expectedFrom: strin
   { name: 'staff.trust_declaration_reminder', params: { ...MESSAGE, purpose: 'staff.trust_declaration_reminder' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.quote_outcome', params: { ...MESSAGE, purpose: 'staff.quote_outcome' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.agreement_outcome', params: { ...MESSAGE, purpose: 'staff.agreement_outcome' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.audit_retention_reduction', params: { ...MESSAGE, purpose: 'staff.audit_retention_reduction' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.alert_notification', params: { ...MESSAGE, purpose: 'staff.alert_notification' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.workspace_drift_report', params: { ...MESSAGE, purpose: 'staff.workspace_drift_report' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.report_failure', params: { ...MESSAGE, purpose: 'staff.report_failure' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.access_review_notice', params: { ...MESSAGE, purpose: 'staff.access_review_notice' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.trust_access_request', params: { ...MESSAGE, purpose: 'staff.trust_access_request' }, expectedFrom: DEFAULT_FROM },
+  { name: 'staff.pam_elevation_request', params: { ...MESSAGE, purpose: 'staff.pam_elevation_request' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.connection_health_digest', params: { ...MESSAGE, purpose: 'staff.connection_health_digest' }, expectedFrom: DEFAULT_FROM },
   { name: 'staff.sending_domain_status', params: { ...MESSAGE, purpose: 'staff.sending_domain_status' }, expectedFrom: DEFAULT_FROM },
   // Portal registration W4 (#11381): Breeze tells the displaced partner's admins

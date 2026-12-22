@@ -39,6 +39,7 @@ const {
   },
   maintenanceWindowsTable: {
     id: 'maintenance_windows.id',
+    orgId: 'maintenance_windows.org_id',
     status: 'maintenance_windows.status',
     startTime: 'maintenance_windows.start_time',
     endTime: 'maintenance_windows.end_time',
@@ -339,6 +340,83 @@ describe('isDeploymentDue', () => {
 // ---------------------------------------------------------------------------
 // Tick behavior
 // ---------------------------------------------------------------------------
+
+/** Every string a drizzle SQL fragment carries, in order. */
+function sqlStrings(node: unknown, out: string[] = [], seen = new Set<unknown>()): string[] {
+  if (typeof node === 'string') {
+    out.push(node);
+    return out;
+  }
+  if (node === null || typeof node !== 'object' || seen.has(node)) return out;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) sqlStrings(item, out, seen);
+    return out;
+  }
+  for (const key of ['queryChunks', 'value']) {
+    const child = (node as Record<string, unknown>)[key];
+    if (child !== undefined) sqlStrings(child, out, seen);
+  }
+  return out;
+}
+
+describe('the maintenance window a deployment waits for', () => {
+  it('is joined only from the deployment\'s own org', async () => {
+    const chain = selectChain([]);
+    selectMock.mockReturnValueOnce(chain);
+
+    await runSoftwareDeploymentSchedulerTick();
+
+    expect(chain.leftJoin).toHaveBeenCalledTimes(1);
+    const [table, on] = chain.leftJoin.mock.calls[0]!;
+    expect(table).toBe(maintenanceWindowsTable);
+    const parts = sqlStrings(on);
+    expect(parts).toContain('maintenance_windows.org_id');
+    expect(parts).toContain('software_deployments.org_id');
+  });
+});
+
+// #13183: the per-tick limit applied before the due check let 200 future
+// scheduled rows hide a due one forever. Dueness of a scheduled row is now in
+// SQL, ahead of the limit.
+describe('which scheduled rows the candidate read returns', () => {
+  it('201 future scheduled rows and one due row: the due row is a candidate', async () => {
+    const now = Date.now();
+    const future = Array.from({ length: 201 }, (_, i) => scheduledCandidate({
+      id: `future-${i}`,
+      scheduledAt: new Date(now + (i + 1) * MINUTE),
+    }));
+    const due = scheduledCandidate({ id: 'due-1', scheduledAt: new Date(now - MINUTE) });
+    // The fake database applies the scheduled-row predicates the query states
+    // (a `scheduled_at <= $now` condition, when present), then the limit, in
+    // table order, with the future rows first.
+    let limitApplied: number | undefined;
+    const chain: Record<string, any> = {};
+    let rows: DueDeploymentCandidate[] = [...future, due];
+    chain.from = vi.fn(() => chain);
+    chain.leftJoin = vi.fn(() => chain);
+    chain.where = vi.fn((condition: unknown) => {
+      const parts = sqlStrings(condition);
+      const at = parts.findIndex((part, i) => part === 'software_deployments.scheduled_at' && parts[i + 1] === ' <= ');
+      if (at >= 0) rows = rows.filter((row) => row.scheduledAt !== null && row.scheduledAt.getTime() <= Date.now());
+      return chain;
+    });
+    chain.limit = vi.fn((n: number) => {
+      limitApplied = n;
+      return Promise.resolve(rows.slice(0, n));
+    });
+    selectMock.mockReturnValueOnce(chain);
+    // The due row: claim, then the standard per-deployment selects.
+    updateMock.mockReturnValueOnce(updChain([{ id: 'due-1' }]));
+    queueHappyPathSelects(['dev-1']);
+
+    await runSoftwareDeploymentSchedulerTick();
+
+    expect(limitApplied).toBe(MAX_DEPLOYMENTS_PER_TICK);
+    expect(buildAndDispatchMock).toHaveBeenCalledTimes(1);
+    expect(buildAndDispatchMock.mock.calls[0]![0]).toMatchObject({ deploymentId: 'due-1' });
+  });
+});
 
 describe('runSoftwareDeploymentSchedulerTick', () => {
   it('claims a due scheduled deployment and dispatches its pending result rows exactly once', async () => {

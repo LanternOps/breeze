@@ -180,6 +180,9 @@ export function Dialog({
     triggerRef.current = document.activeElement;
     const raf = requestAnimationFrame(() => {
       if (!panelRef.current) return;
+      // Focus already inside (an autoFocus field, or a click that beat this
+      // frame) stays where it is: moving it would send the next keys elsewhere.
+      if (panelRef.current.contains(document.activeElement)) return;
       const first = panelRef.current.querySelector<HTMLElement>(FOCUSABLE);
       if (first) first.focus();
       else panelRef.current.focus();

@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { isIP } from 'node:net';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { canonicalizeArguments } from '@breeze/shared/canonicalize';
 import { TOPOLOGY_INTERFACE_POLL_COMMAND_TYPE, topologyInterfacePollCommandV1Schema, type TopologyScope } from '@breeze/shared';
 import { db } from '../../db';
-import { deviceCommands, devices, discoveryProfiles, topologyCollectionSources, topologyInterfaces, topologyTelemetryArms, users, type TopologyTelemetryArmInterface } from '../../db/schema';
+import { deviceCommands, devices, discoveredAssets, discoveryProfiles, topologyCollectionSources, topologyInterfaces, topologyNodeBindings, topologyNodes, topologyTelemetryArms, users, type TopologyTelemetryArmInterface } from '../../db/schema';
 import {
   isTopologyTelemetryAuthorityRegistered,
   registerTopologyTelemetryAuthority,
@@ -51,6 +52,47 @@ export async function readTelemetryCredentialProfile(reader: Reader, scope: Topo
     .where(and(eq(discoveryProfiles.id, profileId), eq(discoveryProfiles.orgId, scope.orgId), eq(discoveryProfiles.siteId, scope.siteId)))
     .limit(1);
   return profile ?? null;
+}
+
+/**
+ * The discovered SNMP addresses bound to a node, oldest binding first (by
+ * `created_at`, then `id`). A merged node can carry several discovered-asset
+ * bindings, so a node can have more than one.
+ */
+async function topologyNodeDiscoveredAddresses(reader: Reader, scope: TopologyScope, targetNodeId: string, limit?: number): Promise<Array<string | null>> {
+  const query = reader
+    .select({ ip: discoveredAssets.ipAddress })
+    .from(topologyNodeBindings)
+    .innerJoin(discoveredAssets, and(eq(discoveredAssets.id, topologyNodeBindings.discoveredAssetId), eq(discoveredAssets.orgId, topologyNodeBindings.orgId)))
+    .innerJoin(topologyNodes, and(eq(topologyNodes.id, topologyNodeBindings.nodeId), eq(topologyNodes.orgId, topologyNodeBindings.orgId)))
+    .where(and(
+      eq(topologyNodeBindings.orgId, scope.orgId), eq(topologyNodeBindings.siteId, scope.siteId),
+      eq(topologyNodeBindings.nodeId, targetNodeId), isNull(topologyNodes.deletedAt),
+    ))
+    .orderBy(asc(topologyNodeBindings.createdAt), asc(topologyNodeBindings.id));
+  const rows = await (limit === undefined ? query : query.limit(limit));
+  return rows.map((row) => {
+    const address = row.ip ? String(row.ip).replace(/\/\d+$/, '') : null;
+    return address && isIP(address) ? address : null;
+  });
+}
+
+/**
+ * The address an arm is armed with: the node's oldest discovered binding.
+ * Read when arming, so an arm polls one address the node really has.
+ */
+export async function topologyTelemetryTargetAddress(reader: Reader, scope: TopologyScope, targetNodeId: string): Promise<string | null> {
+  return (await topologyNodeDiscoveredAddresses(reader, scope, targetNodeId, 1))[0] ?? null;
+}
+
+/**
+ * Read again at every fence: the arm's stored address must still be one of
+ * its own node's bound addresses (any binding, not only the oldest, so a
+ * merge that moves an older binding onto the node does not stop the arm), and
+ * the arm stops once it is not, instead of polling whatever now answers there.
+ */
+export async function topologyTelemetryAddressStillBound(reader: Reader, scope: TopologyScope, targetNodeId: string, address: string): Promise<boolean> {
+  return (await topologyNodeDiscoveredAddresses(reader, scope, targetNodeId)).includes(address);
 }
 
 /** The interfaces still at their armed generation (not retired, same epoch and ifIndex, same owner). */
@@ -177,6 +219,7 @@ export async function fenceTopologyTelemetryArm(reader: Reader, arm: ArmRow | un
   if (arm.collectorDeviceId !== input.deviceId) return { ok: false, reason: 'collector_changed' };
   const [device] = await reader.select({ orgId: devices.orgId, siteId: devices.siteId }).from(devices).where(eq(devices.id, arm.collectorDeviceId)).limit(1);
   if (!device || device.orgId !== arm.orgId || device.siteId !== arm.siteId) return { ok: false, reason: 'collector_moved' };
+  if (!(await topologyTelemetryAddressStillBound(reader, arm, arm.targetNodeId, arm.targetAddress))) return { ok: false, reason: 'target_address_changed' };
   const profile = await readTelemetryCredentialProfile(reader, arm, arm.credentialProfileId);
   if (!profile || topologyCredentialDigest(profile) !== arm.credentialDigest) return { ok: false, reason: 'credential_changed' };
   if (!(await actorStillCurrent(reader, arm.authorityActor))) return { ok: false, reason: 'authority_changed' };

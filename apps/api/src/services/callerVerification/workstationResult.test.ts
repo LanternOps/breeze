@@ -75,7 +75,7 @@ const VID = '11111111-1111-4111-8111-111111111111';
 const CMD = '22222222-2222-4222-8222-222222222222';
 const DEV = '33333333-3333-4333-8333-333333333333';
 const owned = {
-  id: VID, orgId: 'org-1', contactId: 'contact-1', status: 'pending', matchValue: '42', deviceHostname: 'host',
+  id: VID, orgId: 'org-1', contactId: 'contact-1', status: 'pending', matchValue: '42', deviceHostname: 'host', reporterHostname: 'workstation-7',
 };
 const params = (stdout: string | undefined, result: Record<string, unknown> = {}) => ({
   agentId: 'agent-1', command: { id: CMD } as never, commandId: CMD, resolvedDeviceId: DEV,
@@ -110,6 +110,7 @@ describe('handleCallerVerifyResult', () => {
     });
     expect(m.observeLogin).toHaveBeenCalledWith({
       orgId: 'org-1', contactId: 'contact-1', osPrincipal: 'S-1-5-21-9', osUsername: 'alex', upn: 'alex@example.com',
+      reportedBy: { deviceId: DEV, hostname: 'workstation-7' },
     });
     // Joins whatever context the transport already holds.
     expect(m.contexts).toEqual(['system:callerVerification.commandResult']);

@@ -9,7 +9,11 @@ vi.mock('../../services/autopay/invoiceControls',()=>({getSkipInvoiceView:h.skip
 vi.mock('../../services/autopay/enrollmentService',()=>({createAutopaySetupSession:h.create,stopAutopayByClient:h.stop}));
 vi.mock('../../services/autopay/consentText',()=>({withAcceptedAutopayDisclosure:(_hash:string,fn:()=>unknown)=>fn()}));
 vi.mock('../../services/autopay/autopayGate',()=>({requireAutopayEnabled:()=>async(c:any,next:any)=>c.req.header('x-disabled')?c.json({code:'autopay_not_enabled'},404):next()}));
-vi.mock('../../services/clientIp',()=>({getTrustedClientIpOrUndefined:()=>undefined}));
+vi.mock('../../services/clientIp',async importOriginal=>({rateLimitIpKey:(await importOriginal<typeof import('../../services/clientIp')>()).rateLimitIpKey,
+  getTrustedClientIpOrUndefined:(c:any)=>c.req.header('x-test-ip'),getImmediatePeerIpOrUndefined:(c:any)=>c.req.header('x-test-peer')}));
+const limit=vi.hoisted(()=>({rateLimiter:vi.fn(),redis:{} as object|null}));
+vi.mock('../../services/rate-limit',()=>({rateLimiter:limit.rateLimiter}));
+vi.mock('../../services/redis',()=>({getRedis:()=>limit.redis}));
 const sentry=vi.hoisted(()=>vi.fn());
 const confirm=vi.hoisted(()=>vi.fn());
 vi.mock('../../services/autopay/confirmPayment',async importOriginal=>({...await importOriginal<typeof import('../../services/autopay/confirmPayment')>(),confirmInvoicePayment:confirm}));
@@ -20,7 +24,7 @@ import { publicAutopayRoutes } from './public';
 const app=new Hono().route('/autopay/public',publicAutopayRoutes);
 const identity={orgId:'11111111-1111-4111-8111-111111111111',partnerId:'22222222-2222-4222-8222-222222222222',tokenId:'33333333-3333-4333-8333-333333333333',enrollmentId:'44444444-4444-4444-8444-444444444444',generation:1};
 const headers={'content-type':'application/json'};
-beforeEach(()=>{vi.clearAllMocks();h.describe.mockResolvedValue({error:'This link has expired.',code:'link_expired',data:{partnerName:'Example MSP'}});h.stopView.mockResolvedValue({partnerName:'Example MSP',enrollment:{status:'active'},openInvoiceCount:1});h.branding.mockResolvedValue({partnerName:'Example MSP',logoUrl:null,supportEmail:'billing@msp.example'});h.skipView.mockResolvedValue({state:'scheduled',skippable:true,invoiceNumber:'INV-1'});h.skip.mockResolvedValue({status:'skipped'});h.identity.mockResolvedValue(identity);h.returnIdentity.mockResolvedValue(identity);h.stop.mockResolvedValue(undefined);h.stopToken.mockImplementation((_token:string,fn:()=>unknown)=>fn());h.page.mockResolvedValue({contactEmail:'billing@example.test',partnerName:'Example MSP'});h.create.mockResolvedValue({url:'https://checkout.stripe.com/c/test'});h.complete.mockResolvedValue({outcome:'activated',orgId:identity.orgId,methodLabel:'Visa debit ••1234',feeText:'No fee applies.'});});
+beforeEach(()=>{vi.clearAllMocks();limit.redis={};limit.rateLimiter.mockResolvedValue({allowed:true,remaining:1,resetAt:new Date()});h.describe.mockResolvedValue({error:'This link has expired.',code:'link_expired',data:{partnerName:'Example MSP'}});h.stopView.mockResolvedValue({partnerName:'Example MSP',enrollment:{status:'active'},openInvoiceCount:1});h.branding.mockResolvedValue({partnerName:'Example MSP',logoUrl:null,supportEmail:'billing@msp.example'});h.skipView.mockResolvedValue({state:'scheduled',skippable:true,invoiceNumber:'INV-1'});h.skip.mockResolvedValue({status:'skipped'});h.identity.mockResolvedValue(identity);h.returnIdentity.mockResolvedValue(identity);h.stop.mockResolvedValue(undefined);h.stopToken.mockImplementation((_token:string,fn:()=>unknown)=>fn());h.page.mockResolvedValue({contactEmail:'billing@example.test',partnerName:'Example MSP'});h.create.mockResolvedValue({url:'https://checkout.stripe.com/c/test'});h.complete.mockResolvedValue({outcome:'activated',orgId:identity.orgId,methodLabel:'Visa debit ••1234',feeText:'No fee applies.'});});
 describe('public autopay token boundaries',()=>{
   it('GET setup and stop never create sessions or cancel enrollment',async()=>{
     expect((await app.request('/autopay/public/token')).status).toBe(200);
@@ -174,5 +178,87 @@ describe('public confirm with billing off',()=>{
     expect(res.status).toBe(409);
     expect(sentry).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+});
+
+describe('setup-session limits',()=>{
+  const setup=(ip='192.0.2.10')=>app.request('/autopay/public/token/setup-session',{method:'POST',headers:{...headers,'x-test-ip':ip},
+    body:JSON.stringify({methodType:'card',consentAccepted:true,disclosureHash:'a'.repeat(64)})});
+  it('bounds setup calls per link and per source address before any session is created',async()=>{
+    expect((await setup()).status).toBe(200);
+    const keys=limit.rateLimiter.mock.calls.map(call=>String(call[1]));
+    expect(keys).toEqual(expect.arrayContaining([expect.stringContaining(identity.tokenId),expect.stringContaining('192.0.2.10')]));
+    for(const refused of [identity.tokenId,'192.0.2.10']){
+      h.create.mockClear();
+      limit.rateLimiter.mockImplementation(async(_r:unknown,key:string)=>({allowed:!key.includes(refused),remaining:0,resetAt:new Date()}));
+      const res=await setup();
+      expect(res.status).toBe(429);
+      expect(h.create).not.toHaveBeenCalled();
+    }
+  });
+  it('keeps setup available when the limiter store is unavailable, and tells the service it could not check',async()=>{
+    limit.redis=null;
+    expect((await setup()).status).toBe(200);
+    limit.redis={};limit.rateLimiter.mockRejectedValue(new Error('store down'));
+    expect((await setup()).status).toBe(200);
+    expect(h.create).toHaveBeenCalledTimes(2);
+    for(const call of h.create.mock.calls)expect(call[0]).toMatchObject({setupLimiterUnavailable:true});
+  });
+  it('treats a limiter store fault the limiter reports (and denies) as unavailable, not as over the limit',async()=>{
+    // The real limiter catches a store fault itself, reports it through
+    // onStoreUnavailable and returns a fail-closed deny; it never rejects.
+    limit.rateLimiter.mockImplementation(async(_r:unknown,_key:string,_limit:number,_window:number,_cost?:number,options?:{onStoreUnavailable?:(e:unknown)=>void})=>{
+      options?.onStoreUnavailable?.(new Error('READONLY'));
+      return {allowed:false,remaining:0,resetAt:new Date()};
+    });
+    const res=await setup();
+    expect(res.status).toBe(200);
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.create.mock.calls[0]![0]).toMatchObject({setupLimiterUnavailable:true});
+  });
+  it('asks the limiter to report store faults, so a failed command is not read as an empty bucket',async()=>{
+    expect((await setup()).status).toBe(200);
+    for(const call of limit.rateLimiter.mock.calls)expect(call[5]).toMatchObject({onStoreUnavailable:expect.any(Function)});
+  });
+  it('keys the source bucket on the IPv6 /64, and still records the full address',async()=>{
+    expect((await setup('2001:db8:1:2:aaaa::1')).status).toBe(200);
+    expect((await setup('2001:db8:1:2:bbbb::2')).status).toBe(200);
+    const sourceKeys=limit.rateLimiter.mock.calls.map(call=>String(call[1])).filter(key=>key.includes(':source:'));
+    expect(sourceKeys).toHaveLength(2);
+    expect(sourceKeys[0]).toBe(sourceKeys[1]);
+    expect(sourceKeys[0]).not.toContain('aaaa');
+    expect(h.create.mock.calls[0]![0]).toMatchObject({ip:'2001:db8:1:2:aaaa::1'});
+  });
+  it('bounds the source when no trusted client address resolves, falling back to the socket peer',async()=>{
+    const call=(peer?:string)=>app.request('/autopay/public/token/setup-session',{method:'POST',headers:{...headers,...(peer?{'x-test-peer':peer}:{})},
+      body:JSON.stringify({methodType:'card',consentAccepted:true,disclosureHash:'a'.repeat(64)})});
+    expect((await call('198.51.100.7')).status).toBe(200);
+    expect((await call()).status).toBe(200);
+    const sourceKeys=limit.rateLimiter.mock.calls.map(c=>String(c[1])).filter(key=>key.includes(':source:'));
+    expect(sourceKeys).toEqual([expect.stringContaining('198.51.100.7'),expect.stringContaining('unknown')]);
+    // The audit record keeps only a trusted client address.
+    for(const c of h.create.mock.calls)expect(c[0]).toMatchObject({ip:null});
+    limit.rateLimiter.mockImplementation(async(_r:unknown,key:string)=>({allowed:!key.includes(':source:'),remaining:0,resetAt:new Date()}));
+    h.create.mockClear();
+    expect((await call('198.51.100.7')).status).toBe(429);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it('a healthy limiter passes no unchecked flag',async()=>{
+    expect((await setup()).status).toBe(200);
+    expect(h.create.mock.calls[0]![0]).not.toHaveProperty('setupLimiterUnavailable');
+  });
+  it('a retryable refusal from the service carries Retry-After',async()=>{
+    h.create.mockRejectedValue(new InvoiceServiceError('Automatic payment setup is busy. Try again in a moment.',503,'CONCURRENT_MODIFICATION',{retryAfterSeconds:30}));
+    const res=await setup();
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('30');
+    expect(await res.json()).toMatchObject({code:'CONCURRENT_MODIFICATION'});
+  });
+  it('a refusal for another browser keeps its reason for the page',async()=>{
+    h.create.mockRejectedValue(new InvoiceServiceError('This setup link was opened in another browser. Reload the page to continue here.',409,'INVALID_STATE',{reason:'opened_elsewhere'}));
+    const res=await setup();
+    expect(res.status).toBe(409);
+    expect(res.headers.get('retry-after')).toBeNull();
+    expect(await res.json()).toMatchObject({details:{reason:'opened_elsewhere'}});
   });
 });

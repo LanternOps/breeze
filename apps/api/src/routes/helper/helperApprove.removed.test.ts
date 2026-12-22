@@ -4,6 +4,13 @@ import { Hono } from 'hono';
 // Mirror the db/schema/middleware mock shape used by the sibling index.test.ts
 // harness so helperAuth resolves an authenticated device for our request.
 // The route statically imports the SDK tool server (A-W04 Helper onlyTools).
+// Test requests carry no socket address; the per-source budget in front of
+// Helper token lookups is covered by middleware/helperAuth.test.ts and
+// services/credentialLookupSourceLimit*.test.ts.
+vi.mock('../../services/credentialLookupSourceLimit', () => ({
+  HELPER_SOURCE_LIMIT: { limit: 6000, windowSeconds: 60 },
+  enforceCredentialLookupSourceLimit: vi.fn(async () => null),
+}));
 vi.mock('../../services/aiAgentSdkTools', () => ({ createBreezeMcpServer: vi.fn() }));
 // W03 Task 7: the route imports the registry's session-turn resolver (whose
 // loader reads schema tables this suite does not mock); never reached here.

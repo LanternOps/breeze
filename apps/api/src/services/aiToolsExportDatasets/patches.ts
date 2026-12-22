@@ -30,6 +30,11 @@ import { db } from '../../db';
 import { devicePatches, patchJobResults, patchJobs, patches, patchSeverityEnum } from '../../db/schema';
 import { EFFECTIVE_PATCH_CATEGORY_SQL, EFFECTIVE_PATCH_SEVERITY_SQL } from '../patchSeverityOverlay';
 import {
+  EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+  EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
+  EFFECTIVE_PATCH_TITLE_SQL,
+} from '../patchReportedAttributes';
+import {
   ExportFilterError,
   deviceIdIn,
   emptyExportPager,
@@ -92,12 +97,12 @@ async function createPatchStatePager(req: DatasetRequest) {
             patchId: dp.patchId,
             source: patches.source,
             externalId: patches.externalId,
-            title: patches.title,
+            title: EFFECTIVE_PATCH_TITLE_SQL,
             // The same overlay `manage_patches list` reads.
             severity: EFFECTIVE_PATCH_SEVERITY_SQL,
             category: EFFECTIVE_PATCH_CATEGORY_SQL,
-            releaseDate: patches.releaseDate,
-            requiresReboot: patches.requiresReboot,
+            releaseDate: EFFECTIVE_PATCH_RELEASE_DATE_SQL,
+            requiresReboot: EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
             status: dp.status,
             installedAt: dp.installedAt,
             installedVersion: dp.installedVersion,
@@ -166,7 +171,9 @@ async function createPatchAttemptsPager(req: DatasetRequest) {
             deviceId: r.deviceId,
             // NULL patch = a whole-device summary row; the left join keeps it.
             patchId: r.patchId,
-            patchTitle: patches.title,
+            // The curated title, else this device's own report: the shared
+            // title is whatever the first device anywhere reported.
+            patchTitle: EFFECTIVE_PATCH_TITLE_SQL,
             patchExternalId: patches.externalId,
             status: r.status,
             startedAt: r.startedAt,
@@ -182,6 +189,11 @@ async function createPatchAttemptsPager(req: DatasetRequest) {
           .from(patchJobResults)
           .innerJoin(patchJobs, eq(patchJobs.id, r.jobId))
           .leftJoin(patches, eq(patches.id, r.patchId))
+          .leftJoin(devicePatches, and(
+            eq(devicePatches.deviceId, r.deviceId),
+            eq(devicePatches.patchId, r.patchId),
+            eq(devicePatches.orgId, req.orgId),
+          ))
           .where(and(
             // Both org conditions; neither alone is enough (see the header).
             eq(patchJobs.orgId, req.orgId),

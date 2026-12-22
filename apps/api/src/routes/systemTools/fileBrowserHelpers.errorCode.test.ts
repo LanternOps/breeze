@@ -37,6 +37,8 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
     invalid_argument: 'destPath is required',
     scan_in_progress:
       'filesystem analysis already in progress on this device (command 6f1c, running for 1m35s); not starting a second scan',
+    protected_service:
+      'cannot stop the Breeze watchdog service — it restarts the agent if the agent stops responding; use Restart instead',
   };
 
   it.each(FILE_OP_CODES.map((code) => [code]))(
@@ -51,6 +53,12 @@ describe('classifyCommandFailure — typed agent errorCode (#4026)', () => {
       expect(typed.kind).not.toBe(ERROR_CODES.AGENT_EXECUTION_FAILED);
     },
   );
+
+  it('classifies a pre-#13646 agent\'s service-name refusal as a 422', () => {
+    for (const error of ['service name is required', 'service name contains invalid characters', 'service name must not contain wildcard characters']) {
+      expect(classifyCommandFailure({ status: 'failed', error }).status, error).toBe(422);
+    }
+  });
 
   it('branches on the code when the prose has been reworded', () => {
     // The failure the issue describes: an agent release rewords a refusal and

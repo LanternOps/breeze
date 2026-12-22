@@ -86,6 +86,12 @@ beforeEach(() => {
 });
 
 describe('CisRemediationsTab approve/reject (#9605)', () => {
+  it('links the device of each remediation to its record', async () => {
+    mockApi();
+    render(<CisRemediationsTab refreshKey={0} />);
+    expect(await screen.findByRole('link', { name: 'host-pending' })).toHaveAttribute('href', '/devices/dev-1');
+  });
+
   it('shows Approve and Reject only on pending_approval rows', async () => {
     mockApi();
     render(<CisRemediationsTab refreshKey={0} />);

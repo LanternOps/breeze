@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceHeaderFacts, { factsToFold } from './DeviceHeaderFacts';
 import ContactResponsibilitiesCard from '../shared/ContactResponsibilitiesCard';
 import { fetchWithAuth } from '../../stores/auth';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

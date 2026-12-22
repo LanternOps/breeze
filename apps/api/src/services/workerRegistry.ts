@@ -63,6 +63,7 @@
  * don't reason about it from memory.
  */
 import type { BreezeRole } from '../config/env';
+import type { JobSchedulerLossDetector } from './jobSchedulerLoss';
 
 export type WorkerPlacement = 'global' | 'socket-owner';
 
@@ -295,6 +296,49 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #14129 W2a: re-checks apps a winget update left missing, raises the "App missing after
+    // update" alerts a maintenance window deferred, and settles interrupted / reboot-pending
+    // installs. Queues verify_packages through the relay facade, so the entry is `global`.
+    name: 'brokenInstallSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/brokenInstallSweep');
+      return {
+        init: m.initializeBrokenInstallSweepWorker,
+        shutdown: m.shutdownBrokenInstallSweepWorker,
+      };
+    },
+  },
+  {
+    // #14129 W4a (#14135): instance advisories for third-party patch versions, every 15 minutes in
+    // one system-scope transaction. Reads outcome rows and writes patch_advisories only; queues no
+    // command and touches no socket, so `global`.
+    name: 'patchAdvisoryAggregator',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryAggregator');
+      return {
+        init: m.initializePatchAdvisoryAggregatorWorker,
+        shutdown: m.shutdownPatchAdvisoryAggregatorWorker,
+      };
+    },
+  },
+  {
+    // #14129 W5a (#14137): hourly pull of the signed patch advisory feed (scheduled only when a
+    // feed URL and key are configured). A few outbound GETs (manifest, signature, new pages), then
+    // patch_advisories and signed_feed_cursors in one system transaction; no command, no socket,
+    // so `global`.
+    name: 'patchAdvisoryFeedSync',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryFeedSync');
+      return {
+        init: m.initializePatchAdvisoryFeedSyncWorker,
+        shutdown: m.shutdownPatchAdvisoryFeedSyncWorker,
+      };
+    },
+  },
+  {
     name: 'fleetFindingsWorker',
     placement: 'global',
     load: async () => {
@@ -344,7 +388,9 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // disk. socket-owner ON PURPOSE (not the mechanical `global` its closure
     // would classify it as): transcripts are written by the API role, so it
     // must run there and not on a `worker`. The contract test only forbids a
-    // `global` entry from reaching socket dispatch, not the reverse.
+    // `global` entry from reaching socket dispatch, not the reverse. With a
+    // shared transcript directory (#14253, opt-in) one queue serves every API
+    // process; the placement stays because the default shares none.
     name: 'aiTranscriptSweeper',
     placement: 'socket-owner',
     load: async () => {
@@ -643,6 +689,27 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    name: 'deviceVolumeUsageRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deviceVolumeUsageRetention');
+      return { init: m.initializeDeviceVolumeUsageRetention, shutdown: m.shutdownDeviceVolumeUsageRetention };
+    },
+  },
+  // Disk space over time W03a: nightly per-volume forecasts. The disk_runway
+  // alert pass (#13090) is enqueued from the forecast hook, so the hook is
+  // registered in the process that runs the forecast job.
+  {
+    name: 'volumeForecast',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/volumeForecast');
+      const hook = await import('./monitors/diskRunway/forecastHook');
+      hook.registerDiskRunwayForecastHook();
+      return { init: m.initializeVolumeForecastWorker, shutdown: m.shutdownVolumeForecastWorker };
+    },
+  },
+  {
     name: 'reliabilityRetention',
     placement: 'global',
     load: async () => {
@@ -728,6 +795,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/wakeAttemptRetention');
       return { init: m.initializeWakeAttemptRetention, shutdown: m.shutdownWakeAttemptRetention };
+    },
+  },
+  {
+    name: 'helperPrincipalTokenRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/helperPrincipalTokenRetention');
+      return { init: m.initializeHelperPrincipalTokenRetention, shutdown: m.shutdownHelperPrincipalTokenRetention };
     },
   },
   {
@@ -858,6 +933,16 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // Deletes expired device-provisioning credential handles and retires the
+    // pending device credentials they carry. DB only, no socket dispatch.
+    name: 'provisionCredentialHandleSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/provisionCredentialHandleSweep');
+      return { init: m.initializeProvisionCredentialHandleSweepWorker, shutdown: m.shutdownProvisionCredentialHandleSweepWorker };
+    },
+  },
+  {
     // Global since #4142 W3: its closure no longer reaches agentWs
     // (workerEntrypointClosure.contract.test.ts). Session end evicts the agent
     // socket through the relay facade (services/quickSupportEnd.ts).
@@ -879,8 +964,16 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // socket-owner for a recorded process-local reason (KEEP_SOCKET_OWNER in
+    // workerEntrypointClosure.contract.test.ts): upload session temp files live
+    // under tmpdir()/breeze-uploads on the api container that received the
+    // chunks, and the api and worker containers each mount their own /tmp
+    // tmpfs. Run from the worker container, the reap's unlinks and the orphan
+    // sweep would see an empty directory.
+    // A shared upload directory (#14253, opt-in) makes any process's tick as
+    // good as another's, but no shipped topology has one, so this stays.
     name: 'softwareUploadSessionCleanup',
-    placement: 'global',
+    placement: 'socket-owner',
     load: async () => {
       const m = await import('../jobs/softwareUploadSessionCleanup');
       return { init: m.initializeSoftwareUploadSessionCleanupWorker, shutdown: m.shutdownSoftwareUploadSessionCleanupWorker };
@@ -953,8 +1046,9 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // since #4142 W3): it unlinks each purged device's screenshot files under
     // SCREENSHOT_DIR, which defaults to the api container's own /tmp tmpfs and
     // is not shared with the worker container. KEEP_SOCKET_OWNER in
-    // workerEntrypointClosure.contract.test.ts records the reason; drop both
-    // once screenshots live on shared storage.
+    // workerEntrypointClosure.contract.test.ts records the reason. Shared
+    // storage (#14253) is opt-in and no shipped topology has it, so this stays;
+    // drop both when the shipped topology mounts one directory everywhere.
     name: 'deviceBulkPurge',
     placement: 'socket-owner',
     load: async () => {
@@ -967,8 +1061,9 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     // device_lifecycle retention window.
     //
     // socket-owner for the same recorded process-local reason as
-    // deviceBulkPurge above (screenshot files on the api container's /tmp);
-    // its closure is clean since #4142 W3.
+    // deviceBulkPurge above (screenshot files on the api container's /tmp,
+    // until a shipped topology shares that directory, #14253); its closure is
+    // clean since #4142 W3.
     name: 'removedDevicePurge',
     placement: 'socket-owner',
     load: async () => {
@@ -997,6 +1092,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/parkedDevicePurge');
       return { init: m.initializeParkedDevicePurge, shutdown: m.shutdownParkedDevicePurge };
+    },
+  },
+  {
+    // #8318 wave D-2: daily in-app warning to full partner admins 30 days
+    // before a holding-area deploy key expires. `global`: its closure is db,
+    // Redis and the notification service, never routes/agentWs.ts.
+    name: 'deployKeyExpiryWarning',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deployKeyExpiryWarning');
+      return { init: m.initializeDeployKeyExpiryWarning, shutdown: m.shutdownDeployKeyExpiryWarning };
     },
   },
   {
@@ -1376,6 +1482,37 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // global: the org-group evaluation queue (#13184 W1a). groupMembership
+    // reaches peripheralJobs, and neither reaches socket-local dispatch
+    // (closure verified by workerEntrypointClosure.contract.test.ts).
+    name: 'orgGroupEvaluationJobs',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/orgGroupEvaluationJobs');
+      return { init: m.initializeOrgGroupEvaluationJobs, shutdown: m.shutdownOrgGroupEvaluationJobs };
+    },
+  },
+  {
+    // global: four times an hour, queues an evaluation of every dynamic group
+    // with a time-relative rule (#13184 C5). It evaluates nothing itself.
+    name: 'timeRelativeGroupSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/timeRelativeGroupSweep');
+      return { init: m.initializeTimeRelativeGroupSweep, shutdown: m.shutdownTimeRelativeGroupSweep };
+    },
+  },
+  {
+    // global: hourly, converts saved filters into dynamic org groups (#13184 C7).
+    // SAVED_FILTER_CONVERSION_MODE: off | report (writes nothing) | enforce (default).
+    name: 'savedFilterConversion',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/savedFilterConversion');
+      return { init: m.initializeSavedFilterConversion, shutdown: m.shutdownSavedFilterConversion };
+    },
+  },
+  {
     name: 'browserSecurityWorker',
     placement: 'global',
     load: async () => {
@@ -1397,6 +1534,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/backupSlaWorker');
       return { init: m.initializeBackupSlaWorker, shutdown: m.shutdownBackupSlaWorker };
+    },
+  },
+  {
+    name: 'backupSeedMonitor',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/backupSeedMonitor');
+      return { init: m.initializeBackupSeedMonitor, shutdown: m.closeBackupSeedMonitor };
     },
   },
   {
@@ -1634,12 +1779,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
-    // Portal registration W3 (identities release B): daily identity drift report.
-    name: 'portalIdentityReconcile',
+    // Boot-time cleanup of BullMQ queues whose job code was deleted (repeat
+    // keys + delayed occurrences left in Redis). First entry: the W3 portal
+    // identity drift report, retired by portal registration W10 (#11387).
+    name: 'retiredQueueCleanup',
     placement: 'global',
     load: async () => {
-      const m = await import('../jobs/portalIdentityReconcile');
-      return { init: m.initializePortalIdentityReconcileJob, shutdown: m.shutdownPortalIdentityReconcileJob };
+      const m = await import('../jobs/retiredQueues');
+      return { init: m.initializeRetiredQueueCleanup };
     },
   },
   {
@@ -2210,6 +2357,19 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
       return { init: m.initializeObservationRetention, shutdown: m.shutdownObservationRetention };
     },
   },
+  // #13018 W01b — daily report-first retention for the two network printer
+  // daily-readings tables. `global`: its closure is db + the retention runner.
+  {
+    name: 'networkPrinterReadingsRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/networkPrinterReadingsRetention');
+      return {
+        init: m.initializeNetworkPrinterReadingsRetention,
+        shutdown: m.shutdownNetworkPrinterReadingsRetention,
+      };
+    },
+  },
   {
     // #4342 W1 — report-only retention sweep (deviceCommandRetention).
     name: 'deviceCommandRetention',
@@ -2311,6 +2471,9 @@ export function selectWorkers(role: BreezeRole): readonly WorkerRegistration[] {
  */
 const loadedShutdowns = new Map<string, () => Promise<void>>();
 
+/** Set by `startRegisteredWorkers` (#13592). */
+let schedulerLossDetector: JobSchedulerLossDetector | undefined;
+
 async function runEntries(
   entries: readonly WorkerRegistration[],
   hooks: StartWorkersHooks,
@@ -2342,7 +2505,15 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
+  // #13592: armed before any init, so losing the sentinel later means losing the
+  // schedulers those inits register. A failure here never gates boot.
+  try {
+    schedulerLossDetector = (await import('./jobSchedulerLoss')).armJobSchedulerLossDetector();
+  } catch (error) {
+    console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
+  }
   await runEntries(selectWorkers(role), hooks);
+  schedulerLossDetector?.start();
 }
 
 async function runRedisIndependentEntries(
@@ -2395,6 +2566,7 @@ export async function buildWorkerShutdownTasks(
   role: BreezeRole,
 ): Promise<Array<() => Promise<void>>> {
   const selected = selectWorkers(role);
+  schedulerLossDetector?.stop();
   const tasks: Array<() => Promise<void>> = [];
   for (const entry of selected) {
     const shutdown = loadedShutdowns.get(entry.name);

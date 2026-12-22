@@ -5,8 +5,7 @@ import { writeRouteAudit, type AuthContext as RouteAuditCtx } from '../auditEven
 import type { AuthContext as RequestAuth } from '../../middleware/auth';
 import type { OrgMatchTier } from '../externalTenantMapping';
 import type { UnifiCollectorAuthority, UnifiMappingSnapshot } from '../topology/unifiAuthority';
-import { isHoldingOrg } from '../unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../unassignedPool/orgType';
+import { managedOrgRefusal } from '../unassignedPool/protectedOrg';
 
 // Shared write-side helpers for the UniFi mapping and controller routes:
 // target authorization (one place, so the bulk accept route of W03 runs the same
@@ -46,9 +45,12 @@ export async function resolveUnifiMappingTargets(
     if (site.partnerId !== partnerId) {
       return { ok: false, error: { status: 403, message: 'Target site does not belong to this partner' } };
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(site.orgId)) {
-      return { ok: false, error: { status: 409, message: PROTECTED_ORG_ERROR.error, code: PROTECTED_ORG_ERROR.code } };
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(site.orgId);
+    if (managedOrg) {
+      return { ok: false, error: { status: 409, message: managedOrg.error, code: managedOrg.code } };
     }
     targets.push({ orgId: site.orgId, siteId: site.id });
   }

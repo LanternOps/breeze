@@ -277,7 +277,7 @@ export function convertAutomation(row: AutomationRow, ctx: ConversionContext): C
   if (ctx.creatorHasSiteCeiling) findings.push(finding('site_ceiling_removed', null, 'created_by has a site ceiling'));
 
   // ── 4. targets ───────────────────────────────────────────────────────────
-  const selector = selectorOf(row, triggerType === 'event', findings, partnerWide);
+  const selector = selectorOf(row, triggerType === 'event', findings);
   if (ctx.currentTargets && ctx.currentTargets.count > CONVERSION_TARGET_HEADROOM) {
     findings.push(finding('targets_over_cap', null, `${ctx.currentTargets.count} current targets`));
   }
@@ -371,7 +371,9 @@ export function convertAutomation(row: AutomationRow, ctx: ConversionContext): C
       if (preApprovable && !isWebhook) {
         candidates.push({ stepId: id, currentTargetCount: ctx.currentTargets ? ctx.currentTargets.count : null });
       } else {
-        findings.push(finding('approval_each_run', i, isWebhook ? 'webhook runs never honour pre-approval' : `actions[${i}] is not pre-approvable`));
+        findings.push(isWebhook
+          ? finding('approval_each_run', i, 'webhook runs never honour pre-approval')
+          : finding('approval_not_preapprovable', i, `actions[${i}] is not pre-approvable`));
       }
       sawScript = true;
       const fleetStepId = id;
@@ -458,12 +460,13 @@ function checkChannel(channelId: string, i: number | null, ctx: ConversionContex
 }
 
 /** The legacy target, as a fleet selector. */
-function selectorOf(row: AutomationRow, eventBound: boolean, findings: FlowConversionFinding[], partnerWide: boolean): Selector {
+function selectorOf(row: AutomationRow, eventBound: boolean, findings: FlowConversionFinding[]): Selector {
   // An event whose payload names a device binds that device (legacy: boundDeviceIds = [payload.deviceId]).
   if (eventBound) return { kind: 'trigger_device', input: { deviceIds: ['{{trigger.device.id}}'] } };
   const c = row.conditions;
   if (isRecord(c) && typeof c.type === 'string') {
-    if (partnerWide && c.type === 'groups') findings.push(finding('partner_wide_group_target', null, 'conditions.type groups'));
+    // A partner-wide Job's groups carry over as they are (#14683): the flow validator decides at save
+    // and at run whether each is the partner's own group (anything else is refused, so no draft saves).
     const target: Record<string, unknown> = { type: c.type };
     if (Array.isArray(c.deviceIds)) target.deviceIds = c.deviceIds;
     if (Array.isArray(c.groupIds)) target.groupIds = c.groupIds;

@@ -2,7 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { OEM_CATEGORIES, type OemCategory, type OemLane, type OemOutcome } from '@breeze/shared';
+import {
+  isOemBiosUnchangedErrorCode,
+  isOemToolConfigErrorCode,
+  OEM_CATEGORIES,
+  oemLaneNeedsRestartControlForEveryCategory,
+  oemMinWindowHours,
+  type OemBiosUnchangedErrorCode,
+  type OemCategory,
+  type OemLane,
+  type OemOutcome,
+  type OemToolConfigErrorCode,
+} from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import {
@@ -72,6 +83,24 @@ function stateDescription(state: OemDisplayState, t: DevicesT): string {
   }
 }
 
+/**
+ * Not managed, in the words that fit: no lane can run here, a policy is assigned but its
+ * own settings run nothing for this vendor (#14713), or no policy schedules it.
+ */
+function notManagedDescription(view: OemStatusView, t: DevicesT): string {
+  const { lane, notRunReason } = view;
+  if (!lane) return t('vendorUpdates.stateDescription.notOffered');
+  const vendor = OEM_VENDOR_NAMES[lane];
+  switch (notRunReason) {
+    case 'restart_never':
+      return t('vendorUpdates.stateDescription.notManagedRestartNever', { vendor });
+    case 'window_too_short':
+      return t('vendorUpdates.stateDescription.notManagedWindowTooShort', { vendor, hours: oemMinWindowHours(lane) });
+    default:
+      return stateDescription('not_managed', t);
+  }
+}
+
 function outcomeLabel(outcome: OemOutcome, t: DevicesT): string {
   switch (outcome) {
     case 'success':
@@ -101,8 +130,62 @@ function outcomeLabel(outcome: OemOutcome, t: DevicesT): string {
   }
 }
 
+/**
+ * The agent refused because the vendor tool is not configured as the lane requires (#12267:
+ * not in manual-updates mode). It arrives as `tool_unavailable`, whose own copy would send the
+ * tech after a missing tool, so these codes get their own.
+ */
+function toolConfigLabel(code: OemToolConfigErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'vendor_schedule_not_manual':
+      return t('vendorUpdates.toolConfigOutcome.notManual');
+    case 'vendor_schedule_policy_not_manual':
+      return t('vendorUpdates.toolConfigOutcome.policyNotManual');
+    case 'vendor_schedule_unreadable':
+      return t('vendorUpdates.toolConfigOutcome.unreadable');
+    case 'vendor_schedule_policy_unknown':
+      return t('vendorUpdates.toolConfigOutcome.policyUnknown');
+    case 'vendor_tool_not_installed':
+      return t('vendorUpdates.toolConfigOutcome.toolNotInstalled');
+  }
+}
+
+function toolConfigHelp(code: OemToolConfigErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'vendor_schedule_not_manual':
+      return t('vendorUpdates.toolConfigHelp.notManual');
+    case 'vendor_schedule_policy_not_manual':
+      return t('vendorUpdates.toolConfigHelp.policyNotManual');
+    case 'vendor_schedule_unreadable':
+      return t('vendorUpdates.toolConfigHelp.unreadable');
+    case 'vendor_schedule_policy_unknown':
+      return t('vendorUpdates.toolConfigHelp.policyUnknown');
+    case 'vendor_tool_not_installed':
+      return t('vendorUpdates.toolConfigHelp.toolNotInstalled');
+  }
+}
+
+/** A run's outcome, named by its tool-config refusal when it has one. */
+function runOutcomeLabel(outcome: OemOutcome, errorCode: string | null, t: DevicesT): string {
+  return outcome === 'tool_unavailable' && isOemToolConfigErrorCode(errorCode)
+    ? toolConfigLabel(errorCode, t)
+    : outcomeLabel(outcome, t);
+}
+
 /** What to do next. Nothing for an outcome that needs nothing. */
-function outcomeHelp(outcome: OemOutcome, t: DevicesT): string | null {
+/** Why a BIOS update the restart did not apply failed (#14541). */
+function biosUnchangedReason(code: OemBiosUnchangedErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'bios_unchanged_needs_display':
+      return t('vendorUpdates.biosUnchanged.needsDisplay');
+    case 'bios_unchanged_after_restart':
+      return t('vendorUpdates.biosUnchanged.afterRestart');
+  }
+}
+
+function outcomeHelp(outcome: OemOutcome, errorCode: string | null, t: DevicesT): string | null {
+  if (outcome === 'tool_unavailable' && isOemToolConfigErrorCode(errorCode)) return toolConfigHelp(errorCode, t);
+  if (isOemBiosUnchangedErrorCode(errorCode)) return biosUnchangedReason(errorCode, t);
   switch (outcome) {
     case 'partial':
       return t('vendorUpdates.outcomeHelp.partial');
@@ -202,7 +285,7 @@ function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
     <li data-testid={`vendor-updates-run-${run.commandId}`} className="px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <span className="font-medium">
-          {run.outcome ? outcomeLabel(run.outcome, t) : t('vendorUpdates.history.noResult')}
+          {run.outcome ? runOutcomeLabel(run.outcome, run.errorCode, t) : t('vendorUpdates.history.noResult')}
         </span>
         <span className="text-xs text-muted-foreground">
           {formatDateTime(run.createdAt)} · {who}
@@ -217,6 +300,11 @@ function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
             </li>
           ))}
         </ul>
+      )}
+      {isOemBiosUnchangedErrorCode(run.errorCode) && (
+        <p data-testid="vendor-updates-run-reason" className="mt-2 text-xs text-muted-foreground">
+          {biosUnchangedReason(run.errorCode, t)}
+        </p>
       )}
     </li>
   );
@@ -348,7 +436,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
   if (!lane && !status) return null;
 
   const vendor = (lane ?? status?.lane) ? OEM_VENDOR_NAMES[(lane ?? status?.lane) as OemLane] : '';
-  const help = status?.lastOutcome ? outcomeHelp(status.lastOutcome, t) : null;
+  const help = status?.lastOutcome ? outcomeHelp(status.lastOutcome, status.lastErrorCode, t) : null;
   const pageEnd = Math.min(offset + runs.length, total);
 
   return (
@@ -360,10 +448,13 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
             <span className={`mr-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATE_BADGE[displayState]}`}>
               {stateLabel(displayState, t)}
             </span>
-            {displayState === 'not_managed' && !lane
-              ? t('vendorUpdates.stateDescription.notOffered')
-              : stateDescription(displayState, t)}
+            {displayState === 'not_managed' ? notManagedDescription(view, t) : stateDescription(displayState, t)}
           </div>
+          {lane && oemLaneNeedsRestartControlForEveryCategory(lane) && (
+            <p data-testid="vendor-updates-restart-note" className="mt-1 text-sm text-muted-foreground">
+              {t('runVendorUpdatesDialog.vendorRestartsItselfNote', { vendor })}
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -381,7 +472,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
           <h4 className="text-sm font-semibold">{t('vendorUpdates.lastRunHeading')}</h4>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{t('vendorUpdates.outcomeLabel')}</dt>
-            <dd>{status.lastOutcome ? outcomeLabel(status.lastOutcome, t) : t('vendorUpdates.noOutcomeYet')}</dd>
+            <dd>{status.lastOutcome ? runOutcomeLabel(status.lastOutcome, status.lastErrorCode, t) : t('vendorUpdates.noOutcomeYet')}</dd>
             {status.lastErrorCode && (
               <>
                 <dt className="text-muted-foreground">{t('vendorUpdates.errorCodeLabel')}</dt>

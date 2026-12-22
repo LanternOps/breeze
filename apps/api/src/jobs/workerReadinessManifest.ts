@@ -36,7 +36,9 @@ export type WorkerInitializerClassification =
         | 'topologyPresenceWorker'
         | 'incidentCorrelationWorker'
         | 'incidentTimelineEnricher'
-        | 'incidentSlaMonitor';
+        | 'incidentSlaMonitor'
+        // W10 (#11387): boot-time Redis cleanup of retired queues; no Worker.
+        | 'retiredQueueCleanup';
     };
 
 const consumers = (
@@ -98,7 +100,17 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // which differs from its registry key.
   consumers('helperScreenshotRetentionWorker', ['helperScreenshotRetention']),
   consumers('endpointMessageRetention'),
+  consumers('brokenInstallSweep'),
+  // #14135: a plain Redis-required consumer. PATCH_ADVISORY_AGGREGATION_ENABLED=false removes its
+  // schedule, but the Worker is still created, so it is not flag-gated.
+  consumers('patchAdvisoryAggregator'),
+  // #14137: a plain Redis-required consumer. Its schedule exists only while the feed is enabled and
+  // configured, but the Worker is created either way (a forced sync uses the same queue).
+  consumers('patchAdvisoryFeedSync'),
   consumers('ipHistoryRetention'),
+  consumers('deviceVolumeUsageRetention'),
+  // A plain Redis-required consumer, no flag gate (disk space over time W03a).
+  consumers('volumeForecast'),
   consumers('reliabilityRetention'),
   consumers('processSampleRetention'),
   consumers('deviceMetricsRetention'),
@@ -112,6 +124,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('restorePointAttemptRetention'),
   consumers('wakeAttemptSweep'),
   consumers('wakeAttemptRetention'),
+  consumers('helperPrincipalTokenRetention'),
   // #9128. Plain Redis-required consumer, no feature flag.
   consumers('webhookDeliveryRetention'),
   // #10019/#10020. Plain Redis-required consumer, no feature flag.
@@ -127,6 +140,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('migrationWindowSweep'),
   consumers('ticketImportWorker'),
   consumers('partnerApiIdempotencyRetention'),
+  consumers('provisionCredentialHandleSweep'),
   consumers('quickSupportReaper'),
   consumers('wispGrantReconciler'),
   consumers('softwareUploadSessionCleanup'),
@@ -196,6 +210,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('browserSecurityWorker', ['browserSecurityEvalWorker']),
   consumers('c2cBackupWorker'),
   consumers('backupSlaWorker'),
+  consumers('backupSeedMonitor'),
   consumers('drExecutionWorker'),
   consumers('recoveryMediaWorker'),
   consumers('warrantyWorker'),
@@ -224,8 +239,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('stripeSessionRevocationSweep'),
   consumers('quoteExpiryReaper'),
   consumers('agreementRequestExpiryReaper'),
-  // Portal registration W3: daily portal identity drift report (report only).
-  consumers('portalIdentityReconcile'),
+  // Portal registration W10: removes retired queues' repeat keys at boot (no consumer).
+  { kind: 'non_consumer', initializer: 'retiredQueueCleanup' },
   // Portal registration W8: directory deprovisioning (apply-run, Google pass, recover).
   consumers('portalDirectoryWorker'),
   // #9075 W4a: automatic agreement-request reminders.
@@ -354,11 +369,18 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // under its registry name.
   consumers('parkedDeviceExpiry'),
   consumers('parkedDevicePurge'),
+  // #8318 wave D-2 — the daily deploy-key expiry warning. One Worker,
+  // unconditional (it skips its own work while the platform flag is off),
+  // attached under its registry name.
+  consumers('deployKeyExpiryWarning'),
   // #8318 wave 1b — reinstall reattach: the per-minute intent expiry sweep.
   // One Worker, unconditional, attached under its registry name.
   consumers('deviceReattachIntentSweep'),
   consumers('deviceGroupJobs', ['deviceGroupReevaluationWorker']),
   consumers('partnerGroupEvaluationJobs', ['partnerGroupEvaluationWorker', 'partnerGroupSweepWorker']),
+  consumers('orgGroupEvaluationJobs', ['orgGroupEvaluationWorker']),
+  consumers('timeRelativeGroupSweep', ['timeRelativeGroupSweepWorker']),
+  consumers('savedFilterConversion', ['savedFilterConversionWorker']),
   // Started outside WORKER_REGISTRY, role-gated in index.ts / worker.ts.
   // D3a: the dispatch consumer is constructed only when EVENT_DISPATCH_MODE is
   // on (or an off-mode backlog remains — that drain then attaches as
@@ -403,6 +425,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('portalSelfRegistrationWorker'),
   // #11737 — plain Redis-required consumer, no feature flag.
   consumers('observationRetention'),
+  // #13018 W01b — plain Redis-required consumer, no feature flag.
+  consumers('networkPrinterReadingsRetention'),
   // #4342 W1. Plain Redis-required consumers, no feature flag.
   consumers('deviceCommandRetention'),
   consumers('filesystemSnapshotRetention'),

@@ -2,8 +2,9 @@ import { eq } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { agreementRequests, contractTemplates } from '../db/schema/contractDocuments';
 import { organizations, partners } from '../db/schema/orgs';
-import { users } from '../db/schema/users';
 import { BODY_PARA, getEmailService, type EmailTemplate } from './email';
+import { resolveCreatorNotifyEmail } from './documentCreatorRecipient';
+import { PERMISSIONS } from './permissions';
 import { escapeHtml, renderButton, renderLayout } from './emailLayout';
 import { captureException } from './sentry';
 import { emitAgreementEvent } from './agreementEvents';
@@ -17,7 +18,8 @@ import { emitAgreementEvent } from './agreementEvents';
  * MSP-recorded one does not (the actor already knows). Both publish the
  * `agreement.signed|declined` bus event (services/agreementEvents.ts).
  *
- * Recipient: the request creator's email; fallback the partner billing inbox;
+ * Recipient: the request creator's email while they could still open the
+ * request (resolveCreatorNotifyEmail); otherwise the partner billing inbox;
  * neither → warn and skip. Callers dispatch this UNAWAITED, post-commit —
  * failures are logged + captured, never thrown at the client whose response
  * already committed. The DB reads run in one short system context that closes
@@ -63,13 +65,14 @@ export async function notifyAgreementOutcome(input: {
       }));
       if (input.source !== 'customer') return null; // no email for an MSP-recorded outcome
 
-      // Creator first; partner billing inbox as the fallback so the news lands
-      // somewhere even when the creator is gone or the request was system-made.
-      let recipient: string | null = null;
-      if (req.createdBy) {
-        const [creator] = await db.select({ email: users.email }).from(users).where(eq(users.id, req.createdBy)).limit(1);
-        recipient = creator?.email?.trim() || null;
-      }
+      // Creator first, but only while they could still open this request
+      // (active, still with access to this partner and organization);
+      // otherwise, or when the request was system-made, the partner billing
+      // inbox.
+      let recipient = await resolveCreatorNotifyEmail({
+        userId: req.createdBy, partnerId: req.partnerId, orgId: req.orgId,
+        permission: PERMISSIONS.AGREEMENTS_READ, scopes: ['partner', 'organization'],
+      });
       if (!recipient) {
         const [partner] = await db.select({ billingEmail: partners.billingEmail }).from(partners).where(eq(partners.id, req.partnerId)).limit(1);
         recipient = partner?.billingEmail?.trim() || null;

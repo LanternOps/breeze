@@ -136,6 +136,16 @@ test('classifier: packages/shared sets every area except rust', () => {
   }
 });
 
+// #12671: the restore-target cases are read by the Go guard tests too
+// (agent/internal/backup/restore_target_vectors_test.go), so a change to the
+// fixture alone must select the agent jobs, the Windows one included.
+test('classifier: the shared restore-target fixture selects the agent jobs', () => {
+  const out = classify(['packages/shared/src/fixtures/restore-target-root-vectors.json']);
+  assert.equal(out.code, 'true');
+  assert.equal(out.app, 'true');
+  assert.equal(out.agent_code, 'true');
+});
+
 test('classifier: a shared file the Rust build reads, alongside anything else, sets rust', () => {
   assert.deepEqual(areasOf(classify(['packages/shared/src/fixtures/prompt-host/show.notice.json'])), expectAreas('all'));
   assert.equal(classify(['packages/shared/src/types/device.ts', 'apps/helper/src-tauri/src/main.rs']).rust, 'true');
@@ -473,7 +483,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 const thinArms = new Set([...summary.matchAll(/^ {14}([a-z0-9-]+)\) \[\[ "\$\{\w+_RESULT\}" != "skipped" \]\] \|\| \w+_RESULT=success ;;$/gmu)].map((m) => m[1]));
 const thinOpt = (name) => (thinArms.has(name) ? `(?:${escape(` && !contains(needs.changes.outputs.thin_skip, ',${name},')`)})?` : '');
 test('W05: the thin clause is allowed only on a job CI Success can count as satisfied', () => {
-  assert.equal(thinArms.size, 27);
+  assert.equal(thinArms.size, 28);
   assert.equal(thinOpt('smoke-test'), '');
   assert.ok(new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-shared')}$`, 'mu').test(job('test-shared')));
   assert.ok(!new RegExp(`^    if: ${escape(APP_IF)}${thinOpt('test-shared')}$`, 'mu')
@@ -526,7 +536,7 @@ test('ci-success needs test-document-ui and asserts it in both branches (#9414)'
 });
 test('jobs that must never be area-gated are not', () => {
   for (const name of ['changes', 'lint', 'typecheck', 'security-audit', 'workspace-runtime', 'docs-check', 'ci-success',
-    'auth-browser-transition-browser-contract', 'test-document-ui', 'test-viewer', 'test-mobile']) {
+    'auth-browser-transition-browser-contract', 'test-document-ui', 'test-viewer', 'test-helper', 'test-mobile']) {
     assert.doesNotMatch(job(name), /^    if: .*outputs\.(api|web|portal|addins|m365|rust) ==/mu, name);
   }
 });

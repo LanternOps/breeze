@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/aptenv"
 	"github.com/breeze-rmm/agent/internal/netpolicy"
 	"github.com/breeze-rmm/agent/internal/procoutput"
 	"github.com/breeze-rmm/agent/internal/procspawn"
@@ -817,7 +818,7 @@ func executeInstaller(localPath, fileType, silentInstallArgs string, successExit
 		}
 
 	case "deb":
-		cmd = procspawn.CommandContext(ctx, "dpkg", "-i", localPath)
+		cmd = procspawn.CommandContext(ctx, "dpkg", debInstallerArgs(localPath)...)
 
 	case "pkg":
 		cmd = procspawn.CommandContext(ctx, "installer", "-pkg", localPath, "-target", "/")
@@ -895,6 +896,22 @@ func (b *lockedBuffer) Bytes() []byte {
 	return append([]byte(nil), b.buf.Bytes()...)
 }
 
+// debInstallerArgs is the dpkg argv for installing a downloaded .deb. A changed
+// conffile keeps the admin's version instead of prompting (#13263).
+func debInstallerArgs(localPath string) []string {
+	return append(aptenv.DpkgConffileFlags(), "-i", localPath)
+}
+
+// installerEnv returns the environment an installer of fileType runs with. A
+// .deb's maintainer scripts can ask debconf questions, so dpkg runs with the
+// non-interactive apt environment.
+func installerEnv(fileType string, base []string) []string {
+	if fileType == "deb" {
+		return aptenv.NoninteractiveEnv(base)
+	}
+	return base
+}
+
 // runInstallerCommand runs one installer command. Its third return says the
 // installer's descendants were still holding the output pipes when the wrapper
 // exited — i.e. the real setup is probably still running, which post-install
@@ -902,7 +919,7 @@ func (b *lockedBuffer) Bytes() []byte {
 // successExitCodes extends the built-in success codes for this one command
 // (see installerExitIndicatesSuccess); nil means the defaults only.
 func runInstallerCommand(ctx context.Context, cmd *exec.Cmd, fileType string, successExitCodes []uint32) (int, string, bool, error) {
-	cmd.Env = procoutput.ApplyEnv(os.Environ())
+	cmd.Env = installerEnv(fileType, procoutput.ApplyEnv(os.Environ()))
 	// EXE installers are typically wrappers: they spawn the real setup (which
 	// inherits the output handles) and exit. Without WaitDelay, Wait blocks on
 	// pipe EOF until every descendant exits — real installs stalled into the

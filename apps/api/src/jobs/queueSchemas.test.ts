@@ -9,6 +9,8 @@ import {
   desktopSessionFinalizationJobDataSchema,
   routeEventJobDataSchema,
   deliverEventJobDataSchema,
+  scriptReviewQueueJobDataSchema,
+  scriptVerifyQueueJobDataSchema,
 } from './queueSchemas';
 
 describe('desktopSessionFinalizationJobDataSchema', () => {
@@ -129,6 +131,17 @@ describe('automationQueueJobDataSchema', () => {
       payload: {
         type: 'execute-config-policy-run',
         configPolicyAutomationId: 'cpa-1',
+        configPolicyId: 'pol-1',
+        runId: '99999999-9999-4999-8999-999999999999',
+      },
+    },
+    {
+      // Queued before the run row was written first: still parses, and the
+      // worker refuses it for naming no run.
+      name: 'pre-deploy execute-config-policy-run',
+      payload: {
+        type: 'execute-config-policy-run',
+        configPolicyAutomationId: 'cpa-1',
         targetDeviceIds: ['dev-1', 'dev-2'],
         triggeredBy: 'schedule:slot-1',
       },
@@ -211,11 +224,11 @@ describe('automationQueueJobDataSchema', () => {
       },
     },
     {
-      name: 'execute-config-policy-run missing triggeredBy',
+      name: 'execute-config-policy-run with a run id that is not a uuid',
       payload: {
         type: 'execute-config-policy-run',
         configPolicyAutomationId: 'cpa-1',
-        targetDeviceIds: ['dev-1'],
+        runId: 'not-a-uuid',
       },
     },
     {
@@ -704,3 +717,18 @@ describe('backupProcessResultSchema snapshot files (D12)', () => {
   });
 });
 
+
+describe('script review and verify job data', () => {
+  const review = { proposalId: '11111111-1111-4111-8111-111111111111', orgId: '22222222-2222-4222-8222-222222222222', attempt: 1 };
+  const verify = { proposalId: '11111111-1111-4111-8111-111111111111', executionId: '33333333-3333-4333-8333-333333333333', attempt: 1 };
+
+  it('accepts exactly the fields the producers send', () => {
+    expect(scriptReviewQueueJobDataSchema.parse(review)).toEqual(review);
+    expect(scriptVerifyQueueJobDataSchema.parse(verify)).toEqual(verify);
+  });
+
+  it('rejects a job carrying any extra field', () => {
+    expect(scriptReviewQueueJobDataSchema.safeParse({ ...review, deviceId: 'x' }).success).toBe(false);
+    expect(scriptVerifyQueueJobDataSchema.safeParse({ ...verify, orgId: 'x' }).success).toBe(false);
+  });
+});

@@ -144,6 +144,12 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
         const path = `${name}.${field.key}`;
         const label = t(/* i18n-dynamic */ field.labelKey) + (field.unit ? ` (${field.unit})` : '');
         const fieldError = conditionErrors[field.key]?.message;
+        const hintId = field.hintKey ? `${fieldId(field.key)}-hint` : undefined;
+        const hint = field.hintKey ? (
+          <p id={hintId} data-testid={fieldTestId(`hint-${field.key}`)} className="text-xs text-muted-foreground">
+            {t(/* i18n-dynamic */ field.hintKey)}
+          </p>
+        ) : null;
 
         if (field.kind === 'multiselect') {
           const ns = SELECT_OPTION_NAMESPACE[`${kind}:${field.key}`] ?? SELECT_OPTION_NAMESPACE[field.key];
@@ -173,6 +179,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                   );
                 })}
               </div>
+              {hint}
               {fieldError && (
                 <p id={`condition-error-${field.key}`} className="text-xs text-destructive">
                   {fieldError}
@@ -184,17 +191,21 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
 
         if (field.kind === 'boolean') {
           return (
-            <div key={field.key} className="flex items-center gap-2 pt-5">
-              <input
-                id={fieldId(field.key)}
-                data-testid={fieldTestId(field.key)}
-                type="checkbox"
-                className="h-4 w-4 rounded border"
-                {...register(path)}
-              />
-              <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
-                {label}
-              </label>
+            <div key={field.key} className="space-y-1 pt-5">
+              <div className="flex items-center gap-2">
+                <input
+                  id={fieldId(field.key)}
+                  data-testid={fieldTestId(field.key)}
+                  type="checkbox"
+                  className="h-4 w-4 rounded border"
+                  aria-describedby={hintId}
+                  {...register(path)}
+                />
+                <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
+                  {label}
+                </label>
+              </div>
+              {hint}
             </div>
           );
         }
@@ -208,6 +219,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
               <select
                 id={fieldId(field.key)}
                 data-testid={fieldTestId(field.key)}
+                aria-describedby={hintId}
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register(path)}
                 // Explicit `value` (in addition to `register`'s own binding)
@@ -229,6 +241,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                   </option>
                 ))}
               </select>
+              {hint}
               {scriptsError && <p className="text-xs text-destructive">{t('fields.scriptLoadError')}</p>}
               {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
             </div>
@@ -244,6 +257,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
               <select
                 id={fieldId(field.key)}
                 data-testid={fieldTestId(field.key)}
+                aria-describedby={hintId}
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register(path)}
               >
@@ -253,6 +267,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                   </option>
                 ))}
               </select>
+              {hint}
             </div>
           );
         }
@@ -266,6 +281,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
               <select
                 id={fieldId(field.key)}
                 data-testid={fieldTestId(field.key)}
+                aria-describedby={hintId}
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register(path)}
               >
@@ -279,6 +295,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                   );
                 })}
               </select>
+              {hint}
             </div>
           );
         }
@@ -295,6 +312,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
               min={field.min}
               max={field.max}
               step={field.step ?? (field.kind === 'number' ? 1 : undefined)}
+              aria-describedby={hintId}
               className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register(
                 path,
@@ -316,6 +334,7 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                   : {},
               )}
             />
+            {hint}
             {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
           </div>
         );

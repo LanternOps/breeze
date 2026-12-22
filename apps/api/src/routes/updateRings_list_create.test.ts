@@ -50,6 +50,8 @@ vi.mock('../db/schema', () => ({
     categoryRules: 'categoryRules',
     appRules: 'appRules',
     featureUpdates: 'featureUpdates',
+    holdFailingVersions: 'holdFailingVersions',
+    restorePreviousOnMissing: 'restorePreviousOnMissing',
     targets: 'targets',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt',
@@ -315,6 +317,31 @@ describe('updateRings routes', () => {
       expect(projection.featureUpdates).toBe('featureUpdates');
       expect((await res.json()).data[0].featureUpdates).toEqual(pin);
     });
+
+    it('returns each ring\'s holdFailingVersions and restorePreviousOnMissing switches (#14133)', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue([
+              makeRing({ holdFailingVersions: false, restorePreviousOnMissing: true }),
+            ])
+          })
+        })
+      } as any);
+
+      const res = await app.request('/update-rings', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(200);
+      const projection = vi.mocked(db.select).mock.calls[0]![0] as Record<string, unknown>;
+      expect(projection.holdFailingVersions).toBe('holdFailingVersions');
+      expect(projection.restorePreviousOnMissing).toBe('restorePreviousOnMissing');
+      const ring = (await res.json()).data[0];
+      expect(ring.holdFailingVersions).toBe(false);
+      expect(ring.restorePreviousOnMissing).toBe(true);
+    });
   });
 
   // ----------------------------------------------------------------
@@ -393,6 +420,58 @@ describe('updateRings routes', () => {
 
       expect(res.status).toBe(201);
       expect((valuesMock.mock.calls[0]![0] as Record<string, unknown>).featureUpdates).toEqual({ mode: 'block' });
+    });
+
+    it('persists both ring switches on create (#14133)', async () => {
+      const valuesMock = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([
+          makeRing({ holdFailingVersions: false, restorePreviousOnMissing: false }),
+        ])
+      });
+      vi.mocked(db.insert).mockReturnValueOnce({ values: valuesMock } as any);
+
+      const res = await app.request('/update-rings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Switches Off', holdFailingVersions: false, restorePreviousOnMissing: false })
+      });
+
+      expect(res.status).toBe(201);
+      const inserted = valuesMock.mock.calls[0]![0] as Record<string, unknown>;
+      expect(inserted.holdFailingVersions).toBe(false);
+      expect(inserted.restorePreviousOnMissing).toBe(false);
+      const body = await res.json();
+      expect(body.holdFailingVersions).toBe(false);
+      expect(body.restorePreviousOnMissing).toBe(false);
+    });
+
+    it('defaults both ring switches to true on create when omitted (#14133)', async () => {
+      const valuesMock = vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([makeRing()])
+      });
+      vi.mocked(db.insert).mockReturnValueOnce({ values: valuesMock } as any);
+
+      const res = await app.request('/update-rings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Defaults' })
+      });
+
+      expect(res.status).toBe(201);
+      const inserted = valuesMock.mock.calls[0]![0] as Record<string, unknown>;
+      expect(inserted.holdFailingVersions).toBe(true);
+      expect(inserted.restorePreviousOnMissing).toBe(true);
+    });
+
+    it('rejects a non-boolean ring switch on create with 400 (#14133)', async () => {
+      vi.mocked(db.insert).mockClear();
+      const res = await app.request('/update-rings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Bad', holdFailingVersions: 'no' })
+      });
+      expect(res.status).toBe(400);
+      expect(vi.mocked(db.insert)).not.toHaveBeenCalled();
     });
 
     it('persists a feature-update pin on create, upper-casing the release', async () => {

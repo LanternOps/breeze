@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
 const { selectMock, getUserPermissionsMock } = vi.hoisted(() => ({
   selectMock: vi.fn(),
@@ -34,6 +35,7 @@ import type { AuthContext } from '../middleware/auth';
 import {
   captureLogReadAuthority,
   correlationResultWithinCurrentDeviceCeiling,
+  isLogReadAuthorityCurrent,
   resolveCurrentLogReadDeviceIds,
   revalidateLogReadAuthority,
 } from './logReadAuthority';
@@ -86,6 +88,36 @@ describe('log read authority', () => {
     const envelope = captureLogReadAuthority(auth(), ORG);
     await expect(revalidateLogReadAuthority({ ...envelope, orgId: 'other' })).resolves.toBeNull();
     expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an envelope whose fingerprint this server did not issue, before any database read', async () => {
+    const envelope = captureLogReadAuthority(auth(), ORG);
+    const unissuedFields = {
+      version: 1 as const,
+      requesterId: envelope.requesterId,
+      partnerId: envelope.partnerId,
+      orgId: '99999999-9999-4999-8999-999999999999',
+      scope: envelope.scope,
+      siteIds: null,
+      authEpoch: envelope.authEpoch,
+      mfaEpoch: envelope.mfaEpoch,
+      mfaClaim: true,
+    };
+    const unissued = {
+      ...unissuedFields,
+      fingerprint: createHash('sha256').update(JSON.stringify(unissuedFields)).digest('hex'),
+    };
+    await expect(revalidateLogReadAuthority(unissued)).resolves.toBeNull();
+    await expect(revalidateLogReadAuthority({ ...envelope, fingerprint: 'f'.repeat(64) })).resolves.toBeNull();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('fingerprints the envelope under a server key, stable for the same fields', () => {
+    const envelope = captureLogReadAuthority(auth(), ORG);
+    const { fingerprint, ...fields } = envelope;
+    expect(fingerprint).not.toBe(createHash('sha256').update(JSON.stringify(fields)).digest('hex'));
+    // Stable for the same fields, so the queue's dedupe key stays stable.
+    expect(captureLogReadAuthority(auth(), ORG).fingerprint).toBe(fingerprint);
   });
 
   it('intersects captured and current sites and resolves only current devices', async () => {
@@ -211,5 +243,79 @@ describe('log read authority', () => {
     await expect(correlationResultWithinCurrentDeviceCeiling(result, ORG, [SITE_A])).resolves.toBe(false);
     selectMock.mockReturnValueOnce(chain([{ id: 'visible' }, { id: 'hidden' }]));
     await expect(correlationResultWithinCurrentDeviceCeiling(result, ORG, null)).resolves.toBe(true);
+  });
+});
+
+describe('an envelope this server cannot verify', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is not current for an envelope in the format issued before keyed fingerprints', async () => {
+    const { fingerprint: _issued, ...fields } = captureLogReadAuthority(auth(), ORG);
+    const earlierFormat = { ...fields, fingerprint: createHash('sha256').update(JSON.stringify(fields)).digest('hex') };
+    expect(isLogReadAuthorityCurrent(earlierFormat)).toBe(false);
+    await expect(revalidateLogReadAuthority(earlierFormat)).resolves.toBeNull();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('is current when this server issued it', () => {
+    expect(isLogReadAuthorityCurrent(captureLogReadAuthority(auth(), ORG))).toBe(true);
+  });
+
+  it.each([null, undefined, 'text', { version: 1 }])('is not current for a value that is not an envelope: %o', (value) => {
+    expect(isLogReadAuthorityCurrent(value)).toBe(false);
+  });
+});
+
+/**
+ * Intent after the encryption key changes: an envelope issued under the
+ * previous key verifies while the keyring still holds that key, and is
+ * refused (the result route answers "run it again") once it is gone. Nothing
+ * throws either way.
+ */
+describe('log read authority after the encryption key changes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      scope: 'organization', orgId: ORG, partnerId: PARTNER,
+      allowedSiteIds: [SITE_A], permissions: [{ resource: 'devices', action: 'execute' }],
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function useKeys(activeKeyId: string, keyring: Record<string, string>) {
+    vi.stubEnv('APP_ENCRYPTION_KEY_ID', activeKeyId);
+    vi.stubEnv('APP_ENCRYPTION_KEYRING', JSON.stringify(keyring));
+  }
+
+  it('accepts an envelope issued under the previous key while the keyring still holds it', async () => {
+    useKeys('key-a', { 'key-a': 'material-a', 'key-b': 'material-b' });
+    const envelope = captureLogReadAuthority(auth(), ORG);
+
+    useKeys('key-b', { 'key-a': 'material-a', 'key-b': 'material-b' });
+    expect(captureLogReadAuthority(auth(), ORG).fingerprint).not.toBe(envelope.fingerprint);
+    expect(isLogReadAuthorityCurrent(envelope)).toBe(true);
+    selectMock
+      .mockReturnValueOnce(chain([{
+        id: USER, partnerId: PARTNER, status: 'active', isPlatformAdmin: false,
+        authEpoch: 7, mfaEpoch: 9,
+      }], true))
+      .mockReturnValueOnce(chain([{ id: 'visible-device' }]));
+    await expect(revalidateLogReadAuthority(envelope)).resolves.toMatchObject({ authority: envelope });
+  });
+
+  it('refuses it, without throwing or reading the database, once the previous key is gone', async () => {
+    useKeys('key-a', { 'key-a': 'material-a', 'key-b': 'material-b' });
+    const envelope = captureLogReadAuthority(auth(), ORG);
+
+    useKeys('key-b', { 'key-b': 'material-b' });
+    expect(() => isLogReadAuthorityCurrent(envelope)).not.toThrow();
+    expect(isLogReadAuthorityCurrent(envelope)).toBe(false);
+    await expect(revalidateLogReadAuthority(envelope)).resolves.toBeNull();
+    expect(selectMock).not.toHaveBeenCalled();
   });
 });

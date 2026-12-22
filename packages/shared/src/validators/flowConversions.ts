@@ -26,14 +26,14 @@ export type OccurrenceClaimEngine = (typeof OCCURRENCE_CLAIM_ENGINES)[number];
 const BLOCKER_CODES = [
   'flows_disabled', 'managed_row', 'policy_workflow', 'already_retired', 'compliance_remediation_target',
   'event_dispatch_not_durable', 'event_filter_not_strict', 'event_filter_null', 'cron_semantics_differ',
-  'condition_unknown_type', 'targets_over_cap', 'partner_wide_group_target', 'run_as_elevated',
+  'condition_unknown_type', 'targets_over_cap', 'run_as_elevated',
   'restart_service_monitor_only', 'command_mixed_os', 'notify_per_run_cap', 'channel_type_not_supported',
   'deploy_software_unmapped', 'monthly_cap_exceeded', 'reference_not_owned',
   // A partner-wide webhook Job has no org resolver; legacy text with a '{{' a flow would read as a template.
   'partner_wide_webhook', 'text_template_unsupported',
 ] as const;
 const REVIEW_CODES = [
-  'event_filter_string_coercion', 'approval_each_run', 'command_becomes_script', 'partner_wide_org_set_differs',
+  'event_filter_string_coercion', 'approval_each_run', 'approval_not_preapprovable', 'command_becomes_script', 'partner_wide_org_set_differs',
   'failure_notice_cap', 'owner_cap_pressure', 'site_ceiling_removed', 'webhook_body_shape',
   'legacy_secret_header_possible', 'name_truncated',
 ] as const;

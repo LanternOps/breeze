@@ -113,6 +113,7 @@ describe('PatchJobDetail', () => {
           skipped('e', 'all_managed_by_vendor_updates'),
           skipped('f', 'requested_patches_not_eligible'),
           skipped('g', 'invalid_patch_ids'),
+          skipped('h', 'requested_patches_no_longer_eligible'),
         ],
       },
     }));
@@ -141,6 +142,10 @@ describe('PatchJobDetail', () => {
     );
     expect(screen.getByTestId('patch-job-result-skip-reason-g')).toHaveTextContent(
       'Skipped: the list of updates selected for this job was not valid, so nothing was installed.',
+    );
+    // #12493: a queued AI install cancelled at delivery because a patch stopped being eligible.
+    expect(screen.getByTestId('patch-job-result-skip-reason-h')).toHaveTextContent(
+      'Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are.',
     );
   });
 
@@ -182,5 +187,80 @@ describe('PatchJobDetail', () => {
 
     fireEvent.keyDown(screen.getByTestId('patch-job-detail-drawer-backdrop'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  describe('held restart (#13204)', () => {
+    const patchRow = (over: Record<string, unknown> = {}) => ({
+      ...JOB_DETAIL.results[0],
+      id: 'patch-row',
+      deviceId: 'dev-h',
+      deviceHostname: 'HELD-1',
+      rebootRequired: false,
+      rebootedAt: null,
+      ...over,
+    });
+    const holdOnly = (reason: unknown, over: Record<string, unknown> = {}) => ({
+      id: 'summary-row',
+      deviceId: 'dev-h',
+      deviceHostname: 'HELD-1',
+      patchId: null,
+      patchTitle: null,
+      status: 'completed',
+      startedAt: '2026-09-01T10:04:00.000Z',
+      completedAt: '2026-09-01T10:04:00.000Z',
+      rebootRequired: false,
+      rebootedAt: null,
+      errorMessage: null,
+      restartHoldReason: reason,
+      ...over,
+    });
+    const load = (results: unknown[]) => {
+      fetchMock.mockResolvedValue(makeJsonResponse({ data: { ...JOB_DETAIL, results } }));
+      render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    };
+
+    it('says the agent is too old to suspend BitLocker', async () => {
+      load([patchRow(), holdOnly('bitlocker_agent_too_old')]);
+      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
+        'Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.',
+      );
+    });
+
+    it('says BitLocker could not be suspended', async () => {
+      load([patchRow(), holdOnly('bitlocker_suspend_failed')]);
+      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(
+        'Restart held: BitLocker could not be suspended, so the device was not restarted.',
+      );
+    });
+
+    it('shows a generic line for a reason it does not know', async () => {
+      load([patchRow(), holdOnly('something_new')]);
+      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toHaveTextContent(/^Restart held\.$/);
+    });
+
+    it('does not list a hold-only summary row as a completed result titled "—", and does not count it', async () => {
+      load([patchRow(), holdOnly('bitlocker_suspend_failed')]);
+      await screen.findByTestId('patch-job-result-restart-hold-dev-h');
+      expect(screen.queryByText('—')).not.toBeInTheDocument();
+      expect(screen.getAllByText('completed')).toHaveLength(1);
+      expect(screen.getByText('Device results (1)')).toBeInTheDocument();
+      expect(screen.getAllByTestId('patch-job-result-restart-hold-dev-h')).toHaveLength(1);
+    });
+
+    it('still names a device whose only row is the hold', async () => {
+      load([holdOnly('bitlocker_agent_too_old')]);
+      expect(await screen.findByTestId('patch-job-result-restart-hold-dev-h')).toBeInTheDocument();
+      expect(screen.getByText('HELD-1')).toBeInTheDocument();
+      expect(screen.queryByText('—')).not.toBeInTheDocument();
+      expect(screen.queryByText('completed')).not.toBeInTheDocument();
+    });
+
+    it('renders rows without a reason exactly as before', async () => {
+      load([patchRow({ restartHoldReason: null }), patchRow({ id: 'r2', deviceId: 'dev-2', deviceHostname: 'H2' })]);
+      await screen.findByText('Device results (2)');
+      expect(screen.queryByTestId('patch-job-result-restart-hold-dev-h')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('patch-job-result-restart-hold-dev-2')).not.toBeInTheDocument();
+      expect(screen.getAllByText('Security Update KB123')).toHaveLength(2);
+    });
   });
 });

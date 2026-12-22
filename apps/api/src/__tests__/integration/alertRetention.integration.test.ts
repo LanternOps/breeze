@@ -101,6 +101,9 @@ async function liveAlertIds(ids: string[]): Promise<Set<string>> {
 async function loadJob(enforce: 'true' | undefined) {
   if (enforce) vi.stubEnv('ALERT_RETENTION_ENFORCE', enforce);
   else vi.stubEnv('ALERT_RETENTION_ENFORCE', '');
+  // The window is the server's (a queued job can lengthen it, never shorten
+  // it), so the 30-day window these fixtures assume is set as a deployment would.
+  vi.stubEnv('ALERT_RETENTION_DAYS', '30');
   vi.resetModules();
   return import('../../jobs/alertRetention');
 }

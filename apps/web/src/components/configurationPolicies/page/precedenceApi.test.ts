@@ -115,4 +115,39 @@ describe('fetchPolicyPrecedence (#12472)', () => {
     fetchMock.mockResolvedValue(respond(200, { capped: false }));
     await expect(fetchPolicyPrecedence('pol-1')).resolves.toBeNull();
   });
+
+  it('keeps the restriction count and the groups for remote access and containment', () => {
+    expect(parsePrecedence({
+      capped: false,
+      features: {
+        remote_access: { reached: 3, outranked: 0, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Kiosks' }, { id: 'g-2', name: null }, { bad: true }] },
+        containment: { reached: 3, outranked: 1, restricting: 'x' },
+      },
+    })).toEqual({
+      capped: false,
+      features: {
+        remote_access: { reached: 3, outranked: 0, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Kiosks' }, { id: 'g-2', name: null }] },
+        containment: { reached: 3, outranked: 1 },
+      },
+    });
+  });
+
+  it('keeps the count waiting for admission for peripheral control, and drops a bad one (#14069)', () => {
+    expect(parsePrecedence({
+      capped: false,
+      features: {
+        peripheral_control: { reached: 5, outranked: 1, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Front desk' }], awaitingAdmission: 2 },
+        remote_access: { reached: 5, outranked: 0, restricting: 2, restrictingGroups: [], awaitingAdmission: 3 },
+        containment: { reached: 5, outranked: 0, restricting: 1, restrictingGroups: [], awaitingAdmission: -1 },
+      },
+    })).toEqual({
+      capped: false,
+      features: {
+        peripheral_control: { reached: 5, outranked: 1, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Front desk' }], awaitingAdmission: 2 },
+        // More waiting than restricted is not an answer: left out.
+        remote_access: { reached: 5, outranked: 0, restricting: 2, restrictingGroups: [] },
+        containment: { reached: 5, outranked: 0, restricting: 1, restrictingGroups: [] },
+      },
+    });
+  });
 });

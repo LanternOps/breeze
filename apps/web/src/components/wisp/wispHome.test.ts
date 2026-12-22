@@ -19,6 +19,7 @@ const homePayload = (over: Partial<WispHomePayload> = {}): WispHomePayload => ({
   wideningAvailable: false,
   brief: null,
   needsYou: [],
+  needsYouCount: { total: 0, bySeverity: { high: 0, medium: 0, low: 0, info: 0 } },
   activity: { items: [], nextCursor: null },
   current: null,
   links: [],
@@ -64,6 +65,10 @@ describe('wispHome helpers (W08 Task 9)', () => {
     expect(homeSectionFromHash('#links')).toBe('links');
     expect(homeSectionFromHash('#thread')).toBe('thread');
     expect(homeSectionFromHash('#concern=abc')).toBe('needs-you');
+    // #12956: a digest's review lands on the concern list; a malformed one is no section.
+    expect(homeSectionFromHash('#review=c-1,c-2')).toBe('needs-you');
+    expect(homeSectionFromHash('#review=')).toBeNull();
+    expect(homeSectionFromHash('#review=%3Cx%3E')).toBeNull();
     expect(homeSectionFromHash('')).toBeNull();
     expect(homeSectionFromHash('#session=abc')).toBeNull();
   });
@@ -107,6 +112,21 @@ describe('wispHome helpers (W08 Task 9)', () => {
     if (out.kind !== 'ready') return;
     expect(out.wisp).toMatchObject({ grantId: 'g-1', threadId: 'th-1', status: 'active', spentTodayCents: 12, pausedReason: null });
     expect(out.payload.partner.enabled).toBe(true);
+  });
+
+  it("#12946: fetchWispHome reads the server's needs-you count through its parser; an unreadable one is none, not a broken page", async () => {
+    const needsYouCount = { total: 139, bySeverity: { high: 3, medium: 6, low: 130, info: 0 } };
+    h.fetchWithAuth.mockResolvedValueOnce(res(200, { data: homePayload({ needsYouCount: { ...needsYouCount, stray: 1 } as never }) }));
+    const out = await fetchWispHome();
+    expect(out.kind === 'ready' && out.payload.needsYouCount).toEqual(needsYouCount);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.fetchWithAuth.mockResolvedValueOnce(res(200, { data: homePayload({ needsYouCount: { total: 'lots' } as never }) }));
+    const skewed = await fetchWispHome();
+    expect(skewed.kind).toBe('ready');
+    expect(skewed.kind === 'ready' && skewed.payload.needsYouCount).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unreadable needs-you count'), { total: 'lots' });
+    warn.mockRestore();
   });
 
   it('fetchWispHome: 200 { data: null } → noGrant; 403 entitlement_required → locked; other failures throw', async () => {

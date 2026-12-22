@@ -29,6 +29,6 @@ describe('copyConfigPolicySchema (#12309, #11776)', () => {
   });
 
   it('names a closed set of drop reasons', () => {
-    expect([...CONFIG_POLICY_COPY_DROP_REASONS]).toEqual(['org_only_feature', 'linked_item_unavailable', 'settings_not_valid']);
+    expect([...CONFIG_POLICY_COPY_DROP_REASONS]).toEqual(['org_only_feature', 'linked_item_unavailable', 'settings_not_valid', 'protected_values_withheld']);
   });
 });

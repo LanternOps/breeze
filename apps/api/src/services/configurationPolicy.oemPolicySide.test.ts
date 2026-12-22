@@ -12,6 +12,12 @@ vi.mock('./oemUpdates/policySideRefreshTrigger', () => ({
   scheduleOemPolicySideRefresh: scheduleMock,
 }));
 
+// This suite pins the reconciles; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -42,7 +48,8 @@ const LINK_ID = 'link-1';
 function chain(rows: unknown[]) {
   const c: any = {};
   for (const m of ['from', 'where', 'set', 'values', 'onConflictDoNothing', 'innerJoin']) c[m] = vi.fn(() => c);
-  c.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  c.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   c.returning = vi.fn(() => Promise.resolve(rows));
   c.for = vi.fn(() => Promise.resolve(rows));
   c.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
@@ -99,9 +106,9 @@ describe('vendor updates link writes schedule a policy-side refresh', () => {
 
   it('but not a link of another feature type', async () => {
     mockTx({ ...link('pam'), inlineSettings: { uacInterceptionEnabled: false } });
-    await addFeatureLink(POLICY_ID, 'pam', null, {});
-    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID);
-    await removeFeatureLink(LINK_ID, POLICY_ID);
+    await addFeatureLink(POLICY_ID, 'pam', null, {}, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
+    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
+    await removeFeatureLink(LINK_ID, POLICY_ID, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     expect(scheduleMock).not.toHaveBeenCalled();
   });
 });
@@ -111,6 +118,7 @@ describe('policy-level writes schedule a policy-side refresh', () => {
   const ORG_POLICY = { id: POLICY_ID, orgId: 'org-1', partnerId: null, name: 'P', status: 'active' };
 
   it('assigning and unassigning only matter when the policy carries vendor updates', async () => {
+    vi.mocked(db.select).mockReturnValue(chain([]) as never); // carries no code
     vi.mocked(db.insert).mockReturnValue(chain([{ id: 'a-1' }]) as never);
     await assignPolicy(POLICY_ID, 'organization', 'org-1', 0, 'user-1');
     expect(scheduleMock).toHaveBeenLastCalledWith({ configPolicyId: POLICY_ID, onlyIfOemLinked: true }, 'assignment-add');

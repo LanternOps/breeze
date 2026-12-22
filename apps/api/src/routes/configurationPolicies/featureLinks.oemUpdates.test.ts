@@ -261,7 +261,7 @@ describe('oem_updates feature links (#11070)', () => {
         const res = await send(app, 'PATCH', { inlineSettings });
         expect(res.status).toBe(200);
       }
-      expect(updateFeatureLinkMock.mock.calls[0]![5]).toEqual({ oemUpdatesArmAuthorized: false });
+      expect(updateFeatureLinkMock.mock.calls[0]![5]).toEqual({ oemUpdatesArmAuthorized: false, onLockedPrevious: expect.any(Function) });
     });
 
     it('arming with execute and MFA passes', async () => {
@@ -269,7 +269,7 @@ describe('oem_updates feature links (#11070)', () => {
       getConfigPolicyMock.mockResolvedValue({ ...POLICY, featureLinks: [OWN(OFF)] });
       const res = await send(app, 'PATCH', { inlineSettings: settings() });
       expect(res.status).toBe(200);
-      expect(updateFeatureLinkMock.mock.calls[0]![5]).toEqual({ oemUpdatesArmAuthorized: true });
+      expect(updateFeatureLinkMock.mock.calls[0]![5]).toEqual({ oemUpdatesArmAuthorized: true, onLockedPrevious: expect.any(Function) });
     });
 
     it('a Dell blocklist is 400 on PATCH too, even resent unchanged from a link stored before #12265', async () => {

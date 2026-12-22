@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, Loader2, Monitor, RefreshCcw, Search } from 'lucide-react';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useOrgScope } from '../../hooks/useOrgScope';
+import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { HostedDeviceList } from '../devices/DevicesPage';
+import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
+import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
+import type { DeviceAction } from '../devices/list/deviceActions';
+import { QUICK_ADD_CHIPS } from '../devices/QuickAddChips';
+import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 
 type LauncherMode = 'terminal' | 'files';
 
@@ -45,7 +53,173 @@ function formatLastSeen(value?: string): string {
   return formatDateTime(value, { fallback: '-' });
 }
 
+/** Only online devices can start a session. */
+export const ONLINE_PRESET = {
+  operator: 'AND' as const,
+  conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
+};
+
+function standardChipCondition(id: string) {
+  const chip = QUICK_ADD_CHIPS.find((candidate) => candidate.id === id);
+  if (!chip) throw new Error(`Unknown quick filter: ${id}`);
+  return chip.condition;
+}
+
+/**
+ * The standard one-click filters that can match a device on a list pinned to
+ * online: not Online or Offline (the list hides the status field) and not
+ * "Not seen 7d", which no online device is (#14316).
+ */
+function launcherQuickFilters(t: (key: string) => string): QuickFilter[] {
+  return [
+    { id: 'servers', label: t('devices:quickAddChips.chips.servers'), condition: standardChipCondition('servers') },
+    { id: 'needsPatches', label: t('devices:quickAddChips.chips.needsPatches'), condition: standardChipCondition('needsPatches') },
+    { id: 'critical', label: t('devices:quickAddChips.chips.critical'), condition: standardChipCondition('critical') },
+    { id: 'rebootNeeded', label: t('devices:quickAddChips.chips.rebootNeeded'), condition: standardChipCondition('rebootNeeded') },
+    { id: 'logShippingFailing', label: t('devices:quickAddChips.chips.logShippingFailing'), condition: standardChipCondition('logShippingFailing') },
+    { id: 'lowDisk', label: t('devices:quickAddChips.chips.lowDisk'), condition: standardChipCondition('lowDisk') },
+    { id: 'untagged', label: t('devices:quickAddChips.chips.untagged'), condition: standardChipCondition('untagged') },
+  ];
+}
+
+/**
+ * Columns the launcher shows until the account chooses its own. The
+ * Organization column only draws on All organizations, so the operator can see
+ * whose devices are ticked; with one organization selected it is unavailable.
+ */
+const LAUNCHER_COLUMNS = ['hostname', 'organization', 'os', 'status', 'lastSeen'] as const;
+
+/**
+ * The launcher's list: the shared device list, online devices only, one launch
+ * action per row, and the Devices list's bulk actions on ticked rows (#13852).
+ * It lists, and its actions reach, only the organization switcher's scope: one
+ * organization, or every authorized one on All organizations. Until the
+ * switcher resolves nothing is listed, so no row can be ticked and no
+ * "all matching" request goes out. Another organization is another list
+ * context, which clears the selection (ObjectList's reset key).
+ */
+function LauncherDeviceList({ mode }: RemoteDeviceLauncherPageProps) {
+  const orgScope = useOrgScope();
+  const scopedOrgId = orgScope.status === 'resolved' && orgScope.scope === 'org' ? orgScope.orgId : null;
+  // Stable while the scope is the same: the list rebuilds its source when the context changes.
+  const context = useMemo<DeviceListContext>(
+    () => (scopedOrgId ? { scope: 'org', orgId: scopedOrgId } : { scope: 'all' }),
+    [scopedOrgId],
+  );
+  if (orgScope.status === 'loading') {
+    return (
+      <div data-testid="remote-launcher-scope-loading" className="flex u-min-h-px-220 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (orgScope.status === 'error') return <OrgLoadFailedState error={orgScope.error} />;
+  // This partner has no organizations: no device to launch on.
+  if (orgScope.status === 'empty') return <LauncherEmptyState />;
+  return <ScopedLauncherDeviceList mode={mode} context={context} />;
+}
+
+function LauncherEmptyState() {
+  const { t } = useTranslation('remote');
+  return (
+    <div
+      data-testid="remote-launcher-empty"
+      className="flex u-min-h-px-220 flex-col items-center justify-center gap-3 p-8 text-center"
+    >
+      <Monitor className="h-8 w-8 text-muted-foreground" />
+      <p className="text-sm text-muted-foreground">{t('remoteDeviceLauncherPage.noOnlineDevices')}</p>
+      <a href="/devices" className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+        {t('remoteDeviceLauncherPage.openDeviceList')}
+      </a>
+    </div>
+  );
+}
+
+function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPageProps & { context: DeviceListContext }) {
+  const { t } = useTranslation('remote');
+  const config = MODE_CONFIG[mode];
+  const actionId = mode === 'terminal' ? 'open-terminal' : 'open-files';
+  const pageActions = useMemo<DeviceAction[]>(
+    () => [
+      {
+        id: actionId,
+        label: t(/* i18n-dynamic */ config.actionLabelKey),
+        appliesTo: () => true,
+        // Only agent devices have sessions; a manual or network asset has no launch action.
+        visibleFor: (row) => row.class === 'agent',
+        run: async (targets) => {
+          if (targets.mode !== 'ids' || targets.ids.length !== 1) return;
+          const rowId = targets.ids[0]!;
+          if (!rowId.startsWith('agent:')) return;
+          const deviceId = rowId.slice('agent:'.length);
+          await navigateTo(`${config.pathPrefix}/${deviceId}`);
+        },
+        surfaces: ['row'],
+        primary: true,
+      },
+    ],
+    [actionId, config.actionLabelKey, config.pathPrefix, t],
+  );
+  const quickFilters = useMemo(() => launcherQuickFilters(t), [t]);
+  return (
+    <HostedDeviceList
+      context={context}
+      list={{
+        listId: `remote-launcher-${mode}`,
+        label: t(/* i18n-dynamic */ config.titleKey),
+        preset: { filter: ONLINE_PRESET, label: t('common:states.online') },
+        defaultColumns: LAUNCHER_COLUMNS,
+        quickFilters,
+        pageActions,
+        testId: 'remote-launcher-list',
+        emptyState: <LauncherEmptyState />,
+      }}
+    />
+  );
+}
+
 export default function RemoteDeviceLauncherPage({ mode }: RemoteDeviceLauncherPageProps) {
+  const { t } = useTranslation('remote');
+  const config = MODE_CONFIG[mode];
+  const preview = useDeviceListPreview();
+
+  return (
+    <div className="space-y-6">
+      <LauncherHeader title={t(/* i18n-dynamic */ config.titleKey)} description={t(/* i18n-dynamic */ config.descriptionKey)} />
+      {!preview.settled ? (
+        <div data-testid="remote-launcher-loading" className="flex u-min-h-px-220 items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      ) : preview.available ? (
+        <LauncherDeviceList mode={mode} />
+      ) : (
+        <LegacyLauncherBody mode={mode} />
+      )}
+    </div>
+  );
+}
+
+function LauncherHeader({ title, description }: { title: string; description: string }) {
+  const { t } = useTranslation('remote');
+  return (
+    <div className="flex items-center gap-4">
+      <a
+        href="/remote"
+        className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
+        aria-label={t('remoteDeviceLauncherPage.backToRemoteAccess')}
+      >
+        <ArrowLeft className="h-5 w-5" />
+      </a>
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <p className="text-muted-foreground">{description}</p>
+      </div>
+    </div>
+  );
+}
+
+/** The page's old table; unreachable now, goes in W3b (#13852). */
+function LegacyLauncherBody({ mode }: RemoteDeviceLauncherPageProps) {
   const { t } = useTranslation('remote');
   const config = MODE_CONFIG[mode];
   const [query, setQuery] = useState('');
@@ -56,21 +230,7 @@ export default function RemoteDeviceLauncherPage({ mode }: RemoteDeviceLauncherP
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <a
-          href="/remote"
-          className="flex h-10 w-10 items-center justify-center rounded-md border hover:bg-muted"
-          aria-label={t('remoteDeviceLauncherPage.backToRemoteAccess')}
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </a>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t(/* i18n-dynamic */ config.titleKey)}</h1>
-          <p className="text-muted-foreground">{t(/* i18n-dynamic */ config.descriptionKey)}</p>
-        </div>
-      </div>
-
+    <>
       <div className="rounded-lg border bg-card p-4">
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
@@ -176,6 +336,6 @@ export default function RemoteDeviceLauncherPage({ mode }: RemoteDeviceLauncherP
           Load more
         </button>
       )}
-    </div>
+    </>
   );
 }

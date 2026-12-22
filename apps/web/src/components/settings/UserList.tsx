@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -124,7 +125,7 @@ export default function UserList({
   useEffect(() => {
     if (!highlightedVisible || !highlightedRowRef.current) return;
     if (scrolledRef.current === highlightedUserId) return;
-    highlightedRowRef.current.scrollIntoView({ block: 'center' });
+    scrollWithinNearest(highlightedRowRef.current, { block: 'center' });
     scrolledRef.current = highlightedUserId ?? null;
   }, [highlightedUserId, highlightedVisible, scrolledRef]);
 

@@ -20,12 +20,17 @@ const dbMocks = vi.hoisted(() => ({
   createDoneMock: vi.fn(),
   loadActiveInstructionsMock: vi.fn(),
   loadSummariesMock: vi.fn(async () => new Map()),
+  cancelElevationMock: vi.fn(async () => true),
+  scopeVariables: [] as Array<Record<string, unknown>>,
   // #7109 — models withAuthDbAccessContext as a context that COMMITS when its
   // callback returns; `depth` says whether a DB call ran inside one.
   // `ids` is the stack of open context identities (outermost first): `depth`
   // alone cannot tell the SAME context from a sibling one (#7280).
   dbContextState: { depth: 0, events: [] as string[], ids: [] as number[], committed: [] as number[], nextId: 0 },
 }));
+
+// Whether the session has satisfied the second factor (requireMfa reads it at request time).
+const mfaState = vi.hoisted(() => ({ satisfied: true }));
 
 const withAuthDbAccessContextMock = vi.hoisted(() => vi.fn(async (_auth: unknown, fn: () => Promise<unknown>) => {
   dbMocks.dbContextState.depth += 1;
@@ -51,13 +56,20 @@ vi.mock('../db', () => ({
     update: dbMocks.updateMock,
   },
   withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
+  // The act-mode resolver's system context (it is exercised below through the real route gate).
+  getCurrentDbAccessContext: () => undefined,
+  runOutsideDbContext: <T,>(fn: () => T): T => fn(),
+  withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
 }));
+
+vi.mock('../services/aiAgents/effectivePolicy', () => ({ resolveEffectiveAgentSystem: vi.fn(async () => null) }));
 
 vi.mock('../db/schema', () => ({
   devices: {
     id: 'devices.id',
     orgId: 'devices.orgId',
     siteId: 'devices.siteId',
+    hostname: 'devices.hostname',
   },
   mlFeedbackEvents: {
     orgId: 'mlFeedbackEvents.orgId',
@@ -74,6 +86,14 @@ vi.mock('../db/schema', () => ({
     requestedAt: 'elevationRequests.requestedAt',
     approvedAt: 'elevationRequests.approvedAt',
     expiresAt: 'elevationRequests.expiresAt',
+    metadata: 'elevationRequests.metadata',
+  },
+  scripts: {
+    id: 'scripts.id',
+    content: 'scripts.content',
+    language: 'scripts.language',
+    runAs: 'scripts.runAs',
+    deletedAt: 'scripts.deletedAt',
   },
   elevationAudit: {
     id: 'elevationAudit.id',
@@ -109,7 +129,9 @@ vi.mock('../middleware/auth', () => ({
   }),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
-  requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  requireMfa: vi.fn(() => async (c: any, next: any) => (
+    mfaState.satisfied ? next() : c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403)
+  )),
   withAuthDbAccessContext: withAuthDbAccessContextMock,
 }));
 
@@ -145,6 +167,27 @@ vi.mock('../services/mlFeedbackEmitters', () => ({
   emitRemediationSuggestionFeedback: dbMocks.emitFeedbackMock,
 }));
 
+// A linked elevation that no longer covers the suggestion is cancelled; the
+// cancel itself is exercised against a real database in the integration suite.
+vi.mock('../services/remediationApprovalBinding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/remediationApprovalBinding')>()),
+  cancelStaleRemediationElevation: dbMocks.cancelElevationMock,
+}));
+
+// The tenant variables a script reads, as loaded for the device's org.
+vi.mock('../services/tenantVariableResolution', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantVariableResolution')>()),
+  loadTenantVariableScope: vi.fn(async (orgIds: string[]) => fakeVariableScope(orgIds, dbMocks.scopeVariables)),
+}));
+
+function fakeVariableScope(orgIds: string[], present: Array<Record<string, unknown>>) {
+  return {
+    orgIds: new Set(orgIds),
+    byOrg: new Map(orgIds.map((orgId) => [orgId, new Map(present.map((v) => [v.key as string, v]))])),
+    unreadableKeysByOrg: new Map(orgIds.map((orgId) => [orgId, new Set<string>()])),
+  };
+}
+
 vi.mock('../services/scriptExecution', () => ({
   executeScriptOnDevices: dbMocks.executeScriptOnDevicesMock,
 }));
@@ -162,6 +205,7 @@ vi.mock('../services/fixMemory/outcomeRecorder', () => ({
 }));
 
 import { remediationSuggestionRoutes, resolvePatchedRiskTier } from './remediationSuggestions';
+import { remediationApprovalDigest, remediationScriptMaterial } from '../services/remediationApprovalBinding';
 
 describe('resolvePatchedRiskTier (security review #1: execution-approval downgrade guard)', () => {
   it('keeps the stored tier when the client omits riskTier', () => {
@@ -222,6 +266,28 @@ const baseSuggestion = {
   rejectedAt: null,
   executedAt: null,
 };
+
+// The saved script a script suggestion runs, and the elevation metadata an
+// approval requested for a suggestion records (what that approval covers).
+const SCRIPT_FIXTURE = { content: 'Clear-RecycleBin -Force', language: 'powershell', runAs: 'system', timeoutSeconds: 300, parameters: [] };
+function coveringMetadata(suggestion: Record<string, any>) {
+  const material = suggestion.targetType === 'script'
+    ? remediationScriptMaterial(
+      { id: suggestion.scriptId, name: 'Disk Cleanup', orgId: suggestion.orgId, ...SCRIPT_FIXTURE } as never,
+      fakeVariableScope([], []) as never,
+      {
+        device: { id: suggestion.deviceId, orgId: suggestion.orgId, hostname: null, siteId: null, customFields: null },
+        names: {},
+        callerParameters: suggestion.parameters ?? {},
+      },
+    )
+    : null;
+  return {
+    triggerSource: 'remediation_suggestion',
+    remediationSuggestionId: suggestion.id,
+    remediationApprovalDigest: remediationApprovalDigest(suggestion as never, suggestion.deviceId, material),
+  };
+}
 
 function createSelectChain(result: unknown = []) {
   const chain: Record<string, any> = {};
@@ -330,6 +396,10 @@ describe('remediation suggestion routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Drop queued one-off chains a previous test left unconsumed.
+    dbMocks.selectMock.mockReset();
+    dbMocks.insertMock.mockReset();
+    dbMocks.updateMock.mockReset();
     currentPermissions = undefined;
     scriptUpdateCalls.length = 0;
     dbMocks.dbContextState.depth = 0;
@@ -451,6 +521,7 @@ describe('remediation suggestion routes', () => {
     const elevationRequestId = '88888888-8888-4888-8888-888888888888';
     mockSuggestionLoad(accepted);
     mockDeviceLoad();
+    mockSelectOnce([SCRIPT_FIXTURE]);
     const elevationInsert = mockInsertReturning({
       id: elevationRequestId,
       status: 'pending',
@@ -488,6 +559,7 @@ describe('remediation suggestion routes', () => {
         triggerSource: 'remediation_suggestion',
         remediationSuggestionId: baseSuggestion.id,
         scriptId: baseSuggestion.scriptId,
+        remediationApprovalDigest: coveringMetadata(accepted).remediationApprovalDigest,
       }),
     }));
     expect(auditInsert.values).toHaveBeenCalledWith(expect.objectContaining({
@@ -520,12 +592,14 @@ describe('remediation suggestion routes', () => {
     };
     mockSuggestionLoad(accepted);
     mockDeviceLoad();
+    mockSelectOnce([SCRIPT_FIXTURE]);
     mockElevationLoad({
       id: elevationRequestId,
       orgId: baseSuggestion.orgId,
       deviceId: baseSuggestion.deviceId,
       status: 'pending',
       expiresAt: null,
+      metadata: coveringMetadata(accepted),
     });
 
     const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/elevation-request`, {
@@ -626,6 +700,7 @@ describe('remediation suggestion routes', () => {
       elevationRequestId,
     });
     mockDeviceLoad();
+    mockSelectOnce([SCRIPT_FIXTURE]);
     mockElevationLoad({
       id: elevationRequestId,
       orgId: baseSuggestion.orgId,
@@ -845,6 +920,86 @@ describe('remediation suggestion routes', () => {
       expect(dbMocks.emitFeedbackMock).not.toHaveBeenCalled();
     });
 
+    it('answers 409 TENANT_INACTIVE when the device\'s organization or partner is not active, releases the claim, and records nothing', async () => {
+      withDevicesExecute();
+      mockSuggestionLoad(builtinRow);
+      mockDeviceLoad(deviceRow);
+      mockClaim();
+      dbMocks.dispatchBuiltinMock.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+        refusal: 'tenant_inactive',
+      });
+      mockUpdateReturning([builtinRow]);
+      const res = await run();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(updateCalls).toHaveLength(2);
+      expect(updateCalls[1]).toMatchObject({ depth: 1, set: expect.objectContaining({ status: 'accepted', executedBy: null, executedAt: null }) });
+      expect(dbMocks.recordBuiltinMock).not.toHaveBeenCalled();
+      expect(dbMocks.emitFeedbackMock).not.toHaveBeenCalled();
+    });
+
+    describe('a caller without access to the suggestion, while the dispatch would refuse the tenant', () => {
+      const tenantRefusal = {
+        ok: false,
+        status: 503,
+        error: 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands',
+        refusal: 'tenant_inactive',
+      };
+      // Mocks queued past the access check must not carry over into later tests.
+      const withUnusedMocksCleared = async (body: () => Promise<void>) => {
+        try {
+          await body();
+        } finally {
+          dbMocks.selectMock.mockReset();
+          dbMocks.updateMock.mockReset();
+          dbMocks.dispatchBuiltinMock.mockReset();
+        }
+      };
+
+      it('still answers 403, not 409, when the target device is on a site the caller cannot reach', () => withUnusedMocksCleared(async () => {
+        currentPermissions = {
+          permissions: [{ resource: 'devices', action: 'execute' }],
+          allowedSiteIds: ['77777777-7777-4777-8777-777777777777'],
+        };
+        dbMocks.dispatchBuiltinMock.mockResolvedValue(tenantRefusal);
+        mockSuggestionLoad(builtinRow);
+        mockDeviceLoad({ id: builtinRow.deviceId, siteId: deviceRow.siteId });
+        // Everything the built-in path would need past the access check.
+        mockDeviceLoad(deviceRow);
+        mockClaim();
+        mockUpdateReturning([builtinRow]);
+
+        const res = await run();
+
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: 'Suggestion not found or access denied' });
+        expect(dbMocks.dispatchBuiltinMock).not.toHaveBeenCalled();
+        expect(updateCalls).toHaveLength(0);
+        expect(dbMocks.recordBuiltinMock).not.toHaveBeenCalled();
+      }));
+
+      it('still answers 404, not 409, when the suggestion is outside the caller\'s organizations', () => withUnusedMocksCleared(async () => {
+        withDevicesExecute();
+        dbMocks.dispatchBuiltinMock.mockResolvedValue(tenantRefusal);
+        dbMocks.selectMock.mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }),
+          }),
+        });
+
+        const res = await run();
+
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'Suggestion not found' });
+        expect(dbMocks.dispatchBuiltinMock).not.toHaveBeenCalled();
+        expect(updateCalls).toHaveLength(0);
+        expect(dbMocks.recordBuiltinMock).not.toHaveBeenCalled();
+      }));
+    });
+
     it('A5: dispatch ok but phase 3 throws -> 202 dispatched/not recorded with the commandId, captured, claim kept', async () => {
       withDevicesExecute();
       mockSuggestionLoad(builtinRow);
@@ -937,7 +1092,7 @@ describe('remediation suggestion routes', () => {
       const elevationRequestId = '88888888-8888-4888-8888-888888888888';
       const reboot = { ...builtinRow, builtinAction: 'reboot', parameters: {}, riskTier: 'high', elevationRequestId };
       mockSuggestionLoad(reboot);
-      mockElevationLoad({ id: elevationRequestId, orgId: reboot.orgId, deviceId: reboot.deviceId, status: 'approved', expiresAt: new Date('2099-01-01T00:00:00.000Z') });
+      mockElevationLoad({ id: elevationRequestId, orgId: reboot.orgId, deviceId: reboot.deviceId, status: 'approved', expiresAt: new Date('2099-01-01T00:00:00.000Z'), metadata: coveringMetadata(reboot) });
       mockDeviceLoad(deviceRow);
       mockUpdateReturning([{ ...phase3Row, builtinAction: 'reboot', riskTier: 'high', elevationRequestId }]);
       dbMocks.dispatchBuiltinMock.mockResolvedValueOnce({ ok: true, commandId: 'cmd-r', cleanupRunId: null });
@@ -1257,6 +1412,24 @@ describe('remediation suggestion routes', () => {
     expect(scriptUpdateCalls[1]).toMatchObject({ executedBy: null, executedAt: null });
   });
 
+  it('#13624: a requester-authority refusal releases the claim and carries its stable code', async () => {
+    mockSuggestionLoad({ ...baseSuggestion, status: 'accepted' });
+    mockScriptClaim();
+    mockScriptRelease();
+    dbMocks.executeScriptOnDevicesMock.mockResolvedValueOnce({
+      ok: false, status: 403, code: 'REQUESTER_NO_SCRIPT_AUTHORITY', error: 'no authority',
+    });
+
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'no authority', code: 'REQUESTER_NO_SCRIPT_AUTHORITY' });
+    expect(scriptUpdateCalls[1]).toMatchObject({ executedBy: null, executedAt: null });
+  });
+
   it('#7276: an admitted target with no executionId KEEPS the claim (command may have left)', async () => {
     mockSuggestionLoad({ ...baseSuggestion, status: 'accepted' });
     mockScriptClaim();
@@ -1410,7 +1583,9 @@ describe('remediation suggestion routes', () => {
       deviceId: baseSuggestion.deviceId,
       status: 'approved',
       expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+      metadata: coveringMetadata(accepted),
     });
+    mockSelectOnce([SCRIPT_FIXTURE]);
     dbMocks.executeScriptOnDevicesMock.mockResolvedValueOnce({
       ok: true,
       admission: {
@@ -2027,5 +2202,710 @@ describe('research / memory / draft-brief routes', () => {
       await gen();
       expect(dbMocks.generateMock).toHaveBeenCalledWith(expect.objectContaining({ allowResearch: false }), expect.anything());
     });
+  });
+});
+
+// An elevation approval for a high-risk remediation covers what then runs:
+// the suggestion, its device, its parameters and the script as it was when
+// approval was requested. A change to any of them after the request means the
+// approval no longer covers the run, and /execute refuses.
+describe('remediation suggestion approval covers what runs', () => {
+  let app: Hono;
+  const ELEVATION_ID = '88888888-8888-4888-8888-888888888888';
+  const SCRIPT_ROW = { id: baseSuggestion.scriptId, content: 'Remove-Item C:\\Temp\\* -Recurse', language: 'powershell', runAs: 'system' };
+  const highRisk = { ...baseSuggestion, status: 'accepted', riskTier: 'high', parameters: { path: 'C:\\Temp' } };
+  const builtinHighRisk = {
+    ...baseSuggestion, targetType: 'builtin_action', builtinAction: 'restart_service', scriptId: null,
+    status: 'accepted', riskTier: 'high', parameters: { serviceName: 'Spooler' },
+  };
+  const withDevicesExecute = () => { currentPermissions = { permissions: [{ resource: 'devices', action: 'execute' }] }; };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbMocks.selectMock.mockReset();
+    dbMocks.insertMock.mockReset();
+    dbMocks.updateMock.mockReset();
+    dbMocks.executeScriptOnDevicesMock.mockReset();
+    dbMocks.dispatchBuiltinMock.mockReset();
+    currentPermissions = undefined;
+    scriptUpdateCalls.length = 0;
+    app = new Hono();
+    app.route('/remediation-suggestions', remediationSuggestionRoutes);
+  });
+
+  function mockScriptLoad(script: Record<string, unknown> | undefined) {
+    dbMocks.selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(script ? [script] : []),
+        }),
+      }),
+    });
+  }
+
+  /** Runs POST /:id/elevation-request and returns the metadata stored on the new elevation. */
+  async function requestApproval(suggestion: Record<string, unknown>, script: Record<string, unknown> | null = SCRIPT_ROW) {
+    mockSuggestionLoad(suggestion);
+    mockDeviceLoad();
+    if (script) mockScriptLoad(script);
+    const insert = mockInsertReturning({ id: ELEVATION_ID, status: 'pending', expiresAt: null });
+    mockInsertValuesOnly();
+    dbMocks.updateMock.mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...suggestion, elevationRequestId: ELEVATION_ID }]),
+        }),
+      }),
+    });
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/elevation-request`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(201);
+    const metadata = (insert.values.mock.calls[0]![0] as { metadata: Record<string, unknown> }).metadata;
+    // Drop any queued chain this request did not read, so the next request starts clean.
+    dbMocks.selectMock.mockReset();
+    dbMocks.insertMock.mockReset();
+    dbMocks.updateMock.mockReset();
+    return metadata;
+  }
+
+  function approvedElevation(metadata: Record<string, unknown>) {
+    return {
+      id: ELEVATION_ID, orgId: baseSuggestion.orgId, deviceId: baseSuggestion.deviceId,
+      status: 'approved', expiresAt: new Date('2099-01-01T00:00:00.000Z'), metadata,
+    };
+  }
+
+  /**
+   * Runs /execute. The mocked dispatch service applies the route's
+   * pre-dispatch check to `script` (the row dispatch would run), as the real
+   * executeScriptOnDevices does (scriptExecution.admission.test.ts).
+   */
+  async function executeScript(suggestion: Record<string, unknown>, metadata: Record<string, unknown>, script: Record<string, unknown> = SCRIPT_ROW) {
+    mockSuggestionLoad({ ...suggestion, elevationRequestId: ELEVATION_ID });
+    mockElevationLoad(approvedElevation(metadata));
+    mockScriptClaim();
+    let refused = false;
+    dbMocks.executeScriptOnDevicesMock.mockImplementationOnce(async (input: any) => {
+      const variableScope = { orgIds: new Set(), byOrg: new Map(), unreadableKeysByOrg: new Map() };
+      const refusal = input.beforeDispatch
+        ? await input.beforeDispatch({
+          script: { ...script, id: baseSuggestion.scriptId }, variableScope,
+          devices: [{ id: baseSuggestion.deviceId, orgId: baseSuggestion.orgId }], builtinNames: new Map(),
+        })
+        : null;
+      if (refusal) {
+        refused = true;
+        mockScriptRelease(); // claim release
+        mockScriptRelease(); // link drop
+        return { ok: false, status: 409, code: 'refused_before_dispatch', error: refusal };
+      }
+      dbMocks.updateMock.mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{
+              ...suggestion, elevationRequestId: ELEVATION_ID, status: 'executed',
+              scriptExecutionId: '66666666-6666-4666-8666-666666666666', executedBy: 'user-1', executedAt: new Date(),
+            }]),
+          }),
+        }),
+      });
+      return admittedForRace();
+    });
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+    return Object.assign(res, { refusedBeforeDispatch: () => refused });
+  }
+
+  it('records what the approval covers on the elevation request', async () => {
+    const metadata = await requestApproval(highRisk);
+    expect(metadata.remediationApprovalDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(metadata.parameters).toEqual({ path: 'C:\\Temp' });
+  });
+
+  it('runs when nothing changed since approval was requested', async () => {
+    const metadata = await requestApproval(highRisk);
+    const res = await executeScript(highRisk, metadata);
+    expect(res.status).toBe(201);
+    expect(dbMocks.executeScriptOnDevicesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses when the parameters were edited after approval was requested', async () => {
+    const metadata = await requestApproval(highRisk);
+    const res = await executeScript({ ...highRisk, parameters: { path: 'C:\\Windows\\System32' } }, metadata);
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toMatch(/changed after/i);
+    expect(body.error).toMatch(/request approval again/i);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+    // The claim is released and the link to the elevation that no longer
+    // covers the suggestion is dropped, so approval can be requested again.
+    expect(scriptUpdateCalls).toEqual([
+      expect.objectContaining({ executedBy: 'user-1' }),
+      expect.objectContaining({ executedAt: null }),
+      expect.objectContaining({ elevationRequestId: null }),
+    ]);
+  });
+
+  it('refuses when the script body changed after approval was requested', async () => {
+    const metadata = await requestApproval(highRisk);
+    const res = await executeScript(highRisk, metadata, { ...SCRIPT_ROW, content: 'Format-Volume -DriveLetter C' });
+    expect(res.status).toBe(403);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+  });
+
+  it('refuses when the script run-as account changed after approval was requested', async () => {
+    const metadata = await requestApproval(highRisk, { ...SCRIPT_ROW, runAs: 'user' });
+    const res = await executeScript(highRisk, metadata, { ...SCRIPT_ROW, runAs: 'system' });
+    expect(res.status).toBe(403);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+  });
+
+  it('refuses when the script parameter definitions changed after approval was requested', async () => {
+    const metadata = await requestApproval(highRisk, { ...SCRIPT_ROW, parameters: [{ name: 'path', type: 'string', defaultValue: 'C:\\Temp' }] });
+    const res = await executeScript(highRisk, metadata, { ...SCRIPT_ROW, parameters: [{ name: 'path', type: 'string', defaultValue: 'C:\\Windows' }] } as typeof SCRIPT_ROW);
+    expect(res.status).toBe(403);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+  });
+
+  it('refuses when the script timeout changed after approval was requested', async () => {
+    const metadata = await requestApproval(highRisk, { ...SCRIPT_ROW, timeoutSeconds: 300 });
+    const res = await executeScript(highRisk, metadata, { ...SCRIPT_ROW, timeoutSeconds: 86400 } as typeof SCRIPT_ROW);
+    expect(res.status).toBe(403);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+  });
+
+  it('refuses an approved elevation that was requested for a different suggestion', async () => {
+    const otherId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const metadata = await requestApproval(highRisk);
+    const res = await executeScript(highRisk, { ...metadata, remediationSuggestionId: otherId });
+    expect(res.status).toBe(403);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+  });
+
+  it('refuses an approved elevation that records nothing about what it covers', async () => {
+    const res = await executeScript(highRisk, {
+      triggerSource: 'remediation_suggestion', remediationSuggestionId: baseSuggestion.id, scriptId: baseSuggestion.scriptId,
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/request approval again/i);
+    expect(res.refusedBeforeDispatch()).toBe(true);
+  });
+
+  it('refuses a built-in action whose parameters were edited after approval was requested', async () => {
+    withDevicesExecute();
+    const metadata = await requestApproval(builtinHighRisk, null);
+    mockSuggestionLoad({ ...builtinHighRisk, parameters: { serviceName: 'WinDefend' }, elevationRequestId: ELEVATION_ID });
+    mockElevationLoad(approvedElevation(metadata));
+    mockDeviceLoad({ id: baseSuggestion.deviceId, orgId: baseSuggestion.orgId, siteId: '99999999-9999-4999-8999-999999999999', osType: 'windows', agentVersion: '1.0.0', status: 'online' });
+    dbMocks.updateMock.mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...builtinHighRisk, status: 'executed' }]) }) }),
+    });
+    dbMocks.dispatchBuiltinMock.mockResolvedValue({ ok: true, commandId: 'cmd-1', cleanupRunId: null });
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(403);
+    expect(dbMocks.dispatchBuiltinMock).not.toHaveBeenCalled();
+  });
+
+  function mockPatchUpdate() {
+    const setMock = vi.fn((set: Record<string, unknown>) => ({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...highRisk, ...set }]) }),
+    }));
+    dbMocks.updateMock.mockReturnValueOnce({ set: setMock });
+    return setMock;
+  }
+
+  it('editing the parameters drops the link to the elevation that no longer covers them', async () => {
+    mockSuggestionLoad({ ...highRisk, elevationRequestId: ELEVATION_ID });
+    const setMock = mockPatchUpdate();
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ status: 'edited', parameters: { path: 'D:\\Temp' } }),
+    });
+    expect(res.status).toBe(200);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ parameters: { path: 'D:\\Temp' }, elevationRequestId: null }));
+  });
+
+  it('editing other fields, or saving the same parameters, keeps the elevation link', async () => {
+    mockSuggestionLoad({ ...highRisk, elevationRequestId: ELEVATION_ID });
+    const setMock = mockPatchUpdate();
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ status: 'edited', title: 'Clear temp files', parameters: { path: 'C:\\Temp' } }),
+    });
+    expect(res.status).toBe(200);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ elevationRequestId: ELEVATION_ID }));
+  });
+
+  it('asking for approval again after an edit creates a new elevation instead of returning the old one', async () => {
+    const metadata = await requestApproval(highRisk);
+    dbMocks.insertMock.mockReset();
+    dbMocks.updateMock.mockReset();
+    const edited = { ...highRisk, parameters: { path: 'D:\\Temp' }, elevationRequestId: ELEVATION_ID };
+    mockSuggestionLoad(edited);
+    mockDeviceLoad();
+    mockScriptLoad(SCRIPT_ROW);
+    mockElevationLoad({ ...approvedElevation(metadata), status: 'pending' });
+    const insert = mockInsertReturning({ id: '99999999-0000-4000-8000-000000000000', status: 'pending', expiresAt: null });
+    mockInsertValuesOnly();
+    dbMocks.updateMock.mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ ...edited, elevationRequestId: '99999999-0000-4000-8000-000000000000' }]),
+        }),
+      }),
+    });
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/elevation-request`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(201);
+    expect(insert.values).toHaveBeenCalledTimes(1);
+    const fresh = (insert.values.mock.calls[0]![0] as { metadata: Record<string, unknown> }).metadata;
+    expect(fresh.remediationApprovalDigest).not.toBe(metadata.remediationApprovalDigest);
+  });
+});
+
+describe('a remediation approval stays with what the approver saw', () => {
+  let app: Hono;
+  const ELEVATION_ID = '88888888-8888-4888-8888-888888888888';
+  const NEW_ELEVATION_ID = '99999999-0000-4000-8000-000000000000';
+  const SECRET_VALUE = 'correct-horse-battery-staple';
+  const SCRIPT = {
+    id: baseSuggestion.scriptId, name: 'Clear temp files', orgId: baseSuggestion.orgId,
+    content: 'Remove-Item {{var.cleanup_path}}\\* -Recurse', language: 'powershell', runAs: 'system', timeoutSeconds: 300,
+    parameters: [{ name: 'api_key', type: 'string', source: 'tenantSecret', variableKey: 'api_key' }],
+    osTypes: ['windows'], isSystem: false, deletedAt: null,
+  };
+  const VARS = [
+    { key: 'cleanup_path', value: 'C:\\Temp', isSecret: false, variableId: 'var-path', version: 3, ownerScope: 'organization' },
+    { key: 'api_key', value: SECRET_VALUE, isSecret: true, variableId: 'var-key', version: 7, ownerScope: 'organization' },
+  ];
+  const highRisk = { ...baseSuggestion, status: 'accepted', riskTier: 'high', parameters: { path: 'C:\\Temp' } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbMocks.selectMock.mockReset();
+    dbMocks.insertMock.mockReset();
+    dbMocks.updateMock.mockReset();
+    dbMocks.executeScriptOnDevicesMock.mockReset();
+    dbMocks.cancelElevationMock.mockReset();
+    dbMocks.cancelElevationMock.mockResolvedValue(true);
+    dbMocks.scopeVariables = VARS;
+    currentPermissions = undefined;
+    scriptUpdateCalls.length = 0;
+    app = new Hono();
+    app.route('/remediation-suggestions', remediationSuggestionRoutes);
+  });
+
+  function mockRowOnce(row: Record<string, unknown> | undefined) {
+    dbMocks.selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(row ? [row] : []) }),
+      }),
+    });
+  }
+
+  function mockLinkUpdate(row: Record<string, unknown>) {
+    dbMocks.updateMock.mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([row]) }),
+      }),
+    });
+  }
+
+  const DEVICE_ROW = { id: baseSuggestion.deviceId, orgId: baseSuggestion.orgId, siteId: '99999999-9999-4999-8999-999999999999', hostname: 'FS-01' };
+
+  async function requestApproval(
+    suggestion: Record<string, unknown>,
+    linked?: Record<string, unknown>,
+    options: { script?: Record<string, unknown>; device?: Record<string, unknown> } = {},
+  ) {
+    mockSuggestionLoad(suggestion);
+    mockDeviceLoad(options.device ?? DEVICE_ROW);
+    mockRowOnce(options.script ?? SCRIPT);
+    if (linked) mockRowOnce(linked);
+    const insert = mockInsertReturning({ id: NEW_ELEVATION_ID, status: 'pending', expiresAt: null });
+    const audit = mockInsertValuesOnly();
+    mockLinkUpdate({ ...suggestion, elevationRequestId: NEW_ELEVATION_ID });
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}/elevation-request`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+    const metadata = insert.values.mock.calls[0]
+      ? (insert.values.mock.calls[0][0] as { metadata: Record<string, any> }).metadata
+      : undefined;
+    dbMocks.selectMock.mockReset();
+    dbMocks.insertMock.mockReset();
+    dbMocks.updateMock.mockReset();
+    return { res, metadata, audit };
+  }
+
+  /** Runs /execute; the mocked dispatch service applies the route's pre-dispatch check to `script` and the variable scope. */
+  async function execute(
+    suggestion: Record<string, unknown>,
+    metadata: Record<string, unknown>,
+    script: Record<string, unknown> = SCRIPT,
+    devices: Array<Record<string, unknown>> = [{ id: baseSuggestion.deviceId, orgId: baseSuggestion.orgId }],
+  ) {
+    mockSuggestionLoad({ ...suggestion, elevationRequestId: ELEVATION_ID });
+    mockRowOnce({
+      id: ELEVATION_ID, orgId: baseSuggestion.orgId, deviceId: baseSuggestion.deviceId,
+      status: 'approved', expiresAt: new Date('2099-01-01T00:00:00.000Z'), metadata,
+    });
+    mockScriptClaim();
+    dbMocks.executeScriptOnDevicesMock.mockImplementationOnce(async (input: any) => {
+      const variableScope = fakeVariableScope([baseSuggestion.orgId], dbMocks.scopeVariables);
+      const refusal = input.beforeDispatch
+        ? await input.beforeDispatch({ script, variableScope, devices, builtinNames: new Map() })
+        : null;
+      if (refusal) {
+        mockScriptRelease(); // claim release
+        mockScriptRelease(); // link drop
+        return { ok: false, status: 409, code: 'refused_before_dispatch', error: refusal };
+      }
+      dbMocks.updateMock.mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{
+              ...suggestion, elevationRequestId: ELEVATION_ID, status: 'executed',
+              scriptExecutionId: '66666666-6666-4666-8666-666666666666', executedBy: 'user-1', executedAt: new Date(),
+            }]),
+          }),
+        }),
+      });
+      return admittedForRace();
+    });
+    return app.request(`/remediation-suggestions/${baseSuggestion.id}/execute`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+  }
+
+  async function patch(body: Record<string, unknown>, existing: Record<string, unknown> = { ...highRisk, elevationRequestId: ELEVATION_ID }) {
+    mockSuggestionLoad(existing);
+    const setMock = vi.fn((set: Record<string, unknown>) => ({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...existing, ...set }]) }),
+    }));
+    dbMocks.updateMock.mockReturnValueOnce({ set: setMock });
+    const res = await app.request(`/remediation-suggestions/${baseSuggestion.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(body),
+    });
+    return { res, setMock };
+  }
+
+  // --- the link to an elevation is made by the server only -----------------
+
+  it('refuses a caller-supplied elevation id on update', async () => {
+    const { res, setMock } = await patch({ status: 'edited', parameters: { path: 'C:\\Temp' }, elevationRequestId: ELEVATION_ID }, { ...highRisk, elevationRequestId: null });
+    expect(res.status).toBe(400);
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller-supplied null elevation id on update too', async () => {
+    const { res, setMock } = await patch({ status: 'edited', elevationRequestId: null });
+    expect(res.status).toBe(400);
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  // --- a stale or superseded elevation is cancelled -------------------------
+
+  it('editing the parameters cancels the linked elevation, not only the link', async () => {
+    const { res, setMock } = await patch({ status: 'edited', parameters: { path: 'D:\\Temp' } });
+    expect(res.status).toBe(200);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ elevationRequestId: null }));
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalledWith(expect.objectContaining({
+      elevationRequestId: ELEVATION_ID, orgId: baseSuggestion.orgId, suggestionId: baseSuggestion.id,
+    }));
+  });
+
+  it('raising the risk tier cancels the linked elevation (a higher tier needs a higher approval)', async () => {
+    const { res, setMock } = await patch({ status: 'edited', riskTier: 'critical' });
+    expect(res.status).toBe(200);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ riskTier: 'critical', elevationRequestId: null }));
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalledWith(expect.objectContaining({ elevationRequestId: ELEVATION_ID }));
+  });
+
+  it('editing only the wording keeps the elevation', async () => {
+    const { res, setMock } = await patch({ status: 'edited', title: 'Clear temp files' });
+    expect(res.status).toBe(200);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ elevationRequestId: ELEVATION_ID }));
+    expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+  });
+
+  it('a new approval request cancels the elevation it supersedes', async () => {
+    const first = await requestApproval(highRisk);
+    const edited = { ...highRisk, parameters: { path: 'D:\\Temp' }, elevationRequestId: ELEVATION_ID };
+    const { res } = await requestApproval(edited, {
+      id: ELEVATION_ID, deviceId: baseSuggestion.deviceId, status: 'pending', expiresAt: null, metadata: first.metadata,
+    });
+    expect(res.status).toBe(201);
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalledWith(expect.objectContaining({
+      elevationRequestId: ELEVATION_ID, suggestionId: baseSuggestion.id,
+    }));
+  });
+
+  // --- the approver is shown what the approval covers ----------------------
+
+  it('records the device, script, run-as account, parameters and variable versions the approval covers', async () => {
+    const { res, metadata } = await requestApproval(highRisk);
+    expect(res.status).toBe(201);
+    expect(metadata!.approvalRecord).toEqual({
+      deviceId: baseSuggestion.deviceId,
+      deviceHostname: 'FS-01',
+      targetType: 'script',
+      scriptId: baseSuggestion.scriptId,
+      scriptName: 'Clear temp files',
+      scriptLanguage: 'powershell',
+      runAs: 'system',
+      timeoutSeconds: 300,
+      builtinAction: null,
+      riskTier: 'high',
+      parameters: { path: 'C:\\Temp' },
+      variables: [
+        { key: 'api_key', state: 'present', version: 7, isSecret: true },
+        { key: 'cleanup_path', state: 'present', version: 3, isSecret: false },
+      ],
+      parameterValues: [
+        { name: 'api_key', source: 'tenantSecret', withheld: true, value: null },
+        { name: 'path', source: 'runtime', withheld: false, value: 'C:\\Temp' },
+      ],
+    });
+  });
+
+  it('never writes a secret variable value to the elevation, its audit row or the route audit', async () => {
+    const { metadata, audit } = await requestApproval(highRisk);
+    expect(JSON.stringify(metadata)).not.toContain(SECRET_VALUE);
+    expect(JSON.stringify(audit.values.mock.calls)).not.toContain(SECRET_VALUE);
+    expect(JSON.stringify(dbMocks.writeRouteAuditMock.mock.calls)).not.toContain(SECRET_VALUE);
+  });
+
+  // --- what runs is what was approved ---------------------------------------
+
+  it('runs when the script and its variables are as approved, checking the copy dispatch will run', async () => {
+    const { metadata } = await requestApproval(highRisk);
+    const res = await execute(highRisk, metadata!);
+    expect(res.status).toBe(201);
+    const input = dbMocks.executeScriptOnDevicesMock.mock.calls[0]![0] as { beforeDispatch?: unknown };
+    expect(typeof input.beforeDispatch).toBe('function');
+    expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses, releases the claim and cancels the elevation when the script changed after approval', async () => {
+    const { metadata } = await requestApproval(highRisk);
+    const res = await execute(highRisk, metadata!, { ...SCRIPT, content: 'Format-Volume -DriveLetter C' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/request approval again/i);
+    expect(scriptUpdateCalls).toEqual([
+      expect.objectContaining({ executedBy: 'user-1' }),
+      expect.objectContaining({ executedAt: null }),
+      expect.objectContaining({ elevationRequestId: null }),
+    ]);
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalledWith(expect.objectContaining({ elevationRequestId: ELEVATION_ID }));
+  });
+
+  it('refuses when a variable the script reads changed after approval', async () => {
+    const { metadata } = await requestApproval(highRisk);
+    dbMocks.scopeVariables = [{ ...VARS[0]!, value: 'C:\\Windows', version: 4 }, VARS[1]!];
+    const res = await execute(highRisk, metadata!);
+    expect(res.status).toBe(403);
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalled();
+  });
+
+  it('refuses when a secret the script reads was rotated after approval, without the secret reaching the response', async () => {
+    const { metadata } = await requestApproval(highRisk);
+    dbMocks.scopeVariables = [VARS[0]!, { ...VARS[1]!, value: 'new-secret-value', version: 8 }];
+    const res = await execute(highRisk, metadata!);
+    expect(res.status).toBe(403);
+    const text = await res.text();
+    expect(text).not.toContain(SECRET_VALUE);
+    expect(text).not.toContain('new-secret-value');
+  });
+
+  it('refuses when the risk tier was raised after approval', async () => {
+    const { metadata } = await requestApproval(highRisk);
+    const res = await execute({ ...highRisk, riskTier: 'critical' }, metadata!);
+    expect(res.status).toBe(403);
+  });
+
+  // --- a linked elevation that can no longer be used does not block a new request
+
+  it.each(['denied', 'expired', 'revoked', 'withdrawn'])('a linked elevation that was %s is replaced by a new request', async (status) => {
+    const first = await requestApproval(highRisk);
+    const { res, metadata } = await requestApproval({ ...highRisk, elevationRequestId: ELEVATION_ID }, {
+      id: ELEVATION_ID, deviceId: baseSuggestion.deviceId, status, expiresAt: null, metadata: first.metadata,
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()).elevationRequest.id).toBe(NEW_ELEVATION_ID);
+    expect(metadata!.remediationApprovalDigest).toBe(first.metadata!.remediationApprovalDigest);
+    // Nothing left to cancel: the old one is already final.
+    expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+  });
+
+  it('a linked approval whose window has passed is replaced, and cancelled so it cannot be used', async () => {
+    const first = await requestApproval(highRisk);
+    const { res } = await requestApproval({ ...highRisk, elevationRequestId: ELEVATION_ID }, {
+      id: ELEVATION_ID, deviceId: baseSuggestion.deviceId, status: 'approved',
+      expiresAt: new Date('2020-01-01T00:00:00.000Z'), metadata: first.metadata,
+    });
+    expect(res.status).toBe(201);
+    expect((await res.json()).elevationRequest.id).toBe(NEW_ELEVATION_ID);
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalledWith(expect.objectContaining({
+      elevationRequestId: ELEVATION_ID, suggestionId: baseSuggestion.id, reason: 'superseded',
+    }));
+  });
+
+  it.each(['pending', 'approved'])('a linked %s elevation that still covers the suggestion is returned, never replaced', async (status) => {
+    const first = await requestApproval(highRisk);
+    const { res, metadata } = await requestApproval({ ...highRisk, elevationRequestId: ELEVATION_ID }, {
+      id: ELEVATION_ID, deviceId: baseSuggestion.deviceId, status,
+      expiresAt: new Date('2099-01-01T00:00:00.000Z'), metadata: first.metadata,
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).elevationRequest.id).toBe(ELEVATION_ID);
+    expect(metadata).toBeUndefined();
+    expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+  });
+
+  // --- who may cause an elevation to be cancelled ----------------------------
+
+  it('an edit that would cancel a linked elevation needs the second factor, like requesting approval', async () => {
+    mfaState.satisfied = false;
+    try {
+      const { res, setMock } = await patch({ status: 'edited', parameters: { path: 'D:\\Temp' } });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MFA_REQUIRED');
+      expect(setMock).not.toHaveBeenCalled();
+      expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+    } finally {
+      mfaState.satisfied = true;
+    }
+  });
+
+  it('an edit that cancels nothing does not need the second factor', async () => {
+    mfaState.satisfied = false;
+    try {
+      const { res } = await patch({ status: 'edited', title: 'Clear temp files' });
+      expect(res.status).toBe(200);
+      const unlinked = await patch({ status: 'edited', parameters: { path: 'D:\\Temp' } }, { ...highRisk, elevationRequestId: null });
+      expect(unlinked.res.status).toBe(200);
+    } finally {
+      mfaState.satisfied = true;
+    }
+  });
+
+  it('an edit that would cancel a built-in action\'s elevation needs permission to execute on devices', async () => {
+    const builtin = {
+      ...highRisk, targetType: 'builtin_action', builtinAction: 'restart_service', scriptId: null,
+      parameters: { serviceName: 'Spooler' }, elevationRequestId: ELEVATION_ID,
+    };
+    const { res, setMock } = await patch({ status: 'edited', parameters: { serviceName: 'W32Time' } }, builtin);
+    expect(res.status).toBe(403);
+    expect(setMock).not.toHaveBeenCalled();
+    expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+  });
+
+  it('names the user whose edit, new request or run cancelled the elevation', async () => {
+    await patch({ status: 'edited', parameters: { path: 'D:\\Temp' } });
+    expect(dbMocks.cancelElevationMock).toHaveBeenLastCalledWith(expect.objectContaining({ actorUserId: 'user-1' }));
+
+    const first = await requestApproval(highRisk);
+    await requestApproval({ ...highRisk, parameters: { path: 'D:\\Temp' }, elevationRequestId: ELEVATION_ID }, {
+      id: ELEVATION_ID, deviceId: baseSuggestion.deviceId, status: 'pending', expiresAt: null, metadata: first.metadata,
+    });
+    expect(dbMocks.cancelElevationMock).toHaveBeenLastCalledWith(expect.objectContaining({ actorUserId: 'user-1', reason: 'superseded' }));
+
+    const again = await requestApproval(highRisk);
+    await execute(highRisk, again.metadata!, { ...SCRIPT, content: 'Format-Volume -DriveLetter C' });
+    expect(dbMocks.cancelElevationMock).toHaveBeenLastCalledWith(expect.objectContaining({ actorUserId: 'user-1', reason: 'no_longer_matches' }));
+  });
+
+  // --- parameter values that come from the device or built-in facts ----------
+
+  const SOURCED_SCRIPT = {
+    ...SCRIPT,
+    content: 'Remove-Item $env:BREEZE_PARAM_TARGET -Recurse',
+    parameters: [{ name: 'target', type: 'string', source: 'deviceCustomField', fieldKey: 'cleanup_target', required: true }],
+  };
+  const DEVICE_WITH_FIELD = { ...DEVICE_ROW, customFields: { cleanup_target: 'C:\\Temp' } };
+
+  it('records the value each parameter will receive, whatever its source', async () => {
+    const { res, metadata } = await requestApproval(highRisk, undefined, { script: SOURCED_SCRIPT, device: DEVICE_WITH_FIELD });
+    expect(res.status).toBe(201);
+    expect(metadata!.approvalRecord.parameterValues).toEqual([
+      { name: 'path', source: 'runtime', withheld: false, value: 'C:\\Temp' },
+      { name: 'target', source: 'deviceCustomField', withheld: false, value: 'C:\\Temp' },
+    ]);
+  });
+
+  it('refuses to request approval when a parameter cannot be resolved for the device', async () => {
+    const { res, metadata } = await requestApproval(highRisk, undefined, { script: SOURCED_SCRIPT, device: DEVICE_ROW });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/"target"/);
+    expect(metadata).toBeUndefined();
+  });
+
+  it('refuses at dispatch when a device custom field the script reads changed after approval', async () => {
+    const { metadata } = await requestApproval(highRisk, undefined, { script: SOURCED_SCRIPT, device: DEVICE_WITH_FIELD });
+    const res = await execute(highRisk, metadata!, SOURCED_SCRIPT, [{ ...DEVICE_WITH_FIELD, customFields: { cleanup_target: 'C:\\Windows' } }]);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/request approval again/i);
+    expect(dbMocks.cancelElevationMock).toHaveBeenCalledWith(expect.objectContaining({ elevationRequestId: ELEVATION_ID }));
+  });
+
+  it('runs when the device values are as approved', async () => {
+    const { metadata } = await requestApproval(highRisk, undefined, { script: SOURCED_SCRIPT, device: DEVICE_WITH_FIELD });
+    const res = await execute(highRisk, metadata!, SOURCED_SCRIPT, [DEVICE_WITH_FIELD]);
+    expect(res.status).toBe(201);
+    expect(dbMocks.cancelElevationMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the act-mode resolver goes through the same approval binding', () => {
+  const ELEVATION_ID = '88888888-8888-4888-8888-888888888888';
+  const RUN = { id: 'run-1', orgId: baseSuggestion.orgId, agentId: 'agent-1', agentKind: 'triage' as const, deviceId: baseSuggestion.deviceId };
+  const suggested = { ...baseSuggestion, status: 'suggested', riskTier: 'high', parameters: { path: 'C:\\Temp' }, elevationRequestId: ELEVATION_ID };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbMocks.selectMock.mockReset();
+    dbMocks.scopeVariables = [];
+  });
+
+  function mockRow(row: Record<string, unknown>) {
+    dbMocks.selectMock.mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }) }),
+    });
+  }
+
+  async function resolveWith(recordedFor: Record<string, unknown>) {
+    const { resolveActableSuggestion } = await import('../services/aiAgents/remediationActResolver');
+    mockRow(suggested);
+    mockRow({
+      id: ELEVATION_ID, orgId: baseSuggestion.orgId, deviceId: baseSuggestion.deviceId,
+      status: 'approved', expiresAt: new Date('2099-01-01T00:00:00.000Z'), metadata: coveringMetadata(recordedFor),
+    });
+    mockRow({ ...SCRIPT_FIXTURE, id: baseSuggestion.scriptId });
+    return resolveActableSuggestion({ runContext: RUN, suggestionId: baseSuggestion.id });
+  }
+
+  it('refuses a suggestion whose parameters changed after approval was requested', async () => {
+    const result = await resolveWith({ ...suggested, parameters: { path: 'C:\\Windows' } });
+    expect(result).toEqual({ ok: false, disposition: 'deny', reason: expect.stringMatching(/changed after approval was requested/) });
+  });
+
+  it('passes the approval gate when nothing changed (and stops at the agent policy here)', async () => {
+    const result = await resolveWith(suggested);
+    expect(result).toEqual({ ok: false, disposition: 'deny', reason: expect.stringMatching(/live agent policy/) });
   });
 });

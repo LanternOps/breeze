@@ -1,6 +1,7 @@
 // Classify a merge-queue failure from run evidence (W06a, #10750).
 //
 // classifyJob: first match wins.
+//   Shared schema drift always blocks, including when infra symptoms follow.
 //   1. An infra signature matches → `infra` (or `timeout` for job_timeout).
 //   2. A failing test the PR touched (the test file, its sibling source or its
 //      Go package) → `real`.
@@ -21,7 +22,7 @@
 // bets the decision layer budgets, and a retry never turns a failure into a pass.
 import { failureTouched } from '../../.github/scripts/flaky-ledger.mjs';
 import { ledgerRunner } from '../../.github/scripts/retry-shard.mjs';
-import { attemptsOf, failureFromId, touchPathsFor } from './evidence.mjs';
+import { attemptsOf, failureFromId, hasSharedSchemaDrift, touchPathsFor } from './evidence.mjs';
 import { isFailedConclusion } from './facts.mjs';
 import { INFRA_SIGNATURES, signatureEvidence } from './signatures.mjs';
 
@@ -83,6 +84,9 @@ export function classifyJob(job, ctx) {
   const gaps = evidenceGaps(job);
   const verdict = (j, cls, signature, testIds, evidence) => ({ job: j.name, class: cls, signature, testIds, evidence, gaps });
   const { ids, last, attempts } = failingIds(job);
+  if (hasSharedSchemaDrift(job)) {
+    return verdict(job, 'real', null, ids, ['shared schema drift detected by the integration catalog guard (#12773)']);
+  }
   for (const sig of INFRA_SIGNATURES) {
     if (sig.scope !== 'job' || !sig.test(job, { testFailures: ids, unattributed: Boolean(last?.unattributed) })) continue;
     return verdict(job, sig.class ?? 'infra', sig.id, ids, [`signature ${sig.id}`, ...signatureEvidence(job)]);

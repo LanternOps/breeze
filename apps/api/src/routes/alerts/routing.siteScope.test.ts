@@ -56,6 +56,11 @@ vi.mock('../../db', () => {
 });
 
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+// The channel check is covered against real rows in channelWriteScope.test.ts.
+vi.mock('../../services/delivery/routingRuleWrites', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/delivery/routingRuleWrites')>()),
+  assertChannelsWritable: vi.fn(async () => undefined),
+}));
 vi.mock('../../services/partnerWideAccess', () => ({
   canManagePartnerWidePolicies: vi.fn(() => false),
   PARTNER_WIDE_WRITE_DENIED_MESSAGE: 'Partner-wide denied',

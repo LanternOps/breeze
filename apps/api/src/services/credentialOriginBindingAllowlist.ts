@@ -49,11 +49,12 @@ export const CREDENTIAL_ORIGIN_BINDING_ALLOWLIST: readonly CredentialOriginBindi
       'routes/alerts/channels.ts and routes/webhooks.ts both import credentialOriginBinding directly.',
   },
   {
-    file: 'services/integrationSettingsSecrets.ts',
+    file: 'routes/integrations.ts',
     reason:
-      'Generic seal/mask infrastructure for the integration-settings JSON blobs (no destination field of its ' +
-      'own) — the one call site that resolves a masked secret against a caller-supplied URL ' +
-      '(resolveMaskedMonitoringSecrets) lives in routes/integrations.ts, which imports credentialOriginBinding.',
+      'Its test path resolves a masked secret only after maskedSecretDestinationChange() in ' +
+      'services/integrationSettingsSecrets.ts, which imports credentialOriginBinding and applies urlOriginChanged ' +
+      'to every destination field of the record; the save path seals through the same service, which applies the ' +
+      'same check. The route holds no origin comparison of its own.',
   },
   {
     file: 'services/httpFailureMessage.ts',

@@ -345,3 +345,43 @@ describe('ExecutionDetails queued/pending delivery copy (#9563)', () => {
     expect(screen.getByText(/device is offline/i)).toBeInTheDocument();
   });
 });
+
+// #13159 — Execution Details for a run that was cancelled in Breeze before it
+// was ever delivered must not read as though it ran and was killed.
+describe('ExecutionDetails cancelled runs (#13159)', () => {
+  it('cancelled while queued: says it never reached the device, no duration, no exit code', () => {
+    renderExecution({
+      status: 'cancelled',
+      cancelState: 'confirmed',
+      cancelPrevStatus: 'queued',
+      deviceStatus: 'offline',
+      startedAt: '2026-12-04T09:00:00.000Z', // queue time
+      completedAt: '2026-12-04T09:00:23.000Z', // cancel time
+      exitCode: undefined,
+      stdout: undefined,
+    });
+
+    expect(screen.getByText('Cancelled before it reached the device — nothing ran')).toBeInTheDocument();
+    expect(screen.queryByText('Script was stopped on the device')).not.toBeInTheDocument();
+    expect(screen.getByText('Did not run')).toBeInTheDocument();
+    expect(screen.queryByText('23s')).not.toBeInTheDocument();
+  });
+
+  it('cancelled while running: keeps "stopped on the device" and the real duration/exit code', () => {
+    renderExecution({
+      status: 'cancelled',
+      cancelState: 'confirmed',
+      cancelPrevStatus: 'running',
+      deviceStatus: 'online',
+      startedAt: '2026-12-04T10:00:00.000Z',
+      completedAt: '2026-12-04T10:02:05.000Z',
+      exitCode: 137,
+    });
+
+    expect(screen.getByText('Script was stopped on the device')).toBeInTheDocument();
+    expect(screen.queryByText(/before it reached the device/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Did not run')).not.toBeInTheDocument();
+    expect(screen.getByText('2m 5s')).toBeInTheDocument();
+    expect(screen.getByText('137')).toBeInTheDocument();
+  });
+});

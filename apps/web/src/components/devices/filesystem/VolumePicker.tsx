@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import type { FilesystemVolume } from "./useFilesystemVolumes";
+import HashLink from "../../shared/HashLink";
 import "../../../lib/i18n";
 
 type VolumePickerProps = {
@@ -82,9 +83,19 @@ export default function VolumePicker({
 
   return (
     <div data-testid="volume-picker" className="space-y-2">
-      <p className="text-xs font-medium text-muted-foreground">
-        {t("deviceFilesystemTab.volumes")}
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-muted-foreground">
+          {t("deviceFilesystemTab.volumes")}
+        </p>
+        {/* Beside the label, never inside a chip: each chip is a <button>. */}
+        <HashLink
+          hash="performance/storage"
+          data-testid="volume-picker-storage-link"
+          className="text-xs font-medium text-primary hover:underline"
+        >
+          {t("deviceFilesystemTab.storageHistoryLink")}
+        </HashLink>
+      </div>
       <div className="flex flex-wrap gap-2">
         {volumes.map((volume) => {
           const selected = volume.scanPath === selectedScanPath;

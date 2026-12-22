@@ -22,18 +22,11 @@ import { emitTicketEvent, enqueueTicketEvent, type TicketEventInput } from '../s
  *     eventBus subscribers exist (Task 3's durable ticket-helpdesk subscriber,
  *     webhookDelivery, automationWorker's wildcard handler, etc.), unlike
  *     intent_outbox's single named consumer.
- *  2. FIVE of the six `ticket_outbox` event types are bridged onto the bus —
- *     `ticket.created`, `ticket.commented`, `ticket.status_changed`
- *     (#3828), and since the Partner API tickets work `ticket.updated` and
- *     `ticket.assigned` (an external PSA/ITSM mirrors edits and assignment
- *     through webhooks instead of polling). `ticket.restored` rows are
- *     claimed and marked published exactly the same (the outbox always
- *     drains — a type with no bus mapping is not an error condition), but
- *     no `publishEvent` call is made: nothing subscribes to a restore yet,
- *     and every additional type published widens what every wildcard
- *     eventBus subscriber (automationWorker, webhookDelivery) sees for
- *     free. Extending the mapping is additive — a new EventType literal +
- *     an entry in TICKET_OUTBOX_EVENT_BUS_TYPES, no outbox/schema change.
+ *  2. Six types reach bus subscribers (including wildcard webhooks and
+ *     automations): ticket.created, ticket.commented, ticket.status_changed,
+ *     ticket.updated, ticket.assigned and ticket.merged. Neither ticket.restored
+ *     nor ticket.requester_replied reaches the bus. Restores simply drain,
+ *     and requester replies only queue an internal notification job.
  *     A committed `ticket.assigned` or `ticket.created` row is ALSO what
  *     queues the assignee notification on the `ticket-events` queue (#7963 —
  *     see queueAssigneeNotification), before the row is published onto the
@@ -58,7 +51,7 @@ export const MAX_PUBLISH_ATTEMPTS = 5;
 // The bounded subset of TicketOutboxEvent that currently has a corresponding
 // eventBus EventType literal. See the file doc comment above for why
 // ticket.restored is intentionally NOT mapped here.
-const TICKET_OUTBOX_EVENT_BUS_TYPES: Partial<Record<TicketOutboxEvent, EventType>> = {
+export const TICKET_OUTBOX_EVENT_BUS_TYPES: Partial<Record<TicketOutboxEvent, EventType>> = {
   'ticket.created': 'ticket.created',
   'ticket.commented': 'ticket.commented',
   'ticket.status_changed': 'ticket.status_changed',
@@ -243,6 +236,28 @@ export function assigneeNotificationFromOutboxRow(
   return { type: 'ticket.assigned', ...common, payload: { assigneeId } };
 }
 
+export function requesterReplyNotificationFromOutboxRow(
+  row: Pick<ClaimedOutboxRow, 'id' | 'org_id' | 'ticket_id' | 'event_type' | 'payload'>,
+): TicketEventInput | null {
+  if (row.event_type !== 'ticket.requester_replied') return null;
+  const { channel, commentId, previousTicketId, liveUserId } = row.payload ?? {};
+  if (channel !== 'assist' && channel !== 'email' && channel !== 'portal') return null;
+  return {
+    type: row.event_type,
+    ticketId: row.ticket_id,
+    orgId: row.org_id,
+    partnerId: null,
+    actorUserId: null,
+    eventId: `ticket-outbox-${row.id}`,
+    payload: {
+      channel,
+      commentId: optionalString(commentId),
+      previousTicketId: optionalString(previousTicketId),
+      liveUserId: optionalString(liveUserId),
+    },
+  };
+}
+
 /** Throws when the job cannot be queued, so the caller leaves the row for the next pass. */
 async function queueAssigneeNotification(row: ClaimedOutboxRow): Promise<void> {
   const job = assigneeNotificationFromOutboxRow(row);
@@ -264,6 +279,14 @@ async function publishClaimedRows(rows: ClaimedOutboxRow[]): Promise<number[]> {
       // this row fails and the next pass queues it again, the worker's dedupe
       // key suppresses the second notification.
       await queueAssigneeNotification(row);
+      const reply = requesterReplyNotificationFromOutboxRow(row);
+      if (reply) {
+        await enqueueTicketEvent(reply);
+      } else if (row.event_type === 'ticket.requester_replied') {
+        const message = `[TicketOutboxPublisher] Invalid outbox row ${row.id} (${row.event_type})`;
+        console.error(message);
+        captureException(new Error(message));
+      }
       if (!busType) {
         // No eventBus mapping for this outbox event type (ticket.restored) —
         // the row still drains cleanly; there is simply nothing to publish.

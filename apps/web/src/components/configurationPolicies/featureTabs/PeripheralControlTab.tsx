@@ -120,6 +120,7 @@ export default function PeripheralControlTab({
   };
   return (
     <FeatureTabShell
+      featureType="peripheral_control"
       title={meta.label}
       description={meta.description}
       icon={<Usb className="h-5 w-5" />}

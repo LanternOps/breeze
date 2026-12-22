@@ -116,6 +116,11 @@ export class FlowEditorPage extends BasePage {
     return values[0];
   }
 
+  /** A new flow starts with no devices chosen; Save is held until a target is picked. */
+  async pickAllDevices() {
+    await this.page.getByTestId('flow-form-target-pick-all').click();
+  }
+
   // ── save / enable ─────────────────────────────────────────────────────────
   async save() {
     await this.saveButton().click();

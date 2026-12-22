@@ -135,7 +135,10 @@ describe('intent-backed self-approve (sole operator)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /approve/i }));
     await waitFor(() => expect(onIntentDecided).toHaveBeenCalled());
-    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, undefined);
+    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, undefined, {
+      // #13279: every approve carries its own `reauth_required` copy.
+      reauthRequiredMessage: expect.stringMatching(/critical request/i),
+    });
     // Does not sit frozen on a disabled "Waiting for verification…" button if
     // the parent's pendingApproval clear lags or never lands.
     expect(screen.queryByText(/waiting for verification/i)).toBeNull();
@@ -300,6 +303,34 @@ describe('intent-backed self-approve (sole operator)', () => {
     fireEvent.click(screen.getByRole('button', { name: /deny/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent(/expired/i);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/removed/i);
+    expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
+  });
+
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('%i naming target_removed → terminal state saying the target was removed', async (status, error) => {
+    decideIntentApproval.mockRejectedValue(
+      new ActionError(error, status, undefined, {
+        error,
+        finalStatus: 'expired',
+        reason: 'target_removed',
+      }),
+    );
+    render(
+      <AiApprovalDialog
+        {...selfProps}
+        intentBacked
+        selfApprovalRequestId="ap-1"
+        onIntentDecided={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /deny/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The device, session or request this approval was for has been removed.',
+    );
     expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
   });
 
@@ -389,7 +420,9 @@ describe('intent-backed self-approve (sole operator)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /approve/i }));
     await waitFor(() => expect(onIntentDecided).toHaveBeenCalled());
-    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised');
+    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', {
+      reauthRequiredMessage: expect.stringMatching(/critical request/i),
+    });
   });
 
   it('disables both buttons while the ceremony is in flight', async () => {
@@ -538,7 +571,10 @@ describe('fresh approver factor (topology diagnose_connectivity, M4-D3)', () => 
     render(<AiApprovalDialog {...props()} intentBacked selfApprovalRequestId="ap-1" approvalScope="supervised" onIntentDecided={onIntentDecided} testIdPrefix="topology-proposal" />);
     fireEvent.click(screen.getByTestId('topology-proposal-approve'));
     await waitFor(() => expect(onIntentDecided).toHaveBeenCalled());
-    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', { freshFactor: true });
+    expect(decideIntentApproval).toHaveBeenCalledWith('ap-1', 'approve', undefined, 'supervised', {
+      freshFactor: true,
+      reauthRequiredMessage: expect.stringMatching(/critical request/i),
+    });
   });
 
   it('fresh_factor_required keeps Approve available for another passkey scan and says why', async () => {

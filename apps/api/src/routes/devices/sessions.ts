@@ -13,6 +13,7 @@ import {
 } from '../../middleware/auth';
 import { sendCommandToAgentAwaitResult } from '../../services/agentCommandAwait';
 import { hasPermission, PERMISSIONS, type UserPermissions } from '../../services/permissions';
+import { agentOnAnotherProcess } from '../../middleware/apiSlotRouting';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 
 export const sessionsRoutes = new Hono();
@@ -95,6 +96,11 @@ const liveSessionItemSchema = z.object({
   type: z.string(),
   helperConnected: z.boolean().optional().default(false),
   idleMinutes: z.number().int().min(0).nullable().optional().default(null),
+  // The Windows console at the sign-in screen (nobody signed in; username is
+  // ''). Agents from #13072 on send it; older agents never list that session,
+  // so a missing flag reads as false. A desktop target; the web script pickers
+  // leave it out (no user to run as).
+  signInScreen: z.boolean().optional().default(false),
 });
 
 export type LiveSessionItem = z.infer<typeof liveSessionItemSchema>;
@@ -169,6 +175,12 @@ sessionsRoutes.get(
       return c.json({ error: 'Device not found' }, 404);
     }
     if (!device.agentId) return c.json({ error: 'Device has no enrolled agent' }, 409);
+
+    // The answer comes back on the agent's socket, so the request runs on the
+    // process that holds it (#13656 W3a2).
+    if (agentOnAnotherProcess(c, device.agentId)) {
+      return c.json({ error: 'agent offline' }, 502);
+    }
 
     const awaitResult = await sendCommandToAgentAwaitResult(
       device.agentId,

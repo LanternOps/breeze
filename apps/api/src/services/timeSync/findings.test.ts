@@ -552,3 +552,23 @@ it('does not raise member_not_on_hierarchy when the W32Time type is unknown', ()
   s.config.type = 'NTP';
   expect(codes(s)).toContain('member_not_on_hierarchy');
 });
+// VMICTimeProvider\Enabled is 1 by default on every Windows install, physical
+// hardware included, where the provider has no host to talk to. The registry
+// flag alone is therefore only evidence on a virtual machine.
+it('does not raise dc_vm_host_sync from the registry flag on a physical DC', () => {
+  const s = snapshot();
+  s.domain.role = 'forest_root_pdc_emulator';
+  s.config.hostTimeProviderEnabled = true;
+  s.status.sourceKind = 'ntp_peer';
+  expect(codes(s, { ...base, deviceIsVirtual: false })).not.toContain(
+    'dc_vm_host_sync',
+  );
+  expect(codes(s, { ...base, deviceIsVirtual: true })).toContain(
+    'dc_vm_host_sync',
+  );
+  // An observed host source is direct evidence whatever the inventory says.
+  s.status.sourceKind = 'vm_host';
+  expect(codes(s, { ...base, deviceIsVirtual: false })).toContain(
+    'dc_vm_host_sync',
+  );
+});

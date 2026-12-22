@@ -31,6 +31,7 @@ import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
+import { encodeVulnHash } from "../vulnerabilities/vulnHash";
 type Priority = "critical" | "high" | "medium" | "low";
 type Recommendation = {
   id: string;
@@ -946,7 +947,7 @@ export default function SecurityDashboard({
                   vulnerabilityRows.map((row) => (
                     <a
                       key={row.label}
-                      href={`/security/vulnerabilities#severity=${row.severity}`}
+                      href={`/vulnerabilities${encodeVulnHash({ tab: "cves", status: "open", severity: row.severity })}`}
                       className="-mx-2 flex items-center justify-between rounded-md px-2 py-1 text-sm hover:bg-muted/50"
                     >
                       <div className="flex items-center gap-2">
@@ -975,7 +976,7 @@ export default function SecurityDashboard({
                   {t("securitySecurityDashboard.acrossAllAssets")}
                 </span>
                 <a
-                  href="/security/vulnerabilities"
+                  href="/vulnerabilities"
                   className="inline-flex items-center gap-1 text-primary hover:underline"
                 >
                   {t("securitySecurityDashboard.viewDetails")}

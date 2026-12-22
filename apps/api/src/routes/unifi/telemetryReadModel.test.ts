@@ -52,7 +52,8 @@ describe('toUnifiTelemetryDevice', () => {
   });
 
   it('preserves every original column (additive change)', () => {
-    const out = toUnifiTelemetryDevice({ id: 'd1', raw: { a: 1 }, poePorts: [1], txBytes: 5, rxBytes: 6, isStale: true, lastSeenAt: new Date(0), numClients: 2, wifiRadioOverview: [] } as never) as Record<string, unknown>;
+    const out = toUnifiTelemetryDevice({ id: 'd1', raw: { a: 1 }, poePorts: [1], txBytes: 5, rxBytes: 6, isStale: true, lastSeenAt: new Date(0), numClients: 2, wifiRadioOverview: [], poeObservedAt: new Date('2026-06-29T00:00:00Z') } as never) as Record<string, unknown>;
+    expect(out.poeObservedAt).toBe('2026-06-29T00:00:00.000Z');
     expect(out).toMatchObject({ id: 'd1', raw: { a: 1 }, poePorts: [1], txBytes: 5, rxBytes: 6, isStale: true, numClients: 2, wifiRadioOverview: [] });
     expect(out.lastSeenAt).toEqual(new Date(0));
   });

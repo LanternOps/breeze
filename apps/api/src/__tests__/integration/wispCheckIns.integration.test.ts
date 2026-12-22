@@ -104,6 +104,7 @@ async function seed() {
   const grantId = await seedGrant(partner.id, user.id, [org.id]);
   const thread = await getOrCreateThread(grantId);
   const ceiling = {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId, revisionId: randomUUID(), partnerId: partner.id, grantorUserId: user.id, scopeOrgId: null, partnerWide: false,
     orgIds: new Set([org.id]), siteIds: null, permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null,
     deniedTools: new Set(), orgTerms: new Map(), status: 'active',

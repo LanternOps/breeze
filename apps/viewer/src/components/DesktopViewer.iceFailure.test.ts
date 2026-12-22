@@ -105,4 +105,21 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     expect(callbackBody('startReconnect')).not.toContain('iceBudgetRef');
     expect(callbackBody('attemptReconnect')).not.toContain('iceBudgetRef');
   });
+
+  it('offers the docs link for the failure cause on the error card, and clears it on Retry', () => {
+    const stop = callbackBody('handlePeerFailed').slice(callbackBody('handlePeerFailed').indexOf('stop:'));
+    expect(stop).toContain('setErrorDocs({ message: decision.message, url: decision.docsUrl })');
+    // The link belongs to that message only: any other error text (21 other
+    // setErrorMessage calls) hides it without having to clear it.
+    expect(source).toContain('errorDocs && errorDocs.message === errorMessage ? errorDocs.url : null');
+    const card = source.slice(source.indexOf("{status === 'error' && ("));
+    const cardEnd = card.indexOf("{status === 'disconnected' && (");
+    const errorCard = card.slice(0, cardEnd);
+    expect(errorCard).toContain('errorDocsUrl &&');
+    expect(errorCard).toContain('openExternal(errorDocsUrl)');
+    const retry = errorCard.slice(0, errorCard.search(/^\s+Retry$/m));
+    expect(retry).toContain('setErrorDocs(null)');
+    // Opened through the shell plugin, not by navigating the viewer window.
+    expect(source).toMatch(/import \{ open as openExternal \} from '@tauri-apps\/plugin-shell';/);
+  });
 });

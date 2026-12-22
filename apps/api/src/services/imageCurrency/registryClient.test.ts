@@ -61,7 +61,9 @@ async function fakeRegistry(handler: Handler): Promise<Harness> {
         callback(null, '127.0.0.1', 4);
       });
     };
-    return realHttpRequest({ ...options, port, lookup: toLoopback }, cb);
+    // The fake registry speaks plain http, so the request gets a plain-http
+    // connection of its own instead of safeFetch's https agent.
+    return realHttpRequest({ ...options, agent: false, port, lookup: toLoopback }, cb);
   }) as never);
   return {
     seen,

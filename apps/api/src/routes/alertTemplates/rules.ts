@@ -12,6 +12,8 @@ import { PERMISSIONS } from '../../services/permissions';
 import {
   canAccessAlertRuleTargets,
   persistedRuleTargets,
+  projectAlertRuleForCaller,
+  readableAlertRulesBySiteScope,
 } from './siteScope';
 
 export const ruleRoutes = new Hono();
@@ -36,6 +38,19 @@ async function ruleOwnershipConditionForOrg(orgId: string): Promise<SQL> {
     eq(alertRules.orgId, orgId),
     and(isNull(alertRules.orgId), eq(alertRules.partnerId, partnerId))
   ) as SQL;
+}
+
+// Site axis (app layer only), the same check GET /alerts/rules applies: a
+// site-restricted reader sees a rule only when its persisted targets fall
+// inside the reader's sites.
+async function readableBySiteScope(
+  auth: { allowedSiteIds?: string[] },
+  orgId: string,
+  rule: { targetType: string; targetId: string; overrideSettings?: unknown },
+): Promise<boolean> {
+  if (auth.allowedSiteIds === undefined) return true;
+  const target = persistedRuleTargets(rule);
+  return canAccessAlertRuleTargets(auth, orgId, target.targetType, target.targetIds, false);
 }
 
 ruleRoutes.get(
@@ -87,11 +102,17 @@ ruleRoutes.get(
         .where(and(...conditions))
         .orderBy(desc(alertRules.createdAt));
 
+      // Site filter on the whole candidate set, before the page slice, so
+      // `total` counts only rules the reader may see. Same check as
+      // readableBySiteScope, with the targets resolved per type in bulk.
+      const readableFlags = await readableAlertRulesBySiteScope(auth, orgId, rows.map((r) => r.rule));
+      const readable = rows.filter((_, index) => readableFlags[index]);
+
       // Merge template info into rule response
-      const data = rows.map(r => {
+      const data = readable.map(r => {
         const overrides = r.rule.overrideSettings as Record<string, unknown> | null;
         return {
-          ...r.rule,
+          ...projectAlertRuleForCaller(r.rule, auth),
           templateName: r.templateName,
           severity: (overrides?.severity as string) ?? r.templateSeverity ?? r.rule.targetType,
           enabled: r.rule.isActive,
@@ -146,11 +167,13 @@ ruleRoutes.get(
         .where(and(eq(alertRules.id, ruleId), await ruleOwnershipConditionForOrg(orgId)))
         .limit(1);
 
-      if (!row) {
+      if (!row || !(await readableBySiteScope(auth, orgId, row.rule))) {
         return c.json({ error: 'Rule not found' }, 404);
       }
 
-      return c.json({ data: { ...row.rule, templateName: row.templateName, enabled: row.rule.isActive } });
+      return c.json({
+        data: { ...projectAlertRuleForCaller(row.rule, auth), templateName: row.templateName, enabled: row.rule.isActive },
+      });
     } catch (err) {
       console.error('[alertTemplates/rules] fetch failed:', err);
       return c.json({ error: 'Failed to fetch rule' }, 500);

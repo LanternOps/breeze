@@ -1,5 +1,6 @@
 import '../validators/topologyZod';
 import { z } from 'zod';
+import { promptIdentitySupportSchema } from '../promptCatalog/support';
 import {
   PROMPT_ACTION_RESULTS,
   PROMPT_ACTION_ROLES,
@@ -174,6 +175,13 @@ const promptShowObject = z.object({
   locale: localeSchema,
   direction: z.enum(PROMPT_DIRECTIONS),
   identityRef: promptIdentityRefSchema.optional(),
+  /**
+   * Set only on the one `prompt_show` the card limiter made `list_only` (a new
+   * card past the per-session limit; never a replay). A renderer with a
+   * notification list lists it; one without a list (the native user-helper)
+   * delivers it in its quietest form, an OS notification (#12828).
+   */
+  rateLimited: z.boolean().optional(),
 });
 
 /** `prompt_show` (agent → renderer): the full current state of one prompt. */
@@ -264,6 +272,15 @@ export const promptClosedSchema = z.object({
     .optional(),
 });
 
+export const TRAY_ICON_MAX_BYTES = 65_536;
+export const TRAY_ICON_MIN_SIDE = 64;
+export const TRAY_ICON_MAX_SIDE = 1024;
+
+export const promptIdentityTrayIconMetaSchema = z.strictObject({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  bytes: z.number().int().min(1).max(TRAY_ICON_MAX_BYTES),
+});
+
 export const PROMPT_LOGO_MAX_BYTES = 262_144;
 export const PROMPT_LOGO_MIMES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 
@@ -288,6 +305,15 @@ export const promptLogoSchema = z
     message: 'logo bytes disagree with the decoded data',
   });
 
+const promptTrayIconSchema = z
+  .object({
+    ...promptIdentityTrayIconMetaSchema.shape,
+    data: z.base64().max(Math.ceil(TRAY_ICON_MAX_BYTES / 3) * 4),
+  })
+  .refine((icon) => base64DecodedLength(icon.data) === icon.bytes, {
+    message: 'trayIcon.bytes must match the decoded PNG length',
+  });
+
 /**
  * `prompt_branding_sync` (agent → renderer): the effective MSP identity
  * (spec §3.6) or `{cleared: true}`; always carries the negotiated `locale`
@@ -307,6 +333,8 @@ export const promptBrandingSyncSchema = z.discriminatedUnion('cleared', [
       .regex(/^#[0-9A-Fa-f]{6}$/)
       .optional(),
     logo: promptLogoSchema.optional(),
+    trayIcon: promptTrayIconSchema.optional(),
+    support: promptIdentitySupportSchema.optional(),
     locale: localeSchema,
   }),
 ]);
@@ -320,6 +348,7 @@ export const promptAuthRequestSchema = z.looseObject({
   protocolVersion: z.literal(1),
   helperRole: z.string().optional(),
   promptProtocolVersion: z.number().int().min(0).max(16).optional(),
+  promptIdentityProtocolVersion: z.number().int().nonnegative().optional(),
   promptKinds: z.array(promptKindAdSchema).max(16).optional(),
   rendererVersion: z.string().max(32).optional(),
 });

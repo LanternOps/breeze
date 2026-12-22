@@ -384,14 +384,20 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
         Updated {when(ticket.updatedAt)}
       </p>
 
-      <section className="mt-7 border-t border-border/70 pt-5">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Description
-        </h2>
-        <div className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-          {ticket.description}
-        </div>
-      </section>
+      {ticket.startedBy ? (
+        <p className="mt-7 text-sm text-muted-foreground" data-testid="ticket-started-by">
+          {ticket.startedBy.name || 'Your IT team'} started this request
+        </p>
+      ) : (
+        <section className="mt-7 border-t border-border/70 pt-5">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            Description
+          </h2>
+          <div className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+            {ticket.description}
+          </div>
+        </section>
+      )}
 
       <section className="mt-7 border-t border-border/70 pt-5">
         <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -408,27 +414,38 @@ export function TicketDetails({ ticket: ticketOrMerged, error, statusCode, pendi
           <ol className="mt-4 divide-y divide-border/70 border-y border-border/70">
             {replies.map((c) => {
               // An email-authored comment is the CUSTOMER's only when the
-              // inbound sender resolved to a portal login. A technician's own
+              // inbound sender resolved to a portal login or to the requester. A technician's own
               // reply linked through the Outlook add-in is stored with the same
               // author_type 'email' and no sender, so keying this badge on
               // author_type alone showed the customer their IT team's reply
-              // labelled "Customer email".
-              const isCustomerEmail = c.authorType === 'email' && c.senderPortalUserId != null;
+              // labelled "Customer email". The API's requester role says the
+              // same for a requester who has no login (#14084).
+              const isCustomerEmail = c.authorType === 'email'
+                && (c.senderPortalUserId != null || c.authorRole === 'requester');
               // A reply the customer wrote in the helpdesk this one was
               // imported from (#8313): theirs, though it has no portal login.
               const isImportedCustomerReply = c.originalAuthorKind === 'requester';
+              const isParticipant = c.authorRole === 'participant';
+              const isStaff = c.authorRole === 'technician' || (
+                !isParticipant && c.authorType !== 'portal' && c.authorType !== 'assist' &&
+                !isCustomerEmail && !isImportedCustomerReply
+              );
+              const authorName = c.authorName || (isParticipant ? 'Someone at your organization' : 'Support');
               return (
               <li key={c.id} className="py-4" data-testid="ticket-comment">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-sm font-semibold text-foreground">
-                    {c.authorName || 'Support'}
+                    {c.isAiReply ? 'AI assistant' : authorName}
+                    {c.isAiReply && (
+                      <span className="ml-1.5 text-xs font-medium text-muted-foreground" data-testid="ticket-comment-ai-badge">Replies reach your IT team</span>
+                    )}
                     {isCustomerEmail && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground">Customer email</span>
                     )}
                     {isImportedCustomerReply && !isCustomerEmail && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground" data-testid="ticket-comment-imported-customer">Customer</span>
                     )}
-                    {c.authorType !== 'portal' && !isCustomerEmail && !isImportedCustomerReply && (
+                    {isStaff && !c.isAiReply && (
                       <span className="ml-1.5 text-xs font-medium text-muted-foreground">Your IT team</span>
                     )}
                   </span>

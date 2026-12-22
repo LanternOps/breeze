@@ -40,6 +40,7 @@ import {
   type TopologyDiagnosticIntent,
   type TopologyDiagnosticIntentState,
 } from './diagnosticIntent';
+import { deviceTenantAcceptsCommand } from '../tenantWorkEligibility';
 
 /**
  * Why a queued `network_diagnostic` may no longer be delivered. The transport
@@ -219,6 +220,9 @@ export async function validateTopologyCommandAuthority(
       reader,
       run,
       ...(prepared && { permissionVersion: prepared.lookup }),
+      // A partner technician's users row is not visible to the agent's claim
+      // context; for an ordinary run it is compared at enqueue and publication.
+      allowUnreadablePartnerRequester: run.recipeId !== 'trace_route' && !run.policyId,
     });
     if (prepared && prepared.missed.size > 0) return { allow: false, hold: 'revalidation_unprepared' };
     if (denial) return deny(denial === 'authority_unavailable' ? 'authority_unavailable' : 'scope_changed');
@@ -494,6 +498,14 @@ export async function dispatchTopologyDiagnosticRun(
           await setIntentState(runId, 'settled');
           return null;
         }
+      }
+
+      // A device of a tenant that is not active gets no diagnostic: the run
+      // settles here, like a revoked requester above.
+      if (!(await deviceTenantAcceptsCommand({ deviceId: run.originSnapshot.deviceId, commandType: CommandTypes.NETWORK_DIAGNOSTIC }))) {
+        await settleRun(run, 'cancelled', 'tenant_inactive', now);
+        await setIntentState(runId, 'settled');
+        return null;
       }
 
       const commandId = randomUUID();

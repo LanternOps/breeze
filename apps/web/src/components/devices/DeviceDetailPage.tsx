@@ -19,9 +19,10 @@ import ScriptPickerModal, {
 import MaintenanceModeDialog from "./MaintenanceModeDialog";
 import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
 import type { DeviceActionOptions } from "./DeviceActions";
+import { restartBitLockerOptions } from "./restartBitLockerChoice";
 import { fetchWithAuth } from "../../stores/auth";
 import { hardwareIdentityOrNull } from "./hardwareIdentity";
 import { pickLanIp } from "./pickLanIp";
@@ -50,6 +51,7 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import IslandErrorBoundary from "../shared/IslandErrorBoundary";
 import { revealDeviceTab } from "./revealDeviceTab";
+import { admissionReasonMessage } from "../scripts/admissionReason";
 
 type DeviceDetailPageProps = {
   deviceId: string;
@@ -506,7 +508,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   const handleAction = async (
     action: string,
     device: Device,
-    // #3987: RemoveDeviceDialog's agent answer, present only for Remove.
+    // #3987: RemoveDeviceDialog's agent answer, present only for Remove;
+    // #13204: the restart confirm's BitLocker answer, only for a restart.
     opts?: DeviceActionOptions,
   ) => {
     if (actionInProgress) return;
@@ -535,7 +538,12 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "reboot_safe_mode":
         case "shutdown":
         case "lock": {
-          const result = await sendDeviceCommand(device.id, action);
+          // #13204: DeviceActions' restart confirm may answer "Don't suspend
+          // BitLocker this time"; it reaches the request for a restart only.
+          const restartOptions = restartBitLockerOptions(action, opts);
+          const result = await (restartOptions
+            ? sendDeviceCommand(device.id, action, undefined, restartOptions)
+            : sendDeviceCommand(device.id, action));
           const label =
             action === "reboot_safe_mode"
               ? t("deviceDetailPage.rebootToSafeMode")
@@ -866,7 +874,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       } else {
         showToast({
           type: "error",
-          message: `${t("deviceDetailPage.failedToQueueScript")}: ${target?.reasonCode ?? target?.admission ?? "not_admitted"}`,
+          message: `${t("deviceDetailPage.failedToQueueScript")}: ${admissionReasonMessage(t, target?.reasonCode ?? target?.admission ?? "not_admitted")}`,
         });
       }
     } catch (err) {

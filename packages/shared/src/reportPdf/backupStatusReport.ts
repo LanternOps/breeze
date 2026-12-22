@@ -189,6 +189,7 @@ const COLUMNS: Col[] = [
   { key: 'status', label: 'Status', w: 24, halign: 'left' },
   { key: 'errors', label: 'Errors', w: 13, halign: 'right' },
   { key: 'verifiedBootable', label: 'Verified bootable', w: 20, halign: 'left' },
+  { key: 'lastTestRestore', label: 'Last test restore', w: 20, halign: 'left' },
 ];
 const STATUS_COL = COLUMNS.findIndex((c) => c.key === 'status');
 const HISTORY_COL = COLUMNS.findIndex((c) => c.key === 'history');
@@ -257,6 +258,23 @@ function verifiedBootableText(chrome: PdfChrome, row: BackupHealthRow): string {
   return `${label}\n${snapshotDate(chrome, row.verifiedBootableAt)}`;
 }
 
+const TEST_RESTORE_LABEL: Record<string, string> = {
+  passed: 'Passed',
+  failed: 'Failed',
+  partial: 'Partial',
+  pending: 'Pending',
+  running: 'Running',
+};
+
+/** Breeze rows only; a saved report from before the field omits it (= never). */
+function lastTestRestoreText(chrome: PdfChrome, row: BackupHealthRow): string {
+  if (row.source !== 'breeze') return '-';
+  if (!row.lastTestRestoreAt) return 'Never';
+  const label = TEST_RESTORE_LABEL[row.lastTestRestoreStatus ?? ''] ?? row.lastTestRestoreStatus ?? '';
+  const date = snapshotDate(chrome, row.lastTestRestoreAt);
+  return label ? `${label}\n${date}` : date;
+}
+
 function cellText(chrome: PdfChrome, row: BackupHealthRow, key: string): string {
   switch (key) {
     case 'device': return row.name;
@@ -272,6 +290,7 @@ function cellText(chrome: PdfChrome, row: BackupHealthRow, key: string): string 
     case 'errors': return String(row.errorsCount);
     case 'status': return statusText(chrome, row);
     case 'verifiedBootable': return verifiedBootableText(chrome, row);
+    case 'lastTestRestore': return lastTestRestoreText(chrome, row);
     // Drawn by hand in didDrawCell (a 28-cell colour strip); text stays empty
     // so autoTable never prints a stray label under the drawing.
     case 'history':

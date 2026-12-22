@@ -41,8 +41,7 @@ export interface TicketTriageFieldProposal<T extends string> {
  * proposed talking points folded into the one private note the run posts —
  * display only, never a write on their own.
  */
-export interface TicketTriageProposal {
-  version: 1;
+export interface TicketTriageProposalBase {
   /** Private-note body. 1..2000 chars. */
   summary: string;
   fields?: {
@@ -60,6 +59,50 @@ export interface TicketTriageProposal {
   /** At most 5 entries, each at most 500 chars. */
   notes?: string[];
 }
+
+/**
+ * AI-run helpdesk loop W01 (#4176, W00 C2) — what an AI reply draft does. A
+ * closed list: later waves (W06–W08) gate reply authorisation and graduation
+ * on it, so a new value is a contract change, not a copy edit. `other` is the
+ * catch-all and is never eligible for an unattended send.
+ */
+export const TICKET_REPLY_CLASSES =
+  ['info_request', 'status_update', 'fix_confirmation', 'resolution_summary', 'other'] as const;
+export type TicketReplyClass = (typeof TICKET_REPLY_CLASSES)[number];
+/** Every class except 'other', derived so a new class must be judged here. */
+export const UNATTENDED_ELIGIBLE_REPLY_CLASSES: readonly Exclude<TicketReplyClass, 'other'>[] =
+  TICKET_REPLY_CLASSES.filter((c): c is Exclude<TicketReplyClass, 'other'> => c !== 'other');
+
+export function isTicketReplyClass(value: unknown): value is TicketReplyClass {
+  return typeof value === 'string' && (TICKET_REPLY_CLASSES as readonly string[]).includes(value);
+}
+
+/** `deviceWork.goal` bounds (W00 C3), checked after sanitising. */
+export const TICKET_DEVICE_WORK_GOAL_MIN = 5;
+export const TICKET_DEVICE_WORK_GOAL_MAX = 500;
+
+/** A proposal stored before W01. Read-only: no run submits version 1 any more. */
+export interface TicketTriageProposalV1 extends TicketTriageProposalBase {
+  version: 1;
+}
+
+/**
+ * The current `submit_ticket_proposal` payload (W00 C3).
+ *
+ * `draftReplyClass` is kept only when `draftReply` is present; a missing or
+ * unknown value becomes `'other'` (coerced, never rejected, so a model is not
+ * sent into a retry over a label). `deviceWork` is the model's own view of
+ * whether checking the requester's device would help; nothing acts on it
+ * until W04, and `goal` is dropped when `warranted` is false.
+ */
+export interface TicketTriageProposal extends TicketTriageProposalBase {
+  version: 2;
+  draftReplyClass?: TicketReplyClass;
+  deviceWork?: { warranted: boolean; goal?: string };
+}
+
+/** What `ai_agent_runs.outcome.ticketProposal` may hold: rows written before W01 are v1. */
+export type StoredTicketTriageProposal = TicketTriageProposalV1 | TicketTriageProposal;
 
 /**
  * Minimum per-field confidence `finishRun` requires before turning a

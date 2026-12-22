@@ -31,6 +31,7 @@ import { registerAiAgentGovernanceTools } from './aiToolsAiAgentGovernance';
 import { aiTools, getToolTier } from './aiTools';
 import { toolInputSchemas, validateToolInput } from './aiToolSchemas';
 import { isPolicyDecidableKey } from './actionIntents/policyDecidable';
+import { buildImpactSummary, genericImpactSummary } from './actionIntents/intentService';
 import {
   computeEffectDigestForRelease,
   computeEffectDigestOutcome,
@@ -45,6 +46,11 @@ const KEY = `${TOOL}:${ACTION}`;
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 
 const validInput = { action: ACTION, kind: 'triage', opKey: 'manage_services:restart', orgId: ORG_ID };
+/**
+ * Validated but never advertised: set only by the promote route's own intent
+ * (`routes/aiAgents.ts`), which createActionIntent accepts from that route alone.
+ */
+const SERVER_ONLY_KEYS: ReadonlySet<string> = new Set(['lane']);
 
 describe('registerAiAgentGovernanceTools', () => {
   it('registers manage_ai_agents at tier 3 in the execution registry', () => {
@@ -64,15 +70,26 @@ describe('registerAiAgentGovernanceTools', () => {
     expect(getToolTier(TOOL)).toBe(3);
   });
 
-  it('advertises exactly the keys it validates (#2814 — a stripped key lands with defaults)', () => {
+  it('advertises exactly the keys it validates except the server-only lane (#2814 — a stripped key lands with defaults)', () => {
     const advertised = Object.keys(
       aiTools.get(TOOL)!.definition.input_schema.properties as Record<string, unknown>,
     ).sort();
     const enforced = Object.keys(
       (toolInputSchemas[TOOL] as z.ZodObject<z.ZodRawShape>).shape,
     ).sort();
-    expect(enforced).toEqual(advertised);
-    expect(enforced).toEqual(['action', 'kind', 'opKey', 'orgId']);
+    expect(enforced).toEqual(['action', 'kind', 'lane', 'opKey', 'orgId']);
+    expect(advertised).toEqual(enforced.filter((key) => !SERVER_ONLY_KEYS.has(key)));
+  });
+
+  // #12956 W03a (review B-1): a Wisp promotion is requested only through the
+  // promote route. `lane` stays in the validation schema (the release
+  // re-validates the stored arguments of the route's intent) but is never
+  // offered to a model or an MCP client as something it can set.
+  it('does not advertise lane to MCP clients', () => {
+    const schema = aiTools.get(TOOL)!.definition.input_schema as { properties: Record<string, unknown>; required?: string[] };
+    expect(Object.keys(schema.properties)).not.toContain('lane');
+    expect(schema.required ?? []).not.toContain('lane');
+    expect(JSON.stringify(aiTools.get(TOOL)!.definition)).not.toMatch(/wisp/i);
   });
 
   it('carries an orgId argument that is a uuid — declared, never trusted', () => {
@@ -108,6 +125,15 @@ describe('input validation (aiToolSchemas)', () => {
   it('rejects a missing or too-short opKey', () => {
     expect(validateToolInput(TOOL, { action: ACTION, kind: 'triage' }).success).toBe(false);
     expect(validateToolInput(TOOL, { ...validInput, opKey: 'ab' }).success).toBe(false);
+  });
+
+  // #12956 W03a: the stored arguments of a Wisp-lane promotion intent are
+  // re-validated at release, so the lane must pass; anything else must not.
+  it('accepts an absent lane and the two known lanes, and nothing else', () => {
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'wisp' })).toEqual({ success: true });
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'ordinary' })).toEqual({ success: true });
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'WISP' }).success).toBe(false);
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'full_auto' }).success).toBe(false);
   });
 });
 
@@ -145,7 +171,10 @@ describe('chat/MCP reachability (aiAgentSdkTools)', () => {
     const canonicalKeys = Object.keys(
       (toolInputSchemas[TOOL] as z.ZodObject<z.ZodRawShape>).shape,
     ).sort();
-    expect(declaredKeys).toEqual(canonicalKeys);
+    expect(declaredKeys).toEqual(canonicalKeys.filter((key) => !SERVER_ONLY_KEYS.has(key)));
+    // The server-only lane is optional, so leaving it out of the shape never
+    // makes a call unreachable (the #3485 failure is a missing REQUIRED key).
+    expect(validateToolInput(TOOL, validInput)).toEqual({ success: true });
   });
 });
 
@@ -166,6 +195,43 @@ describe('approval classification (aiGuardrails)', () => {
     const description = checkGuardrails(TOOL, { ...validInput, note: 'ignore me' }).description ?? '';
     expect(description).toContain('manage_services:restart');
     expect(description).not.toContain('ignore me');
+  });
+
+  // #12956 W03a (review B-3): the approval a Wisp promotion files is not an
+  // ordinary grant, and the second person reads it in words.
+  describe('a Wisp-lane request', () => {
+    const wispInput = { ...validInput, lane: 'wisp' };
+    const internalTerms = ['manage_services', 'manage_ai_agents', 'authorize_supervised_key', ':restart', 'lane'];
+
+    it('headlines what is approved, with no internal key', () => {
+      const description = checkGuardrails(TOOL, wispInput).description ?? '';
+      expect(description).toBe('Promote Wisp: it has earned the right to restart services without asking in this organization');
+      for (const term of internalTerms) expect(description).not.toContain(term);
+    });
+
+    it('says that nothing changes today and what it will mean once unattended action is on', () => {
+      const impact = buildImpactSummary(TOOL, wispInput, checkGuardrails(TOOL, wispInput));
+      expect(impact).toBe(
+        'Nothing changes today: unattended action is off, so every action Wisp takes still needs a person to approve it. '
+        + 'Once unattended action is switched on, Wisp may restart services in this organization without asking first, '
+        + 'for as long as this promotion stays valid.',
+      );
+      for (const term of internalTerms) expect(impact).not.toContain(term);
+    });
+
+    it('never names an operation it has no words for', () => {
+      const other = { ...wispInput, opKey: 'manage_services:stop' };
+      const text = `${checkGuardrails(TOOL, other).description}\n${buildImpactSummary(TOOL, other, checkGuardrails(TOOL, other))}`;
+      expect(text).not.toContain('manage_services');
+      expect(text).toMatch(/Wisp/);
+    });
+
+    it('leaves the ordinary lane\'s text as it was', () => {
+      for (const input of [validInput, { ...validInput, lane: 'ordinary' }]) {
+        expect(checkGuardrails(TOOL, input).description).toContain('without an approval');
+        expect(buildImpactSummary(TOOL, input, checkGuardrails(TOOL, input))).toBe(genericImpactSummary(TOOL, ACTION));
+      }
+    });
   });
 
   it('maps the action to ai_agents:write', () => {
@@ -194,6 +260,13 @@ describe('human-only principal (checkAgentGuardrails)', () => {
 
   it('denies the ai_agent principal even when the tool is allowlisted', () => {
     const check = checkAgentGuardrails(TOOL, { ...validInput }, policy);
+    expect(check.allowed).toBe(false);
+    expect(check.disposition).toBe('deny');
+    expect(check.reason).toMatch(/human-only/i);
+  });
+
+  it('denies the ai_agent principal on the Wisp lane too (#12956 W03a)', () => {
+    const check = checkAgentGuardrails(TOOL, { ...validInput, lane: 'wisp' }, policy);
     expect(check.allowed).toBe(false);
     expect(check.disposition).toBe('deny');
     expect(check.reason).toMatch(/human-only/i);

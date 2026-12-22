@@ -193,7 +193,7 @@
     "tabs": {
       "assets": "Activos",
       "baselines": "Líneas base",
-      "changes": "Cambios",
+      "changes": "Cambios de red",
       "jobs": "Trabajos",
       "profiles": "Perfiles",
       "topology": "Topología"
@@ -222,6 +222,10 @@
       "friday": "Viernes",
       "saturday": "Sábado",
       "sunday": "Domingo"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Mapa de red",
+      "networkAssets": "Activos de red"
     }
   },
   "discoveryProfileForm": {
@@ -299,6 +303,7 @@
     "subnetsHelp": "Ingrese rangos CIDR separados por comas o nuevas líneas.",
     "validation": {
       "invalidCidr": "\"{{value}}\": no es un rango CIDR ni una dirección IP válidos",
+      "nameRequired": "Ingrese un nombre de perfil.",
       "octet": "\"{{value}}\": el valor del octeto supera 255",
       "prefix": "\"{{value}}\": la longitud del prefijo debe ser de 0 a 32",
       "subnetRequired": "Se requiere al menos una subred o dirección IP.",
@@ -632,6 +637,9 @@
       "layoutSaved": "Diseño guardado",
       "nodeAdded": "Nodo agregado",
       "nodeRemoved": "Nodo eliminado"
+    },
+    "status": {
+      "warning": "Advertencia"
     },
     "title": "Topología de red",
     "tryAgain": "Intentar otra vez",

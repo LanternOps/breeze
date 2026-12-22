@@ -11,9 +11,10 @@ import { CORE_AGENT_ACTION_INDEX, isCoreAgentPath } from './agentCorePath';
  * fails on any unclassified route).
  *
  * Why each entry exists:
- * - `heartbeat`: liveness, and the carrier of the rotation signals
- *   (renewCert / rotateToken / confirmTokenRotation). A parked device gets a
- *   minimal beat (routes/agents/heartbeatParked.ts), never the full one.
+ * - `heartbeat`: liveness, and the carrier of the token rotation signals
+ *   (rotateToken / confirmTokenRotation; never renewCert, see below). A parked
+ *   device gets a minimal beat (routes/agents/heartbeatParked.ts), never the
+ *   full one.
  * - `rotate-token`, `rotate-token/confirm`: token rotation (ruled in).
  * - `commands`, `commands/<commandId>/result`: poll and ack for lifecycle
  *   removal only — the claim allowlist on the agent context narrows both to
@@ -36,9 +37,11 @@ import { CORE_AGENT_ACTION_INDEX, isCoreAgentPath } from './agentCorePath';
  *
  * Certificate renewal (`/renew-cert*`, routes/agents/mtls.ts) authenticates
  * outside agentAuthMiddleware by design (AGENT_AUTH_SKIP_ID_SEGMENTS) and is
- * not on this list; it stays available to a parked device and issues nothing
- * but a certificate. The agent WebSocket and the Helper token authenticate
- * separately too, and refuse a parked device themselves.
+ * not on this list; its own bearer check refuses a parked device with the
+ * same body (#8318 spec §10.4: the certificate issued at pool enrollment
+ * lives no longer than the parking window and is never renewed there). The
+ * agent WebSocket and the Helper token authenticate separately too, and
+ * refuse a parked device themselves.
  *
  * Anchored absolutely (see ./agentCorePath.ts): extension and Workspace agent
  * routes run through the same middleware at other mounts and never match.
@@ -60,6 +63,14 @@ export const PARKED_ALLOWED_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string,
 
 /** The deny body every refused route returns for a parked device. */
 export const PARKED_DEVICE_REFUSAL = { error: 'device_pending_assignment' } as const;
+
+/**
+ * Header naming the same refusal, for the one answer that cannot carry a body:
+ * a refused WebSocket upgrade, which @hono/node-ws writes as a bare status line
+ * (`Content-Length: 0`). patches/@hono__node-ws@1.3.2.patch forwards this
+ * header only with exactly this value (#8318 wave D-1a).
+ */
+export const PARKED_REFUSAL_HEADER = 'X-Breeze-Refusal';
 
 export function isParkedAllowedAgentPath(pathSegments: string[], agentId: string): boolean {
   // /api/v1/agents/<agentId>/<action>

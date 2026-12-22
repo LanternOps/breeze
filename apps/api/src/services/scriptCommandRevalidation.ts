@@ -25,8 +25,11 @@
  * still holds this one (#1105). The resolver answers on this connection and
  * returns only the facts; the grant / org / site evaluation below is the same
  * app-layer code every request uses.
+ *
+ * The same rule is applied at ADMISSION (#13624, scriptRequesterAuthority.ts),
+ * so a run this check would cancel is refused before any row is written.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { devices } from '../db/schema';
 import {
   registerCommandRevalidation,
@@ -35,103 +38,24 @@ import {
   type CommandRevalidationRow,
 } from './commandClaimEligibility';
 import { CommandTypes } from './commandTypes';
-import {
-  canAccessOrg,
-  canAccessSite,
-  hasPermission,
-  PERMISSIONS,
-  type Permission,
-  type UserPermissions,
-} from './permissions';
+import { loadRequesterScriptPermissions } from './scriptRequesterAuthority';
+import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS, type Permission } from './permissions';
 
-type AuthorityJson = {
-  scope?: unknown;
-  roleId?: unknown;
-  orgAccess?: unknown;
-  allowedOrgIds?: unknown;
-  allowedSiteIds?: unknown;
-  permissions?: unknown;
-};
-
-function listOrUndefined(value: unknown): string[] | undefined {
-  if (value === null || value === undefined) return undefined;
-  // A non-array value is passed through untouched so canAccessSite's
-  // malformed-allowlist handling fails it closed (#6790) instead of it being
-  // read as "unrestricted".
-  return value as string[];
-}
-
-function isGrant(value: unknown): value is Permission {
-  return !!value
-    && typeof value === 'object'
-    && typeof (value as Permission).resource === 'string'
-    && typeof (value as Permission).action === 'string';
-}
+// The rule and the resolver mapping live in scriptRequesterAuthority.ts, shared
+// with the admission-time check (#13624) so the two cannot drift.
+export { toRequesterPermissions } from './scriptRequesterAuthority';
 
 /**
- * Shapes the resolver's JSON into the `UserPermissions` that
- * `getUserPermissions(userId, { orgId, partnerId: users.partner_id })` builds
- * (same axis precedence, grants, org-access and site allowlists). Anything
- * unrecognised returns null, which the caller cancels on.
+ * Re-derives, from live rows, whether the command's requester still holds
+ * `permission` for the device's org and site. Shared by every command type
+ * whose delivery re-checks its requester (scripts here; device actions and
+ * software installs in deviceActionCommandRevalidation.ts). A row with no
+ * requester is left alone.
  */
-export function toRequesterPermissions(raw: unknown, orgId: string): UserPermissions | null {
-  const value = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
-  if (!value || typeof value !== 'object') return null;
-  const authority = value as AuthorityJson;
-  if (typeof authority.roleId !== 'string' || !Array.isArray(authority.permissions)) return null;
-
-  const permissions = authority.permissions
-    .filter(isGrant)
-    .map((p) => ({ resource: p.resource, action: p.action }));
-
-  if (authority.scope === 'organization') {
-    return {
-      permissions,
-      partnerId: null,
-      orgId,
-      roleId: authority.roleId,
-      scope: 'organization',
-      allowedSiteIds: listOrUndefined(authority.allowedSiteIds),
-    };
-  }
-
-  if (authority.scope === 'partner') {
-    const { orgAccess } = authority;
-    if (orgAccess !== 'all' && orgAccess !== 'selected' && orgAccess !== 'none') return null;
-    return {
-      permissions,
-      partnerId: null,
-      orgId,
-      roleId: authority.roleId,
-      scope: 'partner',
-      orgAccess,
-      allowedOrgIds: listOrUndefined(authority.allowedOrgIds),
-    };
-  }
-
-  return null;
-}
-
-/**
- * Savepointed like `resolveRequesterActive` in commandClaimEligibility.ts, so a
- * failure leaves the claim transaction usable and the caller can hold the row.
- */
-async function readRequesterAuthority(
-  reader: CommandRevalidationReader,
-  userId: string,
-  orgId: string,
-): Promise<unknown> {
-  return reader.transaction(async (sp) => {
-    const rows = (await sp.execute(
-      sql`SELECT public.breeze_command_requester_authority(${userId}::uuid, ${orgId}::uuid) AS authority`,
-    )) as unknown as Array<{ authority: unknown }>;
-    return rows[0]?.authority ?? null;
-  });
-}
-
-export async function revalidateScriptCommandAuthority(
+export async function revalidateRequesterPermission(
   reader: CommandRevalidationReader,
   row: CommandRevalidationRow,
+  permission: Permission,
 ): Promise<ClaimCancelReason | null> {
   if (!row.createdBy) return null;
 
@@ -142,16 +66,22 @@ export async function revalidateScriptCommandAuthority(
     .limit(1);
   if (!device) return 'scope_changed';
 
-  const perms = toRequesterPermissions(
-    await readRequesterAuthority(reader, row.createdBy, device.orgId),
-    device.orgId,
-  );
+  // The same reader as the admission check (scriptRequesterAuthority.ts); the
+  // permission is the one this command type needs.
+  const perms = await loadRequesterScriptPermissions(reader, row.createdBy, device.orgId);
   if (!perms) return 'scope_changed';
-  if (!hasPermission(perms, PERMISSIONS.SCRIPTS_EXECUTE.resource, PERMISSIONS.SCRIPTS_EXECUTE.action)) return 'scope_changed';
+  if (!hasPermission(perms, permission.resource, permission.action)) return 'scope_changed';
   if (!canAccessOrg(perms, device.orgId)) return 'scope_changed';
   if (!canAccessSite(perms, device.siteId)) return 'scope_changed';
 
   return null;
+}
+
+export async function revalidateScriptCommandAuthority(
+  reader: CommandRevalidationReader,
+  row: CommandRevalidationRow,
+): Promise<ClaimCancelReason | null> {
+  return revalidateRequesterPermission(reader, row, PERMISSIONS.SCRIPTS_EXECUTE);
 }
 
 registerCommandRevalidation(CommandTypes.SCRIPT, revalidateScriptCommandAuthority);

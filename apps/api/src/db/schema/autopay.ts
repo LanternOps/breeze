@@ -221,6 +221,8 @@ export const invoiceCollectionAttempts = pgTable('invoice_collection_attempts', 
   failureClass: text('failure_class').$type<CollectionFailureClass>(),
   invoiceStripePaymentId: uuid('invoice_stripe_payment_id'),
   initiatedBy: text('initiated_by').notNull().$type<CollectionAttemptInitiator>(),
+  /** The staff user who started a charge-now; null for scheduled and client attempts. */
+  initiatedByUserId: uuid('initiated_by_user_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [

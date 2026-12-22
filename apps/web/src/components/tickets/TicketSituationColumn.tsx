@@ -29,6 +29,10 @@ interface Props {
   canSavePartnerWideChecklist: boolean;
   /** The host's read of the device, shared with the narrow endpoint line. */
   endpoint?: TicketEndpoint;
+  /** Technician confirms the ticket's device link. */
+  onConfirmDevice: (deviceId: string) => void;
+  /** The requester contact was confirmed: reload the ticket. */
+  onContactConfirmed: () => void;
 }
 
 // Linked-alert severity reads as status: tint + ink, plus the printed word.
@@ -47,6 +51,7 @@ const KNOWN_SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
 export default function TicketSituationColumn({
   ticket, merged, canEdit, mergedInto, categories, currencyCode, callerRevision, verificationHash, onCallerChanged,
   onFieldSave, onTypeChange, onCategoryChange, onChecklistCounts, canSavePartnerWideChecklist, endpoint,
+  onConfirmDevice, onContactConfirmed,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { t: tAlerts } = useTranslation('alerts');
@@ -60,6 +65,7 @@ export default function TicketSituationColumn({
         verificationHash={verificationHash}
         onCallerChanged={onCallerChanged}
         onSave={onFieldSave}
+        onContactConfirmed={onContactConfirmed}
       />
 
       <div className="border-t pt-3">
@@ -72,6 +78,8 @@ export default function TicketSituationColumn({
           readOnly={merged}
           onLinkDevice={(deviceId) => onFieldSave({ deviceId })}
           onUnlinkDevice={() => onFieldSave({ deviceId: null })}
+          linkTrust={ticket}
+          onConfirmDevice={onConfirmDevice}
           endpoint={endpoint}
         />
       </div>

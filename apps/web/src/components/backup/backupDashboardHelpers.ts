@@ -1,3 +1,4 @@
+import type { JobPhaseFields } from './backupJobProgress';
 import {
   Activity,
   AlertTriangle,
@@ -24,7 +25,7 @@ export type BackupStat = {
   changeType?: StatChangeType;
 };
 
-export type BackupJob = {
+export type BackupJob = JobPhaseFields & {
   id: string;
   deviceId?: string;
   deviceName?: string | null;
@@ -36,6 +37,8 @@ export type BackupJob = {
   totalSize?: number | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  errorDetail?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   // Legacy fields for compatibility
@@ -252,6 +255,18 @@ export function parseUsageHistory(payload: unknown): UsageHistoryPoint[] {
   }
 
   return parsed;
+}
+
+export function formatSeedFiles(point: {
+  filesCoveredOnly?: number | null;
+  filesCovered?: number | null;
+  filesInventoried?: number | null;
+  inventoryComplete?: boolean;
+}) {
+  const covered = point.filesCoveredOnly ?? point.filesCovered ?? 0;
+  const total = point.filesInventoried;
+  if (!point.inventoryComplete || total == null) return formatNumber(covered);
+  return `${formatNumber(Math.min(covered, total))} / ${formatNumber(total)}`;
 }
 
 /**

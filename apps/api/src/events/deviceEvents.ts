@@ -1,10 +1,5 @@
-import { db } from '../db';
 import { SOFTWARE_GROUP_FILTER_FIELDS } from '../services/softwareGroupFilterFields';
-import { deviceGroups, organizations } from '../db/schema';
-import { and, eq, isNull, or } from 'drizzle-orm';
-import { sql } from 'drizzle-orm';
-import { excludeQuickSupportOrgs } from '../services/quickSupportOrg';
-import { notHoldingOrgCondition } from '../services/unassignedPool/selectorPredicate';
+import { referencingGroupBusy } from '../services/deviceMembershipReferences';
 import {
   evaluateDeviceGroupMemberships,
   removeDeviceFromAllGroups,
@@ -75,7 +70,9 @@ export async function emitDeviceChange(event: DeviceChangeEvent): Promise<void> 
   const failures: Error[] = [];
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
-      console.error(
+      // A save holding a group the job reached is waited for and the job runs
+      // again (deviceGroupJobs.ts): expected, so not logged as an error.
+      (referencingGroupBusy(result.reason) ? console.warn : console.error)(
         `[deviceEvents] handler #${index} for ${event.type} failed `
         + `(device ${event.deviceId}, org ${event.orgId}):`,
         result.reason,
@@ -96,39 +93,6 @@ export async function emitDeviceChange(event: DeviceChangeEvent): Promise<void> 
 /** Normalise an unknown rejection reason into an Error for AggregateError. */
 function asError(reason: unknown): Error {
   return reason instanceof Error ? reason : new Error(String(reason));
-}
-
-/**
- * Find groups that filter on any of the specified fields
- */
-export async function getGroupsFilteringOnFields(
-  orgId: string,
-  changedFields: string[]
-): Promise<Array<{ id: string; name: string; filterConditions: unknown }>> {
-  if (changedFields.length === 0) {
-    return [];
-  }
-
-  const [org] = await db.select({ partnerId: organizations.partnerId }).from(organizations)
-    .where(and(eq(organizations.id, orgId), excludeQuickSupportOrgs(), notHoldingOrgCondition())).limit(1);
-  const owner = or(eq(deviceGroups.orgId, orgId), org
-    ? and(isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, org.partnerId)) : undefined);
-  // Query groups where filterFieldsUsed overlaps with changedFields
-  const groups = await db
-    .select({
-      id: deviceGroups.id,
-      name: deviceGroups.name,
-      filterConditions: deviceGroups.filterConditions
-    })
-    .from(deviceGroups)
-    .where(
-      sql`(${owner})
-        AND ${deviceGroups.type} = 'dynamic'
-        AND ${deviceGroups.filterConditions} IS NOT NULL
-        AND ${deviceGroups.filterFieldsUsed} && ${changedFields}`
-    ).orderBy(deviceGroups.id);
-
-  return groups;
 }
 
 /**

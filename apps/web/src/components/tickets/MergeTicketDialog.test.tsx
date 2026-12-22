@@ -236,6 +236,27 @@ describe('MergeTicketDialog — preview', () => {
     expect(screen.getByTestId('ticket-merge-confirm')).toBeDisabled();
   });
 
+  it('the merge dialog explains MERGE_ASSIST_OWNER_MISMATCH and MERGE_ASSIST_REPLY_NONCE_CONFLICT', async () => {
+    mockApi({
+      preview: preview({
+        eligible: false,
+        refusals: [
+          { code: 'MERGE_ASSIST_OWNER_MISMATCH', side: 'both', message: 'server text 1' },
+          { code: 'MERGE_ASSIST_REPLY_NONCE_CONFLICT', side: 'both', message: 'server text 2' },
+        ],
+      }),
+    });
+    renderDialog();
+    await pick('tk-old');
+    expect(screen.getByTestId('ticket-merge-refusal-MERGE_ASSIST_OWNER_MISMATCH')).toHaveTextContent(
+      'Both tickets: A request sent from Breeze Assist can only be merged with another request from the same person on the same computer.',
+    );
+    expect(screen.getByTestId('ticket-merge-refusal-MERGE_ASSIST_REPLY_NONCE_CONFLICT')).toHaveTextContent(
+      'Both tickets: These two requests cannot be merged because the same reply was sent to both. Ask the requester to send it again, or keep them separate.',
+    );
+    expect(screen.getByTestId('ticket-merge-confirm')).toBeDisabled();
+  });
+
   it('shows an inline error and keeps confirm disabled when the preview fails', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -416,6 +437,17 @@ describe('MergeTicketDialog — resolved and closed targets (#12256)', () => {
     await waitFor(() => expect(includeClosedFetches().length).toBeGreaterThan(0));
     expect(await screen.findByTestId('ticket-merge-option-tk-res')).toHaveTextContent(/resolved/i);
     expect(screen.getByTestId('ticket-merge-option-tk-closed')).toHaveTextContent(/closed/i);
+  });
+
+  it('the picker hint and empty state stop claiming only open tickets once the toggle is on', async () => {
+    mockApi({ list: [] });
+    renderDialog();
+    expect(await screen.findByText(/Only open tickets in this organization are listed/)).toBeInTheDocument();
+    expect(await screen.findByTestId('ticket-merge-picker-empty')).toHaveTextContent('No other open tickets in this organization.');
+    fireEvent.click(screen.getByTestId('ticket-merge-include-closed'));
+    expect(await screen.findByText('Open, resolved and closed tickets in this organization are listed, oldest first.')).toBeInTheDocument();
+    expect(screen.queryByText(/Only open tickets/)).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('ticket-merge-picker-empty')).toHaveTextContent('No other tickets in this organization.'));
   });
 
   it('a resolved target is previewed and merges (the API accepts it)', async () => {

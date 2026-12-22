@@ -177,6 +177,23 @@ export function delegatesToGuardedHelper(window: string, helpers: readonly strin
   return helpers.some((h) => new RegExp(`\\b${h}\\s*\\(`).test(window));
 }
 
+/**
+ * Same-file function declarations that reach the axis: their body names it
+ * (`guardedLocalHelpers`), or calls a same-file function that reaches it,
+ * followed to a fixed point. Used only to verify a shared access module's
+ * predicate (e.g. `incidentAccessConditions` → `incidentDeviceReachCondition`
+ * → `deviceInReach` → `siteScopeCondition`): the predicate stops counting the
+ * moment the module's chain no longer ends in the axis.
+ */
+export function axisReachingFunctions(src: string, namesAxis: (body: string) => boolean): string[] {
+  let reached = guardedLocalHelpers(src, namesAxis);
+  for (;;) {
+    const next = guardedLocalHelpers(src, (body) => namesAxis(body) || delegatesToGuardedHelper(body, reached));
+    if (next.length === reached.length) return next;
+    reached = next;
+  }
+}
+
 /** Split a conditional test on TOP-LEVEL `||`. */
 export function splitOr(test: string): string[] {
   const parts: string[] = [];

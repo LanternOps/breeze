@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { selfHostAllowsPrivateNetwork } from '../config/env';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -10,6 +11,7 @@ import {
   integrationSettingsSecretAad,
   isSecretFieldName,
   maskIntegrationSettings,
+  maskedSecretDestinationChange,
   sealIntegrationSettings,
 } from '../services/integrationSettingsSecrets';
 import {
@@ -21,7 +23,6 @@ import { PERMISSIONS } from '../services/permissions';
 import { decryptSecret, isEncryptedSecret } from '../services/secretCrypto';
 import { sendDiscordTestNotification } from '../services/chatIntegrationTest';
 import { safeFetch } from '../services/urlSafety';
-import { urlOriginChanged } from '../services/credentialOriginBinding';
 import { rateLimiter } from '../services/rate-limit';
 import { getRedis } from '../services/redis';
 
@@ -215,6 +216,8 @@ function protectSettings(
 }
 
 integrationRoutes.use('*', authMiddleware);
+// Announced for removal (breaking-changes.json). This router owns its mount.
+integrationRoutes.use('*', deprecatedRoute('integrations-settings-endpoints'));
 
 integrationRoutes.get('/communication', requireScope('organization', 'partner', 'system'), requireIntegrationRead, async (c) => {
   const auth = c.get('auth');
@@ -393,18 +396,11 @@ function resolveMaskedMonitoringSecrets(
   // this same request just changed. Only a call that would actually resolve
   // a stored secret needs the check — a caller supplying a fresh, unmasked
   // key never touches the stored plaintext, regardless of the URL.
-  if (maskedTopLevelFields.length > 0) {
-    for (const urlField of ['url', 'endpointUrl'] as const) {
-      const incomingUrl = config[urlField];
-      const storedUrl = storedRecord[urlField];
-      if (
-        typeof incomingUrl === 'string'
-        && typeof storedUrl === 'string'
-        && urlOriginChanged(storedUrl, incomingUrl)
-      ) {
-        return { ok: false, error: `Enter the ${provider} credentials again after changing the destination URL` };
-      }
-    }
+  // The rule is shared with the save path (maskedSecretDestinationChange), so a
+  // URL that is added, dropped or moved to another origin counts as a change
+  // whether or not the stored record has one.
+  if (maskedTopLevelFields.length > 0 && maskedSecretDestinationChange(config, storedRecord)) {
+    return { ok: false, error: `Enter the ${provider} credentials again after changing the destination URL` };
   }
 
   const resolved: Record<string, unknown> = { ...config };

@@ -24,6 +24,8 @@ let returningQueue: Array<Record<string, unknown>> = [];
 let casQueue: Array<Array<Record<string, unknown>>> = [];
 let casWrites: Array<{ kind: 'update' | 'insert'; values: Record<string, unknown> }> = [];
 let txRolledBack = 0;
+// Order of the PUT handler's statements: lock taken (db.execute) and policy read.
+let opLog: Array<{ op: 'execute' | 'read'; query?: unknown }> = [];
 
 vi.mock('../db/schema/audit', () => ({ auditLogs: { __audit: true } }));
 
@@ -51,10 +53,17 @@ vi.mock('../db', () => ({
         })),
       })),
     })),
+    execute: vi.fn(async (query: unknown) => {
+      opLog.push({ op: 'execute', query });
+      return [];
+    }),
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
-          limit: vi.fn(async () => selectQueue.shift() ?? []),
+          limit: vi.fn(async () => {
+            opLog.push({ op: 'read' });
+            return selectQueue.shift() ?? [];
+          }),
         })),
       })),
     })),
@@ -223,6 +232,7 @@ beforeEach(() => {
   casQueue = [];
   casWrites = [];
   txRolledBack = 0;
+  opLog = [];
   auditFails.next = false;
   auditLog.length = 0;
   currentAuth = partnerAuth();
@@ -230,6 +240,21 @@ beforeEach(() => {
   getUserEpochs.mockResolvedValue({ authEpoch: 1, mfaEpoch: 1 });
   consumeStepUpGrant.mockResolvedValue(true);
 });
+
+
+function sqlChunks(query: unknown): unknown[] {
+  return ((query as { queryChunks?: unknown[] } | undefined)?.queryChunks ?? []);
+}
+function sqlText(query: unknown): string {
+  return sqlChunks(query)
+    .map((chunk) => (chunk && typeof chunk === 'object' && Array.isArray((chunk as { value?: unknown }).value)
+      ? ((chunk as { value: string[] }).value).join('')
+      : ''))
+    .join('');
+}
+function sqlParams(query: unknown): unknown[] {
+  return sqlChunks(query).filter((chunk) => typeof chunk !== 'object' || chunk === null);
+}
 
 const getReq = () => partnerAiScriptPolicyRoutes.request('/');
 const putReq = (body: unknown) =>
@@ -340,6 +365,7 @@ describe('PUT /', () => {
         unattendedAllowedClasses: [],
         maxUnattendedPerHour: 0,
         protectedResourcesEmptied: true,
+        protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
         proposingEnabled: true,
       },
     }));
@@ -401,9 +427,58 @@ describe('PUT /', () => {
         unattendedAllowedClasses: ['services'],
         maxUnattendedPerHour: 5,
         protectedResourcesEmptied: false,
+        protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
         proposingEnabled: true,
       },
     }));
+  });
+
+  it('requires a step-up grant to WIDEN by removing one protected entry while others remain', async () => {
+    selectQueue = [[partnerPolicyRow({ unattendedAllowed: true, protectedResources: { services: ['spooler', 'wuauserv'], paths: [], registryKeys: [], deviceTags: [] } })]];
+    const res = await putReq({ protectedResources: { services: ['wuauserv'], paths: [], registryKeys: [], deviceTags: [] } });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    expect(writes).toHaveLength(0);
+  });
+
+  it('403s APPROVALS_DECIDE_REQUIRED when removing a protected entry without approvals:decide', async () => {
+    currentPerms = makePerms([PERMISSIONS.AI_AGENTS_WRITE]);
+    selectQueue = [[partnerPolicyRow({ unattendedAllowed: true, protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: ['dc', 'sql'] } })]];
+    const res = await putReq({ protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: ['sql'] }, stepUpGrant: 'grant-1' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('APPROVALS_DECIDE_REQUIRED');
+    expect(writes).toHaveLength(0);
+  });
+
+  it('adding protected entries to an allowed ceiling needs no grant', async () => {
+    currentPerms = makePerms([PERMISSIONS.AI_AGENTS_WRITE]);
+    selectQueue = [[partnerPolicyRow({ unattendedAllowed: true, protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] } })]];
+    const res = await putReq({ protectedResources: { services: ['spooler'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] } });
+    expect(res.status).toBe(200);
+    expect(consumeStepUpGrant).not.toHaveBeenCalled();
+  });
+
+  // Two saves of the partner ceiling each judge their change against the row
+  // they read, then upsert. They are serialized on the partner (a transaction
+  // lock taken before the read, which also covers the first save, when no row
+  // exists yet), so the second save judges against the first one's result.
+  it('takes a per-partner transaction lock before reading the ceiling it judges the change against', async () => {
+    selectQueue = [[partnerPolicyRow({ unattendedAllowed: true })]];
+    const res = await putReq({ maxUnattendedPerHour: 3 });
+    expect(res.status).toBe(200);
+    const lockIndex = opLog.findIndex((entry) => entry.op === 'execute'
+      && sqlText(entry.query).includes('pg_advisory_xact_lock')
+      && sqlParams(entry.query).some((value) => typeof value === 'string' && value.includes(PARTNER)));
+    const readIndex = opLog.findIndex((entry) => entry.op === 'read');
+    expect(lockIndex).toBeGreaterThanOrEqual(0);
+    expect(readIndex).toBeGreaterThan(lockIndex);
+  });
+
+  it('takes the same lock for a first save, when no partner row exists yet', async () => {
+    const res = await putReq({ maxUnattendedPerHour: 3 });
+    expect(res.status).toBe(200);
+    expect(opLog[0]?.op).toBe('execute');
+    expect(sqlText(opLog[0]?.query)).toContain('pg_advisory_xact_lock');
   });
 
   it('does not require a step-up grant when a currently-allowed ceiling is only tightened', async () => {
@@ -516,6 +591,8 @@ describe('mint → redeem round-trip with the shared partner ceiling resource (#
     ['turn proposing on', { proposingEnabled: false }, { proposingEnabled: true }],
     ['empty protectedResources', { protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] } },
       { protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] } }],
+    ['remove one protected entry while another remains', { protectedResources: { services: [], paths: ['C:\\A', 'C:\\B'], registryKeys: [], deviceTags: [] } },
+      { protectedResources: { services: [], paths: ['C:\\B'], registryKeys: [], deviceTags: [] } }],
   ])('widen an already-allowed ceiling: %s', async (_label, rowOverrides, change) => {
     const row = partnerPolicyRow({ unattendedAllowed: true, ...rowOverrides });
     selectQueue = [[row]];

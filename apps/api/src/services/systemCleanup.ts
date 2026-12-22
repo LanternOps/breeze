@@ -11,7 +11,8 @@ import { z } from 'zod';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbAccessContext, type DbAccessContext } from '../db';
 import { devices, deviceCommands, deviceFilesystemCleanupRuns } from '../db/schema';
-import { queueCommandForExecutionWithSystemPrecheck, CommandTypes } from './commandQueue';
+import { queueCommandForExecutionWithSystemPrecheck, CommandTypes, type QueueCommandForExecutionResult } from './commandQueue';
+import { isTenantInactiveRefusal, TENANT_INACTIVE_SEAM_REFUSAL } from './tenantWorkEligibility';
 import { checkAiRemoteToolsPolicy } from './aiRemoteToolsPolicy';
 import { SYSTEM_CLEANUP_RUN_MAX_TIMEOUT_MS } from './commandTimeouts';
 import { SYSTEM_CLEANUP_ACTION_IDS, SYSTEM_CLEANUP_RISK_FLAGS, systemCleanupRunBodySchema, systemCleanupRunBudgetMs } from '@breeze/shared/validators';
@@ -188,7 +189,8 @@ export interface StartSystemCleanupRunArgs extends QueueSystemCleanupListArgs {
 export type SystemCleanupQueueResult =
   | { ok: true; commandId: string }
   | { ok: false; status: 409; error: 'agent_update_required'; minAgentVersion: string }
-  | { ok: false; status: 400 | 503; error: string }
+  // `refusal` is set when the device's organization or partner is not active.
+  | { ok: false; status: 400 | 503; error: string; refusal?: typeof TENANT_INACTIVE_SEAM_REFUSAL }
   // The device's remote_access policy disables remote tools.
   | { ok: false; status: 403; error: string };
 export type SystemCleanupStartResult =
@@ -219,7 +221,12 @@ async function queueSystemCleanupListOutsideContext(
     },
   );
   if (!queued.command) {
-    return { ok: false, status: 503, error: queued.error || 'Failed to queue the cleanup catalog request' };
+    return {
+      ok: false,
+      status: 503,
+      error: queued.error || 'Failed to queue the cleanup catalog request',
+      ...(isTenantInactiveRefusal(queued) ? { refusal: TENANT_INACTIVE_SEAM_REFUSAL } : {}),
+    };
   }
   return { ok: true, commandId: queued.command.id };
 }
@@ -333,7 +340,7 @@ async function startSystemCleanupRunOutsideContext(
       expectedOrgId: args.device.orgId,
       ...(args.aiOrigin ? { aiOrigin: args.aiOrigin } : {}),
     },
-  ).catch((error: unknown) => ({ error: error instanceof Error ? error.message : 'Failed to queue the cleanup run', command: undefined }));
+  ).catch((error: unknown): QueueCommandForExecutionResult => ({ error: error instanceof Error ? error.message : 'Failed to queue the cleanup run', command: undefined }));
 
   // Finalise in a SEPARATE short transaction, either way.
   if (!queued.command) {
@@ -348,7 +355,12 @@ async function startSystemCleanupRunOutsideContext(
           eq(deviceFilesystemCleanupRuns.status, 'running'),
         )),
     );
-    return { ok: false, status: 503, error: queued.error || 'Failed to queue the cleanup run' };
+    return {
+      ok: false,
+      status: 503,
+      error: queued.error || 'Failed to queue the cleanup run',
+      ...(isTenantInactiveRefusal(queued) ? { refusal: TENANT_INACTIVE_SEAM_REFUSAL } : {}),
+    };
   }
 
   await withDbAccessContext(dbContextFor(args.device), async () =>

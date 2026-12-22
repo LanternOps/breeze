@@ -29,6 +29,7 @@ const {
   updateMock: vi.fn(),
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services', () => ({}));
 vi.mock('../db', () => ({
   db: {

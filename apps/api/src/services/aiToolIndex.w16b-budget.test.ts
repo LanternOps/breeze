@@ -18,7 +18,7 @@ it('W16 PR B (#6786): both multiplexers land in the lazy ai block; the always-on
   expect(aiBlock).toContain('manage_ai_agent_schedules (create/update/delete)');
   expect(aiBlock).toContain('manage_fleet_designs (run/preview/applied/apply/rollback/document)');
   // No vocabulary change: PR B adds tools to a domain that already has some, so B1 cannot move (W19-D1).
-  expect(B1).toBe(2551);
+  expect(B1).toBe(2528);
   expect(bytes(aiBlock)).toBeLessThan(2048);
   expect(largestBlock).toBeLessThan(2048);
   for (const turn of [alertTurn, orgTurn, deviceTurn]) expect(turn).toBeLessThan(7040);

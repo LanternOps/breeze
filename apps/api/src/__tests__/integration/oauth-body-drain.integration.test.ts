@@ -183,7 +183,8 @@ describe.skipIf(!SHOULD_RUN)('OAuth pre-handler body-drain regressions', () => {
       orgId: null,
       partnerId: partner.id,
       scope: 'partner',
-      mfa: false,
+      mfa: true,
+      mfa_src: 'factor',
       // Epoch claims (core-auth PR 1): authMiddleware rejects access tokens
       // missing aep/mep/sid or stale vs users.auth_epoch/mfa_epoch (DB default 1).
       aep: 1,
@@ -228,7 +229,7 @@ describe.skipIf(!SHOULD_RUN)('OAuth pre-handler body-drain regressions', () => {
 
     const consentRes = await fetch(`${baseUrl}/api/v1/oauth/interaction/${uid}/consent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dashboardJwt}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dashboardJwt}`, cookie: cookieJar },
       body: JSON.stringify({ partner_id: partner.id, approve: true }),
     });
     const { redirectTo } = await consentRes.json() as { redirectTo: string };
@@ -299,7 +300,8 @@ describe.skipIf(!SHOULD_RUN)('OAuth pre-handler body-drain regressions', () => {
       orgId: null,
       partnerId: partner.id,
       scope: 'partner',
-      mfa: false,
+      mfa: true,
+      mfa_src: 'factor',
       // Epoch claims (core-auth PR 1): authMiddleware rejects access tokens
       // missing aep/mep/sid or stale vs users.auth_epoch/mfa_epoch (DB default 1).
       aep: 1,
@@ -341,7 +343,7 @@ describe.skipIf(!SHOULD_RUN)('OAuth pre-handler body-drain regressions', () => {
 
     const consentRes = await fetch(`${baseUrl}/api/v1/oauth/interaction/${uid}/consent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dashboardJwt}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dashboardJwt}`, cookie: cookieJar },
       body: JSON.stringify({ partner_id: partner.id, approve: true }),
     });
     const { redirectTo } = await consentRes.json() as { redirectTo: string };
@@ -432,7 +434,8 @@ describe.skipIf(!SHOULD_RUN)('OAuth pre-handler body-drain regressions', () => {
       orgId: null,
       partnerId: partner.id,
       scope: 'partner',
-      mfa: false,
+      mfa: true,
+      mfa_src: 'factor',
       // Epoch claims (core-auth PR 1): authMiddleware rejects access tokens
       // missing aep/mep/sid or stale vs users.auth_epoch/mfa_epoch (DB default 1).
       aep: 1,
@@ -474,7 +477,7 @@ describe.skipIf(!SHOULD_RUN)('OAuth pre-handler body-drain regressions', () => {
 
     const consentRes = await fetch(`${baseUrl}/api/v1/oauth/interaction/${uid}/consent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dashboardJwt}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dashboardJwt}`, cookie: cookieJar },
       body: JSON.stringify({ partner_id: partner.id, approve: true }),
     });
     const { redirectTo } = await consentRes.json() as { redirectTo: string };

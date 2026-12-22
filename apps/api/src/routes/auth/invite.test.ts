@@ -116,6 +116,12 @@ const redis = {
     transitionState.events.push(`redis-del:${key}`);
     return routeState.redis.delete(key) ? 1 : 0;
   }),
+  // Compare-and-delete: removes the key only while it still holds the expected value.
+  eval: vi.fn(async (_script: string, _keys: number, key: string, expected: string) => {
+    if (routeState.redis.get(key) !== expected) return 0;
+    transitionState.events.push(`redis-del:${key}`);
+    return routeState.redis.delete(key) ? 1 : 0;
+  }),
 };
 
 vi.mock('../../services', async () => {
@@ -235,6 +241,21 @@ vi.mock('./binding', () => ({
   }),
 }));
 
+// Whether unsealed invites are refused (the step finished or its time limit passed; read from the database).
+// `readFails`: the database read fails. `onRead`: runs when the answer is read.
+const inviteSealing = vi.hoisted(() => ({ complete: false, readFails: false, onRead: null as null | (() => void) }));
+vi.mock('../../services/cachedInviteSealingState', () => ({
+  unsealedInvitesRefused: vi.fn(async () => {
+    inviteSealing.onRead?.();
+    return inviteSealing.readFails || inviteSealing.complete;
+  }),
+  readUnsealedInvitesRefused: vi.fn(async () => {
+    inviteSealing.onRead?.();
+    if (inviteSealing.readFails) throw new Error('connection terminated unexpectedly');
+    return inviteSealing.complete;
+  }),
+}));
+
 vi.mock('./helpers', async () => {
   const actual = await vi.importActual<typeof import('./helpers')>('./helpers');
   return {
@@ -255,6 +276,7 @@ vi.mock('./helpers', async () => {
 });
 
 import { inviteRoutes } from './invite';
+import { sealServerSealedGrant } from '../../services/serverSealedGrant';
 import { advanceUserEpochs } from '../../services/authLifecycle';
 import { hashInviteToken, inviteRedisKey, inviteUserRedisKey, resolveCurrentUserTokenContext, writeAuthAudit } from './helpers';
 
@@ -273,6 +295,7 @@ async function accept(headers: Record<string, string> = {}) {
 describe('POST /accept-invite guarded issuance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    inviteSealing.complete = false;
     transitionState.finishError = null;
     transitionState.events = [];
     transitionState.beginCalls = 0;
@@ -464,5 +487,136 @@ describe('POST /accept-invite session MFA claim (#11854)', () => {
       opts: { failClosed: true },
     }]);
     expect(routeState.minted).toEqual([{ mfa: true, mfaSrc: 'policy' }]);
+  });
+});
+
+describe('sealed invite grants', () => {
+  const sealedFor = (rawToken: string, userId = routeState.user.id) => {
+    const key = inviteRedisKey(hashInviteToken(rawToken));
+    return sealServerSealedGrant('staff-invite', key, { userId }, { ttlSeconds: 3600 });
+  };
+  const preview = () => inviteRoutes.request('/invite/preview', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    inviteSealing.complete = true;
+    inviteSealing.readFails = false;
+    inviteSealing.onRead = null;
+    transitionState.finishError = null;
+    transitionState.events = [];
+    Object.assign(routeState.user, {
+      status: 'invited', passwordHash: null, authEpoch: 3, mfaEpoch: 2, mfaEnabled: false,
+    });
+    routeState.policyRequired = false;
+    routeState.policySettingsReadFails = false;
+    routeState.policyCalls = [];
+    routeState.minted = [];
+    routeState.familyCount = 0;
+    routeState.oldFamilyRevoked = false;
+    routeState.cookieKind = null;
+  });
+
+  it('accepts an invite the API sealed for this token', async () => {
+    routeState.redis = new Map([[tokenKey, sealedFor(token)], [userKey, hashInviteToken(token)]]);
+
+    const response = await accept();
+
+    expect(response.status).toBe(200);
+    expect(routeState.user).toMatchObject({ status: 'active' });
+    expect(routeState.redis.has(tokenKey)).toBe(false);
+  });
+
+  it('after the sealing step, refuses an unsealed invite exactly like an unknown token, removes it, and audits the refusal', async () => {
+    routeState.redis = new Map([[tokenKey, routeState.user.id], [userKey, hashInviteToken(token)]]);
+
+    const response = await accept();
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid or expired invite token' });
+    expect(routeState.user).toMatchObject({ status: 'invited', passwordHash: null });
+    expect(routeState.minted).toEqual([]);
+    expect(routeState.redis.has(tokenKey)).toBe(false);
+    expect(writeAuthAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'user.invite.accepted', result: 'denied', reason: 'invite_grant_unverified', details: { refusal: 'unsealed' } }),
+    );
+    // The refused value names no account the audit row could trust.
+    const denied = vi.mocked(writeAuthAudit).mock.calls.find(([, e]) => (e as { reason?: string }).reason === 'invite_grant_unverified');
+    expect((denied?.[1] as { userId?: string }).userId).toBeUndefined();
+  });
+
+  it('answers a retryable error and keeps an unsealed invite when whether it is still honoured cannot be read', async () => {
+    inviteSealing.complete = false;
+    inviteSealing.readFails = true;
+    routeState.redis = new Map([[tokenKey, routeState.user.id], [userKey, hashInviteToken(token)]]);
+
+    const response = await accept();
+
+    expect(response.status).toBe(503);
+    expect(routeState.user).toMatchObject({ status: 'invited', passwordHash: null });
+    expect(routeState.minted).toEqual([]);
+    expect(routeState.redis.get(tokenKey)).toBe(routeState.user.id);
+  });
+
+  it('preview: answers a retryable error when whether an unsealed invite is still honoured cannot be read', async () => {
+    inviteSealing.readFails = true;
+    routeState.redis = new Map([[tokenKey, routeState.user.id]]);
+
+    const response = await preview();
+
+    expect(response.status).toBe(503);
+    expect(routeState.redis.get(tokenKey)).toBe(routeState.user.id);
+  });
+
+  it('removes a refused value only while the key still holds the value that was judged', async () => {
+    routeState.redis = new Map([[tokenKey, routeState.user.id], [userKey, hashInviteToken(token)]]);
+    // The sealing step replaces the value after it was read and before it is removed.
+    inviteSealing.onRead = () => { routeState.redis.set(tokenKey, sealedFor(token)); };
+
+    const response = await accept();
+
+    expect(response.status).toBe(400);
+    expect(routeState.redis.get(tokenKey)).toBe(sealedFor(token));
+  });
+
+  it('refuses an invite sealed for another token and moved under this one, even before the sealing step has finished', async () => {
+    inviteSealing.complete = false;
+    routeState.redis = new Map([[tokenKey, sealedFor('someone-elses-token')], [userKey, hashInviteToken(token)]]);
+
+    const response = await accept();
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Invalid or expired invite token' });
+    expect(routeState.user).toMatchObject({ status: 'invited' });
+    expect(writeAuthAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ result: 'denied', reason: 'invite_grant_unverified', details: { refusal: 'signature' } }),
+    );
+  });
+
+  it('preview: after the sealing step, answers an unsealed invite like an unknown one and audits it', async () => {
+    routeState.redis = new Map([[tokenKey, routeState.user.id]]);
+
+    const response = await preview();
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'invalid_or_expired' });
+    expect(writeAuthAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'user.invite.preview', result: 'denied', reason: 'invite_grant_unverified', details: { refusal: 'unsealed' } }),
+    );
+  });
+
+  it('preview: shows a sealed invite', async () => {
+    routeState.redis = new Map([[tokenKey, sealedFor(token)], [userKey, hashInviteToken(token)]]);
+
+    const response = await preview();
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ email: routeState.user.email });
   });
 });

@@ -13,7 +13,13 @@ const { ctx } = vi.hoisted(() => ({
   ctx: { seq: 0, stack: [] as number[], committed: new Set<number>(), escaped: false },
 }));
 
+const afterExit = vi.hoisted(() => vi.fn());
+vi.mock('../middleware/auth', () => ({
+  withAuthDbAccessContext: vi.fn((_auth, fn) => fn()),
+}));
 vi.mock('../db', () => ({
+  hasDbAccessContext: () => true,
+  runAfterDbContextExit: afterExit,
   // Escaping the ambient context is what lets the nested withDbAccessContext
   // open (and commit) its own transaction instead of joining the outer one.
   runOutsideDbContext: vi.fn((fn: any) => {
@@ -42,13 +48,17 @@ vi.mock('../db', () => ({
 vi.mock('./commandQueue', () => ({ CommandTypes: { BACKUP_RESTORE: 'backup_restore' } }));
 vi.mock('./aiDispatch', () => ({ aiQueueCommandForExecution: vi.fn() }));
 vi.mock('./backupJobCreation', () => ({ createManualBackupJobIfIdle: vi.fn() }));
-vi.mock('../jobs/backupEnqueue', () => ({ enqueueBackupDispatch: vi.fn() }));
+vi.mock('../jobs/backupEnqueue', async importOriginal => ({
+  ...await importOriginal<typeof import('../jobs/backupEnqueue')>(),
+  enqueueBackupDispatch: vi.fn(),
+}));
 vi.mock('./backupProviderConfig', () => ({
   resolveBackupProviderConfig: vi.fn(),
   resolveBackupDestinationError: vi.fn(),
 }));
 
 import { db } from '../db';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { registerBackupTools } from './aiToolsBackup';
 import { createManualBackupJobIfIdle } from './backupJobCreation';
 import { enqueueBackupDispatch } from '../jobs/backupEnqueue';
@@ -88,7 +98,16 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
     ctx.escaped = false;
   });
 
-  it('creates the job in its own committed transaction, then enqueues', async () => {
+  it('lets the tool release its database connection before queueing', () => {
+    const tools = new Map<string, AiTool>();
+    registerBackupTools(tools);
+    expect(tools.get('trigger_backup')?.selfManagedDbContext).toBe(true);
+  });
+
+  it.each(['queued', 'failed'])('creates the job in its own committed transaction, then enqueues (%s)', async outcome => {
+    const where = vi.fn();
+    const set = vi.fn(() => ({where}));
+    vi.mocked(db.update).mockReturnValue({set} as never);
     let call = 0;
     const rows = [
       [{ id: 'd1', orgId: ORG, status: 'online', siteId: 's1' }],
@@ -109,12 +128,27 @@ describe('trigger_backup commits the job row before enqueueing (#6597)', () => {
     let committedAtEnqueue: boolean | undefined;
     vi.mocked(enqueueBackupDispatch).mockImplementation(async () => {
       committedAtEnqueue = createdIn !== undefined && ctx.committed.has(createdIn);
+      if (outcome === 'failed') throw Object.assign(new Error('enqueue failed'), {code: 'ECONNREFUSED'});
       return 'q1';
     });
 
     const result = JSON.parse(await handlerFor('trigger_backup')({ deviceId: 'd1', configId: 'cfg1' }, orgAuth()));
 
-    expect(result.success).toBe(true);
+    expect(afterExit).not.toHaveBeenCalled();
+    expect(enqueueBackupDispatch).toHaveBeenCalledOnce();
+    if (outcome === 'failed') {
+      expect(result.error).toContain('could not confirm');
+      expect(result.success).not.toBe(true);
+      expect(ctx.committed.size).toBe(2);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed', errorLog: 'Breeze could not confirm that the backup was queued (ECONNREFUSED). Check the job status before retrying.',
+      }));
+      expect(new PgDialect().sqlToQuery(where.mock.calls[0]![0]).params).toEqual(['job1', 'pending']);
+    } else {
+      expect(result.success).toBe(true);
+      expect(result.message).toContain('queued');
+      expect(set).not.toHaveBeenCalled();
+    }
     expect(createdIn, 'job row was created inside the ambient transaction').toBeDefined();
     expect(committedAtEnqueue, 'dispatch was enqueued before the job row committed').toBe(true);
   });

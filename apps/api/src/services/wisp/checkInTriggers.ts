@@ -19,11 +19,12 @@
  * rather than fired on stale data (plan Review Focus 4).
  *
  * Every read is a system read (`runOutsideDbContext(withSystemDbAccessContext)`)
- * by id; the ceiling check is what scopes it. Subject output (a script's
- * stdout) is device-written text: it is sanitised and capped before it goes
- * anywhere (`CheckInEvidence.outputHead`).
+ * by id; the ceiling check is what scopes it. Subject output (what a script or
+ * a command printed) is device-written text: only its two ends are read, and
+ * it is redacted, sanitised and capped before it goes anywhere
+ * (checkInEvidence.ts).
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import {
   WISP_CHECK_IN_PENDING_STATE_LINES,
   type WispCheckInTriggerEvent,
@@ -36,7 +37,7 @@ import { deviceCommands, devices } from '../../db/schema/devices';
 import { organizations } from '../../db/schema/orgs';
 import { scriptExecutions, scripts } from '../../db/schema/scripts';
 import type { WispCheckInRow } from '../../db/schema/wispCheckIns';
-import { sanitizeUntrustedToolText } from '../aiInputSanitizer';
+import { outputEvidence, OUTPUT_WINDOW_CHARS, type CheckInEvidence, type SubjectOutput } from './checkInEvidence';
 import { assertWithinCeiling, CeilingViolationError, type GrantCeiling } from './grantAuthority';
 
 /** `ai_agent_runs.status` values after which a run does no more work on its own. */
@@ -45,10 +46,6 @@ export const AI_AGENT_RUN_SETTLED_STATUSES = ['completed', 'awaiting_approval', 
 export const SCRIPT_FINISHED_STATUSES = ['completed', 'failed', 'timeout', 'cancelled'] as const;
 /** Terminal `device_commands.status` values (commandQueue.ts waitForCommandResult). */
 export const COMMAND_FINISHED_STATUSES = ['completed', 'failed', 'cancelled'] as const;
-/** Code points of script output carried as evidence. */
-export const CHECK_IN_EVIDENCE_OUTPUT_MAX = 2048;
-/** Raw characters read before sanitising (bounds the work on a large stdout). */
-const OUTPUT_READ_MAX = CHECK_IN_EVIDENCE_OUTPUT_MAX * 4;
 
 /**
  * The permission a person needs to see each subject's state. Checked at
@@ -63,21 +60,12 @@ export const TRIGGER_SUBJECT_PERMISSION: Readonly<Record<WispCheckInTriggerEvent
 });
 
 /**
- * What the predicate saw when it held. Bounded and, for output, sanitised, so
- * it is safe to pass on as untrusted background: a run check-in (W07,
- * checkInRuns.ts) carries it into its assessment run's `check_in` reason,
- * where the prompt fences it.
+ * What it takes to see what a command RETURNED, on top of its state: the
+ * permission to run one. A person with `devices:read` alone sees a command's
+ * status and error in the device's command history with the output left out
+ * (commandAudit.ts sanitizeCommandResultForHistory), and so does a grant.
  */
-export type CheckInEvidence = {
-  kind: WispCheckInTriggerEvent;
-  status: string;
-  /** ISO: when the state was reached (finished / last seen), or the evaluation time when unknown. */
-  at: string;
-  exitCode?: number | null;
-  /** The first CHECK_IN_EVIDENCE_OUTPUT_MAX code points of the script's output, sanitised. */
-  outputHead?: string;
-  lastSeenAt?: string | null;
-};
+const COMMAND_OUTPUT_PERMISSION = 'devices:execute';
 
 export type TriggerGoneReason = 'subject_deleted' | 'outside_ceiling';
 
@@ -98,7 +86,8 @@ export type TriggerSubject = {
   /** When the state was reached (finished_at / completed_at / last_seen_at). */
   at: Date | null;
   exitCode: number | null;
-  output: string | null;
+  /** What a script or a command printed; absent for a device and a run. */
+  output?: SubjectOutput | null;
   lastSeenAt: Date | null;
   /**
    * run_settled only (#11965): the run's steps still open (waiting for a
@@ -141,10 +130,52 @@ export function isTriggerEvent(kind: WispCheckInTriggerKind): kind is WispCheckI
   return kind !== 'time';
 }
 
-function exitCodeOf(result: unknown): number | null {
-  if (!result || typeof result !== 'object') return null;
-  const code = (result as { exitCode?: unknown }).exitCode;
-  return typeof code === 'number' && Number.isInteger(code) ? code : null;
+/** A command result's exit code, read as text (`result ->> 'exitCode'`). */
+function exitCodeOf(code: string | null): number | null {
+  return code !== null && /^-?\d{1,10}$/.test(code) ? Number(code) : null;
+}
+
+/**
+ * Both ends of a text and its length, cut in SQL: an output can be megabytes,
+ * and this read runs on every event and tick. The tail starts after the head,
+ * so together they are the whole text when it fits. `shown` false reads the
+ * length alone.
+ */
+function windowFields(text: SQLWrapper, shown: SQL) {
+  const whole = sql`coalesce(${text}, '')`;
+  const max = sql.raw(String(OUTPUT_WINDOW_CHARS));
+  return {
+    head: sql<string>`CASE WHEN ${shown} THEN left(${whole}, ${max}) ELSE '' END`,
+    tail: sql<string>`CASE WHEN ${shown} THEN right(${whole}, greatest(0, least(${max}, length(${whole}) - ${max}))) ELSE '' END`,
+    chars: sql<number>`length(${whole})`,
+  };
+}
+
+/** The select fields for what a script or a command printed; `subjectOutput` reads them back. */
+function outputFields(from: { stdout: SQLWrapper; stderr: SQLWrapper; error: SQLWrapper }, shown: SQL = sql`true`) {
+  const stdout = windowFields(from.stdout, shown);
+  const stderr = windowFields(from.stderr, shown);
+  return {
+    stdoutHead: stdout.head,
+    stdoutTail: stdout.tail,
+    stdoutChars: stdout.chars,
+    stderrHead: stderr.head,
+    stderrTail: stderr.tail,
+    stderrChars: stderr.chars,
+    recordedError: sql<string | null>`left(${from.error}, 1000)`,
+  };
+}
+
+type OutputRow = Record<'stdoutHead' | 'stdoutTail' | 'stderrHead' | 'stderrTail', string>
+  & Record<'stdoutChars' | 'stderrChars', number>
+  & { recordedError: string | null };
+
+function subjectOutput(row: OutputRow): SubjectOutput {
+  return {
+    stdout: { head: row.stdoutHead, tail: row.stdoutTail, chars: Number(row.stdoutChars) },
+    stderr: { head: row.stderrHead, tail: row.stderrTail, chars: Number(row.stderrChars) },
+    error: row.recordedError,
+  };
 }
 
 /** One read by id, system scope. null = no such subject. */
@@ -169,7 +200,7 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
         if (!d) return null;
         return {
           kind, orgId: d.orgId, partnerId: d.partnerId, siteId: d.siteId, status: d.status, at: d.lastSeenAt,
-          exitCode: null, output: null, lastSeenAt: d.lastSeenAt, name: deviceName(d),
+          exitCode: null, lastSeenAt: d.lastSeenAt, name: deviceName(d),
         };
       }
       case 'script_finished': {
@@ -181,8 +212,7 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
             status: scriptExecutions.status,
             completedAt: scriptExecutions.completedAt,
             exitCode: scriptExecutions.exitCode,
-            stdout: scriptExecutions.stdout,
-            stderr: scriptExecutions.stderr,
+            ...outputFields({ stdout: scriptExecutions.stdout, stderr: scriptExecutions.stderr, error: scriptExecutions.errorMessage }),
             scriptName: scripts.name,
             displayName: devices.displayName,
             hostname: devices.hostname,
@@ -194,15 +224,17 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
           .where(eq(scriptExecutions.id, subjectId))
           .limit(1);
         if (!s) return null;
-        // stdout first; a script that wrote only to stderr still shows what it said.
-        const output = s.stdout && s.stdout.trim() !== '' ? s.stdout : s.stderr;
         return {
           kind, orgId: s.orgId, partnerId: s.partnerId, siteId: s.siteId ?? null, status: s.status, at: s.completedAt,
-          exitCode: s.exitCode, output: output ? output.slice(0, OUTPUT_READ_MAX) : null, lastSeenAt: null,
+          exitCode: s.exitCode, output: subjectOutput(s), lastSeenAt: null,
           name: onDevice(s.scriptName, deviceName(s), 'the script'),
         };
       }
       case 'command_finished': {
+        // Only a command an AI ran: its target passed the AI's own path and
+        // registry rules at dispatch, and one a person ran did not. For any
+        // other, the length says there was output.
+        const ranByAi = sql`${deviceCommands.aiInitiatorKind} IN ('ai_assistant', 'ai_agent')`;
         const [c] = await db
           .select({
             orgId: devices.orgId,
@@ -210,7 +242,12 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
             siteId: devices.siteId,
             status: deviceCommands.status,
             completedAt: deviceCommands.completedAt,
-            result: deviceCommands.result,
+            exitCode: sql<string | null>`${deviceCommands.result} ->> 'exitCode'`,
+            ...outputFields({
+              stdout: sql`${deviceCommands.result} ->> 'stdout'`,
+              stderr: sql`${deviceCommands.result} ->> 'stderr'`,
+              error: sql`${deviceCommands.result} ->> 'error'`,
+            }, ranByAi),
             type: deviceCommands.type,
             displayName: devices.displayName,
             hostname: devices.hostname,
@@ -223,7 +260,7 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
         if (!c) return null;
         return {
           kind, orgId: c.orgId, partnerId: c.partnerId, siteId: c.siteId, status: c.status, at: c.completedAt,
-          exitCode: exitCodeOf(c.result), output: null, lastSeenAt: null, name: onDevice(c.type, deviceName(c), 'the command'),
+          exitCode: exitCodeOf(c.exitCode), output: subjectOutput(c), lastSeenAt: null, name: onDevice(c.type, deviceName(c), 'the command'),
         };
       }
       case 'run_settled': {
@@ -251,7 +288,7 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
         if (!r) return null;
         return {
           kind, orgId: r.orgId, partnerId: r.partnerId, siteId: r.siteId ?? null, status: r.status, at: r.finishedAt,
-          exitCode: null, output: null, lastSeenAt: null, name: onDevice(null, deviceName(r), 'the run'),
+          exitCode: null, lastSeenAt: null, name: onDevice(null, deviceName(r), 'the run'),
           openSteps: Number(r.openSteps ?? 0),
         };
       }
@@ -285,9 +322,33 @@ export function triggerSubjectScope(subject: TriggerSubject | null, ceiling: Gra
   return null;
 }
 
-function capCodePoints(text: string, max: number): string {
-  const chars = Array.from(text);
-  return chars.length <= max ? text : `${chars.slice(0, Math.max(0, max - 1)).join('')}…`;
+/**
+ * The part of `evidence` a grant with this ceiling may read: none without the
+ * kind's read permission on the subject's org and site, and a command's output
+ * only with the permission to run one (its status, exit code, error and the
+ * size of its output remain). Applied where evidence leaves this check-in's
+ * own machinery: into the run at fire time, and into the post when it settles.
+ */
+export function evidenceWithin(
+  ceiling: GrantCeiling,
+  scope: { orgId: string; siteId?: string | null },
+  evidence: CheckInEvidence | null,
+): CheckInEvidence | null {
+  if (!evidence || !holds(ceiling, scope, TRIGGER_SUBJECT_PERMISSION[evidence.kind])) return null;
+  if (evidence.kind !== 'command_finished' || holds(ceiling, scope, COMMAND_OUTPUT_PERMISSION)) return evidence;
+  const { outputHead = '', outputTail = '', outputOmitted = 0, errorOutput: _stderr, ...rest } = evidence;
+  const size = outputHead.length + outputTail.length + outputOmitted;
+  return size > 0 ? { ...rest, outputOmitted: size } : rest;
+}
+
+function holds(ceiling: GrantCeiling, scope: { orgId: string; siteId?: string | null }, permission: string): boolean {
+  try {
+    assertWithinCeiling(ceiling, { orgId: scope.orgId, siteId: scope.siteId, permission });
+    return true;
+  } catch (err) {
+    if (err instanceof CeilingViolationError) return false;
+    throw err;
+  }
 }
 
 const isOneOf = <T extends string>(set: readonly T[], value: string): boolean => (set as readonly string[]).includes(value);
@@ -308,10 +369,7 @@ export function triggerConditionOf(
   const evidence: CheckInEvidence = { kind: subject.kind, status: subject.status, at: (subject.at ?? now).toISOString() };
   if (subject.kind === 'device_online') evidence.lastSeenAt = subject.lastSeenAt?.toISOString() ?? null;
   if (subject.kind === 'script_finished' || subject.kind === 'command_finished') evidence.exitCode = subject.exitCode;
-  if (subject.kind === 'script_finished' && subject.output) {
-    const clean = sanitizeUntrustedToolText(subject.output).trim();
-    if (clean !== '') evidence.outputHead = capCodePoints(clean, CHECK_IN_EVIDENCE_OUTPUT_MAX);
-  }
+  if (subject.output) Object.assign(evidence, outputEvidence(subject.output));
   return { met: true, evidence };
 }
 
@@ -320,7 +378,9 @@ export function triggerStateOf(subject: TriggerSubject | null, ceiling: GrantCei
   const gone = triggerSubjectScope(subject, ceiling);
   if (gone) return { state: 'gone', reason: gone };
   const condition = triggerConditionOf(subject!, now);
-  return condition.met ? { state: 'met', evidence: condition.evidence } : { state: 'pending', stateLine: condition.stateLine };
+  if (!condition.met) return { state: 'pending', stateLine: condition.stateLine };
+  const evidence = evidenceWithin(ceiling, subject!, condition.evidence);
+  return evidence ? { state: 'met', evidence } : { state: 'gone', reason: 'outside_ceiling' };
 }
 
 /** The live state of an event row's trigger under `ceiling`. A `time` row has no trigger. */

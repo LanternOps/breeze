@@ -46,6 +46,14 @@ describe('bulkSummary', () => {
   });
 });
 
+describe('remediateSummary held versions (#14134)', () => {
+  it('names a version hold as the skip reason, not an unknown one', () => {
+    const summary = remediateSummary({ scheduled: 2, installs: 1, alreadyQueued: [], skipped: [{ id: 'd', reason: 'held_version' }] });
+    expect(summary).toContain('1 version held');
+    expect(summary).not.toMatch(/unknown/i);
+  });
+});
+
 describe('remediateSummary (#9533)', () => {
   it('counts installs, not findings — several CVEs on a device share one install', () => {
     expect(

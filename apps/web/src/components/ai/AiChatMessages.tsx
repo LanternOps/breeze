@@ -9,11 +9,14 @@ import FlowDraftCard, { parseFlowToolResult } from "../flows/FlowDraftCard";
 import { CallerVerificationRefusal } from "../callerVerification/CallerVerificationRefusal";
 import AiApprovalDialog from "./AiApprovalDialog";
 import AiPlanReviewCard from "./AiPlanReviewCard";
+import type { ChatApprovalPolicyRefusal } from "@/lib/chatToolApproval";
 import AiPlanProgressBar from "./AiPlanProgressBar";
 import type { ActionPlanStep } from "@breeze/shared";
 import { isDocsUrl } from "@/lib/safeHref";
 import { SafeMarkdownImage } from "@/lib/safeMarkdownImage";
 import { useHelpStore } from "@/stores/helpStore";
+import { MentionLink, useChatMentions } from "./ChatMentions";
+import { rehypeMentions } from "./mentionIndex";
 import { useTranslation } from "react-i18next";
 // Single source of truth: the store owns the shape the stream writes (incl.
 // intentBacked / selfApprovalRequestId). Redeclaring it here meant both
@@ -33,6 +36,7 @@ export { pairToolResults } from "./aiChatGrouping";
 interface PendingPlan {
   planId: string;
   steps: ActionPlanStep[];
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 interface ActivePlan {
@@ -595,6 +599,7 @@ export default function AiChatMessages({
           input={pendingApproval.input}
           deviceContext={pendingApproval.deviceContext}
           ticketContext={pendingApproval.ticketContext}
+          deviceList={pendingApproval.deviceList}
           onApprove={() => onApprove(pendingApproval.executionId)}
           onReject={() => onReject(pendingApproval.executionId)}
           intentBacked={pendingApproval.intentBacked}
@@ -606,6 +611,7 @@ export default function AiChatMessages({
           scriptRunContext={pendingApproval.scriptRunContext}
           standingInstructionConflict={pendingApproval.standingInstructionConflict}
           resolution={pendingApproval.resolution}
+          policyRefusal={pendingApproval.policyRefusal}
           onIntentDecided={onIntentDecided}
         />
       )}
@@ -613,6 +619,7 @@ export default function AiChatMessages({
       {pendingPlan && onApprovePlan && (
         <AiPlanReviewCard
           steps={pendingPlan.steps}
+          policyRefusal={pendingPlan.policyRefusal}
           onApprove={() => onApprovePlan(true)}
           onReject={() => onApprovePlan(false)}
         />
@@ -657,12 +664,19 @@ export default function AiChatMessages({
 
 /** An assistant reply: prose, no avatar, no bubble (spec D2). */
 function AssistantMarkdown({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
+  const mentions = useChatMentions();
   return (
     <div className="prose prose-sm max-w-none break-words text-sm text-foreground prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-pre:my-2 prose-pre:overflow-x-auto prose-code:text-xs prose-code:before:content-none prose-code:after:content-none [&_blockquote_p:first-of-type]:before:content-none [&_blockquote_p:last-of-type]:after:content-none dark:prose-invert">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeMentions, mentions]]}
         components={{
-          a: ({ href, children }) => {
+          a: ({ href, children, node }) => {
+            // Only rehypeMentions sets this, from a name the server resolved:
+            // markdown has no way to write a data attribute.
+            const name = node?.properties["data-mention"];
+            const mention = typeof name === "string" ? mentions.byName.get(name) : undefined;
+            if (mention) return <MentionLink mention={mention} />;
             // Origin check (not a string prefix): a docs-lookalike host
             // (e.g. docs.breezermm.com.evil.com) is NOT treated as a
             // trusted in-app docs link and instead falls through to the

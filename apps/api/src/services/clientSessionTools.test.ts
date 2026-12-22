@@ -14,6 +14,7 @@ import {
   _pendingClientDeclaredCountForTests,
   type ClientToolDeclaration,
 } from './clientSessionTools';
+import { advertisedToolsOf } from './aiSdkToolArgGuard';
 import type { ActiveSession } from './streamingSessionManager';
 
 // ============================================
@@ -260,4 +261,12 @@ describe('createClientDeclaredMcpServer', () => {
       `mcp__${CLIENT_DECLARED_MCP_SERVER_NAME}__get_passages`,
     ]);
   });
+});
+
+it('reserves the proposal name for the server on new and stored declarations', () => {
+  const stored = [decl('propose_request'), decl('find_files')];
+  expect(clientToolsSchema.safeParse(stored).success).toBe(false);
+  expect(clientDeclaredToolMcpNames(stored)).toEqual(['mcp__client_tools__find_files']);
+  const server = createClientDeclaredMcpServer(stored, vi.fn<Parameters<typeof createClientDeclaredMcpServer>[1]>());
+  expect(advertisedToolsOf(server)?.map(tool => tool.name)).toEqual(['find_files']);
 });

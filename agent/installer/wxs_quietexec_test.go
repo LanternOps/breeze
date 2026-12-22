@@ -43,9 +43,12 @@ var quietExecCAs = []struct {
 // quietExecCmd returns the (still XML-escaped) command line a deferred
 // quiet-exec CA runs: the Value of the SetProperty named after the CA, which
 // MSI hands the CA as its CustomActionData.
+//
+// A SetProperty may carry a Condition after Sequence (BootstrapEnroll's
+// does, matching its action's condition).
 func quietExecCmd(t *testing.T, wxs, id string) string {
 	t.Helper()
-	re := regexp.MustCompile(`<SetProperty\s+Id="` + regexp.QuoteMeta(id) + `"\s+Value="([^"]*)"\s+Before="` + regexp.QuoteMeta(id) + `"\s+Sequence="execute"\s*/>`)
+	re := regexp.MustCompile(`<SetProperty\s+Id="` + regexp.QuoteMeta(id) + `"\s+Value="([^"]*)"\s+Before="` + regexp.QuoteMeta(id) + `"\s+Sequence="execute"(?:\s+Condition="[^"]*")?\s*/>`)
 	m := re.FindStringSubmatch(wxs)
 	if m == nil {
 		t.Fatalf(`expected <SetProperty Id=%q Value="..." Before=%q Sequence="execute" /> carrying the CA's command line`, id, id)

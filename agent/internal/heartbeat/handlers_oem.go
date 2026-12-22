@@ -5,21 +5,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"runtime"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/flashguard"
 	"github.com/breeze-rmm/agent/internal/httputil"
 	"github.com/breeze-rmm/agent/internal/oemupdates"
 	"github.com/breeze-rmm/agent/internal/oemupdates/bitlockerguard"
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/privilege"
+	"github.com/breeze-rmm/agent/internal/procident"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
 
 func init() {
 	handlerRegistry[tools.CmdOemUpdateRun] = handleOemUpdateRun
 	interruptedResultBodies[tools.CmdOemUpdateRun] = oemInterruptedResultBody
+	deferredResults[tools.CmdOemUpdateRun] = oemResultDeferred
 	handlerRegistry[tools.CmdOemUpdateRelease] = handleOemUpdateRelease
 }
 
@@ -32,12 +36,24 @@ var (
 	oemDepsFor  = productionOemDeps
 	oemStore    = oemupdates.DefaultStore
 	oemRelease  = oemupdates.Release
+	// oemProcessAlive checks a vendor process an earlier agent started; nil is
+	// procident.Alive.
+	oemProcessAlive func(procident.Ref) (bool, error)
+	// oemRecoveryGuard is the flash guard a recovered run may hold for its
+	// restart.
+	oemRecoveryGuard = func() oemupdates.FlashGuard { return flashguard.Default() }
 )
 
-// handleOemUpdateRelease hands a vendor tool's schedule back (#11065 W06). The
-// result is stdout JSON; a release that restored, or found nothing of
-// Breeze's to restore, completes (the API clears its takeover state), and
-// anything else fails so the API releases again.
+// oemRecoveryDeps are the seams recovery of an earlier process's run uses.
+func oemRecoveryDeps() oemupdates.Deps {
+	return oemupdates.Deps{Store: oemStore(), ProcessAlive: oemProcessAlive, Guard: oemRecoveryGuard()}
+}
+
+// handleOemUpdateRelease answers a vendor schedule release (#11065 W06). No
+// lane takes a schedule over any more (#12267), so on a built lane
+// oemupdates.Release answers nothing_to_restore. The result is stdout JSON; an
+// acked answer completes (the API clears any takeover state an older agent
+// reported), and anything else fails so the API releases again.
 func handleOemUpdateRelease(h *Heartbeat, cmd Command) tools.CommandResult {
 	start := time.Now()
 	raw, err := json.Marshal(cmd.Payload)
@@ -51,7 +67,7 @@ func handleOemUpdateRelease(h *Heartbeat, cmd Command) tools.CommandResult {
 	nothing := func(code string) tools.CommandResult {
 		return oemReleaseCommandResult(oemupdates.ReleaseResult{Lane: req.Lane, Outcome: oemupdates.ReleaseNothingToRestore, ErrorCode: &code}, time.Since(start).Milliseconds())
 	}
-	// Off Windows, or a lane this agent does not build: no takeover ever ran.
+	// Off Windows, or a lane this agent does not build: nothing to look at.
 	if oemGOOS != "windows" {
 		return nothing("os_not_supported")
 	}
@@ -191,6 +207,13 @@ func oemInterruptedResultBody(commandID string) (string, bool) {
 		return "", false
 	}
 	result := m.InterruptedResult()
+	if m.EndedAt == nil {
+		// A vendor tool that outlived the agent and has exited left its own
+		// report (#14541).
+		if finished, ok := oemupdates.FinishedRun(oemRecoveryDeps(), m); ok {
+			result = finished
+		}
+	}
 	if m.EndedAt != nil {
 		// The run ended; only its hand-off was lost. The outcome stands.
 		lost, ok := m.LostResult()
@@ -212,8 +235,106 @@ func recoverOemRuns() {
 	if oemGOOS != "windows" {
 		return
 	}
-	if err := oemupdates.RecoverInterrupted(oemupdates.Deps{Store: oemStore(), Clock: nil}); err != nil {
+	if err := oemupdates.RecoverInterrupted(oemRecoveryDeps()); err != nil {
 		log.Warn("could not close an interrupted vendor update run", "error", err.Error())
+	}
+}
+
+// oemResultDeferred holds an oem_update_run's journal entry while the vendor
+// tool its run started still runs outside the agent (#14541), or while the
+// marker that would say so cannot be read: the orphan watch reads it again and
+// reports the run then (#14818).
+func oemResultDeferred(commandID string) bool {
+	m, err := oemupdates.ReadMarker(oemStore())
+	switch {
+	case err == nil:
+		return m.EndedAt == nil && m.CommandID == commandID && oemupdates.OrphanStillRunning(oemRecoveryDeps(), m)
+	case errors.Is(err, fs.ErrNotExist):
+		return false
+	}
+	log.Warn("vendor update run marker unreadable at start", "commandId", commandID, "error", err.Error())
+	return !errors.Is(err, oemupdates.ErrMarkerCorrupt)
+}
+
+// oemOrphanWatchTick is how often the agent looks at a vendor tool that
+// outlived the previous agent process. One process lookup.
+const oemOrphanWatchTick = 15 * time.Second
+
+// watchOrphanedOemRuns reports a run whose vendor tool outlived the previous
+// agent process once the tool exits, and closes its marker. Until then new runs
+// are refused (vendor_tool_still_running).
+func (h *Heartbeat) watchOrphanedOemRuns() {
+	if oemGOOS != "windows" {
+		return
+	}
+	ticker := time.NewTicker(oemOrphanWatchTick)
+	defer ticker.Stop()
+	watchOrphanedOemRun(h.stopChan, ticker.C, h.commandJournal, h.backupOutbox, h.flushOutboxIfConnected)
+}
+
+// watchOrphanedOemRun queues the result of the run a previous process left in
+// outbox, once nothing of it runs any more, then calls deliver.
+func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *backupResultOutbox, deliver func()) {
+	// Only the run a previous process left: once it is handled, or the marker
+	// names another run, the watch is over. A first read that fails for a
+	// moment is tried again.
+	var first oemupdates.Marker
+	for {
+		m, err := oemupdates.ReadMarker(oemStore())
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if err == nil {
+			first = m
+			break
+		}
+		log.Warn("vendor update run marker unreadable at start; the watch for an orphaned vendor tool tries again", "error", err.Error())
+		select {
+		case <-stop:
+			return
+		case <-tick:
+		}
+	}
+	if first.EndedAt != nil {
+		// Closed before the watch began: report it if the journal still holds it.
+		reportClosedOrphan(j, outbox)
+		deliver()
+		return
+	}
+	if first.FromThisProcess() {
+		return
+	}
+	target := first.CommandID
+	reported, warned := false, false
+	for {
+		m, err := oemupdates.ReadMarker(oemStore())
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return
+		case err != nil:
+			// Unreadable for now (a scanner holding the file): look again.
+			log.Warn("vendor update run marker unreadable; the watch for an orphaned vendor tool keeps trying", "error", err.Error())
+		case m.CommandID != target || m.EndedAt != nil:
+			return
+		case !oemupdates.OrphanStillRunning(oemRecoveryDeps(), m):
+			// Report from the open marker, then close it. Closing can fail and be
+			// tried again after the run was reported.
+			reported = reported || j.RecoverOne(target, outbox)
+			if !reported && !warned {
+				warned = true
+				log.Warn("an interrupted vendor run was not reported: it was reported before, or its result could not be stored and the next start tries again", "commandId", target)
+			}
+			recoverOemRuns()
+			deliver()
+			if _, stillOpen := oemupdates.ReadInterruptedMarker(oemStore()); !stillOpen {
+				return
+			}
+		}
+		select {
+		case <-stop:
+			return
+		case <-tick:
+		}
 	}
 }
 
@@ -295,8 +416,9 @@ func (h *Heartbeat) putOemVerification(v oemupdates.Verification) error {
 	}
 	url := h.agentRouteURL("oem-updates/verification")
 	if !h.loopReady(http.MethodPut, url) {
-		// Deferred by a server Retry-After: transient, kept for a later try.
-		return errors.New("verification route deferred by server Retry-After")
+		// Deferred by a server Retry-After, or refused while parked (#8318
+		// D-1a): transient, kept for a later try.
+		return errors.New("verification route not sent: " + h.loopRefusalReason())
 	}
 	headers := http.Header{
 		"Content-Type":  {"application/json"},
@@ -321,4 +443,22 @@ func (h *Heartbeat) putOemVerification(v oemupdates.Verification) error {
 	default:
 		return fmt.Errorf("verification: http %d", resp.StatusCode)
 	}
+}
+
+// recoverOemRunsAtStart closes the previous process's run marker, then reports
+// a run whose result the journal deferred but whose marker is now closed: its
+// vendor tool exited between the journal's pass and this one (#14541). The
+// recorded outcome is reported now, not at the next start. RecoverOne is a
+// no-op when the entry is gone.
+func recoverOemRunsAtStart(j *commandJournal, outbox *backupResultOutbox) {
+	recoverOemRuns()
+	reportClosedOrphan(j, outbox)
+}
+
+func reportClosedOrphan(j *commandJournal, outbox *backupResultOutbox) {
+	m, err := oemupdates.ReadMarker(oemStore())
+	if err != nil || m.EndedAt == nil || m.FromThisProcess() {
+		return
+	}
+	j.RecoverOne(m.CommandID, outbox)
 }

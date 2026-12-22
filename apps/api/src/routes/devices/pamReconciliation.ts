@@ -14,6 +14,7 @@ import { assertDeviceExecuteAllowed, TrustDeniedError } from '../../services/par
 import { trustDenyBody } from '../../services/partnerTrust';
 import { ParkedDeviceCommandRefusedError } from '../../services/unassignedPool/deliveryEligibility';
 import { canAccessDeviceSite, getDeviceWithOrgCheck } from './helpers';
+import { TenantInactiveCommandRefusedError } from '../../services/tenantWorkEligibility';
 
 export const pamReconciliationRoutes = new Hono();
 
@@ -71,7 +72,7 @@ pamReconciliationRoutes.post(
         return { kind: 'queued' as const, command };
       });
     } catch (error) {
-      if (error instanceof ParkedDeviceCommandRefusedError) {
+      if (error instanceof ParkedDeviceCommandRefusedError || error instanceof TenantInactiveCommandRefusedError) {
         return c.json({ error: error.message, code: error.code }, 409);
       }
       if (error instanceof TrustDeniedError) {

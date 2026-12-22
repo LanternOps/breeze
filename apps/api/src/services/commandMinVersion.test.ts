@@ -5,7 +5,7 @@ import {
   ENDPOINT_MESSAGING_MIN_AGENT_VERSION,
 } from '@breeze/shared';
 import {
-  COMMAND_MIN_AGENT_VERSION, GUARDED_DISCOVERY_MIN_AGENT_VERSION, agentSupportsChat, agentSupportsGuardedCommand,
+  COMMAND_MIN_AGENT_VERSION, GUARDED_DISCOVERY_MIN_AGENT_VERSION, agentSupportsGuardedCommand,
   agentSupportsMessaging, agentSupportsRetract,
 } from './commandMinVersion';
 
@@ -30,10 +30,6 @@ describe('agentSupportsMessaging (#8293 W1 version gate)', () => {
 
   it('gates endpoint chat on its own shared value, failing closed (#8743)', () => {
     expect(COMMAND_MIN_AGENT_VERSION.chat).toBe(ENDPOINT_CHAT_MIN_AGENT_VERSION);
-    expect(agentSupportsChat(null)).toBe(false);
-    expect(agentSupportsChat('not-a-version')).toBe(false);
-    expect(agentSupportsChat('0.123.0')).toBe(false);
-    expect(agentSupportsChat(ENDPOINT_CHAT_MIN_AGENT_VERSION)).toBe(true);
   });
 
   it('gates the guarded discovery scan at the 999.0.0 placeholder (W03c sets the release)', () => {

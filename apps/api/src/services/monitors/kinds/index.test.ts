@@ -37,11 +37,13 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   time_sync: { findings: ['sync_stale'], consecutiveSnapshots: 2 },
   // W06 (workload inventory image currency).
   container_image_currency: { minDaysBehind: 7 },
+  // Disk space over time (#13090).
+  disk_runway: { withinDays: 30 },
 };
 
 describe('monitor kind registry (#5289)', () => {
-  it('ships twenty-two kinds with hardware health, time sync and container image currency', () => {
-    expect(MONITOR_KINDS).toHaveLength(22);
+  it('ships twenty-three kinds with hardware health, time sync, container image currency and disk runway', () => {
+    expect(MONITOR_KINDS).toHaveLength(23);
   });
 
   it('has a spec for every kind and every compiled condition validates against alertConditions', () => {

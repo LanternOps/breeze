@@ -44,6 +44,9 @@ export const MONITOR_KINDS = [
   // W06 (workload inventory, #8195): root-only, server-evaluated from the
   // upstream_* columns the image-currency pass writes on device_workloads.
   'container_image_currency',
+  // Disk space over time (#13090): root-only, server-evaluated from the stored
+  // nightly volume forecast on device_volumes.
+  'disk_runway',
 ] as const;
 export type MonitorKind = (typeof MONITOR_KINDS)[number];
 export const monitorKindSchema = z.enum(MONITOR_KINDS);
@@ -264,6 +267,13 @@ const leafConditionSchemas = {
   container_image_currency: z
     .object({
       minDaysBehind: z.number().int().min(0).max(365).default(7),
+    })
+    .strict(),
+  // One subject per volume; breaching when a growing forecast built from
+  // recorded days only is projected to fill within `withinDays` days (#13090).
+  disk_runway: z
+    .object({
+      withinDays: z.number().int().min(1).max(365).default(30),
     })
     .strict(),
 } satisfies Record<Exclude<MonitorKind, 'composite'>, z.ZodTypeAny>;

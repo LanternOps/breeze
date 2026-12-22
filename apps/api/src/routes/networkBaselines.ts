@@ -11,7 +11,7 @@ import {
   type NetworkBaselineScanSchedule
 } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { enqueueBaselineScan } from '../jobs/networkBaselineWorker';
+import { runManualBaselineScan } from '../jobs/networkBaselineWorker';
 import {
   normalizeBaselineAlertSettings,
   normalizeBaselineScanSchedule
@@ -537,12 +537,14 @@ networkBaselineRoutes.post(
       return c.json({ error: 'Background job service unavailable. Redis is required.' }, 503);
     }
 
-    const queueJobId = await enqueueBaselineScan(
-      baseline.id,
-      baseline.orgId,
-      baseline.siteId,
-      baseline.subnet
-    );
+    // The request dispatches the scan itself, in its own authorized DB
+    // context: it writes the discovery job row and enqueues the agent dispatch
+    // after commit. No interactive-scan payload is queued for a worker to trust.
+    const dispatched = await runManualBaselineScan(baseline.id);
+    if (!dispatched.queued || !dispatched.discoveryJobId) {
+      return c.json({ error: 'Baseline not found' }, 404);
+    }
+    const discoveryJobId = dispatched.discoveryJobId;
 
     writeRouteAudit(c, {
       orgId: baseline.orgId,
@@ -550,13 +552,16 @@ networkBaselineRoutes.post(
       resourceType: 'network_baseline',
       resourceId: baseline.id,
       resourceName: baseline.subnet,
-      details: { queueJobId }
+      // queueJobId is the key earlier entries used; kept for audit filters.
+      details: { discoveryJobId, queueJobId: discoveryJobId }
     });
 
     return c.json({
       success: true,
       baselineId: baseline.id,
-      queueJobId
+      discoveryJobId,
+      // Kept for existing clients, which display it as the scan's reference.
+      queueJobId: discoveryJobId
     });
   }
 );

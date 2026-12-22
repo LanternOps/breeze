@@ -13,6 +13,7 @@ import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode, UnofficialStatusCode } from 'hono/utils/http-status';
 import { getCookie, generateCookie } from 'hono/cookie';
 import { randomBytes } from 'node:crypto';
+import { isForAnotherSlot } from '../middleware/apiSlotRouting';
 import { consumeWsTicket } from '../services/remoteSessionAuth';
 import { getTrustedClientIp } from '../services/clientIp';
 import { isTunnelOriginEnabledForOrg } from '../services/tunnelOriginOptIn';
@@ -30,10 +31,16 @@ import {
   type TunnelDispatchOutcome,
 } from './tunnelHttpCore';
 import { TUNNEL_ENTER_PATH, admitTunnelHostRequest, isReservedTunnelPath } from './tunnelHostAdmission';
+import { isNullBodyStatus } from './tunnelDeviceResponse';
 import {
   TUNNEL_FRAME_COOKIE, TUNNEL_TAB_COOKIE, buildHostModeResponseHeaders, buildHostModeUpstreamHeaders, hostModeCsp,
 } from './tunnelHostHeaders';
-import { rewriteTunnelCss, rewriteTunnelHtml } from './tunnelHttpRewrite';
+import {
+  TUNNEL_REWRITE_STATUS_HEADER,
+  noteTunnelRewriteOversize,
+  rewriteTunnelBody,
+  tunnelRewriteRefusalMessage,
+} from './tunnelHttpRewriteBody';
 
 /** postMessage type the bootstrap page sends the app when the iframe cannot work (W03 consumes it). */
 export const TUNNEL_COOKIE_BLOCKED_MESSAGE_TYPE = 'breeze-tunnel-cookie-blocked';
@@ -139,6 +146,10 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
   }
 
   const consumed = await consumeWsTicket(ticket, { ip: getTrustedClientIp(c), userAgent: c.req.header('user-agent') ?? '' });
+  if (!consumed.ok && consumed.reason === 'owner_unavailable') {
+    recordTunnelHttpOutcome('host', 'owner_unavailable');
+    return c.text('Service unavailable', 503);
+  }
   if (!consumed.ok || consumed.sessionId !== tunnelId || consumed.sessionType !== 'tunnel-http') return authFailed(c);
 
   const liveAuthority = await authorizeTunnelContinuation(tunnelId, consumed.userId);
@@ -167,16 +178,21 @@ async function handleEnter(c: Context, tunnelId: string, frameAncestor: string):
 function isServableStatus(status: unknown): status is number {
   return typeof status === 'number' && Number.isInteger(status) && status >= 200 && status <= 599;
 }
-const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 /** Logged status for a request whose client left before it was served (nginx's convention). */
 const CLIENT_CLOSED_REQUEST = 499 as UnofficialStatusCode;
 
 tunnelHostRoutes.all('*', async (c) => {
   const config = getTunnelOriginConfig();
   if (!config) return c.text('Not found', 404);
-  const tunnelId = matchTunnelHost(c.req.header('host'), config);
-  if (!tunnelId) return c.text('Not found', 404);
-  const tunnelOrigin = buildTunnelOrigin(config, tunnelId);
+  const host = matchTunnelHost(c.req.header('host'), config);
+  if (!host) return c.text('Not found', 404);
+  // This surface ends before the API's own slot check (index.ts).
+  if (isForAnotherSlot(c)) {
+    recordTunnelHttpOutcome('host', 'host_rejected');
+    return c.text('Please try again', 409);
+  }
+  const { tunnelId } = host;
+  const tunnelOrigin = buildTunnelOrigin(config, tunnelId, host.slot);
   const url = new URL(c.req.url);
 
   const admission = admitTunnelHostRequest({
@@ -273,12 +289,14 @@ tunnelHostRoutes.all('*', async (c) => {
   // Sliding refresh: appended after the device's own (already filtered) cookies.
   headers.append('set-cookie', await proxyAuthCookie(auth.userId, tunnelId, auth.context));
 
-  if (NULL_BODY_STATUSES.has(upstream.status)) {
+  if (isNullBodyStatus(upstream.status)) {
     headers.delete('content-encoding');
     recordTunnelHttpOutcome('host', 'proxied');
     return new Response(null, { status: upstream.status, headers });
   }
 
+  // Only this route says whether the body was rewritten.
+  headers.delete(TUNNEL_REWRITE_STATUS_HEADER);
   let body: Buffer | string = Buffer.from(upstream.bodyB64 ?? '', 'base64');
   const lowered = contentType.toLowerCase();
   const isHtml = lowered.includes('text/html');
@@ -292,11 +310,21 @@ tunnelHostRoutes.all('*', async (c) => {
     if (decoded.decoded) {
       // Host mode: the device owns the origin; only absolute device-origin URLs are mapped.
       const options = { basePath: '/', targetOrigin };
-      body = isHtml
-        ? rewriteTunnelHtml(decoded.body.toString('utf8'), options, { injectBase: false })
-        : rewriteTunnelCss(decoded.body.toString('utf8'), options);
-      headers.delete('content-encoding');
-      headers.set('content-length', String(Buffer.byteLength(body)));
+      const rewrite = rewriteTunnelBody(decoded.body, isHtml ? 'html' : 'css', options, { injectBase: false });
+      if (rewrite.action === 'rewritten') {
+        body = rewrite.body;
+        headers.delete('content-encoding');
+        headers.set('content-length', String(Buffer.byteLength(body)));
+      } else {
+        // Above the rewrite size bound: the original bytes and encoding go out
+        // unchanged (passthrough), or the request is refused.
+        const status = noteTunnelRewriteOversize('host', tunnelId, rewrite);
+        if (rewrite.action === 'refuse') {
+          recordTunnelHttpOutcome('host', 'dispatch_failed');
+          return c.text(tunnelRewriteRefusalMessage(rewrite), 502, { [TUNNEL_REWRITE_STATUS_HEADER]: status });
+        }
+        headers.set(TUNNEL_REWRITE_STATUS_HEADER, status);
+      }
     }
   }
   recordTunnelHttpOutcome('host', 'proxied');

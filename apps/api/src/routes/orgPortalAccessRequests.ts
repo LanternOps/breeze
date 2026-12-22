@@ -6,7 +6,8 @@ import { zValidator } from '../lib/validation';
 import { db, runOutsideDbContext, withDbTransaction } from '../db';
 import { organizations, partners } from '../db/schema';
 import { requireMfa, requirePartner, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { ContactReceivesScheduledReportsError } from '../services/contacts/reportRecipientAddress';
 import { writeRouteAudit } from '../services/auditEvents';
 import { safeErrorMessage } from '../services/aiModels/safeDbError';
 import { getEmailService } from '../services/email';
@@ -27,7 +28,7 @@ import {
 import { emailDomainOf } from '../services/portalSelfRegistration/emailDomain';
 import type { PortalAccessRequestSource } from '../db/schema';
 import { PortalAccountTransitionError } from '../services/portalAccountState';
-import { resolveAccessibleOrg } from './orgPortalSettings';
+import { resolveAccessibleOrg, resolveWritableOrg } from './orgPortalSettings';
 import { issueAndSendInvite } from './orgPortalUsers';
 import { buildPortalUrl } from './portal/helpers';
 
@@ -111,6 +112,11 @@ function decisionRefusal(err: unknown): DecisionRefusal | null {
   }
   if (err instanceof PortalAccountTransitionError) {
     return { status: err.httpStatus, body: { error: err.message, code: err.code } };
+  }
+  // The contact link would add the address to a scheduled report the approver
+  // may not send it (report export permission + MFA, and access covering it).
+  if (err instanceof ContactReceivesScheduledReportsError) {
+    return { status: 403, body: { error: err.message, code: err.code } };
   }
   return null;
 }
@@ -315,10 +321,12 @@ export function registerOrgPortalAccessRequestRoutes(orgRoutes: Hono): void {
     zValidator('param', orgParamSchema),
     zValidator('json', decidePortalAccessRequestsSchema),
     async (c) => {
-      const org = await resolveAccessibleOrg(c);
+      const { requestIds, decision } = c.req.valid('json');
+      // Approving grants portal sign-in, so it refuses a Breeze-managed org
+      // (409); denying removes and stays allowed.
+      const org = decision === 'approve' ? await resolveWritableOrg(c) : await resolveAccessibleOrg(c);
       if (org instanceof Response) return org;
       const auth = c.get('auth') as AuthContext;
-      const { requestIds, decision } = c.req.valid('json');
 
       // Lock order. Each decision takes `SELECT … FOR UPDATE` on its request
       // row and holds it until the request transaction commits, so two
@@ -343,10 +351,12 @@ export function registerOrgPortalAccessRequestRoutes(orgRoutes: Hono): void {
       let unexpectedFailure = false;
       for (const requestId of order) {
         const input = { orgId: org.id, requestId, deciderUserId: auth.user.id };
+        // The approver's own authority judges the contact link an approval makes.
+        const reportRecipientAuthority = { auth, permissions: c.get('permissions') as UserPermissions | undefined };
         try {
           if (decision === 'approve') {
             const domainFacts = await approvalDomainFacts(org.id, requestId);
-            decided.push({ kind: 'approve', requestId, result: await approvePortalAccessRequest({ ...input, ...domainFacts }) });
+            decided.push({ kind: 'approve', requestId, result: await approvePortalAccessRequest({ ...input, ...domainFacts, reportRecipientAuthority }) });
             results.set(requestId, 'approved');
           } else {
             decided.push({ kind: 'deny', requestId, result: await denyPortalAccessRequest(input) });
@@ -395,7 +405,8 @@ export function registerOrgPortalAccessRequestRoutes(orgRoutes: Hono): void {
     requireMfa(),
     zValidator('param', requestParamSchema),
     async (c) => {
-      const org = await resolveAccessibleOrg(c);
+      // Approving grants portal sign-in: refuses a Breeze-managed org (409).
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
       const auth = c.get('auth') as AuthContext;
       const { requestId } = c.req.valid('param');
@@ -403,7 +414,14 @@ export function registerOrgPortalAccessRequestRoutes(orgRoutes: Hono): void {
       let result: ApprovePortalAccessRequestResult;
       try {
         const domainFacts = await approvalDomainFacts(org.id, requestId);
-        result = await approvePortalAccessRequest({ orgId: org.id, requestId, deciderUserId: auth.user.id, ...domainFacts });
+        result = await approvePortalAccessRequest({
+          orgId: org.id,
+          requestId,
+          deciderUserId: auth.user.id,
+          ...domainFacts,
+          // The approver's own authority judges the contact link an approval makes.
+          reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
+        });
       } catch (err) {
         const refusal = decisionRefusal(err);
         // Anything else is a 500 with nothing committed: the service's

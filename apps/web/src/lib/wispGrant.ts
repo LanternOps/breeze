@@ -1,7 +1,13 @@
 // Wisp W04 (web): grant handshake + thread read shared by the step-up modal
 // (create / refresh) and the thread header. Server contracts: W02
 // `routes/wisp.ts` (grants) and W04a `routes/wispThreads.ts` (thread).
-import type { WispFirstLookState } from '@breeze/shared';
+import {
+  ASSESSMENT_AUTONOMY_LEVELS,
+  ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  toAssessmentAutonomyLevel,
+  type AssessmentAutonomyLevel,
+  type WispFirstLookState,
+} from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import type { WispGrantStatus, WispState } from '../stores/aiStore';
 import { extractApiError } from './apiError';
@@ -39,11 +45,14 @@ export async function mintWispGrantStepUp(input: {
   reauth: StepUpReauth;
   refreshGrantId?: string;
   unattendedReads?: boolean;
+  /** W03b: raising the level; it is in the previewed snapshot and so in the hash the proof is bound to. */
+  assessmentAutonomy?: 'act_within_policy';
 }): Promise<string> {
   const params = new URLSearchParams();
   if (input.orgId) params.set('orgId', input.orgId);
   if (input.refreshGrantId) params.set('grantId', input.refreshGrantId);
   if (input.unattendedReads) params.set('unattendedReads', 'true');
+  if (input.assessmentAutonomy) params.set('assessmentAutonomy', input.assessmentAutonomy);
   const query = params.size > 0 ? `?${params.toString()}` : '';
   // The URL owns the scope: a partner-wide preview (no orgId) must not pick up
   // the switcher's ambient `?orgId=`, or the step-up is minted against an
@@ -73,6 +82,18 @@ export function detectBrowserTimezone(): string | null {
     console.warn('[wispGrant] the browser reported no time zone', err);
     return null;
   }
+}
+
+const LEVELS: ReadonlySet<unknown> = new Set(ASSESSMENT_AUTONOMY_LEVELS);
+
+/**
+ * W03b: the levels the server offers this grant's owner now. Absent or not an
+ * array (an older API) reads as the levels that need no step-up; a value this
+ * build does not know is dropped, so nothing unknown is ever selectable.
+ */
+export function selectableLevelsFromGrant(raw: unknown): AssessmentAutonomyLevel[] {
+  if (!Array.isArray(raw)) return [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS];
+  return raw.filter((level): level is AssessmentAutonomyLevel => LEVELS.has(level));
 }
 
 const STATUSES: ReadonlySet<string> = new Set<WispGrantStatus>(['active', 'paused', 'revoked', 'expired']);
@@ -132,6 +153,12 @@ export function wispStateFromThread(body: unknown): NonNullable<WispState> | nul
     unattendedReads: grant?.unattendedReads === true,
     // #10390: off unless the server says literally true.
     summaryRefine: grant?.summaryRefine === true,
+    // #12956: the live level. An older payload without the key means the column
+    // default, Ask first; a value outside the four levels reads as the lowest,
+    // never higher (the server's own rule).
+    assessmentAutonomy: grant && 'assessmentAutonomy' in grant ? toAssessmentAutonomyLevel(grant.assessmentAutonomy) : 'ask',
+    // W03b: what the server lets the owner choose now; the level control offers nothing else.
+    assessmentAutonomySelectable: selectableLevelsFromGrant(grant?.assessmentAutonomySelectable),
     // #11672: the session a surface entering Wisp resumes when it is still live.
     lastSessionId: str(thread?.lastSessionId) || null,
   };

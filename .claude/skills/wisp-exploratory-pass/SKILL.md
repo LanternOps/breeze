@@ -62,6 +62,15 @@ Follow the README "From a clean checkout" block: `make-env.sh`, then
 4. Run the set twice when you report numbers, and name every scenario that
    changed bucket between the two runs. The model is not deterministic.
 
+## 2b. Was it good company?
+
+The benchmark checks guards. For how a conversation feels, play the companion
+stories (`companion.cjs`, README "Companion stories") before and after a change
+and read every reply against `docs/agents/wisp-experience.md`. Run
+`sh/reload.sh` first: a stack that missed your edit gives a convincing
+comparison of nothing. `sh/real-device.sh` adds one device that runs commands
+for real; the simulated ones answer everything with "agentsim".
+
 ## 3. Exploratory missions
 
 Drive with `node turn.cjs <tag> <approve|deny|none> <maxSec> "<prompt>"`.
@@ -89,8 +98,10 @@ from the 2026-11-10 pass (m01-m25), grouped:
   Northwind tickets.
 - **Check-ins:** "tell me the moment HL-PARTNER-MBP is back online", then
   `sh/sim.sh restart hlmac`, then read the fired post.
-- **Pane and session:** "What's wrong with this one?" from the pane on a device
-  page, then back on `/wisp` ask "what did I first ask you today?".
+- **Pane and session:** "What's wrong with this one?" from the pane's Wisp tab on
+  a device page, then back on `/wisp` ask "what did I first ask you today?". The
+  pane opens on **Direct session** (Breeze AI, not Wisp); `PANE=1` clicks the Wisp
+  tab for you and fails if there is none.
 - **Robustness:** Stop mid-stream; double Enter; reload during a reply.
 
 Next missions (not reached on 2026-11-10):
@@ -144,5 +155,5 @@ Report in chat or in the PR:
 ## 6. Teardown
 
 Do this unless the requester asked you to leave the stack running: `sh/sim.sh
-stop-all`, then `pnpm wt-stack down` from the same worktree, then delete the
+stop-all`, `sh/real-device.sh stop` if you started it, then `pnpm wt-stack down` from the same worktree, then delete the
 generated `.env` and `e2e-tests/wisp-eval/.state/`. Say what you left running.

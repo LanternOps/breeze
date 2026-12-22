@@ -8,6 +8,8 @@ use tauri_plugin_updater::UpdaterExt;
 use url::Url;
 
 mod dev_build;
+mod first_use_prompt;
+mod known_servers;
 #[cfg(any(target_os = "linux", test))]
 mod linux_desktop_entry;
 #[cfg(any(target_os = "linux", test))]
@@ -361,8 +363,9 @@ fn run_best_effort(program: &str, args: &[&std::ffi::OsStr]) {
 
 /// Windows (and every other non-macOS, non-Linux target) self-registers nothing
 /// at runtime. The `breeze` scheme declared in `tauri.conf.json`
-/// (`plugins.deep-link.desktop.schemes`) is baked into the bundler's stock WiX
-/// template, which writes `HKLM\Software\Classes\breeze` at MSI install time.
+/// (`plugins.deep-link.desktop.schemes`) is baked into the WiX template
+/// (`wix/main.wxs`), which writes `HKLM\Software\Classes\breeze` at MSI install
+/// time with the long executable path (#12217).
 /// The source of truth is that config array — not this file, and not
 /// tauri-plugin-deep-link's unused HKCU `register()`.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -479,24 +482,11 @@ fn lock_or_recover<'a, T>(mutex: &'a Mutex<T>, name: &str) -> MutexGuard<'a, T> 
     }
 }
 
-fn is_localhost(host: &str) -> bool {
-    matches!(
-        host.to_ascii_lowercase().as_str(),
-        "localhost" | "127.0.0.1" | "::1" | "[::1]"
-    )
-}
-
-fn validate_api_url(raw: &str) -> Result<(), String> {
+fn validate_api_url(raw: &str) -> Result<known_servers::ServerOrigin, String> {
     if raw.is_empty() || raw.len() > MAX_API_PARAM_BYTES {
         return Err("api parameter is missing or too large".to_string());
     }
-
-    let api = Url::parse(raw).map_err(|_| "api parameter is not a valid URL".to_string())?;
-    match api.scheme() {
-        "https" => Ok(()),
-        "http" if api.host_str().is_some_and(is_localhost) => Ok(()),
-        _ => Err("api parameter must use https, except localhost development URLs".to_string()),
-    }
+    known_servers::api_origin(raw)
 }
 
 fn require_param(parsed: &Url, name: &str, max_bytes: usize) -> Result<String, String> {
@@ -533,27 +523,116 @@ fn parse_breeze_deep_link(url: &str) -> Result<Url, String> {
 }
 
 fn validate_deep_link(url: &str) -> Result<String, String> {
+    validate_deep_link_with_origin(url).map(|(url, _)| url)
+}
+
+/// A valid link, trimmed, and the origin of the server it connects to.
+fn validate_deep_link_with_origin(
+    url: &str,
+) -> Result<(String, known_servers::ServerOrigin), String> {
     let parsed = parse_breeze_deep_link(url)?;
     let path = parsed.path().trim_matches('/');
 
-    match path {
+    let origin = match path {
         "" | "connect" => {
             require_param(&parsed, "session", MAX_ID_PARAM_BYTES)?;
             require_param(&parsed, "code", MAX_CODE_PARAM_BYTES)?;
             let api = require_param(&parsed, "api", MAX_API_PARAM_BYTES)?;
-            validate_api_url(&api)?;
+            validate_api_url(&api)?
         }
         "vnc" => {
             require_param(&parsed, "tunnel", MAX_ID_PARAM_BYTES)?;
             require_param(&parsed, "device", MAX_ID_PARAM_BYTES)?;
             require_param(&parsed, "code", MAX_CODE_PARAM_BYTES)?;
             let api = require_param(&parsed, "api", MAX_API_PARAM_BYTES)?;
-            validate_api_url(&api)?;
+            validate_api_url(&api)?
         }
         _ => return Err("deep link path is not supported".to_string()),
+    };
+
+    Ok((url.trim().to_string(), origin))
+}
+
+/// The servers this viewer may connect to, and the open first-connection
+/// question if any (`known_servers`).
+struct FirstUseState {
+    servers: std::sync::Arc<known_servers::KnownServers>,
+    gate: std::sync::Arc<known_servers::FirstUseGate>,
+}
+
+/// True while the user is being asked about a first connection.
+fn first_use_question_open(app: &tauri::AppHandle) -> bool {
+    app.try_state::<FirstUseState>()
+        .is_some_and(|state| state.gate.is_asking())
+}
+
+/// Opens a session window for `url` if its server is known. For a server this
+/// computer has not connected to before, the user is asked first, and nothing
+/// is opened (so nothing is sent to that server) unless they allow it.
+///
+/// Returns whether something is on screen or about to be: a session window,
+/// or the question.
+fn open_session_window_if_allowed(app: &tauri::AppHandle, url: String) -> bool {
+    let (url, origin) = match validate_deep_link_with_origin(&url) {
+        Ok(checked) => checked,
+        Err(err) => {
+            eprintln!("Rejected invalid deep link: {}", err);
+            return false;
+        }
+    };
+    let Some(state) = app.try_state::<FirstUseState>() else {
+        eprintln!("Known-server list unavailable; not opening the deep link");
+        return false;
+    };
+
+    // A known server opens exactly as before, here and now.
+    if state.servers.contains(&origin) {
+        return create_session_window(app, url);
     }
 
-    Ok(url.trim().to_string())
+    let proceed = {
+        let app = app.clone();
+        move || {
+            let h = app.clone();
+            let ran = app.run_on_main_thread(move || {
+                if !create_session_window(&h, url) && active_session_window_count(&h) == 0 {
+                    show_idle_window(&h);
+                }
+            });
+            if let Err(err) = ran {
+                eprintln!("Could not open the session window: {err}");
+            }
+        }
+    };
+    let declined = {
+        let app = app.clone();
+        move || {
+            let h = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                // Cancelled with nothing else open (a cold start): show the
+                // idle card rather than run invisibly.
+                if active_session_window_count(&h) == 0 {
+                    show_idle_window(&h);
+                }
+            });
+        }
+    };
+
+    match state.gate.admit(
+        &state.servers,
+        origin,
+        |origin, answer| first_use_prompt::ask(app, &origin, answer),
+        proceed,
+        declined,
+    ) {
+        // Known (allowed a moment ago) or being asked: a window or the
+        // question is coming.
+        known_servers::Admission::Known | known_servers::Admission::AskingUser => true,
+        known_servers::Admission::AlreadyAsking => {
+            eprintln!("A first-connection question is already open; ignoring this deep link");
+            true
+        }
+    }
 }
 
 /// Pick the first `breeze:`-scheme argument out of a process argv.
@@ -655,6 +734,77 @@ fn pending_window_for(url: &str, pending: &HashMap<String, String>) -> Option<St
         .map(|(label, _)| label.clone())
         // HashMap order is arbitrary; pick deterministically.
         .min()
+}
+
+/// Percent-decoded value of `name` in a breeze:// link's query string.
+fn link_param(url: &str, name: &str) -> Option<String> {
+    parse_breeze_deep_link(url)
+        .ok()?
+        .query_pairs()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.into_owned())
+}
+
+/// #12217: the session a discarded connect link created, unless the existing
+/// window already shows it (`shown`): that is the same link clicked again.
+/// Only when the link names the API the window registered (`window_api`): the
+/// requests go there, never to a host the link alone chose.
+fn unopened_session(
+    url: &str,
+    shown: &[String],
+    window_api: Option<&str>,
+) -> Option<session_end::UnopenedSession> {
+    let path = parse_breeze_deep_link(url)
+        .ok()?
+        .path()
+        .trim_matches('/')
+        .to_string();
+    if !matches!(path.as_str(), "" | "connect") {
+        return None;
+    }
+    let window_api = window_api?;
+    let link_origin = known_servers::api_origin(&link_param(url, "api")?).ok()?;
+    if known_servers::api_origin(window_api).ok()? != link_origin {
+        return None;
+    }
+    let session_id = link_param(url, "session").filter(|id| !shown.contains(id))?;
+    Some(session_end::UnopenedSession {
+        api_url: window_api.to_string(),
+        session_id,
+        code: link_param(url, "code")?,
+    })
+}
+
+/// A link for a device that `label` already shows only focuses that window.
+/// End the session the console created for the link, so it does not sit
+/// `pending` until it times out (#12217).
+fn end_discarded_session(app: &tauri::AppHandle, url: &str, label: &str) {
+    let mut shown: Vec<String> = app
+        .try_state::<SessionMap>()
+        .map(|sessions| {
+            lock_or_recover(&sessions.0, "session_map")
+                .iter()
+                .filter(|(_, entry)| entry.window_label == label)
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(state) = app.try_state::<DeepLinkState>() {
+        let links = lock_or_recover(&state.0, "deep_link_state");
+        shown.extend(
+            links
+                .get(label)
+                .and_then(|pending| link_param(pending, "session")),
+        );
+    }
+    let window_api = app
+        .try_state::<session_end::SessionEndState>()
+        .and_then(|state| state.armed_api_url(label));
+    if let Some(session) = unopened_session(url, &shown, window_api.as_deref()) {
+        tauri::async_runtime::spawn(async move {
+            session_end::end_unopened(&session).await;
+        });
+    }
 }
 
 /// Called by the frontend to poll for a pending deep link URL.
@@ -873,7 +1023,12 @@ fn apply_pending_update(
     // so emit a labelled "Installing" first — the exit is then a known step,
     // not a silent crash. (macOS/Linux swap in place and emit "Restarting" below.)
     #[cfg(target_os = "windows")]
-    emit_update_status(&app, UpdateStatus::Installing { version: version.clone() });
+    emit_update_status(
+        &app,
+        UpdateStatus::Installing {
+            version: version.clone(),
+        },
+    );
 
     if let Err(e) = update.install(bytes) {
         let stage = classify_update_error(UpdateStep::Install, &e);
@@ -952,6 +1107,7 @@ fn focus_any_session_window(app: &tauri::AppHandle) {
 /// Route an incoming deep link URL to the appropriate window.
 ///
 /// - If the session is already active in a window, focus that window.
+/// - If the device is, focus its window and end the link's unused session.
 /// - Otherwise, create a new session window for it.
 fn route_deep_link(app: &tauri::AppHandle, url: String) {
     let url = match validate_deep_link(&url) {
@@ -979,6 +1135,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
                 if let Err(err) = window.set_focus() {
                     eprintln!("Failed to focus existing device window {}: {}", label, err);
                 }
+                end_discarded_session(app, &url, &label);
                 return;
             }
         }
@@ -996,6 +1153,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
             if let Err(err) = window.set_focus() {
                 eprintln!("Failed to focus pending session window {}: {}", label, err);
             }
+            end_discarded_session(app, &url, &label);
             return;
         }
     }
@@ -1017,8 +1175,9 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }
     }
 
-    // No existing window matched — open a new session window.
-    create_session_window(app, url);
+    // No existing window matched — open a new session window, asking the
+    // user first if this computer has not connected to that server before.
+    open_session_window_if_allowed(app, url);
 }
 
 /// Emit a deep-link-received event to a window with retry delays.
@@ -1068,13 +1227,24 @@ fn deep_link_still_pending(app: &tauri::AppHandle, label: &str, url: &str) -> bo
 /// and nothing else is showing, the process would sit alive and invisible —
 /// the invisible-process symptom this change exists to remove.
 fn create_session_window(app: &tauri::AppHandle, url: String) -> bool {
-    let url = match validate_deep_link(&url) {
-        Ok(url) => url,
+    let (url, origin) = match validate_deep_link_with_origin(&url) {
+        Ok(checked) => checked,
         Err(err) => {
             eprintln!("Rejected invalid deep link before window creation: {}", err);
             return false;
         }
     };
+
+    // Only `open_session_window_if_allowed` gets here, and only for a known
+    // server or one the user just allowed. Checked again so no other caller
+    // can open a window for a server the user never agreed to.
+    let known = app
+        .try_state::<FirstUseState>()
+        .is_some_and(|state| state.servers.contains(&origin));
+    if !known {
+        eprintln!("Not opening a session window for a server that is not known");
+        return false;
+    }
 
     if active_session_window_count(app) >= MAX_SESSION_WINDOWS {
         eprintln!(
@@ -1231,7 +1401,10 @@ fn confirm_quit(app: tauri::AppHandle) {
 /// user's Pictures folder, falling back to Downloads. The folder and file name
 /// are chosen here, never by the page. Returns the saved path for display.
 #[tauri::command]
-fn save_screenshot(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+fn save_screenshot(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected raw PNG bytes".into());
     };
@@ -1268,15 +1441,23 @@ fn should_exit_on_window_destroyed(label: &str, remaining_session_labels: &[Stri
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "phase", rename_all = "lowercase")]
 enum UpdateStatus {
-    Available { version: String },
+    Available {
+        version: String,
+    },
     Downloading {
         version: String,
         downloaded: u64,
         total: Option<u64>,
     },
-    Installing { version: String },
-    Restarting { version: String },
-    Deferred { version: String },
+    Installing {
+        version: String,
+    },
+    Restarting {
+        version: String,
+    },
+    Deferred {
+        version: String,
+    },
     /// `stage` and `error` say where and why it failed (#7681); `logPath` is
     /// the updater log holding the full sequence, `null` when it is unavailable.
     Failed {
@@ -1288,7 +1469,9 @@ enum UpdateStatus {
     },
     /// Downloaded and waiting for the user to choose Restart & update or
     /// Remind me later. Only emitted when no remote session is active.
-    Ready { version: String },
+    Ready {
+        version: String,
+    },
 }
 
 /// Best-effort broadcast of update status. Emit failures are non-fatal — the
@@ -1453,7 +1636,12 @@ async fn auto_update(app: tauri::AppHandle) {
     );
 
     let version = update.version.clone();
-    emit_update_status(&app, UpdateStatus::Available { version: version.clone() });
+    emit_update_status(
+        &app,
+        UpdateStatus::Available {
+            version: version.clone(),
+        },
+    );
 
     let progress_app = app.clone();
     let progress_version = version.clone();
@@ -1683,6 +1871,20 @@ pub fn run() {
             app.manage(WindowCounter(Mutex::new(0)));
             app.manage(PendingUpdate(Mutex::new(None)));
 
+            // Per OS user, in the app-data folder. Without one, nothing is
+            // saved and each server is asked about once per run.
+            let known_servers_path = match app.path().app_data_dir() {
+                Ok(dir) => Some(dir.join(known_servers::FILE_NAME)),
+                Err(err) => {
+                    eprintln!("No app-data folder for the known-server list: {err}");
+                    None
+                }
+            };
+            app.manage(FirstUseState {
+                servers: std::sync::Arc::new(known_servers::KnownServers::new(known_servers_path)),
+                gate: std::sync::Arc::new(known_servers::FirstUseGate::default()),
+            });
+
             // If launched with a deep link, defer session window creation to
             // the first event loop tick (setup runs before the loop starts).
             if let Some(url) = initial_url {
@@ -1692,7 +1894,7 @@ pub fn run() {
                     // process alive with no window at all — the same invisible
                     // state the `else` branch below exists to prevent, reached
                     // by a different road.
-                    if !create_session_window(&handle, url) {
+                    if !open_session_window_if_allowed(&handle, url) {
                         show_idle_window(&handle);
                     }
                 });
@@ -1719,7 +1921,9 @@ pub fn run() {
                     std::thread::sleep(IDLE_CARD_DELAY);
                     let h = handle.clone();
                     let _ = handle.run_on_main_thread(move || {
-                        if active_session_window_count(&h) > 0 {
+                        // A first-connection question shows the card itself
+                        // if the user cancels.
+                        if active_session_window_count(&h) > 0 || first_use_question_open(&h) {
                             return;
                         }
                         show_idle_window(&h);
@@ -2158,8 +2362,8 @@ mod tests {
             // (downloaded, total, expected)
             (0, Some(200), 0),
             (50, Some(200), 25),
-            (1, Some(3), 33),   // integer floor, matches the throttle's intent
-            (2, Some(3), 66),   // floor, not rounded — display rounds separately
+            (1, Some(3), 33), // integer floor, matches the throttle's intent
+            (2, Some(3), 66), // floor, not rounded — display rounds separately
             (200, Some(200), 100),
             (210, Some(200), 105), // overshoot is not clamped here; the TS display clamps
             (0, Some(0), -1),      // zero total → sentinel, no divide-by-zero
@@ -2279,10 +2483,7 @@ mod tests {
         assert_eq!(first_deep_link_arg(&["exe".to_string()]), None);
         assert_eq!(first_deep_link_arg(&[]), None);
         // A non-breeze arg that merely contains the substring must not match.
-        assert_eq!(
-            first_deep_link_arg(&["--url=breeze://x".to_string()]),
-            None
-        );
+        assert_eq!(first_deep_link_arg(&["--url=breeze://x".to_string()]), None);
         // The colon is part of the prefix: a token starting with "breeze" but
         // not "breeze:" (e.g. the helper binary name) must not match.
         assert_eq!(first_deep_link_arg(&["breeze-helper".to_string()]), None);
@@ -2346,6 +2547,46 @@ mod tests {
     }
 
     #[test]
+    fn deep_link_names_the_server_origin_it_connects_to() {
+        for (url, origin) in [
+            (
+                "breeze://connect?session=s&code=c&api=https%3A%2F%2FAPI.Example.com%3A443%2Fv1",
+                "https://api.example.com",
+            ),
+            (
+                "breeze:connect?session=s&code=c&api=https%3A%2F%2Fapi.example.com%3A8443",
+                "https://api.example.com:8443",
+            ),
+            (
+                "breeze://vnc?tunnel=t&device=d&code=c&api=https%3A%2F%2Fapi.example.com",
+                "https://api.example.com",
+            ),
+            (
+                "breeze://connect?session=s&code=c&api=http%3A%2F%2Flocalhost%3A3001",
+                "http://localhost:3001",
+            ),
+            // The first api= is the one used, here and in the page.
+            (
+                "breeze://connect?session=s&code=c&api=https%3A%2F%2Fa.example&api=https%3A%2F%2Fb.example",
+                "https://a.example",
+            ),
+        ] {
+            let (_, got) = validate_deep_link_with_origin(url).unwrap();
+            assert_eq!(got.as_str(), origin, "{url}");
+        }
+    }
+
+    #[test]
+    fn deep_link_with_credentials_in_api_is_rejected() {
+        for url in [
+            "breeze://connect?session=s&code=c&api=https%3A%2F%2Fu%40api.example.com",
+            "breeze://vnc?tunnel=t&device=d&code=c&api=https%3A%2F%2Fu%3Ap%40api.example.com",
+        ] {
+            assert!(validate_deep_link(url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
     fn validate_deep_link_rejects_oversized_parameters() {
         let huge_code = "a".repeat(MAX_CODE_PARAM_BYTES + 1);
         let url = format!(
@@ -2405,6 +2646,55 @@ mod tests {
             pending_window_for("breeze://vnc?tunnel=t3&device=d2&code=c3", &map).as_deref(),
             Some("session-2")
         );
+    }
+
+    const WINDOW_API: Option<&str> = Some("https://api.example.com/");
+
+    #[test]
+    fn unopened_session_is_a_new_connect_link_the_window_does_not_show() {
+        let url =
+            "breeze://connect?session=s2&code=c%2B2&api=https%3A%2F%2Fapi.example.com&device=d1";
+        let found =
+            unopened_session(url, &["s1".to_string()], WINDOW_API).expect("a session to end");
+        assert_eq!(found.api_url, "https://api.example.com/");
+        assert_eq!(found.session_id, "s2");
+        assert_eq!(found.code, "c+2");
+    }
+
+    #[test]
+    fn unopened_session_spares_the_window_own_session_and_vnc_links() {
+        // The window's own link clicked again: ending it would kill that window.
+        let own = "breeze://connect?session=s1&code=c1&api=https%3A%2F%2Fapi.example.com&device=d1";
+        assert_eq!(unopened_session(own, &["s1".to_string()], WINDOW_API), None);
+        // Percent-encoded the same as the window's decoded id.
+        let encoded = "breeze://connect?session=s%2D1&code=c1&api=https%3A%2F%2Fapi.example.com";
+        assert_eq!(
+            unopened_session(encoded, &["s-1".to_string()], WINDOW_API),
+            None
+        );
+        // VNC links carry no desktop session.
+        let vnc = "breeze://vnc?tunnel=t1&device=d1&code=c1&api=https%3A%2F%2Fapi.example.com";
+        assert_eq!(unopened_session(vnc, &[], WINDOW_API), None);
+    }
+
+    #[test]
+    fn unopened_session_sends_nothing_to_a_host_the_window_did_not_register() {
+        let link = |api: &str| format!("breeze://connect?session=s2&code=c2&api={api}&device=d1");
+        for api in [
+            "https%3A%2F%2Fevil.example.com",
+            "https%3A%2F%2Fapi.example.com%3A8443",
+            "http%3A%2F%2Flocalhost%3A3000",
+            "not-a-url",
+        ] {
+            assert_eq!(
+                unopened_session(&link(api), &[], WINDOW_API),
+                None,
+                "api={api}"
+            );
+        }
+        // No registered API yet (the window has not armed its session).
+        let same = link("https%3A%2F%2Fapi.example.com");
+        assert_eq!(unopened_session(&same, &[], None), None);
     }
 
     #[test]

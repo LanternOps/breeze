@@ -1,9 +1,15 @@
 ---
 title: Browser Security
 description: Browser extension inventory, risk assessment, policy-based compliance, and violation tracking across your managed fleet.
+sidebar:
+  hidden: true
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Deprecated">
+  The `/api/v1/browser-security/*` endpoints are deprecated and will not be removed before 22 December 2026, and the AI tools `get_browser_security` and `manage_browser_policy` go with them; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). There is no direct replacement. Browser applications remain covered by [software inventory](/features/software-inventory/) and [software policies](/features/software-policies/).
+</Aside>
 
 Browser Security gives you visibility into every browser extension installed across your managed devices. An inventory source reports each extension's name, version, source, permissions, and risk level to the API via `PUT /browser-security/inventory/:deviceId`. You can create policies that define which extensions are allowed, blocked, or required, and Breeze evaluates the reported inventory server-side and tracks violations when devices fall out of compliance. The risk summary dashboard aggregates extension data across the fleet so you can quickly identify high-risk or unauthorized extensions.
 

@@ -65,9 +65,10 @@ describe('decidedTargetsQuery', () => {
     expect(sql).not.toContain('NULL::text AS subject');
   });
 
-  it('never selects an internal number, an assignee or the sweep stamp', () => {
+  it('selects the T-number (the customer-facing number, #12865) but never an assignee or the sweep stamp', () => {
     const { sql } = decided(true);
-    expect(sql).not.toContain('internal_number');
+    expect(countText(sql, 't.internal_number')).toBe(2);
+    expect(sql).toContain('d.internal_number');
     expect(sql).not.toContain('assigned_to');
     expect(sql).not.toContain('sla_breached_at');
   });

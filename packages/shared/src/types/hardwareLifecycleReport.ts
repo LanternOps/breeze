@@ -94,4 +94,60 @@ export type HardwareLifecycleSummary = {
   other?: HardwareLifecycleOtherRow[];
   /** Plain-English staged plan, derived from the bands. No pricing claims. */
   recommendations?: string[];
+  /**
+   * Drives filling up, from the stored forecasts (disk space over time,
+   * #13090). Absent on every run stored before this section existed: such a
+   * run checked nothing, so a renderer draws no Storage section for it at all,
+   * never "nothing will fill".
+   */
+  storage?: HardwareLifecycleStorageSection;
+};
+
+/**
+ * One drive in the Storage section. Built from the forecast the nightly job
+ * stored on `device_volumes`; the report never computes a forecast of its own.
+ * Sizes are bytes, days `YYYY-MM-DD` (UTC).
+ */
+export type HardwareLifecycleStorageRow = {
+  volumeId: string;
+  deviceId: string;
+  deviceName: string;
+  site: string | null;
+  mountPoint: string;
+  /** The drive size the stored forecast used; always > 0. */
+  totalBytes: number;
+  /** `max(0, total - free)` from the stored sizes. */
+  inUseBytes: number;
+  /** Bytes a day; always > 0 (every listed drive is filling). */
+  paceBytesPerDay: number;
+  /** A UTC day; null only for a steady drive that would take more than three years to fill. */
+  projectedFullOn: string | null;
+  /** Space in use now plus one (three) years of growth at this pace. */
+  needBytes1y: number;
+  needBytes3y: number;
+  /** The forecast leans partly on estimated system-drive history. */
+  estimated: boolean;
+};
+
+/**
+ * Lists, totals and `gatheringCount` leave out every row computed more than 7
+ * days before `forecastsComputedFor`. Days count from the run's generated day.
+ */
+export type HardwareLifecycleStorageSection = {
+  /** The newest day a forecast in scope was computed for; null = none yet. */
+  forecastsComputedFor: string | null;
+  /** Growing, full on or before the report day + 90 (a past date included). */
+  within90: HardwareLifecycleStorageRow[];
+  /** Growing, full on the report day + 91 to + 180. */
+  within180: HardwareLifecycleStorageRow[];
+  /**
+   * Positive pace and in neither list above: growing drives full more than 180
+   * days out, and steady drives that would take more than three years to fill
+   * (`projectedFullOn: null`). Fastest pace first.
+   */
+  fastestGrowers: HardwareLifecycleStorageRow[];
+  /** Full counts; each list above may be capped. */
+  totals: { within90: number; within180: number; fastestGrowers: number };
+  /** Drives still gathering enough history for a forecast. */
+  gatheringCount: number;
 };

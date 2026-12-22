@@ -638,13 +638,23 @@ export default function Pax8Integration() {
     );
   }
 
+  const lastSyncFailed =
+    integration?.lastSyncStatus === "error" ||
+    integration?.lastSyncStatus === "failed";
   const syncStatusColor =
     integration?.lastSyncStatus === "success"
       ? "text-emerald-600"
-      : integration?.lastSyncStatus === "error" ||
-          integration?.lastSyncStatus === "failed"
+      : lastSyncFailed
         ? "text-red-600"
         : "text-muted-foreground";
+  const syncStatusLabel = (() => {
+    const status = integration?.lastSyncStatus;
+    if (!status || status === "configured") return t("pax8Integration.notYetRun");
+    if (lastSyncFailed) return t("pax8Integration.syncStates.failed");
+    if (status === "success") return t("pax8Integration.syncStates.success");
+    if (status === "running") return t("pax8Integration.syncStates.running");
+    return status;
+  })();
 
   return (
     <div className="space-y-6" data-testid="pax8-panel">
@@ -656,7 +666,15 @@ export default function Pax8Integration() {
           "pax8Integration.connectPax8ToSyncCompaniesAndLicenseSubscriptions",
         )}
         actions={
-          isConfigured ? (
+          isConfigured && lastSyncFailed ? (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700"
+              data-testid="pax8-status-sync-failed"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />{" "}
+              {t("pax8Integration.lastSyncFailed")}
+            </span>
+          ) : isConfigured ? (
             <span
               className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
               data-testid="pax8-status-connected"
@@ -899,7 +917,7 @@ export default function Pax8Integration() {
                 className={syncStatusColor}
                 data-testid="pax8-sync-status-value"
               >
-                {integration?.lastSyncStatus ?? t("pax8Integration.notYetRun")}
+                {syncStatusLabel}
               </span>
             </div>
             {integration?.lastSyncError && (

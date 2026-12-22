@@ -86,6 +86,19 @@ describe('flow AI tools', () => {
     expect(out).toEqual({ valid: false, effectiveTier: null, steps: [], issues: [{ code: 'schema', severity: 'error', message: 'bad' }] });
   });
 
+  it('validate_flow checks references against the caller\'s sites only when the caller is site-limited', async () => {
+    const owner = { orgId: 'o', partnerId: 'p' };
+    vi.mocked(resolveFlowOwnerForCaller).mockResolvedValue({ owner });
+    vi.mocked(validateFlowDocument).mockResolvedValue({ valid: true, effectiveTier: 1, steps: [], issues: [] });
+
+    await call('validate_flow', { document: {} });
+    expect(validateFlowDocument).toHaveBeenLastCalledWith({}, { owner });
+
+    const siteLimited = { ...auth, allowedSiteIds: ['s1'] } as unknown as AuthContext;
+    await tools().get('validate_flow')!.handler({ document: {} }, siteLimited);
+    expect(validateFlowDocument).toHaveBeenLastCalledWith({}, { owner, callerReach: { allowedSiteIds: ['s1'], allowedDeviceIds: undefined } });
+  });
+
   it('draft_flow maps a saved result with reviewPath', async () => {
     vi.mocked(saveDraftFlow).mockResolvedValue({ saved: true, flow: { id: FLOW_ID } as never, validation: { valid: true } as never });
     const out = await call('draft_flow', { document: { a: 1 }, ownerScope: 'organization' });
@@ -352,4 +365,29 @@ describe('run_flow tier (W04 Decision 11)', () => {
     expect(g.TOOL_PERMISSIONS.run_flow).toEqual({ resource: 'automations', action: 'write' });
     expect(g.TOOL_PERMISSIONS.get_flow_run).toEqual({ resource: 'automations', action: 'read' });
   }, 60_000);
+});
+
+describe('flow AI tools — document v2 (#13824)', () => {
+  beforeEach(() => { vi.stubEnv('FLOWS_ENABLED', 'true'); });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('draft_flow accepts triggers: the document reaches the save as it was sent', async () => {
+    const document = {
+      version: 2, name: 'Patch on arrival', quietPeriodMinutes: 30,
+      triggers: [{ kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' }, { kind: 'event', eventType: 'device.online' }],
+      steps: [{ id: 'a', tool: 'wait', input: { minutes: 1 } }],
+    };
+    vi.mocked(saveDraftFlow).mockReset().mockResolvedValue({ saved: true, flow: { id: FLOW_ID }, validation: { issues: [] } } as never);
+    expect(await call('draft_flow', { document })).toMatchObject({ saved: true });
+    expect(vi.mocked(saveDraftFlow).mock.calls[0]![1]).toMatchObject({ document });
+  });
+
+  it('the document schema tells the model about triggers and the quiet period', () => {
+    for (const name of ['draft_flow', 'validate_flow']) {
+      const props = tools().get(name)!.definition.input_schema.properties as Record<string, { description: string; properties: Record<string, { description: string }> }>;
+      expect(props.document!.description).toContain('version 2');
+      expect(props.document!.properties.triggers!.description).toContain("kind:'webhook'");
+      expect(props.document!.properties.quietPeriodMinutes!.description).toContain('default 60');
+    }
+  });
 });

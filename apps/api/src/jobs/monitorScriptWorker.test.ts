@@ -325,6 +325,49 @@ describe('processScriptMonitorTick', () => {
     expect(call.timeoutSeconds).toBe(300);
   });
 
+  // A probe is periodic: queueing it for an offline device (the SCRIPT default
+  // is the 7-day `standard` queue) parks a new execution every interval and
+  // replays the whole backlog when the device comes back.
+  it('dispatches with offlinePolicy reject so offline devices are skipped, not queued', async () => {
+    setupDb(
+      new Map<TableRef, unknown[]>([
+        [monitorDefinitions, [makeMonitorRow()]],
+        [devices, [makeDeviceRow()]],
+        [scriptExecutions, []],
+        [scripts, [makeScriptRow()]],
+      ]),
+    );
+
+    await processScriptMonitorTick();
+
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(dispatchMock.mock.calls[0]![0].offlinePolicy).toEqual({ kind: 'reject' });
+  });
+
+  it('counts a device_offline refusal as skipped, not an error, and queues no delivery', async () => {
+    setupDb(
+      new Map<TableRef, unknown[]>([
+        [monitorDefinitions, [makeMonitorRow()]],
+        [devices, [makeDeviceRow()]],
+        [scriptExecutions, []],
+        [scripts, [makeScriptRow()]],
+      ]),
+    );
+    const deliver = vi.fn();
+    dispatchMock.mockResolvedValue({
+      ok: false,
+      code: 'device_offline',
+      error: 'Device is offline, cannot execute command',
+      deliver,
+    });
+
+    const result = await processScriptMonitorTick();
+
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ monitorsConsidered: 1, devicesConsidered: 1, dispatched: 0, skipped: 1, errors: 0 });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   // #3445: the tick runs in ONE system transaction and the probe's
   // script_executions + device_commands rows are written in it. Sending inside
   // that transaction lets a fast agent answer before the rows are visible to

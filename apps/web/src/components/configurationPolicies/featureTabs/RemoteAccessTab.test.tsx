@@ -197,6 +197,42 @@ describe('RemoteAccessTab — consent-mode help', () => {
     expect(help).toMatch(/doesn't answer/i);
   });
 
+  it('defaults a new policy to block when nobody answers, and saves it', () => {
+    saveMock.mockClear();
+    render(<RemoteAccessTab {...baseProps} />);
+    selectConsent();
+    expect((screen.getByTestId('remote-access-consent-unavailable') as HTMLSelectElement).value).toBe('block');
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({
+      sessionPromptMode: 'consent',
+      consentUnavailableBehavior: 'block',
+    });
+  });
+
+  it('keeps a stored proceed choice on an existing policy', () => {
+    render(
+      <RemoteAccessTab
+        {...baseProps}
+        existingLink={{
+          id: 'link-1',
+          featureType: 'remote_access',
+          featurePolicyId: null,
+          inlineSettings: { sessionPromptMode: 'consent', consentUnavailableBehavior: 'proceed' },
+        } as FeatureTabProps['existingLink']}
+      />,
+    );
+    expect((screen.getByTestId('remote-access-consent-unavailable') as HTMLSelectElement).value).toBe('proceed');
+  });
+
+  it('says block is the default in the help text', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    selectConsent();
+    expect(screen.getByTestId('remote-access-consent-unavailable-help').textContent).toMatch(/block is the default/i);
+  });
+
   it('tells the admin that VNC is refused while consent is required', () => {
     render(<RemoteAccessTab {...baseProps} />);
     expect(screen.queryByTestId('remote-access-consent-vnc-note')).toBeNull();
@@ -261,5 +297,49 @@ describe('RemoteAccessTab saves allowUserEndSession (#10190)', () => {
     const toggle = label.closest('div')?.parentElement?.querySelector('button') as HTMLButtonElement;
     expect(toggle.disabled).toBe(true);
     expect(screen.getByText('Turn on the active-session indicator to let users end a session.')).toBeTruthy();
+  });
+});
+
+// Saving an existing policy sends the no-answer behaviour only when the
+// administrator changed it, so a stored value nobody chose stays as stored.
+describe('RemoteAccessTab — no-answer behaviour on save', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  const existing = {
+    id: 'link-1',
+    featureType: 'remote_access',
+    featurePolicyId: null,
+    inlineSettings: { sessionPromptMode: 'consent', consentUnavailableBehavior: 'proceed', vncRelay: false },
+  } as unknown as FeatureTabProps['existingLink'];
+
+  function clickSave(): void {
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+  }
+
+  it('leaves it out when it was not changed', () => {
+    render(<RemoteAccessTab {...baseProps} existingLink={existing} />);
+    clickSave();
+    const settings = inlineSettingsFromCall(saveMock.mock.calls[0] as unknown[]);
+    expect(settings).toBeDefined();
+    expect(settings).not.toHaveProperty('consentUnavailableBehavior');
+    expect(settings).toMatchObject({ sessionPromptMode: 'consent', vncRelay: false });
+  });
+
+  it('sends it when it was changed', () => {
+    render(<RemoteAccessTab {...baseProps} existingLink={existing} />);
+    fireEvent.change(screen.getByTestId('remote-access-consent-unavailable'), { target: { value: 'block' } });
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0] as unknown[])).toMatchObject({ consentUnavailableBehavior: 'block' });
+  });
+
+  it('sends the default for a new policy', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    clickSave();
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0] as unknown[])).toMatchObject({ consentUnavailableBehavior: 'block' });
   });
 });

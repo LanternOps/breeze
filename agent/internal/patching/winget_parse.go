@@ -5,10 +5,36 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
-// validWingetPkgID matches valid winget package identifiers (e.g. "Mozilla.Firefox", "Google.Chrome").
-var validWingetPkgID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,255}$`)
+// validWingetPkgID matches the winget package identifiers the agent accepts
+// (e.g. "Mozilla.Firefox", "Notepad++.Notepad++"): a letter or digit, then up
+// to 255 letters, digits, ".", "_", "+" or "-".
+//
+// winget's own manifest rule is a deny-list that also allows characters such
+// as "&", ";", "'", "(" and "%". The agent deliberately accepts only "+" beyond
+// the original set (#14566): the id always reaches winget as a single argv
+// element, never through a shell, but a narrow allow-list keeps it that way
+// for every future caller. The leading letter or digit keeps winget from
+// reading an id as a flag.
+//
+// Callers outside this package (remote/tools validateSoftwarePackageID, the
+// heartbeat verify_packages and repair_package handlers) go through
+// IsValidWingetPackageID. Mirrors, kept in step: the API's WINGET_PACKAGE_ID_RE
+// (apps/api/src/services/softwareInstallMethodSchemas.ts), the web's
+// WINGET_PACKAGE_ID_RE (apps/web/src/lib/packageIdValidation.ts), and the
+// shared PROVIDER_PACKAGE_ID_PATTERN (packages/shared/src/validators/
+// patchOutcome.ts), which has the same characters but caps an id at 128 for
+// the outcome tables. The API's release-test runner (aiPatchTestRunner.ts) is
+// narrower on purpose.
+var validWingetPkgID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+\-]{0,255}$`)
+
+// IsValidWingetPackageID reports whether id is a winget package identifier the
+// agent will pass to winget.
+func IsValidWingetPackageID(id string) bool {
+	return validWingetPkgID.MatchString(id)
+}
 
 // errWingetNoTable reports that winget's output contained neither a parsable
 // result table nor a recognized "matched nothing" message, so the run cannot be
@@ -126,10 +152,22 @@ func parseWingetUpgradeOutput(output string) ([]AvailablePatch, error) {
 //	----------------------------------------------------
 //	Mozilla Firefox Mozilla.Firefox     128.0     winget
 func parseWingetListOutput(output string) []InstalledPatch {
+	installed, _ := parseWingetListOutputCounted(output)
+	return installed
+}
+
+// parseWingetListOutputCounted is parseWingetListOutput that also returns the
+// non-blank table rows it dropped because no valid Id could be read from them
+// (a cell winget cut short with "…", or a wide character that shifted the
+// byte-offset columns). Those packages are still installed (#14480). Each
+// entry is the row's Id cell, or the start of the row when that cell is empty,
+// so the caller can log what was dropped (#14566).
+func parseWingetListOutputCounted(output string) ([]InstalledPatch, []string) {
 	cols := findColumnBoundaries(output, []string{"Name", "Id", "Version"})
 	if cols == nil {
-		return nil
+		return nil, nil
 	}
+	var rejected []string
 
 	var installed []InstalledPatch
 	scanner := bufio.NewScanner(strings.NewReader(output))
@@ -151,6 +189,10 @@ func parseWingetListOutput(output string) []InstalledPatch {
 
 		name, id, version := extractListColumns(line, cols)
 		if id == "" || !validWingetPkgID.MatchString(id) {
+			if id == "" {
+				id = strings.TrimSpace(line)
+			}
+			rejected = append(rejected, id)
 			continue
 		}
 
@@ -161,7 +203,7 @@ func parseWingetListOutput(output string) []InstalledPatch {
 		})
 	}
 
-	return installed
+	return installed, rejected
 }
 
 // columnPositions holds the start positions of known columns in winget table output.
@@ -285,4 +327,28 @@ func safeSubstring(s string, start, end int) string {
 		return ""
 	}
 	return strings.TrimSpace(s[start:end])
+}
+
+const (
+	maxLoggedRejectedWingetIDs   = 10
+	maxLoggedRejectedWingetIDLen = 128
+)
+
+// rejectedWingetIDsForLog caps the rejected Id cells for a log field: at most
+// maxLoggedRejectedWingetIDs entries, each cut to maxLoggedRejectedWingetIDLen
+// bytes on a rune boundary.
+func rejectedWingetIDsForLog(rejected []string) []string {
+	n := min(len(rejected), maxLoggedRejectedWingetIDs)
+	out := make([]string, 0, n)
+	for _, id := range rejected[:n] {
+		if len(id) > maxLoggedRejectedWingetIDLen {
+			cut := maxLoggedRejectedWingetIDLen
+			for cut > 0 && !utf8.RuneStart(id[cut]) {
+				cut--
+			}
+			id = id[:cut] + "…"
+		}
+		out = append(out, id)
+	}
+	return out
 }

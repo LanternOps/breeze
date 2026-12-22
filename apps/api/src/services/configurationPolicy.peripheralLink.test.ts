@@ -22,6 +22,12 @@ vi.mock('./complianceAlertReconcileTrigger', () => ({
   scheduleComplianceAlertReconcile: complianceMock,
 }));
 
+// This suite pins the reconciles; the PAM in-effect check is pinned in
+// configurationPolicy.pamInEffect.test.ts.
+vi.mock('./configPolicyPamLink', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./configPolicyPamLink')>()),
+  assertPamInEffectChangeAuthorized: vi.fn(async () => undefined),
+}));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -54,7 +60,8 @@ const PERIPH_B = 'periph-2';
 function chain(rows: unknown[]) {
   const c: any = {};
   for (const m of ['from', 'where', 'set', 'values', 'onConflictDoNothing', 'innerJoin']) c[m] = vi.fn(() => c);
-  c.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  c.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   c.returning = vi.fn(() => Promise.resolve(rows));
   c.for = vi.fn(() => Promise.resolve(rows));
   c.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
@@ -113,11 +120,11 @@ describe('peripheral_control feature-link writes schedule peripheral reconciliat
 
   it('but not a link of another feature type', async () => {
     mockTx(link(null, 'pam'));
-    await removeFeatureLink(LINK_ID, POLICY_ID);
+    await removeFeatureLink(LINK_ID, POLICY_ID, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     mockTx(link(null, 'pam'));
-    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID);
+    await updateFeatureLink(LINK_ID, { inlineSettings: { uacInterceptionEnabled: false } }, POLICY_ID, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     mockTx(link(null, 'pam'));
-    await addFeatureLink(POLICY_ID, 'pam', null, { uacInterceptionEnabled: true });
+    await addFeatureLink(POLICY_ID, 'pam', null, { uacInterceptionEnabled: true }, undefined, undefined, { codeAuthority: { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true } });
     expect(scheduleMock).not.toHaveBeenCalled();
   });
 });

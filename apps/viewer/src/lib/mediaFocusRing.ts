@@ -1,9 +1,9 @@
 // Keyboard-focus ring on the remote-screen media (#10424).
 //
 // The viewer focuses the <video>/<canvas> as soon as the transport connects,
-// often before the first frame. An empty <video> or <canvas> lays out at the
-// browser default of 300x150, and Fit mode centers it, so a ring on it showed
-// as a small blue box in the middle of the black "connecting" screen. The ring
+// often before the first frame. In Fit the media fills the whole window, so a
+// ring on an empty <video> or <canvas> would frame the entire black
+// "connecting" screen (before #14463 it was a small 300x150 box). The ring
 // only means something once there is a remote screen to type into, so it waits
 // for the first frame. Focus itself is unchanged: keys still route as before.
 

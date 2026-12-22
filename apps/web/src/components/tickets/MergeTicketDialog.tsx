@@ -70,7 +70,7 @@ const COUNT_TABLES = [
 const REFUSAL_CODES = new Set([
   'MERGE_SAME_TICKET', 'MERGE_CROSS_ORG', 'MERGE_SOURCE_INELIGIBLE', 'MERGE_SURVIVOR_INELIGIBLE',
   'MERGE_DELIVERABLE_PINNED', 'MERGE_IMPORT_WINDOW', 'MERGE_APPROVAL_STATE', 'MERGE_WORK_KIND_MISMATCH',
-  'MERGE_PENDING_INTENTS', 'ORG_MERGING', 'MERGE_SCOPE_DENIED',
+  'MERGE_ASSIST_OWNER_MISMATCH', 'MERGE_ASSIST_REPLY_NONCE_CONFLICT', 'MERGE_PENDING_INTENTS', 'ORG_MERGING', 'MERGE_SCOPE_DENIED',
 ]);
 
 const DROPPED_REASONS = new Set<string>(['between_pair', 'pair_unique', 'self', 'canonical_duplicate', 'cycle', 'limit']);
@@ -329,7 +329,7 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
             ) : candidatesFailed ? (
               <li className="px-3 py-2 text-sm text-destructive" data-testid="ticket-merge-picker-error">{t('ticketWorkbench.merge.candidatesFailed')}</li>
             ) : candidates.length === 0 ? (
-              <li className="px-3 py-2 text-sm text-muted-foreground" data-testid="ticket-merge-picker-empty">{t('ticketWorkbench.merge.noCandidates')}</li>
+              <li className="px-3 py-2 text-sm text-muted-foreground" data-testid="ticket-merge-picker-empty">{includeClosed ? t('ticketWorkbench.merge.noCandidatesAll') : t('ticketWorkbench.merge.noCandidates')}</li>
             ) : candidates.map((c) => (
               <li key={c.id}>
                 <button
@@ -348,7 +348,7 @@ export default function MergeTicketDialog({ open, source, onClose, onMerged }: P
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-xs text-muted-foreground">{t('ticketWorkbench.merge.pickerHint')}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{includeClosed ? t('ticketWorkbench.merge.pickerHintAll') : t('ticketWorkbench.merge.pickerHint')}</p>
         </div>
 
         {target && target.status === 'closed' && (

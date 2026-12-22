@@ -56,6 +56,8 @@ export async function resolveConfirmedContact(
     email: input.email,
     name: input.name ?? null,
     actor,
+    // A technician confirmed this sender, so the contact is staff-created.
+    createdVia: 'staff',
     // No role, and nothing unioned onto a contact that already exists. The
     // add-in grants no portal access, so naming someone as a ticket requester
     // must not rewrite their contact record — a technician holding

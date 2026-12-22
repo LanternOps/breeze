@@ -305,6 +305,32 @@ describe('saveDraftFlow — update', () => {
     expect(set).not.toHaveProperty('slug');
     expect(set).not.toHaveProperty('orgId');
   });
+
+  it('passes the script read executor to the validator, and no caller reach for a caller without a site limit', async () => {
+    const scriptReadExecutor = { select: vi.fn() } as never;
+    queues.select.push([row({ definitionVersion: 4 })]);
+    queues.update.push([row({ definitionVersion: 5 })]);
+    const r = await saveDraftFlow(auth(), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
+    expect(r.saved).toBe(true);
+    const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
+    expect(Object.keys(ctx).sort()).toEqual(['owner', 'scriptReadExecutor']);
+    expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
+    expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
+  });
+
+  it('passes both the script read executor and the caller\'s sites to the validator for a site-limited caller', async () => {
+    const SITE = '55555555-5555-4555-8555-555555555555';
+    const scriptReadExecutor = { select: vi.fn() } as never;
+    queues.select.push([row({ definitionVersion: 4 })]);
+    queues.update.push([row({ definitionVersion: 5 })]);
+    const r = await saveDraftFlow(auth({ allowedSiteIds: [SITE] }), { document: DOC, flowId: FLOW_ID, expectedVersion: 4, scriptReadExecutor });
+    expect(r.saved).toBe(true);
+    const ctx = vi.mocked(validateFlowDocument).mock.calls[0]![1] as unknown as Record<string, unknown>;
+    expect(Object.keys(ctx).sort()).toEqual(['callerReach', 'owner', 'scriptReadExecutor']);
+    expect(ctx.owner).toEqual({ orgId: ORG, partnerId: PARTNER });
+    expect(ctx.scriptReadExecutor).toBe(scriptReadExecutor);
+    expect(ctx.callerReach).toStrictEqual({ allowedSiteIds: [SITE], allowedDeviceIds: undefined });
+  });
 });
 
 describe('saveDraftFlow — conversion shadow (#5221 W06 B1)', () => {
@@ -551,5 +577,53 @@ describe('assertFlowSlugAvailable', () => {
   it('a taken slug is unavailable', async () => {
     vi.mocked(takenFlowSlugs).mockResolvedValue(new Set(['disk_cleanup']));
     expect(await assertFlowSlugAvailable({ orgId: ORG, partnerId: PARTNER }, 'disk_cleanup')).toBe(false);
+  });
+});
+
+describe('document v2 (#13824)', () => {
+  const T1 = '11111111-1111-4111-8111-000000000001';
+  const { trigger: _v1, ...BODY } = DOC;
+  const online = { kind: 'event', eventType: 'device.online', filter: {} };
+  const v2 = (...triggers: unknown[]) => ({ ...BODY, version: 2, quietPeriodMinutes: 60, triggers });
+  const sentTriggers = () => (vi.mocked(validateFlowDocument).mock.calls[0]![0] as { triggers: Array<{ id?: string }> }).triggers;
+
+  it('an update keeps the id of a trigger the draft already has, sent with or without it', async () => {
+    for (const sent of [online, { ...online, id: T1 }]) {
+      vi.mocked(validateFlowDocument).mockClear();
+      queues.select.push([row({ definition: v2({ ...online, id: T1 }) })]);
+      queues.update.push([row({ definitionVersion: 2 })]);
+      expect((await saveDraftFlow(auth(), { document: v2(sent), flowId: FLOW_ID })).saved).toBe(true);
+      expect(sentTriggers()[0]!.id).toBe(T1);
+    }
+  });
+
+  it('a new flow never keeps a sent id: it would name another flow\'s trigger', async () => {
+    queues.insert.push([row()]);
+    await saveDraftFlow(auth(), { document: v2({ ...online, id: T1 }) });
+    expect(sentTriggers()[0]!.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sentTriggers()[0]!.id).not.toBe(T1);
+  });
+
+  it('a v1 document is validated as it was sent', async () => {
+    queues.insert.push([row()]);
+    await saveDraftFlow(auth(), { document: DOC });
+    expect(vi.mocked(validateFlowDocument).mock.calls[0]![0]).toBe(DOC);
+  });
+
+  it.each([
+    ['v1', DOC, 'manual', ['manual']],
+    ['v2 on demand', v2(), 'manual', ['manual']],
+    ['v2', v2({ ...online, id: T1 }, { id: '11111111-1111-4111-8111-000000000002', kind: 'webhook', auth: 'token' }), 'event', ['event', 'webhook']],
+  ])('the detail lists every trigger kind (%s)', async (_name, definition, triggerType, triggerTypes) => {
+    queues.select.push([row({ definition })]);
+    const found = await getFlow(auth(), FLOW_ID);
+    expect(found!.flow).toMatchObject({ triggerType, triggerTypes });
+    expect(found!.flow.webhook?.authMode ?? null).toBe(triggerTypes.includes('webhook') ? 'token' : null);
+  });
+
+  it('the list reads the trigger kinds of either version', async () => {
+    queues.select.push([{ n: 2 }], [{ ...row(), triggerTypes: ['schedule', 'event'] }, { ...row(), triggerTypes: null }]);
+    const r = await listFlows(auth(), {});
+    expect(r.flows.map((f) => [f.triggerType, f.triggerTypes])).toEqual([['schedule', ['schedule', 'event']], ['unknown', ['unknown']]]);
   });
 });

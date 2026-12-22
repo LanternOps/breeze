@@ -50,7 +50,7 @@ Devices are assigned to rings through the **Configuration Policy** system, not d
 | Deadline (days) | integer | null | Days after deferral ends by which the patch must be installed. Null means no deadline |
 | Grace period (hours) | integer | `4` | Hours after deadline before the device is marked non-compliant (0 -- 168) |
 | Included categories | string[] | `[]` | Patch categories to include (empty means all categories) |
-| Excluded categories | string[] | `[]` | Patch categories to explicitly exclude |
+| Excluded categories | string[] | `[]` | Patch categories to explicitly exclude. With either list set, scheduled installs leave out a patch whose device has not reported a category yet, manual approvals included, until the first scheduled run after its device reports one |
 | Patch sources | enum[] | null | Patch sources to include: `microsoft`, `apple`, `linux`, `third_party`, `custom` |
 | Category rules | object[] | `[]` | Per-category auto-approval and deferral override rules |
 | Auto-approve settings | JSON | `{}` | Auto-approval configuration |
@@ -179,7 +179,7 @@ A ring decides whether the devices it covers receive Windows feature releases (t
 
 | Mode | What happens |
 |------|--------------|
-| **Block** (default) | Feature releases are never offered. The agent leaves them out of its scan and a scheduled run denies any that still arrive (`blocked_by_feature_update_policy` on the device's Patches tab). This is how every ring behaved before the control existed, so nothing changes until you opt in. |
+| **Block** (default) | Feature releases are never offered. The agent leaves them out of its scan and a scheduled run denies any that still arrive (`blocked_by_feature_update_policy` on the device's Patches tab), manual approvals included. A Windows Update whose device has not reported a category yet counts as a feature release until it does when its title names a Windows release, or when its device has not reported a title either (the title then comes from the shared catalog entry, so it is not used); such an update shows as pending approval, waiting for the device, and the first scheduled run after the device's next scan settles it. This is how every ring behaved before the control existed, so nothing changes until you opt in. |
 | **Allow the newest release** | The agent reports whatever feature release Windows Update offers the device. It then goes through the ring's approval rules like any other patch. |
 | **Pin to a release** | Only the named release (a Windows version plus a release such as `25H2`) passes. Anything else is denied. The agent also writes the Windows Update for Business target-release policy on the device (`TargetReleaseVersion`, `TargetReleaseVersionInfo`, `ProductVersion` under `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`), so Windows Update itself offers that release and holds there; switching to Block or Allow removes the values Breeze wrote. A target-release policy set by your own Group Policy is left as-found and Breeze does not take it over. This includes a partial set: if any one of the three values is already present and Breeze did not write it, the ring pin is not applied on that device and the device reports the policy as not managed by Breeze. **Note:** this is Windows' own policy. Unless the linked configuration policy has **Breeze is the only Windows Update source** turned on (which disables Windows' automatic installs), Windows may download and install the pinned release on its own schedule, outside Breeze approval. |
 
@@ -195,9 +195,13 @@ Feature releases carry no severity rating, so the ring's default auto-approve ru
 
 A device whose patch policy links no ring, or an invalid ring, is treated as **Block**. The agent's local `patch_exclude_feature_updates` setting (default `false` from this release; it used to be `true`) is an operator kill switch: when `true` the agent excludes feature releases regardless of the ring.
 
+### macOS major upgrades
+
+The feature-update policy and a **Feature Updates** category override apply to Windows. macOS major upgrades always need manual approval. A major upgrade (for example macOS 15 to macOS 26) is reported as a feature update. No category override and no ring-level auto-approve setting approves it, whatever severities or deferral the ring uses. Approve it on the **Patches** page to install it. macOS point and security updates follow the ring's normal rules. A feature update from any other non-Windows source (Linux or a third-party app) is handled the same way.
+
 ## Category Rules
 
-Category rules let you set per-category auto-approval behavior within a ring. This is useful for automatically approving critical security updates while requiring manual review for feature updates.
+Category rules let you set per-category auto-approval behavior within a ring. This is useful for automatically approving critical security updates while requiring manual review for feature updates. A **Feature Updates** rule applies to Windows; macOS major upgrades always need manual approval (see [macOS major upgrades](#macos-major-upgrades)).
 
 <Aside type="caution">
   Category matching is **case-sensitive**. The `category` string in a rule must exactly match the category name reported by the vendor (e.g., `"Security Updates"`, not `"security updates"`). If auto-approval rules are not triggering, check the exact capitalization of the patch category on the vendor side.

@@ -35,6 +35,7 @@ function row(partial: Partial<BackupHealthRow> & { key: string; name: string }):
     lastSuccessAt: null, lastSessionAt: null, selectedBytes: null, usedBytes: null, errorsCount: 0,
     dataSources: [], history28d: [], agentOnline: null,
     verifiedBootableAt: null, verifiedBootable: null, verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: null, lastTestRestoreStatus: null,
     ...partial,
   } as BackupHealthRow;
 }
@@ -276,6 +277,30 @@ describe('backup status report PDF', () => {
       expect(text).toContain('OLD-AX');
       expect(text).toContain('n/a');
       expect(text).not.toContain('Never run');
+    });
+  });
+
+  describe('Last test restore column', () => {
+    it('prints the status and the date, in the report timezone', () => {
+      const text = pdfText(buildReportPdf([], {
+        ...opts,
+        timezone: 'America/Los_Angeles',
+        summary: { ...data, rows: [row({ key: 'breeze:d1', name: 'WKS-1', lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'partial' })] },
+      }));
+      expect(text).toContain('restore');
+      expect(text).toContain('Partial');
+      // 04:00 UTC on the 20th is still the 19th in Los Angeles.
+      expect(text).toMatch(/Nov 19,/);
+    });
+
+    it('renders legacy saved rows that omit the fields', () => {
+      const legacy = (r: BackupHealthRow) => {
+        const { lastTestRestoreAt: _a, lastTestRestoreStatus: _s, ...rest } = r;
+        return rest as unknown as BackupHealthRow;
+      };
+      const text = pdfText(buildReportPdf([], { ...opts, summary: { ...data, rows: [legacy(row({ key: 'breeze:d1', name: 'OLD-WKS' }))] } }));
+      expect(text).toContain('OLD-WKS');
+      expect(text).toContain('restore');
     });
   });
 });

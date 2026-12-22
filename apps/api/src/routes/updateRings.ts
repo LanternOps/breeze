@@ -12,6 +12,14 @@ import {
 import { resolveRingDeviceCountsWithWarnings, resolveRingDeviceIdsWithWarnings } from './updateRingsHelpers';
 import { getRingLinkedPolicies, linkedPolicyPayload } from './updateRingLinkedPolicies';
 import { getPagination, inferPatchOs } from './patches/helpers';
+import {
+  catalogEffectiveDescriptionSql,
+  catalogEffectiveIdentitySql,
+  catalogEffectiveRequiresRebootSql,
+  catalogRowVisibleSql,
+} from '../services/patchReportedAttributes';
+import { resolveOutstandingDeviceScope } from '../services/patchOutstandingDevices';
+import { SHARED_PATCH_CATEGORY_SQL, SHARED_PATCH_SEVERITY_SQL } from '../services/patchSeverityOverlay';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -161,6 +169,9 @@ const createRingSchema = z.object({
   appRules: ringAppRulesSchema.optional(),
   // Windows feature-release policy; omitted on create = block.
   featureUpdates: ringFeatureUpdatesSchema.optional(),
+  // Outcome switches (#14133); omitted on create = on (the column default).
+  holdFailingVersions: z.boolean().optional(),
+  restorePreviousOnMissing: z.boolean().optional(),
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -181,6 +192,9 @@ const updateRingSchema = z.object({
   appRules: ringAppRulesSchema.optional(),
   // Windows feature-release policy; omitted on update leaves the column alone.
   featureUpdates: ringFeatureUpdatesSchema.optional(),
+  // Outcome switches (#14133); omitted on update leaves the column alone.
+  holdFailingVersions: z.boolean().optional(),
+  restorePreviousOnMissing: z.boolean().optional(),
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -246,6 +260,8 @@ updateRingRoutes.get(
         // Read-only until W02 adds a writer (#8184).
         appRules: patchPolicies.appRules,
         featureUpdates: patchPolicies.featureUpdates,
+        holdFailingVersions: patchPolicies.holdFailingVersions,
+        restorePreviousOnMissing: patchPolicies.restorePreviousOnMissing,
         targets: patchPolicies.targets,
         createdAt: patchPolicies.createdAt,
         updatedAt: patchPolicies.updatedAt,
@@ -309,6 +325,8 @@ updateRingRoutes.post(
         categoryRules: data.categoryRules ?? [],
         appRules: data.appRules ?? [],
         featureUpdates: data.featureUpdates ?? DEFAULT_RING_FEATURE_UPDATES,
+        holdFailingVersions: data.holdFailingVersions ?? true,
+        restorePreviousOnMissing: data.restorePreviousOnMissing ?? true,
         targets: data.targets ?? {},
         createdBy: auth.user.id,
       })
@@ -435,6 +453,8 @@ updateRingRoutes.patch(
     if (data.categoryRules !== undefined) updateFields.categoryRules = data.categoryRules;
     if (data.appRules !== undefined) updateFields.appRules = data.appRules;
     if (data.featureUpdates !== undefined) updateFields.featureUpdates = data.featureUpdates;
+    if (data.holdFailingVersions !== undefined) updateFields.holdFailingVersions = data.holdFailingVersions;
+    if (data.restorePreviousOnMissing !== undefined) updateFields.restorePreviousOnMissing = data.restorePreviousOnMissing;
     if (data.targets !== undefined) updateFields.targets = data.targets;
 
     // Disabling a ring fails closed for every policy linked to it (#8909):
@@ -589,10 +609,10 @@ updateRingRoutes.get(
     // Effective per-patch severity/category for THIS ring's own assigned
     // device set (patchSeverityOverlay.ts): the trusted shared classification
     // when known, else the most recently reported value from one of the
-    // ring's own devices. `patches.severity`/`.category` alone stay
-    // 'unknown'/NULL forever for microsoft/apple/linux/custom sources, which
-    // used to make a severity filter here silently exclude the majority of a
-    // Windows-heavy fleet's patch volume, AND made the displayed
+    // ring's own devices. On microsoft/apple/linux/custom rows only the
+    // devices classify, so the shared values are not read there. Reading the
+    // shared columns alone used to make a severity filter here silently
+    // exclude the majority of a Windows-heavy fleet's patch volume, AND made the displayed
     // severity/category disagree with what patchEligibility.ts's
     // auto-approval check actually sees for the same patch.
     //
@@ -611,19 +631,23 @@ updateRingRoutes.get(
     // `device_id IN (NULL)`, which only matched nothing by accident.
     const { deviceIds: ringDeviceIds } = await resolveRingDeviceIdsWithWarnings(id);
     const ringHasDevices = ringDeviceIds.length > 0;
-    const ringDeviceIdListSql = sql`(${sql.join(ringDeviceIds.map((deviceId) => sql`${deviceId}`), sql`, `)})`;
+    // The whole device set is one bound array parameter at each use. It is
+    // read by several correlated subqueries below; one parameter per device
+    // at each of them would reach PostgreSQL's 65,535 bind-parameter limit on
+    // a ring of a few thousand devices.
+    const ringDeviceIdArraySql = sql`${sql.param([...ringDeviceIds])}::uuid[]`;
     const deviceReportedSeveritySql = ringHasDevices
       ? sql`(
         SELECT "device_patches"."reported_severity"::text
         FROM "device_patches"
         WHERE "device_patches"."patch_id" = "patches"."id"
-          AND "device_patches"."device_id" IN ${ringDeviceIdListSql}
+          AND "device_patches"."device_id" = ANY(${ringDeviceIdArraySql})
           AND "device_patches"."reported_severity" IS NOT NULL
         ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST, "device_patches"."id" DESC
         LIMIT 1
       )`
       : sql`NULL::text`;
-    const effectiveSeveritySql = sql<string>`COALESCE(NULLIF(${patches.severity}::text, 'unknown'), ${deviceReportedSeveritySql}, 'unknown')::patch_severity`;
+    const effectiveSeveritySql = sql<string>`COALESCE(${SHARED_PATCH_SEVERITY_SQL}, ${deviceReportedSeveritySql}, 'unknown')::patch_severity`;
     // Provenance of the severity shown above (#9387): the reported_severity_source
     // of the very row the fallback picked — same predicate, same ORDER BY with
     // the same unique tiebreaker, so the two subqueries cannot land on
@@ -635,14 +659,14 @@ updateRingRoutes.get(
         SELECT "device_patches"."reported_severity_source"
         FROM "device_patches"
         WHERE "device_patches"."patch_id" = "patches"."id"
-          AND "device_patches"."device_id" IN ${ringDeviceIdListSql}
+          AND "device_patches"."device_id" = ANY(${ringDeviceIdArraySql})
           AND "device_patches"."reported_severity" IS NOT NULL
         ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST, "device_patches"."id" DESC
         LIMIT 1
       )`
       : sql`NULL`;
     const effectiveSeveritySourceSql = sql<string | null>`CASE
-      WHEN NULLIF(${patches.severity}::text, 'unknown') IS NOT NULL THEN NULL
+      WHEN ${SHARED_PATCH_SEVERITY_SQL} IS NOT NULL THEN NULL
       ELSE ${deviceReportedSeveritySourceSql}
     END`;
     const deviceReportedCategorySql = ringHasDevices
@@ -650,13 +674,13 @@ updateRingRoutes.get(
         SELECT "device_patches"."reported_category"
         FROM "device_patches"
         WHERE "device_patches"."patch_id" = "patches"."id"
-          AND "device_patches"."device_id" IN ${ringDeviceIdListSql}
+          AND "device_patches"."device_id" = ANY(${ringDeviceIdArraySql})
           AND "device_patches"."reported_category" IS NOT NULL
         ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
         LIMIT 1
       )`
       : sql`NULL::text`;
-    const effectiveCategorySql = sql<string | null>`COALESCE(${patches.category}, ${deviceReportedCategorySql})`;
+    const effectiveCategorySql = sql<string | null>`COALESCE(${SHARED_PATCH_CATEGORY_SQL}, ${deviceReportedCategorySql})`;
 
     // Mirror GET /patches (patches/list.ts): track the source predicate
     // separately so the per-source counts ignore the source filter and the
@@ -668,19 +692,36 @@ updateRingRoutes.get(
       conditions.push(sourcePredicate);
     }
     if (query.severity) conditions.push(sql`${effectiveSeveritySql} = ${query.severity}`);
+    // Same visibility as GET /patches (patchReportedAttributes.ts): a partner
+    // sees only catalog rows a device in its own organizations reported;
+    // system scope keeps the whole catalog.
+    const callerDeviceScope = resolveOutstandingDeviceScope(auth, {});
+    if (auth.scope !== 'system') {
+      conditions.push(catalogRowVisibleSql(callerDeviceScope));
+    }
+    // Reboot flag and description from this ring's own devices' reports (the
+    // reboot flag else the shared value, the description else none); a ring
+    // with no devices borrows no reports, as above.
+    const ringDeviceScope = ringHasDevices
+      ? [sql`${devicePatches.deviceId} = ANY(${ringDeviceIdArraySql})`]
+      : null;
+    // Identity from the ring's devices, else from the caller's own devices,
+    // per patch: never a label another tenant's device chose
+    // (patchReportedAttributes.ts).
+    const identity = catalogEffectiveIdentitySql(ringDeviceScope, callerDeviceScope);
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const patchList = await db
       .select({
         id: patches.id,
-        title: patches.title,
-        description: patches.description,
+        title: identity.title,
+        description: catalogEffectiveDescriptionSql(ringDeviceScope),
         source: patches.source,
         // Catalog identity — the web's PatchList shows version/externalId as
         // the disambiguator when titles collide (#9533, #9930), same as GET /patches.
         externalId: patches.externalId,
-        version: patches.version,
+        version: identity.version,
         severity: effectiveSeveritySql,
         severitySource: effectiveSeveritySourceSql,
         category: effectiveCategorySql,
@@ -698,8 +739,8 @@ updateRingRoutes.get(
           ORDER BY "device_patches"."last_checked_at" DESC NULLS LAST
           LIMIT 1
         )`,
-        releaseDate: patches.releaseDate,
-        requiresReboot: patches.requiresReboot,
+        releaseDate: identity.releaseDate,
+        requiresReboot: catalogEffectiveRequiresRebootSql(ringDeviceScope),
         downloadSizeMb: patches.downloadSizeMb,
         createdAt: patches.createdAt,
       })

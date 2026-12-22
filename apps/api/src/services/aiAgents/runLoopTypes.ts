@@ -1,4 +1,4 @@
-import type { AnalysisOutcome, AssessmentOutcome, RemediationTriggerKind, ResearchOutcome } from '@breeze/shared';
+import type { AnalysisOutcome, AssessmentOutcome, RemediationTriggerKind, ResearchOutcome, TicketWorkFindings } from '@breeze/shared';
 import type { ResearchRunContext } from './researchContext';
 import type { AssessmentRunContext } from '../wisp/assessmentTypes';
 import type { RunProvenFixes } from '../fixMemory/runMemory';
@@ -28,7 +28,7 @@ import type {
   PatchPlanOutcome,
   NarrativeOutcome,
   SweepFindingsOutcome,
-  TicketTriageProposal,
+  StoredTicketTriageProposal,
   TicketTriageSkip,
   SubmitTaskStepPayload,
 } from '@breeze/shared';
@@ -137,8 +137,8 @@ export interface OutcomeExecutedAction {
  * regardless of what this field ever holds (`ticketShadowGuardrail.contract.test.ts`).
  *
  * P2-4 (#4191) compile-forward fix: this had zero writers pre-P2-4 (grepped
- * repo-wide), so it is now a type alias onto the shared `TicketTriageProposal`
- * — the real `submit_ticket_proposal` outcome shape — rather than the old
+ * repo-wide), so it became a type alias onto the shared proposal type (since
+ * W01, `StoredTicketTriageProposal`; see below) rather than the old
  * ad-hoc `proposedReply`/`proposedStatus`/`proposedPriority` shape, keeping
  * this file and `runTrace.ts`'s projection of it coherent with the DTO.
  *
@@ -148,8 +148,13 @@ export interface OutcomeExecutedAction {
  * `submit_narrative`) the moment a `triage`-profile run calls its one
  * outcome tool. Turning a populated value into `manage_tickets` intents/
  * `ticket_drafts` rows is still task A8's job (`finishRun`), not this one's.
+ *
+ * W01 (#4176, W00 C3): typed as the STORED union. A run in flight always holds
+ * a version 2 submission (the shared schema accepts nothing else), but the
+ * same field is read back off `ai_agent_runs.outcome`, where a proposal
+ * written before W01 is version 1. No reader re-parses a stored proposal.
  */
-export type TicketProposalOutcome = TicketTriageProposal;
+export type TicketProposalOutcome = StoredTicketTriageProposal;
 
 export interface AgentRunOutcome {
   /**
@@ -166,6 +171,15 @@ export interface AgentRunOutcome {
    *  run — see `TicketProposalOutcome`'s docstring. Absent for every
    *  non-triage run, and for a triage run that never called the tool. */
   ticketProposal?: TicketProposalOutcome;
+  /**
+   * AI-run helpdesk loop W04 (#4176) — the model's `submit_ticket_findings`
+   * submission on a `ticket_work` run. `finalizeTicketWork` downgrades an
+   * `observed` claim whose evidence tool is not in `ticketWorkReadTools`
+   * before the run row is written; `postTicketWorkFindingsNote` renders it.
+   */
+  ticketWorkFindings?: TicketWorkFindings;
+  /** W04 — the read tools this `ticket_work` run called successfully, once per name, in call order. */
+  ticketWorkReadTools?: string[];
   /**
    * Follow-up to #4191/#4301 (issue #4462) — per-slot reasons
    * `finalizeTicketTriage` did not turn part of `ticketProposal` into a
@@ -623,6 +637,13 @@ export interface LoopResult {
    * under-count real spend. Setup failures BEFORE any spend still throw.
    */
   failure?: { errorCode: string; message: string };
+  /**
+   * #12951 — the run row left `running` while the loop ran (a person stopped
+   * it, or another path took the run). The loop aborted the SDK and settled
+   * its spend; `executeAgentRun` records that spend on the cancelled row and
+   * runs no finalizer, so nothing new is proposed or published after a stop.
+   */
+  stopped?: true;
   /**
    * Phase 2 wave P2-4 (#4191), Task A8 — the SUBSET of `intentIds` that a
    * creation-time `ticket_autonomy` grant already decided (status

@@ -247,6 +247,19 @@ describe('patchInlineSettingsSchema retired policy-level approval keys (#8188)',
   });
 });
 
+describe('patchInlineSettingsSchema rebootSuspendBitLocker (#12321)', () => {
+  it('defaults off so existing policies are unchanged', () => {
+    expect(patchInlineSettingsSchema.parse({}).rebootSuspendBitLocker).toBe(false);
+  });
+
+  it('accepts a boolean and rejects anything else', () => {
+    expect(patchInlineSettingsSchema.parse({ rebootSuspendBitLocker: true }).rebootSuspendBitLocker).toBe(true);
+    for (const value of ['yes', 1, 'true', null]) {
+      expect(() => patchInlineSettingsSchema.parse({ rebootSuspendBitLocker: value })).toThrow();
+    }
+  });
+});
+
 describe('patchInlineSettingsSchema reboot deferral (#3207)', () => {
   it('defaults deferral off so existing policies are unchanged', () => {
     const parsed = patchInlineSettingsSchema.parse({});

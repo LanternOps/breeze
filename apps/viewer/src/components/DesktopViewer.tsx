@@ -1,13 +1,14 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { type ConnectionParams } from '../lib/protocol';
-import { exchangeDesktopConnectCode, exchangeVncConnectCode } from '../lib/api';
+import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../lib/api';
 import { createSessionHangUp, hangUpThenClose } from '../lib/sessionHangUp';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../lib/webrtc';
 import { IceFailureBudget, neverConnectedStopStep } from '../lib/iceFailure';
-import { errorCardFor, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../lib/sessionEnd';
+import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '../lib/sessionEnd';
 import {
   startRevocationLeaseRenewal,
   LEASE_LOST_MESSAGE,
@@ -70,7 +71,7 @@ import {
   parseBlockLocalInputResult,
   type BlockLocalInputState,
 } from '../lib/blockLocalInput';
-import { mediaClassName, scrollerClassName, type ViewScaling } from '../lib/displayScaling';
+import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '../lib/displayScaling';
 import type { StatsSample } from '../lib/statsReporter';
 import { statsOverlayRows } from '../lib/statsOverlay';
 import { getTauriPrefsStore, loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../lib/devicePrefs';
@@ -303,6 +304,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   // handlePeerFailed is defined after connectWebRTC; the ref breaks the TDZ,
   // like startReconnectRef.
   const handlePeerFailedRef = useRef<(wrapper: WebRTCSessionWrapper) => void>(() => {});
+  // enterSessionEnded is defined after the transports; same TDZ break (#14258).
+  const enterSessionEndedRef = useRef<(reasonText: string) => void>(() => {});
   const switchTransportRef = useRef<(target: Transport, reason?: 'user' | 'auto') => Promise<void>>(async () => {});
   const lastUserTransportChoiceAtRef = useRef<number>(0);
   const sessionRegisteredRef = useRef(false);
@@ -343,6 +346,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const keyNameMode = keyNameModeFor(remoteOs);
   const [connectedAt, setConnectedAt] = useState<Date | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Setup/troubleshooting link for a never-connected WebRTC stop. Kept with
+  // the message it explains, so it shows only while that message does.
+  const [errorDocs, setErrorDocs] = useState<{ message: string; url: string } | null>(null);
+  const errorDocsUrl = errorDocs && errorDocs.message === errorMessage ? errorDocs.url : null;
   // #10421: an ended session is terminal (no Retry); any other error is not.
   // Only enterSessionEnded sets 'session_ended'; leaving 'error' resets it.
   const [errorKind, setErrorKind] = useState<ErrorCardKind>('error');
@@ -375,6 +382,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   const [cursorStreamActive, setCursorStreamActive] = useState(false);
   const [monitors, setMonitors] = useState<Array<{ index: number; name: string; width: number; height: number; isPrimary: boolean }>>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
+  // Multi-display picker is a hidden feature (remote_multi_monitor): the server lists it in the connect
+  // exchange's previewFeatures. Absent (older API) means hidden, and the display list is never requested.
+  const [multiMonitorAvailable, setMultiMonitorAvailable] = useState(false);
+  const multiMonitorAvailableRef = useRef(false);
   const [sessions, setSessions] = useState<Array<{ sessionId: number; username: string; state: string; type: string; helperConnected: boolean }>>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(
     params.mode === 'desktop' ? (params.targetSessionId ?? null) : null
@@ -510,6 +521,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       session.close();
     };
 
+    // The agent moved before connectVnc handed the wrapper back: close it on arrival.
+    let closeOnArrival = false;
+    const closeOwnSessionIfAny = () => {
+      if (!ownSession) return false;
+      disposeOwnSession();
+      return true;
+    };
+
     try {
       // Lazy-load the VNC transport so novnc (which uses top-level await) is only
       // bundled into a separate async chunk and doesn't land in the main bundle.
@@ -555,6 +574,15 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           if (isStale()) return;
           setErrorMessage(message);
         },
+        onAgentMoved: () => {
+          if (isStale()) return;
+          closeOnArrival = handleVncAgentMoved({
+            endSession: () => enterSessionEndedRef.current(AGENT_MOVED_TEXT),
+            clearCredentialsPrompt: () => setCredentialsPrompt(null),
+            retire: () => { vncAttemptRef.current += 1; },
+            closeSession: closeOwnSessionIfAny,
+          });
+        },
         onCredentialsRequired: (requiresUsername, submit) => {
           if (isStale()) return;
           setCredentialsPrompt({ requiresUsername, submit });
@@ -573,6 +601,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         },
       });
       ownSession = session;
+      if (closeOnArrival) {
+        disposeOwnSession();
+        return true;
+      }
       if (isStale()) {
         disposeOwnSession();
         return false;
@@ -712,10 +744,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         let tunnel: VncTunnelInfo;
         let tunnelAuth = auth;
         if (auth.sessionId) {
-          const res = await fetch(`${auth.apiUrl}/api/v1/vnc-viewer/downgrade-to-vnc`, {
+          const { response: res } = await fetchFromAgentOwner(auth.apiUrl, (url) => fetch(`${url}/api/v1/vnc-viewer/downgrade-to-vnc`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${auth.accessToken}` },
-          });
+          }));
           if (!res.ok) {
             const body = await res.json().catch(() => null) as { error?: string } | null;
             throw new Error(body?.error ?? `Downgrade to VNC failed (${res.status})`);
@@ -934,6 +966,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           setStatus('disconnected');
         }
       },
+      onAgentMoved: () => {
+        if (isStale()) return;
+        enterSessionEndedRef.current(AGENT_MOVED_TEXT);
+      },
       onError: (rawMessage) => {
         if (isStale()) return;
         // A service-mode agent always refuses the WebSocket relay (#7415) —
@@ -1027,6 +1063,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           setStatus('error');
           setConnectedAt(null);
           setErrorMessage(decision.message);
+          setErrorDocs({ message: decision.message, url: decision.docsUrl });
           onError(decision.message);
         },
       },
@@ -1048,6 +1085,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     setErrorMessage(msg);
     onError(msg);
   }, [stopReconnect, onError]);
+  enterSessionEndedRef.current = enterSessionEnded;
 
   // releaseAllKeys is defined after sendInputFn; use ref to break TDZ
   const releaseAllKeysRef = useRef<() => void>(() => {});
@@ -1342,6 +1380,9 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         if (exchange.osType) {
           setRemoteOs(exchange.osType);
         }
+        const multiMonitor = exchange.previewFeatures?.includes('remote_multi_monitor') ?? false;
+        multiMonitorAvailableRef.current = multiMonitor;
+        setMultiMonitorAvailable(multiMonitor);
 
         // Try WebRTC first — unless this WebView has no WebRTC at all, in which
         // case skip straight to WebSocket rather than paying a doomed signalling
@@ -1608,7 +1649,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
 	    if (!ch) return;
 
 	    const onOpen = () => {
-	      ch.send(JSON.stringify({ type: 'list_monitors' }));
+	      if (multiMonitorAvailableRef.current) ch.send(JSON.stringify({ type: 'list_monitors' }));
 	      ch.send(JSON.stringify({ type: 'list_sessions' }));
 	      // Ask what this agent can do with pasted text. An agent that predates
 	      // type_text has no case for this and no default branch, so it simply
@@ -1901,17 +1942,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
 
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-
     // Clamped: pointer capture delivers moves from outside the canvas mid-drag.
-    const maxX = Math.max(0, Math.round(canvas.width / scale) - 1);
-    const maxY = Math.max(0, Math.round(canvas.height / scale) - 1);
-    return {
-      x: Math.max(0, Math.min(maxX, Math.round((clientX - rect.left) * scaleX / scale))),
-      y: Math.max(0, Math.min(maxY, Math.round((clientY - rect.top) * scaleY / scale))),
-    };
+    return scaleCanvasCoords(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height, scale);
   }, [scale, transport]);
 
   // ── Input: keyboard mode (W06, #8242) ──────────────────────────────
@@ -2665,6 +2697,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   }, []);
 
   const handleSwitchMonitor = useCallback((index: number) => {
+    if (!multiMonitorAvailableRef.current) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
@@ -3127,6 +3160,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         desktopState={desktopState}
         onSwitchTransport={(target) => switchTransport(target, 'user')}
         capabilities={capabilities}
+        multiMonitorAvailable={multiMonitorAvailable}
         viewOnly={viewOnly}
         onViewOnlyChange={handleViewOnlyChange}
         viewScaling={viewScaling}
@@ -3330,6 +3364,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                 {errorCard.showRetry && <button
                   onClick={() => {
                     setErrorMessage(null);
+                    setErrorDocs(null);
                     userDisconnectRef.current = false;
                     iceBudgetRef.current.resetFailures();
                     startReconnectRef.current();
@@ -3337,6 +3372,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
                   className="px-4 py-2 bg-accent hover:bg-accent-hover rounded text-white"
                 >
                   Retry
+                </button>}
+                {errorDocsUrl && <button
+                  onClick={() => {
+                    openExternal(errorDocsUrl).catch((err) => console.warn('Could not open the docs link:', err));
+                  }}
+                  className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded text-white"
+                >
+                  Setup guide
                 </button>}
                 <button
                   onClick={onDisconnect}

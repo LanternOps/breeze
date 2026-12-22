@@ -58,6 +58,13 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
   const row = async () => within(await screen.findByTestId(surface));
 
   describe('MonitoringAssetsDashboard — reachability and collection columns (W01 fields)', () => {
+    it('names an asset by the label it was added with, not its IP (#11824)', async () => {
+      wire([{ ...baseAsset, hostname: null, label: 'QA sweep printer' }]);
+      render(<MonitoringAssetsDashboard />);
+
+      expect(await (await row()).findByText('QA sweep printer')).toBeInTheDocument();
+    });
+
     it('names the source and the age, never a bare "Online"', async () => {
       wire();
       render(<MonitoringAssetsDashboard />);
@@ -213,4 +220,15 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
     });
   });
 
+});
+
+describe('MonitoringAssetsDashboard — showAllInitially (#11824)', () => {
+  it('lists unmonitored assets from the first read, so a just-added asset is visible', async () => {
+    wire();
+    render(<MonitoringAssetsDashboard showAllInitially />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith('/monitoring/assets'));
+    expect(reads[0]).toContain('includeUnconfigured=true');
+  });
 });

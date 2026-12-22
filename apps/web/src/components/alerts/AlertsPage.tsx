@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
@@ -10,7 +10,7 @@ import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
 import { severityOrder, type AlertSeverity } from './alertConfig';
-import { EMPTY_ALERTS_HASH, mergeAlertsHash, parseAlertsHash, type AlertsHashState } from './alertsHash';
+import { EMPTY_ALERTS_HASH, encodeAlertsHash, mergeAlertsHash, parseAlertsHash, type AlertsHashState } from './alertsHash';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
@@ -27,6 +27,8 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { hasValidConditions } from '../../hooks/useAdvancedFilterIds';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useSiteFromHash, type SiteFromHashOptions, type SiteScope } from '@/hooks/useSiteFromHash';
+import SiteScopeChip from '../shared/SiteScopeChip';
 
 // Past-tense verbs for bulk-action success toasts. Without this, `${action}d`
 // produces "suppressd".
@@ -42,6 +44,24 @@ const BULK_PAST_TENSE_KEY: Record<string, string> = {
 // alertsHash.ts; the bare legacy token `#hideAiNoise` still parses as on.
 function alertsStateFromHash(hash: string): AlertsHashState {
   return parseAlertsHash(hash);
+}
+
+// `#…&site=<id>` (the site record's "Open alerts" link, #14520) narrows the
+// list and the summary strip to the alerts that site owns. The site resolves
+// before anything is read; removing it keeps every other filter.
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: (hash) => parseAlertsHash(hash).site,
+  withoutSite: (hash) => mergeAlertsHash(hash, { site: null }).replace(/^#/, ''),
+  keepAcrossOrgSwitch: (hash) => encodeAlertsHash(parseAlertsHash(hash)).replace(/^#/, '') || null,
+};
+
+/** A refusal of a site-filtered request: shown in the site chip, never retried without the site. */
+type SiteRefusal = Extract<SiteScope, { status: 'forbidden' | 'notFound' }>;
+function siteRefusal(status: number, siteId: string | undefined): SiteRefusal | null {
+  if (!siteId) return null;
+  if (status === 403) return { status: 'forbidden', siteId };
+  if (status === 404) return { status: 'notFound', siteId };
+  return null;
 }
 
 // `#<alertId>` deep-links straight to that alert's drawer (the Ticket
@@ -97,6 +117,7 @@ function alertsListParams(
   search: string,
   deviceFilterParam: string | null,
   hideAiNoise: boolean,
+  siteId: string | undefined,
 ): string {
   const params = new URLSearchParams();
   params.set('page', String(query.page));
@@ -111,6 +132,7 @@ function alertsListParams(
   if (search) params.set('search', search);
   if (deviceFilterParam) params.set('deviceFilter', deviceFilterParam);
   if (hideAiNoise) params.set('hideAiNoise', 'true');
+  if (siteId) params.set('siteId', siteId);
   return params.toString();
 }
 
@@ -197,6 +219,13 @@ export default function AlertsPage() {
   // handleHideAiNoiseChange below, per CLAUDE.md's URL-state rule.
   const [hashState, setHashState] = useHashState<AlertsHashState>(EMPTY_ALERTS_HASH, alertsStateFromHash);
   const hideAiNoise = hashState.hideAiNoise;
+  // A site in the hash holds every read until it resolves under its own
+  // organization; an unreadable site shows its state with no rows.
+  const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
+  const siteId = siteFromHash.siteId;
+  const readsAllowed = siteFromHash.canRead;
+  // The API refused a site-filtered request (403 outside the allowlist, 404 not visible).
+  const [siteRefused, setSiteRefused] = useState<SiteRefusal | null>(null);
 
   // Legacy `/alerts?severity=<sev>` (CommandPalette recents, old bookmarks):
   // read once, fold into the hash, strip from the query with replaceState (no
@@ -219,8 +248,9 @@ export default function AlertsPage() {
   }, [setHashState]);
   // `#status=` / `#severity=` seed the list filters, and re-seed them when the
   // hash changes (summary-strip clicks, back/forward). A no-op when they
-  // already match, so a plain mount does not refetch.
-  const hashStatus = hashState.status[0] ?? 'all';
+  // already match, so a plain mount does not refetch. Every hash status is
+  // sent (`active,acknowledged` is the site record's open alerts), not the first.
+  const hashStatus = hashState.status.length > 0 ? hashState.status.join(',') : 'all';
   const hashSeverityKey = hashState.severity.join(',');
   useEffect(() => {
     setListQuery((prev) => {
@@ -258,8 +288,16 @@ export default function AlertsPage() {
   // `/alerts?orgId=<id>` (the org record's links) opens THAT org's alerts by
   // switching the working org to it (#9108); hold the fetch until that settles
   // so the previously-selected org's alerts never load for such a link.
-  const orgIdParamPending = useOrgIdParamSwitch('/alerts');
-  const fleetDeviceOptions = useDeviceOptions({ orgId: currentOrgId ?? undefined });
+  // A site key names its own organization and wins over a conflicting `?orgId=`
+  // (useSiteFromHash drops the param once the site resolves).
+  const orgIdParamPending = useOrgIdParamSwitch('/alerts', {
+    skip: () => parseAlertsHash(window.location.hash).site !== null,
+  });
+  const fleetDeviceOptions = useDeviceOptions({
+    orgId: currentOrgId ?? undefined,
+    siteId,
+    enabled: readsAllowed,
+  });
   const deviceStatus = fleetDeviceOptions.state === 'error'
     ? 'error'
     : fleetDeviceOptions.state === 'loading' || fleetDeviceOptions.state === 'stale'
@@ -269,16 +307,25 @@ export default function AlertsPage() {
   // Fleet (All-organizations) view — the list shows an Organization column so
   // cross-org rows stay legible (mirrors the Devices list).
   const isFleetView = !currentOrgId && allOrgs;
-  const scopeKey = `${currentOrgId}:${allOrgs}`;
+  const scopeKey = `${currentOrgId}:${allOrgs}:${siteId ?? ''}`;
   // A scope switch starts the list over at page 1, in the same render so the
   // fetch never goes out for the old page in the new scope.
   const [listScopeKey, setListScopeKey] = useState(scopeKey);
   if (listScopeKey !== scopeKey) {
     setListScopeKey(scopeKey);
     if (listQuery.page !== 1) setListQuery((prev) => ({ ...prev, page: 1 }));
-    // The old scope's counts must not sit on screen while the new ones load.
+    // The old scope's rows and counts must not sit on screen while the new
+    // ones load (a site resolving in place would otherwise show the unfiltered
+    // rows for a frame under the site's chip).
+    setAlerts([]);
+    setListTotal(0);
+    setLoading(true);
+    setSiteRefused(null);
     setOpenSeverityCounts(null);
     setScopeAlertTotal(null);
+    // An open drawer holds an alert of the old scope.
+    setDetailOpen(false);
+    setSelectedAlert(null);
   }
   const deviceFilterParam = deviceFilter && hasValidConditions(deviceFilter) ? JSON.stringify(deviceFilter) : null;
   const deviceOptions = useMemo(
@@ -309,9 +356,17 @@ export default function AlertsPage() {
       if (opts?.filterChange) setListRefreshing(true);
       setError(undefined);
       const response = await fetchWithAuth(
-        `/alerts?${alertsListParams(listQuery, debouncedSearch, deviceFilterParam, hideAiNoise)}`
+        `/alerts?${alertsListParams(listQuery, debouncedSearch, deviceFilterParam, hideAiNoise, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
+      const refusal = response.ok ? null : siteRefusal(response.status, siteId);
+      if (refusal) {
+        // Shown as the site's state with no rows; never retried without the site.
+        setSiteRefused(refusal);
+        setAlerts([]);
+        setListTotal(0);
+        return;
+      }
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -343,7 +398,7 @@ export default function AlertsPage() {
     // listQuery.search is deliberately absent: the debounced copy drives the
     // fetch, so a keystroke does not refetch.
   }, [
-    currentOrgId, hideAiNoise, stableT, deviceFilterParam, debouncedSearch,
+    currentOrgId, hideAiNoise, stableT, deviceFilterParam, debouncedSearch, siteId,
     listQuery.status, listQuery.severity, listQuery.deviceId, listQuery.dateRange, listQuery.page,
   ]);
 
@@ -353,8 +408,17 @@ export default function AlertsPage() {
   const fetchSummary = useCallback(async () => {
     const fetchId = ++summaryFetchId.current;
     try {
-      const response = await fetchWithAuth('/alerts/summary');
+      const response = await fetchWithAuth(
+        siteId ? `/alerts/summary?${new URLSearchParams({ siteId }).toString()}` : '/alerts/summary',
+      );
       if (fetchId !== summaryFetchId.current) return;
+      const refusal = response.ok ? null : siteRefusal(response.status, siteId);
+      if (refusal) {
+        setSiteRefused(refusal);
+        setOpenSeverityCounts(null);
+        setScopeAlertTotal(null);
+        return;
+      }
       if (!response.ok) throw new Error(`alerts summary: ${response.status}`);
       const body = await response.json();
       if (fetchId !== summaryFetchId.current) return;
@@ -370,7 +434,8 @@ export default function AlertsPage() {
       setOpenSeverityCounts(null);
       setScopeAlertTotal(null);
     }
-  }, [scopeKey]);
+    // scopeKey carries the organization, the fleet view and the site.
+  }, [scopeKey, siteId]);
 
   // Id of the alert the drawer is currently for. Detail/ticket responses for
   // any other alert (a superseded click, or a drawer already closed) are
@@ -422,18 +487,30 @@ export default function AlertsPage() {
   // instant currentOrgId lands. A new scope (or the first load) shows the
   // spinner; a filter or page change in the same scope refetches in the
   // background so the filter controls stay mounted.
+  // A site in the hash holds both reads until it has resolved (readsAllowed).
   const fetchedScopeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (orgScopeResolving || orgIdParamPending) return;
+    if (orgScopeResolving || orgIdParamPending || !readsAllowed) return;
     const sameScope = fetchedScopeRef.current === scopeKey;
     fetchedScopeRef.current = scopeKey;
     void fetchAlerts(sameScope ? { background: true, filterChange: true } : undefined);
-  }, [fetchAlerts, orgScopeResolving, orgIdParamPending, scopeKey]);
+  }, [fetchAlerts, orgScopeResolving, orgIdParamPending, readsAllowed, scopeKey]);
 
   useEffect(() => {
-    if (orgScopeResolving || orgIdParamPending) return;
+    if (orgScopeResolving || orgIdParamPending || !readsAllowed) return;
     void fetchSummary();
-  }, [fetchSummary, orgScopeResolving, orgIdParamPending]);
+  }, [fetchSummary, orgScopeResolving, orgIdParamPending, readsAllowed]);
+
+  // A new scope, or reads held (a site pending, refused or under another
+  // organization): drop every response still in flight, so none can land rows,
+  // counts or a refusal for the wrong scope. A layout effect, so no response
+  // can resolve between this commit and the invalidation; the fetch effects
+  // above (passive, later) then start the new scope's requests.
+  useLayoutEffect(() => {
+    alertsFetchId.current += 1;
+    summaryFetchId.current += 1;
+    activeDetailIdRef.current = null;
+  }, [readsAllowed, scopeKey]);
 
   // A page past the end (its last rows were just resolved or dismissed): go
   // to the last page that has rows.
@@ -452,7 +529,8 @@ export default function AlertsPage() {
   }, [listViewKey]);
 
   const actionsBlocked = listRefreshing || listFailed;
-  const filtersActive = deviceFilterParam !== null || hideAiNoise
+  // A site narrows the list, so the empty states' whole-fleet claims do not apply.
+  const filtersActive = siteId !== undefined || deviceFilterParam !== null || hideAiNoise
     || listQuery.search.trim() !== '' || listQuery.status !== 'all' || listQuery.severity.length > 0
     || listQuery.deviceId !== 'all' || listQuery.dateRange !== 'all' || listQuery.page !== 1;
   // The empty states make a claim about the whole scope ("All clear", "no
@@ -667,6 +745,39 @@ export default function AlertsPage() {
     setHashState(parseAlertsHash(next));
   };
 
+  const pageHeading = (
+    <>
+      <AlertsTabStrip currentPath="/alerts" />
+      <div>
+        <h1 className="text-xl font-bold tracking-tight">{t('alertsPage.alerts')}</h1>
+        <p className="text-sm text-muted-foreground mt-1" data-testid="alerts-subtitle">
+          <Trans
+            i18nKey="alertsPage.subtitle"
+            t={t}
+            components={{
+              monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
+              policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
+            }}
+          />
+        </p>
+      </div>
+    </>
+  );
+  const siteChip = (
+    <SiteScopeChip scope={siteRefused ?? siteFromHash.scope} onRemove={siteFromHash.remove} onRetry={siteFromHash.retry} />
+  );
+
+  // A site that is resolving, unreadable, refused or under another
+  // organization: its state, and no rows, no counts, no filters.
+  if (!readsAllowed || siteRefused) {
+    return (
+      <div className="space-y-5">
+        {pageHeading}
+        {siteChip}
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -695,20 +806,8 @@ export default function AlertsPage() {
 
   return (
     <div className="space-y-5">
-      <AlertsTabStrip currentPath="/alerts" />
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">{t('alertsPage.alerts')}</h1>
-        <p className="text-sm text-muted-foreground mt-1" data-testid="alerts-subtitle">
-          <Trans
-            i18nKey="alertsPage.subtitle"
-            t={t}
-            components={{
-              monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
-              policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
-            }}
-          />
-        </p>
-      </div>
+      {pageHeading}
+      {siteChip}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

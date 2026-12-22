@@ -89,7 +89,11 @@ async function insertPatch() {
 }
 
 async function markOutstanding(orgId: string, deviceId: string, patchId: string) {
-  await withSystemDbAccessContext(() => db.insert(devicePatches).values({ deviceId, orgId, patchId, status: 'pending' }));
+  // The device's own classification: the shared row's is not read on Windows
+  // Update rows (services/patchSeverityOverlay.ts).
+  await withSystemDbAccessContext(() => db.insert(devicePatches).values({
+    deviceId, orgId, patchId, status: 'pending', reportedSeverity: 'critical', reportedCategory: 'security',
+  }));
 }
 
 async function insertJob(orgId: string) {

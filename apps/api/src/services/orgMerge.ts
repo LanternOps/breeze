@@ -54,10 +54,12 @@ import {
   CUSTOM_RESOLVE_EXECUTORS,
   CUSTOM_WOULD_DROP_COUNTS,
   CUSTOM_WOULD_REVOKE_COUNTS,
+  CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS,
   type MergeTableOutcome,
 } from './orgMergeCustomExecutors';
 import { getOrgMergePolicies, type OrgMergePolicy } from './orgMergeRegistry';
 import { captureLoserContacts, finishBindingMerge } from './callerVerification/merge';
+import { detachLoserTicketScopedIntents } from './orgMergeIntentScope';
 import { applyTicketChildLockOrder } from './ticketOrgMoveLockOrder';
 import { acquirePartnerGroupRowLocks } from './deviceGroupOwnership';
 import { topologicalCascadeOrder } from './tenantCascade';
@@ -85,6 +87,8 @@ import { lockPortalEntraOrgMappings } from './portalEntraTenantProof';
 // module namespace, letting tests spy on `runPolicy` / `fenceLoser` — the same
 // pattern `tenantCascade.ts` uses for `topologicalCascadeOrder`.
 import * as self from './orgMerge';
+import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
+import { invalidateStatusGroupPresence } from './statusGroupPresence';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -694,9 +698,9 @@ export async function fenceLoser(loser: OrgMergeCandidate): Promise<void> {
   // NOT unfenced — nothing was changed, and the org may be legitimately
   // mid-merge from another attempt.
   try {
-    // Live sockets are authorized once at upgrade and never re-checked, so the
-    // status flip alone leaves an established agent writing under the loser for
-    // the whole merge. Every loser device's socket is evicted on whichever
+    // An established agent connection is re-checked against its tenant only
+    // at its next lease, so the status flip alone leaves it writing under the
+    // loser until then. Every loser device's socket is evicted on whichever
     // instance holds it, once this small transaction commits (#4142); the
     // eviction is not awaited, and the fence drain below covers its latency.
     await dbModule.runOutsideDbContext(() =>
@@ -1496,6 +1500,16 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         // deleted org would strand the loser's whole dataset somewhere the
         // partner can no longer reach.
         await self.assertPairStillMergeable(loser, survivor);
+        // 3b. The loser's live enrollment keys and the parent keys of its live
+        //     installer tokens, FOR NO KEY UPDATE in id order (the first step
+        //     of expireEnrollmentCredentialsForOrgIds, which the walk's
+        //     enrollment_keys executor runs later). An installer redemption
+        //     holds its parent key FOR SHARE and then locks its site through
+        //     the child key's foreign key; the walk moves sites long before it
+        //     reaches enrollment_keys. Taking the parent keys here, before any
+        //     site or device row, makes the merge wait for such a redemption
+        //     instead of deadlocking with it.
+        await lockEnrollmentCredentialsForOrgIds([loser.id]);
 
         // Wave 1 made every composite FK referencing an org_id column
         // DEFERRABLE; deferring them lets parent and child org_id move in
@@ -1542,6 +1556,12 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         const summary: Record<string, OrgMergeCounts> = {};
         const notes: string[] = [];
         const connectionDrops: Array<{ table: string; dropped: number }> = [];
+
+        // #13217: the loser's ticket-scoped intents stay with the loser while
+        // their tickets repoint, so clear their ticket pointer before any
+        // table moves. See orgMergeIntentScope.ts.
+        const intentScopes = await detachLoserTicketScopedIntents(loser.id);
+        notes.push(...intentScopes.notes);
 
         // Two passes, `resolve` before `move` — see MergePolicyPhase for why
         // one pass is not merely slower but wrong.
@@ -1657,6 +1677,15 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
 
   // Phase B is committed and irreversible from here — never unfence past this
   // point, whatever the stamp does.
+  //
+  // The merge repointed groups and devices without a whole-group evaluation,
+  // so end what was recorded about either org's status groups (#13956): the
+  // survivor may now hold the loser's status groups, and a queued status job
+  // still carries the loser's org id. Never throws.
+  await Promise.all([
+    invalidateStatusGroupPresence(loser.id),
+    invalidateStatusGroupPresence(survivor.id),
+  ]);
   await self.stampTerminalShell(input, loser);
 
 
@@ -1929,6 +1958,17 @@ export async function previewOrgMerge(
         notes.push(
           `this merge will EXPIRE ${expiredKeys} still-valid enrollment key belonging to the merged-away organization — pending installers using one will stop enrolling; mint a replacement under the surviving organization`,
         );
+      }
+      const expiredTokens = await scalarCount(CUSTOM_WOULD_REVOKE_COUNTS.installer_bootstrap_tokens!(loserOrgId));
+      if (expiredTokens > 0) {
+        notes.push(
+          `this merge will EXPIRE ${expiredTokens} outstanding installer belonging to the merged-away organization — an installer downloaded for it stops enrolling instead of enrolling into the surviving organization; download a new installer from the surviving organization`,
+        );
+      }
+      // Revocations on the SURVIVOR's side (today: its Wisp promotions).
+      for (const survivorRevoke of Object.values(CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS)) {
+        const revokedOnSurvivor = await scalarCount(survivorRevoke.count(survivorOrgId));
+        if (revokedOnSurvivor > 0) notes.push(survivorRevoke.note(revokedOnSurvivor));
       }
       const fencedTasks = await scalarCount(CUSTOM_WOULD_REVOKE_COUNTS.ai_operator_tasks!(loserOrgId));
       if (fencedTasks > 0) {

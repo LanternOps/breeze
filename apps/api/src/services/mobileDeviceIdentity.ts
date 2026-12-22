@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { mobileDevices } from '../db/schema';
 
@@ -200,4 +200,37 @@ export async function planMobileDeviceId(params: {
     displaceRowId: incumbent.id,
     fallbackReason: null
   };
+}
+
+export type UnregisteredMobileDevice = { id: string; deviceId: string };
+
+/**
+ * Unregister the caller's mobile-device rows matched by `match`.
+ *
+ * Active rows are deleted. A blocked row is kept as the block marker — the
+ * blocked-device check looks the installation id up in this table, so
+ * deleting the row would end the block — and only loses its push tokens, so
+ * the phone stops receiving notifications as the user asked. Each statement
+ * re-checks `status`, so a row blocked while this runs is kept, never deleted.
+ *
+ * `match` must already scope to the calling user.
+ */
+export async function unregisterMobileDevices(match: SQL): Promise<{
+  removed: UnregisteredMobileDevice[];
+  retainedBlocked: UnregisteredMobileDevice[];
+}> {
+  const returning = { id: mobileDevices.id, deviceId: mobileDevices.deviceId };
+
+  const removed = await db
+    .delete(mobileDevices)
+    .where(and(match, eq(mobileDevices.status, 'active')))
+    .returning(returning);
+
+  const retainedBlocked = await db
+    .update(mobileDevices)
+    .set({ fcmToken: null, apnsToken: null, notificationsEnabled: false, updatedAt: new Date() })
+    .where(and(match, eq(mobileDevices.status, 'blocked')))
+    .returning(returning);
+
+  return { removed, retainedBlocked };
 }

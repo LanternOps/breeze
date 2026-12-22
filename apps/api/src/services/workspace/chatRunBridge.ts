@@ -212,6 +212,7 @@ class ChatRunBridge {
 
   private subscribeToOrg(orgId: string): void {
     if (this.subscribers.has(orgId) || this.stopped) return;
+    // Use an independent connection for long-lived subscriptions and resubscription.
     const sub = new Redis(resolveRedisUrl(), { maxRetriesPerRequest: 3 });
     sub.subscribe(`${STREAM_PREFIX}:live:${orgId}`, (err) => {
       if (err) {

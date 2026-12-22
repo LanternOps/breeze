@@ -124,7 +124,14 @@ dashboardRoutes.get(
       }
       return { on, off, unknown };
     };
-    const av = countTriState((status) => status.realTimeProtection);
+    // The antivirus card counts the antivirus-only status, the one the Antivirus page lists (#14548).
+    const av = { on: 0, off: 0, unknown: 0 };
+    for (const status of statuses) {
+      const antivirus = status.antivirusStatus;
+      if (antivirus === 'protected') av.on += 1;
+      else if (antivirus === 'unprotected') av.off += 1;
+      else av.unknown += 1;
+    }
     const fw = countTriState((status) => status.firewallEnabled);
 
     return c.json({

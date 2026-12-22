@@ -10,7 +10,13 @@ const { dbMocks } = vi.hoisted(() => ({
   },
 }));
 
+const { notifyReductionMock } = vi.hoisted(() => ({ notifyReductionMock: vi.fn() }));
+vi.mock('./auditRetentionNotice', () => ({
+  notifyAuditRetentionReduction: (...args: unknown[]) => notifyReductionMock(...args),
+}));
+
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); },
   db: {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
@@ -51,6 +57,8 @@ vi.mock('../db/schema', () => ({
     orgId: 'orgId',
     retentionDays: 'retentionDays',
     lastCleanupAt: 'lastCleanupAt',
+    pendingRetentionDays: 'pendingRetentionDays',
+    pendingEffectiveAt: 'pendingEffectiveAt',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt',
   },
@@ -78,7 +86,10 @@ describe('getOrgAuditRetentionPolicy', () => {
   it('returns configured: false with the 365-day default when no row exists', async () => {
     dbMocks.selectResult = [];
     const result = await getOrgAuditRetentionPolicy(ORG_ID);
-    expect(result).toEqual({ orgId: ORG_ID, configured: false, retentionDays: 365, lastCleanupAt: null });
+    expect(result).toEqual({
+      orgId: ORG_ID, configured: false, retentionDays: 365, lastCleanupAt: null,
+      pendingRetentionDays: null, pendingEffectiveAt: null,
+    });
   });
 
   it('returns the saved row when one exists, with lastCleanupAt serialized to ISO', async () => {
@@ -90,7 +101,18 @@ describe('getOrgAuditRetentionPolicy', () => {
       configured: true,
       retentionDays: 90,
       lastCleanupAt: '2026-09-01T03:30:00.000Z',
+      pendingRetentionDays: null,
+      pendingEffectiveAt: null,
     });
+  });
+
+  it('returns a pending reduction with its effective date', async () => {
+    const pendingEffectiveAt = new Date('2027-03-01T00:00:00.000Z');
+    dbMocks.selectResult = [{ retentionDays: 365, lastCleanupAt: null, pendingRetentionDays: 1, pendingEffectiveAt }];
+    const result = await getOrgAuditRetentionPolicy(ORG_ID);
+    expect(result.retentionDays).toBe(365);
+    expect(result.pendingRetentionDays).toBe(1);
+    expect(result.pendingEffectiveAt).toBe('2027-03-01T00:00:00.000Z');
   });
 
   it('returns lastCleanupAt: null when the row has never been cleaned up', async () => {
@@ -141,7 +163,69 @@ describe('upsertOrgAuditRetentionPolicy', () => {
   it('returns configured: true with the saved row', async () => {
     dbMocks.insertResult = [{ retentionDays: 30, lastCleanupAt: null }];
     const result = await upsertOrgAuditRetentionPolicy(ORG_ID, 30);
-    expect(result).toEqual({ orgId: ORG_ID, configured: true, retentionDays: 30, lastCleanupAt: null });
+    expect(result).toEqual({
+      orgId: ORG_ID, configured: true, retentionDays: 30, lastCleanupAt: null,
+      pendingRetentionDays: null, pendingEffectiveAt: null,
+    });
+  });
+
+  it('without delayReduction, applies at once and clears any pending reduction', async () => {
+    dbMocks.insertResult = [{ retentionDays: 120, lastCleanupAt: null, pendingRetentionDays: null, pendingEffectiveAt: null }];
+    await upsertOrgAuditRetentionPolicy(ORG_ID, 120, { enforceOrgFloor: true });
+    expect(dbMocks.conflictArgs[0]!.set).toMatchObject({
+      retentionDays: 120,
+      pendingRetentionDays: null,
+      pendingEffectiveAt: null,
+    });
+    expect(notifyReductionMock).not.toHaveBeenCalled();
+  });
+
+  describe('delayReduction', () => {
+    it('schedules the reduction and notifies the partner when a new cut is scheduled', async () => {
+      const pendingEffectiveAt = new Date('2027-03-01T00:00:00.000Z');
+      dbMocks.insertResult = [{
+        retentionDays: 365, lastCleanupAt: null, pendingRetentionDays: 1, pendingEffectiveAt,
+        reductionScheduled: true,
+      }];
+      const result = await upsertOrgAuditRetentionPolicy(ORG_ID, 1, {
+        delayReduction: true,
+        requestedBy: { email: 'tess@msp.example' },
+      });
+      expect(result).toEqual({
+        orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
+        pendingRetentionDays: 1, pendingEffectiveAt: '2027-03-01T00:00:00.000Z',
+      });
+      expect(notifyReductionMock).toHaveBeenCalledWith({
+        stage: 'scheduled',
+        orgId: ORG_ID,
+        previousRetentionDays: 365,
+        retentionDays: 1,
+        effectiveAt: pendingEffectiveAt,
+        requestedByEmail: 'tess@msp.example',
+      });
+    });
+
+    it('does not notify again when the same pending cut is re-saved', async () => {
+      dbMocks.insertResult = [{
+        retentionDays: 365, lastCleanupAt: null, pendingRetentionDays: 1,
+        pendingEffectiveAt: new Date('2027-03-01T00:00:00.000Z'), reductionScheduled: false,
+      }];
+      await upsertOrgAuditRetentionPolicy(ORG_ID, 1, { delayReduction: true });
+      expect(notifyReductionMock).not.toHaveBeenCalled();
+    });
+
+    it('decides in the conflict branch against the stored value, not a prior read', async () => {
+      dbMocks.insertResult = [{ retentionDays: 400, lastCleanupAt: null, pendingRetentionDays: null, pendingEffectiveAt: null }];
+      await upsertOrgAuditRetentionPolicy(ORG_ID, 400, { delayReduction: true });
+      expect(dbMocks.whereArgs).toEqual([]);
+      const set = dbMocks.conflictArgs[0]!.set as Record<string, unknown>;
+      // Each column is a SQL CASE over the stored row, so two concurrent saves
+      // cannot both read a stale value and write past each other.
+      for (const key of ['retentionDays', 'pendingRetentionDays', 'pendingEffectiveAt']) {
+        expect(typeof set[key]).toBe('object');
+        expect(set[key]).not.toBeNull();
+      }
+    });
   });
 
   // With no floor at all, an org-scoped caller (the customer-side Org

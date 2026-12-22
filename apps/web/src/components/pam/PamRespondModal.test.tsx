@@ -768,3 +768,109 @@ describe('PamRespondModal deny reason disclosure (#8928)', () => {
     expect(screen.getByTestId('pam-respond-reason')).not.toHaveAttribute('aria-describedby');
   });
 });
+
+describe('PamRespondModal shows what a remediation approval covers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    respondRecordsRequestedDecision();
+  });
+
+  const remediationApproval = {
+    deviceId: 'dev-1', deviceHostname: 'FS-01', targetType: 'script', scriptId: 'script-1',
+    scriptName: 'Clear temp files', scriptLanguage: 'powershell', runAs: 'system', timeoutSeconds: 300,
+    builtinAction: null, riskTier: 'high', parameters: { path: 'C:\\Temp', depth: 2 },
+    variables: [{ key: 'api_key', state: 'present' as const, version: 7, isSecret: true }],
+  };
+
+  it('lists the recorded device, script, run-as account, parameters and variable versions', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', deviceHostname: 'FS-01-RENAMED', remediationApproval })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    const summary = screen.getByTestId('pam-remediation-approval');
+    expect(summary).toHaveTextContent('FS-01');
+    expect(summary).toHaveTextContent('Clear temp files');
+    expect(summary).toHaveTextContent('powershell');
+    expect(summary).toHaveTextContent('system');
+    expect(screen.getByTestId('pam-remediation-approval-parameters')).toHaveTextContent('"path": "C:\\\\Temp"');
+    expect(screen.getByTestId('pam-remediation-approval-parameters')).toHaveTextContent('"depth": 2');
+    expect(screen.getByTestId('pam-remediation-approval-variables')).toHaveTextContent('api_key');
+    expect(screen.getByTestId('pam-remediation-approval-variables')).toHaveTextContent('7');
+  });
+
+  it('names the built-in action for a built-in suggestion', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({
+          flowType: 'tech_jit_admin',
+          remediationApproval: {
+            ...remediationApproval, targetType: 'builtin_action', scriptId: null, scriptName: null, scriptLanguage: null,
+            runAs: null, timeoutSeconds: null, builtinAction: 'restart_service', parameters: { serviceName: 'Spooler' }, variables: [],
+          },
+        })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('pam-remediation-approval')).toHaveTextContent('restart_service');
+    expect(screen.queryByTestId('pam-remediation-approval-variables')).toBeNull();
+  });
+
+  it('shows nothing extra for other elevations', () => {
+    render(<PamRespondModal request={requestFixture()} onClose={() => {}} onActioned={() => {}} />);
+    expect(screen.queryByTestId('pam-remediation-approval')).toBeNull();
+  });
+
+  it('lists the value each parameter will receive with its source, and hides a secret', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({
+          flowType: 'tech_jit_admin',
+          remediationApproval: {
+            ...remediationApproval,
+            parameterValues: [
+              { name: 'api_key', source: 'tenantSecret', withheld: true, value: null },
+              { name: 'host', source: 'builtin', withheld: false, value: 'FS-01' },
+              { name: 'target', source: 'deviceCustomField', withheld: false, value: 'C:\\Temp' },
+              { name: 'root', source: 'tenantVariable', withheld: true, value: null },
+            ],
+          },
+        })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    const values = screen.getByTestId('pam-remediation-approval-values');
+    expect(values).toHaveTextContent('target');
+    expect(values).toHaveTextContent('C:\\Temp');
+    expect(values).toHaveTextContent('device custom field');
+    expect(values).toHaveTextContent('host');
+    expect(values).toHaveTextContent('device fact');
+    expect(values).toHaveTextContent('api_key');
+    expect(values).toHaveTextContent('hidden (secret)');
+    expect(values).toHaveTextContent('root');
+    expect(values).toHaveTextContent('set by its tenant variable');
+  });
+
+  it('warns that the request no longer matches what would run, when that is known', () => {
+    const { rerender } = render(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', remediationApproval, remediationApprovalMatchesCurrent: false })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('pam-remediation-approval-stale')).toHaveTextContent(/no longer matches/i);
+    rerender(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', remediationApproval, remediationApprovalMatchesCurrent: true })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId('pam-remediation-approval-stale')).toBeNull();
+  });
+});

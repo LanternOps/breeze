@@ -1,14 +1,13 @@
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { createWebhookReplayRedis } from '../../__tests__/fixtures/webhookReplayRedis';
 
 const {
-  rateLimiterMock, redisSet, redisDel, redisRef, incrementMock,
+  rateLimiterMock, redisRef, incrementMock,
   enqueueSyncMock, enqueueAutoSuspendMock, selectRows, configMock, captureMock,
 } = vi.hoisted(() => ({
   rateLimiterMock: vi.fn(async () => ({ allowed: true, remaining: 10, resetAt: new Date() })),
-  redisSet: vi.fn(async () => 'OK' as string | null),
-  redisDel: vi.fn(async (_key: string) => 1),
   redisRef: { value: null as unknown },
   incrementMock: vi.fn(async (_partnerId: string, _column: string, _at?: Date) => true),
   enqueueSyncMock: vi.fn(async (_domainId: string) => undefined),
@@ -86,12 +85,14 @@ function emailEvent(type: string, ...tagsArg: Array<Record<string, string> | und
   return { type, created_at: '2026-09-17T12:00:00.000Z', data: { email_id: 'e1', from: 'x@acme.test', to: ['y@z.test'], subject: 's', created_at: '2026-09-17T12:00:00.000Z', tags } };
 }
 
+let redis = createWebhookReplayRedis();
+
 beforeEach(() => {
   vi.clearAllMocks();
   selectRows.length = 0;
   configMock.mockReturnValue({ webhookSecret: SECRET });
-  redisRef.value = { set: redisSet, del: redisDel };
-  redisSet.mockResolvedValue('OK');
+  redis = createWebhookReplayRedis();
+  redisRef.value = redis.client;
   rateLimiterMock.mockResolvedValue({ allowed: true, remaining: 10, resetAt: new Date() });
   incrementMock.mockResolvedValue(true);
 });
@@ -102,7 +103,7 @@ describe('inertness', () => {
     const res = await post(emailEvent('email.delivered'));
     expect(res.status).toBe(404);
     expect(incrementMock).not.toHaveBeenCalled();
-    expect(redisSet).not.toHaveBeenCalled();
+    expect(redis.client.set).not.toHaveBeenCalled();
     expect(enqueueSyncMock).not.toHaveBeenCalled();
   });
 
@@ -153,7 +154,7 @@ describe('signature', () => {
   // An unauthenticated caller must never be able to burn a dedupe key.
   it('does not reserve the svix-id before the signature is verified', async () => {
     await post(emailEvent('email.delivered'), { signature: 'v1,bogus' });
-    expect(redisSet).not.toHaveBeenCalled();
+    expect(redis.client.set).not.toHaveBeenCalled();
   });
 });
 
@@ -165,7 +166,7 @@ describe('rate limiting and replay', () => {
   });
 
   it('202s but does NOT count a redelivery of the same svix-id', async () => {
-    redisSet.mockResolvedValue(null); // SET … NX lost the race
+    redis.client.set.mockResolvedValue(null); // SET … NX lost the race
     const res = await post(emailEvent('email.bounced'));
     expect(res.status).toBe(202);
     expect(incrementMock).not.toHaveBeenCalled();
@@ -173,15 +174,43 @@ describe('rate limiting and replay', () => {
   });
 
   // 503 makes svix retry; processing without the guard would double-count.
-  it('503s when Redis cannot answer, so the provider retries', async () => {
+  it('503s when Redis cannot answer, so the provider retries', async (context) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    context.onTestFinished(() => { error.mockRestore(); });
     redisRef.value = null;
     const res = await post(emailEvent('email.delivered'));
     expect(res.status).toBe(503);
+    expect(error).toHaveBeenCalledExactlyOnceWith('[emailProviderWebhook] Redis unavailable; asking the provider to retry');
+    expect(incrementMock).not.toHaveBeenCalled();
+  });
+
+  it('counts the retry after a timed-out reservation reaches Redis', async () => {
+    const delivery = () => post(emailEvent('email.delivered'), { id: 'msg_timeout' });
+    redis.timeOutNextReservation();
+    expect((await delivery()).status).toBe(503);
+    redis.flush();
+    expect(redis.store.has('emaildomains:webhook:msg_timeout')).toBe(false);
+
+    const retry = await delivery();
+    expect(retry.status).toBe(202);
+    expect(await retry.json()).toEqual({ received: true });
+    expect(incrementMock).toHaveBeenCalledTimes(1);
+    const [first, second] = redis.client.set.mock.calls;
+    expect(second![1]).not.toBe(first![1]);
+  });
+
+  it('preserves the current holder when a competing reservation times out', async () => {
+    const key = 'emaildomains:webhook:msg_competing';
+    redis.store.set(key, 'current-holder');
+    redis.timeOutNextReservation();
+    expect((await post(emailEvent('email.delivered'), { id: 'msg_competing' })).status).toBe(503);
+    expect(redis.client.eval).toHaveBeenCalledTimes(1);
+    expect(redis.store.get(key)).toBe('current-holder');
     expect(incrementMock).not.toHaveBeenCalled();
   });
 
   it('503s when the Redis reservation throws', async () => {
-    redisSet.mockRejectedValue(new Error('ECONNRESET'));
+    redis.client.set.mockRejectedValue(new Error('ECONNRESET'));
     const res = await post(emailEvent('email.delivered'));
     expect(res.status).toBe(503);
   });
@@ -296,20 +325,10 @@ describe('the replay reservation is released when the handler fails', () => {
     incrementMock.mockRejectedValueOnce(new Error('ECONNRESET'));
     const res = await post(emailEvent('email.bounced'), { id: 'msg_boom' });
     expect(res.status).toBe(500);
-    expect(redisDel).toHaveBeenCalledWith('emaildomains:webhook:msg_boom');
+    expect(redis.store.has('emaildomains:webhook:msg_boom')).toBe(false);
   });
 
   it("a retry after a failed handler is PROCESSED, not deduped", async () => {
-    // Real reservation semantics: SET NX succeeds only while the key is absent.
-    const held = new Set<string>();
-    redisSet.mockImplementation(async (...args: unknown[]) => {
-      const key = args[0] as string;
-      if (held.has(key)) return null;
-      held.add(key);
-      return 'OK';
-    });
-    redisDel.mockImplementation(async (key: string) => { held.delete(key); return 1; });
-
     incrementMock.mockRejectedValueOnce(new Error('ECONNRESET'));
     expect((await post(emailEvent('email.bounced'), { id: 'msg_retry' })).status).toBe(500);
 
@@ -322,7 +341,7 @@ describe('the replay reservation is released when the handler fails', () => {
   // A failed release must not turn a 500 into a 500-plus-crash.
   it('still answers 500 when the release itself throws', async () => {
     incrementMock.mockRejectedValueOnce(new Error('ECONNRESET'));
-    redisDel.mockRejectedValueOnce(new Error('redis gone'));
+    redis.client.eval.mockRejectedValueOnce(new Error('redis gone'));
     const res = await post(emailEvent('email.bounced'), { id: 'msg_del_fails' });
     expect(res.status).toBe(500);
   });
@@ -339,18 +358,10 @@ describe('a failure AFTER the counter committed is not retried', () => {
     const res = await post(emailEvent('email.bounced'), { id: 'msg_post_commit' });
     expect(res.status).toBe(202);
     expect(incrementMock).toHaveBeenCalledTimes(1);
-    expect(redisDel).not.toHaveBeenCalled();
+    expect(redis.client.eval).not.toHaveBeenCalled();
   });
 
   it("a retry after a post-commit failure is deduped, so the count stays 1", async () => {
-    const held = new Set<string>();
-    redisSet.mockImplementation(async (...args: unknown[]) => {
-      const key = args[0] as string;
-      if (held.has(key)) return null;
-      held.add(key);
-      return 'OK';
-    });
-    redisDel.mockImplementation(async (key: string) => { held.delete(key); return 1; });
 
     enqueueAutoSuspendMock.mockRejectedValueOnce(new Error('redis gone'));
     expect((await post(emailEvent('email.bounced'), { id: 'msg_pc_retry' })).status).toBe(202);
@@ -373,6 +384,6 @@ describe('a failure AFTER the counter committed is not retried', () => {
       data: { id: 'prov-abc', name: 'mail.acme.test', status: 'verified', created_at: '2026-09-01T00:00:00.000Z', region: 'us-east-1', records: [] },
     }, { id: 'msg_domain_fail' });
     expect(res.status).toBe(500);
-    expect(redisDel).toHaveBeenCalledWith('emaildomains:webhook:msg_domain_fail');
+    expect(redis.store.has('emaildomains:webhook:msg_domain_fail')).toBe(false);
   });
 });

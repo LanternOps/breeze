@@ -100,6 +100,39 @@ describe.skipIf(!RUN)('tool settings write (#11398)', () => {
     expect((await inSystem(() => loadServedToolSurfaces(q, qOffering))).troubleshootingRuns).toBe(true);
   });
 
+  it('ticket work runs (#4176 W04): only an opted-in org helpdesk agent makes the ticket_work floor apply', async () => {
+    const p = (await createPartner()).id;
+    const org = (await createOrganization({ partnerId: p })).id;
+    const { offeringId } = await seedGatewayOffering(p);
+    const user = await createUser({ partnerId: p });
+    // An analysis-role assignment alone: no opted-in helpdesk agent yet.
+    await seedPartnerDefault(p, 'ai_agents', offeringId, 'analysis');
+    expect((await inSystem(() => loadServedToolSurfaces(p, offeringId))).ticketWorkRuns).toBe(false);
+    // An org helpdesk agent that has not opted in.
+    const [agent] = await fixtureSql`
+      INSERT INTO ai_agents (org_id, kind, name, created_by, triggers)
+      VALUES (${org}, 'helpdesk', 'Helpdesk', ${user.id}, ${fixtureSql.json({ ticketWorkRuns: false })})
+      RETURNING id`;
+    expect((await inSystem(() => loadServedToolSurfaces(p, offeringId))).ticketWorkRuns).toBe(false);
+    // Opted in: the analysis-role assignment now serves ticket_work runs.
+    await fixtureSql`UPDATE ai_agents SET triggers = ${fixtureSql.json({ ticketWorkRuns: true })} WHERE id = ${agent!.id}`;
+    expect((await inSystem(() => loadServedToolSurfaces(p, offeringId))).ticketWorkRuns).toBe(true);
+
+    // A partner whose only reach is a triage-role row: never.
+    const q = (await createPartner()).id;
+    const qOrg = (await createOrganization({ partnerId: q })).id;
+    const { offeringId: qOffering } = await seedGatewayOffering(q);
+    const qUser = await createUser({ partnerId: q });
+    await seedPartnerDefault(q, 'ai_agents', qOffering, 'triage');
+    await fixtureSql`
+      INSERT INTO ai_agents (org_id, kind, name, created_by, triggers)
+      VALUES (${qOrg}, 'helpdesk', 'Helpdesk', ${qUser.id}, ${fixtureSql.json({ ticketWorkRuns: true })})`;
+    expect((await inSystem(() => loadServedToolSurfaces(q, qOffering))).ticketWorkRuns).toBe(false);
+    // A pin on the opted-in helpdesk agent itself: yes.
+    await fixtureSql`UPDATE ai_agents SET offering_id = ${qOffering}, offering_partner_id = ${q} WHERE org_id = ${qOrg}`;
+    expect((await inSystem(() => loadServedToolSurfaces(q, qOffering))).ticketWorkRuns).toBe(true);
+  });
+
   it('agent pins: a non-troubleshoot agent serves ai_agents without the troubleshooting floor; a disabled pin counts for nothing', async () => {
     const p = (await createPartner()).id;
     const { offeringId } = await seedGatewayOffering(p);

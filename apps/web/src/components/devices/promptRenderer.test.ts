@@ -27,6 +27,7 @@ describe('helperInstallIssueKey', () => {
     ['webview2_outdated', 'webview2Outdated'],
     ['crash_loop', 'crashLoop'],
     ['unmanaged_install', 'unmanagedInstall'],
+    ['no_desktop_session', 'noDesktopSession'],
     ['some_future_code', 'unknown'],
   ])('%s → %s', (code, key) => {
     expect(helperInstallIssueKey(code)).toBe(key);
@@ -39,6 +40,7 @@ describe('helperInstallIssueKey', () => {
     expect(helperInstalledDespiteIssue('webview2_outdated')).toBe(true);
     expect(helperInstalledDespiteIssue('crash_loop')).toBe(true);
     expect(helperInstalledDespiteIssue('unmanaged_install')).toBe(true);
+    expect(helperInstalledDespiteIssue('no_desktop_session')).toBe(true);
     expect(helperInstalledDespiteIssue('awaiting_server_offer')).toBe(false);
     expect(helperInstalledDespiteIssue('install_abandoned')).toBe(false);
     expect(helperInstalledDespiteIssue('some_future_code')).toBe(false);

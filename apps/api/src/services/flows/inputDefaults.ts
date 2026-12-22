@@ -5,9 +5,9 @@
  * (@breeze/shared types only) so the triggers never import runService's
  * graph to reuse it.
  */
-import type { FlowDocumentV1, FlowValue } from '@breeze/shared';
+import type { FlowDocument, FlowValue } from '@breeze/shared';
 
-export function nullFlowInputs(decls: FlowDocumentV1['inputs'] | unknown): Record<string, FlowValue> {
+export function nullFlowInputs(decls: FlowDocument['inputs'] | unknown): Record<string, FlowValue> {
   const out: Record<string, FlowValue> = {};
   if (!Array.isArray(decls)) return out;
   for (const decl of decls) {

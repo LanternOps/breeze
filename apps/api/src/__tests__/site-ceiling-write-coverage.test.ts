@@ -98,6 +98,16 @@ const GOVERNANCE_TABLE_NAMES = [
  * site-ceiling gate. Every entry carries the reason it is exempt.
  */
 const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
+  // #7947: the one write of an organization's Default Allowlist / Default
+  // Blocklist. It takes no caller identity; every caller gates first: the row
+  // routes and POST /software-inventory/bulk (routes/softwareInventory.ts,
+  // routes/softwareInventoryBulk.ts) call canMutateOrgWideGovernance, and the
+  // AI tool (services/aiToolsSoftwareInventory.ts) calls orgWideWriteDenied.
+  'services/softwareInventoryDefaultLists.ts':
+    'reached only through writeInventoryDefaultLists, whose callers (routes/softwareInventory.ts, routes/softwareInventoryBulk.ts, services/aiToolsSoftwareInventory.ts) run canMutateOrgWideGovernance / orgWideWriteDenied first — verify every caller still gates when editing this file',
+  // #8959 W4a: keep removing / stop removing write the Default Blocklist.
+  'services/softwareKeepRemoving.ts':
+    'reached only through routes/softwareInventoryRemoval.ts (POST /keep-removing, /stop-removing, and /remove with keepRemoving), which calls canMutateOrgWideGovernance first — verify every caller still gates when editing this file',
   // Portal Entra tenant proof writes to the AI for Office tenant mapping table.
   // recordEntraTenantProof, removePortalEntraTenant and
   // proveEntraTenantFromM365Connection are reached only through
@@ -143,16 +153,17 @@ const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
     'mutations here are reached only through routes/configurationPolicies/{crud,featureLinks}.ts, services/aiToolsConfigPolicy.ts, routes/monitorDefinitions.ts (attach/detach) and services/aiToolsMonitors.ts (attach/detach), which each call canMutateOrgWideGovernance before invoking these functions — verify all four callers still gate when editing this file',
 
   // create/update/delete are reached only through callers that already gate:
-  // routes/monitorDefinitions.ts and services/aiToolsMonitors.ts each call
-  // canMutateOrgWideGovernance before invoking these functions;
+  // routes/monitorDefinitions.ts, routes/monitorDefinitionsBulk.ts and
+  // services/aiToolsMonitors.ts each call canMutateOrgWideGovernance before
+  // invoking these functions;
   // services/monitors/conversion/{convert,equivalence}.ts gate internally
   // (same import, `convert.ts:180,385`); services/fleetDesign/{apply,
   // monitorAttachments}.ts are reached only through routes/fleetDesign.ts's
   // apply/apply-preview routes, which refuse any site-restricted caller via
-  // `siteRestricted(c)` before calling. Verify all five callers still gate
+  // `siteRestricted(c)` before calling. Verify all six callers still gate
   // when editing this file.
   'services/monitors/monitorService.ts':
-    'create/update/delete are reached only through gated callers: routes/monitorDefinitions.ts and services/aiToolsMonitors.ts (both call canMutateOrgWideGovernance before invoking), services/monitors/conversion/{convert,equivalence}.ts (gated internally with the same import), and services/fleetDesign/{apply,monitorAttachments}.ts (gated by routes/fleetDesign.ts\'s siteRestricted() check before calling) — verify all five callers still gate when editing this file',
+    'create/update/delete are reached only through gated callers: routes/monitorDefinitions.ts, routes/monitorDefinitionsBulk.ts and services/aiToolsMonitors.ts (all call canMutateOrgWideGovernance before invoking), services/monitors/conversion/{convert,equivalence}.ts (gated internally with the same import), and services/fleetDesign/{apply,monitorAttachments}.ts (gated by routes/fleetDesign.ts\'s siteRestricted() check before calling) — verify all six callers still gate when editing this file',
 
   // Compiles a definition INSIDE monitorService's own transaction
   // (createValidatedMonitorInTx / updateMonitorDefinition) — reached only
@@ -395,6 +406,7 @@ describe('site-ceiling write coverage (contract-site-ceiling-gate)', () => {
       // Monitor-definition writes (SEC facet a hardening): every writer
       // route and its AI-tool twin.
       'routes/monitorDefinitions.ts',
+      'routes/monitorDefinitionsBulk.ts',
       'services/aiToolsMonitors.ts',
       // Org-wide user-risk policy (weights, thresholds, interventions).
       'routes/userRisk.ts',

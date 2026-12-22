@@ -1078,6 +1078,7 @@ export async function applyTicketStatusChange(args: {
   // portal (is_public = true) never shows it.
   if (outcome.next === 'awaiting_evidence' && updated.length > 0) {
     await db.insert(ticketComments).values({
+      channel: 'console', authorRole: 'system',
       ticketId: args.ticketId,
       userId: null,
       authorName: 'Breeze',
@@ -1267,6 +1268,7 @@ async function openOneOccurrence(d: SweepDeliverable, occ: SweepOccurrence, serv
     // is_public = true), and originPrincipalKind 'system' keeps the helpdesk
     // loop guard from ever re-admitting it as a human reply.
     await db.insert(ticketComments).values({
+      channel: 'console', authorRole: 'system',
       ticketId: created.ticketId,
       userId: null,
       authorName: 'Breeze',

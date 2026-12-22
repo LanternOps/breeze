@@ -21,7 +21,12 @@ vi.mock('../../services/s3Storage', () => ({
   },
 }));
 
-vi.mock('../../services/binarySource', () => ({
+vi.mock('../../services/binarySource', async (importOriginal) => ({
+  // The real validator: the route's malformed-version refusals must be
+  // tested against the rule the URL builder actually enforces.
+  isServableGithubReleaseVersion: (
+    await importOriginal<typeof import('../../services/binarySource')>()
+  ).isServableGithubReleaseVersion,
   getBinarySource: vi.fn(() => 'local'),
   getGithubReleaseVersion: vi.fn(() => 'latest'),
   getGithubAgentUrl: vi.fn(),
@@ -68,6 +73,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { downloadRoutes } from './download';
+import {
+  extractPowerShellFunction,
+  extractShellFunction,
+  hasPwsh,
+  runPowerShellBusyRetry,
+  runShellBusyRetry,
+} from '../../__tests__/helpers/installBusyRetryHarness';
 import { getBinarySource, getGithubReleaseVersion, getGithubAgentUrl, getGithubHelperUrl, getGithubUserHelperUrl, getGithubWatchdogUrl, getGithubBackupUrl } from '../../services/binarySource';
 import { isS3Configured, getPresignedUrl, getObjectStream } from '../../services/s3Storage';
 import { getPromotedComponentVersion, getRegisteredComponentVersion } from '../../services/promotedAgentVersion';
@@ -584,6 +596,190 @@ describe('component downloads honour an explicit ?version= pin (issue #5159)', (
     );
 
     expect(res.status).toBe(409);
+    // No object storage, so there is nowhere a kept copy could live: the
+    // guard answers without a registry lookup.
+    expect(getRegisteredComponentVersion).not.toHaveBeenCalled();
+  });
+
+  describe('local mode with object storage keeps every synced release (#12843)', () => {
+    const DEPLOYED = '0.130.0';
+    const PROMOTED = '0.129.0';
+
+    beforeEach(() => {
+      vi.mocked(getBinarySource).mockReturnValue('local');
+      vi.mocked(getGithubReleaseVersion).mockReturnValue(DEPLOYED);
+      vi.mocked(isS3Configured).mockReturnValue(true);
+      vi.mocked(getRegisteredComponentVersion).mockResolvedValue(PROMOTED);
+      vi.mocked(getPresignedUrl).mockReset();
+      vi.mocked(getObjectStream).mockReset();
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      vi.mocked(isS3Configured).mockReturnValue(false);
+      vi.mocked(getPresignedUrl).mockReset();
+      vi.mocked(getObjectStream).mockReset();
+    });
+
+    it('redirects to the versioned object for the registered requested version', async () => {
+      vi.mocked(getPresignedUrl).mockImplementation(async (key: string) => `https://bucket.test/${key}`);
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(302);
+      expect(getRegisteredComponentVersion).toHaveBeenCalledWith('agent', 'windows', 'amd64', PROMOTED);
+      expect(getPresignedUrl).toHaveBeenCalledTimes(1);
+      expect(getPresignedUrl).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-agent-windows-amd64.exe`);
+      expect(res.headers.get('location')).toBe(
+        `https://bucket.test/agent/versions/${PROMOTED}/breeze-agent-windows-amd64.exe`,
+      );
+    });
+
+    it('streams the versioned object for a stream-delivery component', async () => {
+      const bytes = Buffer.from('watchdog 0.129.0');
+      vi.mocked(getObjectStream).mockResolvedValue({ body: Readable.from(bytes), contentLength: bytes.length });
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(200);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`, expect.any(AbortSignal));
+      expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
+    });
+
+    it('409s when no copy of the requested version was kept, and never falls back to the disk build', async () => {
+      vi.mocked(getPresignedUrl).mockRejectedValue(Object.assign(new Error('missing'), { name: 'NotFound' }));
+      // A disk build exists for the DEPLOYED version; serving it here would be
+      // the #5159 substitution.
+      const dir = mkdtempSync(join(tmpdir(), 'breeze-12843-disk-'));
+      const savedDir = process.env.AGENT_BINARY_DIR;
+      process.env.AGENT_BINARY_DIR = dir;
+      writeFileSync(join(dir, 'breeze-agent-windows-amd64.exe'), 'deployed build');
+      try {
+        const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+        expect(res.status).toBe(409);
+        expect(getPresignedUrl).toHaveBeenCalledTimes(1);
+      } finally {
+        if (savedDir === undefined) delete process.env.AGENT_BINARY_DIR;
+        else process.env.AGENT_BINARY_DIR = savedDir;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('409s a stream-delivery component whose kept copy is missing', async () => {
+      vi.mocked(getObjectStream).mockResolvedValue({ body: null, contentLength: null });
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(409);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`, expect.any(AbortSignal));
+    });
+
+    it('500s a stream-delivery kept copy on an object-storage fault', async () => {
+      vi.mocked(getObjectStream).mockRejectedValue(new Error('socket hang up'));
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(500);
+    });
+
+    it('409s an unregistered version without touching object storage', async () => {
+      vi.mocked(getRegisteredComponentVersion).mockResolvedValue(null);
+
+      const res = await downloadRoutes.request('/download/windows/amd64?version=9.9.9');
+
+      expect(res.status).toBe(409);
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+      expect(getObjectStream).not.toHaveBeenCalled();
+    });
+
+    it('409s a registered version string that is not a release version, without building a key', async () => {
+      // agent_versions.version has no format constraint; a row value must
+      // never become an object key unchecked.
+      vi.mocked(getRegisteredComponentVersion).mockResolvedValue('../agent');
+
+      const res = await downloadRoutes.request('/download/windows/amd64?version=..%2Fagent');
+
+      expect(res.status).toBe(409);
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+    });
+
+    it('503s when the registry lookup faults', async () => {
+      vi.mocked(getRegisteredComponentVersion).mockRejectedValue(new Error('connection terminated'));
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('30');
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+    });
+
+    it('500s on an object-storage transport fault instead of masking it as 409', async () => {
+      vi.mocked(getPresignedUrl).mockRejectedValue(
+        Object.assign(new Error('credentials expired'), { name: 'CredentialsProviderError' }),
+      );
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(500);
+    });
+
+    it('serves the deployed build through the unversioned key when the pin matches it', async () => {
+      vi.mocked(getPresignedUrl).mockImplementation(async (key: string) => `https://bucket.test/${key}`);
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${DEPLOYED}`);
+
+      expect(res.status).toBe(302);
+      expect(getRegisteredComponentVersion).not.toHaveBeenCalledWith('agent', 'windows', 'amd64', DEPLOYED);
+      expect(getPresignedUrl).toHaveBeenCalledWith('agent/breeze-agent-windows-amd64.exe');
+    });
+
+    // A NUL byte made Postgres reject the registry lookup, so a public,
+    // unauthenticated caller turned a refusal into a 503 + error log + Sentry
+    // capture. A requested version that is not a release version can never
+    // name a kept copy, so it is refused before any database read.
+    it.each([
+      ['a NUL byte', '0.131.0%00'],
+      ['a NUL byte mid-string', '0.13%001.0'],
+      ['a control character', '0.131.0%01'],
+      ['an escape sequence', '0.131.0%1B%5B31m'],
+      ['DEL', '0.131.0%7F'],
+      ['a non-release version', '0.131'],
+      ['a path', '..%2F..%2Fetc%2Fpasswd'],
+    ])('409s %s without a registry lookup or an error log', async (_label, query) => {
+      vi.mocked(getRegisteredComponentVersion).mockClear();
+      const error = vi.mocked(console.error);
+      error.mockClear();
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${query}`);
+
+      expect(res.status).toBe(409);
+      expect(getRegisteredComponentVersion).not.toHaveBeenCalled();
+      expect(getPresignedUrl).not.toHaveBeenCalled();
+      expect(getObjectStream).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('github mode refuses a malformed ?version= before the registry lookup', () => {
+    it.each([
+      ['a NUL byte', '0.131.0%00'],
+      ['a control character', '0.131.0%01'],
+      ['DEL', '0.131.0%7F'],
+      ['a path', '..%2F..%2Fetc%2Fpasswd'],
+      ['a space inside', '0.131.0%20x'],
+    ])('404s %s without a registry lookup or an error log', async (_label, query) => {
+      vi.mocked(getRegisteredComponentVersion).mockClear();
+      vi.mocked(getGithubAgentUrl).mockClear();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      const res = await downloadRoutes.request(`/download/windows/amd64?version=${query}`);
+
+      expect(res.status).toBe(404);
+      expect(getRegisteredComponentVersion).not.toHaveBeenCalled();
+      expect(getGithubAgentUrl).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    });
   });
 
   it('warns instead of silently serving when local mode cannot tell which build it holds', async () => {
@@ -751,7 +947,7 @@ describe('watchdog object-storage copies are served on the control-plane origin,
     expect(res.headers.get('content-disposition')).toContain('breeze-watchdog-windows-amd64.exe');
     expect(Buffer.from(await res.arrayBuffer()).equals(WATCHDOG_BYTES)).toBe(true);
     // The same key the presign path used: the agent store's prefix (#7515).
-    expect(getObjectStream).toHaveBeenCalledWith('agent/breeze-watchdog-windows-amd64.exe');
+    expect(getObjectStream).toHaveBeenCalledWith('agent/breeze-watchdog-windows-amd64.exe', expect.any(AbortSignal));
     expect(getPresignedUrl).not.toHaveBeenCalled();
   });
 
@@ -1169,8 +1365,10 @@ describe('GET /install.sh — generated installer script', () => {
     expect(script).toContain(
       'warn "breeze-backup helper could not be installed; backups will not run until it is present"',
     );
-    expect(script).toContain('mv "$BACKUP_TMPFILE" "$INSTALL_DIR/breeze-backup"');
-    expect(script).toContain('chmod 755 "$INSTALL_DIR/breeze-backup"');
+    // Staged beside the target and renamed over it (#13359).
+    expect(script).toContain('BACKUP_STAGED="$(mktemp "$INSTALL_DIR/.breeze-backup.XXXXXX")"');
+    expect(script).toContain('chmod 755 "$BACKUP_STAGED"');
+    expect(script).toContain('mv -f "$BACKUP_STAGED" "$INSTALL_DIR/breeze-backup"');
     expect(script).toMatch(/restorecon -v "\$INSTALL_DIR\/breeze-backup"/);
     // Must appear after the agent binary is confirmed installed.
     const agentInstalledIdx = script.indexOf('success "Installed $INSTALL_DIR/$BINARY_NAME"');
@@ -1389,7 +1587,7 @@ describe('GET /install.ps1 — generated Windows installer', () => {
         expect(index, code).toBeGreaterThanOrEqual(0);
         return index;
       };
-      const download = at('Invoke-WebRequest -Uri $downloadUrl -OutFile $exe');
+      const download = at('Save-BreezeDownload -Uri $downloadUrl -OutFile $exe');
       const runAgent = at('& $exe @enrollArgs');
       expect(at('New-Item -ItemType Directory -Path $d')).toBeLessThan(at('icacls $d'));
       expect(at('icacls $d')).toBeLessThan(download);
@@ -1521,7 +1719,7 @@ describe('install.sh — Linux data dir, breeze group and agent version floor (#
     async function runFloor(versionOutput: string | null): Promise<{ code: number; output: string }> {
       const script = await fetchScript();
       const start = script.indexOf('MIN_AGENT_VERSION="0.118.0"');
-      const end = script.indexOf('# ----- Stop existing service');
+      const end = script.indexOf('# ----- Stage the new binary beside the target');
       const block = script.slice(start, end);
       const bin = join(tmp, 'agent');
       writeFileSync(
@@ -2214,5 +2412,101 @@ describe('local-mode version guard follows the binaries pairing', () => {
   it("refuses a request for the server's own version, which has no binaries", async () => {
     const res = await downloadRoutes.request('/download/linux/amd64?version=0.118.2');
     expect(res.status).toBe(409);
+  });
+});
+
+describe('install scripts wait and retry when a download route answers 503 (busy)', () => {
+  // The binary download routes refuse with 503 + Retry-After while the server
+  // is already serving its maximum number of downloads at once. The scripts
+  // retry that answer only, a fixed number of times, honouring Retry-After up
+  // to a short maximum, then fail with a message that says what happened.
+  async function installSh(): Promise<string> {
+    return (await downloadRoutes.request('/install.sh')).text();
+  }
+
+  describe('install.sh fetch_with_busy_retry, executed', () => {
+    it('waits the Retry-After the server asks for and succeeds once the server has room', async () => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      const r = runShellBusyRetry(fn, [
+        { status: 503, retryAfter: '7' },
+        { status: 503, retryAfter: '7' },
+        { status: 200 },
+      ]);
+      expect(r).toMatchObject({ result: '200', calls: 3, sleeps: [7, 7] });
+      expect(r.stderr).toContain('busy');
+    });
+
+    it('stops after 5 attempts and caps each wait at 30 seconds', async () => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      const r = runShellBusyRetry(fn, Array.from({ length: 8 }, () => ({ status: 503, retryAfter: '999' })));
+      expect(r).toMatchObject({ result: '503', calls: 5, sleeps: [30, 30, 30, 30] });
+    });
+
+    it('waits 10 seconds when the 503 carries no Retry-After', async () => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      expect(runShellBusyRetry(fn, [{ status: 503 }, { status: 200 }])).toMatchObject({
+        result: '200', calls: 2, sleeps: [10],
+      });
+    });
+
+    it.each([404, 500, 429])('does not retry HTTP %i', async (status) => {
+      const fn = extractShellFunction(await installSh(), 'fetch_with_busy_retry');
+      expect(runShellBusyRetry(fn, [{ status, retryAfter: '5' }, { status: 200 }])).toMatchObject({
+        result: String(status), calls: 1, sleeps: [],
+      });
+    });
+  });
+
+  it('install.sh fetches the macOS package, the agent and breeze-backup through it, and names a final 503', async () => {
+    const script = await installSh();
+    expect(script).toContain('HTTP_CODE="$(fetch_with_busy_retry "$PKG_URL" "$TMPPKG" "$PKG_HEADERS")" || true');
+    expect(script).toContain('HTTP_CODE="$(fetch_with_busy_retry "$DOWNLOAD_URL" "$TMPFILE")" || true');
+    expect(script).toContain('BACKUP_HTTP_CODE="$(fetch_with_busy_retry "$BACKUP_DOWNLOAD_URL" "$BACKUP_TMPFILE")" || true');
+    expect(script).not.toMatch(/curl -fsSL[^\n]*-o "\$(TMPPKG|TMPFILE|BACKUP_TMPFILE)"/);
+    expect(script.match(/stayed busy serving other downloads \(HTTP 503\)/g)?.length).toBe(3);
+    expect(() => execFileSync('bash', ['-n'], { input: script })).not.toThrow();
+  });
+
+  // Each case starts its own pwsh, which loads modules and compiles the stub
+  // classes. About 0.2 s warm; the first case has passed 5 s on a loaded CI
+  // runner (#14003).
+  describe.skipIf(!hasPwsh)('install.ps1 Save-BreezeDownload, executed', { timeout: 30_000 }, () => {
+    const fn = () => extractPowerShellFunction(generateWindowsInstallScript('https://rmm.example.com'), 'Save-BreezeDownload');
+
+    it.each(['pwsh7', 'ps51'] as const)('waits the Retry-After and succeeds once the server has room (%s error shape)', (shape) => {
+      const r = runPowerShellBusyRetry(fn(), [
+        { status: 503, retryAfter: '7' },
+        { status: 503, retryAfter: '7' },
+        { status: 200 },
+      ], shape);
+      expect(r).toMatchObject({ result: 'ok', calls: 3, sleeps: [7, 7] });
+    });
+
+    it('stops after 5 attempts, caps each wait at 30 seconds and says the server stayed busy', () => {
+      const r = runPowerShellBusyRetry(fn(), Array.from({ length: 8 }, () => ({ status: 503, retryAfter: '999' })), 'pwsh7');
+      expect(r.calls).toBe(5);
+      expect(r.sleeps).toEqual([30, 30, 30, 30]);
+      expect(r.result).toContain('stayed busy serving other downloads (HTTP 503) after 5 attempts');
+    });
+
+    it('waits 10 seconds when the 503 carries no Retry-After', () => {
+      expect(runPowerShellBusyRetry(fn(), [{ status: 503 }, { status: 200 }], 'ps51')).toMatchObject({
+        result: 'ok', calls: 2, sleeps: [10],
+      });
+    });
+
+    it('rethrows any other failure untouched, without retrying', () => {
+      const r = runPowerShellBusyRetry(fn(), [{ status: 404 }, { status: 200 }], 'pwsh7');
+      expect(r.calls).toBe(1);
+      expect(r.sleeps).toEqual([]);
+      expect(r.result).toContain('404');
+    });
+  });
+
+  it('install.ps1 downloads the agent through Save-BreezeDownload and still starts with the function the copy-paste command checks for', () => {
+    const script = generateWindowsInstallScript('https://rmm.example.com');
+    expect(script).toMatch(/^function Install-BreezeAgent[ \t]*\{/);
+    expect(script).toContain('Save-BreezeDownload -Uri $downloadUrl -OutFile $exe');
+    expect(script).not.toContain('Invoke-WebRequest -Uri $downloadUrl');
   });
 });

@@ -26,12 +26,15 @@ export function useDescribeFlowIssue(): (issue: FlowIssue) => { text: string; de
 
 /**
  * A step input that is missing or empty has no owner yet, so an ownership error on
- * the same pointer is noise (#12614). A `reference_not_owned` that stands alone, on
- * its own pointer or with none, is always kept.
+ * the same pointer is noise (#12614). That covers `reference_not_owned` and the
+ * notify-channel variant `notify_channel_not_owned`. An ownership issue that stands
+ * alone, on its own pointer or with none, is always kept.
  */
+const SHADOWABLE_OWNERSHIP_CODES = new Set<FlowIssue['code']>(['reference_not_owned', 'notify_channel_not_owned']);
+
 export function dropShadowedIssues(issues: FlowIssue[]): FlowIssue[] {
   const invalid = new Set(issues.filter((i) => i.code === 'input_invalid' && i.pointer).map((i) => i.pointer));
-  return issues.filter((i) => !(i.code === 'reference_not_owned' && i.pointer && invalid.has(i.pointer)));
+  return issues.filter((i) => !(SHADOWABLE_OWNERSHIP_CODES.has(i.code) && i.pointer && invalid.has(i.pointer)));
 }
 
 function friendly(t: TFunction, issue: FlowIssue): string {
@@ -45,6 +48,16 @@ function friendly(t: TFunction, issue: FlowIssue): string {
       if (pointer === '/trigger/event') return t('flowEditor.validation.event');
       if (pointer.startsWith('/trigger/filter/')) return t('flowEditor.validation.eventFilter');
       if (pointer === '/trigger/orgResolver' || pointer.startsWith('/trigger/orgResolver/')) return t('flowEditor.validation.orgResolver');
+      // Version 2 documents: a trigger is addressed by its place in the list.
+      if (/^\/triggers\/\d+\/cron$/.test(pointer)) return t('flowEditor.validation.cron');
+      if (/^\/triggers\/\d+\/timezone$/.test(pointer)) return t('flowEditor.validation.timezone');
+      if (/^\/triggers\/\d+\/eventType$/.test(pointer)) return t('flowEditor.validation.event');
+      if (/^\/triggers\/\d+\/filter(\/|$)/.test(pointer)) return t('flowEditor.validation.eventFilter');
+      if (/^\/triggers\/\d+\/orgResolver(\/|$)/.test(pointer)) return t('flowEditor.validation.orgResolver');
+      if (/^\/triggers\/\d+\/devicePath$/.test(pointer)) return t('flowEditor.validation.devicePath');
+      if (pointer === '/quietPeriodMinutes') return t('flowEditor.validation.quietPeriod');
+      // The list rules (count, one trigger per event, one webhook) point at the list, an item or its kind.
+      if (pointer === '/triggers' || /^\/triggers\/\d+(\/kind)?$/.test(pointer)) return t('flowEditor.validation.triggers');
       break;
     case 'input_invalid':
       if (/\/input\/scriptId$/.test(pointer)) return t('flowEditor.validation.script');

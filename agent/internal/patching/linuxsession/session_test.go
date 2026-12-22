@@ -160,7 +160,11 @@ func TestParseLoginctlSessions(t *testing.T) {
 			want:  []GraphicalSession{{ID: "8", Username: "frank", UID: "1005", Type: "x11", Display: ":1"}},
 		},
 		{
-			name: "x11 session with no DISPLAY is excluded", input: x11NoDisplaySession, want: nil,
+			// GDM starts Xorg inside the session, so logind reports no Display.
+			// The session is kept for List to fill from the user's manager.
+			name:  "x11 session with no DISPLAY is kept for List to fill",
+			input: x11NoDisplaySession,
+			want:  []GraphicalSession{{ID: "9", Username: "grace", UID: "1006", Type: "x11", Display: ""}},
 		},
 		{
 			// Older systemd may not report Class at all. Absent must not mean
@@ -280,6 +284,14 @@ func TestCommandEnvCarriesXAuthorityOnlyForX11(t *testing.T) {
 		Display: "wayland-0", XAuthority: "/run/user/1000/gdm/Xauthority"}
 	assertNoEnvKey(t, wayland.CommandEnv(), "XAUTHORITY")
 
+	// A wayland session whose XWayland display is known gets both, because
+	// the Assist AppImage forces GTK onto X11.
+	xwayland := GraphicalSession{Username: "alice", UID: "1000", Type: TypeWayland, Display: "wayland-0",
+		XWaylandDisplay: ":0", XAuthority: "/run/user/1000/.mutter-Xwaylandauth.ABC123"}
+	assertHasEnv(t, xwayland.CommandEnv(), "WAYLAND_DISPLAY=wayland-0")
+	assertHasEnv(t, xwayland.CommandEnv(), "DISPLAY=:0")
+	assertHasEnv(t, xwayland.CommandEnv(), "XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.ABC123")
+
 	// Unknown cookie: omit the variable entirely rather than pointing the
 	// toolkit at a path that is not there.
 	unknown := GraphicalSession{Username: "alice", UID: "1000", Type: TypeX11, Display: ":0"}
@@ -348,5 +360,35 @@ func assertNoEnvKey(t *testing.T, env []string, key string) {
 		if len(kv) > len(key) && kv[:len(key)+1] == key+"=" {
 			t.Errorf("env %v unexpectedly sets %s", env, key)
 		}
+	}
+}
+
+func TestParseUserManagerEnv(t *testing.T) {
+	cases := []struct {
+		name, input, wantDisplay, wantXAuth string
+	}{
+		{
+			name:        "GDM x11 session",
+			input:       "HOME=/home/alice\nDISPLAY=:0\nXAUTHORITY=/run/user/1000/gdm/Xauthority\n",
+			wantDisplay: ":0", wantXAuth: "/run/user/1000/gdm/Xauthority",
+		},
+		{
+			name:        "GNOME wayland session with mutter's random cookie name",
+			input:       "WAYLAND_DISPLAY=wayland-0\nDISPLAY=:0\nXAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.Q2ZXR2\n",
+			wantDisplay: ":0", wantXAuth: "/run/user/1000/.mutter-Xwaylandauth.Q2ZXR2",
+		},
+		{name: "neither set", input: "HOME=/home/alice\nLANG=C.UTF-8\n"},
+		{name: "DISPLAY without a colon is ignored", input: "DISPLAY=nonsense\n"},
+		{name: "relative XAUTHORITY is ignored", input: "XAUTHORITY=.Xauthority\n"},
+		{name: "quoted values are ignored", input: "DISPLAY=$'\\x3a0'\nXAUTHORITY='/tmp/a b'\n"},
+		{name: "empty output", input: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			display, xauth := ParseUserManagerEnv(tc.input)
+			if display != tc.wantDisplay || xauth != tc.wantXAuth {
+				t.Fatalf("got (%q, %q), want (%q, %q)", display, xauth, tc.wantDisplay, tc.wantXAuth)
+			}
+		})
 	}
 }

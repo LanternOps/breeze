@@ -297,6 +297,11 @@ export function rejectProof(
  */
 const STEP_UP_THROTTLED_MESSAGE = 'Too many attempts. Please try again later.';
 const STEP_UP_UNAVAILABLE_MESSAGE = 'Service temporarily unavailable';
+// Machine codes on the authenticator-code check's own refusals, so a client
+// can tell them apart from any other 403/429/503 the same request may answer.
+export const MFA_CHECK_UNAVAILABLE_CODE = 'mfa_check_unavailable';
+export const MFA_CHECK_THROTTLED_CODE = 'mfa_check_throttled';
+export const MFA_METHOD_NOT_PERMITTED_CODE = 'mfa_method_not_permitted';
 
 export async function requireCurrentPasswordStepUp(
   c: Context,
@@ -381,15 +386,19 @@ export async function requireFreshMfaStepUp(
   userId: string,
   code: string,
   keyPrefix = 'auth:mfa-stepup',
+  /**
+   * Status for a rejected code. Defaults to 401 for the approval and
+   * elevation re-auth callers, whose client contract keys on it.
+   * `checkProvenSecondFactor` passes 400 so a mistyped code is not read as
+   * an expired session (#4470). The BODY is uniform with the siblings so a
+   * client sees one shape.
+   */
+  opts: { rejectionStatus?: ProofRejectionStatus } = {},
 ): Promise<Response | null> {
-  // #4470: no `rejectionStatus` opt-in here — unlike its siblings this helper
-  // has no factor-management caller (only approvals/PAM L4 re-auth), so an
-  // unused knob would just be untested dead code. Add it when a caller needs
-  // it. The BODY is uniform with the siblings so a client sees one shape.
-  const rejectionStatus: ProofRejectionStatus = 401;
+  const rejectionStatus: ProofRejectionStatus = opts.rejectionStatus ?? 401;
   const redis = getRedis();
   if (!redis) {
-    return c.json({ error: STEP_UP_UNAVAILABLE_MESSAGE, message: STEP_UP_UNAVAILABLE_MESSAGE }, 503);
+    return c.json({ error: STEP_UP_UNAVAILABLE_MESSAGE, message: STEP_UP_UNAVAILABLE_MESSAGE, code: MFA_CHECK_UNAVAILABLE_CODE }, 503);
   }
 
   const rateCheck = await rateLimiter(redis, `${keyPrefix}:${userId}`, 5, 5 * 60);
@@ -397,6 +406,7 @@ export async function requireFreshMfaStepUp(
     return c.json({
       error: STEP_UP_THROTTLED_MESSAGE,
       message: STEP_UP_THROTTLED_MESSAGE,
+      code: MFA_CHECK_THROTTLED_CODE,
       retryAfter: Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000)
     }, 429);
   }
@@ -413,7 +423,7 @@ export async function requireFreshMfaStepUp(
   }, { failClosedMethods: true });
   if (!policy.allowedMethods.totp) {
     const message = 'This MFA method is not permitted';
-    return c.json({ error: message, message }, 403);
+    return c.json({ error: message, message, code: MFA_METHOD_NOT_PERMITTED_CODE }, 403);
   }
 
   const [user] = await db
@@ -1676,17 +1686,8 @@ export function evaluatePendingMfaMethod(
 // Invite token helpers
 // ============================================
 
-export function hashInviteToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-export function inviteRedisKey(tokenHash: string): string {
-  return `invite:${tokenHash}`;
-}
-
-export function inviteUserRedisKey(userId: string): string {
-  return `invite-user:${userId}`;
-}
+// The staff invite grant service owns these keys (services/staffInviteGrant.ts).
+export { hashInviteToken, inviteRedisKey, inviteUserRedisKey } from '../../services/staffInviteGrant';
 
 // ============================================
 // Error response helpers
@@ -2015,6 +2016,7 @@ export function writeAuthAudit(
   c: RequestLike,
   opts: {
     orgId?: string;
+    partnerId?: string;
     action: string;
     result: AuditResult;
     reason?: string;
@@ -2026,6 +2028,7 @@ export function writeAuthAudit(
 ): void {
   createAuditLogAsync({
     orgId: opts.orgId,
+    partnerId: opts.partnerId,
     actorType: opts.userId ? 'user' : 'system',
     actorId: opts.userId ?? ANONYMOUS_ACTOR_ID,
     actorEmail: opts.email,

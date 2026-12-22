@@ -13,14 +13,20 @@ vi.mock('../services/agentPresence', () => ({
   readAgentPresence: vi.fn(),
 }));
 
+vi.mock('../services/commandResultFollowUp', () => ({
+  earlierFollowUps: vi.fn(() => undefined),
+}));
+
 vi.mock('../services/agentCommandRelay', () => ({
   agentCommandRelayQueueName: (id: string) => `agent-command-relay-${id}`,
+  beforeTransportDeadline: vi.fn((work: Promise<unknown>) => work),
   RELAY_SEND_JOB_NAME: 'relay-send',
   claimRelaySend: vi.fn(),
   markRelaySendComplete: vi.fn(),
   openRelayCommand: vi.fn(),
   releaseRelaySendClaim: vi.fn(),
   writeRelayAck: vi.fn(),
+  writeRelayAckPayload: vi.fn(),
 }));
 
 vi.mock('../services/agentCommandRelayEvict', async (importOriginal) => ({
@@ -30,7 +36,7 @@ vi.mock('../services/agentCommandRelayEvict', async (importOriginal) => ({
 
 vi.mock('../routes/agentWs', () => ({
   isAgentConnected: vi.fn(),
-  sendCommandToAgent: vi.fn(),
+  writeCommandToLocalSocket: vi.fn(),
   disconnectAgentConnection: vi.fn(),
 }));
 
@@ -41,10 +47,12 @@ import {
   openRelayCommand,
   releaseRelaySendClaim,
   writeRelayAck,
+  writeRelayAckPayload,
 } from '../services/agentCommandRelay';
-import { disconnectAgentConnection, isAgentConnected, sendCommandToAgent } from '../routes/agentWs';
+import { disconnectAgentConnection, isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { writeRelayEvictAck } from '../services/agentCommandRelayEvict';
 import { captureException } from '../services/sentry';
+import { earlierFollowUps } from '../services/commandResultFollowUp';
 import { processAgentCommandRelayJob } from './agentCommandRelayWorker';
 
 const BASE_DATA = {
@@ -71,15 +79,27 @@ describe('processAgentCommandRelayJob', () => {
     vi.mocked(readAgentPresence).mockResolvedValue(LEASE);
     vi.mocked(claimRelaySend).mockResolvedValue('claimed');
     vi.mocked(openRelayCommand).mockReturnValue(COMMAND as any);
-    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
   });
 
   it('acks expired without taking a claim or sending', async () => {
     await processAgentCommandRelayJob(fakeJob({ expiresAt: Date.now() - 1_000 }));
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'expired' });
     expect(claimRelaySend).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
+  });
+
+  // The producer never enqueues at or after `expiresAt`; the consumer reads the same instant the same way.
+  it('a job is expired exactly at expiresAt, not one millisecond later', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      await processAgentCommandRelayJob(fakeJob({ expiresAt: 1_700_000_000_000 }));
+    } finally {
+      now.mockRestore();
+    }
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+    expect(claimRelaySend).not.toHaveBeenCalled();
   });
 
   it('acks offline when there is no local socket, without taking a claim', async () => {
@@ -87,9 +107,9 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob());
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'offline' });
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'offline', beforeClaim: true });
     expect(claimRelaySend).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks owner_mismatch when the presence lease is missing', async () => {
@@ -97,8 +117,8 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob());
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks owner_mismatch when the lease instanceId does not match the job target', async () => {
@@ -106,8 +126,8 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob());
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks owner_mismatch when the lease connectionToken does not match the job', async () => {
@@ -115,8 +135,8 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob());
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks owner_mismatch when the job target is not THIS instance', async () => {
@@ -124,8 +144,8 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob({ targetInstanceId: 'inst-2' }));
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'owner_mismatch' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks sent/relay without a second send when the claim says already-sent', async () => {
@@ -133,8 +153,8 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob());
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks indeterminate without sending when the claim is in-flight', async () => {
@@ -142,8 +162,8 @@ describe('processAgentCommandRelayJob', () => {
 
     await processAgentCommandRelayJob(fakeJob());
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'indeterminate' });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'indeterminate' });
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('acks infrastructure_error without sending when the envelope fails to open', async () => {
@@ -159,11 +179,11 @@ describe('processAgentCommandRelayJob', () => {
     expect(error).toHaveBeenCalledWith('[AgentCommandRelayWorker] relay envelope failed to open', expect.objectContaining({ error: 'tamper' }));
     error.mockRestore();
 
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', {
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', {
       status: 'infrastructure_error',
       message: expect.stringContaining('tamper or key mismatch'),
     });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
   });
 
   it('sends the decrypted command, marks the claim complete, and acks sent/relay', async () => {
@@ -175,40 +195,61 @@ describe('processAgentCommandRelayJob', () => {
       targetInstanceId: 'inst-1',
       expiresAt: BASE_DATA.expiresAt,
     });
-    expect(sendCommandToAgent).toHaveBeenCalledWith('agent-1', COMMAND);
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND);
     expect(markRelaySendComplete).toHaveBeenCalledWith('agent-1', 'cmd-1');
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
   });
 
   it('acks offline and does NOT mark the claim complete when the send itself fails', async () => {
-    vi.mocked(sendCommandToAgent).mockReturnValue(false);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
 
     await processAgentCommandRelayJob(fakeJob());
 
     expect(markRelaySendComplete).not.toHaveBeenCalled();
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'offline' });
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'offline' });
   });
 
   // #4142 W1.T2: the claim was taken for a send that did not happen. Holding it
   // until its TTL lapses would answer a retry of the same command `indeterminate`.
   it('clears its send claim when the local send returns false, so a retry can claim', async () => {
-    vi.mocked(sendCommandToAgent).mockReturnValue(false);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
 
     await processAgentCommandRelayJob(fakeJob());
 
     expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'offline' });
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'offline' });
+  });
+
+  // #13656 W2b Task 0: the frame may have been partly written. Releasing the
+  // claim would let the heartbeat (or a retried relay) write it again.
+  it('a socket write that throws acks send_failed, not offline, and keeps the claim', async () => {
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    await processAgentCommandRelayJob(fakeJob());
+
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'send_failed' });
+    expect(releaseRelaySendClaim).not.toHaveBeenCalled();
+    expect(markRelaySendComplete).not.toHaveBeenCalled();
+  });
+
+  it.each(['superseded', 'refused'] as const)('a write that wrote nothing (%s) acks offline after the claim, unmarked, and releases it', async (written) => {
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue(written);
+
+    await processAgentCommandRelayJob(fakeJob());
+
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'offline' });
+    expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
   });
 
   // #4142 W1.T2: the claim await is a Redis round trip; a job that expires
   // during it must not be sent, because the producer may already have answered.
-  it('re-checks expiry immediately before sendCommandToAgent', async () => {
+  it('re-checks expiry immediately before writeCommandToLocalSocket', async () => {
     const realNow = Date.now.bind(Date);
     const expiresAt = realNow() + 50;
     let claimed = false;
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (claimed ? expiresAt + 1 : realNow()));
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (claimed ? expiresAt : realNow()));
     vi.mocked(claimRelaySend).mockImplementation(async () => {
-      claimed = true; // the clock passes expiresAt while the claim round trip is in flight
+      claimed = true; // the clock reaches expiresAt while the claim round trip is in flight
       return 'claimed';
     });
     try {
@@ -217,10 +258,58 @@ describe('processAgentCommandRelayJob', () => {
       nowSpy.mockRestore();
     }
 
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
     expect(markRelaySendComplete).not.toHaveBeenCalled();
     expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
-    expect(writeRelayAck).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+  });
+});
+
+// #14423: a send that must wait for a follow-up this process owes its agent
+// waits outside the consumer's slots, which serve every agent; the job ends at
+// once and the send's checks run after the wait. Evictions never wait.
+describe('processAgentCommandRelayJob: a wait for a follow-up holds no slot', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(readAgentPresence).mockResolvedValue(LEASE);
+    vi.mocked(claimRelaySend).mockResolvedValue('claimed');
+    vi.mocked(openRelayCommand).mockReturnValue(COMMAND as any);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
+  });
+
+  it('a relay-send behind a follow-up ends its job at once and sends after the follow-up, every check made then', async () => {
+    let followUpEnded!: () => void;
+    vi.mocked(earlierFollowUps).mockReturnValue(new Promise<void>((resolve) => { followUpEnded = resolve; }));
+
+    await processAgentCommandRelayJob(fakeJob());
+
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(claimRelaySend).not.toHaveBeenCalled();
+    expect(writeRelayAckPayload).not.toHaveBeenCalled();
+
+    followUpEnded();
+    await vi.waitFor(() => {
+      expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
+    });
+    expect(readAgentPresence).toHaveBeenCalledWith('agent-1');
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND);
+  });
+
+  it('an eviction for an agent with a follow-up under way never waits for it', async () => {
+    vi.mocked(earlierFollowUps).mockReturnValue(new Promise<void>(() => {}));
+    vi.mocked(disconnectAgentConnection).mockReturnValue('closed');
+
+    await processAgentCommandRelayJob({
+      name: 'relay-evict',
+      data: {
+        relayId: 'relay-e', targetInstanceId: 'inst-1', expiresAt: Date.now() + 5_000, awaitAck: true,
+        entries: [{ agentId: 'agent-1', connectionToken: 'token-1', code: 4001, reason: 'Tenant suspended' }],
+      },
+    } as any);
+
+    expect(writeRelayEvictAck).toHaveBeenCalledWith('relay-e', { 'agent-1': { status: 'closed', via: 'relay' } });
+    expect(earlierFollowUps).not.toHaveBeenCalled();
   });
 });
 
@@ -261,7 +350,7 @@ describe('processAgentCommandRelayJob: relay-evict', () => {
       a3: { status: 'owner_mismatch' },
       a4: { status: 'close_failed', via: 'relay' },
     });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
     expect(claimRelaySend).not.toHaveBeenCalled();
     expect(writeRelayAck).not.toHaveBeenCalled();
   });
@@ -394,7 +483,7 @@ describe('processAgentCommandRelayJob: relay-evict', () => {
     expect(writeRelayAck).toHaveBeenCalledWith('relay-1', {
       status: 'infrastructure_error', message: 'unknown relay job name relay-teleport: nothing was sent',
     });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(writeCommandToLocalSocket).not.toHaveBeenCalled();
     expect(disconnectAgentConnection).not.toHaveBeenCalled();
     expect(claimRelaySend).not.toHaveBeenCalled();
   });

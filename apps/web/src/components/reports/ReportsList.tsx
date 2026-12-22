@@ -778,7 +778,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
               {t('reports.reportsList.templates')}
             </a>
             <a
-              href="/reports/builder"
+              href="/reports/adhoc"
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md border bg-background px-4 text-sm font-medium hover:bg-muted"
             >
               <FileText className="h-4 w-4" />

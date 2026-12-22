@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
@@ -86,5 +87,35 @@ describe('SecurityScanManager history outcome', () => {
     expect(expired.textContent).toBe('Expired');
     const kinds = screen.getAllByTestId('scan-history-outcome').map((el) => el.getAttribute('data-outcome'));
     expect(kinds.sort()).toEqual(['cancelled', 'expired']);
+  });
+});
+
+describe('SecurityScanManager history device cell', () => {
+  it('links the device of each scan', async () => {
+    mockScans([scan('s1', 'completed', 0)]);
+    render(<SecurityScanManager />);
+
+    const link = await screen.findByRole('link', { name: 'Workstation 1' });
+    expect(link).toHaveAttribute('href', '/devices/dev-1');
+  });
+});
+
+describe('SecurityScanManager device display name (#14589)', () => {
+  it('names the device by its display name in the pick list and the history', async () => {
+    fetchWithAuth.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.startsWith('/security/status')) {
+        return ok({ data: [{ deviceId: 'dev-1', deviceName: 'Workstation 1', deviceDisplayName: 'Front desk', os: 'windows', status: 'protected' }] });
+      }
+      if (url.startsWith('/security/scans/')) {
+        return ok({ data: [{ ...scan('s1', 'completed', 0), deviceDisplayName: 'Front desk' }] });
+      }
+      return ok({ data: [] });
+    });
+    render(<SecurityScanManager />);
+
+    await screen.findByTestId('scan-history-outcome');
+    expect(screen.getAllByText('Front desk').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Workstation 1')).toBeNull();
   });
 });

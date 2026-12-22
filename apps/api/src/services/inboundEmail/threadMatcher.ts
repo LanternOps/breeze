@@ -5,12 +5,14 @@ import { ticketEmailInbound, tickets, users } from '../../db/schema';
 import { findTicketIdsByMessageIds } from '../ticketEmailLinks';
 import { parseMailboxes, parseSingleMailbox } from './addressParse';
 
-// Per-partner ticket display number, e.g. T-2026-0001.
+// Per-partner ticket display number, e.g. T-2026-0001. Customer mail carries it
+// since #12865.
 export const TICKET_TOKEN_RE = /\bT-(\d{4})-(\d{4,})\b/;
 
-// Customer-facing id (tickets.ticket_number = nanoid(10), uppercased) as it appears
-// in customer email subjects, e.g. [KQ04YOHZ-N]. Brackets are required so a bare
-// uppercase word in a subject can never select a ticket (#8965).
+// The 10-character tickets.ticket_number (nanoid(10), uppercased) that customer
+// email subjects carried before #12865, e.g. [KQ04YOHZ-N]; kept so replies to
+// older mail still thread. Brackets are required so a bare uppercase word in a
+// subject can never select a ticket (#8965).
 const CUSTOMER_TOKEN_RE = /\[([A-Z0-9_-]{10})\]/;
 
 /** Remove staff and customer ticket tokens from a subject (used when persisting a new ticket's subject). */
@@ -18,7 +20,7 @@ export function stripTicketTokens(subject: string): string {
   return subject.replace(new RegExp(`\\[?${TICKET_TOKEN_RE.source}\\]?`), '').replace(CUSTOMER_TOKEN_RE, '').replace(/\s{2,}/g, ' ').trim();
 }
 
-/** Subject tokens that may identify a ticket: staff internal number and/or customer ticket_number. */
+/** Subject tokens that may identify a ticket: the T-number and/or the older 10-character ticket_number. */
 function subjectTicketTokens(subject: string | null | undefined): string[] {
   const text = subject ?? '';
   const out: string[] = [];
@@ -263,7 +265,7 @@ export async function findTicketInPartner(
     }
   }
 
-  // 2) subject token [T-YYYY-NNNN] or customer [ticket_number] (scoped to partner, live tickets only)
+  // 2) subject token [T-YYYY-NNNN] or the older [ticket_number] (scoped to partner, live tickets only)
   const tokens = subjectTicketTokens(input.subject);
   if (tokens.length > 0) {
     const query = db

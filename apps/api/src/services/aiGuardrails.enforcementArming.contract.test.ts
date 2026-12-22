@@ -26,7 +26,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { checkGuardrails } from './aiGuardrails';
-import { getToolTier, getAllRegisteredToolNames, getToolDefinitions } from './aiTools';
+import { getToolTier, getAllRegisteredToolNamesIncludingHidden, getToolDefinitions } from './aiTools';
 import { toolInputSchemas } from './aiToolSchemas';
 
 /**
@@ -163,7 +163,7 @@ function realActionEnum(toolName: string): string[] | null {
 
 /** Tools that expose at least one arming field. */
 function armingTools(): Array<{ tool: string; fields: Array<{ field: string; actions: Set<string> | null }> }> {
-  return getAllRegisteredToolNames()
+  return getAllRegisteredToolNamesIncludingHidden()
     .map((tool) => ({ tool, fields: armingFieldsOf(tool) }))
     .filter((entry) => entry.fields.length > 0);
 }

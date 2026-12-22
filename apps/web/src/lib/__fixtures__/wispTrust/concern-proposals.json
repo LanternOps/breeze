@@ -1,0 +1,67 @@
+{
+  "held": {
+    "intentId": "bd823c26-e0e1-481a-9979-e199ad7b30fd",
+    "state": "done",
+    "actionName": "manage_services",
+    "targetSummary": "Restart Spooler",
+    "actionLabel": "Manage services: restart Spooler",
+    "decidedBy": "person",
+    "refusal": null,
+    "at": "2026-12-02T21:51:23.724Z",
+    "verification": "held",
+    "notRun": null,
+    "attempt": null
+  },
+  "checking": {
+    "intentId": "6c4b1608-8207-460d-96a0-54a8549680a9",
+    "state": "done",
+    "actionName": "manage_services",
+    "targetSummary": "Restart Spooler",
+    "actionLabel": "Manage services: restart Spooler",
+    "decidedBy": "person",
+    "refusal": null,
+    "at": "2026-12-02T21:51:23.738Z",
+    "verification": "checking",
+    "notRun": null,
+    "attempt": null
+  },
+  "running": {
+    "intentId": "1192185a-9dc7-4684-ae31-6a05be42303c",
+    "state": "not_run",
+    "actionName": "manage_services",
+    "targetSummary": "Restart Spooler",
+    "actionLabel": "Manage services: restart Spooler",
+    "decidedBy": "person",
+    "refusal": null,
+    "at": "2026-12-02T21:51:23.761Z",
+    "verification": null,
+    "notRun": "service_running",
+    "attempt": null
+  },
+  "unconfirmed": {
+    "intentId": "b6f2a836-e009-4a8b-a8c1-f099cd92720e",
+    "state": "not_run",
+    "actionName": "manage_services",
+    "targetSummary": "Restart Spooler",
+    "actionLabel": "Manage services: restart Spooler",
+    "decidedBy": "person",
+    "refusal": null,
+    "at": "2026-12-02T21:51:23.763Z",
+    "verification": null,
+    "notRun": "unconfirmed",
+    "attempt": null
+  },
+  "broken": {
+    "intentId": "97c7437b-99e2-4cab-947b-78df10469e23",
+    "state": "failed",
+    "actionName": "manage_services",
+    "targetSummary": "Restart Spooler",
+    "actionLabel": "Manage services: restart Spooler",
+    "decidedBy": "person",
+    "refusal": null,
+    "at": "2026-12-02T21:51:23.768Z",
+    "verification": null,
+    "notRun": null,
+    "attempt": null
+  }
+}

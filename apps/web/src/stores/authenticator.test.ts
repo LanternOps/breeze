@@ -157,6 +157,21 @@ describe('authenticator store approver helpers', () => {
     expect(webauthnMocks.startAuthentication).not.toHaveBeenCalled();
   });
 
+  // #13572: a challenge refused because the request's target was removed
+  // keeps the server's body, so the caller can say why rather than report a
+  // failed verification.
+  it('getApprovalAssertion carries a refused challenge\'s body onto AssertionChallengeError', async () => {
+    const refusal = { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(makeResponse(refusal, false, 410)));
+
+    const rejection = await getApprovalAssertion('/mobile/approvals', 'ap-1').catch((e: unknown) => e);
+
+    expect(rejection).toBeInstanceOf(AssertionChallengeError);
+    expect((rejection as AssertionChallengeError).status).toBe(410);
+    expect((rejection as AssertionChallengeError).body).toEqual(refusal);
+    expect(webauthnMocks.startAuthentication).not.toHaveBeenCalled();
+  });
+
   describe('getBatchApprovalAssertion scope', () => {
     const challengeBody = () =>
       JSON.parse(String((vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit | undefined)?.body));

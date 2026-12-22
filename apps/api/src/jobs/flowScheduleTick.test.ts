@@ -669,3 +669,89 @@ describe('processFlowScheduleTick — cost per tick', () => {
     expect(ranBeforeTickEnded).toBe(true);
   });
 });
+
+describe('processFlowScheduleTick — document v2 (#13824)', () => {
+  const T_HOURLY = '11111111-1111-4111-8111-000000000001';
+  const T_DAILY = '11111111-1111-4111-8111-000000000002';
+  const NOW = new Date('2026-10-25T10:00:20Z');
+  const HOURLY_KEY = '2026-10-25T10:00@UTC';
+  const DAILY_KEY = '2026-10-25T06:15@UTC';
+  const v2 = (over: Record<string, unknown> = {}) => flow({
+    trigger: null,
+    triggers: [
+      { id: T_HOURLY, kind: 'schedule', cron: '0 * * * *', timezone: 'UTC' },
+      { id: '11111111-1111-4111-8111-000000000003', kind: 'event', eventType: 'device.online', filter: {} },
+      { id: T_DAILY, kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' },
+    ],
+    ...over,
+  });
+  const stamps = () => cas().map((c) => JSON.parse(setOf(c).scheduleLastOccurrenceKey as string));
+
+  it('every schedule trigger fires its own occurrence, under its own key and trigger id', async () => {
+    selects.push([v2()], LIVE, LIVE);
+    expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 2, skipped: 0 });
+    expect(vi.mocked(createFlowRun).mock.calls.map(([i]) => ({ dedupeKey: i.dedupeKey, scope: i.scope }))).toEqual([
+      { dedupeKey: `schedule:${T_HOURLY}:${HOURLY_KEY}`, scope: { firedAt: '2026-10-25T10:00:00.000Z', id: T_HOURLY } },
+      { dedupeKey: `schedule:${T_DAILY}:${DAILY_KEY}`, scope: { firedAt: '2026-10-25T06:15:00.000Z', id: T_DAILY } },
+    ]);
+  });
+
+  it('each schedule trigger keeps its own cursor', async () => {
+    selects.push([v2()], LIVE, LIVE);
+    await processFlowScheduleTick(NOW);
+    // The second stamp keeps the first trigger's key.
+    expect(stamps()).toEqual([{ [T_HOURLY]: HOURLY_KEY }, { [T_HOURLY]: HOURLY_KEY, [T_DAILY]: DAILY_KEY }]);
+
+    calls.length = 0;
+    vi.mocked(createFlowRun).mockClear();
+    selects.push([v2({ scheduleLastOccurrenceKey: JSON.stringify({ [T_HOURLY]: '2026-10-25T09:00@UTC', [T_DAILY]: DAILY_KEY }) })], LIVE);
+    expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 1, skipped: 1 });
+    expect(runKeys()).toEqual([`${ORG_A}|schedule:${T_HOURLY}:${HOURLY_KEY}`]);
+    expect(stamps()).toEqual([{ [T_HOURLY]: HOURLY_KEY, [T_DAILY]: DAILY_KEY }]);
+  });
+
+  it('one trigger\'s failed occurrence is retried without re-firing or holding back the other', async () => {
+    vi.mocked(createFlowRun).mockRejectedValueOnce(new Error('insert failed'));
+    selects.push([v2()], LIVE, LIVE);
+    expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 1, skipped: 0 });
+    expect(stamps()).toEqual([{ [T_DAILY]: DAILY_KEY }]);
+
+    vi.mocked(createFlowRun).mockClear();
+    selects.push([v2({ scheduleLastOccurrenceKey: JSON.stringify({ [T_DAILY]: DAILY_KEY }) })], LIVE);
+    await processFlowScheduleTick(new Date('2026-10-25T10:01:20Z'));
+    expect(runKeys()).toEqual([`${ORG_A}|schedule:${T_HOURLY}:${HOURLY_KEY}`]);
+  });
+
+  it('a trigger that cannot be evaluated never stops the others', async () => {
+    const { triggers } = v2() as unknown as { triggers: Array<Record<string, unknown>> };
+    selects.push([v2({ triggers: [{ ...triggers[0], timezone: 'Not/AZone' }, triggers[2]] })], LIVE);
+    expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 1, skipped: 1 });
+    expect(runKeys()).toEqual([`${ORG_A}|schedule:${T_DAILY}:${DAILY_KEY}`]);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('a converted flow keys a v2 occurrence by the claim key, so two schedules on one minute are one occurrence', async () => {
+    const switched = {
+      conversionId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', conversionState: 'switched', conversionSwitchAt: new Date('2026-10-01T00:00:00Z'),
+      conversionAutomationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', conversionOrgId: ORG_A, conversionPartnerId: null,
+    };
+    const hourly = { kind: 'schedule', cron: '0 * * * *', timezone: 'UTC' };
+    selects.push([v2({ ...switched, triggers: [{ id: T_HOURLY, ...hourly }, { id: T_DAILY, ...hourly, timezone: 'Etc/UTC' }] })], LIVE, LIVE);
+    await processFlowScheduleTick(NOW);
+    expect(runKeys()).toEqual([`${ORG_A}|schedule:2026-10-25T10:00Z`, `${ORG_A}|schedule:2026-10-25T10:00Z`]);
+  });
+
+  it('a reverted v2 flow has nothing to finish once any trigger stamped the held occurrence', async () => {
+    const reverted = {
+      conversionId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', conversionState: 'reverted', conversionSwitchAt: new Date('2026-10-01T00:00:00Z'),
+      conversionAutomationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', conversionOrgId: ORG_A, conversionPartnerId: null,
+    };
+    vi.mocked(newestParentScheduleClaim).mockResolvedValue({ key: 'schedule:2026-10-25T10:00Z', at: new Date('2026-10-25T10:00:00Z') });
+    selects.push([v2({ ...reverted, scheduleLastOccurrenceKey: JSON.stringify({ [T_DAILY]: '2026-10-25T10:00Z' }) })]);
+    expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 0, skipped: 1 });
+
+    selects.push([v2({ ...reverted, scheduleLastOccurrenceKey: JSON.stringify({ [T_DAILY]: '2026-10-25T09:00Z' }) })], LIVE);
+    expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 1, skipped: 0 });
+    expect(runKeys()).toEqual([`${ORG_A}|schedule:2026-10-25T10:00Z`]);
+  });
+});

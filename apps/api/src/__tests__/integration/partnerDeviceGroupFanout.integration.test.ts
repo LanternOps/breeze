@@ -59,16 +59,21 @@ async function fixture() {
   const a = await seedOrg(p.id);
   const b = await seedOrg(p.id);
   const c = await seedOrg(q.id);
+  // A partner-wide group as its write path and evaluation leave it: dynamic
+  // rules, members derived from them, evaluation current.
   const [group] = await query<{ id: string }>(sql`
-    INSERT INTO device_groups (org_id, partner_id, name, type, site_id, parent_id)
-    VALUES (NULL, ${p.id}, 'Partner fanout group', 'dynamic', NULL, NULL) RETURNING id
+    INSERT INTO device_groups (org_id, partner_id, name, type, site_id, parent_id,
+      filter_conditions, filter_fields_used, filter_revision, evaluated_revision)
+    VALUES (NULL, ${p.id}, 'Partner fanout group', 'dynamic', NULL, NULL,
+      ${JSON.stringify({ operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] })}::jsonb,
+      ARRAY['osType'], 1, 1) RETURNING id
   `);
   if (!group) throw new Error('group fixture missing');
   // Each write uses its device's org. A foreign-partner membership would be
   // rejected by the W1 ownership trigger; c is the non-member control.
   for (const member of [a, b]) {
-    await query(sql`INSERT INTO device_group_memberships (device_id, group_id, org_id)
-      VALUES (${member.deviceId}, ${group.id}, ${member.orgId})`);
+    await query(sql`INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+      VALUES (${member.deviceId}, ${group.id}, ${member.orgId}, 'dynamic_rule')`);
   }
   const policyId = await seedPolicy(p.id, null, 'device_group', group.id);
   return { partnerId: p.id, otherPartnerId: q.id, groupId: group.id, policyId, a, b, c };

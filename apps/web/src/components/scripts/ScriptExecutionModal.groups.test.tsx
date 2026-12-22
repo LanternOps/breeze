@@ -9,7 +9,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ActionError } from '../../lib/runAction';
 import type { ScriptExecuteResult } from '../../lib/scriptExecute';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// The group picker reads the signed-in user's partner-wide access; none here.
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
