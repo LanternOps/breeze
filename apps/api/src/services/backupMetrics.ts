@@ -369,7 +369,7 @@ export function recordRestoreIntegrity(
 
 const storageRateGrants = new Counter({
   name: 'breeze_backup_storage_session_rate_grants_total',
-  help: 'Storage session budget grants by object refill rate class',
+  help: 'Storage session budget grants, by whether the call was credited above the base rate (floor also counts calls that needed no extra)',
   labelNames: ['rate'] as const,
   registers: [metricsRegistry],
 });

@@ -15,6 +15,8 @@ import { join } from 'node:path';
 import * as roots from './backupOriginKeyRoots';
 import { manifestSegmentsEnabledForOrg } from './backupManifestSegmentsFlag';
 import * as provider from './backupProviderConfig';
+import * as snapshotStorage from './backupSnapshotStorage';
+import * as dbModule from '../db';
 import { normalizeStorageIdentity } from './backupStorageIdentity';
 import { drizzleBrokeredReadStore } from './backupStorageSessionStore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -294,6 +296,35 @@ describe('headWriteSessionObjects', () => {
     } });
     expect(load).toHaveBeenCalledWith({ orgId: 'tenant', storageIdentity: session.storageIdentity, originSnapshotIds: [OTHER] });
     expect(presignGet).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tenant/' + key, expect.any(Number), expect.anything());
+  });
+
+  it('signs a mixed batch with one upload client, whatever comes first, and closes it', async () => {
+    const signing = { ...providerConfig, accessKey: 'AKIDEXAMPLE', secretKey: 'secret' };
+    vi.mocked(provider.resolveBackupWriteCommandDestination).mockResolvedValue(
+      provider.buildBackupWriteCommandDestination({ provider: 's3', providerConfig: signing, encryption: false }),
+    );
+    const answers = [[{ objectKey: key, uploadId: 'u-1' }], [{ h: null }]];
+    vi.spyOn(dbModule.db, 'select').mockImplementation((() => ({ from: () => ({ where: async () => answers.shift() }) })) as never);
+    vi.spyOn(dbModule.db, 'update').mockImplementation((() => ({ set: () => ({ where: async () => undefined }) })) as never);
+    const build = vi.spyOn(snapshotStorage, 'buildS3StorageClient');
+    const destroy = vi.spyOn(S3Client.prototype, 'destroy');
+    const result = await resolveWriteSessionObjects(
+      { ...session, orgId: 'tenant', deadline: new Date(Date.now() + 60_000), controlKeys: [], conditionalWrites: true,
+        storageIdentity: normalizeStorageIdentity('s3', signing) } as typeof session,
+      { ...reservation, state: 'reserved' },
+      [{ method: 'GET', key }, { method: 'PUT', key, size: 5 }, { method: 'UPLOAD_PART', key, uploadId: 'u-1', partNumber: 1, size: 5 }],
+    );
+    if (result.status !== 200) throw new Error('Expected a resolved batch, got ' + JSON.stringify(result));
+    expect(result.body.objects.map((o) => o.method)).toEqual(['GET', 'PUT', 'UPLOAD_PART']);
+    for (const o of result.body.objects) {
+      const url = new URL(o.url);
+      expect(url.pathname).toBe('/tenant/' + key);
+      // A checksum signed here would be that of an empty body, and storage
+      // would refuse the real upload.
+      if (o.method !== 'GET') expect([...url.searchParams.keys()].filter((name) => /checksum/i.test(name))).toEqual([]);
+    }
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(destroy).toHaveBeenCalledTimes(1);
   });
 
   it('rechecks 100 objects in a third of the time of the old 13 waves and preserves actual sizes and digests', async () => {

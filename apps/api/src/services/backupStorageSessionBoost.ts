@@ -7,6 +7,10 @@ import {
 
 const DEFAULT_CEILING = 500;
 const PROCESS_EXTRA_PER_SECOND = 1600;
+// A refused helper returns after 1 to 1.5 seconds (Retry-After plus jitter,
+// agent storagesession/control.go). Crediting less than that would hold a
+// steady restore below the ceiling.
+const BOOST_CREDIT_MS = 1500;
 
 export function storageObjectCeiling(raw?: string): number {
   const value = raw?.trim();
@@ -42,10 +46,10 @@ export class StorageSessionBoost {
     }
     const floor = STORAGE_SESSION_OBJECT_FLOOR;
     const elapsed = Math.max(0, now.getTime() - state.rateRefilledAt.getTime());
-    // Keep all floor time, but only the last tick of uninterrupted health
-    // can earn extra. Idle sessions cannot bank a long interval of boost.
+    // Keep all floor time, but only the last BOOST_CREDIT_MS of uninterrupted
+    // health can earn extra. Idle sessions cannot bank a long interval of boost.
     const healthyMs = runtime?.level === 0 && runtime.mode !== 'off' && runtime.healthySinceMs != null
-      ? Math.max(0, Math.min(1000, elapsed, now.getTime() - runtime.healthySinceMs))
+      ? Math.max(0, Math.min(BOOST_CREDIT_MS, elapsed, now.getTime() - runtime.healthySinceMs))
       : 0;
     const room = STORAGE_SESSION_OBJECT_BURST - state.rateObjectsAvailable - elapsed * floor / 1000;
     const extra = Math.max(0, Math.min(

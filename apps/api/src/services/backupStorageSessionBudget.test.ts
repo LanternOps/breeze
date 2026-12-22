@@ -48,7 +48,7 @@ function remaining(decision: ReturnType<typeof evaluateStorageSessionBudget>) {
   return decision.next.rateObjectsAvailable;
 }
 
-it('uses only known healthy time, at most one second, and drops immediately on pressure', () => {
+it('uses only known healthy time, at most 1.5 seconds, and drops immediately on pressure', () => {
   const pool = new boost.StorageSessionBoost();
   expect(remaining(pool.evaluate(empty, batch, new Date(1000), healthy))).toBe(400);
   for (const runtime of [null, { ...healthy, mode: 'off' }, { ...healthy, healthySinceMs: null },
@@ -56,7 +56,7 @@ it('uses only known healthy time, at most one second, and drops immediately on p
     expect(remaining(pool.evaluate(empty, batch, new Date(1000), runtime))).toBe(0);
   }
   expect(remaining(pool.evaluate(empty, batch, new Date(3000), { ...healthy, healthySinceMs: 2900 }))).toBe(240);
-  expect(remaining(pool.evaluate(empty, batch, new Date(3000), healthy))).toBe(600);
+  expect(remaining(pool.evaluate(empty, batch, new Date(3000), healthy))).toBe(800);
   expect(remaining(new boost.StorageSessionBoost('100').evaluate(empty, batch, new Date(1000), healthy))).toBe(0);
 });
 
@@ -114,6 +114,41 @@ it('counts granted classes only and does not spend boost on a refusal or a full 
   expect(await values()).toEqual(before.map(([labels, n]) =>
     [labels, n + (labels.rate === 'floor' ? 5 : 1)]));
   expect(before.map(([labels]) => labels)).toEqual([{ rate: 'floor' }, { rate: 'boosted' }]);
+});
+
+it('sustains the ceiling for a helper that waits 1 to 1.5 seconds after each refusal', () => {
+  // The helper sleeps for Retry-After plus up to half as much again
+  // (agent storagesession/control.go), then asks for batches until refused.
+  let ms = 0;
+  const pool = new boost.StorageSessionBoost('500', () => ms);
+  let state: StorageSessionBudgetState = { ...empty };
+  const waits = [1000, 1500, 1250, 1100, 1400];
+  for (let n = 0; ms < 60_000; n++) {
+    ms += waits[n % waits.length]!;
+    for (;;) {
+      const decision = pool.evaluate(state, batch, new Date(ms), healthy);
+      if (decision.kind !== 'granted') {
+        expect(decision).toEqual({ kind: 'throttled', retryAfterSeconds: 1 });
+        break;
+      }
+      state = { ...state, ...decision.next };
+    }
+  }
+  expect(state.resolvedObjectCount / (ms / 1000)).toBeGreaterThan(490);
+  expect(state.resolvedObjectCount / (ms / 1000)).toBeLessThanOrEqual(500);
+});
+
+it('recovers from a server clock that steps back instead of waiting for it to catch up', () => {
+  const at = new Date(3_600_000);
+  for (const [back, refilledAt] of [[5_000, at], [5_001, new Date(at.getTime() - 5_001)], [600_000, new Date(at.getTime() - 600_000)]] as const) {
+    const state = { ...empty, rateObjectsAvailable: 100, rateRefilledAt: at };
+    const now = new Date(at.getTime() - back);
+    const decision = evaluateStorageSessionBudget(state, batch, now);
+    if (decision.kind !== 'granted') throw Error(decision.kind);
+    expect(decision.next.rateRefilledAt).toEqual(refilledAt);
+    // Nothing is credited for the step itself.
+    expect(decision.next.rateObjectsAvailable).toBe(0);
+  }
 });
 
 it('never rewinds a refill timestamp when older calls get the lock later', () => {

@@ -1,3 +1,4 @@
+import { S3Client } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
@@ -1119,6 +1120,7 @@ describe('storage session object resolution', () => {
     const denied = 'snapshots/snap-older/files/c.txt';
     const keys = [`snapshots/${SNAP}/manifest.json`, `snapshots/${SNAP}/files/a.txt`];
     const build = vi.spyOn(guarded, 'createGuardedS3Client');
+    const destroy = vi.spyOn(S3Client.prototype, 'destroy');
     try {
       for (const credential of ['first', 'second']) {
         state.config!.providerConfig.accessKey = credential;
@@ -1130,11 +1132,14 @@ describe('storage session object resolution', () => {
         for (const { url, key } of result.body.objects) {
           expect(new URL(url).pathname).toBe('/bucket-a/' + key);
           expect(new URL(url).searchParams.get('X-Amz-Credential')).toMatch(new RegExp('^' + credential + '/'));
+          expect(new URL(url).searchParams.get('x-amz-checksum-mode')).toBe('ENABLED');
         }
       }
       expect(build).toHaveBeenCalledTimes(2);
+      expect(destroy).toHaveBeenCalledTimes(2);
     } finally {
       build.mockRestore();
+      destroy.mockRestore();
     }
   });
 

@@ -487,6 +487,27 @@ describe('refusing level (#14773 review: only enforce mode refuses, so only it h
   });
 });
 
+it('forgets how long admission was healthy when a sample fails', () => {
+  vi.useFakeTimers({ now: 1000 });
+  const { rt, setBroken } = make({ mode: 'observe' });
+  try {
+    rt.start(1000);
+    vi.advanceTimersByTime(2000);
+    expect(rt.healthySinceMs).toBe(2000);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setBroken(true);
+    vi.advanceTimersByTime(1000);
+    expect(rt.healthySinceMs).toBeNull();
+    setBroken(false);
+    vi.advanceTimersByTime(1000);
+    expect(rt.healthySinceMs).toBe(5000);
+    error.mockRestore();
+  } finally {
+    rt.stop();
+    vi.useRealTimers();
+  }
+});
+
 it('dates uninterrupted healthy admission from the first good sample and resets on recovery', () => {
   const { rt, tickWith, raiseTo } = make({ mode: 'observe', level1HoldMs: 1000 });
   const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);

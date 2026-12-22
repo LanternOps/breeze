@@ -101,6 +101,20 @@ export type StorageSessionBudgetDecision =
   | { kind: 'throttled'; retryAfterSeconds: number }
   | { kind: 'exhausted' };
 
+/** The furthest apart two calls on one session can reasonably reach the row lock out of order. */
+const REORDER_WINDOW_MS = 5_000;
+
+/**
+ * Calls can reach the row lock out of timestamp order; keeping the later time
+ * never credits the same interval twice. A larger step back is a corrected
+ * clock (or a server whose clock is behind): start again from `now`, or the
+ * session would earn nothing until the clock caught up.
+ */
+function refilledAt(previous: Date, now: Date): Date {
+  const back = previous.getTime() - now.getTime();
+  return back > 0 && back <= REORDER_WINDOW_MS ? previous : now;
+}
+
 /**
  * Decide one call against a session's budget (see the sizing notes above).
  * Pure: the store applies `next` atomically with the read it was computed from.
@@ -130,8 +144,7 @@ export function evaluateStorageSessionBudget(
         resolvedObjectCount: state.resolvedObjectCount + request.objects,
         rateCallsAvailable: Math.max(0, calls - request.calls),
         rateObjectsAvailable: Math.max(0, objects - request.objects),
-        // Requests can reach the row lock out of timestamp order. Never credit time twice.
-        rateRefilledAt: now < state.rateRefilledAt ? state.rateRefilledAt : now,
+        rateRefilledAt: refilledAt(state.rateRefilledAt, now),
       },
     };
   }
