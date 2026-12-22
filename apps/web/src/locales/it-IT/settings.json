@@ -5445,31 +5445,13 @@
   },
   "apiKeyForm": {
     "devicesRead": "Dispositivi: lettura",
-    "viewDeviceInformationAndStatus": "Visualizza informazioni e stato dei dispositivi",
     "devicesWrite": "Dispositivi: scrittura",
-    "createUpdateAndDeleteDevices": "Crea, aggiorna ed elimina dispositivi",
-    "scriptsRead": "Script: lettura",
-    "viewScriptsAndExecutionHistory": "Visualizza script e cronologia esecuzioni",
-    "scriptsWrite": "Script: scrittura",
-    "createAndModifyScripts": "Crea e modifica script",
-    "scriptsExecute": "Script: esecuzione",
-    "runScriptsOnDevices": "Esegui script sui dispositivi",
-    "alertsRead": "Avvisi: lettura",
-    "viewAlertsAndNotifications": "Visualizza avvisi e notifiche",
-    "alertsWrite": "Avvisi: scrittura",
-    "createAndManageAlertRules": "Crea e gestisci regole di avviso",
-    "reportsRead": "Report: lettura",
-    "viewAndDownloadReports": "Visualizza e scarica report",
-    "reportsWrite": "Report: scrittura",
-    "createAndScheduleReports": "Crea e pianifica report",
     "aIRead": "AI: lettura",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Interroga dispositivi, avvisi e metriche tramite AI/MCP",
     "aIWrite": "AI: scrittura",
     "createAutomationsAndManageAlertsViaAIMCP": "Crea automazioni e gestisci avvisi tramite AI/MCP",
     "aIExecute": "AI: esecuzione",
     "executeCommandsAndScriptsViaAIMCP": "Esegui comandi e script tramite AI/MCP",
-    "usersRead": "Utenti: lettura",
-    "viewUserInformation": "Visualizza informazioni utente",
     "aPIKeyCreated": "Chiave API creata",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "La nuova chiave API è stata creata correttamente.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Questa chiave verrà mostrata una sola volta. Copiala e conservala in modo sicuro.",
@@ -5493,7 +5475,9 @@
     "createKey": "Crea chiave",
     "organization": "Organizzazione",
     "selectOrganization": "Seleziona un'organizzazione...",
-    "organizationRequired": "Scegli l'organizzazione a cui appartiene questa chiave"
+    "organizationRequired": "Scegli l'organizzazione a cui appartiene questa chiave",
+    "readCustomFieldValues": "Leggere i valori dei campi personalizzati dei dispositivi",
+    "writeCustomFieldValues": "Modificare i valori dei campi personalizzati dei dispositivi"
   },
   "apiKeyList": {
     "aPIKeys": "Chiavi API",
@@ -5517,13 +5501,13 @@
     "next": "Successivo",
     "allStatuses": "Tutti gli stati",
     "createYourFirstAPIKeyToGetStarted": "Crea la tua prima chiave API per iniziare.",
-    "tryAdjustingYourSearchOrFilters": "Prova a modificare la ricerca o i filtri.",
     "active": "Attiva",
     "revoked": "Revocata",
     "expired": "Scaduta",
     "statusFilterLabel": "Stato della chiave",
     "expires": "Scade",
-    "neverExpires": "Mai"
+    "neverExpires": "Mai",
+    "organizationUnknown": "Nome dell'organizzazione non disponibile"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "Caricamento chiavi API...",
@@ -5973,7 +5957,11 @@
     "removeTotpBackupDescription": "Continuerai ad accedere con la tua passkey. I tuoi codici di recupero restano invariati.",
     "removeTotpPrimaryDescription": "La tua passkey diventa il metodo di accesso principale. I tuoi codici di recupero restano invariati.",
     "removeTotpConfirmWithPasskey": "Confermerai con la tua passkey.",
-    "removing": "Rimozione..."
+    "removing": "Rimozione...",
+    "smsNoLongerAllowed": "La tua organizzazione non consente più i codici SMS, quindi non è possibile inviarne uno per disattivare questa opzione. Chiedi a un amministratore di reimpostare l'accesso a due fattori.",
+    "smsPasskeysFirst": "Rimuovi prima le tue passkey. Dopo potrai disattivare i codici SMS.",
+    "smsSentToVerifiedPhone": "I codici SMS vengono inviati al tuo telefono verificato.",
+    "smsWillBeSentToVerifiedPhone": "I codici SMS verranno inviati al tuo telefono verificato."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importa da Pax8",
@@ -6020,7 +6008,6 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reimposta il tour del prodotto per vedere di nuovo la procedura guidata di benvenuto.",
     "restartTour": "Riavvia tour",
-    "failedToFetchUserData": "Recupero dati utente non riuscito",
     "failedToLoadProfileData": "Caricamento dati profilo non riuscito",
     "profileUpdatedSuccessfully": "Profilo aggiornato correttamente",
     "avatarSavedButNameUpdateFailed": "La modifica dell'immagine è stata salvata, ma il nome non è stato aggiornato: {{error}}",
@@ -6189,7 +6176,8 @@
     "inheritedFromParentRole": "Ereditato dal ruolo padre",
     "waitingForPermissionCatalog": "In attesa del caricamento del catalogo autorizzazioni",
     "summary": "{{filtered}} di {{total}} ruoli",
-    "typeFilterLabel": "Tipo di ruolo"
+    "typeFilterLabel": "Tipo di ruolo",
+    "inheritedPermissionsNotLoaded": "Impossibile caricare le autorizzazioni ereditate"
   },
   "roleSelector": {
     "currentRole": "Ruolo attuale",
@@ -6214,7 +6202,9 @@
     "failedToCloneRole": "Impossibile clonare il ruolo",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Ruolo clonato, ma l'applicazione delle autorizzazioni modificate non è riuscita. Modifica il nuovo ruolo per riprovare.",
     "failedToDeleteRole": "Impossibile eliminare il ruolo",
-    "anErrorOccurred": "Si è verificato un errore"
+    "anErrorOccurred": "Si è verificato un errore",
+    "roleClonedWithoutParent": "Ruolo \"{{name}}\" clonato, ma non eredita dal ruolo padre dell'originale. Mancano: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Ruolo \"{{name}}\" clonato, ma non eredita dal ruolo padre dell'originale. Ha tutte le autorizzazioni che l'originale ha ora."
   },
   "settingsSectionNav": {
     "settingsSection": "Sezione impostazioni",

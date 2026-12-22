@@ -5445,31 +5445,13 @@
   },
   "apiKeyForm": {
     "devicesRead": "Devices: Read",
-    "viewDeviceInformationAndStatus": "View device information and status",
     "devicesWrite": "Devices: Write",
-    "createUpdateAndDeleteDevices": "Create, update, and delete devices",
-    "scriptsRead": "Scripts: Read",
-    "viewScriptsAndExecutionHistory": "View scripts and execution history",
-    "scriptsWrite": "Scripts: Write",
-    "createAndModifyScripts": "Create and modify scripts",
-    "scriptsExecute": "Scripts: Execute",
-    "runScriptsOnDevices": "Run scripts on devices",
-    "alertsRead": "Alerts: Read",
-    "viewAlertsAndNotifications": "View alerts and notifications",
-    "alertsWrite": "Alerts: Write",
-    "createAndManageAlertRules": "Create and manage alert rules",
-    "reportsRead": "Reports: Read",
-    "viewAndDownloadReports": "View and download reports",
-    "reportsWrite": "Reports: Write",
-    "createAndScheduleReports": "Create and schedule reports",
     "aIRead": "AI: Read",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Query devices, alerts, and metrics via AI/MCP",
     "aIWrite": "AI: Write",
     "createAutomationsAndManageAlertsViaAIMCP": "Create automations and manage alerts via AI/MCP",
     "aIExecute": "AI: Execute",
     "executeCommandsAndScriptsViaAIMCP": "Execute commands and scripts via AI/MCP",
-    "usersRead": "Users: Read",
-    "viewUserInformation": "View user information",
     "aPIKeyCreated": "API Key Created",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Your new API key has been created successfully.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "This key will only be shown once. Please copy and store it securely.",
@@ -5493,7 +5475,9 @@
     "createKey": "Create Key",
     "organization": "Organization",
     "selectOrganization": "Select an organization…",
-    "organizationRequired": "Pick the organization this key belongs to"
+    "organizationRequired": "Pick the organization this key belongs to",
+    "readCustomFieldValues": "Read the custom field values of devices",
+    "writeCustomFieldValues": "Change the custom field values of devices"
   },
   "apiKeyList": {
     "aPIKeys": "API Keys",
@@ -5517,13 +5501,13 @@
     "next": "Next",
     "allStatuses": "All statuses",
     "createYourFirstAPIKeyToGetStarted": "Create your first API key to get started.",
-    "tryAdjustingYourSearchOrFilters": "Try adjusting your search or filters.",
     "active": "Active",
     "revoked": "Revoked",
     "expired": "Expired",
     "statusFilterLabel": "Status",
     "expires": "Expires",
-    "neverExpires": "Never"
+    "neverExpires": "Never",
+    "organizationUnknown": "Organization name not available"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "Loading API keys...",
@@ -5983,7 +5967,11 @@
     "removeTotpBackupDescription": "You'll keep signing in with your passkey. Your recovery codes stay the same.",
     "removeTotpPrimaryDescription": "Your passkey becomes your primary sign-in method. Your recovery codes stay the same.",
     "removeTotpConfirmWithPasskey": "You'll confirm with your passkey.",
-    "removing": "Removing..."
+    "removing": "Removing...",
+    "smsNoLongerAllowed": "Your organization no longer allows SMS codes, so none can be sent to turn this off. Ask an administrator to reset your two-factor sign-in.",
+    "smsPasskeysFirst": "Remove your passkeys first. SMS codes can be turned off after that.",
+    "smsSentToVerifiedPhone": "SMS codes are sent to your verified phone.",
+    "smsWillBeSentToVerifiedPhone": "SMS codes will be sent to your verified phone."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import from Pax8",
@@ -6028,7 +6016,6 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reset the product tour to see the welcome walkthrough again.",
     "restartTour": "Restart tour",
-    "failedToFetchUserData": "Failed to fetch user data",
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
@@ -6199,7 +6186,8 @@
     "inheritedFromParentRole": "Inherited from parent role",
     "waitingForPermissionCatalog": "Waiting for permission catalog to load",
     "summary": "{{filtered}} of {{total}} roles",
-    "typeFilterLabel": "Role type"
+    "typeFilterLabel": "Role type",
+    "inheritedPermissionsNotLoaded": "The inherited permissions could not be loaded"
   },
   "roleSelector": {
     "currentRole": "Current role",
@@ -6224,7 +6212,9 @@
     "failedToCloneRole": "Failed to clone role",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
-    "anErrorOccurred": "An error occurred"
+    "anErrorOccurred": "An error occurred",
+    "roleClonedWithoutParent": "Role \"{{name}}\" cloned, but it does not inherit from the parent of the original. It lacks: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Role \"{{name}}\" cloned, but it does not inherit from the parent of the original. It has every permission the original has now."
   },
   "settingsSectionNav": {
     "settingsSection": "Settings section",
