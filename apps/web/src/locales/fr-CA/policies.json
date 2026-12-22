@@ -2618,7 +2618,9 @@
         "failed": "{{formatted}} en échec",
         "expired": "{{formatted}} expirées",
         "cancelled": "{{formatted}} annulées"
-      }
+      },
+      "waitingForWindow": "{{formatted}} en attente d'une fenêtre de maintenance",
+      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
@@ -2790,13 +2792,16 @@
         "failed": "Échec",
         "expired": "Expirée",
         "cancelled": "Annulée",
-        "skipped": "Ignorée"
+        "skipped": "Ignorée",
+        "waitingForWindow": "En attente d'une fenêtre de maintenance"
       },
       "automatic": {
         "label": "Désinstallation automatique",
         "queued": "Désinstallation automatique en file d'attente",
         "running": "Désinstallation automatique en cours",
-        "failed": "Échec de la désinstallation automatique"
+        "failed": "Échec de la désinstallation automatique",
+        "waiting": "Désinstallation automatique en attente d'une fenêtre de maintenance",
+        "windowEnds": "Fin de la fenêtre : {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Pas de désinstallateur silencieux : supprimez-la manuellement ou avec un script",
@@ -2814,7 +2819,9 @@
       "stopped_one": "Suppression arrêtée : {{count}} désinstallation annulée.",
       "stopped_other": "Suppression arrêtée : {{count}} désinstallations annulées.",
       "stopFailed": "Impossible d'arrêter la suppression",
-      "summaryFailed": "Impossible de lire la progression de la suppression."
+      "summaryFailed": "Impossible de lire la progression de la suppression.",
+      "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
+      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
     }
   }
 }

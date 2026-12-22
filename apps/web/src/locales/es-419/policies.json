@@ -2618,7 +2618,9 @@
         "failed": "{{formatted}} fallaron",
         "expired": "{{formatted}} vencidas",
         "cancelled": "{{formatted}} canceladas"
-      }
+      },
+      "waitingForWindow": "{{formatted}} esperando una ventana de mantenimiento",
+      "waitingForWindowUntil": "{{formatted}} esperando una ventana de mantenimiento (termina: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insertar una variable de tiempo de implementación",
@@ -2790,13 +2792,16 @@
         "failed": "Falló",
         "expired": "Venció",
         "cancelled": "Cancelada",
-        "skipped": "Omitida"
+        "skipped": "Omitida",
+        "waitingForWindow": "Esperando una ventana de mantenimiento"
       },
       "automatic": {
         "label": "Desinstalación automática",
         "queued": "Desinstalación automática en cola",
         "running": "Desinstalación automática en ejecución",
-        "failed": "Falló la desinstalación automática"
+        "failed": "Falló la desinstalación automática",
+        "waiting": "Desinstalación automática esperando una ventana de mantenimiento",
+        "windowEnds": "La ventana termina: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sin desinstalador silencioso: quítela manualmente o con un script",
@@ -2814,7 +2819,9 @@
       "stopped_one": "Eliminación detenida: {{count}} desinstalación cancelada.",
       "stopped_other": "Eliminación detenida: {{count}} desinstalaciones canceladas.",
       "stopFailed": "No se pudo detener la eliminación",
-      "summaryFailed": "No se pudo leer el progreso de la eliminación."
+      "summaryFailed": "No se pudo leer el progreso de la eliminación.",
+      "replacesWaiting_one": "En {{count}} dispositivo, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
+      "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera."
     }
   }
 }

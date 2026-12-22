@@ -8,6 +8,12 @@
  * target per resolved device (skipped devices with their reason), then queues
  * one `software_uninstall` per device and installed version.
  *
+ * An automatic uninstall of the title that a maintenance window holds does not
+ * stop a person's removal (#14841): it is cancelled in this transaction once
+ * the person's uninstall is queued on the device, under the row locks
+ * `findOpenUninstalls` took, so the two can never both run. The cancel settles
+ * its compliance row without counting a failed attempt.
+ *
  * Runs in the request's DB context. Commands are queued one at a time (the
  * dispatch seam may open a savepoint on the shared connection), in batches of
  * REMOVAL_QUEUE_BATCH_SIZE.
@@ -15,12 +21,16 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { SoftwareRemovalSkipReason } from '@breeze/shared';
 import { db } from '../../db';
-import { devices, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
+import { deviceCommands, devices, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
+import { cancelDeviceCommands } from '../commandCancelPropagation';
 import { CommandTypes, queueCommandForExecution } from '../commandQueue';
 import { resolveSkips } from './preview';
 import { loadRemovalCandidates, type RemovalScope, type RemovalTitle } from './scope';
 
 export const REMOVAL_QUEUE_BATCH_SIZE = 50;
+
+/** Recorded on a held automatic uninstall that a person's removal replaced. */
+export const REPLACED_BY_REMOVAL_REASON = 'Replaced by a removal a person started';
 
 /** One device to queue for: an uninstall per installed version (one without a version when none is reported). */
 export interface RemovalCommandPlan {
@@ -124,6 +134,8 @@ export interface CreatedRemovalRun {
   skippedByReason: Partial<Record<SoftwareRemovalSkipReason, number>>;
   /** Devices none of whose uninstalls could be queued. */
   failed: number;
+  /** Devices whose automatic uninstall, held by a maintenance window, this removal replaced (#14841). */
+  replaced: number;
   commands: Array<QueuedRemovalCommand & { deviceId: string; hostname: string }>;
 }
 
@@ -214,7 +226,7 @@ export async function createRemovalRuns(params: {
     await db.execute(sql`
       SELECT pg_advisory_xact_lock(hashtextextended(${`software-removal:${orgId}:${title.name.toLowerCase()}`}, 0))`);
   }
-  const skips = await resolveSkips(candidates, title, scope.allowedSiteIds);
+  const { skips, held } = await resolveSkips(candidates, title, scope.allowedSiteIds, { lock: true });
 
   const byOrg = new Map<string, typeof candidates>();
   for (const c of candidates) {
@@ -274,6 +286,19 @@ export async function createRemovalRuns(params: {
       params.queue,
     );
 
+    // Queue first, then cancel: a device where nothing could be queued keeps its
+    // automatic uninstall. Both rows stay locked by this transaction until it commits.
+    const replacedOn = outcomes.filter((o) => o.commandIds.length > 0 && held.has(o.deviceId)).map((o) => o.deviceId);
+    if (replacedOn.length > 0) {
+      await cancelDeviceCommands({
+        where: and(
+          inArray(deviceCommands.id, replacedOn.flatMap((id) => held.get(id)!)),
+          eq(deviceCommands.status, 'pending'),
+        )!,
+        result: { status: 'cancelled', error: REPLACED_BY_REMOVAL_REASON },
+      });
+    }
+
     let failed = 0;
     for (const outcome of outcomes) {
       const lastCommandId = outcome.commandIds.at(-1) ?? null;
@@ -318,6 +343,7 @@ export async function createRemovalRuns(params: {
       skipped,
       skippedByReason,
       failed,
+      replaced: replacedOn.length,
       commands: outcomes.flatMap((o) => o.commands.map((cmd) => ({ ...cmd, deviceId: o.deviceId, hostname: o.hostname }))),
     });
   }

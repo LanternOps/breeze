@@ -2618,7 +2618,9 @@
         "failed": "{{formatted}} fehlgeschlagen",
         "expired": "{{formatted}} abgelaufen",
         "cancelled": "{{formatted}} abgebrochen"
-      }
+      },
+      "waitingForWindow": "{{formatted}} warten auf ein Wartungsfenster",
+      "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",
@@ -2790,13 +2792,16 @@
         "failed": "Fehlgeschlagen",
         "expired": "Abgelaufen",
         "cancelled": "Abgebrochen",
-        "skipped": "Übersprungen"
+        "skipped": "Übersprungen",
+        "waitingForWindow": "Wartet auf ein Wartungsfenster"
       },
       "automatic": {
         "label": "Automatische Deinstallation",
         "queued": "Automatische Deinstallation in Warteschlange",
         "running": "Automatische Deinstallation läuft",
-        "failed": "Automatische Deinstallation fehlgeschlagen"
+        "failed": "Automatische Deinstallation fehlgeschlagen",
+        "waiting": "Automatische Deinstallation wartet auf ein Wartungsfenster",
+        "windowEnds": "Fenster endet {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Kein stiller Deinstaller: manuell oder per Skript entfernen",
@@ -2814,7 +2819,9 @@
       "stopped_one": "Entfernung gestoppt: {{count}} Deinstallation abgebrochen.",
       "stopped_other": "Entfernung gestoppt: {{count}} Deinstallationen abgebrochen.",
       "stopFailed": "Die Entfernung konnte nicht gestoppt werden",
-      "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden."
+      "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden.",
+      "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
+      "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
     }
   }
 }

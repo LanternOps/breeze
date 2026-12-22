@@ -3677,6 +3677,21 @@ export async function checkDeviceMaintenanceWindow(deviceId: string, now?: Date)
   return isInMaintenanceWindow(settings, now);
 }
 
+/**
+ * Whether any maintenance window that suppresses automations is open now,
+ * among the settings the caller can read. A cheap first question for readers
+ * that would otherwise ask {@link checkDeviceMaintenanceWindow} of many
+ * devices: `false` means none of them can be in one. `true` says nothing about
+ * a particular device.
+ */
+export async function anyAutomationSuppressingWindowOpen(now: Date): Promise<boolean> {
+  const rows = await db
+    .select()
+    .from(configPolicyMaintenanceSettings)
+    .where(eq(configPolicyMaintenanceSettings.suppressAutomations, true));
+  return rows.some((settings) => isInMaintenanceWindow(settings, now).active);
+}
+
 // ============================================
 // Security IOC scan settings (#6263 W01)
 // ============================================

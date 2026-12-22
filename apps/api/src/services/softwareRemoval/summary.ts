@@ -30,6 +30,8 @@
  *   one included);
  * - automatic uninstalls count only on devices that report the title (name and
  *   vendor: the command itself names no vendor), the devices the drawer lists.
+ *   Only when some are queued are the held ones read (#14841) and the count
+ *   repeated with them apart.
  */
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {
@@ -46,16 +48,25 @@ import {
   failedAutomaticName,
   failedAutomaticUninstalls,
   isFailedAutomaticUninstall,
+  heldUntil,
+  HELD_DISPLAY_MAX_DEVICES,
+  isHeldDevice,
   isOpenAutomaticUninstall,
   openAutomaticName,
   openAutomaticUninstalls,
+  readHeldDevices,
   SOFTWARE_REMOVAL_RECENT_FAILURE_HOURS,
+  type HeldDevices,
 } from './automatic';
+import type { TypeHoldRow } from '../commandClaimEligibility';
 import type { RemovalTitle } from './scope';
 import { removalTitleRefusal } from './titleRefusal';
 
 /** A target not settled yet: `uninstalled` waits for the next complete inventory report. */
 const UNSETTLED = sql`('queued', 'running', 'uninstalled')`;
+
+/** How long one summary may spend asking which queued automatic uninstalls a window holds. */
+const HELD_BUDGET_MS = 750;
 
 const FAILURE_STATUSES: readonly SoftwareRemovalDeviceState[] = ['failed', 'expired', 'still_present'];
 
@@ -187,13 +198,13 @@ export async function summarizeRemovals(params: {
     }
     for (const entry of Object.values(summary)) entry.activeRunIds.sort();
 
-    // One state per device and title: running over queued over failed.
+    // One state per device and title: running over waiting over queued over failed.
     const deviceOrg = params.orgId ? eq(devices.orgId, params.orgId) : auth.orgCondition(devices.orgId);
     const inScope = sql`${devices.status} <> 'decommissioned' AND ${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
-    const automatic = rows<{ idx: number; state: SoftwareRemovalAutomaticState; n: number }>(await db.execute(sql`
+    const readAutomatic = async (held: HeldDevices) => rows<{ idx: number; state: SoftwareRemovalAutomaticState; n: number; until?: string | null }>(await db.execute(sql`
       WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
       uninstalls AS (
-        SELECT c.device_id, ${openAutomaticName} AS lname, CASE c.status WHEN 'sent' THEN 3 ELSE 2 END AS rank
+        SELECT c.device_id, ${openAutomaticName} AS lname, CASE WHEN c.status = 'sent' THEN 4 WHEN ${isHeldDevice(sql`c.device_id`, held)} THEN 3 ELSE 2 END AS rank
         FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
         WHERE ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
         UNION ALL
@@ -207,9 +218,28 @@ export async function summarizeRemovals(params: {
         WHERE ${reportsTitle(sql`u.device_id`, sql`titles.lname`, sql`titles.lvendor`)}
         GROUP BY titles.idx, u.device_id
       )
-      SELECT idx, CASE rank WHEN 3 THEN 'running' WHEN 2 THEN 'queued' ELSE 'failed' END AS state, count(*)::int AS n
-      FROM latest GROUP BY idx, rank`));
-    for (const row of automatic) summary[keyOf(row.idx)]!.automatic[row.state] = row.n;
+      SELECT idx, CASE rank WHEN 4 THEN 'running' WHEN 3 THEN 'waiting' WHEN 2 THEN 'queued' ELSE 'failed' END AS state,
+             count(*)::int AS n,
+             CASE WHEN rank = 3 AND count(until) = count(*) AND min(until) = max(until) THEN min(until) END AS until
+      FROM (SELECT latest.*, ${heldUntil(sql`latest.device_id`, held)} AS until FROM latest) devices_of_title
+      GROUP BY idx, rank`));
+    let automatic = await readAutomatic({});
+    if (automatic.some((row) => row.state === 'queued')) {
+      const pending = rows<TypeHoldRow>(await db.execute(sql`
+        SELECT c.id, c.device_id AS "deviceId", c.type, c.payload, c.created_by AS "createdBy"
+        FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
+        WHERE c.status = 'pending' AND ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
+          AND ${openAutomaticName} IN (${sql.join(titles.map((t) => sql`${t.name.trim().toLowerCase()}`), sql`, `)})
+        ORDER BY c.device_id
+        LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`));
+      const held = await readHeldDevices(pending, HELD_BUDGET_MS);
+      if (Object.keys(held).length > 0) automatic = await readAutomatic(held);
+    }
+    for (const row of automatic) {
+      const entry = summary[keyOf(row.idx)]!;
+      entry.automatic[row.state] = row.n;
+      if (row.state === 'waiting') entry.automaticWaitingUntil = row.until ?? null;
+    }
   }
 
   // Keep removing: the organization's Default Blocklist (the one the inventory

@@ -2618,7 +2618,9 @@
         "failed": "{{formatted}} failed",
         "expired": "{{formatted}} expired",
         "cancelled": "{{formatted}} cancelled"
-      }
+      },
+      "waitingForWindow": "{{formatted}} waiting for a maintenance window",
+      "waitingForWindowUntil": "{{formatted}} waiting for a maintenance window (ends {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",
@@ -2790,13 +2792,16 @@
         "failed": "Failed",
         "expired": "Expired",
         "cancelled": "Cancelled",
-        "skipped": "Skipped"
+        "skipped": "Skipped",
+        "waitingForWindow": "Waiting for a maintenance window"
       },
       "automatic": {
         "label": "Automatic uninstall",
         "queued": "Automatic uninstall queued",
         "running": "Automatic uninstall running",
-        "failed": "Automatic uninstall failed"
+        "failed": "Automatic uninstall failed",
+        "waiting": "Automatic uninstall waiting for a maintenance window",
+        "windowEnds": "Window ends {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "No silent uninstaller: remove it by hand or with a script",
@@ -2814,7 +2819,9 @@
       "stopped_one": "Removal stopped: {{count}} uninstall cancelled.",
       "stopped_other": "Removal stopped: {{count}} uninstalls cancelled.",
       "stopFailed": "Could not stop the removal",
-      "summaryFailed": "Could not read the removal progress."
+      "summaryFailed": "Could not read the removal progress.",
+      "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
+      "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait."
     }
   }
 }

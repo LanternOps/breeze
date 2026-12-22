@@ -530,6 +530,15 @@ The **Actions** menu on each row is a shortcut into policy management without le
 
 The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
 
+### Removing an application and maintenance windows
+
+**Remove from devices** on a row, or on devices selected in the drawer, uninstalls the application from those devices. A removal a person starts is not held by a maintenance window. An automatic uninstall, which a software policy queues by itself (**Keep removing**, or the policy's automatic uninstall), is: while a maintenance window that suppresses automations is open on the device, the uninstall stays queued until the window ends.
+
+- The row's status line and the drawer's **Removal** column show such an uninstall as **Waiting for a maintenance window**, with the time the window ends. The row gives a time only when it is the same for all the waiting devices. The drawer can be filtered to them with **Automatic uninstall**. At most 500 devices are checked at a time; any beyond that show as **Queued**.
+- If you remove the application from such a device, your removal replaces the waiting uninstall and does not wait for the window. The confirmation says on how many devices that happens. The replaced uninstall is cancelled and is not counted as a failed attempt.
+- An automatic uninstall that was already sent to the device, or that no window holds, is not replaced. The device is listed under **Already being removed**.
+- If your removal fails, the next compliance check can queue the automatic uninstall again.
+
 ---
 
 ## Uninstall Queueing

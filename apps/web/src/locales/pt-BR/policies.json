@@ -2618,7 +2618,9 @@
         "failed": "{{formatted}} falharam",
         "expired": "{{formatted}} expirados",
         "cancelled": "{{formatted}} cancelados"
-      }
+      },
+      "waitingForWindow": "{{formatted}} aguardando uma janela de manutenção",
+      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",
@@ -2790,13 +2792,16 @@
         "failed": "Falhou",
         "expired": "Expirado",
         "cancelled": "Cancelado",
-        "skipped": "Ignorado"
+        "skipped": "Ignorado",
+        "waitingForWindow": "Aguardando uma janela de manutenção"
       },
       "automatic": {
         "label": "Desinstalação automática",
         "queued": "Desinstalação automática na fila",
         "running": "Desinstalação automática em execução",
-        "failed": "Falha na desinstalação automática"
+        "failed": "Falha na desinstalação automática",
+        "waiting": "Desinstalação automática aguardando uma janela de manutenção",
+        "windowEnds": "A janela termina em {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sem desinstalador silencioso: remova manualmente ou com um script",
@@ -2814,7 +2819,9 @@
       "stopped_one": "Remoção interrompida: {{count}} desinstalação cancelada.",
       "stopped_other": "Remoção interrompida: {{count}} desinstalações canceladas.",
       "stopFailed": "Não foi possível interromper a remoção",
-      "summaryFailed": "Não foi possível ler o progresso da remoção."
+      "summaryFailed": "Não foi possível ler o progresso da remoção.",
+      "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
+      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
     }
   }
 }

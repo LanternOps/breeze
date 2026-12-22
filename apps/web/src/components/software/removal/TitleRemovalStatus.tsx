@@ -5,7 +5,9 @@
  * when no removal runs, and Stop removal. A stopped removal's devices stay on
  * the line until they settle ("Removal stopped: 6 uninstalled, waiting for
  * inventory"), and so do a finished one's (#14840); the uninstalls a policy
- * queued by itself have a line of their own ("Automatic: 2 queued") (#14796).
+ * queued by itself have a line of their own ("Automatic: 2 queued") (#14796),
+ * where the ones a maintenance window holds are counted apart, with the time it
+ * ends when they all share one (#14841).
  * Each count opens the application drawer filtered to that state
  * (ui-coherence rule 5), except "removed": the drawer lists devices that report
  * the application, and these no longer do.
@@ -38,6 +40,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgScope } from '../../../hooks/useOrgScope';
 import { usePermissions } from '../../../lib/permissions';
 import { ActionError, runAction } from '../../../lib/runAction';
+import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -243,7 +246,13 @@ function countLabel(t: Translate, status: SoftwareRemovalDeviceState, n: number)
   }
 }
 
-function automaticLabel(t: Translate, state: SoftwareRemovalAutomaticState, n: number): string {
+function automaticLabel(t: Translate, state: SoftwareRemovalAutomaticState, n: number, waitingUntil: string | null): string {
+  if (state === 'waiting') {
+    const formatted = formatNumber(n);
+    return waitingUntil
+      ? t('software.titleRemoval.waitingForWindowUntil', { formatted, time: formatDateTime(waitingUntil) })
+      : t('software.titleRemoval.waitingForWindow', { formatted });
+  }
   // A failure is counted for the same 24 hours as a person's removal's.
   if (state === 'failed') return t('software.titleRemoval.recentFailures', { formatted: formatNumber(n) });
   return countLabel(t, state, n);
@@ -398,7 +407,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
           label={t('software.titleRemoval.automatic')}
           counts={automatic.map((state) => ({
             key: state,
-            label: automaticLabel(t, state, summary.automatic[state] ?? 0),
+            label: automaticLabel(t, state, summary.automatic[state] ?? 0, summary.automaticWaitingUntil ?? null),
             testId: `software-title-removal-automatic-${state}`,
             onOpen: () => openDrawerOn(title, 'softwareRemoval.automatic', [state]),
           }))}

@@ -180,7 +180,7 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
       resourceId: r.runId, resourceName: softwareName,
       details: {
         softwareName, vendor: vendor ?? null, requested: r.requested, queued: r.queued, skipped: r.skippedByReason,
-        failed: r.failed, keepRemoving: input.keepRemoving === true, runId: r.runId,
+        failed: r.failed, replacedWaiting: r.replaced, keepRemoving: input.keepRemoving === true, runId: r.runId,
       },
     });
     for (const command of r.commands) {
@@ -194,7 +194,7 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
       });
     }
   }
-  const runs = result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed }));
+  const runs = result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed, replaced: r.replaced }));
   const failed = runs.reduce((n, r) => n + r.failed, 0);
   if (failed > 0 && runs.every((r) => r.queued === 0)) {
     // Every uninstall was refused (the AI remote-tools policy, the command queue): the run records each reason.

@@ -2618,7 +2618,9 @@
         "failed": "{{formatted}} başarısız",
         "expired": "{{formatted}} süresi doldu",
         "cancelled": "{{formatted}} iptal edildi"
-      }
+      },
+      "waitingForWindow": "{{formatted}} bakım penceresini bekliyor",
+      "waitingForWindowUntil": "{{formatted}} bakım penceresini bekliyor (bitiş: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
@@ -2790,13 +2792,16 @@
         "failed": "Başarısız",
         "expired": "Süresi doldu",
         "cancelled": "İptal edildi",
-        "skipped": "Atlandı"
+        "skipped": "Atlandı",
+        "waitingForWindow": "Bakım penceresi bekleniyor"
       },
       "automatic": {
         "label": "Otomatik kaldırma",
         "queued": "Otomatik kaldırma kuyrukta",
         "running": "Otomatik kaldırma çalışıyor",
-        "failed": "Otomatik kaldırma başarısız"
+        "failed": "Otomatik kaldırma başarısız",
+        "waiting": "Otomatik kaldırma bakım penceresini bekliyor",
+        "windowEnds": "Pencerenin bitişi: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sessiz kaldırıcı yok: elle veya bir betikle kaldırın",
@@ -2814,7 +2819,9 @@
       "stopped_one": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopped_other": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopFailed": "Kaldırma işlemi durdurulamadı",
-      "summaryFailed": "Kaldırma ilerlemesi okunamadı."
+      "summaryFailed": "Kaldırma ilerlemesi okunamadı.",
+      "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
+      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
     }
   }
 }

@@ -56,6 +56,8 @@ export interface DeviceListSoftwareRemovalProjection {
   completedAt: string | null;
   /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
   automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
