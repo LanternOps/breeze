@@ -356,7 +356,8 @@ function skipReason(r: Exclude<CreateConversionResult, { ok: true }>): string {
  * draft write holds the partner-export locks until its transaction commits
  * (#12444): one transaction for the whole list would block the partner's other
  * exported writes for as long as it runs, and could deadlock with a Job edit,
- * which locks its row first.
+ * which locks its row first. The route is in selfManagedDbContextRoutes.ts, so no
+ * request transaction stays open around the list.
  */
 export async function createConversionsForOwner(
   auth: AuthContext,
@@ -379,14 +380,15 @@ export async function createConversionsForOwner(
     ownerCondition = eq(automations.orgId, resolved.orgId);
   }
 
-  const rows = await db
+  const ctx = dbAccessContextFromAuth(auth);
+  const inOwnTransaction = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withDbAccessContext(ctx, fn));
+  const rows = await inOwnTransaction(() => db
     .select()
     .from(automations)
     .where(and(ownerCondition, isNull(automations.retiredAt)))
     .orderBy(automations.createdAt, automations.id)
-    .limit(BULK_CONVERSION_LIMIT + 1);
+    .limit(BULK_CONVERSION_LIMIT + 1));
 
-  const ctx = dbAccessContextFromAuth(auth);
   let created = 0;
   const skipped: Record<string, number> = {};
   for (const [i, row] of rows.entries()) {
@@ -394,8 +396,8 @@ export async function createConversionsForOwner(
       skipped.bulk_limit = (skipped.bulk_limit ?? 0) + 1;
       continue;
     }
-    const r = await runOutsideDbContext(() => withDbAccessContext(ctx, () =>
-      createConversion(auth, row.id, { expectedSourceDigest: automationSourceDigest(row) })));
+    const r = await inOwnTransaction(() =>
+      createConversion(auth, row.id, { expectedSourceDigest: automationSourceDigest(row) }));
     if (r.ok) {
       created += 1;
       continue;

@@ -253,8 +253,8 @@ describe('createConversionsForOwner', () => {
     );
     const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
     expect(r).toEqual({ ok: true, created: 1, skipped: { managed_row: 1, conversion_exists: 1 } });
-    // One caller-scoped transaction per Job, never one for the whole list (#12444).
-    expect(dbh.contexts).toEqual(['organization', 'organization', 'organization']);
+    // One caller-scoped transaction for the listing and one per Job, never one for the whole list (#12444).
+    expect(dbh.contexts).toEqual(['organization', 'organization', 'organization', 'organization']);
   });
 
   it('a partner-wide bulk needs the partner-wide capability', async () => {
