@@ -17,6 +17,8 @@
 //    printable keydown right after a dead key are captured: not forwarded and
 //    not prevented. Their keyups are suppressed too. A key pressed BEFORE a
 //    composition started was forwarded, so its release is forwarded as well.
+//  - A character typed with Option on a Mac viewer is captured too where Option
+//    types text (`optionTypesText`): Option+S is ß, not Alt+S (#15055).
 //  - Text is sent from compositionend (the commit) or from a non-composition
 //    beforeinput insertText (Chromium's dead-key result). Updates while a
 //    composition is open are ignored. An insertion that repeats the commit
@@ -57,6 +59,10 @@ export interface CompositionCaptureDeps {
    * capability change ('interrupted'). Never given the text itself.
    */
   onDropped?: (reason: 'disabled' | 'interrupted') => void;
+  /** Option (altKey) with a printable key types a character here, rather than being Alt. */
+  optionTypesText?: () => boolean;
+  /** A key was left to the browser or a composition started: what is typed becomes text. */
+  onCapture?: () => void;
 }
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
@@ -64,6 +70,11 @@ const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'C
 /** One printable character (a code point), as produced by a key. */
 function isPrintable(key: string): boolean {
   return [...key].length === 1;
+}
+
+/** Option+Space is a no-break space, which nobody means to type: it stays Alt+Space. */
+function isVisible(key: string): boolean {
+  return isPrintable(key) && key.trim() !== '';
 }
 
 export class CompositionCapture {
@@ -97,6 +108,9 @@ export class CompositionCapture {
       this.deadPending = false;
       if (isPrintable(e.key) && !e.ctrlKey && !e.metaKey) return this.suppress(e);
     }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && isVisible(e.key) && this.deps.optionTypesText?.()) {
+      return this.suppress(e);
+    }
     return this.forward(e);
   }
 
@@ -110,6 +124,7 @@ export class CompositionCapture {
     this.isComposingNow = true;
     this.deadPending = false;
     this.lastCommit = null;
+    this.deps.onCapture?.();
   }
 
   compositionEnd(data: string | null | undefined): void {
@@ -171,6 +186,7 @@ export class CompositionCapture {
     // A key already forwarded (held, now auto-repeating inside a composition)
     // keeps its release: only keys that never reached the remote are suppressed.
     if (e.code && !this.forwarded.has(e.code)) this.suppressed.add(e.code);
+    this.deps.onCapture?.();
     return 'capture';
   }
 

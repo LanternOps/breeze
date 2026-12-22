@@ -78,6 +78,7 @@ import { statsOverlayRows } from '../statsOverlay';
 import { loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../devicePrefs';
 import { DEFAULT_KEYBOARD_MODE, effectiveKeyboardMode, keyboardModeSupport, type KeyboardMode } from '../keyboardMode';
 import { CompositionCapture, deliverComposedText } from '../compositionCapture';
+import { OptionHold } from '../optionHold';
 import { captureFramePng, screenshotFailureMessage } from '../screenshot';
 import {
   createKeyboardLockController,
@@ -250,6 +251,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // Those of them a key_press may have released on the remote. It matters only
   // for routing the next chord; the key_up is still owed (#15001).
   const maybeReleasedRef = useRef<Set<string>>(new Set());
+  // A Mac viewer's Option whose key_down waits for what it is used for (#15055).
+  const [optionHold] = useState(() => new OptionHold());
   // Physical key (KeyboardEvent.code) → name sent on its key_down, so key_up
   // releases the same name even if e.key changed while held (#7809).
   const heldKeyNameByCodeRef = useRef<Map<string, string>>(new Map());
@@ -302,6 +305,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         const held = pressedKeysRef.current.size + pressedButtonsRef.current.size;
         pressedKeysRef.current.clear();
         maybeReleasedRef.current.clear();
+        optionHold.clear();
         heldKeyNameByCodeRef.current.clear();
         heldCodeByKeyRef.current.clear();
         pressedButtonsRef.current.clear();
@@ -436,6 +440,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // null = follow the viewer/remote OS default. Only a Mac on exactly one side
   // needs the swap; on Windows → Windows it turned a held Ctrl into the Win key.
   const [remapOverride, setRemapOverride] = useState<boolean | null>(null);
+  // On a Mac viewer Option types characters; on a Mac device it already does (#15055).
+  const optionTypesRef = useRef(false);
+  optionTypesRef.current = VIEWER_OS === 'macos' && remoteOs !== 'macos';
   const remapCmdCtrl = remapOverride ?? defaultRemapCmdCtrl(VIEWER_OS, remoteOs);
   // Transient toolbar notice for input that could not be delivered.
   const [inputNotice, setInputNotice] = useState<string | null>(null);
@@ -545,6 +552,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     sendText: (text) => sendComposedTextRef.current(text),
     enabled: () => captureEnabledRef.current && !viewOnlyRef.current,
     onDropped: () => setInputNotice('Typed text was not sent — the keyboard mode changed while you were composing.'),
+    // Not while Alt is down on the remote: then the key belongs to that chord.
+    optionTypesText: () => optionTypesRef.current && !pressedKeysRef.current.has('alt'),
+    onCapture: () => optionHold.usedForText(),
   }));
   // Set once the operator picks a mode, so the async prefs restore cannot undo it.
   const keyboardModeChosenRef = useRef(false);
@@ -2150,6 +2160,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     return true;
   }, [getInputSender, inputBlocked]);
 
+  // Alt goes down on the remote just before the event that needs it.
+  const pressAlt = useCallback((keyDown: Record<string, unknown> | null) => {
+    if (!keyDown) return;
+    pressedKeysRef.current.add('alt');
+    maybeReleasedRef.current.delete('alt');
+    sendInputFn(keyDown);
+  }, [sendInputFn]);
+
   // Composed text (IME commit, dead-key result) as type_text on the reliable
   // control channel, chunked like Paste Text. Not on the input sender, so
   // view-only is checked here. Never logged.
@@ -2184,6 +2202,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     }
     pressedKeysRef.current.clear();
     maybeReleasedRef.current.clear();
+    optionHold.clear();
     heldKeyNameByCodeRef.current.clear();
     heldCodeByKeyRef.current.clear();
     pressedButtonsRef.current.clear();
@@ -2252,6 +2271,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     }
     pressedKeysRef.current.clear();
     maybeReleasedRef.current.clear();
+    optionHold.clear();
     heldKeyNameByCodeRef.current.clear();
     heldCodeByKeyRef.current.clear();
     pressedButtonsRef.current.clear();
@@ -2361,6 +2381,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       if (r.steps === 0 && stepsX === 0) return;
       if (pointerHeldForGeometry()) return;
       const { x, y } = scaleCoordsFn(e.clientX, e.clientY);
+      pressAlt(optionHold.take());
       sendInputFn(stepsX !== 0
         ? { type: 'mouse_scroll', x, y, delta: r.steps, deltaX: stepsX }
         : { type: 'mouse_scroll', x, y, delta: r.steps });
@@ -2368,7 +2389,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [transport, scaleCoordsFn, sendInputFn, reliableInput, pointerHeldForGeometry, inputBlocked]);
+  }, [transport, scaleCoordsFn, sendInputFn, pressAlt, optionHold, reliableInput, pointerHeldForGeometry, inputBlocked]);
 
   // ── Input: mouse handlers ──────────────────────────────────────────
 
@@ -2420,8 +2441,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     const { x, y } = scaleCoordsFn(e.clientX, e.clientY);
     lastPointerRef.current = { x, y };
     pressedButtonsRef.current.add(button);
+    pressAlt(optionHold.take());
     sendInputFn({ type: 'mouse_down', x, y, button });
-  }, [scaleCoordsFn, sendInputFn, reliableInput, focusKeyboardTarget, pointerHeldForGeometry, inputBlocked]);
+  }, [scaleCoordsFn, sendInputFn, pressAlt, optionHold, reliableInput, focusKeyboardTarget, pointerHeldForGeometry, inputBlocked]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (viewOnlyRef.current) return;
@@ -2664,6 +2686,13 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       if (e.repeat) return;
       // Down already, unless a key_press may have released it: then press it again.
       if (pressedKeysRef.current.has(modKey) && !maybeReleasedRef.current.has(modKey)) return;
+      if (modKey === 'alt' && captureEnabledRef.current && optionTypesRef.current && !ne.ctrlKey && !ne.metaKey) {
+        optionHold.hold({ type: 'key_down', key: 'alt', capsLock, ...keyFields });
+        return;
+      }
+      // Shift may still make a character with Option; Ctrl and Cmd make a shortcut.
+      if (modKey === 'shift') optionHold.shiftDown();
+      else pressAlt(optionHold.take());
       pressedKeysRef.current.add(modKey);
       maybeReleasedRef.current.delete(modKey);
       const modFields = extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes });
@@ -2763,6 +2792,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 
     const key = mapKey(ne, keyNameMode);
     if (!key) return;
+    // Not a character (the capture took those): a held-back Option is Alt.
+    pressAlt(optionHold.take());
 
     let modifiers = getModifiers(ne);
     // Swap ctrl↔meta so Mac Cmd+C → Ctrl+C on Windows and vice versa
@@ -2802,7 +2833,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [sendInputFn, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
+  }, [sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
@@ -2836,12 +2867,16 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       else if (key === 'meta') key = 'ctrl';
     }
 
+    // An Option still held back: nothing to release, unless it was pressed for its own sake.
+    if (key === 'alt') pressAlt(optionHold.release());
+    else if (key === 'shift') pressAlt(optionHold.shiftUp());
+
     if (!pressedKeysRef.current.has(key)) return;
     pressedKeysRef.current.delete(key);
     maybeReleasedRef.current.delete(key);
     heldCodeByKeyRef.current.delete(key);
     sendInputFn({ type: 'key_up', key, capsLock, ...extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes }) });
-  }, [sendInputFn, remapCmdCtrl, keyNameMode, reliableInput, inputBlocked]);
+  }, [sendInputFn, pressAlt, optionHold, remapCmdCtrl, keyNameMode, reliableInput, inputBlocked]);
 
   // ── Toolbar: config changes ────────────────────────────────────────
 
