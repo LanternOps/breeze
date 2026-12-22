@@ -34,7 +34,11 @@
     "value30d": "30d",
     "value7d": "7d",
     "chooseOrganization": "Questi dati ed elenchi riguardano una sola organizzazione. Scegline una per vedere che cosa ha fatto la sua IA.",
-    "newestOnly": "Sono mostrate le {{shown}} più recenti. Quelle meno recenti di questo periodo non sono nell'elenco: scegli un periodo più breve o uno stato per restringerlo."
+    "newestOnly": "Sono mostrate le {{shown}} più recenti. Quelle meno recenti di questo periodo non sono nell'elenco: scegli un periodo più breve o uno stato per restringerlo.",
+    "failedToLoadRequests": "Impossibile caricare le richieste di azione",
+    "requestsScope": "Questo elenco contiene le chiamate agli strumenti effettuate in una sessione e le richieste di azione che la pagina Approvazioni di azioni ti mostra. Le richieste visibili solo ad altre persone non sono incluse.",
+    "openApprovals": "Apri Approvazioni di azioni",
+    "openRequest": "Apri richiesta"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Proposte di script",
@@ -89,7 +93,7 @@
     "approved": "Approvato",
     "error": "Errore",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Nessuna azione che richieda approvazione in questo periodo.",
+    "noTier3ToolExecutionsFound": "Nessuna azione che richiede approvazione in questo periodo, tra le chiamate agli strumenti e le richieste che puoi vedere.",
     "pending": "In sospeso",
     "rejected": "Negato",
     "status": {
@@ -98,7 +102,9 @@
       "executing": "In esecuzione",
       "completed": "Completato",
       "failed": "Non riuscito",
-      "rejected": "Negato"
+      "rejected": "Negato",
+      "expired": "Scaduta",
+      "cancelled": "Annullata"
     },
     "session": "Sessione: {{sessionId}}",
     "tier3ApprovalHistory": "Azioni che richiedono approvazione",
@@ -137,7 +143,7 @@
     "denied": "Bloccato",
     "error": "Errore",
     "failed": "Fallito",
-    "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita trovata.",
+    "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita tra le chiamate e le richieste che puoi vedere.",
     "rejected": "Negato",
     "rejectionsAndDenials": "Negati e bloccati",
     "stopped": "Interrotto",

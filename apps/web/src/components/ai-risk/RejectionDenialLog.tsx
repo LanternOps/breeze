@@ -3,9 +3,11 @@ import "@/lib/i18n";
 import { useState, useMemo } from "react";
 import { Search, XCircle, AlertTriangle } from "lucide-react";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
-import type { ToolExecution, SecurityEvent } from "./AiRiskDashboard";
+import type { ActionRequest, ToolExecution, SecurityEvent } from "./AiRiskDashboard";
 interface Props {
   executions: ToolExecution[];
+  /** Action requests that no tool execution stands for. */
+  requests?: ActionRequest[];
   securityEvents: SecurityEvent[];
   loading: boolean;
   /** A part of the log could not be read, so an empty list proves nothing. */
@@ -23,11 +25,12 @@ interface LogEntry {
   status: "failed" | "rejected" | "refused" | "denied";
   errorMessage: string | null;
   sessionId: string | null;
-  source: "execution" | "security";
+  source: "execution" | "request" | "security";
 }
 export type DenialStatusFilter = "all" | "failed" | "rejected" | "refused" | "denied";
 export function RejectionDenialLog({
   executions,
+  requests = [],
   securityEvents,
   loading,
   incomplete = false,
@@ -55,6 +58,19 @@ export function RejectionDenialLog({
         });
       }
     }
+    for (const request of requests) {
+      if (request.status === "failed" || request.status === "rejected") {
+        result.push({
+          id: request.id,
+          timestamp: request.createdAt,
+          tool: request.toolName,
+          status: request.status,
+          errorMessage: request.errorMessage,
+          sessionId: null,
+          source: "request",
+        });
+      }
+    }
     // Denied events from security events
     for (const evt of securityEvents) {
       if (
@@ -78,7 +94,7 @@ export function RejectionDenialLog({
         new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
     );
     return completeSince === null ? result : result.filter((entry) => Date.parse(entry.timestamp) >= completeSince);
-  }, [executions, securityEvents, completeSince]);
+  }, [executions, requests, securityEvents, completeSince]);
   const filtered = useMemo(() => {
     let result = entries;
     if (statusFilter !== "all") {
@@ -169,7 +185,7 @@ export function RejectionDenialLog({
             />
           ))}
         </div>
-      ) : filtered.length === 0 && incomplete && !search.trim() ? null : filtered.length === 0 ? (
+      ) : filtered.length === 0 && (incomplete || completeSince !== null) && !search.trim() ? null : filtered.length === 0 ? (
         <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
           {t("aiRiskRejectionDenialLog.noRejectionsOrDenialsFound")}
         </div>
@@ -223,7 +239,15 @@ export function RejectionDenialLog({
                     {entry.errorMessage ?? "—"}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
-                    {entry.sessionId ? entry.sessionId.slice(0, 8) : "—"}
+                    {entry.source === "request" ? (
+                      <a
+                        href={`/approvals#intent-${entry.id}`}
+                        className="font-sans text-primary hover:underline"
+                        data-testid={`ai-risk-request-${entry.id}`}
+                      >
+                        {t("aiRiskAiRiskDashboard.openRequest")}
+                      </a>
+                    ) : entry.sessionId ? entry.sessionId.slice(0, 8) : "—"}
                   </td>
                 </tr>
               ))}

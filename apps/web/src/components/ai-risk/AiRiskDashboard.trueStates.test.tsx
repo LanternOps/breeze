@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: ({ testId }: { testId: string }) => <div data-testid={testId} /> }));
 
 import AiRiskDashboard from './AiRiskDashboard';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 const res = (status: number, body: unknown = {}) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
@@ -64,10 +65,10 @@ describe('AiRiskDashboard says what was read', () => {
     render(<AiRiskDashboard />);
     expect(await screen.findByText(/manage software deployments/i)).toBeInTheDocument();
     expect(screen.getByTestId('ai-risk-approvals-truncated')).toBeInTheDocument();
-    expect(calls()[0]).toContain('needsApproval=true');
+    expect(calls().some((u) => u.includes('needsApproval=true'))).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
-    await waitFor(() => expect(calls().at(-1)).toContain('status=approved,completed'));
+    await waitFor(() => expect(calls().filter((u) => u.includes('status=approved,executing,completed'))).toHaveLength(2));
   });
 
   it('asks the server for denials only, and keeps what was read when the other part failed', async () => {
@@ -81,7 +82,7 @@ describe('AiRiskDashboard says what was read', () => {
     expect(calls().some((u) => u.includes('security-events') && u.includes('denied=true'))).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Failed' }));
-    await waitFor(() => expect(calls().at(-1)).toMatch(/status=failed$/));
+    await waitFor(() => expect(calls().filter((u) => /status=failed$/.test(u))).toHaveLength(2));
     expect(screen.queryByTestId('ai-risk-denials-events-error')).not.toBeInTheDocument();
   });
 
@@ -101,5 +102,90 @@ describe('AiRiskDashboard says what was read', () => {
     expect(await screen.findByText('event 29')).toBeInTheDocument();
     expect(screen.queryByText('execution 3')).toBeNull();
     expect(screen.getByTestId('ai-risk-denials-truncated')).toHaveTextContent('newest 3');
+  });
+
+  describe('action requests, the second source', () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
+    const request = (id: string, day: number, over: object = {}) => ({
+      id, toolName: 'restore_snapshot', status: 'pending', source: 'mcp_api', targetSummary: `Target of ${id}`, errorMessage: null, createdAt: at(day), decidedAt: null, ...over,
+    });
+    const serve = (parts: { executions?: Response; requests?: Response; events?: Response }) =>
+      fetchWithAuthMock.mockImplementation(async (url: string) =>
+        url.includes('action-requests') ? (parts.requests ?? res(200, { data: [], truncated: false, completeSince: null }))
+        : url.includes('security-events') ? (parts.events ?? res(200, { data: [], truncated: false }))
+        : (parts.executions ?? res(200, executions([]))));
+
+    it('Approvals lists a waiting request that never ran, among the tool calls and with a link', async () => {
+      window.location.hash = '#approvals';
+      serve({
+        executions: res(200, executions([execution({ id: 'x1', toolName: 'run_script', createdAt: at(20) }), execution({ id: 'x2', toolName: 'manage_services', createdAt: at(10) })])),
+        requests: res(200, { data: [request('r1', 15)], truncated: false, completeSince: null }),
+      });
+      render(<AiRiskDashboard />);
+      const row = await screen.findByTestId('ai-risk-request-r1');
+      expect(row).toHaveTextContent('Pending');
+      expect(row).toHaveTextContent('Target of r1');
+      expect(within(row).getByRole('link')).toHaveAttribute('href', '/approvals#intent-r1');
+      const text = document.body.textContent!;
+      expect(text.indexOf('Run Script')).toBeLessThan(text.indexOf('Target of r1'));
+      expect(text.indexOf('Target of r1')).toBeLessThan(text.indexOf('Manage Services'));
+    });
+
+    it('Denials lists a denied request with its reason, and asks only for what the filter shows', async () => {
+      window.location.hash = '#denials';
+      serve({ requests: res(200, { data: [request('r2', 15, { status: 'rejected', errorMessage: 'the approval was denied, so it did not run' })], truncated: false, completeSince: null }) });
+      render(<AiRiskDashboard />);
+      expect(await screen.findByText('the approval was denied, so it did not run')).toBeInTheDocument();
+      expect(screen.getByTestId('ai-risk-request-r2')).toHaveAttribute('href', '/approvals#intent-r2');
+      expect(calls().some((u) => u.includes('action-requests') && u.includes('status=failed,rejected'))).toBe(true);
+      // A request is never "stopped" before it was made.
+      fetchWithAuthMock.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Stopped' }));
+      await waitFor(() => expect(calls()).toHaveLength(1));
+      expect(calls()[0]).toContain('tool-executions');
+    });
+
+    it.each(['approvals', 'denials'])('%s: requests that could not be read are an error, not "none"', async (tab) => {
+      window.location.hash = `#${tab}`;
+      serve({ requests: res(500, { error: 'boom' }) });
+      render(<AiRiskDashboard />);
+      expect(await screen.findByTestId(`ai-risk-${tab}-requests-error`)).toBeInTheDocument();
+      expect(screen.queryByText(EMPTY_TEXT)).not.toBeInTheDocument();
+      serve({});
+      fireEvent.click(screen.getByTestId(`ai-risk-${tab}-requests-error-retry`));
+      expect(await screen.findByText(EMPTY_TEXT)).toBeInTheDocument();
+    });
+
+    it.each(['approvals', 'denials'])('%s says which requests it holds, and links to Approvals', async (tab) => {
+      window.location.hash = `#${tab}`;
+      serve({});
+      render(<AiRiskDashboard />);
+      const scope = await screen.findByTestId('ai-risk-requests-scope');
+      expect(scope).toHaveTextContent(/requests that only other people can see are not in this list/i);
+      expect(within(scope).getByRole('link')).toHaveAttribute('href', '/approvals');
+    });
+
+    it('Approvals ends where the first cut source ends, also when the cut rows are not shown', async () => {
+      window.location.hash = '#approvals';
+      serve({
+        executions: res(200, executions([execution({ id: 'x1', toolName: 'run_script', createdAt: at(20) }), execution({ id: 'x2', toolName: 'manage_services', createdAt: at(3) })])),
+        requests: res(200, { data: [request('r1', 15)], truncated: true, completeSince: at(12) }),
+      });
+      render(<AiRiskDashboard />);
+      expect(await screen.findByTestId('ai-risk-request-r1')).toBeInTheDocument();
+      expect(screen.queryByText('Manage Services')).toBeNull();
+      expect(screen.getByTestId('ai-risk-approvals-truncated')).toHaveTextContent('newest 2');
+    });
+  });
+
+  it('keeps the open tab when an organization is chosen', async () => {
+    window.location.hash = '#approvals';
+    fetchWithAuthMock.mockResolvedValue(res(200, { ...executions([]), data: [] }));
+    const { unmount } = render(<AiRiskDashboard />);
+    expect(orgSwitchKeptHash()).toBe('approvals');
+    fireEvent.click(screen.getByRole('button', { name: 'Denials' }));
+    expect(orgSwitchKeptHash()).toBe('denials');
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
   });
 });

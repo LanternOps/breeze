@@ -158,7 +158,7 @@ describe('ApprovalHistoryFeed lists what the server sent', () => {
   });
 
   it('says when the list is cut', () => {
-    const { rerender } = render(<ApprovalHistoryFeed executions={[resetExecution()]} truncated />);
+    const { rerender } = render(<ApprovalHistoryFeed executions={[resetExecution()]} completeSince={0} />);
     expect(screen.getByTestId('ai-risk-approvals-truncated')).toHaveTextContent('newest 1');
     rerender(<ApprovalHistoryFeed executions={[resetExecution()]} />);
     expect(screen.queryByTestId('ai-risk-approvals-truncated')).toBeNull();

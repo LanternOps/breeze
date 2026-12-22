@@ -34,7 +34,11 @@
     "value30d": "30d",
     "value7d": "7d",
     "chooseOrganization": "Diese Zahlen und Listen gelten für eine einzelne Organisation. Wählen Sie eine aus, um zu sehen, was ihre KI getan hat.",
-    "newestOnly": "Es werden die neuesten {{shown}} angezeigt. Ältere Einträge dieses Zeitraums fehlen in der Liste. Grenzen Sie sie mit einem kürzeren Zeitraum oder einem Status ein."
+    "newestOnly": "Es werden die neuesten {{shown}} angezeigt. Ältere Einträge dieses Zeitraums fehlen in der Liste. Grenzen Sie sie mit einem kürzeren Zeitraum oder einem Status ein.",
+    "failedToLoadRequests": "Die Aktionsanfragen konnten nicht geladen werden",
+    "requestsScope": "Diese Liste enthält Tool-Aufrufe aus Sitzungen und die Aktionsanfragen, die Ihnen unter „Aktionsfreigaben“ angezeigt werden. Anfragen, die nur andere Personen sehen können, sind nicht enthalten.",
+    "openApprovals": "Aktionsfreigaben öffnen",
+    "openRequest": "Anfrage öffnen"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Skriptvorschläge",
@@ -89,7 +93,7 @@
     "approved": "Genehmigt",
     "error": "Fehler",
     "exec": "Geschäftsführer: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Keine genehmigungspflichtigen Aktionen in diesem Zeitraum.",
+    "noTier3ToolExecutionsFound": "Keine genehmigungspflichtigen Aktionen in diesem Zeitraum unter den Tool-Aufrufen und Anfragen, die Sie sehen können.",
     "pending": "Ausstehend",
     "rejected": "Abgelehnt",
     "status": {
@@ -98,7 +102,9 @@
       "executing": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
-      "rejected": "Abgelehnt"
+      "rejected": "Abgelehnt",
+      "expired": "Abgelaufen",
+      "cancelled": "Abgebrochen"
     },
     "session": "Sitzung: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "Das temporäre Passwort wurde bereits angezeigt.",
@@ -137,7 +143,7 @@
     "denied": "Blockiert",
     "error": "Fehler",
     "failed": "Fehlgeschlagen",
-    "noRejectionsOrDenialsFound": "Keine abgelehnten, blockierten oder fehlgeschlagenen Aktionen gefunden.",
+    "noRejectionsOrDenialsFound": "Keine abgelehnten, blockierten oder fehlgeschlagenen Aktionen unter den Aufrufen und Anfragen gefunden, die Sie sehen können.",
     "rejected": "Abgelehnt",
     "rejectionsAndDenials": "Abgelehnt und blockiert",
     "stopped": "Gestoppt",

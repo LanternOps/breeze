@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // banner — a 403 is not a transient load failure, so the dashboard must say so.
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: () => null }));
 vi.mock('./TierOverviewMatrix', () => ({ TierOverviewMatrix: () => <div data-testid="tier-matrix" /> }));
 vi.mock('./RateLimitStatus', () => ({ RateLimitStatus: () => <div data-testid="rate-limits" /> }));
@@ -58,7 +58,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     expect(screen.queryByTestId('ai-risk-analytics-denied')).not.toBeInTheDocument();
   });
 
-  it('on Denials, claims access-denied only when both reads were refused', async () => {
+  it('on Denials, claims access-denied only when every read was refused', async () => {
     window.location.hash = '#denials';
     fetchWithAuthMock.mockImplementation(async (url: string) =>
       url.includes('security-events') ? res(403) : res(500, { error: 'boom' }));

@@ -1,0 +1,52 @@
+/** One group of `ai_tool_executions`: a tool, a status and a day. Postgres sends the sums as strings. */
+export interface ToolExecutionGroup {
+  toolName: string;
+  status: string;
+  date: string;
+  count: number | string;
+  durationMsSum: number | string | null;
+  durationMsCount: number | string;
+}
+
+const SERIES = ['completed', 'failed', 'rejected', 'refused'] as const;
+type SeriesPoint = { date: string } & Record<(typeof SERIES)[number], number>;
+
+/** The figures of the AI risk dashboard, added up from the groups of one read. */
+export function summarizeToolExecutions(groups: readonly ToolExecutionGroup[]) {
+  let total = 0;
+  const byStatus: Record<string, number> = {};
+  const tools = new Map<string, { count: number; completed: number; durationSum: number; durationCount: number }>();
+  const days = new Map<string, SeriesPoint>();
+  for (const group of groups) {
+    const n = Number(group.count);
+    total += n;
+    byStatus[group.status] = (byStatus[group.status] ?? 0) + n;
+
+    const tool = tools.get(group.toolName) ?? { count: 0, completed: 0, durationSum: 0, durationCount: 0 };
+    tool.count += n;
+    if (group.status === 'completed') tool.completed += n;
+    tool.durationSum += Number(group.durationMsSum ?? 0);
+    tool.durationCount += Number(group.durationMsCount);
+    tools.set(group.toolName, tool);
+
+    // #10411: platform refusals (guardrail, RBAC, rate limit, validation) are
+    // their own series; `rejected` stays the approval outcome.
+    const day = days.get(group.date) ?? { date: group.date, completed: 0, failed: 0, rejected: 0, refused: 0 };
+    const series = SERIES.find((status) => status === group.status);
+    if (series) day[series] += n;
+    days.set(group.date, day);
+  }
+  return {
+    total,
+    byStatus,
+    byTool: [...tools]
+      .map(([toolName, tool]) => ({
+        toolName,
+        count: tool.count,
+        avgDurationMs: tool.durationCount > 0 ? Math.round(tool.durationSum / tool.durationCount) : null,
+        successRate: tool.completed / tool.count,
+      }))
+      .sort((a, b) => b.count - a.count || a.toolName.localeCompare(b.toolName)),
+    timeSeries: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+  };
+}

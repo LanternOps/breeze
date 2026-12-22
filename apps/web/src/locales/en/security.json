@@ -34,7 +34,11 @@
     "value30d": "30d",
     "value7d": "7d",
     "chooseOrganization": "These figures and lists are for one organization. Choose one to see what its AI did.",
-    "newestOnly": "Showing the newest {{shown}}. Older ones in this period are not in the list; choose a shorter period or a status to narrow it."
+    "newestOnly": "Showing the newest {{shown}}. Older ones in this period are not in the list; choose a shorter period or a status to narrow it.",
+    "failedToLoadRequests": "The action requests could not be loaded",
+    "requestsScope": "This list holds tool calls made in a session and the action requests that Approvals shows you. Requests that only other people can see are not in this list.",
+    "openApprovals": "Open Approvals",
+    "openRequest": "Open request"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Script Proposals",
@@ -89,7 +93,7 @@
     "approved": "Approved",
     "error": "Error",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No actions that need approval in this period.",
+    "noTier3ToolExecutionsFound": "No actions that need approval in this period, among the tool calls and requests you can see.",
     "pending": "Pending",
     "rejected": "Denied",
     "status": {
@@ -98,7 +102,9 @@
       "executing": "Executing",
       "completed": "Completed",
       "failed": "Failed",
-      "rejected": "Denied"
+      "rejected": "Denied",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
     },
     "session": "Session: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "The temporary password has already been revealed.",
@@ -137,7 +143,7 @@
     "denied": "Blocked",
     "error": "Error",
     "failed": "Failed",
-    "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found.",
+    "noRejectionsOrDenialsFound": "No denied, blocked or failed actions found among the calls and requests you can see.",
     "rejected": "Denied",
     "rejectionsAndDenials": "Denied & blocked",
     "stopped": "Stopped",

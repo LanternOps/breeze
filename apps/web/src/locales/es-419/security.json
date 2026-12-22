@@ -34,7 +34,11 @@
     "value30d": "30d",
     "value7d": "7d",
     "chooseOrganization": "Estas cifras y listas son de una sola organización. Elige una para ver qué hizo su IA.",
-    "newestOnly": "Se muestran los {{shown}} más recientes. Los más antiguos de este período no están en la lista; elige un período más corto o un estado para acotarla."
+    "newestOnly": "Se muestran los {{shown}} más recientes. Los más antiguos de este período no están en la lista; elige un período más corto o un estado para acotarla.",
+    "failedToLoadRequests": "No se pudieron cargar las solicitudes de acción",
+    "requestsScope": "Esta lista contiene las llamadas a herramientas hechas en una sesión y las solicitudes de acción que Aprobaciones de acciones le muestra. Las solicitudes que solo otras personas pueden ver no están en esta lista.",
+    "openApprovals": "Abrir Aprobaciones de acciones",
+    "openRequest": "Abrir solicitud"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propuestas de scripts",
@@ -89,7 +93,7 @@
     "approved": "Aprobado",
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No hay acciones que necesiten aprobación en este período.",
+    "noTier3ToolExecutionsFound": "No hay acciones que requieran aprobación en este período entre las llamadas a herramientas y las solicitudes que usted puede ver.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {
@@ -98,7 +102,9 @@
       "executing": "Ejecutando",
       "completed": "Completado",
       "failed": "Fallido",
-      "rejected": "Denegado"
+      "rejected": "Denegado",
+      "expired": "Caducada",
+      "cancelled": "Cancelada"
     },
     "session": "Sesión: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "La contraseña temporal ya fue revelada.",
@@ -137,7 +143,7 @@
     "denied": "Bloqueado",
     "error": "Error",
     "failed": "Fallido",
-    "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas ni fallidas.",
+    "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas o fallidas entre las llamadas y solicitudes que usted puede ver.",
     "rejected": "Denegado",
     "rejectionsAndDenials": "Denegados y bloqueados",
     "stopped": "Detenido",

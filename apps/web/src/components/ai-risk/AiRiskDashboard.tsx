@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import {
   RefreshCw,
   Loader2,
@@ -13,7 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
-import { AccessDenied, ErrorState, OrgRequiredState, ReadRegion, StateRegion, readBody, useRead, type Read } from "../shared/states";
+import { AccessDenied, ErrorState, LoadingState, OrgRequiredState, ReadRegion, StateRegion, readBody, useRead, type Read } from "../shared/states";
 import { TierOverviewMatrix } from "./TierOverviewMatrix";
 import { ToolExecutionAnalytics } from "./ToolExecutionAnalytics";
 import { ApprovalHistoryFeed, ApprovalHistoryHeader, type ApprovalStatusFilter } from "./ApprovalHistoryFeed";
@@ -24,6 +24,7 @@ import type { ScriptProposalsMetrics } from "./ScriptProposalsPanel";
 import { ToolDiscoveryPanel } from "./ToolDiscoveryPanel";
 import { useHashTab } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
+import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
   total: number;
@@ -82,6 +83,23 @@ export interface ToolExecData {
 interface SecurityEventsData {
   data?: SecurityEvent[];
   truncated?: boolean;
+  organizationRequired?: boolean;
+}
+/** An action request that the tool executions do not list: it waits, or never ran in a session. */
+export interface ActionRequest {
+  id: string;
+  toolName: string;
+  status: string;
+  targetSummary: string;
+  errorMessage: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+interface ActionRequestsData {
+  data?: ActionRequest[];
+  truncated?: boolean;
+  /** Set when the list was cut: the time of the oldest request read. */
+  completeSince?: string | null;
   organizationRequired?: boolean;
 }
 interface ScriptMetricsData {
@@ -146,7 +164,7 @@ function getSinceDate(range: TimeRange): string {
 const APPROVAL_STATUSES: Record<ApprovalStatusFilter, string> = {
   all: "",
   pending: "&status=pending",
-  approved: "&status=approved,completed",
+  approved: "&status=approved,executing,completed",
   rejected: "&status=rejected",
 };
 const DENIAL_STATUSES: Record<Exclude<DenialStatusFilter, "denied">, string> = {
@@ -154,6 +172,26 @@ const DENIAL_STATUSES: Record<Exclude<DenialStatusFilter, "denied">, string> = {
   failed: "failed",
   rejected: "rejected",
   refused: "refused",
+};
+/** Which action requests a denials filter shows; the platform refuses or blocks a call before it becomes one. */
+const DENIAL_REQUEST_STATUSES: Record<DenialStatusFilter, string | null> = {
+  all: "failed,rejected",
+  failed: "failed",
+  rejected: "rejected",
+  refused: null,
+  denied: null,
+};
+/** One of the reads that make up a tab: its error, and where it was cut. */
+interface TabSource {
+  read: Read<{ organizationRequired?: boolean }>;
+  errorTitle: string;
+  testId: string;
+  /** Before this time (ms) the source may leave entries out. */
+  cutAt: number | null;
+}
+const cutOf = (cut: boolean | undefined, times: Array<string | null | undefined>): number | null => {
+  const known = times.flatMap((time) => (time ? [Date.parse(time)] : []));
+  return cut && known.length > 0 ? Math.min(...known) : null;
 };
 const read = async <T,>(url: string, signal: AbortSignal): Promise<T> => readBody<T>(await fetchWithAuth(url, { signal }));
 
@@ -166,6 +204,10 @@ export default function AiRiskDashboard() {
     window.location.hash = tab;
     setActiveTab(tab);
   };
+  // The hash names only a tab, so choosing an organization keeps it.
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  useEffect(() => keepHashAcrossOrgSwitch(() => activeTabRef.current), []);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatusFilter>("all");
   const [denialStatus, setDenialStatus] = useState<DenialStatusFilter>("all");
@@ -198,35 +240,109 @@ export default function AiRiskDashboard() {
       : null,
     read,
   );
+  const denialRequestStatus = DENIAL_REQUEST_STATUSES[denialStatus];
+  const requests = useRead<ActionRequestsData>(
+    activeTab === "approvals"
+      ? `/ai/admin/action-requests?since=${since}${APPROVAL_STATUSES[approvalStatus]}`
+      : activeTab === "denials" && denialRequestStatus
+        ? `/ai/admin/action-requests?since=${since}&status=${denialRequestStatus}`
+        : null,
+    read,
+  );
   const proposals = useRead<ScriptMetricsData>(
     activeTab === "proposals" ? `/ai/admin/script-proposals-metrics?since=${since}` : null,
     read,
   );
 
+  const executionSource = (execution: Read<ToolExecData>, testId: string): TabSource => ({
+    read: execution,
+    errorTitle: t("aiRiskAiRiskDashboard.failedToLoadToolExecutions"),
+    testId,
+    cutAt: cutOf(execution.data?.truncated, execution.data?.executions?.map((e) => e.createdAt) ?? []),
+  });
+  const requestSource = (testId: string): TabSource => ({
+    read: requests,
+    errorTitle: t("aiRiskAiRiskDashboard.failedToLoadRequests"),
+    testId,
+    cutAt: cutOf(requests.data?.truncated, [requests.data?.completeSince]),
+  });
+  const approvalSources = [
+    executionSource(approvals, "ai-risk-approvals-error"),
+    requestSource("ai-risk-approvals-requests-error"),
+  ];
+  const denialSources = [
+    ...(denialStatus === "denied" ? [] : [executionSource(denials, "ai-risk-denials-executions-error")]),
+    ...(denialRequestStatus ? [requestSource("ai-risk-denials-requests-error")] : []),
+    ...(denialStatus === "all" || denialStatus === "denied"
+      ? [{
+          read: blocked,
+          errorTitle: t("aiRiskAiRiskDashboard.securityEventsCouldNotBeLoadedDenialData"),
+          testId: "ai-risk-denials-events-error",
+          cutAt: cutOf(blocked.data?.truncated, blocked.data?.data?.map((e) => e.timestamp) ?? []),
+        }]
+      : []),
+  ];
+
   const shown: Read<unknown>[] =
     activeTab === "analytics" ? [analytics]
-    : activeTab === "approvals" ? [approvals]
-    : activeTab === "denials" ? (denialStatus === "all" ? [denials, blocked] : denialStatus === "denied" ? [blocked] : [denials])
+    : activeTab === "approvals" ? approvalSources.map((source) => source.read)
+    : activeTab === "denials" ? denialSources.map((source) => source.read)
     : activeTab === "proposals" ? [proposals]
     : [];
   const loading = shown.some((r) => r.loading);
   const lastUpdated = shown.length > 0 && shown.every((r) => r.loadedAt) ? shown[0].loadedAt : null;
 
   const orgRequired = <OrgRequiredState description={t("aiRiskAiRiskDashboard.chooseOrganization")} testId="ai-risk-org-required" />;
-  // The two reads of the Denials tab fail apart: what was read is shown, under
-  // the error of what was not.
-  const denialReads = activeTab === "denials" ? shown : [];
-  // Each source is cut by itself. Before the later cut one of them is missing,
-  // so the list ends there instead of showing days that look quiet.
-  const oldest = (cut: boolean | undefined, times: string[] | undefined) =>
-    cut && times?.length ? [Math.min(...times.map((time) => Date.parse(time)))] : [];
-  const cuts = [
-    ...(denialReads.includes(denials) ? oldest(denials.data?.truncated, denials.data?.executions?.map((e) => e.createdAt)) : []),
-    ...(denialReads.includes(blocked) ? oldest(blocked.data?.truncated, blocked.data?.data?.map((e) => e.timestamp)) : []),
-  ];
-  const denialsCompleteSince = cuts.length > 0 ? Math.max(...cuts) : null;
-  const failedDenialReads = denialReads.filter((r) => r.error);
-  const bothForbidden = failedDenialReads.length === denialReads.length && failedDenialReads.every((r) => r.error?.kind === "forbidden");
+
+  /**
+   * A list made of several reads. They fail apart: what was read is shown,
+   * under the error of what was not. Each is cut by itself: before the latest
+   * cut one of them is missing, so the list ends there (`completeSince`)
+   * instead of showing days that look quiet.
+   */
+  const mergedList = (
+    sources: TabSource[],
+    label: string,
+    deniedTestId: string,
+    draw: (state: { pending: boolean; incomplete: boolean; completeSince: number | null }) => ReactNode,
+  ) => {
+    const failed = sources.filter((source) => source.read.error);
+    const cuts = sources.flatMap((source) => source.cutAt ?? []);
+    return (
+      <StateRegion label={label} className="space-y-4">
+        {failed.length === sources.length && failed.every((source) => source.read.error?.kind === "forbidden") ? (
+          <AccessDenied testId={deniedTestId} />
+        ) : sources.some((source) => source.read.data?.organizationRequired) ? (
+          orgRequired
+        ) : (
+          <>
+            {failed.map((source) => (
+              <ErrorState
+                key={source.testId}
+                title={source.errorTitle}
+                message={source.read.error?.message}
+                onRetry={source.read.error?.retryable ? source.read.reload : undefined}
+                testId={source.testId}
+              />
+            ))}
+            {draw({
+              pending: sources.some((source) => source.read.loading && source.read.data === null),
+              incomplete: failed.length > 0,
+              completeSince: cuts.length > 0 ? Math.max(...cuts) : null,
+            })}
+            {sources.some((source) => source.read === requests) && (
+              <p className="text-xs text-muted-foreground" data-testid="ai-risk-requests-scope">
+                {t("aiRiskAiRiskDashboard.requestsScope")}{" "}
+                <a href="/approvals" className="text-primary hover:underline">
+                  {t("aiRiskAiRiskDashboard.openApprovals")}
+                </a>
+              </p>
+            )}
+          </>
+        )}
+      </StateRegion>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -341,54 +457,34 @@ export default function AiRiskDashboard() {
       {activeTab === "approvals" && (
         <div>
           <ApprovalHistoryHeader filter={approvalStatus} onFilterChange={setApprovalStatus} />
-          <ReadRegion
-            read={approvals}
-            label={t("aiRiskAiRiskDashboard.approvals")}
-            errorTitle={t("aiRiskAiRiskDashboard.failedToLoadToolExecutions")}
-            layout="rows"
-            testId="ai-risk-approvals"
-          >
-            {(data) =>
-              data.organizationRequired ? orgRequired : <ApprovalHistoryFeed executions={data.executions} truncated={data.truncated} />
-            }
-          </ReadRegion>
+          {mergedList(approvalSources, t("aiRiskAiRiskDashboard.approvals"), "ai-risk-approvals-denied", ({ pending, incomplete, completeSince }) =>
+            pending ? (
+              <LoadingState layout="rows" label={t("aiRiskAiRiskDashboard.approvals")} testId="ai-risk-approvals-loading" />
+            ) : (
+              <ApprovalHistoryFeed
+                executions={approvals.data?.executions ?? []}
+                requests={requests.data?.data ?? []}
+                incomplete={incomplete}
+                completeSince={completeSince}
+              />
+            ),
+          )}
         </div>
       )}
 
-      {activeTab === "denials" && (
-        <StateRegion label={t("aiRiskAiRiskDashboard.denials")} className="space-y-4">
-          {bothForbidden ? (
-            <AccessDenied testId="ai-risk-denials-denied" />
-          ) : denialReads.some((r) => (r.data as { organizationRequired?: boolean } | null)?.organizationRequired) ? (
-            orgRequired
-          ) : (
-            <>
-              {failedDenialReads.map((r) => (
-                <ErrorState
-                  key={r === blocked ? "events" : "executions"}
-                  title={
-                    r === blocked
-                      ? t("aiRiskAiRiskDashboard.securityEventsCouldNotBeLoadedDenialData")
-                      : t("aiRiskAiRiskDashboard.failedToLoadToolExecutions")
-                  }
-                  message={r.error?.message}
-                  onRetry={r.error?.retryable ? r.reload : undefined}
-                  testId={r === blocked ? "ai-risk-denials-events-error" : "ai-risk-denials-executions-error"}
-                />
-              ))}
-              <RejectionDenialLog
-                executions={denialReads.includes(denials) ? (denials.data?.executions ?? []) : []}
-                securityEvents={denialReads.includes(blocked) ? (blocked.data?.data ?? []) : []}
-                loading={denialReads.some((r) => r.loading && r.data === null)}
-                incomplete={failedDenialReads.length > 0}
-                completeSince={denialsCompleteSince}
-                filter={denialStatus}
-                onFilterChange={setDenialStatus}
-              />
-            </>
-          )}
-        </StateRegion>
-      )}
+      {activeTab === "denials" &&
+        mergedList(denialSources, t("aiRiskAiRiskDashboard.denials"), "ai-risk-denials-denied", ({ pending, incomplete, completeSince }) => (
+          <RejectionDenialLog
+            executions={denials.data?.executions ?? []}
+            requests={requests.data?.data ?? []}
+            securityEvents={blocked.data?.data ?? []}
+            loading={pending}
+            incomplete={incomplete}
+            completeSince={completeSince}
+            filter={denialStatus}
+            onFilterChange={setDenialStatus}
+          />
+        ))}
 
       {activeTab === "proposals" &&
         (proposals.error?.kind === "notFound" ? (

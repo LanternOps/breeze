@@ -34,7 +34,11 @@
     "value30d": "30d",
     "value7d": "7d",
     "chooseOrganization": "Estes números e listas são de uma única organização. Escolha uma para ver o que a IA dela fez.",
-    "newestOnly": "Mostrando os {{shown}} mais recentes. Os mais antigos deste período não estão na lista; escolha um período menor ou um status para restringi-la."
+    "newestOnly": "Mostrando os {{shown}} mais recentes. Os mais antigos deste período não estão na lista; escolha um período menor ou um status para restringi-la.",
+    "failedToLoadRequests": "Não foi possível carregar as solicitações de ação",
+    "requestsScope": "Esta lista contém as chamadas de ferramentas feitas em uma sessão e as solicitações de ação que Aprovações de ações mostra a você. As solicitações que só outras pessoas podem ver não estão nesta lista.",
+    "openApprovals": "Abrir Aprovações de ações",
+    "openRequest": "Abrir solicitação"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propostas de script",
@@ -89,7 +93,7 @@
     "approved": "Aprovado",
     "error": "Erro",
     "exec": "Execução: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Nenhuma ação que precise de aprovação neste período.",
+    "noTier3ToolExecutionsFound": "Nenhuma ação que precise de aprovação neste período, entre as chamadas de ferramentas e solicitações que você pode ver.",
     "pending": "Pendente",
     "rejected": "Negado",
     "status": {
@@ -98,7 +102,9 @@
       "executing": "Em execução",
       "completed": "Concluído",
       "failed": "Falhou",
-      "rejected": "Negado"
+      "rejected": "Negado",
+      "expired": "Expirada",
+      "cancelled": "Cancelada"
     },
     "session": "Sessão: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "A senha temporária já foi revelada.",
@@ -137,7 +143,7 @@
     "denied": "Bloqueado",
     "error": "Erro",
     "failed": "Falhou",
-    "noRejectionsOrDenialsFound": "Nenhuma ação negada, bloqueada ou com falha encontrada.",
+    "noRejectionsOrDenialsFound": "Nenhuma ação negada, bloqueada ou com falha encontrada entre as chamadas e solicitações que você pode ver.",
     "rejected": "Negado",
     "rejectionsAndDenials": "Negados e bloqueados",
     "stopped": "Interrompido",

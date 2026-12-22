@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle,
   XCircle,
@@ -14,7 +14,7 @@ import {
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
-import type { ToolExecution } from "./AiRiskDashboard";
+import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
 export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
   string,
@@ -39,6 +39,18 @@ const STATUS_BADGE: Record<
   refused: {
     icon: XCircle,
     className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+  },
+  expired: {
+    icon: XCircle,
+    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+  },
+  cancelled: {
+    icon: XCircle,
+    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+  },
+  failed: {
+    icon: XCircle,
+    className: "bg-red-500/15 text-red-700 border-red-500/30",
   },
   pending: {
     icon: Clock,
@@ -87,11 +99,76 @@ export function ApprovalHistoryHeader({
       </div>
   );
 }
-/** Actions that need approval, as the server chose them (`needsApproval=true`). */
-export function ApprovalHistoryFeed({ executions, truncated = false }: { executions: ToolExecution[]; truncated?: boolean }) {
+function StatusBadge({ status }: { status: string }) {
+  const { t } = useTranslation("security");
+  const badge = STATUS_BADGE[status] ?? STATUS_BADGE.pending;
+  const BadgeIcon = badge.icon;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
+    >
+      <BadgeIcon className="h-3 w-3" />
+      {t(/* i18n-dynamic */ `aiRiskApprovalHistoryFeed.status.${status}`, { defaultValue: status })}
+    </span>
+  );
+}
+/** A request that no tool execution stands for. Approvals has its details. */
+function RequestRow({ request }: { request: ActionRequest }) {
+  const { t } = useTranslation("security");
+  return (
+    <div className="rounded-lg border bg-card p-4 pl-11 shadow-xs" data-testid={`ai-risk-request-${request.id}`}>
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium">{formatToolName(request.toolName)}</span>
+        <StatusBadge status={request.status} />
+      </div>
+      <p className="mt-0.5 break-words text-xs text-muted-foreground">{request.targetSummary}</p>
+      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-red-600">{request.errorMessage}</p>}
+      <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
+        <span>{formatRelativeTime(new Date(request.createdAt))}</span>
+        <a href={`/approvals#intent-${request.id}`} className="text-primary hover:underline">
+          {t("aiRiskAiRiskDashboard.openRequest")}
+        </a>
+      </div>
+    </div>
+  );
+}
+/**
+ * Actions that need approval, as the server chose them: tool calls
+ * (`needsApproval=true`) and the action requests that none of them stands for.
+ */
+export function ApprovalHistoryFeed({
+  executions,
+  requests = [],
+  incomplete = false,
+  completeSince = null,
+}: {
+  executions: ToolExecution[];
+  requests?: ActionRequest[];
+  /** A part could not be read, so an empty list proves nothing. */
+  incomplete?: boolean;
+  /** Set when a source was cut: before this time (ms) entries may be missing, so none are shown. */
+  completeSince?: number | null;
+}) {
   const { t } = useTranslation("security");
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  if (executions.length === 0) {
+  const entries = useMemo(
+    () =>
+      [
+        ...executions.map((exec) => ({ kind: "execution" as const, at: Date.parse(exec.createdAt), exec })),
+        ...requests.map((request) => ({ kind: "request" as const, at: Date.parse(request.createdAt), request })),
+      ]
+        .filter((entry) => completeSince === null || entry.at >= completeSince)
+        .sort((a, b) => b.at - a.at),
+    [executions, requests, completeSince],
+  );
+  const cutNote = completeSince !== null && (
+    <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-risk-approvals-truncated">
+      {t("aiRiskAiRiskDashboard.newestOnly", { shown: entries.length })}
+    </p>
+  );
+  // Cut or not read: that nothing is listed does not mean there was nothing.
+  if (entries.length === 0 && (incomplete || cutNote)) return cutNote || null;
+  if (entries.length === 0) {
     return (
       <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground shadow-xs">
         {t("aiRiskApprovalHistoryFeed.noTier3ToolExecutionsFound")}
@@ -100,15 +177,11 @@ export function ApprovalHistoryFeed({ executions, truncated = false }: { executi
   }
   return (
     <>
-      {truncated && (
-        <p className="mb-2 text-xs text-muted-foreground" data-testid="ai-risk-approvals-truncated">
-          {t("aiRiskAiRiskDashboard.newestOnly", { shown: executions.length })}
-        </p>
-      )}
+      {cutNote}
       <div className="space-y-2">
-        {executions.map((exec) => {
-          const badge = STATUS_BADGE[exec.status] ?? STATUS_BADGE.pending;
-          const BadgeIcon = badge.icon;
+        {entries.map((entry) => {
+          if (entry.kind === "request") return <RequestRow key={`request-${entry.request.id}`} request={entry.request} />;
+          const { exec } = entry;
           const isExpanded = expandedId === exec.id;
           const waitMs =
             exec.approvedAt && exec.createdAt
@@ -137,15 +210,7 @@ export function ApprovalHistoryFeed({ executions, truncated = false }: { executi
                     <span className="text-sm font-medium">
                       {formatToolName(exec.toolName)}
                     </span>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${badge.className}`}
-                    >
-                      <BadgeIcon className="h-3 w-3" />
-                      {t(
-                        /* i18n-dynamic */ `aiRiskApprovalHistoryFeed.status.${exec.status}`,
-                        { defaultValue: exec.status },
-                      )}
-                    </span>
+                    <StatusBadge status={exec.status} />
                   </div>
                   <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
                     <span>
