@@ -2431,7 +2431,10 @@
       "theWinningConfigPolicy": "geçerli yapılandırma ilkesi",
       "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
       "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" izin listesine eklendi",
+      "addedToAllowlist": "\"{{name}}\" onaylandı ve izin verildi",
+      "takenOffBlocklist": "\"{{name}}\" engelleme listesinden çıkarıldı. Bu kuruluşun cihazlarında başka bir yazılım ilkesi geçerli olduğu için izin listesine eklenmedi.",
+      "stillCovered": "\"{{name}}\" hâlâ varsayılan engelleme listesindeki başka bir kuralın kapsamında: {{rules}}. Yine de kaldırılabilir.",
+      "stillBlocked": "\"{{name}}\" hâlâ varsayılan engelleme listesindeki başka bir kural tarafından engelleniyor: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" engelleme listesine eklendi",
       "statusCleared": "\"{{name}}\" ilke durumu temizlendi",
       "clearKeepRemovingTitleOne": "\"{{name}}\" durumu temizlensin mi?",
@@ -2444,8 +2447,14 @@
         "codeNotFound": "bu kuruluşun envanterinde yok",
         "codeGovernedByOtherPolicy": "hâlâ başka bir yazılım ilkesine tabi",
         "codeMovedFromOtherList": "diğer varsayılan listeden çıkarıldı",
+        "codeTakenOffBlocklist": "yalnızca varsayılan engelleme listesinden çıkarıldı",
+        "codeAllowlistWouldNotApply": "varsayılan izin listesi hiçbir cihaza uygulanmaz",
         "governedDetail": "{{formatted}} hâlâ başka bir yazılım ilkesine tabi",
         "movedDetail": "{{formatted}} \"{{policy}}\" listesinden çıkarıldı",
+        "allowedDetail": "{{formatted}} onaylandı ve izin verildi",
+        "takenOffBlocklistDetail": "{{formatted}} varsayılan engelleme listesinden çıkarıldı, varsayılan izin listesine eklenmedi",
+        "stillCovered": "Hâlâ varsayılan engelleme listesindeki başka bir kuralın kapsamında olan onaylanmış yazılımlar: {{formatted}}. Kurallar: {{rules}}. Bu yazılımlar yine de kaldırılabilir.",
+        "stillBlocked": "Hâlâ varsayılan engelleme listesindeki başka bir kural tarafından engellenen onaylanmış yazılımlar: {{formatted}}. Kurallar: {{rules}}.",
         "resolveFailed": "Eşleşen başlıklar sayılamadı. Yeniden deneyin.",
         "confirmApproveTitle": "Eşleşen başlıklar onaylansın mı?",
         "confirmDenyTitle": "Eşleşen başlıklar reddedilsin mi?",
@@ -2580,7 +2589,9 @@
         "failed": "{{formatted}} başarısız",
         "expired": "{{formatted}} süresi doldu",
         "cancelled": "{{formatted}} iptal edildi"
-      }
+      },
+      "waitingForWindow": "{{formatted}} bakım penceresini bekliyor",
+      "waitingForWindowUntil": "{{formatted}} bakım penceresini bekliyor (bitiş: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
@@ -2752,13 +2763,16 @@
         "failed": "Başarısız",
         "expired": "Süresi doldu",
         "cancelled": "İptal edildi",
-        "skipped": "Atlandı"
+        "skipped": "Atlandı",
+        "waitingForWindow": "Bakım penceresi bekleniyor"
       },
       "automatic": {
         "label": "Otomatik kaldırma",
         "queued": "Otomatik kaldırma kuyrukta",
         "running": "Otomatik kaldırma çalışıyor",
-        "failed": "Otomatik kaldırma başarısız"
+        "failed": "Otomatik kaldırma başarısız",
+        "waiting": "Otomatik kaldırma bakım penceresini bekliyor",
+        "windowEnds": "Pencerenin bitişi: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sessiz kaldırıcı yok: elle veya bir betikle kaldırın",
@@ -2776,7 +2790,9 @@
       "stopped_one": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopped_other": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopFailed": "Kaldırma işlemi durdurulamadı",
-      "summaryFailed": "Kaldırma ilerlemesi okunamadı."
+      "summaryFailed": "Kaldırma ilerlemesi okunamadı.",
+      "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
+      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
     }
   }
 }
