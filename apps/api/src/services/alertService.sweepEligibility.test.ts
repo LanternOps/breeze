@@ -222,7 +222,7 @@ describe('alert evaluation re-checks sweep eligibility', () => {
   it('the network_check and disk_runway passes go through the same check', async () => {
     eligibilityMock.mockResolvedValue(false);
 
-    await expect(evaluateNetworkCheckAlertsForDevice('device-1', new Set(['monitor-net-1']))).resolves.toEqual([]);
+    await expect(evaluateNetworkCheckAlertsForDevice('device-1', new Set(['monitor-net-1']))).resolves.toEqual({ alertIds: [], failedMonitorIds: new Set() });
     await expect(evaluateDiskRunwayAlertsForDevice('device-1', '2027-03-01')).resolves.toEqual([]);
 
     expect(eligibilityMock).toHaveBeenCalledTimes(2);
