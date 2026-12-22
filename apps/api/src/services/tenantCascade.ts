@@ -274,6 +274,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'agreement_request_recipients',
   'agreement_requests',
   'ai_action_plans',
+  'ai_action_reviews',
   // ai_agent_circuit_state / ai_agent_fix_watches (Wave 6 PR 2, #3828): sort
   // here alphabetically (before ai_agent_runs) even though
   // ai_agent_fix_watches FK-references ai_agent_runs/ai_agents, which sort

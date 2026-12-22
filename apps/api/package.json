@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "ai:action-review-report": "tsx scripts/ai-action-review-report.ts",
     "ai:tool-capture": "tsx src/services/llm/__scripts__/tool-capture.ts",
     "ai:tool-eval": "tsx src/services/llm/__scripts__/tool-eval.ts",
     "ai:outcome-eval": "tsx src/services/llm/__scripts__/outcome-eval.ts",

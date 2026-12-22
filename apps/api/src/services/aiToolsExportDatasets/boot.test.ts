@@ -136,6 +136,19 @@ describe('boot_performance', () => {
     expect(Object.keys(out[0]!)).toEqual(['itemKey', 'name', 'type', 'path', 'enabled', 'cpuTimeMs', 'diskIoBytes', 'impactScore']);
   });
 
+  it('names the program of a startup item, not its arguments', async () => {
+    const items = [
+      { itemId: 'a', name: 'Sync', type: 'service', path: 'C:\\App\\sync.exe -p example-one', impactScore: 3 },
+      { itemId: 'b', name: 'C:\\App\\up.exe --a example-two', type: 'run_key', path: 'C:\\App\\up.exe --a example-two', impactScore: 2 },
+      { itemId: 'c', name: 'job.sh', type: 'cron', path: '/etc/cron: /opt/job.sh example-three', impactScore: 1 },
+    ];
+    const [row] = await allRows(bootPerformanceAdapter, [{ ...bootRow(), startupItems: items }]);
+    expect(JSON.stringify(row)).not.toContain('example-');
+    expect(row!.startupItems).toMatchObject([
+      { name: 'Sync', path: 'C:\\App\\sync.exe' }, { name: 'C:\\App\\up.exe', path: 'C:\\App\\up.exe' }, { name: 'job.sh', path: '/etc/cron: /opt/job.sh' },
+    ]);
+  });
+
   it('the composite item id and a path used as the name leak no user name or path', async () => {
     // The server stores `itemId` as `type|path`, lowercased with forward slashes
     // (computeStartupItemId), and uses the path as `name` when there is none.

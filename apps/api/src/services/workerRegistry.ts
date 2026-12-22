@@ -681,6 +681,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #11990: 15-minute silent trial of the AI action reviewer over approvals a
+    // person already decided; returns zeros, with no read, while
+    // BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS is empty.
+    name: 'aiActionReviewShadow',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/aiActionReviewShadow');
+      return { init: m.initializeAiActionReviewShadow, shutdown: m.shutdownAiActionReviewShadow };
+    },
+  },
+  {
     name: 'ipHistoryRetention',
     placement: 'global',
     load: async () => {
