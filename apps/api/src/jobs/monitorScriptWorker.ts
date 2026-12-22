@@ -12,23 +12,24 @@
  * in-memory object, so neither has to assume anything about the other's
  * schedule.
  *
- * DEVICE RESOLUTION is DEVICE-first only, via `resolveMonitorsForDevice`.
- * `alertService.getApplicableRules` faces the identical "which devices does
- * this compiled monitor rule apply to" problem for EVALUATION and solves it
- * the same way: enumerate candidate devices, then ask the resolver whether
- * this monitor is the winner for each one. There is no monitor-first
- * ("which devices does monitor X apply to") index anywhere in this
- * codebase; building one here would be a SECOND resolution algorithm that
+ * DEVICE RESOLUTION is DEVICE-first only, via `resolveMonitorsForDevices` (the
+ * per-device resolver over policies read in batches). There is no
+ * monitor-first ("which devices does monitor X apply to") index anywhere in
+ * this codebase; building one here would be a SECOND resolution algorithm that
  * could drift from the resolver's winner-per-monitor / override semantics
  * (config-policy attachment, closest-wins-per-monitor, parent inheritance).
  *
- * KNOWN INEFFICIENCY: O(candidate devices x resolveMonitorsForDevice's own
- * work) per tick, per monitor — every device in a monitor's owning org(s)
- * gets its FULL monitor set resolved just to check whether one monitor is a
- * winner for it. Acceptable given the monitor cadence (5-1440 minutes,
- * scriptKind's own schema) and the partner fan-out cap below; flagged for
- * the same treatment `monitorWorker.ts` already gives network-monitor
- * partner fan-out if this becomes hot.
+ * COST (#14572): a tick resolves each candidate device ONCE, whatever the
+ * number of monitors, and asks once per monitor which of its devices are due.
+ * Nothing is kept between ticks: a policy, membership or status change counts
+ * from the next one.
+ *
+ * OFFLINE devices are not candidates: only `devices.status = 'online'`, the
+ * test `dispatchScriptToDevice` applies to a `reject` probe, so a device it
+ * would refuse is no longer resolved first. A skipped tick writes nothing, and
+ * due-ness is the age of the newest execution, so a device that comes back is
+ * probed on the next tick if its interval has passed (once, however many
+ * intervals it missed) and otherwise when the rest of it has.
  *
  * OVERRIDES: a config-policy attachment can override `intervalMinutes` /
  * `timeoutSeconds` per device (scriptKind.overridableKeys) — see
@@ -48,11 +49,11 @@
  * workerReadinessCoverage.test.ts / workerReadinessManifest.test.ts fail.
  */
 import { Queue, Worker } from 'bullmq';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { devices, monitorDefinitions, organizations, scriptExecutions, scripts } from '../db/schema';
 import { dispatchScriptToDevice } from '../services/scriptDispatch';
-import { resolveMonitorsForDevice } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
 import { applyOverrides } from '../services/monitors/kinds';
 import { scriptKind } from '../services/monitors/kinds/script';
 import { getBullMQConnection } from '../services/redis';
@@ -77,14 +78,19 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 // thousands of per-device dispatch attempts.
 const PARTNER_FANOUT_ORG_LIMIT = 500;
 
+const LAST_PROBE_BATCH_SIZE = 500;
+
 export interface ScriptMonitorTickResult {
   monitorsConsidered: number;
+  /** Online devices only (#14572), once per monitor whose organizations hold them. */
   devicesConsidered: number;
   dispatched: number;
   /** Not due yet, disabled for this device, or dispatchScriptToDevice's own skip (offline/maintenance/decommissioned/etc). */
   skipped: number;
   errors: number;
 }
+
+type ScriptCondition = ReturnType<(typeof scriptKind)['conditionSchema']['parse']>;
 
 type CandidateDevice = Pick<
   typeof devices.$inferSelect,
@@ -133,8 +139,11 @@ async function resolveCandidateOrgIds(monitor: {
 }
 
 /**
- * Whether this device's last dispatch attempt for this monitor is old enough
- * to redispatch. Throttles on `createdAt` (when the dispatch was INITIATED),
+ * When each device was last sent this monitor's probe (absent: never). One
+ * statement per 500 devices; each device's newest row is found on its own, so
+ * the cost does not follow how much history the devices have.
+ *
+ * Throttles on `createdAt` (when the dispatch was INITIATED),
  * not `completedAt` — an in-flight run (`completedAt IS NULL`) must still
  * count as "recently dispatched" so this worker never fires a second probe
  * on top of one that just hasn't finished yet. This is a separate question
@@ -143,21 +152,54 @@ async function resolveCandidateOrgIds(monitor: {
  * dispatch and judging staleness are different concerns read off different
  * columns of the same table on purpose.
  */
-async function isDeviceDueForProbe(
-  monitorId: string,
-  deviceId: string,
-  intervalMinutes: number,
-): Promise<boolean> {
-  const [latest] = await db
-    .select({ createdAt: scriptExecutions.createdAt })
-    .from(scriptExecutions)
-    .where(and(eq(scriptExecutions.monitorId, monitorId), eq(scriptExecutions.deviceId, deviceId)))
-    .orderBy(desc(scriptExecutions.createdAt))
-    .limit(1);
+async function lastProbedAt(monitorId: string, deviceIds: readonly string[]): Promise<Map<string, Date>> {
+  const newest = new Map<string, Date>();
+  for (let i = 0; i < deviceIds.length; i += LAST_PROBE_BATCH_SIZE) {
+    const latest = db
+      .select({ createdAt: scriptExecutions.createdAt })
+      .from(scriptExecutions)
+      .where(and(eq(scriptExecutions.monitorId, monitorId), eq(scriptExecutions.deviceId, devices.id)))
+      .orderBy(desc(scriptExecutions.createdAt))
+      .limit(1)
+      .as('latest_probe');
+    const rows = await db
+      .select({ deviceId: devices.id, createdAt: latest.createdAt })
+      .from(devices)
+      .innerJoinLateral(latest, sql`true`)
+      .where(inArray(devices.id, deviceIds.slice(i, i + LAST_PROBE_BATCH_SIZE)));
+    for (const row of rows) newest.set(row.deviceId, row.createdAt);
+  }
+  return newest;
+}
 
-  if (!latest) return true;
-  const ageMs = Date.now() - latest.createdAt.getTime();
-  return ageMs >= intervalMinutes * 60_000;
+function isDue(lastProbe: Date | undefined, intervalMinutes: number): boolean {
+  return !lastProbe || Date.now() - lastProbe.getTime() >= intervalMinutes * 60_000;
+}
+
+/** The online devices of `orgIds` a probe may run on. */
+async function onlineDevicesOf(orgIds: string[]): Promise<CandidateDevice[]> {
+  return db
+    .select({
+      id: devices.id,
+      orgId: devices.orgId,
+      osType: devices.osType,
+      status: devices.status,
+      agentId: devices.agentId,
+      hostname: devices.hostname,
+      siteId: devices.siteId,
+      customFields: devices.customFields,
+    })
+    .from(devices)
+    // Defense in depth alongside the quick_support org exclusion above:
+    // an ephemeral (Quick Support session) device must never be a
+    // candidate for an unattended monitor probe, same exclusion
+    // automationWorker.ts/featureConfigResolver.ts apply.
+    .where(and(
+      inArray(devices.orgId, orgIds),
+      eq(devices.status, 'online'),
+      excludeEphemeralDevices(),
+      notParkedDeviceCondition(),
+    ));
 }
 
 /**
@@ -188,12 +230,16 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
       .from(monitorDefinitions)
       .where(and(eq(monitorDefinitions.kind, 'script'), eq(monitorDefinitions.enabled, true)));
 
+    // Which organizations each usable monitor runs for, then the online
+    // devices of those organizations, each organization read once.
+    const plans: Array<{ monitor: (typeof monitorRows)[number]; condition: ScriptCondition; orgIds: string[] }> = [];
+    const devicesByOrg = new Map<string, CandidateDevice[]>();
     for (const monitor of monitorRows) {
       result.monitorsConsidered++;
 
-      let authoredCondition: ReturnType<(typeof scriptKind)['conditionSchema']['parse']>;
+      let condition: ScriptCondition;
       try {
-        authoredCondition = scriptKind.conditionSchema.parse(monitor.condition);
+        condition = scriptKind.conditionSchema.parse(monitor.condition);
       } catch (err) {
         console.error('[monitorScriptWorker] invalid script monitor condition', {
           monitorId: monitor.id,
@@ -211,48 +257,40 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
         result.errors++;
         continue;
       }
+      plans.push({ monitor, condition, orgIds });
 
-      const deviceRows: CandidateDevice[] = await db
-        .select({
-          id: devices.id,
-          orgId: devices.orgId,
-          osType: devices.osType,
-          status: devices.status,
-          agentId: devices.agentId,
-          hostname: devices.hostname,
-          siteId: devices.siteId,
-          customFields: devices.customFields,
-        })
-        .from(devices)
-        // Defense in depth alongside the quick_support org exclusion above:
-        // an ephemeral (Quick Support session) device must never be a
-        // candidate for an unattended monitor probe, same exclusion
-        // automationWorker.ts/featureConfigResolver.ts apply.
-        .where(and(inArray(devices.orgId, orgIds), excludeEphemeralDevices(), notParkedDeviceCondition()));
+      const unread = orgIds.filter((id) => !devicesByOrg.has(id));
+      if (unread.length === 0) continue;
+      for (const id of unread) devicesByOrg.set(id, []);
+      for (const device of await onlineDevicesOf(unread)) devicesByOrg.get(device.orgId)!.push(device);
+    }
 
-      for (const device of deviceRows) {
+    // Winner-per-monitor resolution (device-first, see header), once per
+    // device for every monitor of this tick.
+    const resolutions = await resolveMonitorsForDevices([...devicesByOrg.values()].flat().map((d) => d.id));
+
+    for (const { monitor, condition: authoredCondition, orgIds } of plans) {
+      // The devices this monitor is the enabled winner for, with their
+      // effective condition. A disabled-for-this-device winner (an explicit
+      // override lower in the hierarchy) contributes no dispatch, same as it
+      // contributes no alert rule on the evaluation side. A device that
+      // vanished between the device read and the resolution (raced a delete)
+      // is `device_missing`, not a fabricated "zero monitors" — same
+      // no-dispatch outcome for this tick either way (#5677).
+      const targets: Array<{ device: CandidateDevice; effectiveCondition: ScriptCondition }> = [];
+      for (const device of orgIds.flatMap((id) => devicesByOrg.get(id) ?? [])) {
         result.devicesConsidered++;
-
-        // Winner-per-monitor resolution (device-first, see header). A
-        // disabled-for-this-device winner (an explicit override lower in
-        // the hierarchy) contributes no dispatch, same as it contributes no
-        // alert rule on the evaluation side. A device that vanished between
-        // the query above and here (raced a delete) resolves as
-        // `device_missing`, not a fabricated "zero monitors" — same
-        // no-dispatch outcome for this tick either way (#5677).
-        const resolution = await resolveMonitorsForDevice(device.id);
+        const resolution = resolutions.get(device.id);
         const match =
-          resolution.kind === 'resolved'
+          resolution?.kind === 'resolved'
             ? resolution.monitors.find((m) => m.monitorId === monitor.id)
             : undefined;
         if (!match || !match.enabled) {
           result.skipped++;
           continue;
         }
-
-        let effectiveCondition: typeof authoredCondition;
         try {
-          effectiveCondition = applyOverrides(scriptKind, authoredCondition, match.overrides);
+          targets.push({ device, effectiveCondition: applyOverrides(scriptKind, authoredCondition, match.overrides) });
         } catch (err) {
           console.error('[monitorScriptWorker] override merge failed validation', {
             monitorId: monitor.id,
@@ -260,28 +298,31 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
             error: err,
           });
           result.errors++;
-          continue;
         }
+      }
+      if (targets.length === 0) continue;
 
-        const due = await isDeviceDueForProbe(monitor.id, device.id, effectiveCondition.intervalMinutes);
-        if (!due) {
-          result.skipped++;
-          continue;
-        }
+      const lastProbes = await lastProbedAt(monitor.id, targets.map(({ device }) => device.id));
+      const due = targets.filter(({ device, effectiveCondition }) =>
+        isDue(lastProbes.get(device.id), effectiveCondition.intervalMinutes));
+      result.skipped += targets.length - due.length;
+      if (due.length === 0) continue;
 
-        const [scriptRow] = await db.select().from(scripts).where(eq(scripts.id, effectiveCondition.scriptId)).limit(1);
-        if (!scriptRow) {
-          console.error('[monitorScriptWorker] monitor references a missing script', {
-            monitorId: monitor.id,
-            scriptId: effectiveCondition.scriptId,
-          });
-          result.errors++;
-          continue;
-        }
+      // `scriptId` is not overridable per device (scriptKind.overridableKeys).
+      const [scriptRow] = await db.select().from(scripts).where(eq(scripts.id, authoredCondition.scriptId)).limit(1);
+      if (!scriptRow) {
+        console.error('[monitorScriptWorker] monitor references a missing script', {
+          monitorId: monitor.id,
+          scriptId: authoredCondition.scriptId,
+        });
+        result.errors += due.length;
+        continue;
+      }
 
-        // Maintenance windows, decommissioning and offline devices are all
-        // handled inside dispatchScriptToDevice — never re-checked here. A
-        // refusal there (any `ok: false` code) is an ordinary skip from this
+      for (const { device, effectiveCondition } of due) {
+        // Maintenance windows, decommissioning and a device that went offline
+        // since the device read are all handled inside dispatchScriptToDevice
+        // (which reads the live status) — never re-checked here. A refusal there (any `ok: false` code) is an ordinary skip from this
         // worker's point of view, not an error.
         //
         // The offline check only happens because we pass `reject`: the SCRIPT

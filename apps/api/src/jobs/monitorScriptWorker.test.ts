@@ -92,8 +92,11 @@ vi.mock('../services/scriptDispatch', () => ({
 
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 
-vi.mock('../services/monitors/monitorResolver', () => ({
-  resolveMonitorsForDevice: resolveMonitorsMock,
+// The per-device answer, asked for every device the batch names.
+vi.mock('../services/monitors/monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: async (ids: string[]) => new Map(await Promise.all(
+    ids.map(async (id) => [id, await resolveMonitorsMock(id)] as const),
+  )),
 }));
 
 import { monitorDefinitions, organizations, devices, scriptExecutions, scripts } from '../db/schema';
@@ -125,11 +128,20 @@ function setupDb(responses: Map<TableRef, unknown[]>) {
       where() {
         return builder;
       },
+      // The newest-probe read: devices joined to each one's latest execution.
+      innerJoinLateral(latest: unknown[]) {
+        const candidates = rows as Array<{ id: string }>;
+        rows = latest.flatMap((row) => candidates.map((d) => ({ deviceId: d.id, ...(row as object) })));
+        return builder;
+      },
+      as() {
+        return Object.assign([...rows], { createdAt: 'latest.createdAt' });
+      },
       orderBy() {
         return builder;
       },
       limit() {
-        return Promise.resolve(rows);
+        return builder;
       },
       then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
         return Promise.resolve(rows).then(resolve, reject);
@@ -441,6 +453,44 @@ describe('processScriptMonitorTick', () => {
 
     expect(result.dispatched).toBe(1);
     expect(consoleErrorSpy).toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('asks only for online devices, and resolves each once for all monitors (#14572)', async () => {
+    eqSpy.mockClear();
+    const second = 'monitor-2';
+    const resolved = [MONITOR_ID, second].map((monitorId) => ({
+      monitorId, enabled: true, overrides: null, sourcePolicyId: 'policy-1', sourceLevel: 'organization', inheritedFromParent: false,
+    }));
+    resolveMonitorsMock.mockResolvedValue({ kind: 'resolved', monitors: resolved });
+    setupDb(
+      new Map<TableRef, unknown[]>([
+        [monitorDefinitions, [makeMonitorRow(), makeMonitorRow({ id: second })]],
+        [devices, [makeDeviceRow(), makeDeviceRow({ id: 'device-2' })]],
+        [scriptExecutions, []],
+        [scripts, [makeScriptRow()]],
+      ]),
+    );
+
+    const result = await processScriptMonitorTick();
+
+    expect(eqSpy).toHaveBeenCalledWith(devices.status, 'online');
+    expect(resolveMonitorsMock.mock.calls.map(([id]) => id)).toEqual([DEVICE_ID, 'device-2']);
+    expect(result).toEqual({ monitorsConsidered: 2, devicesConsidered: 4, dispatched: 4, skipped: 0, errors: 0 });
+  });
+
+  it('counts every due device of a monitor whose script is gone as an error', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    setupDb(
+      new Map<TableRef, unknown[]>([
+        [monitorDefinitions, [makeMonitorRow()]],
+        [devices, [makeDeviceRow(), makeDeviceRow({ id: 'device-2' })]],
+        [scriptExecutions, []],
+        [scripts, []],
+      ]),
+    );
+
+    expect(await processScriptMonitorTick()).toMatchObject({ dispatched: 0, skipped: 0, errors: 2 });
     consoleErrorSpy.mockRestore();
   });
 
