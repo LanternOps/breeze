@@ -1,0 +1,177 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import DiscoveryPage from './DiscoveryPage';
+import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
+import '@/lib/i18n';
+
+// The SNMP login of a discovery profile, through the page with its real form: what a save sends, and what holds it.
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+
+const orgStoreState = {
+  currentOrgId: 'org-1',
+  sites: [{ id: 'site-1', name: 'HQ' }, { id: 'site-2', name: 'Branch' }],
+  organizations: [],
+  organizationsLoaded: true,
+  error: null,
+  allOrgs: false,
+  fetchSites: vi.fn(),
+  selectOrganization: vi.fn(),
+};
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector?: (s: typeof orgStoreState) => unknown) => (selector ? selector(orgStoreState) : orgStoreState),
+}));
+vi.mock('../../lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft') }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('./DiscoveryJobList', () => ({ default: () => null }));
+vi.mock('./DiscoveredAssetList', () => ({ default: () => null, mapAsset: vi.fn(), toDetail: vi.fn() }));
+vi.mock('./NetworkTopologyMap', () => ({ default: () => null }));
+vi.mock('../topology/TopologyEntry', () => ({ default: () => null }));
+vi.mock('./NetworkChangesPanel', () => ({ default: () => null }));
+vi.mock('./NetworkBaselinesPanel', () => ({ default: () => null }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const MASK = '********';
+const READ_AT = '2026-12-01T08:00:00.000Z';
+const V3 = {
+  version: 'v3', username: 'monitor', authProtocol: 'sha', authPassphrase: MASK, privacyProtocol: 'aes', privacyPassphrase: MASK,
+};
+const V2C = { version: 'v2c', port: 161, timeout: 2000, retries: 1 };
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+type Body = Record<string, unknown>;
+let sent: Body[] = [];
+/** What GET answers now, and what a save answers. */
+let detail: Body = {};
+let answerSave: () => Response = () => json(detail);
+
+async function openPage() {
+  fetchMock.mockImplementation(async (url, init) => {
+    const path = String(url);
+    if (init?.method === 'PATCH' || init?.method === 'POST') {
+      sent.push(JSON.parse(String(init.body)));
+      return answerSave();
+    }
+    if (path === '/discovery/profiles/profile-1') return json(detail);
+    if (path === '/discovery/profiles') return json({ data: [{ ...detail, snmpCommunities: undefined, snmpCredentials: undefined }] });
+    return json({ data: [] });
+  });
+  render(<DiscoveryPage />);
+  await screen.findAllByText('HQ sweep');
+}
+
+async function openEditor(overrides: Body = {}) {
+  detail = {
+    id: 'profile-1', name: 'HQ sweep', siteId: 'site-1', enabled: true, subnets: ['10.0.0.0/24'], methods: ['ping', 'snmp'],
+    schedule: { type: 'manual' }, snmpCommunities: [MASK, MASK, MASK], snmpCredentials: null, alertSettings: null,
+    pinnedDeviceId: null, updatedAt: READ_AT, ...overrides,
+  };
+  await openPage();
+  fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTitle('Edit profile'));
+  await screen.findByLabelText('Profile name');
+  // The form fills its fields once more in an effect after it is drawn.
+  await act(async () => {});
+}
+
+const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const press = (testId: string) => fireEvent.click(screen.getByTestId(testId));
+const pressSave = () => fireEvent.click(screen.getByRole('button', { name: /^(Update|Create) Profile$/ }));
+async function save(): Promise<Body> {
+  pressSave();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  // The time the profile was read has its own tests.
+  const { updatedAt: _updatedAt, ...body } = sent[0]!;
+  return body;
+}
+async function expectHeld() {
+  pressSave();
+  await act(async () => {});
+  expect(sent).toEqual([]);
+  expect(screen.getByLabelText('Profile name')).toBeInTheDocument();
+}
+
+const COMMUNITY = /^Community string/;
+const NEW_SUBNETS = ['10.0.0.0/24', '10.0.1.0/24'];
+const addSubnet = () => type('Subnets to scan', NEW_SUBNETS.join('\n'));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sent = [];
+  answerSave = () => json(detail);
+  window.history.pushState({}, '', '/discovery#profiles');
+});
+
+describe('Discovery profile: stored SNMP secrets while the SNMP method is off', () => {
+  it('v2c: the section stays open for the communities that a new subnet asks for', async () => {
+    await openEditor({ methods: ['ping'] });
+    expect(screen.queryByTestId('discovery-snmp-settings')).toBeNull();
+    addSubnet();
+    press('discovery-profile-community-replace');
+    expect(screen.getByTestId('discovery-profile-snmp-reentry')).toBeInTheDocument();
+    type(COMMUNITY, 'typed');
+    expect(screen.queryByTestId('discovery-profile-snmp-reentry')).toBeNull();
+    expect(screen.getByLabelText(COMMUNITY)).toHaveValue('typed');
+    expect(await save()).toEqual({ subnets: NEW_SUBNETS, snmpCommunities: ['typed'] });
+  });
+
+  it('another site asks for them as well', async () => {
+    await openEditor({ methods: ['ping'] });
+    type('Site', 'site-2');
+    press('discovery-profile-community-replace');
+    type(COMMUNITY, 'typed');
+    expect(await save()).toMatchObject({ siteId: 'site-2', snmpCommunities: ['typed'] });
+  });
+
+  it.each([
+    ['auth first', ['auth', 'privacy']],
+    ['privacy first', ['privacy', 'auth']],
+  ])('v3: both passphrases can be typed again, %s', async (_name, order) => {
+    await openEditor({ methods: ['ping'], snmpCommunities: [], snmpCredentials: V3 });
+    addSubnet();
+    for (const which of order) {
+      press(`discovery-profile-${which}-passphrase-replace`);
+      type(which === 'auth' ? 'Auth passphrase' : 'Privacy passphrase', `typed-${which}`);
+    }
+    expect(await save()).toEqual({
+      subnets: NEW_SUBNETS,
+      snmpCredentials: { ...V3, authPassphrase: 'typed-auth', privacyPassphrase: 'typed-privacy' },
+    });
+  });
+
+  it('only Remove removes the communities', async () => {
+    await openEditor({ methods: ['ping'] });
+    addSubnet();
+    press('discovery-profile-community-remove');
+    expect(screen.getByTestId('discovery-snmp-settings')).toHaveTextContent('What is stored will be removed when you save.');
+    expect(await save()).toEqual({ subnets: NEW_SUBNETS, snmpCommunities: [] });
+  });
+});
+
+describe('Discovery profile: a field opened with Replace and left empty', () => {
+  it.each([
+    ['community', {}, COMMUNITY],
+    ['auth-passphrase', { snmpCommunities: [], snmpCredentials: V3 }, 'Auth passphrase'],
+    ['privacy-passphrase', { snmpCommunities: [], snmpCredentials: V3 }, 'Privacy passphrase'],
+  ])('holds the save at %s, and lets it go once the stored value is kept', async (field, profile, label) => {
+    await openEditor(profile);
+    press(`discovery-profile-${field}-replace`);
+    expect(screen.queryByText('What is stored will be removed when you save.')).toBeNull();
+    type('Profile name', 'Renamed');
+    await expectHeld();
+    const input = screen.getByLabelText(label);
+    expect(input).toHaveFocus();
+    expect(input).toHaveAccessibleDescription(/Enter a new value/);
+    press(`discovery-profile-${field}-keep`);
+    expect(await save()).toEqual({ name: 'Renamed' });
+  });
+
+  it('is kept when its section is closed again', async () => {
+    await openEditor();
+    press('discovery-profile-community-replace');
+    fireEvent.click(screen.getByLabelText('SNMP Probe'));
+    expect(await save()).toEqual({ methods: ['ping'] });
+  });
+});

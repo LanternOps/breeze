@@ -362,7 +362,7 @@ export default function DiscoveryPage() {
         setSavingProfile(false);
         return;
       }
-      if (values.snmp.authPassphrase?.trim() === '' && (newLogin || before.authPassphrase !== values.snmp.authPassphrase)) {
+      if (typeof values.snmp.authPassphrase === 'string' && !values.snmp.authPassphrase.trim() && (newLogin || before.authPassphrase !== values.snmp.authPassphrase)) {
         setProfileFormError(t('discoveryPage.errors.snmpAuthPassphrase'));
         setSavingProfile(false);
         return;

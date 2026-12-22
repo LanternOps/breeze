@@ -346,7 +346,8 @@
       "keep": "Conserver ce qui est enregistré",
       "willBeRemoved": "Ce qui est enregistré sera supprimé lors de l'enregistrement.",
       "onePerLine": "Une par ligne. Chaque analyse les essaie dans cet ordre.",
-      "communitiesWithV3": "L’analyse essaie encore ces communautés après la connexion SNMPv3. Supprimez-les si elle doit utiliser uniquement SNMPv3."
+      "communitiesWithV3": "L’analyse essaie encore ces communautés après la connexion SNMPv3. Supprimez-les si elle doit utiliser uniquement SNMPv3.",
+      "empty": "Saisissez une nouvelle valeur ou choisissez « Conserver ce qui est enregistré »."
     },
     "kept": {
       "title": "Paramètres que ce formulaire n’affiche pas",

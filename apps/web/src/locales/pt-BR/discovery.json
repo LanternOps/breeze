@@ -346,7 +346,8 @@
       "keep": "Manter o que está salvo",
       "willBeRemoved": "O que está salvo será removido quando você salvar.",
       "onePerLine": "Uma por linha. Cada varredura as tenta nesta ordem.",
-      "communitiesWithV3": "A verificação ainda tenta essas comunidades depois do login SNMPv3. Remova-as se ela deve usar somente SNMPv3."
+      "communitiesWithV3": "A verificação ainda tenta essas comunidades depois do login SNMPv3. Remova-as se ela deve usar somente SNMPv3.",
+      "empty": "Digite um novo valor ou escolha \"Manter o que está salvo\"."
     },
     "kept": {
       "title": "Configurações que este formulário não mostra",

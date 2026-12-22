@@ -256,16 +256,16 @@ function changedLogin(stored: Login | null, initial: SnmpSettings, next: SnmpSet
   for (const field of isNewV3 ? fields : changed) {
     if (V3_FIELDS.includes(field) && next.version !== 'v3') continue;
     const value = next[field];
-    if (value === null) continue;
+    if (value === null || (value === '' && initial[field] === null)) continue;
     delete login[(ALIASES as Record<string, string>)[field] ?? field];
-    if (value === '') delete login[field];
+    if (value === '' || value === false) delete login[field];
     else login[field] = value;
   }
   if (next.version === 'v3') {
     // The agent needs a passphrase and its protocol together: one without the other fails on every host.
     if (next.authPassphrase && !read(login, 'authProtocol')) login.authProtocol = next.authProtocol;
     if (next.privacyPassphrase && !read(login, 'privacyProtocol')) login.privacyProtocol = next.privacyProtocol;
-    if (next.privacyPassphrase === '' && (isNewV3 || changed.includes('privacyPassphrase'))) {
+    if (!next.privacyPassphrase && next.privacyPassphrase !== null && (isNewV3 || changed.includes('privacyPassphrase'))) {
       delete login.privacyProtocol;
       delete login[ALIASES.privacyProtocol];
     }
@@ -288,9 +288,8 @@ export function profilePatch(profile: ApiDiscoveryProfile, next: DiscoveryProfil
   const schedule = formScheduleToApi(next.schedule);
   if (schedule && !same(schedule, formScheduleToApi(initial.schedule))) patch.schedule = schedule;
   const { community } = next.snmp;
-  if (community !== null && (initial.snmp.community === null || communityList(community).length > 0)) {
-    patch.snmpCommunities = communityList(community);
-  }
+  if (community === false) patch.snmpCommunities = [];
+  else if (community !== null && communityList(community).length > 0) patch.snmpCommunities = communityList(community);
   const login = changedLogin(singleLogin(profile.snmpCredentials), initial.snmp, next.snmp);
   if (login) patch.snmpCredentials = login;
   if (!same(next.alertSettings, initial.alertSettings)) patch.alertSettings = next.alertSettings;
@@ -308,7 +307,7 @@ export function newProfileBody(values: DiscoveryProfileFormValues): Record<strin
     methods: values.methods,
     schedule: formScheduleToApi(values.schedule),
     siteId: values.siteId,
-    snmpCommunities: version === 'v3' ? [] : communityList(community ?? ''),
+    snmpCommunities: version === 'v3' ? [] : communityList(community || ''),
     snmpCredentials: {
       version, port, timeout, retries,
       ...(version === 'v3' ? { username, authProtocol, authPassphrase, privacyProtocol, privacyPassphrase } : {}),
