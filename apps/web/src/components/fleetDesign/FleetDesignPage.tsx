@@ -123,6 +123,11 @@ export default function FleetDesignPage() {
   const canWriteAgents = can("ai_agents", "write");
 
   const [selectedRunId, setSelectedRunId] = useHashState<string | undefined>(undefined, parseRunIdHash);
+  /** Is this design still the open one? A rollback or an apply can be answered after it was left. */
+  const openDesignRef = useRef({ orgId: selectedOrgId, runId: selectedRunId });
+  openDesignRef.current = { orgId: selectedOrgId, runId: selectedRunId };
+  const isStillOpen = (runId: string) =>
+    openDesignRef.current.runId === runId && openDesignRef.current.orgId === selectedOrgId;
   const [detail, setDetail] = useState<FleetDesignDetail | null>(null);
   const [ledger, setLedger] = useState<FleetDesignLedgerItem[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -363,6 +368,7 @@ export default function FleetDesignPage() {
         successMessage: (d) => t("result.rollbackDone", { count: d.rolledBack.length }),
         parseSuccess: (d) => d as FleetDesignRollbackResult,
       });
+      if (!isStillOpen(selectedRunId)) return;
       setRollbackResult(data);
       void loadDetail(selectedRunId);
     } catch {
@@ -664,7 +670,7 @@ export default function FleetDesignPage() {
             approvalBase={selection.toApproval()}
             functionConfidence={functionConfidence}
             onApplied={() => {
-              void loadDetail(selectedRunId);
+              if (isStillOpen(selectedRunId)) void loadDetail(selectedRunId);
               void loadList();
             }}
           />
