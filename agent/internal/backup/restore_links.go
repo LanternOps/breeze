@@ -21,17 +21,17 @@ import (
 // content. Both cannot exist in one place. A restore writes the content and
 // leaves the link out, with a note and without a failure.
 //
-// The entries of this restore alone decide, before anything is written, so
+// The entries of this restore decide, before the first file is written, so
 // their order, parallel downloads and an earlier interrupted run make no
-// difference. It also holds when the content fails: a link in its place
-// would refuse every later attempt to write below it.
+// difference. A link stays out even when the content below it fails: in its
+// place it would refuse every later attempt to write there.
 
 // maxLinkNoteExamples bounds the links the note names.
 const maxLinkNoteExamples = 5
 
-// restoreNameFold reduces names this host's volumes may treat as one to one
-// form, nil where names compare exactly. It may match too much, never too
-// little: the target volume has the last word (leftOut). A var for tests.
+// restoreNameFold gives names that this host's usual volumes treat as one
+// the same form. It may match too much: the target volume has the last word
+// (samePlace). nil, as on Linux, compares names exactly. A var for tests.
 var restoreNameFold = hostNameFold()
 
 func hostNameFold() func(string) string {
@@ -55,12 +55,20 @@ type linksWithContent struct {
 
 	lastVolume, lastParent string // folders above this one are done
 
+	// certain counts the links that content of the same spelling replaces.
+	certain int64
+	// same asks the target whether a link and content whose spellings
+	// differ share one place (samePlace).
+	same func(link, content string, folder bool) bool
+
 	count    int
 	examples []string
 }
 
-// findLinksWithContent returns nil when the restore holds no link.
-func findLinksWithContent(ctx context.Context, scratch string, files, links, dirs *entrySpool, junctions []SnapshotJunction, activity func(string, string)) (*linksWithContent, error) {
+// findLinksWithContent returns nil when the restore holds no link. lands
+// reports whether the restore will create a junction: one it refuses is no
+// content for the links above it.
+func findLinksWithContent(ctx context.Context, scratch string, files, links, dirs *entrySpool, junctions []SnapshotJunction, lands func(SnapshotJunction) bool, activity func(string, string)) (*linksWithContent, error) {
 	if links.n+len(junctions) == 0 {
 		return nil, nil
 	}
@@ -97,7 +105,15 @@ func findLinksWithContent(ctx context.Context, scratch string, files, links, dir
 		err = each(links, func(p string) error { return l.addContent(p, 0) })
 	}
 	for i := 0; err == nil && i < len(junctions); i++ {
-		err = l.addContent(junctions[i].restorePath(), 0)
+		if lands(junctions[i]) {
+			err = l.addContent(junctions[i].restorePath(), 0)
+		}
+	}
+	if err == nil {
+		err = each(links, l.countCertain)
+	}
+	for i := 0; err == nil && i < len(junctions); i++ {
+		err = l.countCertain(junctions[i].restorePath())
 	}
 	if err != nil {
 		l.close()
@@ -136,6 +152,18 @@ func (l *linksWithContent) addLink(recorded string) error {
 		return err
 	}
 	return l.index.put(l.foldedLinkKey(volume, relative), "")
+}
+
+func (l *linksWithContent) countCertain(recorded string) error {
+	volume, relative, ok := linkPath(recorded)
+	if !ok {
+		return nil
+	}
+	exact, err := l.index.get(exactLinkKey(volume, relative))
+	if exact != "" {
+		l.certain++
+	}
+	return err
 }
 
 // addContent marks the links at (kind 'f' or 'd') and above an entry.
@@ -179,7 +207,7 @@ func (l *linksWithContent) mark(volume, relative string, kind byte) error {
 // leftOut reports whether the link recorded at recorded gives way to
 // content, and counts it for the note. Call it when the link's turn comes,
 // after the files are in place.
-func (l *linksWithContent) leftOut(targetBase, recorded string) (bool, error) {
+func (l *linksWithContent) leftOut(recorded string) (bool, error) {
 	if l == nil {
 		return false, nil
 	}
@@ -196,7 +224,7 @@ func (l *linksWithContent) leftOut(targetBase, recorded string) (bool, error) {
 			return false, nil
 		}
 		content, err := l.index.get(l.foldedLinkKey(volume, relative))
-		if err != nil || content == "" || !samePlace(targetBase, relative, content[1:], content[0] == 'd') {
+		if err != nil || content == "" || !l.same(relative, content[1:], content[0] == 'd') {
 			return false, err
 		}
 	}
@@ -233,6 +261,6 @@ func (l *linksWithContent) note() string {
 	if n := l.count - len(l.examples); n > 0 {
 		more = fmt.Sprintf(" (+%d more)", n)
 	}
-	return fmt.Sprintf("%d link(s) not recreated: the backup also holds the content behind each link under the same path, and the restore uses that content instead: %s%s",
+	return fmt.Sprintf("%d link(s) not recreated: the backup also holds the content behind each link under the same path. Breeze restores the content, not the link: %s%s",
 		l.count, strings.Join(l.examples, "; "), more)
 }

@@ -104,6 +104,38 @@ func TestRestoreLinks_JunctionWithContentIsLeftOut(t *testing.T) {
 	wantLinkNote(t, res, 2, "/data/cur", "/data/empty")
 }
 
+// A junction the restore will refuse is no content for the link above it:
+// leaving that link out would put nothing in its place.
+func TestRestoreLinks_RefusedJunctionIsNoContent(t *testing.T) {
+	withWindowsVolumeName(t)
+	provider := writeLinkSnapshot(t, []linkEntry{{path: "C:/data/a.txt", content: "a"}}, []SnapshotJunction{
+		{SourcePath: "C:/data/cur", Target: `C:\data\v1`},
+		{SourcePath: "C:/data/cur/j", Target: `D:\x`},
+	})
+	calls := stubJunctionInstall(t, nil, nil)
+	found, err := findLinksWithContent(context.Background(), t.TempDir(), &entrySpool{}, &entrySpool{}, &entrySpool{},
+		[]SnapshotJunction{{SourcePath: "C:/data/cur", Target: `C:\data\v1`}, {SourcePath: "C:/data/cur/j", Target: `D:\x`}},
+		func(j SnapshotJunction) bool { return junctionLands(`E:\restore`, j, false) }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer found.close()
+	if left, err := found.leftOut("C:/data/cur"); left || err != nil {
+		t.Fatalf("link left out for a refused junction: %v %v", left, err)
+	}
+	// As captured, both are restorable, and the upper one gives way.
+	res, err := RestoreFromSnapshot(provider, RestoreConfig{
+		SnapshotID: linkSnapshotID, TargetPath: t.TempDir(), JunctionTargetsAsCaptured: true, AllowOverwriteOriginals: true,
+	}, nil)
+	if err != nil || res.Status != "completed" || res.FilesRestored != 2 {
+		t.Fatalf("result = %+v %v", res, err)
+	}
+	if len(*calls) != 1 || (*calls)[0].relative != filepath.Join("data", "cur", "j") {
+		t.Fatalf("junctions installed = %+v", *calls)
+	}
+	wantLinkNote(t, res, 1, "C:/data/cur")
+}
+
 // A restore without links builds no index, whatever its size.
 func TestRestoreLinks_NoIndexWithoutLinks(t *testing.T) {
 	scratch := t.TempDir()
@@ -116,11 +148,11 @@ func TestRestoreLinks_NoIndexWithoutLinks(t *testing.T) {
 		return s
 	}
 	files, dirs := spool("", 3000), spool(KindDir, 10)
-	found, err := findLinksWithContent(context.Background(), scratch, files, spool(KindSymlink, 0), dirs, nil, nil)
+	found, err := findLinksWithContent(context.Background(), scratch, files, spool(KindSymlink, 0), dirs, nil, nil, nil)
 	if err != nil || found != nil {
 		t.Fatalf("index built without links: %v %v", found, err)
 	}
-	found, err = findLinksWithContent(context.Background(), scratch, files, spool(KindSymlink, 1), dirs, nil, nil)
+	found, err = findLinksWithContent(context.Background(), scratch, files, spool(KindSymlink, 1), dirs, nil, nil, nil)
 	if err != nil || found == nil {
 		t.Fatalf("no index with a link: %v %v", found, err)
 	}

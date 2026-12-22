@@ -455,16 +455,6 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		manifest.release() // nothing below reads it again
 	}
 
-	// A link whose content is restored too gives way to it (restore_links.go).
-	replacedLinks, err := findLinksWithContent(ctx, scratch, &contentFiles, &links, &dirs, junctions, activity)
-	if err != nil {
-		if checkCancelled() {
-			return result, nil
-		}
-		return result, err
-	}
-	defer replacedLinks.close()
-
 	// NTFS security descriptors (W06a): Windows only — see restore_sd.go.
 	// The restore privilege scope (SeRestore/SeTakeOwnership/SeSecurity) is
 	// held for this run only and released when it returns.
@@ -640,6 +630,29 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		return ""
 	}
 
+	// A link whose content is restored too gives way to it (restore_links.go).
+	replacedLinks, err := findLinksWithContent(ctx, scratch, &contentFiles, &links, &dirs, junctions, func(j SnapshotJunction) bool {
+		return junctionLands(targetBase, j, cfg.JunctionTargetsAsCaptured)
+	}, activity)
+	if err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
+	}
+	defer replacedLinks.close()
+	if replacedLinks != nil {
+		total -= replacedLinks.certain
+		replacedLinks.same = func(link, content string, folder bool) bool {
+			// Nothing is created beneath a directory that could not be restricted.
+			if blockedBeneath(content) != "" || !samePlace(targetBase, link, content, folder) {
+				return false
+			}
+			total--
+			return true
+		}
+	}
+
 	// 3. Create or reuse a deterministic staging directory so partial restores
 	// can resume on a subsequent attempt.
 	stagingDir, err := restoreStagingDir(cfg, workRoot)
@@ -740,12 +753,11 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				}
 				displayPath := restoreSourcePath(entry)
 				if entry.Kind == KindSymlink {
-					left, err := replacedLinks.leftOut(targetBase, displayPath)
+					left, err := replacedLinks.leftOut(displayPath)
 					if err != nil {
 						return err
 					}
 					if left {
-						total--
 						continue
 					}
 				}
@@ -866,12 +878,11 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	trimDetails()
 	kept := make([]SnapshotJunction, 0, len(junctions))
 	for _, j := range junctions {
-		left, err := replacedLinks.leftOut(targetBase, j.restorePath())
+		left, err := replacedLinks.leftOut(j.restorePath())
 		if err != nil {
 			return result, err
 		}
 		if left {
-			total--
 			continue
 		}
 		kept = append(kept, j)

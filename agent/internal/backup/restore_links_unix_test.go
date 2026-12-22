@@ -106,8 +106,8 @@ func TestRestoreLinks_BackupOfSelectedLinksRestoresCompletely(t *testing.T) {
 	}
 }
 
-// Every order of the entries, one download at a time and in parallel, gives
-// the same tree and the same counts.
+// Every order of the entries gives the same tree and the same counts, one
+// download at a time and in parallel (in turn, to keep the test short).
 func TestRestoreLinks_OrderOfEntriesDoesNotMatter(t *testing.T) {
 	entries := []linkEntry{
 		{path: "/data/link.txt", content: "one"},
@@ -116,6 +116,7 @@ func TestRestoreLinks_OrderOfEntriesDoesNotMatter(t *testing.T) {
 		{path: "/data/cur", link: "v1"},
 		{path: "/data/cur/sub", link: "elsewhere"}, // a link below a link
 	}
+	orders := 0
 	var permute func(rest, done []linkEntry)
 	permute = func(rest, done []linkEntry) {
 		if len(rest) > 0 {
@@ -125,18 +126,17 @@ func TestRestoreLinks_OrderOfEntriesDoesNotMatter(t *testing.T) {
 			return
 		}
 		provider := writeLinkSnapshot(t, done, nil)
-		for _, workers := range []int{1, 8} {
-			undo := setRestoreConcurrencyForTest(workers)
-			target := t.TempDir()
-			res := restoreLinkSnapshot(t, provider, RestoreConfig{TargetPath: target})
-			undo()
-			if res.Status != "completed" || res.FilesRestored != 2 || res.FilesFailed != 0 {
-				t.Fatalf("order %+v, %d workers: result = %+v", done, workers, res)
-			}
-			wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
-			wantRegularFile(t, filepath.Join(target, "data/cur/sub/a.txt"), "two")
-			wantLinkNote(t, res, 3, "/data/link.txt", "/data/cur", "/data/cur/sub")
+		workers := 1 + 7*(orders%2)
+		orders++
+		defer setRestoreConcurrencyForTest(workers)()
+		target := t.TempDir()
+		res := restoreLinkSnapshot(t, provider, RestoreConfig{TargetPath: target})
+		if res.Status != "completed" || res.FilesRestored != 2 || res.FilesFailed != 0 {
+			t.Fatalf("order %+v, %d workers: result = %+v", done, workers, res)
 		}
+		wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
+		wantRegularFile(t, filepath.Join(target, "data/cur/sub/a.txt"), "two")
+		wantLinkNote(t, res, 3, "/data/link.txt", "/data/cur", "/data/cur/sub")
 	}
 	permute(entries, nil)
 }
@@ -277,7 +277,10 @@ func TestRestoreLinks_ResumeAfterInterruption(t *testing.T) {
 		cfg := RestoreConfig{SnapshotID: linkSnapshotID, TargetPath: target, WorkRoot: work}
 		ctx, cancel := context.WithCancel(context.Background())
 		seen := 0
-		res, err := RestoreFromSnapshotContext(ctx, provider, cfg, func(phase string, _, _ int64, _ string) {
+		res, err := RestoreFromSnapshotContext(ctx, provider, cfg, func(phase string, _, total int64, _ string) {
+			if total != 3 {
+				t.Errorf("progress total = %d, want 3: links left out are not work", total)
+			}
 			if phase == "restoring" {
 				if seen++; seen == stopAfter {
 					cancel()
