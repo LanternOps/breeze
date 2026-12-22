@@ -37,6 +37,17 @@ removal retired delivery mechanisms only: the public v1 SDK, the v1 manifest
 schema, and this document's CI gate are unaffected and remain governed by the
 SDK v2 window above.
 
+## Web page and navigation paths
+
+A manifest's `web.pages[].path` and `web.navigation[].path` are relative to
+the extension. A page declared as `/sources` is served at
+`/extensions/<name>/sources`: the host adds the `/extensions/<name>` prefix to
+sidebar links and strips it when it resolves a page URL. The manifest schema
+rejects a page or navigation path whose first segment is `extensions`.
+
+A `navigate` host event is different: its `path` is the full URL, which must
+stay inside `/extensions/<name>/`.
+
 ## Web SDK 1.1: host API
 
 `@breeze/extension-web-sdk` 1.1.0 adds host API v1. The Breeze API accepts a

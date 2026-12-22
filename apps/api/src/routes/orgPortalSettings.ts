@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { organizations } from '../db/schema';
 import { requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
@@ -46,6 +47,19 @@ export async function resolveAccessibleOrg(c: any): Promise<{ id: string; partne
   return { id, partnerId: orgRows[0].partnerId };
 }
 
+/**
+ * resolveAccessibleOrg for a write that configures the org's customer portal
+ * or grants sign-in to it: also refuses a Breeze-managed org (409). Reads and
+ * the writes that only remove access (revoke, delete) keep resolveAccessibleOrg.
+ */
+export async function resolveWritableOrg(c: any): Promise<{ id: string; partnerId: string } | Response> {
+  const org = await resolveAccessibleOrg(c);
+  if (org instanceof Response) return org;
+  const refusal = await managedOrgRefusal(org.id);
+  if (refusal) return c.json(refusal, 409);
+  return org;
+}
+
 export function registerOrgPortalSettingsRoutes(orgRoutes: Hono) {
   const requireOrgRead = requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action);
   const requireOrgWrite = requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action);
@@ -73,7 +87,7 @@ export function registerOrgPortalSettingsRoutes(orgRoutes: Hono) {
       if (Object.keys(body).length === 0) {
         return c.json({ error: 'No updates provided', code: ERROR_CODES.NO_UPDATES_PROVIDED }, 400);
       }
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
 
       const auth = c.get('auth') as AuthContext;

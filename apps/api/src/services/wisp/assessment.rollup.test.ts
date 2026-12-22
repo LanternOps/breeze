@@ -89,6 +89,7 @@ function concern(orgId: string | null, severity: ConcernSeverity, summary: strin
     signature: null,
     childConcernIds: [],
     approvalIntentId: null,
+    proposal: null,
     createdAt: '2026-10-24T10:00:00.000Z',
     updatedAt: '2026-10-24T10:00:00.000Z',
     resolvedAt: null,

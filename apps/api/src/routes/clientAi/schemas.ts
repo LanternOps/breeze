@@ -58,10 +58,9 @@ export const putTenantMappingSchema = z.object({
 // DLP config (spec §6) — THE cross-plan contract shape.
 // Plan 3 shipped the canonical schema in @breeze/shared/validators
 // (dlpConfigSchema, DEFAULT_DLP_CONFIG). That schema's pattern gate
-// (validateDlpPattern/validateRegexSafety) is a JS-only heuristic —
-// deliberately so, since it also runs in the browser-side policy editor's
-// live regex test box for instant feedback (see that module's header). It
-// cannot depend on `re2-wasm`.
+// (validateDlpPattern/validateRegexSafety) is engine-independent —
+// deliberately so, since the shared package is also bundled for the
+// browser (see that module's header). It cannot depend on `re2-wasm`.
 //
 // This layer adds the authoritative check on top, server-side only: every
 // custom rule pattern must also compile under RE2, the engine

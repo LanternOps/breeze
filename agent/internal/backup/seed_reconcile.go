@@ -1,0 +1,193 @@
+package backup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"iter"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
+)
+
+const selectionComplete = "selection_complete"
+
+// Keep the evidence for absence separate from the committed entries. A
+// positive walk match protects even an upload that never got admitted.
+type seedReconcile struct {
+	evidence, emission, folded *extsort.Sorter
+	remaining                  int64
+	pending                    bool
+	entries, scanErrors        int
+	protected                  int64
+}
+
+func (c *seedCheckpoint) startReconcile(dir *extsort.Dir, budget int, layout string) error {
+	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), walkLess)}
+	root, release, err := lockInventoryLayout(c.state, layout)
+	if err != nil {
+		return err
+	}
+	return c.holdLayout(root, release)
+}
+
+// Both inventory and reconciliation keep the same pinned layout for
+// the entire upload pass, including admission and crash recovery.
+func (c *seedCheckpoint) holdLayout(root *os.Root, release func()) error {
+	crashes, err := openSeedCrashesWithReplay(root, c.replay)
+	if err != nil {
+		release()
+		return errors.Join(err, root.Close())
+	}
+	c.crashes = crashes
+	c.closeCrashes = func() error {
+		err := crashes.close()
+		release()
+		return errors.Join(err, root.Close())
+	}
+	return nil
+}
+
+const (
+	absentPath byte = iota
+	walkedPath
+	implicitDir
+	unknownExact
+	unknownPrefix
+)
+
+func (r *seedReconcile) mark(name string, kind byte) error {
+	return r.evidence.Add(append(spoolKey(name), kind))
+}
+
+func (c *seedCheckpoint) unknownPath(name string) error {
+	c.unknownCount++
+	if len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
+		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, name)
+	}
+	return c.protectPath(name)
+}
+
+func (c *seedCheckpoint) protectPath(name string) error {
+	r := c.reconcile
+	if r.folded == nil {
+		r.folded = c.spool.New(c.sortBudget, walkLess)
+	}
+	name = foldPath(name)
+	if err := r.folded.Add(append(spoolKey(name), unknownExact)); err != nil {
+		return err
+	}
+	// Descendants form one contiguous interval only AFTER the separator.
+	prefix := strings.TrimSuffix(name, string(os.PathSeparator)) + string(os.PathSeparator)
+	return r.folded.Add(append(spoolKey(prefix), unknownPrefix))
+}
+
+// Base entries and evidence use the same raw live-key order. Retain the
+// outermost active failed listing and one lookahead, even for millions of
+// unknown paths. Never make deletion depend on the bounded report sample.
+func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error), func()) {
+	var readErr error
+	next, stop := iter.Pull(func(yield func([]byte) bool) {
+		readErr = r.evidence.Drain(func(row []byte) error {
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			if walkKey(row) == nil || len(row) != 5+len(walkKey(row)) {
+				return errInvalidWalkRecord
+			}
+			if !yield(row) {
+				return errBackupStopped
+			}
+			return nil
+		})
+	})
+	row, ok := next()
+	var exact, prefix string
+	var kind byte
+	return func(key string) (byte, error) {
+		for ok && string(walkKey(row)) <= key {
+			name := string(walkKey(row))
+			if exact != name {
+				exact, kind = name, absentPath
+			}
+			kind = max(kind, row[len(row)-1])
+			if kind == unknownPrefix && (prefix == "" || !strings.HasPrefix(name, prefix)) {
+				prefix = name
+			}
+			row, ok = next()
+		}
+		if prefix != "" && strings.HasPrefix(key, prefix) {
+			return unknownPrefix, readErr
+		}
+		if key == exact {
+			return kind, readErr
+		}
+		return absentPath, readErr
+	}, stop
+}
+
+// Only older junctions whose listing failed survive a complete walk.
+// The current walk supplies replacements in the ordinary junction array.
+func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunction) ([]SnapshotJunction, error) {
+	if len(old) == 0 {
+		return nil, nil
+	}
+	sorted := slices.Clone(old)
+	slices.SortFunc(sorted, func(a, b SnapshotJunction) int { return strings.Compare(junctionKey(a), junctionKey(b)) })
+	lookup, stop := r.presence(ctx)
+	defer stop()
+	out := sorted[:0]
+	for _, j := range sorted {
+		kind, err := lookup(junctionKey(j))
+		if err != nil {
+			return nil, err
+		}
+		if kind == unknownExact || kind == unknownPrefix {
+			out = append(out, j)
+		}
+	}
+	return out, nil
+}
+
+// A closing slice has a fresh walk label for every current entry. A
+// pre-seeding carry under an unknown subtree may predate those labels.
+func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
+	key := journalEntryKey(f)
+	for i, root := range c.roots {
+		label := fmt.Sprintf("path_%d", i)
+		if f.SeedRoot != "" && f.SeedRoot != label {
+			continue
+		}
+		rel, err := filepath.Rel(root, key)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if rel == "." {
+			rel = filepath.Base(key)
+		}
+		key = label + "/" + filepath.ToSlash(rel)
+		break
+	}
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return c.reconcile.emission.Add(append(spoolKey(key), raw...))
+}
+
+func (r *seedReconcile) emit(ctx context.Context, sink *manifestSink) error {
+	return r.emission.Drain(func(row []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		var f SnapshotFile
+		if err := json.Unmarshal(row[4+len(walkKey(row)):], &f); err != nil {
+			return err
+		}
+		return sink.Append(f)
+	})
+}

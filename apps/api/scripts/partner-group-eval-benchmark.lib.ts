@@ -19,6 +19,13 @@ export const PARTNER_GROUP_BENCHMARK_PASS_CRITERIA = Object.freeze({
   churnDeadlocksMax: 0,
   sweepSecondsMax: 600,
   probeP95MsMax: 50,
+  orgGroupChurnJobP95MsMax: 200,
+  orgGroupChurnDrainSecondsMax: 900,
+  orgGroupChurnFailedJobsMax: 0,
+  orgGroupChurnDeadlocksMax: 0,
+  orgGroupSteadyStateMembershipWritesMax: 0,
+  orgGroupWidenedSweepSecondsMax: 600,
+  orgGroupDevicesListP95MsMax: 300,
 });
 
 export interface PartnerGroupBenchmarkResult {
@@ -34,6 +41,16 @@ export interface PartnerGroupBenchmarkResult {
   churnDeadlocks: number | null;
   sweepSeconds: number;
   probeP95Ms: number;
+  orgGroupChurnJobP95MsK10: number | null;
+  orgGroupChurnJobP95MsK50: number | null;
+  orgGroupChurnJobP95MsK200: number | null;
+  orgGroupChurnDrainSeconds: number | null;
+  orgGroupChurnFailedJobs: number | null;
+  orgGroupChurnDeadlocks: number | null;
+  orgGroupSteadyStateMembershipWrites: number;
+  orgGroupWidenedSweepSeconds: number | null;
+  orgGroupQueueLagP95Ms: number | null;
+  orgGroupDevicesListP95Ms: number | null;
 }
 
 const CRITERIA: ReadonlyArray<readonly [keyof PartnerGroupBenchmarkResult, keyof typeof PARTNER_GROUP_BENCHMARK_PASS_CRITERIA]> = [
@@ -49,6 +66,15 @@ const CRITERIA: ReadonlyArray<readonly [keyof PartnerGroupBenchmarkResult, keyof
   ['churnDeadlocks', 'churnDeadlocksMax'],
   ['sweepSeconds', 'sweepSecondsMax'],
   ['probeP95Ms', 'probeP95MsMax'],
+  ['orgGroupChurnJobP95MsK10', 'orgGroupChurnJobP95MsMax'],
+  ['orgGroupChurnJobP95MsK50', 'orgGroupChurnJobP95MsMax'],
+  ['orgGroupChurnJobP95MsK200', 'orgGroupChurnJobP95MsMax'],
+  ['orgGroupChurnDrainSeconds', 'orgGroupChurnDrainSecondsMax'],
+  ['orgGroupChurnFailedJobs', 'orgGroupChurnFailedJobsMax'],
+  ['orgGroupChurnDeadlocks', 'orgGroupChurnDeadlocksMax'],
+  ['orgGroupSteadyStateMembershipWrites', 'orgGroupSteadyStateMembershipWritesMax'],
+  ['orgGroupWidenedSweepSeconds', 'orgGroupWidenedSweepSecondsMax'],
+  ['orgGroupDevicesListP95Ms', 'orgGroupDevicesListP95MsMax'],
 ];
 
 function passes(value: number | null, ceiling: number): boolean {
@@ -75,10 +101,26 @@ export function percentile(values: readonly number[], p: number): number {
   return value;
 }
 
-export interface PartnerGroupBenchmarkOptions { keepData: boolean; cleanup: boolean; skipChurn: boolean }
+export interface PartnerGroupBenchmarkOptions {
+  keepData: boolean;
+  cleanup: boolean;
+  skipChurn: boolean;
+  orgGroups: number[];
+}
 export function parseBenchmarkArgs(argv: readonly string[]): PartnerGroupBenchmarkOptions {
-  const options = { keepData: false, cleanup: false, skipChurn: false };
+  const options = { keepData: false, cleanup: false, skipChurn: false, orgGroups: [10, 50, 200] };
+  const orgGroupPrefix = '--org-groups=';
+  let hasOrgGroupOption = false;
   for (const arg of argv) {
+    if (arg.startsWith(orgGroupPrefix)) {
+      const counts = arg.slice(orgGroupPrefix.length).split(',').map(Number);
+      if (counts.some(count => !Number.isSafeInteger(count) || count <= 0)) {
+        throw new Error('--org-groups requires comma-separated positive integers');
+      }
+      options.orgGroups = counts;
+      hasOrgGroupOption = true;
+      continue;
+    }
     switch (arg) {
       case '--': break;
       case '--keep-data': options.keepData = true; break;
@@ -87,7 +129,7 @@ export function parseBenchmarkArgs(argv: readonly string[]): PartnerGroupBenchma
       default: throw new Error(`unknown argument: ${arg}`);
     }
   }
-  if (options.cleanup && (options.keepData || options.skipChurn)) {
+  if (options.cleanup && (options.keepData || options.skipChurn || hasOrgGroupOption)) {
     throw new Error('--cleanup cannot be combined with run options');
   }
   return options;
@@ -102,5 +144,6 @@ export function formatReport(result: PartnerGroupBenchmarkResult): string {
       const value = result[measure];
       return `| ${measure} | ≤ ${ceiling} | ${value === null ? 'not measured' : value} | ${passes(value, ceiling) ? 'PASS' : 'FAIL'} |`;
     }),
+    `| orgGroupQueueLagP95Ms | — | ${result.orgGroupQueueLagP95Ms ?? 'not measured'} | — |`,
   ].join('\n');
 }

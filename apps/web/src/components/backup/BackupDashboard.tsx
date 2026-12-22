@@ -22,6 +22,10 @@ import {
 import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
+import type { FeatureKey } from '@breeze/shared';
+import { useFeatureAvailable } from '../../lib/featureMaturity';
 import '../../lib/i18n';
 
 const MssqlDashboard = lazy(() => import('./MssqlDashboard'));
@@ -54,6 +58,20 @@ const TAB_LABELS: Record<BackupTab, string> = {
   'recovery-bootstrap': 'Recovery Bootstrap',
 };
 
+/** Tabs whose feature carries the Beta label. Tabs without a registry key carry none. */
+const TAB_FEATURE: Partial<Record<BackupTab, FeatureKey>> = {
+  mssql: 'backup_mssql',
+  hyperv: 'backup_hyperv',
+  'recovery-bootstrap': 'backup_bare_metal',
+  sla: 'backup_sla',
+  vault: 'backup_local_vault',
+};
+
+function renderTabBadge(tab: BackupTab) {
+  const feature = TAB_FEATURE[tab];
+  return feature ? <MaturityBadge feature={feature} /> : null;
+}
+
 function isValidTab(hash: string): hash is BackupTab {
   return ALL_TABS.includes(hash as BackupTab);
 }
@@ -64,6 +82,10 @@ function tabFromHash(hash: string): BackupTab | undefined {
   const base = hash.split('?')[0];
   return isValidTab(base) ? base : undefined;
 }
+
+// Client-side encryption is a hidden feature in the feature maturity registry:
+// its tab is offered only while the server previews it.
+const ENCRYPTION_TAB: BackupTab = 'encryption';
 
 function TabFallback() {
   const { t } = useTranslation('backup');
@@ -77,11 +99,56 @@ function TabFallback() {
   );
 }
 
+// The Encryption tab body, gated on its own so the key list (and its requests)
+// never mounts while the feature is hidden.
+function EncryptionTab() {
+  return (
+    <FeatureGate feature="backup_client_encryption">
+      <Suspense fallback={<TabFallback />}>
+        <EncryptionKeyList />
+      </Suspense>
+    </FeatureGate>
+  );
+}
+
+// The Hyper-V restore row: the VM restore wizard, plus the Active instant boots
+// card while instant boot (a hidden feature) is previewed.
+function HypervRestorePanel() {
+  const { t } = useTranslation('backup');
+  const { available: instantBootAvailable } = useFeatureAvailable('backup_instant_boot');
+  return (
+    <div className={cn('grid gap-6', instantBootAvailable && '2xl:grid-cols-[1.2fr_0.8fr]')}>
+      <VMRestoreWizard />
+
+      <FeatureGate feature="backup_instant_boot">
+        <div className="space-y-3 rounded-lg border bg-card p-5 shadow-xs">
+          <div>
+            <h3 className="text-base font-semibold text-foreground">{t('backupDashboard.activeInstantBoots')}</h3>
+            <p className="text-sm text-muted-foreground">
+              {t('backupDashboard.monitorInstantBootSessionsThatAreStillPending')} </p>
+          </div>
+          <InstantBootStatus />
+        </div>
+      </FeatureGate>
+    </div>
+  );
+}
+
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const orgScope = useOrgScope();
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  const [activeTab, setActiveTab] = useHashState<BackupTab>('overview', tabFromHash);
+  const [hashTab, setActiveTab] = useHashState<BackupTab>('overview', tabFromHash);
+  const encryption = useFeatureAvailable('backup_client_encryption');
+  const visibleTabs = useMemo(
+    () => (encryption.available ? ALL_TABS : ALL_TABS.filter((tab) => tab !== ENCRYPTION_TAB)),
+    [encryption.available],
+  );
+  // A #encryption deep link while the feature is hidden lands on the overview
+  // (as an unknown hash would). Until /config settles it stays put, so a
+  // previewed deep link does not flash the overview first.
+  const activeTab: BackupTab =
+    hashTab === ENCRYPTION_TAB && encryption.settled && !encryption.available ? 'overview' : hashTab;
   const [restoreHashParams] = useHashState<RestoreHashParams | null>(
     null,
     (h) => parseRestoreHash(h)
@@ -379,7 +446,7 @@ function BackupDashboardInner() {
   return (
     <div className="space-y-6">
       <div className="flex gap-1 overflow-x-auto border-b">
-        {ALL_TABS.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab}
             type="button"
@@ -395,10 +462,7 @@ function BackupDashboardInner() {
             )}
           >
             {TAB_LABELS[tab]}
-            {tab !== 'overview' && tab !== 'verification' && tab !== 'profiles' && (
-              <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wider text-warning">
-                {t('backupDashboard.alpha')} </span>
-            )}
+            {renderTabBadge(tab)}
           </button>
         ))}
       </div>
@@ -480,18 +544,7 @@ function BackupDashboardInner() {
           <div className="space-y-6">
             <HypervDashboard />
 
-            <div className="grid gap-6 2xl:grid-cols-[1.2fr_0.8fr]">
-              <VMRestoreWizard />
-
-              <div className="space-y-3 rounded-lg border bg-card p-5 shadow-xs">
-                <div>
-                  <h3 className="text-base font-semibold text-foreground">{t('backupDashboard.activeInstantBoots')}</h3>
-                  <p className="text-sm text-muted-foreground">
-                    {t('backupDashboard.monitorInstantBootSessionsThatAreStillPending')} </p>
-                </div>
-                <InstantBootStatus />
-              </div>
-            </div>
+            <HypervRestorePanel />
           </div>
         </Suspense>
       )}
@@ -508,11 +561,7 @@ function BackupDashboardInner() {
         </Suspense>
       )}
 
-      {activeTab === 'encryption' && (
-        <Suspense fallback={<TabFallback />}>
-          <EncryptionKeyList />
-        </Suspense>
-      )}
+      {activeTab === ENCRYPTION_TAB && <EncryptionTab />}
 
       {activeTab === 'recovery-bootstrap' && (
         <Suspense fallback={<TabFallback />}>

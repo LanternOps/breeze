@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { userNotifications, wispConcerns, wispGrantRevisions, wispGrants, wispThreadPosts } from '../../db/schema';
+import { userNotifications, wispConcerns, wispConcernRecipients, wispGrantRevisions, wispGrants, wispThreadPosts } from '../../db/schema';
 import { assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 
 vi.mock('../../services/expoPush', async (orig) => ({
@@ -27,7 +27,7 @@ vi.mock('../../services/notificationThrottle', () => ({
   checkNotificationThrottle: vi.fn(async () => ({ allowed: true, currentCount: 1, windowExpiresAt: 0 })),
 }));
 
-import { dismissConcern, resolveConcern, resolveConcernsForAlert, upsertConcern } from '../../services/wisp/concerns';
+import { dismissConcern, resolveConcern, resolveConcernsForAlert, snoozeConcern, upsertConcern, wakeSnoozedConcerns } from '../../services/wisp/concerns';
 import { notifyUser } from '../../services/wisp/notifyUser';
 import { notifyNudgeResolved } from '../../services/wisp/nudgeResolved';
 import { mobileDeepLink } from '../../services/wisp/nudgeLinks';
@@ -232,5 +232,32 @@ describe('nudge_resolved follow-up — real DB (#11427)', () => {
     await expect(resolveConcern(c, {}, 'fixed')).resolves.toEqual({ resolved: true, remembered: false });
     expect(await postsOf(fx.thread.id, 'nudge_resolved')).toHaveLength(0);
     expect(await notificationsKeyed(fx.user.id, `wisp.nudge_resolved:${c}`)).toHaveLength(0);
+  });
+});
+
+describe('wakeSnoozedConcerns — real DB (#12944)', () => {
+  const expire = (concernId: string, grantId: string) => withSystemDbAccessContext(() =>
+    db.update(wispConcernRecipients).set({ snoozedUntil: new Date(Date.now() - 1000) })
+      .where(and(eq(wispConcernRecipients.concernId, concernId), eq(wispConcernRecipients.grantId, grantId))));
+  const tomorrow = () => new Date(Date.now() + 86_400_000);
+
+  runDb('reopens a snoozed concern once every snooze ended, and not before', async () => {
+    const fx = await seed();
+    const b = await fx.addGrantor();
+    const c = await fx.concern(fx.org.id);
+    await snoozeConcern(c, { grantId: fx.grantId, userId: fx.user.id }, tomorrow());
+    await snoozeConcern(c, { grantId: b.grantId, userId: b.user.id }, tomorrow());
+    expect((await concernRow(c)).status).toBe('snoozed');
+
+    await wakeSnoozedConcerns();
+    expect((await concernRow(c)).status).toBe('snoozed');
+
+    await expire(c, fx.grantId);
+    await wakeSnoozedConcerns();
+    expect((await concernRow(c)).status).toBe('snoozed');
+
+    await expire(c, b.grantId);
+    expect(await wakeSnoozedConcerns()).toBeGreaterThanOrEqual(1);
+    expect((await concernRow(c)).status).toBe('open');
   });
 });

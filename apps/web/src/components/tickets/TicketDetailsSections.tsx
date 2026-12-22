@@ -4,14 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatMinutes } from '../../lib/timeFormat';
-import TicketTimeBilling from './TicketTimeBilling';
+import TicketTimeBilling, { type BillingReadState } from './TicketTimeBilling';
 import TicketApprovalRail from './TicketApprovalRail';
 import TicketPartsCard from './TicketPartsCard';
 import TicketLinksCard from './TicketLinksCard';
 import TicketTypeChip from './TicketTypeChip';
 import TicketTagEditor from './TicketTagEditor';
 import TicketInvoiceAction from './TicketInvoiceAction';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
+import { ticketSourceLabel } from './ticketSourceLabel';
 import type { TicketDetail } from './ticketConfig';
 
 interface SectionProps {
@@ -60,7 +62,12 @@ const FIELD = 'rounded-md border bg-background px-2 py-1 text-xs';
  */
 export default function TicketDetailsSections({ ticket, merged, canEdit, categories, currencyCode, onTypeChange, onCategoryChange, onFieldSave }: Props) {
   const { t } = useTranslation('tickets');
+  // Time & billing and parts are partner-only on the API: their sections are
+  // hidden outright for an organization-scope token (#13578).
+  const orgScope = useIsOrganizationScope();
   const [loggedMinutes, setLoggedMinutes] = useState<number | null>(null);
+  // Held with its ticket: a state reported for the earlier ticket counts as loading.
+  const [billingRead, setBillingRead] = useState<{ ticketId: string; state: BillingReadState } | null>(null);
   const [partCount, setPartCount] = useState<number | null>(null);
   const [linkCount, setLinkCount] = useState<number | null>(null);
   const [approvals, setApprovals] = useState<{ available: boolean; pending: number }>({ available: true, pending: 0 });
@@ -151,7 +158,7 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, categor
           <div className="flex gap-6">
             <div>
               <dt className="text-xs text-muted-foreground">{t('ticketWorkbench.source')}</dt>
-              <dd className="capitalize">{ticket.source}</dd>
+              <dd>{ticketSourceLabel(ticket.source, t)}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">{t('common:labels.createdAt')}</dt>
@@ -165,11 +172,13 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, categor
         id="billing"
         title={t('ticketTimeBilling.title')}
         fact={loggedMinutes === null ? null : t('ticketFocus.details.logged', { time: formatMinutes(loggedMinutes) })}
+        hidden={orgScope}
       >
-        <TicketTimeBilling ticketId={ticket.id} readOnly={merged} embedded onTotalMinutesChange={setLoggedMinutes} />
+        <TicketTimeBilling ticketId={ticket.id} readOnly={merged} embedded onTotalMinutesChange={setLoggedMinutes} onBillingReadChange={(ticketId, state) => setBillingRead({ ticketId, state })} />
         {!merged && (
           <div className="mt-3">
-            <TicketInvoiceAction ticketId={ticket.id} />
+            {/* Keyed: its left-out amounts belong to one ticket. */}
+            <TicketInvoiceAction key={ticket.id} ticketId={ticket.id} billingRead={billingRead?.ticketId === ticket.id ? billingRead.state : 'loading'} />
           </div>
         )}
       </DetailsSection>
@@ -178,6 +187,7 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, categor
         id="parts"
         title={t('ticketPartsCard.title')}
         fact={partCount === null ? null : t('ticketFocus.details.partCount', { count: partCount })}
+        hidden={orgScope}
       >
         <TicketPartsCard ticketId={ticket.id} currencyCode={currencyCode} readOnly={merged} embedded onCountChange={setPartCount} />
       </DetailsSection>

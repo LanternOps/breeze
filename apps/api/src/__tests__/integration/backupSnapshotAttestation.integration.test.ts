@@ -10,6 +10,7 @@
  * would pass with any of them missing.
  */
 import './setup';
+import { v4Fixture } from '../../services/backupManifestSource.testFixture';
 
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -33,7 +34,7 @@ import {
 } from '../../db/schema';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
 import { recordSnapshotAttestation, type RecordSnapshotAttestationInput } from '../../services/backupAttestation';
-import { defaultVerifyDeps, verifySnapshotAttestation } from '../../services/backupAttestationVerify';
+import { defaultVerifyDeps, MAX_VERIFY_ATTEMPTS, verifySnapshotAttestation } from '../../services/backupAttestationVerify';
 import { verifyDepsFromBytes } from '../helpers/verifyDepsFromBytes';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { setBackupMetricsRecorder } from '../../services/backupMetrics';
@@ -358,6 +359,26 @@ describe('server-side verification', () => {
     return { ...verifyDepsFromBytes(fetchObject), fetchObject };
   }
 
+  for (const rewritten of [false, true]) {
+    runDb(`verifies a v4 attestation through the stored parts (rewritten=${rewritten})`, async () => {
+      const f = await seed();
+      const { root, segments } = v4Fixture(f.snapshotId, Buffer.from(manifestBytes(f.snapshotId)), 1);
+      await agentResult(f, { statement: statementFor(f, root) });
+      const snap = await snapshotRow(f);
+      if (rewritten) for (const part of segments.values()) part.fill(0);
+      const result = await verifySnapshotAttestation(snap!.id, storage({
+        [`snapshots/${f.snapshotId}/manifest.json`]: root, ...Object.fromEntries(segments),
+      }));
+      expect(result).toEqual(rewritten
+        ? { outcome: 'mismatch', reason: 'manifest_part_digest_mismatch' }
+        : { outcome: 'verified' });
+      expect((await attestationRows(snap!.id))[0]).toMatchObject(rewritten
+        ? { status: 'mismatch', verifyError: result.reason }
+        : { status: 'verified' });
+      expect((await snapshotRow(f))!.integrityStatus).toBe(rewritten ? 'attestation_failed' : 'attested');
+    });
+  }
+
   runDb('matching bytes verify the attestation and attest the snapshot', async () => {
     const f = await seed();
     const manifest = manifestBytes(f.snapshotId);
@@ -580,7 +601,6 @@ describe('job reuse and verification retries', () => {
     const { findStalePendingAttestations } = await vi.importActual<typeof import('../../jobs/backupSnapshotAttestationWorker')>(
       '../../jobs/backupSnapshotAttestationWorker',
     );
-    const { MAX_VERIFY_ATTEMPTS } = await import('../../services/backupAttestationVerify');
 
     const a = await seed();
     await agentResult(a, { statement: statementFor(a, manifestBytes(a.snapshotId)) });

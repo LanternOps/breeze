@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // #3409 PR4a: sealing a secret envelope requires v3 (AAD-bound) encryption,
@@ -22,6 +22,12 @@ const withSystemDbAccessContextMock = vi.fn(async (fn: () => any) => {
     insideSystemDbContext = prior;
   }
 });
+// What the route leaves for after the request transaction. Nothing commits here:
+// a test that wants the work done runs it.
+const afterCommitTasks: Array<() => unknown> = [];
+const runAfterCommitTasks = async () => {
+  for (const task of afterCommitTasks.splice(0)) await task();
+};
 const updateRestoreJobByCommandIdMock = vi.fn().mockResolvedValue(true);
 const claimPendingCommandsForDeviceMock = vi.fn();
 const applyCommandAutomationTerminalMock = vi.fn().mockResolvedValue(true);
@@ -64,6 +70,7 @@ vi.mock('../../db', () => ({
     withSystemDbAccessContextMock(...(args as [any])),
   withDbTransaction: (...args: unknown[]) => withDbTransactionMock(...(args as [any])),
   withDbTransactionIfHeld: (fn: () => unknown) => fn(),
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { afterCommitTasks.push(work); },
 }));
 
 const writeAuditEventMock = vi.fn();
@@ -153,10 +160,6 @@ vi.mock('./helpers', () => ({
   handleCisCommandResult: vi.fn(),
 }));
 
-vi.mock('../../services/auditBaselineService', () => ({
-  processCollectedAuditPolicyCommandResult: vi.fn(),
-}));
-
 // #3097 — the shared registry this route now dispatches for the handful of
 // types it never post-processed inline. `cis_benchmark` is present here on
 // purpose: it is one of the thirteen keys this route DOES handle inline, so its
@@ -221,7 +224,10 @@ vi.mock('../../services/sentry', () => ({
 }));
 
 import { captureMessage } from '../../services/sentry';
-import { handleCisCommandResult } from './helpers';
+import { captureException } from '../../services/sentry';
+import { CommandTypes } from '../../services/commandQueue';
+import { commandResultHandlers } from '../../services/commandResultHandlers';
+import { handleCisCommandResult, handleFilesystemAnalysisCommandResult } from './helpers';
 import { commandsRoutes } from './commands';
 import { and, eq } from 'drizzle-orm';
 import { deploymentResults } from '../../db/schema';
@@ -238,6 +244,7 @@ describe('agent commands routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    afterCommitTasks.length = 0;
     secretGateContexts.length = 0;
     secretGateWithholds = false;
     insideSystemDbContext = false;
@@ -361,6 +368,86 @@ describe('agent commands routes', () => {
       expect(writes).toHaveLength(1);
       expect(handleCisCommandResult).not.toHaveBeenCalled();
       expect(writeAuditEventMock).not.toHaveBeenCalled();
+    });
+  });
+
+  // #14401: the same handlers as over the WebSocket; what they do is tested in commandResultHandlers.auditPolicy.test.ts.
+  describe.each(['collect_audit_policy', 'apply_audit_policy_baseline'])('a %s result', (type) => {
+    it('is given to the shared handler inside the result\'s transaction, and what it owes waits for the commit', async () => {
+      const run = vi.fn(async () => {});
+      let inTransaction = false;
+      withDbTransactionMock.mockImplementationOnce(async (fn: () => any) => {
+        inTransaction = true;
+        try { return await fn(); } finally { inTransaction = false; }
+      });
+      const handler = vi.fn(async () => {
+        expect(inTransaction).toBe(true);
+        return { kind: 'afterCommit' as const, label: 'follow-up', run };
+      });
+      const handlers = commandResultHandlers as unknown as Record<string, unknown>;
+      handlers[type] = handler;
+      try {
+        selectMock.mockReturnValueOnce(chainMock([{ id: commandId, deviceId: 'device-1', type, status: 'sent', payload: {} }]));
+        // An applied baseline locks the device row before it writes the command row (auditApplyResultLock.ts).
+        const locked: Array<[string, boolean]> = [];
+        const lock = async (strength: string) => {
+          locked.push([strength, updateMock.mock.calls.length > 0]);
+          return [];
+        };
+        if (type === 'apply_audit_policy_baseline') {
+          selectMock.mockReturnValueOnce({ from: () => ({ where: () => ({ for: lock }) }) } as never);
+        }
+        updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+        const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{"settings":{}}' }),
+        });
+        expect(res.status).toBe(200);
+        expect(locked).toEqual(type === 'apply_audit_policy_baseline' ? [['key share', false]] : []);
+      } finally {
+        delete handlers[type];
+      }
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({ resolvedDeviceId: 'device-1', commandId, stdout: '{"settings":{}}' }));
+      expect(run).not.toHaveBeenCalled();
+      await runAfterCommitTasks();
+      expect(run).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('work a handler owes after commit (#12502, #14401)', () => {
+    const owed = { kind: 'afterCommit' as const, label: 'follow-up', run: vi.fn(async () => {}) };
+    const postFilesystemResult = () => {
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'filesystem_analysis', status: 'sent', payload: {} },
+      ]));
+      updateMock.mockReturnValue(chainMock([{ id: commandId }]));
+      vi.mocked(handleFilesystemAnalysisCommandResult).mockResolvedValueOnce(owed);
+      return app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, stdout: '{}' }),
+      });
+    };
+
+    it('the filesystem continuation is delivered once the request has committed, not before', async () => {
+      expect((await postFilesystemResult()).status).toBe(200);
+      expect(owed.run).not.toHaveBeenCalled();
+      await runAfterCommitTasks();
+      expect(owed.run).toHaveBeenCalledTimes(1);
+    });
+
+    it('a savepoint that rolls back leaves nothing to deliver, although the request still commits', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+      withDbTransactionMock.mockImplementationOnce(async (fn: () => any) => {
+        await fn();
+        throw new Error('the savepoint did not release');
+      });
+
+      expect((await postFilesystemResult()).status).toBe(500);
+      expect(handleFilesystemAnalysisCommandResult).toHaveBeenCalledTimes(1);
+      expect(afterCommitTasks).toEqual([]);
     });
   });
 
@@ -971,10 +1058,11 @@ describe('agent commands routes', () => {
 
     const res = await app.request(`/agents/${agentId}/commands?role=watchdog`, {
       method: 'GET',
+      headers: { 'X-Breeze-Agent-Session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
     });
 
     expect(res.status).toBe(200);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined);
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, 'agent', undefined);
     await expect(res.json()).resolves.toEqual({
       commands: [
         {
@@ -1014,7 +1102,7 @@ describe('agent commands routes', () => {
 
     expect(res.status).toBe(200);
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 },
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: null },
       10,
       'agent',
       ['self_uninstall']
@@ -1492,6 +1580,37 @@ describe('agent commands routes', () => {
     expect(JSON.stringify(handlerArg)).not.toContain('BEGIN PRIVATE KEY');
   });
 
+  // #11813: a verification the agent failed without starting it carries why
+  // in errorCode; the verification row persists it as its reasonCode.
+  it('hands a failed verification result its errorCode', async () => {
+    const { processBackupVerificationResult } = await import('../backup/verificationService');
+    selectMock.mockReturnValueOnce(
+      chainMock([
+        { id: commandId, deviceId: 'device-1', type: 'backup_verify', status: 'sent', targetRole: 'agent' },
+      ])
+    );
+    updateMock.mockReturnValueOnce(chainMock([{ id: 'cmd-1' }]));
+
+    const res = await app.request(`/agents/${agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        commandId,
+        status: 'failed',
+        exitCode: 1,
+        error: 'verification was not started',
+        errorCode: 'verification_queue_expired',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(processBackupVerificationResult).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(processBackupVerificationResult).mock.calls[0]![1]).toMatchObject({
+      status: 'failed',
+      errorCode: 'verification_queue_expired',
+    });
+  });
+
   // BREEZE-X: the REST twin of the WS terminal compare-and-set used to return
   // {success:true} on 0 rows with no signal at all, so a cross-transport race
   // could not be confirmed from the WS side alone. It now reports with its own
@@ -1912,7 +2031,7 @@ describe('POST /agents/:id/commands/:commandId/result — drain narrowing (#3986
     });
 
     expect(res.status).toBe(200);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', [
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: null }, 10, 'agent', [
       'self_uninstall',
     ]);
   });

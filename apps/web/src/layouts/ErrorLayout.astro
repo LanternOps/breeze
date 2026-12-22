@@ -26,6 +26,7 @@ const metaDescription = tServer(Astro.locals.locale, 'layout.metaDescription');
       here on purpose — error pages must render without view-transition JS.
     -->
     <script is:inline src="/theme-bootstrap.js"></script>
+    {titleKey && <meta name="breeze-title-key" content={titleKey} />}
     <title>{pageTitle} | Breeze RMM</title>
   </head>
   <body class="min-h-screen bg-background antialiased">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getAllRegisteredToolNames, getToolTier } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden, getToolTier } from './aiTools';
 import {
   checkGuardrails,
   isReadOnlyResolution,
@@ -26,8 +26,10 @@ import {
  * that a new TIER1_ACTIONS entry on a Tier-3 tool really is a pure read.
  */
 const RUN_DIRECTLY: Record<string, string[]> = {
-  execute_command: ['event_logs_list', 'file_list', 'list_processes'],
+  execute_command: ['event_logs_list', 'file_list', 'list_processes', 'list_services'],
   manage_browser_policy: ['list'],
+  // Breeze's own catalogue of monitor kinds: no tenant data.
+  manage_monitor_definitions: ['describe'],
   manage_services: ['list'],
   manage_software_policy: ['get', 'list'],
   security_scan: ['vulnerabilities'],
@@ -46,7 +48,7 @@ describe('actions rated below Tier 3 on a registry-Tier-3 tool (#10027)', () => 
   it('splits exactly into the reviewed read-only and approval-required sets', () => {
     const readOnly: Record<string, string[]> = {};
     const approval: Record<string, string[]> = {};
-    for (const name of getAllRegisteredToolNames()) {
+    for (const name of getAllRegisteredToolNamesIncludingHidden()) {
       if (getToolTier(name) !== 3) continue;
       const below = [...new Set([...(TIER1_ACTIONS[name] ?? []), ...(TIER2_ACTIONS[name] ?? [])])].sort();
       for (const action of below) {
@@ -63,7 +65,7 @@ describe('actions rated below Tier 3 on a registry-Tier-3 tool (#10027)', () => 
 
   it('never asks for registry-Tier-3 approval on a tool whose registry tier is not 3', () => {
     const offenders: string[] = [];
-    for (const name of getAllRegisteredToolNames()) {
+    for (const name of getAllRegisteredToolNamesIncludingHidden()) {
       if (getToolTier(name) === 3) continue;
       for (const action of [...(TIER1_ACTIONS[name] ?? []), ...(TIER2_ACTIONS[name] ?? [])]) {
         if (needsRegistryTier3Approval(name, classify(name, action))) offenders.push(`${name}:${action}`);
@@ -73,7 +75,7 @@ describe('actions rated below Tier 3 on a registry-Tier-3 tool (#10027)', () => 
   });
 
   it('no registry-Tier-4 tool has a below-Tier-3 action entry', () => {
-    const tier4WithDowngrades = getAllRegisteredToolNames().filter((name) => (
+    const tier4WithDowngrades = getAllRegisteredToolNamesIncludingHidden().filter((name) => (
       (getToolTier(name) ?? 0) >= 4 && ((TIER1_ACTIONS[name]?.length ?? 0) + (TIER2_ACTIONS[name]?.length ?? 0)) > 0
     ));
     expect(tier4WithDowngrades).toEqual([]);

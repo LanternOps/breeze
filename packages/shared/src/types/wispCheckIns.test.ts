@@ -44,4 +44,8 @@ describe('wisp check-in constants', () => {
   it('WISP_TIMELINE_POST_KINDS keeps check_in (later kinds, e.g. specialist_result #11085, append after it)', () => {
     expect(WISP_TIMELINE_POST_KINDS.slice(0, 4)).toEqual(['brief', 'nudge', 'digest', 'check_in']);
   });
+
+  it('WISP_TIMELINE_POST_KINDS ends with action_report (W03b)', () => {
+    expect(WISP_TIMELINE_POST_KINDS[WISP_TIMELINE_POST_KINDS.length - 1]).toBe('action_report');
+  });
 });

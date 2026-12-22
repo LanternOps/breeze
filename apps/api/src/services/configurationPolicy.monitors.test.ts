@@ -67,7 +67,8 @@ function selectLimitRows(rows: unknown[]) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
-  chain.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  chain.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   return chain;
 }
 
@@ -296,6 +297,30 @@ describe("updateFeatureLink — 'monitors' normalized row replacement", () => {
     expect(calls.filter(c => c.op === 'delete').map(c => c.table)).toEqual([configPolicyMonitors]);
     expect(calls).toContainEqual({ op: 'insert', table: configPolicyMonitoringSettings,
       values: { featureLinkId: 'link-mon', checkIntervalSeconds: 60 } });
+  });
+
+  it('hands the caller the settings the link applied, not a stale mirror, as its previous state', async () => {
+    // A monitor delete cascades its config_policy_monitors row away without
+    // touching the link's JSON mirror, which still names it.
+    const { tx } = updateTx({
+      id: 'link-mon', configPolicyId: 'policy-1', featureType: 'monitors',
+      featurePolicyId: null, inlineSettings: { items: [{ monitorId: MONITOR_ID_2 }] },
+    });
+    const linkSelect = tx.select;
+    tx.select = vi.fn((fields?: unknown) => ({ from: vi.fn((table: unknown) => {
+      if (table === configPolicyMonitors) return selectOrderByRows([]);
+      return linkSelect(fields).from(table);
+    }) }));
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+    let previous: any;
+
+    await updateFeatureLink('link-mon', {
+      inlineSettings: { items: [{ monitorId: MONITOR_ID_1 }] },
+    }, 'policy-1', undefined, undefined, { onLockedPrevious: (row) => { previous = row; } });
+
+    expect(previous).toMatchObject({ id: 'link-mon', featureType: 'monitors' });
+    expect(JSON.stringify(previous.inlineSettings)).not.toContain(MONITOR_ID_2);
+    expect(previous.inlineSettings).toMatchObject({ items: [] });
   });
 
   it('does not touch config_policy_alert_rules when a monitors link is updated', async () => {

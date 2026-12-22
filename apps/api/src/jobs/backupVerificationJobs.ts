@@ -3,22 +3,31 @@ import * as dbModule from '../db';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
 import {
+  dispatchScheduledTestRestore,
   ensurePostBackupIntegrityChecks,
+  planScheduledTestRestores,
   recalculateReadinessScores,
-  runWeeklyTestRestore,
-  timeoutStaleVerifications
+  timeoutStaleVerifications,
+  type ScheduledTestRestoreTarget,
 } from '../routes/backup/verificationService';
+import { testRestoreDispatchDelayMs } from '../routes/backup/testRestoreSampling';
 import { jobSchedule } from './scheduleRegistry';
 
 const BACKUP_VERIFICATION_QUEUE = 'backup-verification';
 const POST_BACKUP_EVERY_MS = 10 * 60 * 1000;
 const DAILY_READINESS_CRON = jobSchedule('backup-readiness-score');
-const WEEKLY_RESTORE_CRON = jobSchedule('backup-weekly-test-restore');
+const TEST_RESTORE_SAMPLER_CRON = jobSchedule('backup-test-restore-sampler');
+/** The weekly job this replaced (#13262); its repeatable is removed on start. */
+const LEGACY_WEEKLY_RESTORE_JOB = 'weekly-test-restore';
+const DISPATCH_ENQUEUE_BATCH = 500;
 
 type BackupVerificationJobData =
   | { type: 'post-backup-integrity-check'; queuedAt: string }
   | { type: 'readiness-score-calculator'; queuedAt: string }
-  | { type: 'weekly-test-restore'; queuedAt: string }
+  | { type: 'test-restore-sampler'; queuedAt: string }
+  /** Legacy: a weekly job already queued when this version deploys runs the sampler. */
+  | { type: typeof LEGACY_WEEKLY_RESTORE_JOB; queuedAt: string }
+  | { type: 'test-restore-dispatch'; target: ScheduledTestRestoreTarget }
   | { type: 'verification-timeout-check'; queuedAt: string };
 
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -47,9 +56,12 @@ function createBackupVerificationWorker(): Worker<BackupVerificationJobData> {
           const created = await ensurePostBackupIntegrityChecks();
           return { created };
         }
-        if (job.data.type === 'weekly-test-restore') {
-          const queued = await runWeeklyTestRestore();
-          return { queued };
+        if (job.data.type === 'test-restore-sampler' || job.data.type === LEGACY_WEEKLY_RESTORE_JOB) {
+          return enqueueScheduledTestRestores();
+        }
+        if (job.data.type === 'test-restore-dispatch') {
+          const dispatched = await dispatchScheduledTestRestore(job.data.target);
+          return { dispatched };
         }
         if (job.data.type === 'verification-timeout-check') {
           const timedOut = await timeoutStaleVerifications();
@@ -68,6 +80,36 @@ function createBackupVerificationWorker(): Worker<BackupVerificationJobData> {
   );
 }
 
+/**
+ * The daily test restore pass (#13262): choose today's devices per
+ * organization, then enqueue each as its own delayed job, spread over the
+ * dispatch window by a per-device, per-day offset. The job id dedupes a device
+ * within a day if the pass is retried.
+ */
+async function enqueueScheduledTestRestores(): Promise<Record<string, number>> {
+  const { targets, stats } = await planScheduledTestRestores();
+  const queue = getBackupVerificationQueue();
+  for (let i = 0; i < targets.length; i += DISPATCH_ENQUEUE_BATCH) {
+    await queue.addBulk(targets.slice(i, i + DISPATCH_ENQUEUE_BATCH).map((target) => {
+      const dayKey = target.plannedAt.slice(0, 10);
+      return {
+        name: 'test-restore-dispatch',
+        data: { type: 'test-restore-dispatch' as const, target },
+        opts: {
+          jobId: `test-restore-dispatch-${target.deviceId}-${dayKey}`,
+          delay: testRestoreDispatchDelayMs(target.deviceId, dayKey),
+          // Kept by age, not count, so the per-day jobId still dedupes a
+          // retried pass after a busy day's dispatches have completed.
+          removeOnComplete: { age: 2 * 24 * 60 * 60 },
+          removeOnFail: { age: 2 * 24 * 60 * 60 },
+        },
+      };
+    }));
+  }
+  console.info('[BackupVerificationJobs] Test restore pass planned', stats);
+  return { planned: targets.length, ...stats };
+}
+
 async function scheduleRepeatableJobs(): Promise<void> {
   const queue = getBackupVerificationQueue();
   const repeatables = await queue.getRepeatableJobs();
@@ -76,7 +118,8 @@ async function scheduleRepeatableJobs(): Promise<void> {
     if (
       job.name === 'post-backup-integrity-check'
       || job.name === 'readiness-score-calculator'
-      || job.name === 'weekly-test-restore'
+      || job.name === 'test-restore-sampler'
+      || job.name === LEGACY_WEEKLY_RESTORE_JOB
       || job.name === 'verification-timeout-check'
     ) {
       await queue.removeRepeatableByKey(job.key);
@@ -106,11 +149,11 @@ async function scheduleRepeatableJobs(): Promise<void> {
   );
 
   await queue.add(
-    'weekly-test-restore',
-    { type: 'weekly-test-restore', queuedAt: new Date().toISOString() },
+    'test-restore-sampler',
+    { type: 'test-restore-sampler', queuedAt: new Date().toISOString() },
     {
-      jobId: 'backup-verification-weekly-restore',
-      repeat: { pattern: WEEKLY_RESTORE_CRON },
+      jobId: 'backup-verification-test-restore-sampler',
+      repeat: { pattern: TEST_RESTORE_SAMPLER_CRON },
       removeOnComplete: { count: 20 },
       removeOnFail: { count: 200 },
     }

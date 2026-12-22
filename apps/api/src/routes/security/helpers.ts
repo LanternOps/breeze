@@ -47,6 +47,21 @@ export function paginate<T>(items: T[], page: number, limit: number) {
   };
 }
 
+/**
+ * Whether a list search matches a device by either name its table shows.
+ * `term` is lowercased by the caller. It only narrows rows that were already
+ * read inside the caller's organization and site scope.
+ */
+export function deviceNameMatches(
+  row: { deviceName: string; deviceDisplayName: string | null },
+  term: string,
+): boolean {
+  return (
+    row.deviceName.toLowerCase().includes(term) ||
+    (row.deviceDisplayName?.toLowerCase().includes(term) ?? false)
+  );
+}
+
 export function parseDateRange(startDate?: string, endDate?: string) {
   let start: Date | undefined;
   let end: Date | undefined;
@@ -154,6 +169,22 @@ export function computePosture(row: StatusRow): { status: SecurityState; riskLev
   return { status: 'at_risk', riskLevel: 'medium' };
 }
 
+/**
+ * The antivirus-only status (#14548): real-time protection and active threats,
+ * nothing else. Firewall, encryption and device state do not feed it, so a
+ * device keeps its last antivirus status while offline or updating. A null
+ * real-time reading is unknown, never unprotected (#8252).
+ *
+ * The one definition: the Antivirus page, the overview Antivirus card and the
+ * SQL mirror `antivirusStatus` (`securityStatusValues.ts`) all follow it.
+ */
+export type AntivirusStatus = 'protected' | 'unprotected' | 'unknown';
+
+export function computeAntivirusStatus(row: Pick<StatusRow, 'realTimeProtection' | 'threatCount'>): AntivirusStatus {
+  if (row.realTimeProtection === false || row.threatCount > 0) return 'unprotected';
+  return row.realTimeProtection === true ? 'protected' : 'unknown';
+}
+
 export function toStatusResponse(row: StatusRow) {
   const posture = computePosture(row);
   const providerInfo = providerCatalog[row.provider];
@@ -161,6 +192,7 @@ export function toStatusResponse(row: StatusRow) {
   return {
     deviceId: row.deviceId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName,
     orgId: row.orgId,
     os: row.os,
     providerId: row.provider,
@@ -173,6 +205,7 @@ export function toStatusResponse(row: StatusRow) {
     definitionsVersion: row.definitionsVersion,
     definitionsUpdatedAt: row.definitionsDate?.toISOString() ?? null,
     status: posture.status,
+    antivirusStatus: computeAntivirusStatus(row),
     riskLevel: posture.riskLevel,
     lastScanAt: row.lastScan?.toISOString() ?? null,
     lastScanType: row.lastScanType,
@@ -222,6 +255,7 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
       deviceId: devices.id,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       os: devices.osType,
       deviceState: devices.status,
       provider: securityStatus.provider,
@@ -237,7 +271,8 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
       passwordPolicySummary: securityStatus.passwordPolicySummary,
       gatekeeperEnabled: securityStatus.gatekeeperEnabled,
       lastScan: securityStatus.lastScan,
-      lastScanType: securityStatus.lastScanType
+      lastScanType: securityStatus.lastScanType,
+      reportDeviceId: securityStatus.deviceId
     })
     .from(devices)
     .leftJoin(securityStatus, eq(securityStatus.deviceId, devices.id))
@@ -247,6 +282,7 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
     deviceId: row.deviceId,
     orgId: row.orgId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName ?? null,
     os: row.os,
     deviceState: row.deviceState,
     provider: normalizeProvider(row.provider),
@@ -262,8 +298,33 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
     passwordPolicySummary: row.passwordPolicySummary ?? null,
     gatekeeperEnabled: row.gatekeeperEnabled ?? null,
     lastScan: row.lastScan,
-    lastScanType: row.lastScanType
+    lastScanType: row.lastScanType,
+    // The left join leaves the report's key NULL when the device has no row.
+    hasStatusRow: row.reportDeviceId !== null
   }));
+}
+
+/**
+ * The password policy failures summary (`commonFailures`): per rule, the
+ * devices whose check failed, most first. A device with no security report
+ * (#13852) adds nothing: its checks are unknown, not failed. Shared by
+ * `GET /security/password-policy` and the AI tool's password_policy view.
+ */
+export function commonPasswordPolicyFailures(
+  devices: ReadonlyArray<{ deviceId: string; checks: ReadonlyArray<{ rule: string; pass: boolean }> }>,
+  rows: ReadonlyArray<Pick<StatusRow, 'deviceId' | 'hasStatusRow'>>,
+): Array<{ rule: string; count: number }> {
+  const unreported = new Set(rows.filter((row) => !row.hasStatusRow).map((row) => row.deviceId));
+  const failures: Record<string, number> = {};
+  for (const device of devices) {
+    if (unreported.has(device.deviceId)) continue;
+    for (const check of device.checks) {
+      if (!check.pass) failures[check.rule] = (failures[check.rule] ?? 0) + 1;
+    }
+  }
+  return Object.entries(failures)
+    .sort((a, b) => b[1] - a[1])
+    .map(([rule, count]) => ({ rule, count }));
 }
 
 export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId?: string): Promise<ThreatRow[]> {
@@ -293,6 +354,7 @@ export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId
       deviceId: securityThreats.deviceId,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -312,6 +374,7 @@ export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId
     deviceId: row.deviceId,
     orgId: row.orgId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName ?? null,
     provider: normalizeProvider(row.provider),
     threatName: row.threatName,
     threatType: row.threatType ?? 'malware',
@@ -915,6 +978,7 @@ export async function loadThreatForCaller(c: any, id: string): Promise<
       deviceSiteId: devices.siteId,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -951,6 +1015,7 @@ export type ThreatRowWithDetails = {
   deviceSiteId: string | null;
   orgId: string;
   deviceName: string;
+  deviceDisplayName: string | null;
   provider: string;
   threatName: string;
   threatType: string | null;
@@ -969,6 +1034,7 @@ export function toThreatRow(t: ThreatRowWithDetails): ThreatRow {
     deviceId: t.deviceId,
     orgId: t.orgId,
     deviceName: t.deviceName,
+    deviceDisplayName: t.deviceDisplayName ?? null,
     provider: normalizeProvider(t.provider),
     threatName: t.threatName,
     threatType: t.threatType ?? 'malware',
@@ -986,6 +1052,7 @@ export function toThreatListItem(threat: ThreatRow) {
     id: threat.id,
     deviceId: threat.deviceId,
     deviceName: threat.deviceName,
+    deviceDisplayName: threat.deviceDisplayName,
     orgId: threat.orgId,
     providerId: threat.provider,
     provider: providerCatalog[threat.provider],

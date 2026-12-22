@@ -17,6 +17,13 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: any) => fn(),
 }));
 
+// #4176 W05: the inbox's diagnosis-card ticket link. Its query and pinning are
+// ticketWorkApprovalRefs.test.ts; here it answers per test (default: no link).
+const ticketRefsMock = vi.hoisted(() => ({
+  lookupTicketWorkRefs: vi.fn(async (..._a: unknown[]) => new Map<string, { id: string; number: string | null }>()),
+}));
+vi.mock('../services/aiAgents/ticketWorkApprovalRefs', () => ({ lookupTicketWorkRefs: ticketRefsMock.lookupTicketWorkRefs }));
+
 vi.mock('../services/expoPush', () => ({
   dispatchApprovalPush: vi.fn(async () => ({ tokensFound: 1, dispatched: 1, errors: 0 })),
   sendExpoPush: vi.fn(async () => [{ status: 'ok', id: 'tk' }]),
@@ -74,6 +81,9 @@ vi.mock('../services/actionIntents/intentService', () => ({
   RELEASE_LEASE_MS: 10 * 60 * 1000,
 }));
 
+const ticketReplyDetailMock = vi.hoisted(() => ({ ticketReplyApprovalDetail: vi.fn() }));
+vi.mock('../services/ticketReply/approvalDetail', () => ticketReplyDetailMock);
+
 vi.mock('../services/actionIntents/metrics', () => ({
   recordActionIntentEvent: vi.fn(),
 }));
@@ -116,6 +126,22 @@ vi.mock('../services/authenticatorPolicy', () => ({
   loadPartnerPolicy: vi.fn(async () => null),
   isEnforcing: vi.fn(() => false),
 }));
+
+// The row-owner policy lookup is a real-Postgres read (covered by
+// approverAssuranceRowPartner.integration.test.ts and
+// approvalAssurancePolicy.test.ts). Here it keeps the session-only read this
+// suite was written against, through the mocked loadPartnerPolicy above; the
+// set helpers stay real, so a mocked `isEnforcing` still drives enforcement.
+vi.mock('../services/approvalAssurancePolicy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/approvalAssurancePolicy')>();
+  const policy = await import('../services/authenticatorPolicy');
+  return {
+    ...actual,
+    loadApprovalPolicySet: vi.fn(async (input: { sessionPartnerId: string | null }) => [
+      await policy.loadPartnerPolicy(input.sessionPartnerId ?? null),
+    ]),
+  };
+});
 
 // #2685: the decide handler RE-DERIVES the eligible approver set before
 // permitting a self-approve, instead of inferring sole-operator status from
@@ -160,6 +186,10 @@ vi.mock('../services/permissions', () => ({
   userCanDecideApprovals: vi.fn(() => true),
   canAccessOrg: vi.fn(() => true),
   canAccessSite: vi.fn(() => true),
+  PERMISSIONS: {
+    PAM_APPROVE: { resource: 'pam', action: 'approve' },
+    APPROVALS_DECIDE: { resource: 'approvals', action: 'decide' },
+  },
   // Real matching semantics (exact resource/action or a wildcard) so a test
   // that swaps in a narrower permissions array actually drives a denial,
   // rather than a stub that always returns true regardless of what's granted.
@@ -170,6 +200,15 @@ vi.mock('../services/permissions', () => ({
       ),
   ),
 }));
+// The decider's permissions for a row org (resolved in the org's owning
+// partner in production) go through the mocked getUserPermissions above.
+vi.mock('../services/approvals/deciderPermissions', async () => {
+  const permissions = await import('../services/permissions');
+  return {
+    getDeciderPermissionsForOrg: vi.fn((userId: string, orgId: string) =>
+      permissions.getUserPermissions(userId, { orgId })),
+  };
+});
 
 vi.mock('../db/schema/elevations', () => ({
   elevationRequests: {
@@ -311,7 +350,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 import { and, eq } from 'drizzle-orm';
-import { approvalRoutes } from './approvals';
+import { approvalRoutes, countAuthorizedPendingApprovals } from './approvals';
 import { approvalRequests } from '../db/schema/approvals';
 import { actionIntents } from '../db/schema/actionIntents';
 import { db } from '../db';
@@ -322,6 +361,7 @@ import { issueMobileAssertionNonce } from '../services/mobileHwKey';
 import { requireCurrentPasswordStepUp } from './auth/helpers';
 import { recordActionIntentEvent } from '../services/actionIntents/metrics';
 import { getUserPermissions, userCanDecideApprovals, canAccessOrg, canAccessSite } from '../services/permissions';
+import { getDeciderPermissionsForOrg } from '../services/approvals/deciderPermissions';
 import { resolveIntentApprovers, isAgentIntentDecideAuthorized } from '../services/actionIntents/intentApprovers';
 import { checkToolPermission } from '../services/aiGuardrails';
 import { buildAuthContextForIntent } from '../services/actionIntents/actorContext';
@@ -409,12 +449,27 @@ function txSelectForUpdateStub(rows: unknown[] = [{ id: 'intent-1', status: 'pen
 function mockDecideTxWithExecutionMirror(opts: {
   linkedRow: unknown;
   aiReturning: unknown[];
+  /**
+   * Approve only: the AI session org the decide core reads for the row
+   * (`null` = the execution does not resolve). Omit for a deny, which reads
+   * none, so no unconsumed once-mock is left queued.
+   */
+  executionOrg?: { orgId: string } | null;
 }) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
       where: vi.fn().mockResolvedValue([{ ...(opts.linkedRow as object), status: 'pending' }]),
     }),
   } as any);
+  if (opts.executionOrg !== undefined) {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        innerJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(opts.executionOrg ? [opts.executionOrg] : []),
+        }),
+      }),
+    } as any);
+  }
   const approvalReturning = vi.fn().mockResolvedValue([opts.linkedRow]);
   const approvalSet = vi.fn().mockReturnValue({
     where: vi.fn().mockReturnValue({ returning: approvalReturning }),
@@ -584,6 +639,57 @@ vi.mock('../services/mcpIntentCreation', () => ({
   reportSuspiciousMcpOrigin: mcpOriginReportMock.reportSuspiciousMcpOrigin,
 }));
 
+describe('GET /approvals/pending: PAM rows', () => {
+  /** 1) the pending join; 2) the elevation-org read; later reads resolve empty. */
+  function mockPamPending(elevations: Array<{ id: string; orgId: string }>) {
+    const approval = buildPendingApproval({ id: 'a-pam', intentId: null, elevationRequestId: 'elev-1', actionToolName: 'uac_intercept' });
+    const rest: any = {};
+    rest.from = vi.fn().mockReturnValue(rest);
+    rest.leftJoin = vi.fn().mockReturnValue(rest);
+    rest.innerJoin = vi.fn().mockReturnValue(rest);
+    rest.where = vi.fn().mockReturnValue(rest);
+    rest.orderBy = vi.fn().mockResolvedValue([]);
+    rest.then = (resolve: (v: unknown[]) => void) => resolve([]);
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          leftJoin: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([{ approval, intent: null }]) }),
+          }),
+        }),
+      } as any)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(elevations) }) } as any)
+      .mockReturnValue(rest);
+  }
+
+  it('offers a PAM row to a caller who still holds pam:approve for its org', async () => {
+    mockPamPending([{ id: 'elev-1', orgId: 'org-pam' }]);
+
+    const res = await buildApp().request('/approvals/pending');
+    expect(res.status).toBe(200);
+    expect((await res.json()).approvals.map((a: { id: string }) => a.id)).toEqual(['a-pam']);
+    expect(getDeciderPermissionsForOrg).toHaveBeenCalledWith(TEST_USER.id, 'org-pam');
+  });
+
+  it('does not offer it once the caller lacks pam:approve there', async () => {
+    mockPamPending([{ id: 'elev-1', orgId: 'org-pam' }]);
+    vi.mocked(getUserPermissions).mockResolvedValueOnce({
+      scope: 'organization', orgId: 'org-pam', permissions: [{ resource: 'approvals', action: 'decide' }],
+    } as any);
+
+    const res = await buildApp().request('/approvals/pending');
+    expect((await res.json()).approvals).toEqual([]);
+  });
+
+  it('does not offer it when its elevation no longer resolves', async () => {
+    mockPamPending([]);
+
+    const res = await buildApp().request('/approvals/pending');
+    expect((await res.json()).approvals).toEqual([]);
+    expect(getDeciderPermissionsForOrg).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /approvals/pending', () => {
   it('returns only pending non-expired approvals for the authed user', async () => {
     mockPendingJoinResolves([{ approval: buildPendingApproval(), intent: null }]);
@@ -597,6 +703,27 @@ describe('GET /approvals/pending', () => {
     // lookup select at all (see the batched-lookup tests below).
     expect(body.approvals[0].orgName).toBeNull();
     expect(body.nextCursor).toBeNull();
+  });
+
+  it('a ticket_work card carries its ticket link; other cards carry null (one batched lookup per page)', async () => {
+    const tw = buildPendingApproval({ id: 'a-tw', intentId: 'intent-tw' });
+    const other = buildPendingApproval({ id: 'a-other', intentId: null });
+    const intent = {
+      id: 'intent-tw', orgId: 'org-9', status: 'pending_approval', approvalScope: 'four_eyes',
+      requestedByUserId: 'requester-9', requestingAgentRunId: 'run-tw',
+    };
+    mockPendingJoinResolves([{ approval: tw, intent }, { approval: other, intent: null }]);
+    ticketRefsMock.lookupTicketWorkRefs.mockResolvedValueOnce(new Map([['a-tw', { id: 't-1', number: 'T-2026-0004' }]]));
+
+    const res = await buildApp().request('/approvals/pending');
+    const body = await res.json();
+    const byId = new Map(body.approvals.map((a: { id: string }) => [a.id, a]));
+    expect(ticketRefsMock.lookupTicketWorkRefs).toHaveBeenCalledTimes(1);
+    expect(ticketRefsMock.lookupTicketWorkRefs.mock.calls[0]![0]).toEqual(expect.arrayContaining([
+      { key: 'a-tw', runId: 'run-tw', orgId: 'org-9' },
+    ]));
+    expect((byId.get('a-tw') as { ticket: unknown }).ticket).toEqual({ id: 't-1', number: 'T-2026-0004' });
+    expect((byId.get('a-other') as { ticket: unknown }).ticket).toBeNull();
   });
 
   it("projects orgName from the linked intent's org (single batched lookup)", async () => {
@@ -808,6 +935,20 @@ describe('GET /approvals/pending/count', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ count: 2 });
   });
+
+  // #11677: Wisp's standing state reads this function directly; it must keep
+  // the same live re-authorisation as the route (a demoted approver's row is not counted).
+  it('countAuthorizedPendingApprovals counts only the live-authorized rows of that user', async () => {
+    const intent = { id: 'intent-c', orgId: 'org-9', status: 'pending_approval', approvalScope: 'four_eyes', requestedByUserId: 'requester-9' };
+    mockPendingJoinResolves([
+      { approval: buildPendingApproval({ id: 'c1' }), intent: null },
+      { approval: buildPendingApproval({ id: 'c2', intentId: 'intent-c' }), intent },
+    ]);
+    vi.mocked(userCanDecideApprovals).mockReturnValueOnce(false);
+    expect(await countAuthorizedPendingApprovals(TEST_USER.id)).toBe(1);
+    const where = (vi.mocked(db.select).mock.results.at(-1)!.value as { where: ReturnType<typeof vi.fn> }).where;
+    expect(JSON.stringify(where.mock.calls[0])).toContain(TEST_USER.id);
+  });
 });
 
 describe('GET /approvals/:id', () => {
@@ -976,6 +1117,62 @@ describe('GET /approvals/:id', () => {
   });
 });
 
+describe('GET /approvals/:id/ticket-reply (W07 #4176)', () => {
+  const replyApproval = {
+    id: 'a1',
+    userId: TEST_USER.id,
+    actionToolName: 'ticket_ai_reply',
+    actionArguments: {},
+    riskTier: 'high',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000),
+    intentId: 'intent-42',
+    createdAt: new Date(),
+  };
+  const replyIntent = {
+    id: 'intent-42',
+    orgId: 'org-9',
+    actionName: 'ticket_ai_reply',
+    status: 'pending_approval',
+    approvalScope: 'four_eyes',
+    requestedByUserId: 'requester-9',
+  };
+  function mockRowAndIntent(intent: unknown | null) {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([replyApproval]) }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(intent ? [intent] : []) }),
+      } as any);
+  }
+
+  it('ticket-reply detail 404s for a row the user cannot decide', async () => {
+    mockRowAndIntent(replyIntent);
+    vi.mocked(userCanDecideApprovals).mockReturnValueOnce(false);
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(404);
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).not.toHaveBeenCalled();
+  });
+
+  it('ticket-reply detail 404s for an intent that is not a ticket reply', async () => {
+    mockRowAndIntent({ ...replyIntent, actionName: 'run_script' });
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(404);
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).not.toHaveBeenCalled();
+  });
+
+  it('ticket-reply detail returns the readable text', async () => {
+    mockRowAndIntent(replyIntent);
+    const detail = { readable: true, content: 'Hi', recipient: 'r@example.com', ticketNumber: 'TKT-1', replyClass: 'info_request' };
+    ticketReplyDetailMock.ticketReplyApprovalDetail.mockResolvedValue(detail);
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: detail });
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).toHaveBeenCalledWith('intent-42', 'org-9');
+  });
+});
+
 describe('GET /approvals/:id customer tenant (M365)', () => {
   const m365Approval = {
     id: 'a1',
@@ -1123,8 +1320,151 @@ describe('POST /approvals/:id/approve', () => {
 
     const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
     expect(res.status).toBe(410);
-    const body = await res.json();
-    expect(body.finalStatus).toBe('expired');
+    // An ordinary expiry names no reason.
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired' });
+  });
+
+  it.each([
+    ['window still open', 60_000],
+    ['window ended', -1000],
+  ])('returns 410 naming target_removed for a row whose target was removed (%s)', async (_label, expiresInMs) => {
+    const set = mockDecideFlow({
+      existing: {
+        id: 'a1',
+        userId: TEST_USER.id,
+        status: 'pending',
+        riskTier: 'low',
+        expiresAt: new Date(Date.now() + expiresInMs),
+        targetRemovedAt: new Date(),
+        removedTargetKind: 'ai_tool_execution',
+      },
+      updateReturns: [],
+    });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  // #12894: once the expiry reaper has set the row to 'expired', the pre-check
+  // answers 409 Already expired. A row closed by a target removal still names
+  // why; an ordinary expiry keeps its body.
+  it.each(['approve', 'deny'] as const)(
+    'returns 409 naming target_removed after the reaper expired a row whose target was removed (%s)',
+    async (action) => {
+      const set = mockDecideFlow({
+        existing: {
+          id: 'a1',
+          userId: TEST_USER.id,
+          status: 'expired',
+          riskTier: 'low',
+          expiresAt: new Date(Date.now() - 1000),
+          targetRemovedAt: new Date(),
+          removedTargetKind: 'ai_tool_execution',
+        },
+        updateReturns: [],
+      });
+
+      const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Already expired', finalStatus: 'expired', reason: 'target_removed' });
+      expect(set).not.toHaveBeenCalled();
+    },
+  );
+
+  // A row decided before its target was removed was decided, not closed by
+  // the removal: its 409 names no reason.
+  it.each([
+    ['approve', 'approved'],
+    ['deny', 'denied'],
+  ] as const)('returns 409 with no reason for a row %s-decided before its target was removed', async (action, status) => {
+    mockDecideFlow({
+      existing: {
+        id: 'a1',
+        userId: TEST_USER.id,
+        status,
+        riskTier: 'low',
+        expiresAt: new Date(Date.now() + 60_000),
+        targetRemovedAt: new Date(),
+        removedTargetKind: 'ai_tool_execution',
+      },
+      updateReturns: [],
+    });
+
+    const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: `Already ${status}`, finalStatus: status });
+  });
+
+  it.each(['approve', 'deny'] as const)(
+    'returns 409 Already expired with no reason for an ordinary expiry the reaper closed (%s)',
+    async (action) => {
+      mockDecideFlow({
+        existing: {
+          id: 'a1',
+          userId: TEST_USER.id,
+          status: 'expired',
+          riskTier: 'low',
+          expiresAt: new Date(Date.now() - 1000),
+          targetRemovedAt: null,
+        },
+        updateReturns: [],
+      });
+
+      const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Already expired', finalStatus: 'expired' });
+    },
+  );
+
+  // The pre-fetch saw a live row; the CAS then matched nothing.
+  function mockCasLostRace(rowAfterCas: { status: string; targetRemovedAt: Date | null }) {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([
+          { id: 'a1', userId: TEST_USER.id, status: 'pending', riskTier: 'low', expiresAt: new Date(Date.now() + 60_000) },
+        ]),
+      }),
+    } as any);
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+    });
+    const tx = {
+      update: vi.fn(() => ({ set })),
+      select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn().mockResolvedValue([rowAfterCas]) })) })),
+    };
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+  }
+
+  it('returns 410 naming target_removed when the target is removed between the pre-fetch and the CAS', async () => {
+    mockCasLostRace({ status: 'pending', targetRemovedAt: new Date() });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+  });
+
+  it.each([
+    ['another decision', 'approved', null],
+    ['another decision, target since removed', 'approved', new Date()],
+    ['the expiry reaper, ordinary expiry', 'expired', null],
+  ] as const)('still returns 409 Already decided when the CAS loses to %s', async (_label, status, targetRemovedAt) => {
+    mockCasLostRace({ status, targetRemovedAt });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Already decided', finalStatus: 'expired' });
+  });
+
+  // #12894: the reaper expired the row after its target was removed, between
+  // the pre-fetch and the CAS. The 409 names why, as the pre-check would.
+  it('returns 409 naming target_removed when the CAS loses to the reaper closing a removed-target row', async () => {
+    mockCasLostRace({ status: 'expired', targetRemovedAt: new Date() });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Already decided', finalStatus: 'expired', reason: 'target_removed' });
   });
 
   it('returns 404 when the approval does not exist for this user', async () => {
@@ -1139,6 +1479,7 @@ describe('POST /approvals/:id/approve', () => {
     const { approvalSet, aiSet } = mockDecideTxWithExecutionMirror({
       linkedRow,
       aiReturning: [{ id: 'exec-42' }],
+      executionOrg: { orgId: 'org-exec' },
     });
 
     const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
@@ -1147,6 +1488,21 @@ describe('POST /approvals/:id/approve', () => {
     expect(aiSet).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'approved', approvedBy: TEST_USER.id }),
     );
+    // The AI session's org joins the policy set beside the session partner's.
+    expect(assertApprovalAssurance).toHaveBeenCalledWith(
+      expect.objectContaining({ rowOrgIds: ['org-exec'], decision: 'approved' }),
+    );
+  });
+
+  it('refuses an approve when the linked execution no longer resolves, writing nothing', async () => {
+    const linkedRow = { ...updatedRow, executionId: 'exec-gone' };
+    const { approvalSet } = mockDecideTxWithExecutionMirror({ linkedRow, aiReturning: [], executionOrg: null });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(approvalSet).not.toHaveBeenCalled();
+    expect(assertApprovalAssurance).not.toHaveBeenCalled();
   });
 
   it('logs a lost-race warning (not an error) when the ai_tool_executions mirror CAS matches zero rows, and still returns 200 (#3089 review finding)', async () => {
@@ -1156,7 +1512,11 @@ describe('POST /approvals/:id/approve', () => {
     // source of truth and correctly recorded THIS decision, so the decide
     // call must still succeed; only the mirror silently lost the race.
     const linkedRow = { ...updatedRow, executionId: 'exec-42' };
-    const { aiReturning } = mockDecideTxWithExecutionMirror({ linkedRow, aiReturning: [] });
+    const { aiReturning } = mockDecideTxWithExecutionMirror({
+      linkedRow,
+      aiReturning: [],
+      executionOrg: { orgId: 'org-exec' },
+    });
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
@@ -1291,6 +1651,65 @@ describe('POST /approvals/:id/assertion-challenge', () => {
     expect(res.status).toBe(404);
     expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
     expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
+  });
+
+  // #13572: the caller's own pending row whose target was removed answers what
+  // the decide route answers for it (410 naming the reason), so the web can
+  // say so instead of reporting a failed verification. Nothing is minted.
+  it('answers the decide route\'s target-removed 410 for the caller\'s own pending row whose target was removed', async () => {
+    mockSelectResolves([{ ...pendingRow, targetRemovedAt: new Date() }]);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    expect(issueMobileAssertionNonce).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 404 for a removed-target row the caller does not own (the row lookup is the caller\'s own pending rows)', async () => {
+    const where = vi.fn().mockResolvedValue([]);
+    vi.mocked(db.select).mockReturnValue({ from: vi.fn().mockReturnValue({ where }) } as any);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
+    // The 410 is only reachable through this lookup, so it is pinned to the
+    // caller's own pending row: another user's removed-target row is a 404.
+    expect(where).toHaveBeenCalledWith(
+      and(
+        eq(approvalRequests.id, 'a1'),
+        eq(approvalRequests.userId, TEST_USER.id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  });
+
+  // The decide route refuses a non-interactive principal before it reads the
+  // row, so it never tells one that a target was removed; neither does this.
+  it('keeps the 404 for a removed-target row when the caller is not an interactive session', async () => {
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        principal: { kind: 'api_key', apiKeyId: 'key-1' },
+        scope: 'partner',
+        partnerId: 'partner-123',
+        orgId: null,
+        user: TEST_USER,
+        accessibleOrgIds: [],
+        canAccessOrg: () => false,
+        orgCondition: () => undefined,
+      });
+      return next();
+    });
+    mockSelectResolves([{ ...pendingRow, targetRemovedAt: new Date() }]);
+    const res = await buildApp().request('/approvals/a1/assertion-challenge', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(generateApprovalAssertionOptions).not.toHaveBeenCalled();
   });
 
   it('still mints a challenge for a four_eyes approver who is STILL authorized', async () => {
@@ -2010,14 +2429,40 @@ describe('#1254 PAM mobile bridge: mirror decision back to elevation', () => {
     expect(siblingExpireSet).not.toHaveBeenCalled();
   });
 
-  it('locked elevation row missing -> 409 Already decided, own row expired', async () => {
+  it('elevation gone when its org is read (deleted after the pre-fetch) -> 410 naming target_removed, nothing written', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{
+            id: 'appr-1',
+            userId: TEST_USER.id,
+            status: 'pending',
+            riskTier: 'medium',
+            expiresAt: new Date(Date.now() + 60_000),
+            elevationRequestId: 'elev-1',
+            intentId: null,
+            targetRemovedAt: null,
+          }]),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as any);
+
+    const res = await buildApp().request('/approvals/appr-1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('locked elevation row missing (deleted mid-decide) -> 410 Expired, nothing decided', async () => {
     const { casSet } = mockDecideWithElevation({ status: 'pending', riskTier: 'medium', elevationRequestId: 'elev-1' });
     const tx = mockElevationTx([]);
     lockedElevationRows = [];
 
     const res = await buildApp().request('/approvals/appr-1/approve', { method: 'POST' });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'Already decided', finalStatus: 'expired' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
     expect(casSet).toHaveBeenCalledWith(expect.objectContaining({ status: 'expired' }));
     expect(tx.elevationSet).not.toHaveBeenCalled();
     expect(tx.auditValues).not.toHaveBeenCalled();
@@ -4467,6 +4912,32 @@ describe('P2-2 batch decide routes', () => {
     });
   }
 
+  it('POST /batch/assertion-challenge refuses a high-risk approve set for a session without MFA, minting nothing', async () => {
+    mockBatchDb([{ approval: batchApproval(1, { riskTier: 'high' }), intent: batchIntent(1) }]);
+    vi.mocked(hasSatisfiedMfa).mockImplementation(() => false);
+    try {
+      const approve = await buildApp().request('/approvals/batch/assertion-challenge', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ approvalRequestIds: ['appr-b1'], decision: 'approved' }),
+      });
+      expect(approve.status).toBe(403);
+      expect(await approve.json()).toEqual({ error: 'MFA required', code: 'MFA_REQUIRED' });
+      expect(vi.mocked(generateApprovalAssertionOptions)).not.toHaveBeenCalled();
+
+      // A deny set is never gated.
+      mockBatchDb([{ approval: batchApproval(1, { riskTier: 'high' }), intent: batchIntent(1) }]);
+      const deny = await buildApp().request('/approvals/batch/assertion-challenge', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ approvalRequestIds: ['appr-b1'], decision: 'denied' }),
+      });
+      expect(deny.status).toBe(200);
+    } finally {
+      vi.mocked(hasSatisfiedMfa).mockImplementation(() => true);
+    }
+  });
+
   it('POST /batch/assertion-challenge mints ONE challenge under the batch key', async () => {
     mockBatchDb([
       { approval: batchApproval(1), intent: batchIntent(1) },
@@ -4487,6 +4958,54 @@ describe('P2-2 batch decide routes', () => {
     expect(vi.mocked(generateApprovalAssertionOptions)).toHaveBeenCalledTimes(1);
     const key = vi.mocked(generateApprovalAssertionOptions).mock.calls[0]![0].approvalId;
     expect(key).toMatch(/^batch-approved-[0-9a-f]{64}$/);
+  });
+
+  // Cross-org scope (#12288 follow-up). The service suite owns the rules; these
+  // only prove the routes hand `scope` through instead of dropping it — a set
+  // the default scope accepts must be refused under `cross_org` (the tool is
+  // not on the cross-org allowlist), with nothing minted or decided.
+  it('POST /batch/assertion-challenge applies the cross_org rules when asked', async () => {
+    mockBatchDb([
+      { approval: batchApproval(1), intent: batchIntent(1) },
+      { approval: batchApproval(2), intent: batchIntent(2) },
+    ]);
+
+    const res = await buildApp().request('/approvals/batch/assertion-challenge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ approvalRequestIds: ['appr-b1', 'appr-b2'], decision: 'approved', scope: 'cross_org' }),
+    });
+
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: 'batch_not_homogeneous', offending: ['appr-b1', 'appr-b2'] });
+    expect(vi.mocked(generateApprovalAssertionOptions)).not.toHaveBeenCalled();
+  });
+
+  it('POST /batch/decide applies the cross_org rules when asked', async () => {
+    mockBatchDb([
+      { approval: batchApproval(1), intent: batchIntent(1) },
+      { approval: batchApproval(2), intent: batchIntent(2) },
+    ]);
+    mockBatchTx();
+
+    const res = await buildApp().request('/approvals/batch/decide', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ approvalRequestIds: ['appr-b1', 'appr-b2'], decision: 'approved', scope: 'cross_org' }),
+    });
+
+    expect(res.status).toBe(422);
+    expect(vi.mocked(assertApprovalAssurance)).not.toHaveBeenCalled();
+    expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+  });
+
+  it('POST /batch/assertion-challenge 400s an unknown scope', async () => {
+    const res = await buildApp().request('/approvals/batch/assertion-challenge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ approvalRequestIds: ['appr-b1'], decision: 'approved', scope: 'everything' }),
+    });
+    expect(res.status).toBe(400);
   });
 
   it('POST /batch/assertion-challenge 422s a heterogeneous set without minting', async () => {
@@ -4776,7 +5295,7 @@ describe('GET /approvals/pending?view=recent (#6022)', () => {
   // refusal reason; Recent must say why, not "denied" with no reason.
   it('reports a refused elevation approve with the refusal reason', async () => {
     const refusal = 'Target identity could not be verified on the device; re-request elevation.';
-    mockRecentJoinResolves([
+    const node = mockRecentJoinResolves([
       {
         approval: buildPendingApproval({
           id: 'a-refused',
@@ -4790,11 +5309,50 @@ describe('GET /approvals/pending?view=recent (#6022)', () => {
         intent: null,
       },
     ]);
+    mockRecentElevationTargets(node, [{ id: 'elev-1', orgId: 'org-pam', siteId: null }]);
 
     const body = await (await buildApp().request('/approvals/pending?view=recent')).json();
     expect(body.approvals).toHaveLength(1);
     expect(body.approvals[0].refusalReason).toBe(refusal);
     expect(body.approvals[0].intentOutcome).toMatchObject({ status: 'denied', reason: refusal });
+    expect(getDeciderPermissionsForOrg).toHaveBeenCalledWith(TEST_USER.id, 'org-pam');
+  });
+
+  /** 1) the recent query; 2) the elevation-target read; later reads fall back to `node`. */
+  function mockRecentElevationTargets(node: unknown, elevations: Array<{ id: string; orgId: string; siteId: string | null }>) {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(node as any)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(elevations) }) } as any);
+  }
+
+  it('does not list a settled PAM row once the caller lacks pam:approve in its org', async () => {
+    const node = mockRecentJoinResolves([
+      {
+        approval: buildPendingApproval({ id: 'a-pam-old', intentId: null, elevationRequestId: 'elev-1', status: 'expired' }),
+        intent: null,
+      },
+    ]);
+    mockRecentElevationTargets(node, [{ id: 'elev-1', orgId: 'org-pam', siteId: null }]);
+    vi.mocked(getUserPermissions).mockResolvedValueOnce({
+      scope: 'organization', orgId: 'org-pam', permissions: [{ resource: 'approvals', action: 'decide' }],
+    } as any);
+
+    const body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    expect(body.approvals).toEqual([]);
+  });
+
+  it('does not list a settled PAM row whose elevation no longer resolves', async () => {
+    const node = mockRecentJoinResolves([
+      {
+        approval: buildPendingApproval({ id: 'a-pam-gone', intentId: null, elevationRequestId: 'elev-1', status: 'expired' }),
+        intent: null,
+      },
+    ]);
+    mockRecentElevationTargets(node, []);
+
+    const body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    expect(body.approvals).toEqual([]);
+    expect(getDeciderPermissionsForOrg).not.toHaveBeenCalled();
   });
 
   it('never reports an unlinked row as outcome-less', async () => {
@@ -4996,5 +5554,69 @@ describe('W04 #5219: supervised flow intents are visible to their pool', () => {
     ]]);
     const body = await (await buildApp().request('/approvals/pending?view=recent')).json();
     expect(body.approvals.map((a: any) => a.id)).toEqual(['appr-fl-1']);
+  });
+});
+
+// W03b (#12956, plan D2 "Approvals views", D11): a Wisp attempt Breeze's
+// policy decided is listed read-only (`wispHandled`) in Pending and Recent
+// while it is in progress, never counted as needing action, then once it ends
+// as an ordinary Recent entry with its D11 sentence.
+describe('W03b: policy-decided Wisp attempts in the approvals views', () => {
+  const IN_PROGRESS = 'Handled by Wisp under your policy, in progress.';
+  function wispRow(status: string, over: Record<string, unknown> = {}) {
+    return {
+      approval: buildPendingApproval({ id: `a-wisp-${status}`, intentId: `intent-wisp-${status}`, status: 'expired', decidedAt: new Date() }),
+      intent: {
+        id: `intent-wisp-${status}`, orgId: 'org-9', status, approvalScope: 'four_eyes', requestedByUserId: null,
+        errorCode: null, result: null, executedAt: null,
+        triggerKind: 'wisp_assessment', decidedVia: 'policy', wispUnattendedReason: 'authorized',
+        wispDispatch: null, wispCommandId: null, scopeDeviceId: null, arguments: { serviceName: 'Spooler' },
+        ...over,
+      },
+    };
+  }
+  /** One node for every select: the pending listing resolves at `.orderBy()`, Recent at `.limit()`, lookups empty. */
+  function mockJoin(rows: Array<{ approval: unknown; intent: unknown | null }>) {
+    const node: any = {};
+    node.from = vi.fn().mockReturnValue(node);
+    node.leftJoin = vi.fn().mockReturnValue(node);
+    node.innerJoin = vi.fn().mockReturnValue(node);
+    node.where = vi.fn().mockReturnValue(node);
+    node.limit = vi.fn().mockResolvedValue(rows);
+    node.orderBy = vi.fn(() => Object.assign(Promise.resolve(rows), { limit: node.limit }));
+    node.then = (resolve: (v: unknown[]) => void) => resolve([]);
+    vi.mocked(db.select).mockReturnValue(node);
+  }
+
+  it.each(['approved', 'executing'])('Pending never lists an %s attempt (policy has won; it lives in Recent); the count excludes it', async (status) => {
+    const person = { approval: buildPendingApproval({ id: 'a-person' }), intent: null };
+    const row = wispRow(status, status === 'executing' ? { wispDispatch: 'pending', wispCommandId: 'cmd-1' } : {});
+    // Even a row the query returned is refused by the live-authorization rule (its intent is no longer pending).
+    mockJoin([row, person]);
+    const body = await (await buildApp().request('/approvals/pending')).json();
+    expect(body.approvals.find((a: { id: string }) => a.id === `a-wisp-${status}`)).toBeUndefined();
+    expect(body.approvals.find((a: { id: string }) => a.id === 'a-person').wispHandled).toBeNull();
+
+    mockJoin([row, person]);
+    expect(await (await buildApp().request('/approvals/pending/count')).json()).toEqual({ count: 1 });
+  });
+
+  it('Recent lists an in-progress attempt read-only, then an ended one with its D11 sentence', async () => {
+    mockJoin([wispRow('approved')]);
+    let body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    expect(body.approvals[0].wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
+
+    mockJoin([wispRow('failed', { errorCode: 'execution_error', wispDispatch: 'indeterminate', wispCommandId: 'cmd-1' })]);
+    body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    const unconfirmed = 'Wisp could not confirm whether this restart ran. Unattended restarts are paused here until someone reviews it.';
+    expect(body.approvals[0].wispHandled).toEqual({ state: 'ended', sentence: unconfirmed });
+    expect(body.approvals[0].intentOutcome.reason).toBe(unconfirmed);
+    expect(body.approvals[0].wispHandled.sentence).not.toMatch(/restarted/);
+  });
+
+  it('a person-decided Wisp row carries no wispHandled', async () => {
+    mockJoin([wispRow('completed', { decidedVia: 'person', wispUnattendedReason: null })]);
+    const body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    expect(body.approvals[0].wispHandled).toBeNull();
   });
 });

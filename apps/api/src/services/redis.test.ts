@@ -147,6 +147,78 @@ describe('resolveRedisUrl', () => {
     }
   });
 
+  describe('hosted deployments require Redis auth whatever NODE_ENV says', () => {
+    const saved = {
+      NODE_ENV: process.env.NODE_ENV,
+      IS_HOSTED: process.env.IS_HOSTED,
+      BREEZE_ALLOW_UNAUTH_REDIS: process.env.BREEZE_ALLOW_UNAUTH_REDIS,
+    };
+    afterEach(() => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+
+    function setNodeEnv(value: string | undefined) {
+      if (value === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = value;
+    }
+
+    it.each([undefined, '', 'development', 'test', 'staging'])(
+      'refuses an unauthenticated REDIS_URL with IS_HOSTED=true and NODE_ENV=%j',
+      async (nodeEnv) => {
+        vi.resetModules();
+        const { resolveRedisUrl } = await import('./redis');
+        setNodeEnv(nodeEnv);
+        process.env.IS_HOSTED = 'true';
+        process.env.BREEZE_ALLOW_UNAUTH_REDIS = 'true';
+        process.env.REDIS_URL = 'redis://redis:6379';
+        delete process.env.REDIS_PASSWORD;
+        delete process.env.REDIS_PASSWORD_FILE;
+
+        expect(() => resolveRedisUrl()).toThrow(/REDIS_URL must include a password/);
+      },
+    );
+
+    it.each([undefined, 'development'])(
+      'refuses a host/port Redis with no password with IS_HOSTED=1 and NODE_ENV=%j',
+      async (nodeEnv) => {
+        vi.resetModules();
+        const { resolveRedisUrl } = await import('./redis');
+        setNodeEnv(nodeEnv);
+        process.env.IS_HOSTED = '1';
+        delete process.env.REDIS_URL;
+        delete process.env.REDIS_PASSWORD;
+        delete process.env.REDIS_PASSWORD_FILE;
+        process.env.REDIS_HOST = 'redis';
+
+        expect(() => resolveRedisUrl()).toThrow(/REDIS_PASSWORD is not configured/);
+      },
+    );
+
+    it('accepts an authenticated REDIS_URL on a hosted deployment with NODE_ENV unset', async () => {
+      vi.resetModules();
+      const { resolveRedisUrl } = await import('./redis');
+      setNodeEnv(undefined);
+      process.env.IS_HOSTED = 'true';
+      process.env.REDIS_URL = 'redis://:secret@redis:6379';
+
+      expect(resolveRedisUrl()).toBe('redis://:secret@redis:6379');
+    });
+
+    it('still allows unauthenticated Redis on a self-hosted development stack', async () => {
+      vi.resetModules();
+      const { resolveRedisUrl } = await import('./redis');
+      setNodeEnv('development');
+      process.env.IS_HOSTED = 'false';
+      delete process.env.BREEZE_ALLOW_UNAUTH_REDIS;
+      process.env.REDIS_URL = 'redis://redis:6379';
+
+      expect(resolveRedisUrl()).toBe('redis://redis:6379');
+    });
+  });
+
   it('treats NODE_ENV=Production (mixed case) as production', async () => {
     const originalNodeEnv = process.env.NODE_ENV;
     const originalIsHosted = process.env.IS_HOSTED;
@@ -195,6 +267,7 @@ describe('RESP2 protocol pin', () => {
     const ctor = vi.fn();
     vi.doMock('ioredis', () => ({
       default: class {
+        options = {};
         constructor(...a: unknown[]) {
           ctor(...a);
         }

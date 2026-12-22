@@ -33,6 +33,8 @@ import { showToast } from '@/components/shared/Toast';
 import { getInitialFilePath } from './filePathUtils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import MaturityBadge from '../shared/MaturityBadge';
+import { maturityForOs } from '@/lib/maturityForOs';
 
 type RemoteToolsPageProps = {
   deviceId: string;
@@ -47,7 +49,7 @@ type ToolTab = 'processes' | 'services' | 'registry' | 'eventlog' | 'tasks' | 't
 
 const tabs: { id: ToolTab; label: string; icon: typeof Activity; windowsOnly?: boolean }[] = [
   { id: 'processes', label: 'Processes', icon: Activity },
-  { id: 'services', label: 'Services', icon: Settings2, windowsOnly: true },
+  { id: 'services', label: 'Services', icon: Settings2 },
   { id: 'registry', label: 'Registry', icon: Database, windowsOnly: true },
   { id: 'eventlog', label: 'Event Log', icon: FileText, windowsOnly: true },
   { id: 'tasks', label: 'Scheduled Tasks', icon: Clock, windowsOnly: true },
@@ -216,6 +218,8 @@ const mapStartupType = (value: string): StartupType => {
       return 'Manual';
     case 'disabled':
       return 'Disabled';
+    case 'masked':
+      return 'Masked';
     default:
       return 'Manual';
   }
@@ -458,6 +462,7 @@ export default function RemoteToolsPage({
   const [taskError, setTaskError] = useState<string | null>(null);
 
   const isWindows = resolvedDeviceOs === 'windows';
+  const desktopMaturity = maturityForOs(resolvedDeviceOs);
   const availableTabs = tabs.filter(tab => !tab.windowsOnly || isWindows);
   const shouldShowClose = showClose || Boolean(onClose);
   const deviceOsLabel = formatDeviceOs(resolvedDeviceOs);
@@ -1010,7 +1015,7 @@ export default function RemoteToolsPage({
         fetchProcesses();
         break;
       case 'services':
-        if (isWindows) fetchServices();
+        fetchServices();
         break;
       case 'eventlog':
         if (isWindows) fetchEventLogs();
@@ -1035,6 +1040,7 @@ export default function RemoteToolsPage({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {desktopMaturity && <MaturityBadge feature={desktopMaturity} />}
           <ConnectDesktopButton
             deviceId={deviceId}
             isHeadless={isHeadless}
@@ -1119,7 +1125,7 @@ export default function RemoteToolsPage({
             </div>
           </div>
         )}
-        {activeTab === 'services' && isWindows && (
+        {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
             deviceName={resolvedDeviceName}
@@ -1191,6 +1197,7 @@ export default function RemoteToolsPage({
             deviceId={deviceId}
             deviceHostname={resolvedDeviceName}
             initialPath={getInitialFilePath(resolvedDeviceOs)}
+            osType={resolvedDeviceOs}
             onError={(msg) => console.error('[RemoteToolsPage] File manager error:', msg)}
           />
         )}

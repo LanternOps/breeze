@@ -15,6 +15,7 @@ import { assertInvoiceBillingEnabled } from './invoiceBillingGate';
 import { assertNoPendingRevocation, markSessionRevocationRequestedInTx } from './stripeSessionRevocation';
 import { portalBase } from './portalUrl';
 import { assertNoHeldDbContextForStripe } from './stripeSettle';
+import { expireUnreturnedCheckoutSession } from './unreturnedCheckoutSession';
 
 const HOUR_S = 3600;
 /** Buckets open this long before the anchor's phase, absorbing an app clock that
@@ -57,6 +58,17 @@ export function checkoutSessionExpiry(anchor: Date, now: Date = new Date()): { e
   return { expiresAt: quantum + 23 * HOUR_S, quantum };
 }
 
+/**
+ * The part of a Checkout idempotency key that changes when the invoice's
+ * customer link is reset. A reset ends every open Checkout page for the
+ * invoice; without this part, a Pay in the same hour would send Stripe the
+ * same request again and get the ended page back. Empty for an invoice whose
+ * link was never reset, so those keys stay byte-identical.
+ */
+export function checkoutLinkResetKeyPart(publicLinkResetAt: Date | null | undefined): string {
+  return publicLinkResetAt ? `_r${publicLinkResetAt.getTime().toString(36)}` : '';
+}
+
 // Statuses whose balance can be collected online. Mirrors the customer-portal
 // PAYABLE set (routes/portal/invoices.ts) — drafts/paid/void are excluded.
 export const PAYABLE: ReadonlySet<string> = new Set(['sent', 'partially_paid', 'overdue']);
@@ -71,9 +83,15 @@ export const BALANCE_NOT_REPRESENTABLE_MESSAGE =
  * Caller must keep this transaction open through mapping and revocation intent.
  */
 export async function checkCheckoutPublicationInTx(
-  tx: Tx, inv: Pick<typeof invoices.$inferSelect, 'id' | 'currencyCode'>, chargeMinor: number,
-): Promise<{ racedCollection: boolean; racedBalance: boolean }> {
+  tx: Tx,
+  // `publicLinkResetAt` as read when the pay request was authorized. Omit it
+  // only for a caller that does not act on the public link (racedLinkReset is
+  // then always false).
+  inv: Pick<typeof invoices.$inferSelect, 'id' | 'currencyCode'> & Partial<Pick<typeof invoices.$inferSelect, 'publicLinkResetAt'>>,
+  chargeMinor: number,
+): Promise<{ racedCollection: boolean; racedBalance: boolean; racedLinkReset: boolean }> {
   const collection = await lockInvoiceForCollection(tx, inv.id);
+  const resetMs = (d: Date | null | undefined): number | null => (d ? d.getTime() : null);
   // Same rule the producer minted with. A locked balance the currency cannot
   // express is a race too: rounding it could match a session that charges more,
   // or less, than is owed.
@@ -84,6 +102,11 @@ export async function checkCheckoutPublicationInTx(
       || collection.invoice.currencyCode !== inv.currencyCode
       || locked.kind !== 'charge'
       || locked.minor !== chargeMinor,
+    // The invoice link was reset while this request waited on Stripe: the
+    // session belongs to a link that no longer works, and must not outlive it
+    // or exchange for the link the reset issued (checkoutReturnExchange).
+    racedLinkReset: inv.publicLinkResetAt !== undefined
+      && resetMs(collection.invoice.publicLinkResetAt) !== resetMs(inv.publicLinkResetAt),
   };
 }
 
@@ -130,7 +153,17 @@ export async function createInvoicePayLink(
   invoiceId: string, actor: InvoiceActor, urls: InvoiceCheckoutUrls = {},
   // Public pay links keep issued invoices payable with billing off (spec §3.8);
   // every other caller is gated, after the access checks below.
-  opts: { billingGate?: boolean } = {},
+  //
+  // `linkResetBaseline`: the invoice's `publicLinkResetAt` as read together
+  // with the public link the request presented. When given, it is the baseline
+  // for the link-reset race instead of this function's own later read, so a
+  // reset that lands between the link check and that read cannot let the old
+  // link open a session (whose return would exchange for the new link).
+  //
+  // `returnBindingHash`: SHA-256 of the return cookie a public Pay gave the
+  // browser (checkoutReturnBinding.ts). Stored with a NEW session only; a
+  // reused session keeps the binding of the Pay that opened it.
+  opts: { billingGate?: boolean; linkResetBaseline?: Date | null; returnBindingHash?: string | null } = {},
 ): Promise<{ url: string; warning?: StripeCurrencyWarning }> {
   const [inv] = await withSystemDbAccessContext(() =>
     db.select({ ...getTableColumns(invoices), partnerName: partners.name }).from(invoices)
@@ -141,6 +174,15 @@ export async function createInvoicePayLink(
   // Site-axis guard: a site-restricted caller must not mint a pay link for an
   // out-of-site invoice. No-op for unrestricted (partner/system/portal) actors.
   requireSiteAccess(actor, inv.siteId);
+  const linkResetBaseline = opts.linkResetBaseline !== undefined ? opts.linkResetBaseline : inv.publicLinkResetAt;
+  if (opts.linkResetBaseline !== undefined
+    && (linkResetBaseline?.getTime() ?? null) !== (inv.publicLinkResetAt?.getTime() ?? null)) {
+    // The link the request presented was reset after it was checked: refuse
+    // before a session exists, and before any check that would describe the
+    // invoice (payable, payment in progress) to a link that no longer opens it.
+    // The public route answers it as a dead link.
+    throw new InvoiceServiceError('This link is invalid or has expired', 409, 'INVOICE_LINK_RESET');
+  }
   if (opts.billingGate !== false) await withSystemDbAccessContext(() => assertInvoiceBillingEnabled(inv.orgId));
   await withSystemDbAccessContext(async () => {
     await assertNoActiveCollection(db, inv.id);
@@ -261,7 +303,9 @@ export async function createInvoicePayLink(
     // within the bucket instead of erroring across one (checkoutSessionExpiry).
     // `_pd`: the request now carries a PaymentIntent description; a new key family keeps an
     // in-bucket replay of a pre-description request from failing as a parameter mismatch.
-    idempotencyKey: `inv_${inv.id}_${chargeMinor}_${chargeNow.isDeposit ? 'dep' : 'bal'}${urls.idempotencySuffix ?? ''}${capture ? `_save_${capture.id}` : ''}_e${quantum}_pd`,
+    // `_r<reset>`: a link reset ended the pages opened before it; a Pay after
+    // it must get a new page, not a replay of an ended one (checkoutLinkResetKeyPart).
+    idempotencyKey: `inv_${inv.id}_${chargeMinor}_${chargeNow.isDeposit ? 'dep' : 'bal'}${urls.idempotencySuffix ?? ''}${capture ? `_save_${capture.id}` : ''}_e${quantum}_pd${checkoutLinkResetKeyPart(linkResetBaseline)}`,
   }));
   } catch (err) {
     // Friendly mapping (spec §10): a currency the account cannot present becomes a
@@ -271,15 +315,21 @@ export async function createInvoicePayLink(
     throw err;
   }
 
-  if (!session.url) throw new InvoiceServiceError('Stripe did not return a checkout URL', 500, 'STRIPE_NO_URL');
+  if (!session.url) {
+    await expireUnreturnedCheckoutSession(stripe, session.id, 'invoiceCheckout');
+    throw new InvoiceServiceError('Stripe did not return a checkout URL', 500, 'STRIPE_NO_URL');
+  }
 
   // Fresh short context so the pending-mapping write isn't a contextless 0-row
   // no-op under forced-RLS breeze_app (#1375).
   let raced = false;
   let racedCollection = false;
   let racedBalance = false;
+  let racedLinkReset = false;
+  let connectionChanged = false;
   await withSystemDbAccessContext(async () => {
-    ({ racedCollection, racedBalance } = await checkCheckoutPublicationInTx(db, inv, chargeMinor));
+    ({ racedCollection, racedBalance, racedLinkReset } = await checkCheckoutPublicationInTx(
+      db, { ...inv, publicLinkResetAt: linkResetBaseline }, chargeMinor));
     // Serialize the final mapping insert against account replacement. If the
     // key changed during the external Checkout call, never return an orphaned
     // payment URL whose future reversals cannot be observed.
@@ -289,9 +339,7 @@ export async function createInvoicePayLink(
         eq(stripeConnectAccounts.stripeAccountId, stripeAccountId),
         eq(stripeConnectAccounts.status, 'connected'),
       )).limit(1).for('share');
-    if (!currentConnection) {
-      throw new InvoiceServiceError('Stripe connection changed while creating the payment link — please retry', 409, 'STRIPE_NOT_CONNECTED');
-    }
+    if (!currentConnection) { connectionChanged = true; return; }
     // Did a reset/void/pay record revocation intent WHILE the Stripe
     // round-trip was in flight? Read it here, but never refuse before the
     // mapping is written — a session that exists on Stripe with no mapping row
@@ -305,7 +353,7 @@ export async function createInvoicePayLink(
         eq(invoiceStripePayments.stripeObjectType, 'checkout_session'),
         eq(invoiceStripePayments.revocationState, 'revocation_requested'),
       )).limit(1);
-    raced = racedRevocation !== undefined || racedCollection || racedBalance;
+    raced = racedRevocation !== undefined || racedCollection || racedBalance || racedLinkReset;
     const [insertedMapping]=await db.insert(invoiceStripePayments).values({
       orgId: inv.orgId,
       invoiceId: inv.id,
@@ -317,6 +365,7 @@ export async function createInvoicePayLink(
       currency: inv.currencyCode,
       status: 'pending',
       providerExpiresAt: session.expires_at ? new Date(session.expires_at * 1000) : new Date(expiresAt * 1000),
+      checkoutReturnBindingHash: opts.returnBindingHash ?? null,
     }).onConflictDoNothing({target:invoiceStripePayments.stripeObjectId}).returning({invoiceId:invoiceStripePayments.invoiceId});
     if(!insertedMapping){
       const [existingMapping]=await db.select().from(invoiceStripePayments).where(eq(invoiceStripePayments.stripeObjectId,session.id)).limit(1);
@@ -331,6 +380,11 @@ export async function createInvoicePayLink(
     }
   });
 
+  if (connectionChanged) {
+    // No mapping was written, so no revocation could ever find this session: expire it now.
+    await expireUnreturnedCheckoutSession(stripe, session.id, 'invoiceCheckout');
+    throw new InvoiceServiceError('Stripe connection changed while creating the payment link — please retry', 409, 'STRIPE_NOT_CONNECTED');
+  }
   if (racedCollection) {
     throw new InvoiceServiceError('A payment is already processing', 409, 'COLLECTION_IN_PROGRESS');
   }

@@ -27,7 +27,13 @@ export const HUMAN_ONLY_TOOLS: ReadonlyMap<string, string> = new Map<string, str
   ['retract_memory', 'A person confirms or retracts memory; Wisp never does (spec §8.3). Reached through the memory page routes, never declared to chat, Helper or agents.'],
   // Wisp W07 (spec §7.5 — the sign-off for this entry).
   ['wisp_specialist_request', 'Approval carrier minted only by the Wisp coordinator under an assessment run; releasing it admits one specialist under the approver\'s authority, so it is never declared to chat, Helper or agents (Wisp spec §7.5).'],
+  // AI-run helpdesk loop W06 (#4176; Todd's sign-off for this entry given
+  // 2026-11-24, W00 "Decided" (a)).
+  ['ticket_ai_reply', 'Reply-authorisation carrier minted only by createTicketReplyIntent under the reply run; releasing it posts one customer-visible comment the database binds to this approval, so it is never declared to chat, Helper or agents (AI-run helpdesk spec §4.4).'],
 ]);
+
+/** Tools refused on every AI surface. */
+export const BLOCKED_TOOLS: ReadonlySet<string> = new Set<string>();
 
 /**
  * Tools the `ai_agent` principal may NEVER call, whatever its allowlist says.
@@ -184,6 +190,10 @@ export const AGENT_HUMAN_ONLY_TOOLS = new Set<string>([
  */
 export const AGENT_COORDINATOR_CARRIER_TOOLS: ReadonlySet<string> = new Set<string>([
   'wisp_specialist_request',
+  // AI-run helpdesk loop W06 (#4176): minted only by createTicketReplyIntent
+  // under the helpdesk ticket run's agent principal; the ticket_comments
+  // guard binds its release to one comment of exactly the approved text.
+  'ticket_ai_reply',
 ]);
 
 /**
@@ -248,6 +258,9 @@ export const AGENT_HUMAN_ONLY_ACTIONS: ReadonlyMap<string, string> = new Map<str
   ['manage_audit_baselines:create', 'An active audit baseline replaces the org\'s active one and enrols every device of that OS in the daily audit-policy collection; a user-owned release would run it as the approving human and lose the run\'s site ceiling.'],
   // Full-control W12 (#6782, W12 plan agent exposure).
   ['manage_device_software:uninstall', 'Removing an application from a customer machine is irreversible (no undo, no dry run); a person decides it.'],
+  // #14640: the release runs a removal only for a person who asked for it (aiToolsSoftwareInventory.ts, handleRemoval).
+  ['manage_software_inventory:remove', 'Removing an application uninstalls it on up to 500 devices and only runs for the person who asked for it. An organization-wide agent run can report the devices remove_preview returns, a run bound to devices reports only what it sees on them, and a person starts the removal.'],
+  ['manage_software_inventory:keep_removing_off', 'Keep removing is a setting on the organization\'s Default Blocklist and only the person who asks for it turns it off; an agent reports the application, and a person turns keep removing off.'],
   // Full-control W13 (#6783, W13 plan agent exposure; the W02-D2 manage_tags precedent).
   ['manage_device_function:set', 'A device function is an allowed execution-targeting filter: it selects dynamic-group members, which feed an agent run\'s own scope (triggers.deviceGroupIds), so a run must not set it.'],
   // Full-control W13 PR B (#6783): an agent that can run scripts must not also edit the values those scripts receive.

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SCRIPT_LANGUAGES } from '../constants';
 import type { RiskTier } from '../utils/assuranceLevel';
-import { validateRegexSafety } from './clientAiDlp';
+import { validateRegexSafety, type PatternCheckIssueParams } from './clientAiDlp';
 
 /**
  * `RiskTier` is the SAME type the assurance-floor module already exports (the
@@ -14,6 +14,30 @@ export const RISK_TIERS = ['low', 'medium', 'high', 'critical'] as const satisfi
 /** low 0 … critical 3. Comparisons against a ceiling use this, never string order. */
 export function riskTierRank(tier: RiskTier): number {
   return RISK_TIERS.indexOf(tier);
+}
+
+/**
+ * The partner's MCP unattended proposal ceiling: the highest reviewed risk tier
+ * a principal on MCP_UNATTENDED_TIER3_PRINCIPALS may run without a human
+ * approval. 'none' means every MCP proposal run needs approval. Capped at
+ * 'medium', like the reviewer lane: high and critical proposals resolve to
+ * two-person approval (aiGuardrails.ts `resolveApprovalScope`), and one
+ * operator's step-up must not stand in for the second person.
+ */
+export const MCP_UNATTENDED_PROPOSAL_CEILINGS = ['none', 'low', 'medium'] as const;
+export type McpUnattendedProposalCeiling = (typeof MCP_UNATTENDED_PROPOSAL_CEILINGS)[number];
+
+/**
+ * True when a reviewed `tier` is at or below `ceiling`. Always false for
+ * 'none', and for a tier or ceiling outside the known lists: an unknown value
+ * would rank -1 and pass every comparison, so it is refused explicitly rather
+ * than left to the DB CHECKs.
+ */
+export function riskWithinMcpUnattendedCeiling(tier: RiskTier, ceiling: McpUnattendedProposalCeiling): boolean {
+  if (ceiling === 'none' || !MCP_UNATTENDED_PROPOSAL_CEILINGS.includes(ceiling)) return false;
+  const rank = riskTierRank(tier);
+  if (rank < 0) return false;
+  return rank <= riskTierRank(ceiling);
 }
 
 export const SCRIPT_PROPOSAL_STATUSES = [
@@ -42,10 +66,17 @@ export const scriptVerificationClaimSchema = z.discriminatedUnion('kind', [
     // socket-owner verification worker three minutes later — this proposal
     // stage is self-approvable at low/medium risk tier, so schema rejection
     // is the only gate between an author and that sink.
-    regex: z.string().min(1).max(512).refine(
-      (value) => validateRegexSafety(value).ok,
-      { message: 'regex must compile and pass pattern-complexity checks' },
-    ),
+    regex: z.string().min(1).max(512).superRefine((value, ctx) => {
+      const verdict = validateRegexSafety(value);
+      if (verdict.ok) return;
+      ctx.addIssue({
+        code: 'custom',
+        message: 'regex must compile and pass pattern-complexity checks',
+        // Lets a caller tell a refusal for a spent probe budget (retryable)
+        // from a refusal of the pattern itself.
+        params: { patternCheck: verdict.reason } satisfies PatternCheckIssueParams,
+      });
+    }),
   }),
 ]);
 export type ScriptVerificationClaim = z.infer<typeof scriptVerificationClaimSchema>;

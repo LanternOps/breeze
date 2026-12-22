@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError, ActionError } from '../../lib/runAction';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
@@ -104,12 +105,20 @@ function toReportingGroups(amounts: CurrencyAmount[]): { code: string; amount: s
   return amounts.map((a) => ({ code: a.currencyCode, amount: a.amount }));
 }
 
-export default function TicketTimeBilling({ ticketId, readOnly = false, embedded = false, onTotalMinutesChange }: {
+/** `refused` (403) is an answer: this user may not read time, which says nothing
+ *  about invoicing. `failed` means that nobody knows what the totals are. */
+export type BillingReadState = 'loading' | 'read' | 'refused' | 'failed';
+
+export default function TicketTimeBilling({ ticketId, readOnly = false, embedded = false, onTotalMinutesChange, onBillingReadChange }: {
   ticketId: string;
   /** Inside a titled Details section: no own rule or heading. */
   embedded?: boolean;
-  /** Reports the logged total for the section summary once it loads. */
-  onTotalMinutesChange?: (minutes: number) => void;
+  /** Reports the logged total for the section summary; `null` while the totals
+   *  of this ticket have not been read. */
+  onTotalMinutesChange?: (minutes: number | null) => void;
+  /** Reports how the newest finished read of this ticket's totals ended;
+   *  Create invoice depends on it. */
+  onBillingReadChange?: (ticketId: string, state: BillingReadState) => void;
   /** #10073: the ticket is a merged tombstone. Every time write on it answers
    *  409 TICKET_MERGED, so totals and entries stay visible and nothing that
    *  writes is offered. The host shows the reason. */
@@ -118,6 +127,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
+  // Billing summary and time entries are partner-only on the API; skip them for
+  // an organization-scope token (#13578) and render nothing.
+  const orgScope = useIsOrganizationScope();
   // #8133: Delete is offered to anyone who can write time entries; the server
   // decides per entry (own + unapproved, or a manage-all admin) and its
   // refusal message is shown.
@@ -135,11 +147,30 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const onTotalRef = useRef(onTotalMinutesChange);
   onTotalRef.current = onTotalMinutesChange;
-  const totalMinutes = summary?.time.totalMinutes;
-  useEffect(() => {
-    if (typeof totalMinutes === 'number') onTotalRef.current?.(totalMinutes);
-  }, [totalMinutes]);
+  const totalMinutes = summary?.time.totalMinutes ?? null;
+  useEffect(() => { onTotalRef.current?.(totalMinutes); }, [totalMinutes]);
   const [entries, setEntries] = useState<EntryRow[]>([]);
+  // Both time routes need time_entries:read; a ticket reader without it gets
+  // 403 and sees a note here rather than an unexplained empty block.
+  const [timeAccessDenied, setTimeAccessDenied] = useState(false);
+  // #14905: totals or entries could not be read for a reason other than a
+  // refusal. What an earlier read returned stays, marked as possibly outdated.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [billingRead, setBillingRead] = useState<BillingReadState>('loading');
+  const onBillingReadRef = useRef(onBillingReadChange);
+  onBillingReadRef.current = onBillingReadChange;
+  useEffect(() => { onBillingReadRef.current?.(ticketId, billingRead); }, [ticketId, billingRead]);
+  // The workbench swaps ticketId without remounting. Dropped during render so no
+  // frame shows the earlier ticket's money.
+  const [shownTicketId, setShownTicketId] = useState(ticketId);
+  if (shownTicketId !== ticketId) {
+    setShownTicketId(ticketId);
+    setSummary(null);
+    setEntries([]);
+    setTimeAccessDenied(false);
+    setLoadFailed(false);
+    setBillingRead('loading');
+  }
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [timerWorkTypeId, setTimerWorkTypeId] = useState<string | null | undefined>(undefined);
   const [startingTimer, setStartingTimer] = useState(false);
@@ -151,24 +182,41 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const latestTicketId = useRef(ticketId);
   latestTicketId.current = ticketId;
 
+  const loadSeq = useRef(0);
   const refresh = useCallback(async () => {
     const requested = ticketId;
+    // A mutation started on an earlier ticket asks for that ticket's totals.
+    if (orgScope || requested !== latestTicketId.current) return;
+    const seq = ++loadSeq.current;
+    const load = (url: string) =>
+      fetchWithAuth(url)
+        .then(async (r) => ({ forbidden: r.status === 403, body: r.ok ? await r.json() : null }))
+        .catch(() => ({ forbidden: false, body: null }));
     const [sumRes, listRes] = await Promise.all([
-      fetchWithAuth(`/tickets/${ticketId}/billing-summary`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-      fetchWithAuth(`/tickets/${ticketId}/time-entries?limit=5`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
+      load(`/tickets/${ticketId}/billing-summary`),
+      load(`/tickets/${ticketId}/time-entries?limit=5`),
     ]);
     // The workbench swaps this component's ticketId prop without remounting, so
     // a response for the PREVIOUSLY selected ticket can land after the switch.
     // Applying it would prefill the rate box with another org's number under
     // another org's currency (#5321 review) — drop it instead.
-    if (requested !== latestTicketId.current) return;
-    if (sumRes?.data) setSummary(sumRes.data as BillingSummary);
-    if (listRes?.data) setEntries(listRes.data as EntryRow[]);
-  }, [ticketId]);
+    if (seq !== loadSeq.current || requested !== latestTicketId.current) return;
+    const denied = sumRes.forbidden || listRes.forbidden;
+    setTimeAccessDenied(denied);
+    if (denied) {
+      setSummary(null);
+      setEntries([]);
+      setLoadFailed(false);
+      setBillingRead('refused');
+      return;
+    }
+    const summaryRead = Boolean(sumRes.body?.data);
+    const entriesRead = Array.isArray(listRes.body?.data);
+    if (summaryRead) setSummary(sumRes.body.data as BillingSummary);
+    if (entriesRead) setEntries(listRes.body.data as EntryRow[]);
+    setLoadFailed(!summaryRead || !entriesRead);
+    setBillingRead(summaryRead ? 'read' : 'failed');
+  }, [ticketId, orgScope]);
 
   useEffect(() => {
     void refresh();
@@ -230,9 +278,33 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     }
   };
 
+  if (orgScope) return null;
+
   return (
     <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-time-billing">
       {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketTimeBilling.title')}</p>}
+
+      {timeAccessDenied && (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="ticket-billing-no-access">
+          {t('ticketTimeBilling.noTimeAccess')}
+        </p>
+      )}
+
+      {loadFailed && (
+        <div className="mt-2 flex items-center gap-2 text-xs" role="alert" data-testid="ticket-billing-error">
+          <span className="text-destructive">
+            {summary || entries.length > 0 ? t('ticketTimeBilling.refreshFailed') : t('ticketTimeBilling.loadFailed')}
+          </span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="rounded-md border px-2 py-0.5 hover:bg-muted"
+            data-testid="ticket-billing-retry"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
 
       {summary && (
         <dl className="mt-2 space-y-1">

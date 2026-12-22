@@ -2,6 +2,7 @@ export { createPolicySchema, updatePolicySchema } from '../../services/delivery/
 import { z } from 'zod';
 export { escalationStepSchema, escalationStepsSchema, type EscalationStep } from '../../services/delivery/escalationSteps';
 import { NOTIFICATION_CHANNEL_TYPES } from '@breeze/shared';
+import { filterConditionGroupSchema } from '@breeze/shared/validators';
 
 // Alert Rules schemas
 export const listAlertRulesSchema = z.object({
@@ -37,6 +38,8 @@ export const bulkAlertActionSchema = z.object({
 // Alerts schemas
 export const ALERT_STATUS_VALUES = ['active', 'acknowledged', 'resolved', 'suppressed', 'dismissed'] as const;
 export type AlertStatusValue = (typeof ALERT_STATUS_VALUES)[number];
+export const ALERT_SEVERITY_VALUES = ['critical', 'high', 'medium', 'low', 'info'] as const;
+export type AlertSeverityValue = (typeof ALERT_SEVERITY_VALUES)[number];
 
 export const listAlertsSchema = z.object({
   page: z.string().optional(),
@@ -51,8 +54,41 @@ export const listAlertsSchema = z.object({
       { message: `status must be a comma-separated list of: ${ALERT_STATUS_VALUES.join(', ')}` }
     )
     .optional(),
-  severity: z.enum(['critical', 'high', 'medium', 'low', 'info']).optional(),
+  // Single severity or comma-separated list (the Alerts page's `#severity=a,b`).
+  severity: z
+    .string()
+    .refine(
+      (v) => v.split(',').every((s) => (ALERT_SEVERITY_VALUES as readonly string[]).includes(s)),
+      { message: `severity must be a comma-separated list of: ${ALERT_SEVERITY_VALUES.join(', ')}` }
+    )
+    .optional(),
   deviceId: z.string().guid().optional(),
+  // #14520 — only alerts owned by this site (topology site, else the device's
+  // site). Checked against the caller's site allowlist and read in the
+  // request's DB context before it filters.
+  siteId: z.string().guid().optional(),
+  // #12324 — the Alerts page's advanced device filter, as URL-encoded JSON
+  // (the same condition tree `POST /filters/preview` takes). Sent as
+  // conditions, not resolved device ids: an id list for a large fleet does not
+  // fit in a query string. Resolved in the route under the caller's org and
+  // site scope, then applied before the page limit.
+  deviceFilter: z
+    .string()
+    .max(8000)
+    .transform((raw, ctx) => {
+      try {
+        return JSON.parse(raw) as unknown;
+      } catch {
+        ctx.addIssue({ code: 'custom', message: 'deviceFilter must be JSON' });
+        return z.NEVER;
+      }
+    })
+    .pipe(filterConditionGroupSchema)
+    .optional(),
+  // #12324 — case-insensitive substring over title, message and the device's
+  // hostname/display name. Applied in the query so it pages and counts with
+  // every other filter.
+  search: z.string().trim().min(1).max(200).optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   // Phase 2 wave P2-1 (alert verdicts), Task 14 — exclude alerts whose
@@ -61,6 +97,13 @@ export const listAlertsSchema = z.object({
   // NOT EXISTS in the route (see hideAiNoiseCondition in alerts.ts), not a
   // post-fetch filter, so pagination stays correct.
   hideAiNoise: z.enum(['true', 'false']).optional()
+});
+
+// GET /alerts/summary. `orgId` stays an unchecked string as before; `siteId`
+// narrows every count to one site's alerts, as on the list (#14520).
+export const alertSummaryQuerySchema = z.object({
+  orgId: z.string().optional(),
+  siteId: z.string().guid().optional()
 });
 
 export const resolveAlertSchema = z.object({
@@ -80,6 +123,16 @@ export const unsuppressAlertSchema = z.object({
 });
 
 // Notification Channels schemas
+
+// Per-channel message templates (#14411). Only these two keys exist; strict so
+// a typo is a 400 instead of a silently dropped template. An empty object
+// clears both.
+export const MAX_CHANNEL_TEMPLATE_LENGTH = 5000;
+export const channelTemplatesSchema = z.object({
+  alert_triggered: z.string().max(MAX_CHANNEL_TEMPLATE_LENGTH).optional(),
+  alert_resolved: z.string().max(MAX_CHANNEL_TEMPLATE_LENGTH).optional()
+}).strict();
+
 export const listChannelsSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
@@ -96,6 +149,7 @@ export const createChannelSchema = z.object({
   name: z.string().min(1).max(255),
   type: z.enum(NOTIFICATION_CHANNEL_TYPES),
   config: z.record(z.string(), z.unknown()), // JSONB for type-specific config
+  templates: channelTemplatesSchema.optional(),
   enabled: z.boolean().default(true),
   // Feature #4: per-channel notification throttle. null/omitted = unlimited.
   throttleMaxPerWindow: z.number().int().min(1).max(10000).nullable().optional(),
@@ -105,6 +159,7 @@ export const createChannelSchema = z.object({
 export const updateChannelSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   config: z.record(z.string(), z.unknown()).optional(),
+  templates: channelTemplatesSchema.optional(),
   enabled: z.boolean().optional(),
   throttleMaxPerWindow: z.number().int().min(1).max(10000).nullable().optional(),
   throttleWindowSeconds: z.number().int().min(60).max(86400).optional()

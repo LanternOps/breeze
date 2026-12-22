@@ -44,6 +44,7 @@ vi.mock('./AutomationForm', () => ({
 
 import AutomationEditPage from './AutomationEditPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { navigateTo } from '@/lib/navigation';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown): Response =>
@@ -74,6 +75,7 @@ async function submit() {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(navigateTo).mockReset();
   fetchMock.mockImplementation(() => Promise.resolve(json({ data: [] })));
   getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
   orgState.current.currentOrgId = 'org-2';
@@ -99,5 +101,42 @@ describe('AutomationEditPage create — org ownership (multi-org partner)', () =
     formValues.current = { ...baseValues };
     await submit();
     expect(postBody()).not.toHaveProperty('orgId');
+  });
+});
+
+describe('AutomationEditPage create — save answer warnings (#13871)', () => {
+  const WARNING = 'Device group g-1 was excluded from this execution target because its rules use device-reported fields (hostname).';
+
+  function answerCreate(created: Record<string, unknown>) {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/automations' && init?.method === 'POST') return Promise.resolve(json({ id: 'automation-9', ...created }));
+      if (url === '/groups/execution-verdicts') {
+        return Promise.resolve(json({
+          data: [{ groupId: 'g-1', execution: { source: 'refused', reason: 'refused_fields', fields: ['hostname'], causeGroupId: 'g-1', memberCount: 0 } }],
+        }));
+      }
+      return Promise.resolve(json({ data: [] }));
+    });
+  }
+
+  it('shows the group notice in place of the form instead of returning to the list', async () => {
+    formValues.current = { ...baseValues, ownerScope: 'organization', targetConfig: { type: 'groups', groupIds: ['g-1'] } };
+    answerCreate({ warnings: [WARNING] });
+    await submit();
+
+    const panel = await screen.findByTestId('automation-save-warnings');
+    expect(await screen.findByTestId('group-execution-notice-g-1')).toHaveTextContent(/will skip this group: its rule uses Hostname/);
+    expect(panel).toBeInTheDocument();
+    expect(screen.queryByTestId('fake-submit')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('returns to the list when the answer carries no warnings', async () => {
+    formValues.current = { ...baseValues, ownerScope: 'organization', targetConfig: { type: 'groups', groupIds: ['g-1'] } };
+    answerCreate({});
+    await submit();
+
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/jobs'));
+    expect(screen.queryByTestId('automation-save-warnings')).toBeNull();
   });
 });

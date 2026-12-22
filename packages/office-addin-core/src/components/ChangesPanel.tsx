@@ -103,6 +103,11 @@ export function ChangesPanel({
                       Not revertible
                     </span>
                   )}
+                  {!c.reverted && c.revertError && (
+                    <div className="mt-1 text-xs text-red-700" data-testid={`change-revert-error-${c.id}`}>
+                      {c.revertError}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

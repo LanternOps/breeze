@@ -171,6 +171,9 @@ export const SKIP_REASON_REFUSALS = {
   max_concurrent_runs: 'max_concurrent_analysis_runs',
   org_budget_exceeded: 'org_budget_exceeded',
   agent_daily_budget_exceeded: 'org_budget_exceeded',
+  // #12950 — analysis is not a capped share, so this is unreachable here;
+  // a spend refusal all the same.
+  agent_profile_daily_budget_exceeded: 'org_budget_exceeded',
   device_not_in_org: 'device_not_in_org',
   // Other profiles' volume guards. Unreachable from this path (the run is
   // admitted as `profile: 'analysis'`), but the map is total by construction.
@@ -227,6 +230,13 @@ export const SKIP_REASON_REFUSALS = {
   max_concurrent_troubleshoot_runs: 'max_concurrent_analysis_runs',
   troubleshoot_rate: 'analysis_rate',
   troubleshoot_requires_grant: 'analysis_not_available',
+  // AI-run helpdesk loop W04 (#4176) — ticket_work guards; unreachable here.
+  max_concurrent_ticket_work_runs: 'max_concurrent_analysis_runs',
+  ticket_work_rate: 'analysis_rate',
+  ticket_work_requires_ticket_device: 'analysis_not_available',
+  ticket_work_run_active: 'analysis_not_available',
+  ticket_work_ceiling: 'analysis_not_available',
+  ticket_work_device_changed: 'analysis_not_available',
 } satisfies Record<AgentRunSkipReason, AnalysisAdmissionRefusal>;
 
 /** Extra sentence for the reasons whose refusal alone would mislead. */

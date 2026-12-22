@@ -3,6 +3,10 @@ packages:
   - 'packages/*'
   - 'ee/*'
 
+# One version for packages that must not diverge across workspaces.
+catalog:
+  drizzle-orm: 0.45.4
+
 # pnpm 11+ refuses to run install scripts unless they're in this allowlist.
 # Add packages here only after confirming what their install script does:
 #   - esbuild downloads its native binary on install (required for tsup, vitest, etc.)

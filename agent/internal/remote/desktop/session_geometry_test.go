@@ -299,6 +299,14 @@ func TestOddCaptureSizeIsNotAResolutionChange(t *testing.T) {
 // fed to it to fail), and the resize is retried only after a backoff.
 func TestResolutionChangeEncoderResizeFailureBacksOff(t *testing.T) {
 	recordAnnouncements(t)
+
+	// Drive the backoff from a fake clock that only moves when the test says so,
+	// so "inside the backoff" is a fact the test sets, not a race with the runner.
+	clock := time.Unix(1_700_000_000, 0)
+	prevNow := geometryNow
+	geometryNow = func() time.Time { return clock }
+	t.Cleanup(func() { geometryNow = prevNow })
+
 	s, cap, stub, _ := newGeometryTestSession(t, 1920, 1080, "openh264")
 	stub.mu.Lock()
 	stub.dimErr = errFakeResize
@@ -325,7 +333,7 @@ func TestResolutionChangeEncoderResizeFailureBacksOff(t *testing.T) {
 	stub.mu.Lock()
 	stub.dimErr = nil
 	stub.mu.Unlock()
-	s.encoderResizeRetryAt = time.Now().Add(-time.Millisecond)
+	clock = clock.Add(encoderResizeRetryBackoff)
 	s.captureAndSendFrame(16 * time.Millisecond)
 	if w, h, _, encodes, _ := stub.snapshot(); w != 2560 || h != 1440 || encodes != 1 {
 		t.Fatalf("after the backoff: encoder %dx%d, encodes %d; want 2560x1440 and 1", w, h, encodes)
@@ -634,8 +642,72 @@ func TestEveryInputOffsetPathHoldsTheSecureDesktopRule(t *testing.T) {
 	if !strings.Contains(start, "session.applyInputOffset(capturer, ") {
 		t.Error("StartSession must set the input offset through applyInputOffset with the session's capturer")
 	}
+	if i := strings.Index(start, "session.captureOrigin = captureOrigin(capturer)"); i < 0 || i > strings.Index(start, "session.applyInputOffset(capturer, ") {
+		t.Error("StartSession must record the capture origin before setting the input offset")
+	}
 	ctl := read("session_control.go")
 	if !strings.Contains(ctl[strings.Index(ctl, "func (s *Session) switchMonitor("):], "s.applyInputOffset(newCap, index)") {
 		t.Error("switchMonitor must set the input offset through applyInputOffset with the new capturer")
+	}
+}
+
+// originCapturer is a resizingCapturer that reports where its frame sits, as
+// the X11 capturer does for the selected RandR monitor.
+type originCapturer struct {
+	resizingCapturer
+	origin image.Point
+}
+
+func (c *originCapturer) setOrigin(p image.Point) {
+	c.mu.Lock()
+	c.origin = p
+	c.mu.Unlock()
+}
+
+func (c *originCapturer) CaptureOrigin() image.Point {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.origin
+}
+
+// #13052: two same-size monitors swapping places move the X11 grab without
+// changing the frame size. The session must still run the geometry transition
+// so the input offset follows the monitor to its new origin.
+func TestSameSizeOriginChangeReappliesInputOffset(t *testing.T) {
+	announced := recordAnnouncements(t)
+	var offsets []int32
+	prev := applySessionDisplayOffset
+	applySessionDisplayOffset = func(h InputHandler, idx int, x, y *atomic.Int32) {
+		x.Store(int32(len(offsets)))
+		offsets = append(offsets, x.Load())
+	}
+	t.Cleanup(func() { applySessionDisplayOffset = prev })
+
+	s, _, stub, si := newGeometryTestSession(t, 1920, 1080, "openh264")
+	cap := &originCapturer{resizingCapturer: resizingCapturer{w: 1920, h: 1080}, origin: image.Pt(1920, 0)}
+	s.capturer = cap
+	s.displayIndex = 1
+	s.adoptCaptureSize(cap, 1920, 1080)
+	_, geoBefore := si.Epochs()
+
+	s.captureAndSendFrame(16 * time.Millisecond)
+	if len(offsets) != 0 || len(announced()) != 0 {
+		t.Fatalf("an unmoved monitor ran a transition (offsets %v, announced %v)", offsets, announced())
+	}
+
+	cap.setOrigin(image.Pt(0, 0))
+	s.captureAndSendFrame(16 * time.Millisecond)
+
+	if len(offsets) != 1 {
+		t.Fatalf("input offset re-applied %d times after a same-size swap, want 1", len(offsets))
+	}
+	if got := announced(); len(got) != 1 || got[0]["reason"] != geometryReasonOriginChange || got[0]["width"] != 1920 || got[0]["height"] != 1080 {
+		t.Fatalf("announcement = %v, want one origin_change at 1920x1080", got)
+	}
+	if _, geo := si.Epochs(); geo == geoBefore {
+		t.Fatal("geometry epoch did not move on a same-size swap")
+	}
+	if w, h, _, encodes, _ := stub.snapshot(); w != 1920 || h != 1080 || encodes != 2 {
+		t.Fatalf("encoder %dx%d encodes %d; want 1920x1080 and both frames encoded", w, h, encodes)
 	}
 }

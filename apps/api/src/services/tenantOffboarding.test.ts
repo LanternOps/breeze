@@ -157,6 +157,16 @@ vi.mock('./orgEvidenceHold', async (importActual) => ({
 
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
+const { ensureSystemErasureRequestMock, clearLapsedConfirmationsMock } = vi.hoisted(() => ({
+  ensureSystemErasureRequestMock: vi.fn(async (orgId: string, basis: string) => ({ id: `req-${orgId}-${basis}` })),
+  clearLapsedConfirmationsMock: vi.fn(async () => 0),
+}));
+
+vi.mock('./orgJobRequests', () => ({
+  ensureSystemErasureRequest: (...args: unknown[]) => ensureSystemErasureRequestMock(...(args as [string, string])),
+  clearLapsedOrgJobRequestConfirmations: () => clearLapsedConfirmationsMock(),
+}));
+
 vi.mock('../jobs/tenantErasure', () => ({
   enqueueTenantErasure: (...args: unknown[]) => enqueueTenantErasureMock(...(args as [])),
 }));
@@ -190,8 +200,8 @@ vi.mock('./tenantLifecycle', () => ({
   disconnectLiveAgentSocketsForOrgIds: vi.fn(async () => undefined),
   prepareAgentDrainForOrgIds: vi.fn(async () => ({
     enrollmentKeysInvalidated: 0,
-    agentTokensRestored: 0,
   })),
+  liftSupersededTenantSuspensionsForDrain: vi.fn(async () => ({ agentTokensRestored: 0 })),
   revokeOrganizationTenantAccess: vi.fn(async () => ({
     apiKeysRevoked: 0,
     userSessionsRevoked: 0,
@@ -248,6 +258,7 @@ import { deviceCommands, devices, organizations, partners } from '../db/schema';
 import { writeAuditEvent } from './auditEvents';
 import {
   disconnectLiveAgentSocketsForOrgIds,
+  liftSupersededTenantSuspensionsForDrain,
   prepareAgentDrainForOrgIds,
   revokeOrganizationTenantAccess,
   revokePartnerTenantAccess,
@@ -263,6 +274,8 @@ import {
   abortPartnerOffboardingAroundStatusChange,
   beginOrganizationOffboarding,
   beginPartnerOffboarding,
+  queueOrganizationOffboardingDrain,
+  queuePartnerOffboardingDrain,
   finalizeOrganizationOffboarding,
   finalizePartnerOffboarding,
   sweepOffboardingTenants,
@@ -364,6 +377,7 @@ describe('beginOrganizationOffboarding', () => {
   });
 
   it('revokes user access with the drain agent channel (tokens NOT suspended)', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]); // devices (none)
 
     await beginOrganizationOffboarding('org-1', 'user-1');
@@ -372,6 +386,7 @@ describe('beginOrganizationOffboarding', () => {
   });
 
   it('stamps offboarding_started_at only when not already set (re-entry keeps the original window)', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]); // devices
 
     await beginOrganizationOffboarding('org-1', 'user-1');
@@ -385,6 +400,7 @@ describe('beginOrganizationOffboarding', () => {
 
   it('stores the archive target and purge timestamp without hard-revoking credentials', async () => {
     const purgeAt = new Date('2027-01-24T00:00:00.000Z');
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]); // devices
 
     await beginOrganizationOffboarding('org-1', 'user-1', {
@@ -405,6 +421,7 @@ describe('beginOrganizationOffboarding', () => {
   });
 
   it('cancels other pending/sent commands, MERGES its reason into an existing device-remove uninstall, and queues a fresh row for the rest', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([{ id: 'd1' }, { id: 'd2' }]); // devices (locked FOR UPDATE)
     // d1 already has a non-terminal self_uninstall queued by device-remove —
     // this row is now co-owned rather than skipped.
@@ -442,8 +459,8 @@ describe('beginOrganizationOffboarding', () => {
         uninstallReasons: ['tenant_offboarding'],
       }),
     ]);
-    expect(result.devicesTargeted).toBe(2);
-    expect(result.uninstallsQueued).toBe(1);
+    expect(result!.devicesTargeted).toBe(2);
+    expect(result!.uninstallsQueued).toBe(1);
     // #9719 — the other pending commands are cancelled through the shared
     // helper, inside the drain transaction, so per-type hooks run.
     expect(cancelDeviceCommandsMock).toHaveBeenCalledTimes(1);
@@ -457,13 +474,14 @@ describe('beginOrganizationOffboarding', () => {
   });
 
   it('queues nothing for an org with no (non-decommissioned) devices', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]);
 
     const result = await beginOrganizationOffboarding('org-1', null);
 
     expect(insertLog).toHaveLength(0);
     expect(updatesFor(deviceCommands)).toHaveLength(0);
-    expect(result.devicesTargeted).toBe(0);
+    expect(result!.devicesTargeted).toBe(0);
   });
 });
 
@@ -474,6 +492,7 @@ describe('beginPartnerOffboarding', () => {
   });
 
   it('drains across every org under the partner', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([{ id: 'org-1' }, { id: 'org-2' }]); // orgs under partner
     queueSelect([{ id: 'd1' }]); // devices across those orgs
     queueSelect([]); // no existing uninstalls
@@ -483,7 +502,82 @@ describe('beginPartnerOffboarding', () => {
     expect(revokePartnerTenantAccess).toHaveBeenCalledWith('partner-1', { agentChannel: 'drain' });
     expect(updatesFor(partners)[0]!.values.offboardingStartedAt).toEqual(SQL_NOW);
     expect(insertLog[0]!.rows[0]).toMatchObject({ deviceId: 'd1', type: 'self_uninstall' });
-    expect(result.uninstallsQueued).toBe(1);
+    expect(result!.uninstallsQueued).toBe(1);
+  });
+});
+
+// The queue step locks the tenant row and does nothing unless the tenant is
+// offboarding: a caller whose status write committed in an earlier transaction
+// (the suspended-organization override) can otherwise queue uninstalls, and
+// lift suspensions, on a tenant a reactivation has meanwhile made active.
+describe('the offboarding drain queue step', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupWrites();
+  });
+
+  for (const status of ['active', 'suspended', 'archived']) {
+    it(`does nothing for an organization that is ${status}, not offboarding`, async () => {
+      queueSelect([{ status }]); // tenant row
+
+      const result = await queueOrganizationOffboardingDrain('org-1', 'user-1', REVOCATION_RESULT);
+
+      expect(result).toBeNull();
+      expect(selectCallLog[0]!.forUpdate).toBe(true);
+      expect(updateLog).toHaveLength(0);
+      expect(insertLog).toHaveLength(0);
+      expect(liftSupersededTenantSuspensionsForDrain).not.toHaveBeenCalled();
+      expect(selectMock).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('does nothing for an organization that is gone', async () => {
+    queueSelect([]); // tenant row (deleted or merged away)
+
+    expect(await queueOrganizationOffboardingDrain('org-1', 'user-1', REVOCATION_RESULT)).toBeNull();
+    expect(updateLog).toHaveLength(0);
+    expect(liftSupersededTenantSuspensionsForDrain).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a partner that is not offboarding', async () => {
+    queueSelect([{ status: 'active' }]); // partner row
+
+    const result = await queuePartnerOffboardingDrain('partner-1', 'user-1', REVOCATION_RESULT);
+
+    expect(result).toBeNull();
+    expect(selectCallLog[0]!.forUpdate).toBe(true);
+    expect(updateLog).toHaveLength(0);
+    expect(insertLog).toHaveLength(0);
+    expect(liftSupersededTenantSuspensionsForDrain).not.toHaveBeenCalled();
+  });
+
+  it('locks the organization row, stamps it, lifts superseded suspensions, then queues', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row
+    queueSelect([{ id: 'd1' }]); // devices (locked FOR UPDATE)
+    queueSelect([]); // no existing uninstalls
+
+    const result = await queueOrganizationOffboardingDrain('org-1', 'user-1', REVOCATION_RESULT);
+
+    expect(result?.uninstallsQueued).toBe(1);
+    expect(selectCallLog[0]!.forUpdate).toBe(true);
+    expect(JSON.stringify(selectCallLog[0]!.where)).toContain('organizations.id');
+    expect(liftSupersededTenantSuspensionsForDrain).toHaveBeenCalledWith(['org-1']);
+    const lifted = vi.mocked(liftSupersededTenantSuspensionsForDrain).mock.invocationCallOrder[0]!;
+    expect(updateMock.mock.invocationCallOrder[0]!).toBeLessThan(lifted);
+    expect(lifted).toBeLessThan(insertMock.mock.invocationCallOrder[0]!);
+  });
+
+  it('lifts superseded suspensions across every org under an offboarding partner before queueing', async () => {
+    queueSelect([{ status: 'offboarding' }]); // partner row
+    queueSelect([{ id: 'org-1' }, { id: 'org-2' }]); // orgs under partner
+    queueSelect([{ id: 'd1' }]); // devices
+    queueSelect([]); // no existing uninstalls
+
+    await queuePartnerOffboardingDrain('partner-1', 'user-1', REVOCATION_RESULT);
+
+    expect(liftSupersededTenantSuspensionsForDrain).toHaveBeenCalledWith(['org-1', 'org-2']);
+    const lifted = vi.mocked(liftSupersededTenantSuspensionsForDrain).mock.invocationCallOrder[0]!;
+    expect(lifted).toBeLessThan(insertMock.mock.invocationCallOrder[0]!);
   });
 });
 
@@ -519,6 +613,7 @@ describe('#2877 ambient request-transaction reuse', () => {
 
   it('entry runs on the ambient context when it can see the org — no fresh connection', async () => {
     getCurrentDbAccessContextMock.mockReturnValue(PARTNER_AMBIENT);
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]); // devices
 
     await beginOrganizationOffboarding('org-1', 'user-1');
@@ -549,6 +644,7 @@ describe('#2877 ambient request-transaction reuse', () => {
       accessibleOrgIds: null,
       accessiblePartnerIds: null,
     });
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([{ id: 'org-1' }]); // orgs under partner
     queueSelect([]); // devices
 
@@ -569,6 +665,7 @@ describe('#2877 ambient request-transaction reuse', () => {
       accessibleOrgIds: ['some-other-org'],
       accessiblePartnerIds: ['partner-1'],
     });
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]); // devices
 
     await beginOrganizationOffboarding('org-1', null);
@@ -580,6 +677,7 @@ describe('#2877 ambient request-transaction reuse', () => {
   });
 
   it('callers with no ambient context still get a fresh system context', async () => {
+    queueSelect([{ status: 'offboarding' }]); // tenant row, locked and re-read
     queueSelect([]); // devices
 
     await beginOrganizationOffboarding('org-1', null);
@@ -1238,6 +1336,7 @@ describe('sweepOffboardingTenants', () => {
     // Task 4 defaults: no committed-merge erasure backlog, no stuck fences,
     // and (when a case does reach the liveness check) no live BullMQ job.
     enqueueTenantErasureMock.mockResolvedValue({ id: 'tenant-erasure-org-x' });
+    ensureSystemErasureRequestMock.mockImplementation(async (orgId: string, basis: string) => ({ id: `req-${orgId}-${basis}` }));
     // PAM ownership epochs W5 (#8207): no evidence holds unless a test says so.
     findEvidenceHoldMock.mockResolvedValue(null);
     releaseEmptyEvidenceHoldsMock.mockResolvedValue([]);
@@ -1278,6 +1377,31 @@ describe('sweepOffboardingTenants', () => {
     queueSelect(archiveWarn1Candidates);
     queueSelect(archivePurgingCandidates);
   }
+
+  it('clears the typed confirmation of lapsed request records on every pass', async () => {
+    queueCandidates([], []);
+    clearLapsedConfirmationsMock.mockResolvedValueOnce(2);
+
+    const result = await sweepOffboardingTenants(NOW);
+
+    expect(clearLapsedConfirmationsMock).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ failures: 0 });
+  });
+
+  it('a failure clearing lapsed confirmations is counted and does not stop the pass', async () => {
+    queueCandidates([{ id: 'org-1', startedAt: WITHIN_WINDOW }], []);
+    queueSelect([]); // outstanding = 0
+    queueSelect([{ startedAt: WITHIN_WINDOW }]); // finalize stamp read
+    updateReturningQueue.push([{ id: 'org-1' }]); // CAS
+    queueSelect([]); // terminal
+    queueSelect([]); // outstanding (finalize)
+    queueSelect([{ status: 'churned' }]); // pre-sever re-check
+    clearLapsedConfirmationsMock.mockRejectedValueOnce(new Error('db down'));
+
+    const result = await sweepOffboardingTenants(NOW);
+
+    expect(result).toMatchObject({ orgsFinalized: 1, failures: 1 });
+  });
 
   it('finalizes an org whose fleet fully drained (before the deadline)', async () => {
     queueCandidates([{ id: 'org-1', startedAt: WITHIN_WINDOW }], []);
@@ -1360,8 +1484,8 @@ describe('sweepOffboardingTenants', () => {
     expect(severAgentCredentialsForOrgIds).not.toHaveBeenCalled();
   });
 
-  // A WS session is authorized once at upgrade and never re-checked, so the
-  // periodic re-sweep is what bounds a socket that won the entry race.
+  // A WS session is re-checked against its tenant only at its next lease;
+  // the periodic re-sweep also closes a socket that won the entry race.
   it('re-severs live agent sockets for a still-draining org each pass', async () => {
     queueCandidates([{ id: 'org-1', startedAt: WITHIN_WINDOW }], []);
     queueSelect([{ id: 'cmd-1' }]); // outstanding — stays draining
@@ -1396,11 +1520,16 @@ describe('sweepOffboardingTenants', () => {
   // #2785: the drain prep is what lifts a superseded token suspension, so the
   // repair path must run it BEFORE queueing — same order as begin*Offboarding.
   // Queue-first would leave the uninstall pending against a fleet still 401ing.
-  it('runs drain prep before queueing uninstalls when repairing an entry', async () => {
+  it('runs drain prep and the lift of superseded suspensions before queueing uninstalls when repairing an entry', async () => {
     let insertsAtPrepareTime = -1;
+    let insertsAtLiftTime = -1;
     vi.mocked(prepareAgentDrainForOrgIds).mockImplementationOnce(async () => {
       insertsAtPrepareTime = insertLog.length;
-      return { enrollmentKeysInvalidated: 0, agentTokensRestored: 0 };
+      return { enrollmentKeysInvalidated: 0 };
+    });
+    vi.mocked(liftSupersededTenantSuspensionsForDrain).mockImplementationOnce(async () => {
+      insertsAtLiftTime = insertLog.length;
+      return { agentTokensRestored: 1 };
     });
     queueCandidates([{ id: 'org-1', startedAt: null }], []);
     queueSelect([{ status: 'offboarding', startedAt: null }]); // tenant row FOR UPDATE — now also the #4022 precondition recheck
@@ -1410,8 +1539,12 @@ describe('sweepOffboardingTenants', () => {
     await sweepOffboardingTenants(NOW);
 
     expect(prepareAgentDrainForOrgIds).toHaveBeenCalledWith(['org-1']);
-    // Nothing had been queued yet when the prep (the #2785 unsuspend) ran...
+    expect(liftSupersededTenantSuspensionsForDrain).toHaveBeenCalledWith(['org-1']);
+    // Nothing had been queued yet when the prep and the #2785 unsuspend ran...
     expect(insertsAtPrepareTime).toBe(0);
+    expect(insertsAtLiftTime).toBe(0);
+    expect(vi.mocked(prepareAgentDrainForOrgIds).mock.invocationCallOrder[0]!)
+      .toBeLessThan(vi.mocked(liftSupersededTenantSuspensionsForDrain).mock.invocationCallOrder[0]!);
     // ...and the uninstall was queued after it, not skipped.
     expect(insertLog[0]!.rows[0]).toMatchObject({ deviceId: 'd1', type: 'self_uninstall' });
   });
@@ -1469,6 +1602,62 @@ describe('sweepOffboardingTenants', () => {
     expect(severAgentCredentialsForOrgIds).toHaveBeenCalledWith(['org-1']);
   });
 
+  describe('every system-initiated erasure hand-off writes a request record first', () => {
+    const expectHandOff = (orgId: string, basis: string) => {
+      expect(ensureSystemErasureRequestMock).toHaveBeenCalledWith(orgId, basis);
+      expect(enqueueTenantErasureMock).toHaveBeenCalledWith(
+        expect.objectContaining({ orgId, requestId: `req-${orgId}-${basis}` }),
+      );
+      const ensureAt = ensureSystemErasureRequestMock.mock.invocationCallOrder[0]!;
+      const enqueueAt = enqueueTenantErasureMock.mock.invocationCallOrder[0]!;
+      expect(ensureAt).toBeLessThan(enqueueAt);
+    };
+
+    it('committed merge awaiting erasure (merge_shell)', async () => {
+      queueCandidates([], [], [{ id: 'org-merged-r' }], []);
+      await sweepOffboardingTenants(NOW);
+      expectHandOff('org-merged-r', 'merge_shell');
+    });
+
+    it('unstamped merge shell stamped by the sweeper (merge_shell)', async () => {
+      queueCandidates([], [], [], [], [{ id: 'org-unstamped-r', partnerId: 'partner-1' }]);
+      executeQueue.push([{ id: 'org-unstamped-r' }]);
+      await sweepOffboardingTenants(NOW);
+      expectHandOff('org-unstamped-r', 'merge_shell');
+    });
+
+    it('released evidence-hold shell (evidence_hold_release)', async () => {
+      queueCandidates([], []);
+      releaseEmptyEvidenceHoldsMock.mockResolvedValue([
+        { loserOrgId: 'org-held-r', partnerId: 'partner-1', survivorOrgId: 'org-s', mergeEventId: 'm', reason: 'pam_evidence' },
+      ]);
+      await sweepOffboardingTenants(NOW);
+      expectHandOff('org-held-r', 'evidence_hold_release');
+    });
+
+    it('overdue archived org claimed for purge (archive_purge)', async () => {
+      queueCandidates([], [], [], [], [], [{ id: 'org-archive-r', partnerId: 'partner-1', name: 'A', purgeAt: new Date('2026-07-01T00:00:00Z') }]);
+      executeQueue.push([{ id: 'org-archive-r' }]);
+      await sweepOffboardingTenants(NOW);
+      expectHandOff('org-archive-r', 'archive_purge');
+    });
+
+    it('purging org recovered by the backstop (archive_purge)', async () => {
+      queueCandidates([], [], [], [], [], [], [], [], [{ id: 'org-purging-r' }]);
+      executeQueue.push([{ attempts: 1 }]);
+      await sweepOffboardingTenants(NOW);
+      expectHandOff('org-purging-r', 'archive_purge');
+    });
+
+    it('enqueues nothing when the request record cannot be written', async () => {
+      queueCandidates([], [], [{ id: 'org-merged-f' }], []);
+      ensureSystemErasureRequestMock.mockRejectedValueOnce(new Error('db unavailable'));
+      const result = await sweepOffboardingTenants(NOW);
+      expect(enqueueTenantErasureMock).not.toHaveBeenCalled();
+      expect(result.failures).toBe(1);
+    });
+  });
+
   describe('archive purge lifecycle', () => {
     const PURGE_AT = new Date('2026-07-25T12:00:00.000Z');
 
@@ -1484,6 +1673,7 @@ describe('sweepOffboardingTenants', () => {
 
       expect(enqueueTenantErasureMock).toHaveBeenCalledWith({
         orgId: 'org-archive-1',
+        requestId: 'req-org-archive-1-archive_purge',
         performedBy: '00000000-0000-0000-0000-000000000000',
       });
       expect(writeAuditEvent).toHaveBeenCalledWith(
@@ -1570,6 +1760,7 @@ describe('sweepOffboardingTenants', () => {
       expect(enqueueTenantErasureMock).toHaveBeenCalledTimes(2);
       expect(enqueueTenantErasureMock).toHaveBeenLastCalledWith({
         orgId: candidate.id,
+        requestId: `req-${candidate.id}-archive_purge`,
         performedBy: '00000000-0000-0000-0000-000000000000',
       });
       // Review hardening (I3): the recovery backstop owns its own counter and

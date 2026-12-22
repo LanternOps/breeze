@@ -13,6 +13,7 @@
  */
 
 import { z } from 'zod';
+import { GUARDED_COMMAND_TYPES, verifiedNetworkSchema, type VerifiedNetwork } from '@breeze/shared';
 import { CommandTypes } from './commandTypes';
 import { applyWakeRelayResult } from './wakeAttempts';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
@@ -24,7 +25,7 @@ import {
 } from './systemCleanup';
 
 import { eq, ne, and, inArray, isNull, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbTransaction } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   deviceCommands,
   deviceFilesystemCleanupRuns,
@@ -35,6 +36,7 @@ import {
   backupJobs,
 } from '../db/schema';
 import { enqueueDiscoveryResults, type DiscoveredHostResult, type DeviceAdjacency } from '../jobs/discoveryWorker';
+import type { QueueActorMeta } from '../jobs/queueSchemas';
 import { enqueueSnmpPollResults, type SnmpMetricResult } from '../jobs/snmpWorker';
 import { isRedisAvailable } from './redis';
 import { processBackupVerificationResult } from '../routes/backup/verificationService';
@@ -56,6 +58,8 @@ import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
 // websocket path accepted roughly 3x the intended budget for CJK-heavy output
 // while the REST path rejected at 1 MB. The byte-accurate one wins.
 import { commandResultSchema } from '../routes/agents/schemas';
+import { followUpAfterCommit } from './commandResultFollowUp';
+import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { evaluateScriptExitCodeAlert, type ScriptTriggerType } from './scriptExitCodeAlerts';
 import { advanceOutcomesForTerminalExecution } from './fixMemory/scriptTerminalHook';
@@ -70,7 +74,15 @@ import {
 // #5128 W3: patch installs can now be delivered days after the per-device BullMQ
 // task exited, so the agent's result must close the device out here rather than
 // through the executor's poll.
-import { handleInstallPatchesResult } from './patchJobFinalizer';
+// #14129: the same handler also records what each winget install did (outcomes,
+// broken installs); verify_packages and repair_package report outcomes too.
+import {
+  handleInstallPatchesWithOutcomes,
+  handleRepairPackageResult,
+  handleVerifyPackagesResult,
+} from './patchOutcomes/resultHandlers';
+// #8959 W2: registers the software_uninstall claim-time hold at boot (side effect only).
+import './softwareUninstallClaimHold';
 // #6354 W02: caller verification's workstation tier. Both transports reach
 // this one leaf handler; it decides nothing itself (W01 applyDecision does).
 import { handleCallerVerifyResult } from './callerVerification/workstationResult';
@@ -80,10 +92,24 @@ import { handleChatMessageResult, handleChatOpenResult } from './endpointMessagi
 import { handleExecuteContainmentResult } from './incidentContainmentResults';
 import { applyOemUpdateRelease, applyOemUpdateResult } from './oemUpdates/results';
 import { applyOemObserveResult } from './oemUpdates/observe';
+import { lockSitesForNetworkGate } from './learnedNetworks/siteLock';
+import { attemptFromRecord, verifyDiscoveryResult } from './learnedNetworks/verify';
+import { GATE_FAILURE_MESSAGES } from './learnedNetworks/messages';
 
 export type CommandResultHandlerOutcome =
   | { kind: 'pam'; classification: PamActuationResultClassification }
+  | CommandResultAfterCommit
   | void;
+
+/**
+ * Work a handler owes once the transport's transaction has COMMITTED: queue work (#12502), or the delivery of a
+ * follow-up command (#14401, `followUpAfterCommit`). The handler's transaction may
+ * hold a lock that must never wait on Redis, so the handler returns the work instead of doing it. The WebSocket
+ * transport awaits `run` after its finalize transaction commits and before it acknowledges the agent; the REST
+ * transport registers it with `runAfterDbContextCommit` once its savepoint returned 'recorded', so it starts when
+ * the request transaction commits and is dropped on a rollback. `run` never throws.
+ */
+export type CommandResultAfterCommit = { kind: 'afterCommit'; label: string; run: () => Promise<void> };
 
 export type CommandResultHandler = (params: {
   agentId: string;
@@ -117,100 +143,230 @@ export function normalizeDiscoveryHosts(hosts: DiscoveredHostResult[]): Discover
   }));
 }
 
-async function handleDiscoveryResult({ agentId, command, result, commandId }: Parameters<CommandResultHandler>[0]): Promise<void> {
+/** Learned networks (#12369): the agent's guarded refusal codes, compared as raw strings (W02c owns the list). */
+const DISCOVERY_REFUSAL_CODES = ['network_mismatch', 'network_changed'] as const;
+type DiscoveryRefusalCode = (typeof DISCOVERY_REFUSAL_CODES)[number];
+
+function discoveryRefusalCode(value: unknown): DiscoveryRefusalCode | null {
+  return (DISCOVERY_REFUSAL_CODES as readonly unknown[]).includes(value) ? (value as DiscoveryRefusalCode) : null;
+}
+
+/**
+ * The upload's `verifiedNetwork`: from the structured result, else from stdout (the REST result route may carry
+ * the body only there, index C7). Anything unreadable is `undefined`; the verifier decides what that means.
+ */
+function discoveryVerifiedNetwork(structured: unknown, stdout: string | undefined): unknown {
+  if (structured && typeof structured === 'object' && 'verifiedNetwork' in structured) {
+    const value = (structured as { verifiedNetwork?: unknown }).verifiedNetwork;
+    if (value !== undefined) return value;
+  }
+  if (!stdout) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as { verifiedNetwork?: unknown }).verifiedNetwork
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function handleDiscoveryResult({ agentId, command, result, commandId, stdout }: Parameters<CommandResultHandler>[0]): Promise<CommandResultHandlerOutcome> {
   const payload = command.payload as Record<string, unknown> | null;
   const expectedJobId = typeof payload?.jobId === 'string' ? payload.jobId : null;
-  try {
-    const discoveryData = result.result as {
-      jobId?: string;
-      hosts?: DiscoveredHostResult[];
-      hostsScanned?: number;
-      hostsDiscovered?: number;
-      adjacency?: DeviceAdjacency[];
-    } | undefined;
 
-    if (discoveryData?.hosts) {
-      if (!expectedJobId || discoveryData.jobId !== expectedJobId) {
-        console.warn(
-          `[AgentWs] Rejecting mismatched discovery result ${commandId} from agent ${agentId}: ` +
-          `sentJob=${discoveryData.jobId ?? 'none'} expected=${expectedJobId ?? 'none'}`
-        );
-        return;
-      }
-    }
+  // Learned networks (#12369): a guarded refusal records its code on the job. Only a job-backed command (the AI
+  // tool sends none) and only these two codes; every other failure keeps the behavior below.
+  const refusal = result.status === 'failed' ? discoveryRefusalCode(result.errorCode) : null;
+  if (refusal && expectedJobId) {
+    await db
+      .update(discoveryJobs)
+      .set({
+        status: 'failed',
+        completedAt: new Date(),
+        errors: { code: refusal, message: GATE_FAILURE_MESSAGES[refusal] },
+        updatedAt: new Date()
+      })
+      // A job that already finished or was cancelled keeps its outcome.
+      .where(and(eq(discoveryJobs.id, expectedJobId), inArray(discoveryJobs.status, ['scheduled', 'running'])));
+    console.warn(`[AgentWs] Discovery job ${expectedJobId} refused by agent ${agentId}'s network guard: ${refusal}`);
+    return;
+  }
 
-    if (expectedJobId && discoveryData?.hosts) {
-      // Look up the job to get orgId and siteId
-      const [job] = await db
-        .select({ orgId: discoveryJobs.orgId, siteId: discoveryJobs.siteId })
-        .from(discoveryJobs)
-        .where(eq(discoveryJobs.id, expectedJobId))
-        .limit(1);
+  const discoveryData = result.result as {
+    jobId?: string;
+    hosts?: DiscoveredHostResult[];
+    hostsScanned?: number;
+    hostsDiscovered?: number;
+    adjacency?: DeviceAdjacency[];
+    verifiedNetwork?: unknown;
+  } | undefined;
 
-      if (job && isRedisAvailable()) {
-        const normalizedHosts = normalizeDiscoveryHosts(discoveryData.hosts);
-        // Exit the held org-scoped transaction context for the Redis
-        // round-trips (#1105) — see the note on the monitor-result branch.
-        await runOutsideDbContext(() => enqueueDiscoveryResults(
-          expectedJobId,
-          job.orgId,
-          job.siteId,
-          normalizedHosts,
-          discoveryData.hostsScanned ?? 0,
-          discoveryData.hostsDiscovered ?? 0,
-          undefined,
-          discoveryData.adjacency ?? [],
-          {
-            actorType: 'agent',
-            actorId: agentId,
-            source: 'route:agentWs:script-network-scan',
-          }
-        ));
-      } else if (job) {
-        // Redis not available — mark job failed so user knows results weren't processed
-        console.warn(`[AgentWs] Redis unavailable, cannot process ${discoveryData.hosts.length} discovery hosts for job ${expectedJobId}`);
-        await db
-          .update(discoveryJobs)
-          .set({
-            status: 'failed',
-            completedAt: new Date(),
-            hostsDiscovered: discoveryData.hostsDiscovered ?? 0,
-            hostsScanned: discoveryData.hostsScanned ?? 0,
-            errors: { message: 'Results received but could not be processed: job queue unavailable' },
-            updatedAt: new Date()
-          })
-          .where(eq(discoveryJobs.id, expectedJobId));
-      } else {
-        console.warn(
-          `[AgentWs] Discovery job ${expectedJobId} not found in DB — ` +
-          `discarding ${discoveryData.hosts.length} host(s) from agent ${agentId}`
-        );
-      }
-    }
-  } catch (err) {
-    console.error(`[AgentWs] Failed to process discovery results for ${agentId}:`, err);
-    captureException(err);
-    if (expectedJobId) {
-      try {
-        await db
-          .update(discoveryJobs)
-          .set({
-            status: 'failed',
-            completedAt: new Date(),
-            errors: { message: err instanceof Error ? err.message : 'Failed to enqueue discovery results' },
-            updatedAt: new Date()
-          })
-          .where(eq(discoveryJobs.id, expectedJobId));
-      } catch (dbErr) {
-        // #3530: the job would stay 'running' with nothing recorded — neither
-        // the results nor the failure. Propagate so the transport rolls the
-        // command's terminal transition back and parks it as
-        // result_processing_failed instead of reporting it completed.
-        console.error(`[AgentWs] Additionally failed to mark discovery job ${expectedJobId} as failed:`, dbErr);
-        throw dbErr;
-      }
+  if (discoveryData?.hosts) {
+    if (!expectedJobId || discoveryData.jobId !== expectedJobId) {
+      console.warn(
+        `[AgentWs] Rejecting mismatched discovery result ${commandId} from agent ${agentId}: ` +
+        `sentJob=${discoveryData.jobId ?? 'none'} expected=${expectedJobId ?? 'none'}`
+      );
+      return;
     }
   }
+  if (!expectedJobId || !discoveryData?.hosts) return;
+
+  // Learned networks (#12369, E10): the job read, the shared site lock and the verifier run in the transport's
+  // transaction and outside any catch, so a failed query fails that transaction instead of being caught beside a
+  // later write (docs/agents/tenancy-rls.md). A rejection is terminal here: the job fails and nothing is queued.
+  const [job] = await db
+    .select({
+      orgId: discoveryJobs.orgId,
+      siteId: discoveryJobs.siteId,
+      profileId: discoveryJobs.profileId,
+      networkDispatch: discoveryJobs.networkDispatch,
+    })
+    .from(discoveryJobs)
+    .where(eq(discoveryJobs.id, expectedJobId))
+    .limit(1);
+
+  if (!job) {
+    console.warn(
+      `[AgentWs] Discovery job ${expectedJobId} not found in DB — ` +
+      `discarding ${discoveryData.hosts.length} host(s) from agent ${agentId}`
+    );
+    return;
+  }
+
+  const uploadedNetwork = discoveryVerifiedNetwork(discoveryData, stdout);
+  await lockSitesForNetworkGate([job.siteId], 'shared');
+  const outcome = await verifyDiscoveryResult({
+    orgId: job.orgId,
+    siteId: job.siteId,
+    profileId: job.profileId,
+    attempt: attemptFromRecord(job.networkDispatch),
+    verifiedNetwork: uploadedNetwork,
+  });
+  if (!outcome.ok) {
+    console.warn(`[AgentWs] Discarding unverified discovery result for job ${expectedJobId} from agent ${agentId}`);
+    await db
+      .update(discoveryJobs)
+      .set({
+        status: 'failed',
+        completedAt: new Date(),
+        errors: outcome.error,
+        updatedAt: new Date()
+      })
+      .where(and(eq(discoveryJobs.id, expectedJobId), inArray(discoveryJobs.status, ['scheduled', 'running'])));
+    return;
+  }
+  const parsedNetwork = verifiedNetworkSchema.safeParse(uploadedNetwork);
+  const verifiedNetwork = parsedNetwork.success ? parsedNetwork.data : undefined;
+
+  // #12502: the transport's transaction holds the shared site lock until it ends, so the enqueue is returned for
+  // the transport to run after that transaction commits (CommandResultAfterCommit), never awaited here.
+  const delivery: DiscoveryResultsDelivery = {
+    agentId,
+    jobId: expectedJobId,
+    orgId: job.orgId,
+    siteId: job.siteId,
+    hosts: discoveryData.hosts,
+    hostsScanned: discoveryData.hostsScanned ?? 0,
+    hostsDiscovered: discoveryData.hostsDiscovered ?? 0,
+    adjacency: discoveryData.adjacency ?? [],
+    meta: {
+      actorType: 'agent',
+      actorId: agentId,
+      source: 'route:agentWs:script-network-scan',
+    },
+    verifiedNetwork,
+    failWhileStatus: ['scheduled', 'running'],
+  };
+  return {
+    kind: 'afterCommit',
+    label: `discovery: enqueue results for job ${expectedJobId}`,
+    run: () => deliverDiscoveryResults(delivery),
+  };
+}
+
+/** An accepted discovery result, ready to enqueue once the transaction that verified it has committed. */
+export interface DiscoveryResultsDelivery {
+  agentId: string;
+  jobId: string;
+  orgId: string;
+  siteId: string;
+  hosts: DiscoveredHostResult[];
+  hostsScanned: number;
+  hostsDiscovered: number;
+  adjacency: DeviceAdjacency[];
+  meta: QueueActorMeta;
+  verifiedNetwork?: VerifiedNetwork;
+  /** A failure is written only while the job is in one of these states: a job that already left keeps its outcome. */
+  failWhileStatus: ReadonlyArray<'scheduled' | 'running'>;
+}
+
+/**
+ * Enqueues an accepted discovery result (#12502). Both result paths (the direct WebSocket branch and the persisted
+ * command result) run this only after the transaction that took the shared site lock and verified the result has
+ * committed, outside any DB context, so the lock is never held across the Redis round trip.
+ *
+ * Never throws. A failed enqueue, or a queue that is unavailable, fails the job in a fresh system context with the
+ * same messages as before, and only while the job is still in `failWhileStatus`. If that write fails too, the job
+ * stays `running` until the stale-running expiry fails it: the command result has already committed, so it can no
+ * longer be parked for resubmission (#3530).
+ */
+export async function deliverDiscoveryResults(d: DiscoveryResultsDelivery): Promise<void> {
+  if (!isRedisAvailable()) {
+    // Redis not available — mark job failed so user knows results weren't processed
+    console.warn(`[AgentWs] Redis unavailable, cannot process ${d.hosts.length} discovery hosts for job ${d.jobId}`);
+    await markDiscoveryDeliveryFailed(d, {
+      hostsDiscovered: d.hostsDiscovered,
+      hostsScanned: d.hostsScanned,
+      errors: { message: 'Results received but could not be processed: job queue unavailable' },
+    });
+    return;
+  }
+  try {
+    // Outside any context, even one a caller still holds (#1105).
+    await runOutsideDbContext(() => enqueueDiscoveryResults(
+      d.jobId,
+      d.orgId,
+      d.siteId,
+      normalizeDiscoveryHosts(d.hosts),
+      d.hostsScanned,
+      d.hostsDiscovered,
+      undefined,
+      d.adjacency,
+      d.meta,
+      d.verifiedNetwork,
+    ));
+  } catch (err) {
+    console.error(`[AgentWs] Failed to process discovery results for ${d.agentId}:`, err);
+    captureException(err, undefined, discoveryDeliveryTags(d, 'discovery_enqueue'));
+    await markDiscoveryDeliveryFailed(d, {
+      errors: { message: err instanceof Error ? err.message : 'Failed to enqueue discovery results' },
+    });
+  }
+}
+
+async function markDiscoveryDeliveryFailed(
+  d: DiscoveryResultsDelivery,
+  fields: { errors: { message: string }; hostsDiscovered?: number; hostsScanned?: number },
+): Promise<void> {
+  try {
+    // A fresh context: the transaction that verified the result has already committed.
+    await runOutsideDbContext(() => withSystemDbAccessContext(() =>
+      db
+        .update(discoveryJobs)
+        .set({ status: 'failed', completedAt: new Date(), ...fields, updatedAt: new Date() })
+        .where(and(eq(discoveryJobs.id, d.jobId), inArray(discoveryJobs.status, [...d.failWhileStatus]))),
+    'discovery.resultDelivery.markFailed'));
+  } catch (dbErr) {
+    console.error(`[AgentWs] Additionally failed to mark discovery job ${d.jobId} as failed:`, dbErr);
+    captureException(dbErr, undefined, discoveryDeliveryTags(d, 'discovery_mark_failed'));
+  }
+}
+
+/** Sentry tags that find the job from the event: after the commit, the event is the only record of a lost delivery. */
+function discoveryDeliveryTags(d: DiscoveryResultsDelivery, phase: string): Record<string, string> {
+  return { command_result_phase: phase, discovery_job_id: d.jobId, org_id: d.orgId, site_id: d.siteId, source: d.meta.source };
 }
 
 // #3530: every persistence handler below PROPAGATES its failure. Both
@@ -227,6 +383,7 @@ async function handleBackupVerificationResult({ result, stdout, commandId }: Par
     status: result.status,
     stdout,
     error: result.error,
+    errorCode: result.errorCode,
   });
 }
 
@@ -357,17 +514,30 @@ async function handleVaultSyncResult({ command, result, resolvedDeviceId, stdout
 /** Called only after the transport has bound the result to its dispatched target.
  * The update stays in the agent's org-scoped DB context; RETURNING supplies the
  * authoritative org for the log, never an agent-supplied organization id.
+ *
+ * Only the poll still pending for the device (`pollId`, the poll's command id)
+ * writes status, and the failure consumes it: a late failure of an earlier
+ * poll does not overwrite the outcome of a newer one.
  */
-export async function recordSnmpPollFailure(snmpDeviceId: string, deviceId: string, error: string): Promise<void> {
+export async function recordSnmpPollFailure(snmpDeviceId: string, deviceId: string, error: string, pollId: string): Promise<void> {
   const { snmpDevices } = await import('../db/schema');
   const lastError = redactSecretsFromOutput(error).slice(0, 500);
   const [updated] = await db.update(snmpDevices)
-    .set({ lastError, lastErrorAt: new Date(), lastStatus: 'warning' })
-    .where(eq(snmpDevices.id, snmpDeviceId))
+    .set({ lastError, lastErrorAt: new Date(), lastStatus: 'warning', pendingPollId: null })
+    .where(snmpPendingPollCondition(snmpDevices, snmpDeviceId, pollId))
     .returning({ orgId: snmpDevices.orgId });
   if (updated) {
     console.warn('[AgentWs] SNMP poll failed', { deviceId, orgId: updated.orgId, snmpDeviceId, error: lastError });
   }
+}
+
+/** The device row, while `pollId` is the poll pending for it. */
+function snmpPendingPollCondition(
+  snmpDevices: typeof import('../db/schema').snmpDevices,
+  snmpDeviceId: string,
+  pollId: string,
+) {
+  return and(eq(snmpDevices.id, snmpDeviceId), eq(snmpDevices.pendingPollId, pollId));
 }
 
 async function handleSnmpPollResult({ agentId, command, result, commandId, resolvedDeviceId }: Parameters<CommandResultHandler>[0]): Promise<void> {
@@ -388,7 +558,7 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
     return;
   }
   if (result.status !== 'completed' || snmpData?.success === false) {
-    await recordSnmpPollFailure(expectedDeviceId, resolvedDeviceId, result.error || 'SNMP poll failed');
+    await recordSnmpPollFailure(expectedDeviceId, resolvedDeviceId, result.error || 'SNMP poll failed', commandId);
     return;
   }
   if (snmpData?.deviceId && Array.isArray(snmpData.metrics)) {
@@ -396,12 +566,14 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
       const { snmpDevices } = await import('../db/schema');
       await db.update(snmpDevices)
         .set({ lastError: null, lastErrorAt: null })
-        .where(eq(snmpDevices.id, expectedDeviceId));
+        .where(snmpPendingPollCondition(snmpDevices, expectedDeviceId, commandId));
       if (snmpData.metrics.length === 0) return;
       const metrics = snmpData.metrics;
       // Exit the held org-scoped transaction context for the Redis
       // round-trips (#1105) — see the note on the monitor-result branch.
-      await runOutsideDbContext(() => enqueueSnmpPollResults(expectedDeviceId, metrics, undefined, snmpData.protocol));
+      // The command id is matched against the device's pending poll by the
+      // result worker; a result for a poll the server did not send is refused.
+      await runOutsideDbContext(() => enqueueSnmpPollResults(expectedDeviceId, metrics, commandId, snmpData.protocol));
     } else {
       // Redis not available — log warning about dropped metrics and mark status
       console.warn(`[AgentWs] Redis unavailable, dropping ${snmpData.metrics.length} SNMP metrics for device ${expectedDeviceId}`);
@@ -419,7 +591,7 @@ async function handleSnmpPollResult({ agentId, command, result, commandId, resol
           lastError: null,
           lastErrorAt: null
         })
-        .where(eq(snmpDevices.id, expectedDeviceId));
+        .where(snmpPendingPollCondition(snmpDevices, expectedDeviceId, commandId));
     }
   }
 }
@@ -1070,11 +1242,12 @@ async function handleScriptCancelResult({ commandId, result }: Parameters<Comman
  * its job lookup.
  */
 async function handleFilesystemAnalysisResult({
+  agentId,
   command,
   result,
   resolvedDeviceId,
   commandId,
-}: Parameters<CommandResultHandler>[0]): Promise<void> {
+}: Parameters<CommandResultHandler>[0]): Promise<CommandResultHandlerOutcome> {
   const { handleFilesystemAnalysisCommandResult } = await import('../routes/agents/helpers');
   const [device] = await db
     .select({ orgId: devices.orgId })
@@ -1094,8 +1267,57 @@ async function handleFilesystemAnalysisResult({
     });
     return;
   }
-  await handleFilesystemAnalysisCommandResult(command, result, device.orgId);
+  return handleFilesystemAnalysisCommandResult(command, result, device.orgId, agentId);
 }
+
+/**
+ * The agent reports each result on both transports and whichever arrives first
+ * settles the command, so both run this (#14401). It used to be inline in the
+ * REST route: a result the socket delivered first left no policy recorded.
+ */
+const handleCollectAuditPolicyResult: CommandResultHandler = async ({ result, resolvedDeviceId, stdout }) => {
+  if (result.status !== 'completed') return;
+  const { processCollectedAuditPolicyCommandResult } = await import('./auditBaselineService');
+  await processCollectedAuditPolicyCommandResult(resolvedDeviceId, stdout);
+};
+
+/**
+ * An applied baseline is verified by collecting the policy again. The row is
+ * written with the result, so a heartbeat can still claim it if the process
+ * ends before the delivery, and for the organization the agent authenticated
+ * under, so a device that has moved since gets none under its new one.
+ *
+ * Best-effort (#3530 classification): it records nothing about this result, so
+ * a failure is reported and does not fail it. Hence the savepoint.
+ */
+const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ agentId, result, resolvedDeviceId, commandId }) => {
+  if (result.status !== 'completed') return;
+  const { queueCommandForExecution } = await import('./commandQueue');
+  const expectedOrgId = getCurrentDbAccessContext()?.orgId;
+  try {
+    // Both transports run the handler in the agent's own organization context.
+    if (!expectedOrgId) throw new Error('no organization context to queue the collection for');
+    const queued = await withDbTransaction(() =>
+      queueCommandForExecution(resolvedDeviceId, CommandTypes.COLLECT_AUDIT_POLICY, {}, {
+        preferHeartbeat: false, expectedOrgId, deferDelivery: true,
+      }));
+    if (queued.command) {
+      return followUpAfterCommit({
+        label: 'commandResult.auditPolicyCollect.deliver', agentId, deliver: queued.deliver,
+      });
+    }
+    if (isTenantInactiveRefusal(queued)) {
+      // Expected while the device's organization or partner is not active.
+      console.debug(`[commandResultHandlers] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+      return;
+    }
+    throw new Error(queued.error ?? 'unknown error');
+  } catch (err) {
+    const message = `failed to enqueue post-apply audit policy collection for ${commandId}: ${err instanceof Error ? err.message : String(err)}`;
+    console.error(`[commandResultHandlers] ${message}`);
+    captureException(new Error(message, { cause: err }));
+  }
+};
 
 /** Both transports authorize the command before invoking this registry. */
 async function handleFileDeleteResult({ command, commandId, result }: Parameters<CommandResultHandler>[0]): Promise<void> {
@@ -1321,6 +1543,8 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   [CommandTypes.OEM_UPDATE_RELEASE]: handleOemUpdateReleaseResult,
   [CommandTypes.WAKE_ON_LAN]: handleWakeOnLanResult,
   network_discovery: handleDiscoveryResult,
+  // Learned networks (#12369): the guarded scan's result runs the same handler (and its verification).
+  [GUARDED_COMMAND_TYPES.network_discovery]: handleDiscoveryResult,
   backup_verify: handleBackupVerificationResult,
   backup_test_restore: handleBackupVerificationResult,
   backup_restore: handleVmRestoreResult,
@@ -1354,9 +1578,13 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   peripheral_policy_sync_v2: handlePeripheralPolicyV2Result,
   pam_apply_v2: handlePamActuationV2Result,
   pam_cleanup_v2: handlePamActuationV2Result,
-  install_patches: handleInstallPatchesResult,
+  install_patches: handleInstallPatchesWithOutcomes,
+  verify_packages: handleVerifyPackagesResult,
+  repair_package: handleRepairPackageResult,
   system_cleanup_run: handleSystemCleanupRunResult,
   filesystem_analysis: handleFilesystemAnalysisResult,
+  [CommandTypes.COLLECT_AUDIT_POLICY]: handleCollectAuditPolicyResult,
+  [CommandTypes.APPLY_AUDIT_POLICY_BASELINE]: handleApplyAuditPolicyBaselineResult,
   file_delete: handleFileDeleteResult,
   caller_verify: handleCallerVerifyResult,
   // #8742 W02: endpoint-message deliveries follow their notify_user result.

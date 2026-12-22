@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isTextArtifactContentType, type AiRunArtifactDto } from '@breeze/shared';
 import AttachArtifactToTicket from './AttachArtifactToTicket';
 import { downloadArtifact } from '@/lib/downloadArtifact';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -36,7 +37,12 @@ export default function RunArtifactsSection({ artifacts }: { artifacts: AiRunArt
 
   return (
     <div data-testid="ai-agent-run-artifacts" className="rounded-lg border bg-card p-4">
-      <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.artifacts.title')}</h2>
+      <h2 className="text-sm font-semibold">
+        {t('aiAgentsPage.runs.detail.artifacts.title')}{' '}
+        <span className="ml-2 align-middle">
+          <MaturityBadge feature="ai_analysis_runs" />
+        </span>
+      </h2>
       <ul className="mt-3 space-y-2">
         {artifacts.map((a) => (
           <li key={a.id} data-testid={`run-artifact-row-${a.id}`} className="rounded border p-2 text-sm">

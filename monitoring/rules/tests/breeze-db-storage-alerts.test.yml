@@ -1,0 +1,451 @@
+# promtool test rules for the #11732 database storage alerts in the
+# `breeze-database-storage` group.
+#
+#   promtool test rules monitoring/rules/tests/breeze-db-storage-alerts.test.yml
+#   (CI: .github/workflows/perf-rules.yml runs it with the pinned prom/prometheus image)
+#
+# Regions are illustrative two-letter labels. The API publishes
+# breeze_db_size_bytes, breeze_db_storage_limit_bytes (from DB_STORAGE_LIMIT_GB:
+# bytes, -1 = "host", 0 = not set) and breeze_db_read_only; postgres-exporter
+# publishes pg_database_size_bytes and pg_settings_default_transaction_read_only.
+# A series without a `region` label is a single-host self-hosted stack.
+rule_files:
+  - ../breeze-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ------------------------------------------------------------------ read-only
+  # eu: the API's pool reads read-only from the start (exporter still 0).
+  # us: the exporter's flag flips at 3m; the API has not noticed yet.
+  # Single-host (no region label): the API reads read-only.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_read_only{job="breeze-api-eu",region="eu",instance="a"}'
+        values: '1x10'
+      - series: 'pg_settings_default_transaction_read_only{job="postgres-eu",region="eu"}'
+        values: '0x10'
+      - series: 'breeze_db_read_only{job="breeze-api-us",region="us",instance="b"}'
+        values: '0x10'
+      - series: 'pg_settings_default_transaction_read_only{job="postgres-us",region="us"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - alertname: BreezeDbReadOnly
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: eu
+            exp_annotations:
+              summary: "Breeze database is read-only in region eu"
+              description: "The database accepts reads but rejects every write (default_transaction_read_only = on, or a standby). A managed provider does this when storage is full. Agent check-ins, alerts and jobs are failing. Resize the database storage, then confirm writes recover; see the Database storage runbook."
+      - alertname: BreezeDbReadOnly
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: eu
+            exp_annotations:
+              summary: "Breeze database is read-only in region eu"
+              description: "The database accepts reads but rejects every write (default_transaction_read_only = on, or a standby). A managed provider does this when storage is full. Agent check-ins, alerts and jobs are failing. Resize the database storage, then confirm writes recover; see the Database storage runbook."
+          - exp_labels:
+              severity: critical
+              region: us
+            exp_annotations:
+              summary: "Breeze database is read-only in region us"
+              description: "The database accepts reads but rejects every write (default_transaction_read_only = on, or a standby). A managed provider does this when storage is full. Agent check-ins, alerts and jobs are failing. Resize the database storage, then confirm writes recover; see the Database storage runbook."
+
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_read_only{job="breeze-api",instance="api"}'
+        values: '1x5'
+    alert_rule_test:
+      - alertname: BreezeDbReadOnly
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Breeze database is read-only in this deployment"
+              description: "The database accepts reads but rejects every write (default_transaction_read_only = on, or a standby). A managed provider does this when storage is full. Agent check-ins, alerts and jobs are failing. Resize the database storage, then confirm writes recover; see the Database storage runbook."
+
+  # ------------------------------------------------------------ disk-full errors
+  # us: a worker logs one SQLSTATE 53100 at 3m; the alert clears once the 5m
+  # window no longer contains it. eu: flat.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_disk_full_errors_total{job="breeze-worker-us",region="us",instance="w"}'
+        values: '0 0 0 1 1 1 1 1 1 1 1 1'
+      - series: 'breeze_db_disk_full_errors_total{job="breeze-api-eu",region="eu",instance="a"}'
+        values: '4x11'
+    alert_rule_test:
+      - alertname: BreezeDbDiskFullErrors
+        eval_time: 4m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: us
+            exp_annotations:
+              summary: "Database writes are failing for lack of disk space in region us"
+              description: "Postgres returned SQLSTATE 53100 (disk_full, \"No space left on device\") to Breeze in the last 5 minutes. Writes are being lost. Free or add disk on the database host now; see the Database storage runbook."
+      - alertname: BreezeDbDiskFullErrors
+        eval_time: 10m
+        exp_alerts: []
+
+  # ------------------------------------------------------------------ headroom
+  # Limit 100 GiB everywhere. us 90 GiB (critical + warning), eu 75 GiB
+  # (warning), ap 50 GiB (silent), lg: size from postgres-exporter and the limit
+  # from the legacy hand-maintained recording rule, 86 GiB (critical + warning).
+  # hs: DB_STORAGE_LIMIT_GB=host (-1), never compared.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api-us",region="us",instance="a",datname="breeze"}'
+        values: '96636764160x30'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-us",region="us",instance="a"}'
+        values: '107374182400x30'
+      - series: 'breeze_db_size_bytes{job="breeze-api-eu",region="eu",instance="b",datname="breeze"}'
+        values: '80530636800x30'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-eu",region="eu",instance="b"}'
+        values: '107374182400x30'
+      - series: 'breeze_db_size_bytes{job="breeze-api-ap",region="ap",instance="c",datname="breeze"}'
+        values: '53687091200x30'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-ap",region="ap",instance="c"}'
+        values: '107374182400x30'
+      - series: 'pg_database_size_bytes{job="postgres-lg",region="lg",datname="breeze"}'
+        values: '92341796864x30'
+      - series: 'breeze_db_provisioned_storage_bytes{region="lg"}'
+        values: '107374182400x30'
+      - series: 'breeze_db_size_bytes{job="breeze-api-hs",region="hs",instance="d",datname="breeze"}'
+        values: '96636764160x30'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="d"}'
+        values: '-1x30'
+    promql_expr_test:
+      - expr: breeze:db_storage_used:ratio_region
+        eval_time: 1m
+        exp_samples:
+          - labels: 'breeze:db_storage_used:ratio_region{region="us"}'
+            value: 0.9
+          - labels: 'breeze:db_storage_used:ratio_region{region="eu"}'
+            value: 0.75
+          - labels: 'breeze:db_storage_used:ratio_region{region="ap"}'
+            value: 0.5
+          - labels: 'breeze:db_storage_used:ratio_region{region="lg"}'
+            value: 0.86
+    alert_rule_test:
+      - alertname: BreezeDbStorageHigh
+        eval_time: 10m
+        exp_alerts: []
+      - alertname: BreezeDbStorageHigh
+        eval_time: 20m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: us
+            exp_annotations:
+              summary: "Database storage is 90% used in region us"
+              description: "The Breeze database is above 70% of its storage limit. Plan a storage resize, or find what is growing (breeze:db_size_bytes:region); see the Database storage runbook."
+          - exp_labels:
+              severity: warning
+              region: eu
+            exp_annotations:
+              summary: "Database storage is 75% used in region eu"
+              description: "The Breeze database is above 70% of its storage limit. Plan a storage resize, or find what is growing (breeze:db_size_bytes:region); see the Database storage runbook."
+          - exp_labels:
+              severity: warning
+              region: lg
+            exp_annotations:
+              summary: "Database storage is 86% used in region lg"
+              description: "The Breeze database is above 70% of its storage limit. Plan a storage resize, or find what is growing (breeze:db_size_bytes:region); see the Database storage runbook."
+      - alertname: BreezeDbStorageCritical
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: us
+            exp_annotations:
+              summary: "Database storage is 90% used in region us"
+              description: "The Breeze database is above 85% of its storage limit. A managed provider switches the database to read-only when storage fills, which stops every write. Resize storage now; see the Database storage runbook."
+          - exp_labels:
+              severity: critical
+              region: lg
+            exp_annotations:
+              summary: "Database storage is 86% used in region lg"
+              description: "The Breeze database is above 85% of its storage limit. A managed provider switches the database to read-only when storage fills, which stops every write. Resize storage now; see the Database storage runbook."
+
+  # ------------------------------------------------------------- limit unknown
+  # nx: size is published but DB_STORAGE_LIMIT_GB is unset (0) -> fires after
+  # 1h. hs: "host" (-1) is an explicit choice -> silent. lg: unset on the API,
+  # but the legacy recording rule supplies the limit -> silent.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-nx",region="nx",instance="a"}'
+        values: '0x20'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="b"}'
+        values: '-1x20'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-lg",region="lg",instance="c"}'
+        values: '0x20'
+      - series: 'breeze_db_provisioned_storage_bytes{region="lg"}'
+        values: '107374182400x20'
+    alert_rule_test:
+      - alertname: BreezeDbStorageLimitUnknown
+        eval_time: 30m
+        exp_alerts: []
+      - alertname: BreezeDbStorageLimitUnknown
+        eval_time: 70m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: nx
+            exp_annotations:
+              summary: "Database storage headroom is not monitored in region nx"
+              description: "DB_STORAGE_LIMIT_GB is not set (or not a number) on the Breeze API, so no alert can fire before the database runs out of storage. Set it to the database's provisioned storage in GB, or to \"host\" when Postgres runs on a host whose disk node-exporter watches; see the Database storage runbook."
+
+  # ------------------------------------------------------------- sample stale
+  # nx: the API never completed a size sample (timestamp 0). us: one sample a
+  # minute (the value is the sample's own unix time).
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_storage_last_sample_timestamp_seconds{job="breeze-api-nx",region="nx",instance="a"}'
+        values: '0x40'
+      - series: 'breeze_db_storage_last_sample_timestamp_seconds{job="breeze-api-us",region="us",instance="b"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - alertname: BreezeDbStorageSampleStale
+        eval_time: 20m
+        exp_alerts: []
+      - alertname: BreezeDbStorageSampleStale
+        eval_time: 35m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: nx
+            exp_annotations:
+              summary: "Database size has not been sampled in region nx"
+              description: "The Breeze API has not measured the database size for over 15 minutes, so the storage headroom alerts are blind. Look for [db-storage] lines in the API log."
+
+  # -------------------------------------------------- projection (days to full)
+  # Limit 200 GiB, one sample a minute, linear growth.
+  #   a: 100 GiB +1 GiB/day -> ~100 days: silent.
+  #   b: 100 GiB +8 GiB/day -> at 3h, 101 GiB used, ~12.4 days: FullSoon.
+  #   c:  80 GiB +40 GiB/day -> at 3h, 85 GiB used, ~2.9 days: FullSoon + FullImminent.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api-a",region="a",instance="a",datname="breeze"}'
+        values: '107374182400+745654x200'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-a",region="a",instance="a"}'
+        values: '214748364800x200'
+      - series: 'breeze_db_size_bytes{job="breeze-api-b",region="b",instance="b",datname="breeze"}'
+        values: '107374182400+5965232x200'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-b",region="b",instance="b"}'
+        values: '214748364800x200'
+      - series: 'breeze_db_size_bytes{job="breeze-api-c",region="c",instance="c",datname="breeze"}'
+        values: '85899345920+29826162x200'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-c",region="c",instance="c"}'
+        values: '214748364800x200'
+    alert_rule_test:
+      - alertname: BreezeDbStorageFullSoon
+        eval_time: 3h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: b
+            exp_annotations:
+              summary: "Database storage projected full in 12.4 days in region b"
+              description: "At its growth rate over the last day the Breeze database reaches its storage limit within 14 days. Resize storage or find what is growing; see the Database storage runbook."
+          - exp_labels:
+              severity: warning
+              region: c
+            exp_annotations:
+              summary: "Database storage projected full in 2.9 days in region c"
+              description: "At its growth rate over the last day the Breeze database reaches its storage limit within 14 days. Resize storage or find what is growing; see the Database storage runbook."
+      - alertname: BreezeDbStorageFullImminent
+        eval_time: 3h
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: c
+            exp_annotations:
+              summary: "Database storage projected full in 2.9 days in region c"
+              description: "At its growth rate over the last day the Breeze database reaches its storage limit within 3 days. A managed provider then switches it to read-only. Resize storage now; see the Database storage runbook."
+
+  # ----------------------------------------------------------- growth anomaly
+  # Same shape over 27h so the 1d window is full. a grows 1 GiB/day (silent);
+  # b 8 GiB/day (fires). No limit is configured here: the growth rule needs none.
+  - interval: 10m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api-a",region="a",instance="a",datname="breeze"}'
+        values: '107374182400+7456540x162'
+      - series: 'breeze_db_size_bytes{job="breeze-api-b",region="b",instance="b",datname="breeze"}'
+        values: '107374182400+59652324x162'
+    alert_rule_test:
+      - alertname: BreezeDbGrowthAnomalous
+        eval_time: 26h
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: b
+            exp_annotations:
+              summary: "Database grew 8GiB in the last day in region b"
+              description: "The Breeze database grew more than 2 GiB in 24 hours. A growth rate is not headroom: the storage alerts (BreezeDbStorage*) fire on how close the database is to its limit. Check which tables grew and whether retention jobs are running."
+
+  # ------------------------------------------------ single host (no region label)
+  # The recording-rule chain and the "this deployment" wording without `region`:
+  # size 90 GiB of a 100 GiB limit, plus an API replica whose sampler never ran.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api",instance="api",datname="breeze"}'
+        values: '96636764160x40'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api",instance="api"}'
+        values: '107374182400x40'
+      - series: 'breeze_db_storage_last_sample_timestamp_seconds{job="breeze-api",instance="api"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: breeze:db_storage_used:ratio_region
+        eval_time: 1m
+        exp_samples:
+          - labels: 'breeze:db_storage_used:ratio_region'
+            value: 0.9
+    alert_rule_test:
+      - alertname: BreezeDbStorageCritical
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Database storage is 90% used in this deployment"
+              description: "The Breeze database is above 85% of its storage limit. A managed provider switches the database to read-only when storage fills, which stops every write. Resize storage now; see the Database storage runbook."
+      - alertname: BreezeDbStorageSampleStale
+        eval_time: 35m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Database size has not been sampled in this deployment"
+              description: "The Breeze API has not measured the database size for over 15 minutes, so the storage headroom alerts are blind. Look for [db-storage] lines in the API log."
+
+  # Single host, limit unset, no legacy rule: LimitUnknown fires.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api",instance="api"}'
+        values: '0x20'
+    alert_rule_test:
+      - alertname: BreezeDbStorageLimitUnknown
+        eval_time: 70m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Database storage headroom is not monitored in this deployment"
+              description: "DB_STORAGE_LIMIT_GB is not set (or not a number) on the Breeze API, so no alert can fire before the database runs out of storage. Set it to the database's provisioned storage in GB, or to \"host\" when Postgres runs on a host whose disk node-exporter watches; see the Database storage runbook."
+
+  # --------------------------------------------- precedence: API over fallbacks
+  # us: API says 50 GiB of 100 GiB; the exporter and the legacy rule disagree
+  # (90 GiB / 95 GiB) and must lose. hs: "host" (-1) beats a leftover legacy
+  # limit, so no ratio is computed.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api-us",region="us",instance="a",datname="breeze"}'
+        values: '53687091200x5'
+      - series: 'pg_database_size_bytes{job="postgres-us",region="us",datname="breeze"}'
+        values: '96636764160x5'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-us",region="us",instance="a"}'
+        values: '107374182400x5'
+      - series: 'breeze_db_provisioned_storage_bytes{region="us"}'
+        values: '102005473280x5'
+      - series: 'breeze_db_size_bytes{job="breeze-api-hs",region="hs",instance="b",datname="breeze"}'
+        values: '53687091200x5'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="b"}'
+        values: '-1x5'
+      - series: 'breeze_db_provisioned_storage_bytes{region="hs"}'
+        values: '60000000000x5'
+    promql_expr_test:
+      - expr: breeze:db_storage_used:ratio_region
+        eval_time: 1m
+        exp_samples:
+          - labels: 'breeze:db_storage_used:ratio_region{region="us"}'
+            value: 0.5
+
+  # ------------------------------------------------------------ disk critical
+  # a: 4% free on a data volume (fires); b: 6% (silent); a squashfs snap and a
+  # read-only mount at 0% (silent).
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sda1",mountpoint="/var/lib/postgresql",fstype="ext4"}'
+        values: '4x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/sda1",mountpoint="/var/lib/postgresql",fstype="ext4"}'
+        values: '100x10'
+      - series: 'node_filesystem_readonly{instance="db",device="/dev/sda1",mountpoint="/var/lib/postgresql",fstype="ext4"}'
+        values: '0x10'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sdb1",mountpoint="/data",fstype="xfs"}'
+        values: '6x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/sdb1",mountpoint="/data",fstype="xfs"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/loop0",mountpoint="/snap/core/1",fstype="squashfs"}'
+        values: '0x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/loop0",mountpoint="/snap/core/1",fstype="squashfs"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sdc1",mountpoint="/mnt/ro",fstype="ext4"}'
+        values: '0x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/sdc1",mountpoint="/mnt/ro",fstype="ext4"}'
+        values: '100x10'
+      - series: 'node_filesystem_readonly{instance="db",device="/dev/sdc1",mountpoint="/mnt/ro",fstype="ext4"}'
+        values: '1x10'
+    alert_rule_test:
+      - alertname: DiskSpaceCritical
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: db
+              device: /dev/sda1
+              mountpoint: /var/lib/postgresql
+              fstype: ext4
+            exp_annotations:
+              summary: "Disk almost full on /var/lib/postgresql"
+              description: "Only 4% of disk space remaining. A database on this volume stops accepting writes when it fills."
+
+  # ------------------------------------------------------- metrics absent / host
+  # api-old is scraped but predates the storage series (fires); api-new has them
+  # (silent). The hs API says "host" and Prometheus has no node-exporter series.
+  - interval: 5m
+    input_series:
+      - series: 'up{job="breeze-api-old",instance="old"}'
+        values: '1x12'
+      - series: 'up{job="breeze-api-hs",instance="new"}'
+        values: '1x12'
+      - series: 'breeze_db_storage_last_sample_timestamp_seconds{job="breeze-api-hs",region="hs",instance="new"}'
+        values: '0+300x12'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="new"}'
+        values: '-1x12'
+    alert_rule_test:
+      - alertname: BreezeDbStorageMetricsAbsent
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: breeze-api-old
+              instance: old
+            exp_annotations:
+              summary: "Breeze API old publishes no database storage metrics"
+              description: "breeze-api-old is scraped but has no breeze_db_storage_last_sample_timestamp_seconds, so the database storage alerts cannot fire for it. Upgrade the API, or check that the scrape job name matches breeze-api.*."
+      - alertname: BreezeDbStorageHostDiskUnwatched
+        eval_time: 60m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: hs
+            exp_annotations:
+              summary: "Database disk is not watched in region hs"
+              description: "DB_STORAGE_LIMIT_GB is \"host\", which relies on node-exporter's disk alerts, but Prometheus has no node_filesystem_avail_bytes series. Scrape node-exporter on the database host, or set DB_STORAGE_LIMIT_GB to the storage size in GB; see the Database storage runbook."
+
+  # host mode with node-exporter present: silent.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="new"}'
+        values: '-1x20'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sda1",mountpoint="/",fstype="ext4"}'
+        values: '50x20'
+    alert_rule_test:
+      - alertname: BreezeDbStorageHostDiskUnwatched
+        eval_time: 90m
+        exp_alerts: []

@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   pollTicketClusters: vi.fn(async (..._a: unknown[]) => ({ scanned: 0, clustersOpened: 0, clustersUpdated: 0 })),
   correlateIncidents: vi.fn(async (..._a: unknown[]) => ({ partnerIncidentsOpened: 0, updated: 0, autoClosed: 0 })),
   rollupDeviceConcerns: vi.fn(async (..._a: unknown[]) => ({ opened: 0, updated: 0, resolved: 0 })),
+  wakeSnoozedConcerns: vi.fn(async () => 0),
   enqueueAssessment: vi.fn(async (..._a: unknown[]): Promise<{ runId: string } | { skipped: string }> => ({ runId: 'r1' })),
   queueAdd: vi.fn(async (..._a: unknown[]) => ({})),
   getRepeatableJobs: vi.fn(async () => [] as Array<{ name: string; key: string }>),
@@ -116,6 +117,9 @@ vi.mock('../services/wisp/pollers', () => ({
 }));
 vi.mock('../services/wisp/incidentCorrelator', () => ({
   correlateIncidents: (...a: unknown[]) => { h.order.push('correlateIncidents'); return h.correlateIncidents(...a); },
+}));
+vi.mock('../services/wisp/concerns', () => ({
+  wakeSnoozedConcerns: () => { h.order.push('wakeSnoozedConcerns'); return h.wakeSnoozedConcerns(); },
 }));
 vi.mock('../services/wisp/concernRollup', () => ({
   rollupDeviceConcerns: (...a: unknown[]) => { h.order.push('rollupDeviceConcerns'); return h.rollupDeviceConcerns(...a); },
@@ -237,7 +241,7 @@ describe('processWakeTick', () => {
     expect(h.hasEntitlement).not.toHaveBeenCalled();
   });
 
-  it('runs the sections in order: reconcile, stop, floor, watches, check-in reconcile, trigger reconcile, stale, clusters, incidents, rollup', async () => {
+  it('runs the sections in order: reconcile, stop, floor, watches, check-in reconcile, trigger reconcile, stale, clusters, wake snoozed, incidents, rollup', async () => {
     useFixtures({
       due: [{ id: G1, partner_id: P1, current_revision_id: REV, last_floor_tick_text: null }],
       orgs: [{ id: O1, name: 'A' }],
@@ -259,6 +263,7 @@ describe('processWakeTick', () => {
       'reconcileCheckInTriggers',
       'pollStaleTickets',
       'pollTicketClusters',
+      'wakeSnoozedConcerns',
       'correlateIncidents',
       'rollupDeviceConcerns',
     ]);
@@ -623,6 +628,14 @@ describe('processWakeTick', () => {
     expect(h.pollStaleTickets).toHaveBeenCalledWith(NOW);
     expect(result.incidentsOpened).toBe(1);
     err.mockRestore();
+  });
+
+  it('a wake-snoozed failure does not stop the later sections (#12944)', async () => {
+    useFixtures({});
+    h.wakeSnoozedConcerns.mockRejectedValueOnce(new Error('wake boom'));
+    await processWakeTick(NOW);
+    expect(h.correlateIncidents).toHaveBeenCalled();
+    expect(h.rollupDeviceConcerns).toHaveBeenCalled();
   });
 
   // #11426: the same-org rollup runs after the correlator, and a failing

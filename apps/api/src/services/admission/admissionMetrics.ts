@@ -115,3 +115,13 @@ const dbSaturationResponses = counter(
 export function recordDbSaturationResponse(kind: 'pool_acquire_timeout' | 'prologue_timeout'): void {
   dbSaturationResponses.labels(kind).inc();
 }
+
+const dbStatementTimeoutResponses = counter(
+  'breeze_db_statement_timeout_responses_total',
+  'Requests answered 503 DB_STATEMENT_TIMEOUT because a statement timeout cancelled a statement in a user-facing request (its request transaction or a transaction the route opened itself): the request limit (DB_REQUEST_STATEMENT_TIMEOUT_MS) or a shorter limit the route set itself',
+  [],
+);
+
+export function recordDbStatementTimeoutResponse(): void {
+  dbStatementTimeoutResponses.inc();
+}

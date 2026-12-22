@@ -30,7 +30,7 @@ vi.mock('../db', () => ({
   },
 }));
 vi.mock('./featureConfigResolver', () => ({
-  resolveAssignmentDeviceIds: (...a: unknown[]) => resolveIdsMock(...a),
+  resolveAssignmentDeviceIdsForProtection: (...a: unknown[]) => resolveIdsMock(...a),
   resolveWakeOnLanWinnersForDevices: (...a: unknown[]) => winnersMock(...a),
 }));
 

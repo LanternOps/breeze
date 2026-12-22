@@ -6,6 +6,7 @@ import {
   getAuthenticatorPolicyState,
   type EffectiveAuthenticatorPolicy,
 } from '../../stores/authenticatorPolicy';
+import { listApproverDevices } from '../../stores/authenticator';
 import { useOrgStore } from '../../stores/orgStore';
 
 /** Long, UTC-pinned date: the platform date is a UTC instant, and a local
@@ -84,10 +85,14 @@ export function ApproverAssuranceDefaultNotice({
  * Self-loading variant for the approvals inbox. Reads the partner policy; a
  * viewer who cannot read it (403) or a load failure renders nothing — the
  * notice is advisory, and the decide path's own step-up errors still apply.
+ * A viewer who already has an approver device is not shown it; a failed device
+ * lookup keeps the notice.
  */
 export function ApproverAssuranceNotice() {
   const { currentOrgId } = useOrgStore();
   const [effective, setEffective] = useState<EffectiveAuthenticatorPolicy | null>(null);
+  // null until the lookup settles, so the notice never flashes for a registered viewer.
+  const [hasDevice, setHasDevice] = useState<boolean | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -98,12 +103,19 @@ export function ApproverAssuranceNotice() {
       .catch(() => {
         if (active) setEffective(null);
       });
+    listApproverDevices()
+      .then((devices) => {
+        if (active) setHasDevice(devices.length > 0);
+      })
+      .catch(() => {
+        if (active) setHasDevice(false); // advisory: a failed lookup keeps the notice
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  if (!effective) return null;
+  if (!effective || hasDevice !== false) return null;
   return (
     <ApproverAssuranceDefaultNotice
       effective={effective}

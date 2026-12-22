@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { optionalQueryBoolean } from '@breeze/shared';
 import { eq, and, ilike, sql, desc } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { db } from '../db';
 import { pluginCatalog, pluginInstallations, pluginLogs } from '../db/schema';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -97,6 +98,8 @@ const logsQuerySchema = z.object({
 
 // Apply auth middleware to all routes
 pluginRoutes.use('*', authMiddleware);
+// Announced for removal (breaking-changes.json). This router owns its mount.
+pluginRoutes.use('*', deprecatedRoute('plugins-endpoints'));
 
 // ============================================
 // Catalog Endpoints (authenticated user)

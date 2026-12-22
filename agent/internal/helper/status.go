@@ -3,9 +3,10 @@ package helper
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // Status represents the helper_status.yaml file written by the Breeze Helper app.
@@ -20,6 +21,18 @@ type Status struct {
 // even if chat_active is still true (covers crashes/hangs).
 const idleTimeout = 5 * time.Minute
 
+// chatting reports whether the file says a chat is active and was written
+// within idleTimeout of now. The session's user writes the file, so a time far
+// in the future counts as no chat rather than one that never ends.
+func (s *Status) chatting() bool {
+	age := time.Since(s.LastActivity)
+	return s.ChatActive && age <= idleTimeout && age >= -idleTimeout
+}
+
+// statusVersion bounds what is accepted as a version: it can reach the log and
+// the server when the installed binary's own version cannot be read.
+var statusVersion = regexp.MustCompile(`\A[0-9A-Za-z.+-]{1,64}\z`)
+
 // ReadStatus reads and parses the helper_status.yaml file.
 func ReadStatus(configPath string) (*Status, error) {
 	statusPath := statusPathFrom(configPath)
@@ -31,6 +44,9 @@ func ReadStatus(configPath string) (*Status, error) {
 	if err := yaml.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("parse helper status: %w", err)
 	}
+	if !statusVersion.MatchString(s.Version) {
+		s.Version = ""
+	}
 	return &s, nil
 }
 
@@ -38,7 +54,7 @@ func ReadStatus(configPath string) (*Status, error) {
 // Returns true (idle) when:
 //   - Status file doesn't exist or can't be read
 //   - chat_active is false
-//   - last_activity is older than idleTimeout
+//   - last_activity is more than idleTimeout away from now
 //   - PID in file doesn't match a running process
 func IsIdle(configPath string) bool {
 	status, err := ReadStatus(configPath)
@@ -46,13 +62,8 @@ func IsIdle(configPath string) bool {
 		return true // can't read = treat as idle
 	}
 
-	// If chat not active, it's idle
-	if !status.ChatActive {
-		return true
-	}
-
-	// If last activity is stale, treat as idle (crash/hang recovery)
-	if time.Since(status.LastActivity) > idleTimeout {
+	// No chat, or a stale one (crash/hang recovery)
+	if !status.chatting() {
 		return true
 	}
 

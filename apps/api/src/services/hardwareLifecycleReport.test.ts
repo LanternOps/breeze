@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Drizzle mock pattern per the breeze-testing skill / reportGenerationService
 // .manualAssets.test.ts (its `queueSelects` shape is reused verbatim): every
@@ -9,10 +9,17 @@ vi.mock('../db', () => ({
   },
 }));
 
+// The Storage section's one read is mocked separately, so the queued select
+// order above (org, devices, manual assets) is untouched.
+const { loadStoredVolumeForecasts } = vi.hoisted(() => ({
+  loadStoredVolumeForecasts: vi.fn(async (): Promise<unknown[]> => []),
+}));
+vi.mock('./hardwareLifecycleStorage', () => ({ loadStoredVolumeForecasts }));
+
 import { db } from '../db';
 import type { OrgReportExecutionAuthority } from './siteScope';
 import { generateHardwareLifecycleReport } from './hardwareLifecycleReport';
-import type { HardwareLifecycleSummary } from '@breeze/shared';
+import { buildStorageSection, type HardwareLifecycleSummary, type StoredVolumeForecast } from '@breeze/shared';
 import type { ReportResult } from './reportGenerationService';
 
 /** `ReportResult.summary` is typed as a generic `Record<string, unknown>`
@@ -328,5 +335,99 @@ describe('generateHardwareLifecycleReport', () => {
 
     expect(summaryOf(result).other).toEqual([]);
     expect(summaryOf(result).otherEquipmentCount).toBe(0);
+  });
+});
+
+describe('generateHardwareLifecycleReport: Storage section', () => {
+  const STORED: StoredVolumeForecast[] = [
+    {
+      volumeId: 'v0000000-0000-4000-8000-000000000001',
+      deviceId: 'd0000000-0000-4000-8000-000000000001',
+      deviceName: 'SRV-FILE01',
+      site: 'Main',
+      mountPoint: 'D:',
+      forecastState: 'growing',
+      paceBytesPerDay: 1e9,
+      projectedFullOn: '2026-09-20',
+      forecastUsesEstimated: false,
+      forecastComputedFor: '2026-09-07',
+      forecastTotalBytes: 256e9,
+      forecastFreeBytes: 56e9,
+    },
+    {
+      volumeId: 'v0000000-0000-4000-8000-000000000002',
+      deviceId: 'd0000000-0000-4000-8000-000000000001',
+      deviceName: 'SRV-FILE01',
+      site: 'Main',
+      mountPoint: 'E:',
+      forecastState: 'insufficient_history',
+      paceBytesPerDay: null,
+      projectedFullOn: null,
+      forecastUsesEstimated: false,
+      forecastComputedFor: '2026-09-07',
+      forecastTotalBytes: 512e9,
+      forecastFreeBytes: 400e9,
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // One second before UTC midnight: the run's day is its generatedAt's UTC day.
+    vi.useFakeTimers({ now: new Date('2026-09-07T23:59:59.000Z'), toFake: ['Date'] });
+    loadStoredVolumeForecasts.mockResolvedValue(STORED);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('builds summary.storage from the stored forecasts, counted from the run day', async () => {
+    queueSelects(ORG_ROW, [deviceRow()], []);
+    const result = await generateHardwareLifecycleReport(ORG_ID, {}, authority('unrestricted'));
+    const summary = summaryOf(result);
+    expect(summary.generatedAt).toBe('2026-09-07T23:59:59.000Z');
+    expect(summary.storage).toEqual(buildStorageSection(STORED, '2026-09-07'));
+    expect(summary.storage!.within90).toHaveLength(1);
+    expect(summary.storage!.gatheringCount).toBe(1);
+  });
+
+  it('stores only finite JSON numbers and YYYY-MM-DD days in the storage block', async () => {
+    queueSelects(ORG_ROW, [deviceRow()], []);
+    const result = await generateHardwareLifecycleReport(ORG_ID, {}, authority('unrestricted'));
+    const storage = JSON.parse(JSON.stringify(summaryOf(result).storage)) as Record<string, unknown>;
+    expect(storage.forecastsComputedFor).toBe('2026-09-07');
+    const [row] = storage.within90 as Array<Record<string, unknown>>;
+    for (const k of ['totalBytes', 'inUseBytes', 'paceBytesPerDay', 'needBytes1y', 'needBytes3y']) {
+      expect(typeof row![k]).toBe('number');
+      expect(Number.isFinite(row![k])).toBe(true);
+    }
+    expect(row!.projectedFullOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('passes the report site selection to the loader', async () => {
+    queueSelects(ORG_ROW, [deviceRow()], []);
+    await generateHardwareLifecycleReport(ORG_ID, { sites: [SITE_A] }, authority('unrestricted'));
+    expect(loadStoredVolumeForecasts).toHaveBeenCalledTimes(1);
+    expect(loadStoredVolumeForecasts).toHaveBeenCalledWith({ orgId: ORG_ID, configSiteIds: [SITE_A], restrictedSiteIds: null });
+  });
+
+  it("passes a site-restricted reader's sites to the loader", async () => {
+    queueSelects(ORG_ROW, [deviceRow()], []);
+    await generateHardwareLifecycleReport(ORG_ID, {}, authority('restricted', [SITE_A]));
+    expect(loadStoredVolumeForecasts).toHaveBeenCalledWith({ orgId: ORG_ID, configSiteIds: [], restrictedSiteIds: [SITE_A] });
+  });
+
+  it('the zero-site short-circuit stores an empty section and never calls the loader', async () => {
+    queueSelects(ORG_ROW, [deviceRow()], []);
+    const result = await generateHardwareLifecycleReport(ORG_ID, {}, authority('restricted', []));
+    expect(loadStoredVolumeForecasts).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
+    expect(summaryOf(result).storage).toEqual(buildStorageSection([], '2026-09-07'));
+    expect(summaryOf(result).storage!.forecastsComputedFor).toBeNull();
+  });
+
+  it('a loader failure fails the run (no catch around the read)', async () => {
+    queueSelects(ORG_ROW, [deviceRow()], []);
+    loadStoredVolumeForecasts.mockRejectedValueOnce(new Error('boom'));
+    await expect(generateHardwareLifecycleReport(ORG_ID, {}, authority('unrestricted'))).rejects.toThrow('boom');
   });
 });

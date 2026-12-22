@@ -93,6 +93,61 @@ describe('loginContext', () => {
     expect(urls[1]).toMatch(/\/login-context$/);
   });
 
+  // #13209: a failed lookup used to be memoized for the life of the document,
+  // so after a same-document sign-out the panel stayed stock until a hard
+  // reload. Only a successful answer may be cached.
+  it('does not cache a non-ok response: the next call fetches again', async () => {
+    const branded = {
+      branding: { logoUrl: 'https://x/logo.png', accentColor: '#112233', headline: 'Acme IT' },
+      partnerSso: null,
+    };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(jsonResponse({}, false, 429))
+      .mockResolvedValueOnce(jsonResponse(branded));
+
+    const { getLoginContext } = await import('./loginContext');
+    expect(await getLoginContext()).toEqual({ branding: null, partnerSso: null });
+    expect(await getLoginContext()).toEqual(branded);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache a thrown fetch (timeout / network): the next call fetches again', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'))
+      .mockResolvedValueOnce(jsonResponse({ branding: null, partnerSso: null }));
+
+    const { getLoginContext } = await import('./loginContext');
+    await getLoginContext('acme-msp');
+    await getLoginContext('acme-msp');
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches a successful branded answer: a later call does not fetch', async () => {
+    const branded = {
+      branding: { logoUrl: null, accentColor: '#112233', headline: 'Acme IT' },
+      partnerSso: null,
+    };
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(branded));
+
+    const { getLoginContext } = await import('./loginContext');
+    expect(await getLoginContext()).toEqual(branded);
+    expect(await getLoginContext()).toEqual(branded);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one in-flight request between concurrent callers', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ branding: null, partnerSso: null }));
+
+    const { getLoginContext } = await import('./loginContext');
+    await Promise.all([getLoginContext(), getLoginContext()]);
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('coalesces missing body fields to null', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse({}));
 

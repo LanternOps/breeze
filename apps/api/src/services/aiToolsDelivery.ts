@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
-import { notificationChannels, notificationRoutingRules, escalationPolicies } from '../db/schema';
+import { notificationRoutingRules, escalationPolicies } from '../db/schema';
 import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import type { AiTool, PreFilingVerdict } from './aiTools';
@@ -14,9 +14,9 @@ import { createPolicySchema, updatePolicySchema } from './delivery/railContracts
 import { getEscalationPolicyWithOrgCheck } from './delivery/railContracts';
 import { canManagePartnerWidePolicies, canReadPartnerWideRows, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
-import { DeliveryWriteError, assertDefaultRowPatch, escalationPolicyCompatible,
+import { DeliveryWriteError, assertChannelsWritable, assertDefaultRowPatch, escalationPolicyCompatible,
   upsertDefaultRow, type RoutingOwner } from './delivery/routingRuleWrites';
-import { railOwnershipCondition, partnerIdForOrg } from './delivery/railOwnership';
+import { partnerIdForOrg } from './delivery/railOwnership';
 import { previewDelivery } from './delivery/describeDelivery';
 import { readInheritedRails } from './delivery/inheritedRails';
 import { validatePolicyUsers } from './delivery/railContracts';
@@ -72,16 +72,22 @@ function validateDeliveryBeforeFiling(raw: Record<string, unknown>, auth: AuthCo
   if (resolved.owner.orgId === null && !canManagePartnerWidePolicies(auth)) return { ok: false, error: PARTNER_WIDE_WRITE_DENIED_MESSAGE };
   return { ok: true };
 }
-async function validateChannels(ids: string[], owner: RoutingOwner): Promise<void> {
-  const unique = [...new Set(ids)]; if (!unique.length) return;
-  const axis = owner.orgId !== null
-    ? railOwnershipCondition(notificationChannels.orgId, notificationChannels.partnerId, owner.orgId, await partnerIdForOrg(owner.orgId))
-    : and(isNull(notificationChannels.orgId), eq(notificationChannels.partnerId, owner.partnerId!));
-  const rows = await db.select({ id: notificationChannels.id }).from(notificationChannels).where(and(axis, inArray(notificationChannels.id, unique)));
-  if (rows.length !== unique.length) fail(400, 'Notification channels are not available to this owner');
-}
-async function validateRouting(data: { channelIds?: string[]; escalationPolicyId?: string | null; conditions?: unknown }, owner: RoutingOwner, auth: AuthContext): Promise<void> {
-  if (data.channelIds !== undefined) await validateChannels(data.channelIds, owner);
+/**
+ * Channel ids are judged by ONE predicate, the routes' `assertChannelsWritable`
+ * (routingRuleWrites.ts): here for routing rules, in `upsertDefaultRow` for the
+ * default row, and in `validatePolicyUsers` for escalation steps. `writerChecks`
+ * is 'in_writer' when the shared writer (upsertDefaultRow) runs it itself, with
+ * the stored row's ids kept.
+ */
+async function validateRouting(
+  data: { channelIds?: string[]; escalationPolicyId?: string | null; conditions?: unknown },
+  owner: RoutingOwner,
+  auth: AuthContext,
+  writerChecks: { keepChannelIds: readonly string[] } | 'in_writer',
+): Promise<void> {
+  if (data.channelIds !== undefined && writerChecks !== 'in_writer') {
+    await assertChannelsWritable(data.channelIds, owner, auth, { keep: writerChecks.keepChannelIds });
+  }
   if (data.escalationPolicyId && !(await escalationPolicyCompatible(data.escalationPolicyId, owner))) fail(400, 'Escalation policy is not available to this rule owner');
   if (data.conditions !== undefined && !(await canAccessRoutingSites(auth, owner, routingSiteIds(data.conditions), true))) fail(403, 'Routing rule sites are outside your permitted sites');
 }
@@ -141,14 +147,14 @@ async function execute(input: Input, auth: AuthContext): Promise<unknown> {
     const owner = resolveOwner(input, auth); assertWritable(owner, auth);
     if (input.action === 'set_default') {
       const data = upsertDefaultRowSchema.omit({ ownerScope: true }).strict().parse(input.data);
-      await validateRouting(data, owner, auth);
+      await validateRouting(data, owner, auth, 'in_writer');
       const row = await upsertDefaultRow(owner, { channelIds: data.channelIds, escalationPolicyId: data.escalationPolicyId ?? null }, auth);
       auditDeliveryWrite(auth, 'notification_routing_rule.default_upsert', 'notification_routing_rule', row,
         { channelCount: data.channelIds.length, inboxOnly: data.channelIds.length === 0 });
       return { data: row };
     }
     const data = createRoutingRuleSchema.omit({ ownerScope: true }).strict().parse(input.data);
-    await validateRouting(data, owner, auth);
+    await validateRouting(data, owner, auth, { keepChannelIds: [] });
     const [row] = await db.insert(notificationRoutingRules).values({ ...owner, name: data.name, priority: data.priority,
       conditions: data.conditions, channelIds: [...new Set(data.channelIds)], enabled: data.enabled,
       escalationPolicyId: data.escalationPolicyId ?? null, isDefault: false }).returning();
@@ -174,7 +180,7 @@ async function execute(input: Input, auth: AuthContext): Promise<unknown> {
     if (!Object.keys(data).length) fail(400, 'No updates provided');
     if (row.isDefault) assertDefaultRowPatch(data);
     else if (data.channelIds?.length === 0) fail(400, 'channelIds must contain at least one channel');
-    await validateRouting(data, owner, auth);
+    await validateRouting(data, owner, auth, { keepChannelIds: row.channelIds });
     const [updated] = await db.update(notificationRoutingRules).set({ ...data, updatedAt: new Date() })
       .where(eq(notificationRoutingRules.id, row.id)).returning();
     if (!updated) fail(404, 'Routing rule not found');
@@ -185,7 +191,6 @@ async function execute(input: Input, auth: AuthContext): Promise<unknown> {
   if (input.action === 'create_escalation') {
     const owner = resolveOwner(input, auth); assertWritable(owner, auth);
     const data = createPolicySchema.omit({ ownerScope: true, orgId: true }).strict().parse(input.data);
-    await validateChannels(data.steps.flatMap(step => step.channelIds), owner);
     await validatePolicyUsers(data.steps, owner, auth);
     const [row] = await db.insert(escalationPolicies).values({ ...owner, name: data.name, steps: data.steps }).returning();
     if (!row) throw new Error('Insert returned no row');
@@ -205,7 +210,6 @@ async function execute(input: Input, auth: AuthContext): Promise<unknown> {
   const data = updatePolicySchema.strict().parse(input.data);
   if (!Object.keys(data).length) fail(400, 'No updates provided');
   if (data.steps) {
-    await validateChannels(data.steps.flatMap(step => step.channelIds), owner);
     await validatePolicyUsers(data.steps, owner, auth, row.steps);
   }
   const [updated] = await db.update(escalationPolicies).set({ ...data, updatedAt: new Date() }).where(eq(escalationPolicies.id, row.id)).returning();

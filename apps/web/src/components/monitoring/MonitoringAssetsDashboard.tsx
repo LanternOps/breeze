@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +16,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { EmptyState } from '../shared/EmptyState';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError } from '@/lib/runAction';
@@ -79,6 +80,8 @@ type MonitoringAsset = {
   reachability?: Reachability | null;
   id: string;
   hostname: string | null;
+  /** The name entered on Add network asset (#11824). */
+  label?: string | null;
   ipAddress: string;
   assetType: string;
   lastSeenAt: string | null;
@@ -129,9 +132,15 @@ function formatInterval(seconds: number | null) {
 type Props = {
   initialAssetId?: string | null;
   onOpenChecks?: () => void;
+  /** Start on "all discovered assets", e.g. after adding an unmonitored one (#11824). */
+  showAllInitially?: boolean;
+  /** Only the assets at this site (#14512). */
+  siteId?: string;
+  /** Drops the site filter; offered when the site has nothing to show. */
+  onClearSite?: () => void;
 };
 
-export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks }: Props) {
+export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, showAllInitially = false, siteId, onClearSite }: Props) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
@@ -145,12 +154,22 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
   const [assets, setAssets] = useState<MonitoringAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(showAllInitially);
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string>();
 
+  // The site can be dropped while a read for it is in flight: only the newest
+  // read may answer, and rows read for one site never stand in for another's.
+  const readSeq = useRef(0);
+  const rowsSite = useRef(siteId);
+
   const fetchAssets = useCallback(async () => {
+    const seq = ++readSeq.current;
+    if (rowsSite.current !== siteId) {
+      rowsSite.current = siteId;
+      setAssets([]);
+    }
     // Don't fire a per-org request with no org — it 400s. The render gate above
     // shows the right non-org state (prompt / retry / spinner) in this case, so
     // bailing here must NOT leave a confident empty asset list behind.
@@ -166,17 +185,23 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
       const params = new URLSearchParams();
       if (showAll) params.set('includeUnconfigured', 'true');
       params.set('orgId', currentOrgId);
+      if (siteId) params.set('siteId', siteId);
       const qs = params.toString() ? `?${params.toString()}` : '';
       const res = await fetchWithAuth(`/monitoring/assets${qs}`);
       if (!res.ok) throw new Error(stableT('longTail.monitoring.MonitoringAssetsDashboard.errors.fetchAssets'));
       const data = await res.json();
+      if (seq !== readSeq.current) return;
       setAssets(data.data ?? []);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
-  }, [showAll, currentOrgId, stableT]);
+  }, [showAll, currentOrgId, siteId, stableT]);
+  // An action refreshes the list as it is when the action ends, not as it was when it started.
+  const refetchAssets = useRef(fetchAssets);
+  refetchAssets.current = fetchAssets;
 
   useEffect(() => {
     fetchAssets();
@@ -205,7 +230,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     setActionError(undefined);
     try {
       await patchSnmp(assetId, { isActive: nextActive });
-      await fetchAssets();
+      await refetchAssets.current();
     } catch (err) {
       if (err instanceof ActionError) return; // 401 redirects; everything else was toasted
       setActionError(t('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
@@ -219,7 +244,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     setActionError(undefined);
     try {
       await disableMonitoring(assetId);
-      await fetchAssets();
+      await refetchAssets.current();
     } catch (err) {
       if (err instanceof ActionError) return;
       setActionError(t('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
@@ -361,6 +386,28 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           </button>
         )}
       </div>
+    );
+  };
+
+  // Under a site filter an empty list is about the site, and only once a read answered.
+  const renderEmpty = () => {
+    if (!siteId) return t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets');
+    if (error) return null;
+    return (
+      <EmptyState
+        size="sm"
+        variant="plain"
+        testId="monitoring-assets-site-empty"
+        title={showAll
+          ? t('longTail.monitoring.MonitoringAssetsDashboard.emptySite.allTitle')
+          : t('longTail.monitoring.MonitoringAssetsDashboard.emptySite.monitoredTitle')}
+        description={showAll ? undefined : t('longTail.monitoring.MonitoringAssetsDashboard.emptySite.monitoredHint')}
+        action={onClearSite && (
+          <button type="button" onClick={onClearSite} className="rounded-md border px-3 text-sm font-medium hover:bg-muted">
+            {t('shared.siteScope.remove')}
+          </button>
+        )}
+      />
     );
   };
 
@@ -522,7 +569,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                 {assets.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      {t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets')}
+                      {renderEmpty()}
                     </td>
                   </tr>
                 ) : (
@@ -531,7 +578,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                       <td className="px-4 py-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">
-                            {asset.hostname || asset.ipAddress || '—'}
+                            {asset.label || asset.hostname || asset.ipAddress || '—'}
                           </p>
                         </div>
                       </td>
@@ -556,14 +603,14 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           cards={
             assets.length === 0 ? (
               <DataCard>
-                <p className="py-2 text-center text-sm text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets')}</p>
+                <div className="py-2 text-center text-sm text-muted-foreground">{renderEmpty()}</div>
               </DataCard>
             ) : (
               assets.map((asset) => (
                 <DataCard key={asset.id}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{asset.hostname || asset.ipAddress || '—'}</p>
+                      <p className="truncate font-medium">{asset.label || asset.hostname || asset.ipAddress || '—'}</p>
                     </div>
                     {renderOverallBadge(asset)}
                   </div>

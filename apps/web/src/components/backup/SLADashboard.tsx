@@ -12,11 +12,12 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import SLAConfigDialog from './SLAConfigDialog';
-import AlphaBadge from '../shared/AlphaBadge';
+import MaturityBadge from '../shared/MaturityBadge';
 import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -26,6 +27,7 @@ type SLAConfig = {
   // Field names mirror the API row (backup_sla_configs).
   rpoTargetMinutes: number;
   rtoTargetMinutes: number;
+  seedOverdueGraceDays?: number;
   targetDevices?: string[] | null;
   targetGroups?: string[] | null;
   isActive: boolean;
@@ -37,7 +39,9 @@ type SLAEvent = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
-  eventType: 'rpo' | 'rto' | 'missed';
+  deviceHostname?: string | null;
+  eventType: 'rpo' | 'rpo_breach' | 'rto' | 'rto_breach' | 'missed' | 'missed_backup';
+  notificationHeld?: boolean;
   detectedAt: string;
   resolvedAt?: string | null;
   slaConfigId?: string;
@@ -45,23 +49,36 @@ type SLAEvent = {
 
 type SLADashboardData = {
   // null when the caller's site ceiling is empty — no visible device means no
-  // compliance or RPO/RTO figure to report. Rendered via `?? 0` below.
+  // compliance or RPO/RTO figure to report. Rendered as "Not measured" below.
   compliancePercent?: number | null;
+  // Active configs that target at least one device/group, and those that
+  // target nothing (never measured, never compliant). #12335
+  activeConfigs?: number;
+  measuredConfigs?: number;
+  unscopedConfigs?: number;
   activeBreaches?: number;
   avgRpoMinutes?: number | null;
   avgRtoMinutes?: number | null;
 };
 
-const eventTypeBadge: Record<string, { label: string; className: string }> = {
-  rpo: { label: 'RPO Breach', className: 'bg-destructive/10 text-destructive' },
-  rto: { label: 'RTO Breach', className: 'bg-warning/10 text-warning' },
-  missed: { label: 'Missed Backup', className: 'bg-muted text-muted-foreground' },
-};
+const eventTypes = {
+  rpo_breach: 'rpo',
+  rto_breach: 'rto',
+  missed_backup: 'missed',
+  rpo: 'rpo',
+  rto: 'rto',
+  missed: 'missed',
+} as const;
 
 // ── Component ─────────────────────────────────────────────────────
 
 export default function SLADashboard() {
   const { t } = useTranslation('backup');
+  const eventTypeBadge = {
+    rpo: { label: t('sLADashboard.rpoBreach'), className: 'bg-destructive/10 text-destructive' },
+    rto: { label: t('sLADashboard.rtoBreach'), className: 'bg-warning/10 text-warning' },
+    missed: { label: t('sLADashboard.missedBackup'), className: 'bg-muted text-muted-foreground' },
+  };
   const [dashboard, setDashboard] = useState<SLADashboardData>({});
   const [configs, setConfigs] = useState<SLAConfig[]>([]);
   const [events, setEvents] = useState<SLAEvent[]>([]);
@@ -139,10 +156,22 @@ export default function SLADashboard() {
     if (saved) fetchData();
   }, [fetchData]);
 
-  const compliance = dashboard.compliancePercent ?? 0;
+  // null means "nothing measured": render that, never a 100% / 0 min figure (#12095).
+  const compliance = typeof dashboard.compliancePercent === 'number' ? dashboard.compliancePercent : null;
   const activeBreaches = dashboard.activeBreaches ?? 0;
-  const avgRpo = dashboard.avgRpoMinutes ?? 0;
-  const avgRto = dashboard.avgRtoMinutes ?? 0;
+  const avgRpo = typeof dashboard.avgRpoMinutes === 'number' ? dashboard.avgRpoMinutes : null;
+  const avgRto = typeof dashboard.avgRtoMinutes === 'number' ? dashboard.avgRtoMinutes : null;
+  const unscopedConfigs = dashboard.unscopedConfigs ?? 0;
+  // Explain WHY nothing is measured, only when that is certain. A site-restricted
+  // caller gets activeConfigs 0 from the API while configs exist, so the "no SLA
+  // configured" prompt also requires an empty config list.
+  const notMeasuredPrompt = compliance !== null
+    ? null
+    : (dashboard.activeConfigs ?? 0) === 0 && configs.length === 0
+      ? t('sLADashboard.noSlaConfiguredPrompt')
+      : unscopedConfigs > 0 && (dashboard.measuredConfigs ?? 0) === 0
+        ? t('sLADashboard.noTargetedConfigsPrompt')
+        : null;
 
   if (loading) {
     return (
@@ -157,7 +186,7 @@ export default function SLADashboard() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning." />
+      <MaturityBadge feature="backup_sla" variant="banner" disclaimer={"Backup SLA monitoring is in early access. RPO/RTO compliance tracking and breach alerts are functional but thresholds and detection timing may need tuning."} />
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
@@ -171,12 +200,18 @@ export default function SLADashboard() {
             <ShieldCheck className="h-4 w-4 text-success" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.compliance')}</p>
           </div>
-          <p className={cn(
-            'mt-1 text-2xl font-bold',
-            compliance >= 95 ? 'text-success' : compliance >= 80 ? 'text-warning' : 'text-destructive'
-          )}>
-            {formatPercent(compliance / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-          </p>
+          {compliance === null ? (
+            <p data-testid="sla-compliance-value" className="mt-1 text-2xl font-bold text-muted-foreground">
+              {t('sLADashboard.notMeasured')}
+            </p>
+          ) : (
+            <p data-testid="sla-compliance-value" className={cn(
+              'mt-1 text-2xl font-bold',
+              compliance >= 95 ? 'text-success' : compliance >= 80 ? 'text-warning' : 'text-destructive'
+            )}>
+              {formatPercent(compliance / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+            </p>
+          )}
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2">
@@ -192,16 +227,34 @@ export default function SLADashboard() {
             <Clock className="h-4 w-4 text-primary" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.avgRpo')}</p>
           </div>
-          <p className="mt-1 text-2xl font-bold text-foreground">{avgRpo} {t('sLADashboard.min')}</p>
+          <p data-testid="sla-avg-rpo-value" className={cn('mt-1 text-2xl font-bold', avgRpo === null ? 'text-muted-foreground' : 'text-foreground')}>
+            {avgRpo === null ? t('sLADashboard.notMeasured') : `${avgRpo} ${t('sLADashboard.min')}`}
+          </p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-primary" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.avgRto')}</p>
           </div>
-          <p className="mt-1 text-2xl font-bold text-foreground">{avgRto} {t('sLADashboard.min')}</p>
+          <p data-testid="sla-avg-rto-value" className={cn('mt-1 text-2xl font-bold', avgRto === null ? 'text-muted-foreground' : 'text-foreground')}>
+            {avgRto === null ? t('sLADashboard.notMeasured') : `${avgRto} ${t('sLADashboard.min')}`}
+          </p>
         </div>
       </div>
+
+      {notMeasuredPrompt && (
+        <p data-testid="sla-not-measured-prompt" className="text-sm text-muted-foreground">{notMeasuredPrompt}</p>
+      )}
+      {unscopedConfigs > 0 && (
+        <div
+          role="alert"
+          data-testid="sla-unscoped-warning"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{t('sLADashboard.unscopedConfigsWarning', { count: unscopedConfigs })}</span>
+        </div>
+      )}
 
       {/* SLA Configs */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -236,7 +289,13 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 font-medium text-foreground">{cfg.name}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rpoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">{cfg.targetDevices?.length ?? 0}</td>
+                    <td className="py-2.5 pr-4 text-muted-foreground">
+                      {(cfg.targetDevices?.length ?? 0) + (cfg.targetGroups?.length ?? 0) === 0
+                        ? <span className="text-warning">{t('sLADashboard.noTargets')}</span>
+                        : (cfg.targetDevices?.length ?? 0) > 0
+                          ? cfg.targetDevices!.length
+                          : `${cfg.targetGroups!.length} ${t('sLAConfigDialog.deviceGroups')}`}
+                    </td>
                     <td className="py-2.5 pr-4">
                       <button
                         type="button"
@@ -290,16 +349,29 @@ export default function SLADashboard() {
               </thead>
               <tbody>
                 {events.map((evt) => {
-                  const badge = eventTypeBadge[evt.eventType] ?? eventTypeBadge.missed;
+                  // Only an RPO breach during the first backup can have its notification held.
+                  const type = eventTypes[evt.eventType];
+                  const seeding = type === 'rpo' && evt.notificationHeld && !evt.resolvedAt;
+                  const badge = eventTypeBadge[type] ?? eventTypeBadge.missed;
                   return (
                     <tr key={evt.id} className="border-b last:border-0">
                       <td className="py-2.5 pr-4 font-medium text-foreground">
-                        {evt.deviceName ?? evt.deviceId?.slice(0, 8) ?? '--'}
+                        {evt.deviceId ? (
+                          <DeviceCell device={{ id: evt.deviceId, name: evt.deviceName ?? evt.deviceId.slice(0, 8), hostname: evt.deviceHostname }} showOrg={false} />
+                        ) : (evt.deviceName ?? '--')}
                       </td>
                       <td className="py-2.5 pr-4">
-                        <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', badge.className)}>
-                          {badge.label}
+                        <span
+                          data-testid={seeding ? 'sla-seeding' : `sla-event-${evt.eventType}`}
+                          className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', badge.className)}
+                        >
+                          {seeding ? t('sLADashboard.seeding') : badge.label}
                         </span>
+                        {seeding && (
+                          <p data-testid="sla-notification-held" className="mt-1 text-xs text-muted-foreground">
+                            {t('sLADashboard.held')}
+                          </p>
+                        )}
                       </td>
                       <td className="py-2.5 pr-4 text-muted-foreground">{formatTime(evt.detectedAt)}</td>
                       <td className="py-2.5 text-muted-foreground">

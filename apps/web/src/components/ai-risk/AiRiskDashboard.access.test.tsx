@@ -23,6 +23,8 @@ const res = (status: number, body: unknown = {}) =>
 describe('AiRiskDashboard - 403 access state (#6498)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The selected tab lives in the URL hash (#12421 W04); start every test on the default tab.
+    window.location.hash = '';
   });
 
   it('renders the access-denied state instead of empty tables when the admin reads 403', async () => {

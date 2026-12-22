@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import BackupStatusPreviewPanel from './BackupStatusPreviewPanel';
+import HardwareLifecyclePreviewPanel from './HardwareLifecyclePreviewPanel';
 import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
 import type { Report, ReportType } from './ReportsList';
 import { fetchWithAuth } from '../../stores/auth';
@@ -465,6 +466,7 @@ export default function ReportEditPage({ reportId }: ReportEditPageProps) {
       )}
 
       {isBackupStatus && <BackupStatusPreviewPanel orgId={report.orgId ?? null} config={baseConfig} />}
+      {isLifecycle && <HardwareLifecyclePreviewPanel orgId={report.orgId ?? null} config={baseConfig} />}
 
       {isThreatDetection && (
         <div className="rounded-lg border bg-card p-6 shadow-xs">

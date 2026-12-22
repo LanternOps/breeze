@@ -26,6 +26,7 @@ import { getBackupProvider } from './backupProviders/registry';
 import { compareRowKeys } from './backupHealthCursor';
 
 export type BackupJobStatus =
+  | 'checkpointed'
   | 'pending'
   | 'running'
   | 'completed'
@@ -58,6 +59,7 @@ export interface BreezeLegRow {
   deviceRole: string | null;
   deviceStatus: string;
   /** Status of the device's newest RUN (latestBackupRunOrderBy), null when it has none. */
+  seed?: BackupHealthRow['seed'];
   jobStatus: BackupJobStatus | null;
   lastSessionAt: Date | string | null;
   /** coalesce(completed_at, started_at) of the newest RESTORABLE run (D-06). */
@@ -67,6 +69,10 @@ export interface BreezeLegRow {
   totalSize: number | string | null;
   errorsCount: number | null;
   hasJobs: boolean;
+  /** Newest non-simulated test_restore verification (coalesce(completed_at,
+   *  started_at)) and its status; null when the device was never test-restored. */
+  lastTestRestoreAt: Date | string | null;
+  lastTestRestoreStatus: string | null;
 }
 
 export interface ProviderLegRow {
@@ -156,7 +162,7 @@ export function invertBackupJobStatus(
     case 'failed':
       return { jobStatuses: ['failed'], matchNoJobs: false };
     case 'in_progress':
-      return { jobStatuses: ['running', 'pending'], matchNoJobs: false };
+      return { jobStatuses: ['running', 'pending', 'checkpointed'], matchNoJobs: false };
     case 'interrupted':
       return { jobStatuses: ['cancelled'], matchNoJobs: false };
     case 'no_backups':
@@ -229,10 +235,17 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     status,
     lastSuccessAt,
     errorsCount,
+    seed: row.seed,
+    // #13546: only a STARTED job is supervised. The stale reaper fails a
+    // running job that goes quiet or stops transferring; a `pending` one
+    // (also mapped to in_progress) may be a catch-up waiting on an offline
+    // device, so it keeps the recency verdict.
+    runIsSupervised: row.jobStatus === 'running',
     now: opts.now,
   });
   return {
     key: row.key,
+    seed: row.seed ? { ...row.seed, lastCheckpointAt: toIso(row.seed.lastCheckpointAt) } : null,
     source: 'breeze',
     providerKey: null,
     providerLabel: null,
@@ -263,6 +276,8 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
     verifiedBootableAt: null,
     verifiedBootable: null,
     verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: toIso(row.lastTestRestoreAt),
+    lastTestRestoreStatus: row.lastTestRestoreStatus,
   };
 }
 
@@ -287,6 +302,7 @@ export function toProviderHealthRow(
   );
   return {
     key: row.key,
+    seed: null,
     source: 'provider',
     providerKey: row.provider,
     providerLabel: providerLabelFor(row.provider, {
@@ -321,6 +337,9 @@ export function toProviderHealthRow(
     verifiedBootableAt: toIso(row.verifiedBootableAt),
     verifiedBootable: row.verifiedBootable,
     verifiedBootableFailedChecks: row.verifiedBootableFailedChecks,
+    // A vendor row has no Breeze test restore.
+    lastTestRestoreAt: null,
+    lastTestRestoreStatus: null,
   };
 }
 

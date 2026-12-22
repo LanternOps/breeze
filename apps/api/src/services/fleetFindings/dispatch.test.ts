@@ -98,7 +98,9 @@ const h = vi.hoisted(() => {
     return [];
   });
 
+  const afterCommit: Array<{ label: string; work: () => unknown }> = [];
   return {
+    afterCommit,
     selectQueue,
     insertReturningQueue,
     updateReturningQueue,
@@ -130,6 +132,11 @@ vi.mock('../../db', () => {
   };
   dbMock.transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(dbMock);
   return {
+    // Work registered to run after the chunk's transaction commits is held
+    // here; a test commits it by running the tasks or rolls back by dropping them.
+    runAfterDbContextCommit: (label: string, work: () => unknown) => {
+      h.afterCommit.push({ label, work });
+    },
     db: dbMock,
     withDbTransaction: (fn: () => unknown) => fn(),
     withDbTransactionIfHeld: (fn: () => unknown) => fn(),
@@ -246,6 +253,20 @@ vi.mock('../sensitiveCommandPayload', () => ({
   terminalPayloadErasureSet: () => ({ payload: 'ERASE_PAYLOAD' }),
 }));
 
+// Script runs need the caller's script-run permission as well as the route's
+// device-execute gate. Granted by default; the permission tests narrow it.
+const { getUserPermissionsMock } = vi.hoisted(() => ({ getUserPermissionsMock: vi.fn() }));
+vi.mock('../permissions', () => ({
+  getUserPermissions: getUserPermissionsMock,
+  hasPermission: (perms: { permissions: Array<{ resource: string; action: string }> }, resource: string, action: string) =>
+    perms.permissions.some((p) => (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*')),
+  PERMISSIONS: { SCRIPTS_EXECUTE: { resource: 'scripts', action: 'execute' } },
+}));
+const DEVICES_EXECUTE_ONLY = { permissions: [{ resource: 'devices', action: 'execute' }] };
+const DEVICES_AND_SCRIPTS_EXECUTE = {
+  permissions: [{ resource: 'devices', action: 'execute' }, { resource: 'scripts', action: 'execute' }],
+};
+
 import {
   createRemediationRun,
   DISPATCH_ENQUEUE_FAILED_REASON,
@@ -328,6 +349,7 @@ async function expectRemediationError(promise: Promise<unknown>, status: 400 | 4
 }
 
 beforeEach(() => {
+  h.afterCommit.length = 0;
   h.selectQueue.length = 0;
   h.insertReturningQueue.length = 0;
   h.updateReturningQueue.length = 0;
@@ -345,6 +367,8 @@ beforeEach(() => {
   captureExceptionMock.mockReset();
   maintenanceGateMock.mockReset();
   maintenanceGateMock.mockResolvedValue({ suppressed: false });
+  getUserPermissionsMock.mockReset();
+  getUserPermissionsMock.mockResolvedValue(DEVICES_AND_SCRIPTS_EXECUTE);
 });
 
 /**
@@ -366,6 +390,76 @@ describe('createRemediationRun — request-shape validation', () => {
       const req: RemediateRequest = { actionKind: 'command', commandType, parameters: {} };
       await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 403);
     }
+  });
+});
+
+// #12321 — a command run's parameters become top-level payload keys of every
+// command it dispatches, so a run carrying the BitLocker-suspend key is refused
+// when it is created, before the finding is even read.
+describe('createRemediationRun — suspendBitLocker fence (#12321)', () => {
+  it.each(['reboot', 'restart_service'] as const)(
+    '400s a %s command run whose parameters carry suspendBitLocker and writes nothing',
+    async (commandType) => {
+      getFleetFindingMock.mockResolvedValue(findingDetail());
+      const req: RemediateRequest = { actionKind: 'command', commandType, parameters: { suspendBitLocker: false } };
+      await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 400);
+      expect(getFleetFindingMock).not.toHaveBeenCalled();
+      expect(h.mockInsert).not.toHaveBeenCalled();
+    },
+  );
+
+  // A script run nests its parameters under `payload.parameters`, which no
+  // restart handler reads, so a script parameter may share the name.
+  it('lets a script run whose parameters carry suspendBitLocker past the fence', async () => {
+    getFleetFindingMock.mockResolvedValue(null); // stop at the next check: finding access
+    const req: RemediateRequest = { actionKind: 'script', scriptId: SCRIPT_1, parameters: { suspendBitLocker: true } };
+    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 403);
+    expect(getFleetFindingMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createRemediationRun — script-run permission', () => {
+  it('403s a script run for a caller who can execute on devices but cannot run scripts, and writes nothing', async () => {
+    getUserPermissionsMock.mockResolvedValue(DEVICES_EXECUTE_ONLY);
+    getFleetFindingMock.mockResolvedValue(findingDetail());
+    h.selectQueue.push([{ id: SCRIPT_1, orgId: ORG_1 }]);
+
+    const req: RemediateRequest = { actionKind: 'script', scriptId: SCRIPT_1, parameters: {} };
+    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 403);
+    expect(h.mockInsert).not.toHaveBeenCalled();
+    expect(getUserPermissionsMock).toHaveBeenCalledWith(USER_ID, expect.objectContaining({ orgId: ORG_1, scope: 'organization' }));
+  });
+
+  it('403s a script run when the caller has no resolvable role', async () => {
+    getUserPermissionsMock.mockResolvedValue(null);
+    getFleetFindingMock.mockResolvedValue(findingDetail());
+    h.selectQueue.push([{ id: SCRIPT_1, orgId: ORG_1 }]);
+
+    const req: RemediateRequest = { actionKind: 'script', scriptId: SCRIPT_1, parameters: {} };
+    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 403);
+    expect(h.mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('creates the script run for a caller holding both permissions', async () => {
+    getFleetFindingMock.mockResolvedValue(findingDetail({ orgId: ORG_1 }));
+    h.selectQueue.push([{ id: SCRIPT_1, orgId: ORG_1 }]);
+    h.selectQueue.push([]);
+    h.insertReturningQueue.push([{ id: RUN_1 }]);
+
+    const req: RemediateRequest = { actionKind: 'script', scriptId: SCRIPT_1, parameters: {} };
+    const result = await createRemediationRun(makeAuth(), FINDING_1, req);
+    expect(result.runId).toBe(RUN_1);
+  });
+
+  it('does not ask for the script-run permission on a command run', async () => {
+    getUserPermissionsMock.mockResolvedValue(DEVICES_EXECUTE_ONLY);
+    getFleetFindingMock.mockResolvedValue(findingDetail({ orgId: ORG_1 }));
+    h.selectQueue.push([]);
+    h.insertReturningQueue.push([{ id: RUN_1 }]);
+
+    const req: RemediateRequest = { actionKind: 'command', commandType: 'reboot', parameters: {} };
+    const result = await createRemediationRun(makeAuth(), FINDING_1, req);
+    expect(result.runId).toBe(RUN_1);
   });
 });
 
@@ -1208,7 +1302,7 @@ describe('dispatchRunChunk', () => {
       DEVICE_1,
       'restart_service',
       { delay: 5 },
-      { userId: USER_ID, expectedOrgId: ORG_1 }
+      { userId: USER_ID, expectedOrgId: ORG_1, deferDelivery: true }
     );
     // The claim UPDATE flips status/queuedAt; a second UPDATE attaches deviceCommandId.
     const claimUpdate = h.capturedUpdates.find((u) => (u.values as Record<string, unknown>).status === 'queued')!;
@@ -1243,7 +1337,7 @@ describe('dispatchRunChunk', () => {
       DEVICE_1,
       'script',
       expect.objectContaining({ scriptId: SCRIPT_1, language: 'bash', content: 'echo hi', timeoutSeconds: 60, runAs: 'system' }),
-      { userId: USER_ID, expectedOrgId: ORG_1 }
+      { userId: USER_ID, expectedOrgId: ORG_1, deferDelivery: true }
     );
   });
 
@@ -1418,6 +1512,57 @@ describe('dispatchRunChunk', () => {
 
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
     expect(h.capturedUpdates.some((u) => (u.values as Record<string, unknown>).status === 'failed')).toBe(false);
+  });
+
+  it('records the command inside the transaction and pushes it to the agent only after commit', async () => {
+    h.selectQueue.push([runRow({ status: 'running' })]);
+    h.selectQueue.push([{ runId: RUN_1, orgId: ORG_1, targetDeviceUuid: DEVICE_1, status: 'pending' }]);
+    h.selectQueue.push([{ id: DEVICE_1, status: 'online' }]); // liveness probe
+    h.updateReturningQueue.push([{ targetDeviceUuid: DEVICE_1 }]);
+    const deliver = vi.fn(async () => ({ ok: true }));
+    queueCommandForExecutionMock.mockResolvedValue({ command: { id: 'cmd-1' }, delivery: 'queued_live', deliver });
+
+    await dispatchRunChunk(RUN_1, 0);
+
+    expect(queueCommandForExecutionMock).toHaveBeenCalledWith(
+      DEVICE_1,
+      'reboot',
+      expect.anything(),
+      expect.objectContaining({ deferDelivery: true, expectedOrgId: ORG_1 }),
+    );
+    // Nothing reached the socket while the chunk's transaction was open.
+    expect(deliver).not.toHaveBeenCalled();
+    expect(h.afterCommit).toHaveLength(1);
+    // The command id is still attached to the claimed target.
+    expect(h.capturedUpdates.some((u) => u.values.deviceCommandId === 'cmd-1')).toBe(true);
+
+    // Commit: the registered push runs once.
+    for (const task of h.afterCommit) await task.work();
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing to the agent when the chunk transaction rolls back after dispatch', async () => {
+    h.selectQueue.push([runRow({ status: 'running' })]);
+    h.selectQueue.push([{ runId: RUN_1, orgId: ORG_1, targetDeviceUuid: DEVICE_1, status: 'pending' }]);
+    h.selectQueue.push([{ id: DEVICE_1, status: 'online' }]);
+    h.updateReturningQueue.push([{ targetDeviceUuid: DEVICE_1 }]);
+    // The queue pushes to the socket at once unless asked to defer the push.
+    const socketSend = vi.fn(async () => ({ ok: true }));
+    queueCommandForExecutionMock.mockImplementation(
+      async (_deviceId: string, _type: string, _payload: unknown, opts: { deferDelivery?: boolean }) => {
+        if (!opts.deferDelivery) {
+          await socketSend();
+          return { command: { id: 'cmd-1' }, delivery: 'delivered' };
+        }
+        return { command: { id: 'cmd-1' }, delivery: 'queued_live', deliver: socketSend };
+      },
+    );
+
+    await dispatchRunChunk(RUN_1, 0);
+    // Rollback: the after-commit work is dropped, never run.
+    h.afterCommit.length = 0;
+
+    expect(socketSend).not.toHaveBeenCalled();
   });
 
   it('returns early (no-op) when the run does not exist, and says so', async () => {

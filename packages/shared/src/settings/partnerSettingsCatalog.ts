@@ -26,6 +26,7 @@ import {
 } from '../validators/enrollmentDefaults';
 
 export const CATALOG_TAB_KEYS = [
+  'company',
   'regional',
   'defaults',
   'eventLogs',
@@ -238,11 +239,17 @@ const ENTRIES: CatalogEntry[] = [
   unclassified('regional', 'regional.language', ['language']),
   { id: 'regional.businessHours', tab: 'regional', paths: ['businessHours.preset', 'businessHours.custom'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
 
+  // Support contact: what a device shows a person to call or write. Partner-wide;
+  // no org value reaches the device (an org's portal contact is a separate field).
+  { id: 'contact.supportPhone', tab: 'company', paths: ['contact.supportPhone'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+  { id: 'contact.supportEmail', tab: 'company', paths: ['contact.supportEmail'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
+
   // Security
   unclassified('security', 'security.minLength', ['security.minLength']),
   unclassified('security', 'security.complexity', ['security.complexity']),
   unclassified('security', 'security.expirationDays', ['security.expirationDays']),
   { id: 'security.requireMfa', tab: 'security', paths: ['security.requireMfa'], kind: 'locks', platformDefault: false, secret: false, projection: BOOLEAN, orgSettingsHash: 'security' },
+  { id: 'security.allowIdpStepUp', tab: 'security', paths: ['security.allowIdpStepUp'], kind: 'partnerOnly', platformDefault: false, secret: false, projection: BOOLEAN, orgSettingsHash: null },
   unclassified('security', 'security.allowedMethods', ['security.allowedMethods.totp', 'security.allowedMethods.sms']),
   { id: 'security.sessionTimeout', tab: 'security', paths: ['security.sessionTimeout'], kind: 'locks', secret: false, projection: MINUTES, orgSettingsHash: 'security' },
   unclassified('security', 'security.maxSessions', ['security.maxSessions']),
@@ -318,6 +325,7 @@ const ENTRIES: CatalogEntry[] = [
 
   // Branding
   unclassified('branding', 'branding.logoUrl', ['branding.logoUrl']),
+  { id: 'branding.trayIconUrl', tab: 'branding', paths: ['branding.trayIconUrl'], kind: 'partnerOnly', secret: false, projection: PRESENCE, orgSettingsHash: null },
   unclassified('branding', 'branding.primaryColor', ['branding.primaryColor']),
   unclassified('branding', 'branding.secondaryColor', ['branding.secondaryColor']),
   unclassified('branding', 'branding.theme', ['branding.theme']),

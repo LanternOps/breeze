@@ -30,6 +30,9 @@ import {
   CeremonyError,
   decideIntentApproval,
   decideIntentApprovalBatch,
+  decisionCodeErrorKind,
+  isSessionMfaRequired,
+  authenticatorCodeUsable,
 } from './intentApprovals';
 import { AssertionChallengeError } from '../stores/authenticator';
 import { ActionError } from './runAction';
@@ -379,6 +382,66 @@ describe('decideIntentApproval server rejections', () => {
     expect(toasted.message).not.toMatch(/failed to submit the decision/i);
     expect(toasted.message).toMatch(/partner-level approver/i);
   });
+
+  // #12894: after the expiry reaper closes the row the same decide answers
+  // 409 Already expired, still naming the reason.
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('toasts the removed-target sentence once for a %i naming target_removed', async (status, error) => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error, finalStatus: 'expired', reason: 'target_removed' }),
+        { status },
+      ),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(status);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
+  });
+
+  // #13572: approve runs the verification ceremony first, and the challenge
+  // for a request whose target was removed answers the decide route's 410.
+  // That is the removed-target answer, not a failed verification.
+  it('approve: a challenge refused with target_removed toasts the removed-target sentence once and throws the decide ActionError, never a CeremonyError', async () => {
+    const refusal = { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' };
+    getApprovalAssertion.mockRejectedValue(new AssertionChallengeError('Expired', 410, 'Expired', undefined, undefined, refusal));
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).not.toBeInstanceOf(CeremonyError);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(410);
+    expect((rejection as ActionError).body).toEqual(refusal);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string; type: string };
+    expect(toasted.type).toBe('error');
+    expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
+    // Nothing was POSTed: the approve cannot succeed.
+    expect(runAction).not.toHaveBeenCalled();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('approve: any other refused challenge is still a CeremonyError', async () => {
+    getApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError('Not found', 404, 'Not found', undefined, undefined, { error: 'Not found' }),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(CeremonyError);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('does not show the removed-target sentence for an ordinary 410 expiry', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Expired', finalStatus: 'expired' }), { status: 410 }),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'deny').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).not.toMatch(/removed/i);
+  });
 });
 
 /**
@@ -588,6 +651,52 @@ describe('decideIntentApprovalBatch', () => {
     });
   });
 
+  describe('cross_org scope', () => {
+    it('approve: sends scope to BOTH the challenge and the decide body', async () => {
+      respond({ results: [{ id: 'ap-1', httpStatus: 200, body: {} }] });
+
+      await decideIntentApprovalBatch(IDS, 'approve', undefined, 'cross_org');
+
+      expect(getBatchApprovalAssertion).toHaveBeenCalledWith(
+        '/mobile/approvals',
+        IDS,
+        'approved',
+        'cross_org',
+      );
+      expect(JSON.parse(batchPosts()[0][1].body as string)).toEqual({
+        approvalRequestIds: IDS,
+        decision: 'approved',
+        scope: 'cross_org',
+        proof: PROOF,
+      });
+    });
+
+    it('deny: no challenge, but the scope still reaches the decide body with the reason', async () => {
+      respond({ results: [{ id: 'ap-1', httpStatus: 200, body: {} }] });
+
+      await decideIntentApprovalBatch(IDS, 'deny', 'Not this week', 'cross_org');
+
+      expect(getBatchApprovalAssertion).not.toHaveBeenCalled();
+      expect(JSON.parse(batchPosts()[0][1].body as string)).toEqual({
+        approvalRequestIds: IDS,
+        decision: 'denied',
+        scope: 'cross_org',
+        reason: 'Not this week',
+      });
+    });
+
+    it('same_org: the challenge call and decide body are exactly what they were before scopes', async () => {
+      respond({ results: [{ id: 'ap-1', httpStatus: 200, body: {} }] });
+
+      await decideIntentApprovalBatch(IDS, 'approve', undefined, 'same_org');
+
+      expect(getBatchApprovalAssertion.mock.calls[0]).toEqual(['/mobile/approvals', IDS, 'approved']);
+      expect(batchPosts()[0][1].body).toBe(
+        JSON.stringify({ approvalRequestIds: IDS, decision: 'approved', proof: PROOF }),
+      );
+    });
+  });
+
   it('returns needs_device with NO POST when no approver device is registered', async () => {
     const err = new Error('No registered approver device');
     err.name = 'NoApproverDeviceError';
@@ -656,6 +765,17 @@ describe('decideIntentApprovalBatch', () => {
       expect(fetchWithAuth).not.toHaveBeenCalled();
     });
 
+    it('maps a 403 batch_scope_not_permitted to its own outcome — not a ceremony failure, not needs_device', async () => {
+      getBatchApprovalAssertion.mockRejectedValue(
+        new AssertionChallengeError('batch_scope_not_permitted', 403, 'batch_scope_not_permitted'),
+      );
+
+      const outcome = await decideIntentApprovalBatch(IDS, 'approve', undefined, 'cross_org');
+
+      expect(outcome).toEqual({ outcome: 'batch_scope_not_permitted' });
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+
     it('still throws CeremonyError for any OTHER challenge failure', async () => {
       // The two branches above must be narrow: a 500 is a real outage and has
       // to stay a ceremony failure, not be laundered into a tidy outcome.
@@ -716,6 +836,16 @@ describe('decideIntentApprovalBatch', () => {
       expect(toastMessages()[0].message).toMatch(/too many/i);
     });
 
+    it('maps a 403 batch_scope_not_permitted to its own outcome', async () => {
+      respond({ error: 'batch_scope_not_permitted' }, 403);
+
+      const outcome = await decideIntentApprovalBatch(IDS, 'deny', undefined, 'cross_org');
+
+      expect(outcome).toEqual({ outcome: 'batch_scope_not_permitted' });
+      // Translated copy, never the bare machine token.
+      expect(toastMessages()[0].message).not.toBe('batch_scope_not_permitted');
+    });
+
     it('rethrows a 401 assertion_failed — a real proof rejection is not a step-up', async () => {
       respond({ error: 'assertion_failed' }, 401);
 
@@ -724,5 +854,307 @@ describe('decideIntentApprovalBatch', () => {
       expect(rejection).toBeInstanceOf(ActionError);
       expect((rejection as ActionError).status).toBe(401);
     });
+  });
+});
+
+describe('isSessionMfaRequired', () => {
+  const body = { error: 'MFA required', code: 'MFA_REQUIRED' };
+  it('is true for a 403 ActionError carrying body code MFA_REQUIRED', () => {
+    expect(isSessionMfaRequired(new ActionError('x', 403, undefined, body))).toBe(true);
+  });
+  it('is true when only err.code is MFA_REQUIRED', () => {
+    expect(isSessionMfaRequired(new ActionError('x', 403, 'MFA_REQUIRED'))).toBe(true);
+  });
+  it('is false for other statuses, codes, tokens and non-ActionErrors', () => {
+    expect(isSessionMfaRequired(new ActionError('x', 401, undefined, body))).toBe(false);
+    expect(isSessionMfaRequired(new ActionError('x', 403, undefined, { error: 'site_ceiling' }))).toBe(false);
+    expect(isSessionMfaRequired(new ActionError('x', 403))).toBe(false);
+    expect(isSessionMfaRequired(new Error('MFA_REQUIRED'))).toBe(false);
+    expect(isSessionMfaRequired(null)).toBe(false);
+  });
+});
+
+describe('decideIntentApproval — MFA_REQUIRED refusal copy', () => {
+  beforeEach(() => {
+    runAction.mockImplementation((opts: Parameters<typeof actualRunAction>[0]) => actualRunAction(opts));
+    getApprovalAssertion.mockResolvedValue(PROOF);
+  });
+
+  it('toasts the sign-in-again copy, not the generic transient MFA message', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'MFA required', code: 'MFA_REQUIRED' }), { status: 403 }),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(isSessionMfaRequired(rejection)).toBe(true);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).toMatch(/sign in again/i);
+  });
+});
+
+/**
+ * An approve may carry a code from the approver's authenticator app. The
+ * server verifies it (single use) and counts it as the decision's second
+ * factor; the client only forwards it, once per approve, and never on a deny.
+ */
+describe('decideIntentApproval — authenticator code', () => {
+  const CODE = '123456';
+  const posts = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).includes('/mobile/approvals/ap-1/'));
+  const postedBody = (i = 0) => JSON.parse((posts()[i][1] as RequestInit).body as string);
+
+  beforeEach(() => {
+    runAction.mockImplementation((opts: Parameters<typeof actualRunAction>[0]) => actualRunAction(opts));
+    getApprovalAssertion.mockResolvedValue(PROOF);
+  });
+
+  it('four_eyes approve: one ceremony, one POST carrying the proof and the code', async () => {
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { mfaCode: CODE });
+    expect(outcome).toBe('decided');
+    expect(getApprovalAssertion).toHaveBeenCalledTimes(1);
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ proof: PROOF, reauthMfaCode: CODE });
+  });
+
+  it('supervised approve: the code is sent in exactly one POST, with a proof when a device is registered', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'step_up_required', requiredLevel: 3 }), { status: 403 }),
+    );
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'supervised', { mfaCode: CODE });
+    // A code is spent when the server checks it, so it is never resent.
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ proof: PROOF, reauthMfaCode: CODE });
+    expect(outcome).toBe('needs_device');
+  });
+
+  it('supervised approve without an approver device: one proofless POST carrying the code', async () => {
+    const err = new Error('No registered approver device');
+    err.name = 'NoApproverDeviceError';
+    getApprovalAssertion.mockRejectedValue(err);
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'supervised', { mfaCode: CODE });
+    expect(outcome).toBe('decided');
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ reauthMfaCode: CODE });
+  });
+
+  it('a blank code is not sent', async () => {
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { mfaCode: '   ' });
+    expect(postedBody()).toEqual({ proof: PROOF });
+  });
+
+  it('deny never carries a code', async () => {
+    await decideIntentApproval('ap-1', 'deny', 'not now', 'four_eyes', { mfaCode: CODE });
+    expect(getApprovalAssertion).not.toHaveBeenCalled();
+    expect(postedBody()).toEqual({ reason: 'not now' });
+  });
+
+  it('a refused code is an inline-classifiable error with copy that says each code works once', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: 'Invalid credentials', message: 'Invalid credentials', code: 'invalid_credentials' }),
+        { status: 401 },
+      ),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { mfaCode: CODE })
+      .catch((e: unknown) => e);
+    expect(decisionCodeErrorKind(rejection)).toBe('codeRejected');
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).toMatch(/each code works once/i);
+    expect(toasted.message).not.toMatch(/password/i);
+  });
+});
+
+describe('decisionCodeErrorKind', () => {
+  it('maps the code-check refusals of the approve route by their machine code', () => {
+    expect(decisionCodeErrorKind(new ActionError('x', 401, 'invalid_credentials', { code: 'invalid_credentials' })))
+      .toBe('codeRejected');
+    expect(decisionCodeErrorKind(new ActionError('x', 429, 'mfa_check_throttled', {
+      error: 'Too many attempts.', message: 'Too many attempts.', code: 'mfa_check_throttled', retryAfter: 60,
+    }))).toBe('codeThrottled');
+    expect(decisionCodeErrorKind(new ActionError('x', 503, 'mfa_check_unavailable', {
+      error: 'down', message: 'down', code: 'mfa_check_unavailable',
+    }))).toBe('codeUnavailable');
+    expect(decisionCodeErrorKind(new ActionError('x', 403, 'mfa_method_not_permitted', {
+      error: 'This MFA method is not permitted', message: 'This MFA method is not permitted', code: 'mfa_method_not_permitted',
+    }))).toBe('codeNotPermitted');
+  });
+
+  it('leaves every other refusal to the ordinary mapping, whatever its status', () => {
+    expect(decisionCodeErrorKind(new ActionError('x', 401, undefined, { error: 'assertion_failed' }))).toBeNull();
+    expect(decisionCodeErrorKind(new ActionError('x', 403, 'MFA_REQUIRED', { error: 'MFA required', code: 'MFA_REQUIRED' })))
+      .toBeNull();
+    // Decide refusals that carry a message beside their token.
+    expect(decisionCodeErrorKind(new ActionError('x', 403, undefined, { error: 'site_ceiling', message: 'Org-wide.' })))
+      .toBeNull();
+    expect(decisionCodeErrorKind(new ActionError('x', 403, undefined, {
+      error: 'approver_scope_required', message: 'Partner-level approver needed.',
+    }))).toBeNull();
+    // A rate limit or an outage that is not the code check.
+    expect(decisionCodeErrorKind(new ActionError('x', 429, undefined, { error: 'Too many requests' }))).toBeNull();
+    expect(decisionCodeErrorKind(new ActionError('x', 503, undefined, { error: 'audit_unavailable' }))).toBeNull();
+    expect(decisionCodeErrorKind(new CeremonyError(new Error('cancelled')))).toBeNull();
+    expect(decisionCodeErrorKind(null)).toBeNull();
+  });
+});
+
+describe('decideIntentApproval — code sent callback and caller copy', () => {
+  beforeEach(() => {
+    runAction.mockImplementation((opts: Parameters<typeof actualRunAction>[0]) => actualRunAction(opts));
+    getApprovalAssertion.mockResolvedValue(PROOF);
+  });
+
+  it('reports the code as sent only when the POST carrying it goes out', async () => {
+    const onCodeSent = vi.fn();
+    getApprovalAssertion.mockRejectedValueOnce(makeWebAuthnError());
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { mfaCode: '123456', onCodeSent })
+      .catch(() => undefined);
+    expect(onCodeSent).not.toHaveBeenCalled();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { mfaCode: '123456', onCodeSent });
+    expect(onCodeSent).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('toasts the caller’s own copy for a second-factor refusal', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'MFA required', code: 'MFA_REQUIRED' }), { status: 403 }),
+    );
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { mfaRequiredMessage: 'Enter a code below.' })
+      .catch(() => undefined);
+    expect((showToast.mock.calls[0][0] as { message: string }).message).toBe('Enter a code below.');
+  });
+});
+
+describe('decideIntentApprovalBatch — second factor', () => {
+  beforeEach(() => {
+    runAction.mockImplementation((opts: Parameters<typeof actualRunAction>[0]) => actualRunAction(opts));
+  });
+
+  it('a batch challenge refused with MFA_REQUIRED is its own outcome, not a ceremony failure', async () => {
+    getBatchApprovalAssertion.mockRejectedValue(
+      new AssertionChallengeError('MFA required', 403, 'MFA required', undefined, 'MFA_REQUIRED'),
+    );
+    const outcome = await decideIntentApprovalBatch(['ap-1', 'ap-2'], 'approve');
+    expect(outcome).toEqual({ outcome: 'batch_mfa_required' });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('a batch decide refused with MFA_REQUIRED is its own outcome', async () => {
+    getBatchApprovalAssertion.mockResolvedValue(PROOF);
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'MFA required', code: 'MFA_REQUIRED' }), { status: 403 }),
+    );
+    const outcome = await decideIntentApprovalBatch(['ap-1', 'ap-2'], 'approve');
+    expect(outcome).toEqual({ outcome: 'batch_mfa_required' });
+  });
+
+  it('the batch body never carries a code', async () => {
+    getBatchApprovalAssertion.mockResolvedValue(PROOF);
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    await decideIntentApprovalBatch(['ap-1', 'ap-2'], 'approve');
+    const [, init] = fetchWithAuth.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).not.toHaveProperty('reauthMfaCode');
+  });
+});
+
+describe('authenticatorCodeUsable — whether the server takes an authenticator code from this account', () => {
+  const cases: Array<[string, Parameters<typeof authenticatorCodeUsable>[0], boolean | undefined]> = [
+    ['no signed-in user: unknown', null, undefined],
+    ['the server says an authenticator app is enrolled', { mfaEnabled: true, mfaMethod: 'passkey', totpEnrolled: true }, true],
+    ['the server says none is enrolled (passkey primary, no backup)', { mfaEnabled: true, mfaMethod: 'passkey', totpEnrolled: false }, false],
+    ['the server says none, even for a TOTP primary', { mfaEnabled: true, mfaMethod: 'totp', totpEnrolled: false }, false],
+    ['a TOTP primary before the server answered', { mfaEnabled: true, mfaMethod: 'totp' }, true],
+    ['an SMS primary', { mfaEnabled: true, mfaMethod: 'sms' }, false],
+    ['no MFA at all', { mfaEnabled: false, mfaMethod: null }, false],
+    ['a passkey primary before the server answered: unknown', { mfaEnabled: true, mfaMethod: 'passkey' }, undefined],
+    ['an enrolled account with no recorded primary: unknown', { mfaEnabled: true, mfaMethod: null }, undefined],
+  ];
+  for (const [name, user, expected] of cases) {
+    it(name, () => {
+      expect(authenticatorCodeUsable(user)).toBe(expected);
+    });
+  }
+});
+
+/**
+ * #13133: a critical (L4) approve needs a fresh account re-authentication on
+ * top of the approver-device proof. The server takes it as `reauthPassword`
+ * (or `reauthMfaCode`, which `mfaCode` already sends). The client only
+ * forwards the password with one approve; it never retries with it, never
+ * sends it on a deny, and never runs the proofless optimistic attempt with it.
+ */
+describe('decideIntentApproval — critical re-auth password (#13133)', () => {
+  const PASSWORD = 'correct horse battery staple';
+  const posts = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).includes('/mobile/approvals/ap-1/'));
+  const postedBody = (i = 0) => JSON.parse((posts()[i][1] as RequestInit).body as string);
+
+  beforeEach(() => {
+    runAction.mockImplementation((opts: Parameters<typeof actualRunAction>[0]) => actualRunAction(opts));
+    getApprovalAssertion.mockResolvedValue(PROOF);
+  });
+
+  it('four_eyes approve: one ceremony, one POST carrying the proof and the password', async () => {
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD });
+    expect(outcome).toBe('decided');
+    expect(getApprovalAssertion).toHaveBeenCalledTimes(1);
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ proof: PROOF, reauthPassword: PASSWORD });
+  });
+
+  it('supervised approve: no proofless optimistic attempt; the password goes out in exactly one POST', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'step_up_required', requiredLevel: 4 }), { status: 403 }),
+    );
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'supervised', { reauthPassword: PASSWORD });
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ proof: PROOF, reauthPassword: PASSWORD });
+    expect(outcome).toBe('needs_device');
+  });
+
+  it('a blank password is not sent', async () => {
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: '   ' });
+    expect(postedBody()).toEqual({ proof: PROOF });
+  });
+
+  it('a password is sent as typed, surrounding spaces included', async () => {
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: ' pw ' });
+    expect(postedBody()).toEqual({ proof: PROOF, reauthPassword: ' pw ' });
+  });
+
+  it('deny never carries a password', async () => {
+    await decideIntentApproval('ap-1', 'deny', 'not now', 'four_eyes', { reauthPassword: PASSWORD });
+    expect(postedBody()).toEqual({ reason: 'not now' });
+  });
+
+  it('reports the password as sent only when the POST carrying it goes out', async () => {
+    const onCodeSent = vi.fn();
+    getApprovalAssertion.mockRejectedValueOnce(makeWebAuthnError());
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD, onCodeSent })
+      .catch(() => undefined);
+    expect(onCodeSent).not.toHaveBeenCalled();
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD, onCodeSent });
+    expect(onCodeSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused password is toasted as a password refusal, not as a spent code', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: 'Invalid credentials', message: 'Invalid credentials', code: 'invalid_credentials' }),
+        { status: 401 },
+      ),
+    );
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD })
+      .catch(() => undefined);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).toMatch(/password/i);
+    expect(toasted.message).not.toMatch(/each code works once/i);
+  });
+
+  it('a reauth_required refusal on a surface that collects nothing says where to approve, not "try again"', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'reauth_required' }), { status: 401 }));
+    const rejection = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).not.toBe('reauth_required');
+    expect(toasted.message).toMatch(/Approvals/);
   });
 });

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { devices } from '../db/schema';
 import { resolveLivenessStatus } from './deviceLiveness';
+import { requestStatusTransitionReevaluation } from '../jobs/deviceGroupJobs';
 
 /**
  * Transactional writer for the manual maintenance lease (RMM-QA-176 D3, D6).
@@ -141,6 +142,9 @@ export async function applyMaintenanceEntry(
   }
 
   const [updated] = await tx.update(devices).set(values).where(eq(devices.id, input.deviceId)).returning();
+  // `row` was read under this transaction's FOR UPDATE lock, so its status is
+  // the one this write replaced. Enqueued after the caller's commit.
+  requestStatusTransitionReevaluation({ deviceId: row.id, orgId: row.orgId, from: row.status, to: 'maintenance' });
 
   return {
     action: active ? 'extend' : 'enable',
@@ -193,6 +197,8 @@ export async function clearMaintenanceLease(
   }
 
   const [updated] = await tx.update(devices).set(values).where(eq(devices.id, input.deviceId)).returning();
+  // Same locked read as entry; a no-op when the status was left alone.
+  requestStatusTransitionReevaluation({ deviceId: row.id, orgId: row.orgId, from: row.status, to: resolvedStatus });
 
   return {
     changed: true,

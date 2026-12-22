@@ -147,9 +147,33 @@ describe('VendorUpdatesTab', () => {
     expect(lastSaved().vendors.dell.categories).toEqual({ driver: true });
   });
 
+  it('VendorUpdatesTab creates its own link from inherited values on Save (#12470)', async () => {
+    serveGates(gates({ driver: true }));
+    const parentSettings = stored({ driver: true });
+    render(<VendorUpdatesTab {...props} parentLink={link(parentSettings)} />);
+    await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+    // Locked on the parent's values, no Save until Change for this policy.
+    expect(box('vendor-updates-enabled')).toBeDisabled();
+    expect(screen.queryByTestId('vendor-updates-save')).toBeNull();
+    fireEvent.click(screen.getByTestId('feature-tab-change-for-policy'));
+    expect(m.save).not.toHaveBeenCalled();
+    expect(box('vendor-updates-enabled')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('vendor-updates-save'));
+    await waitFor(() => expect(m.save).toHaveBeenCalledTimes(1));
+    expect(m.save.mock.calls[0][0]).toBeNull();
+    expect(lastSaved()).toMatchObject({ enabled: true, vendors: { dell: { enabled: true } } });
+  });
+
   it('edits the schedule and blocked updates and saves them', async () => {
     serveGates(gates({ driver: true }));
-    render(<VendorUpdatesTab {...props} existingLink={link(stored({ driver: true }))} />);
+    // Blocked updates on HP: Dell does not offer the field (#12265).
+    const withHp = stored({ driver: true }, {
+      vendors: {
+        dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+        hp: { enabled: false, categories: {}, blockedUpdateIds: [] },
+      },
+    });
+    render(<VendorUpdatesTab {...props} existingLink={link(withHp)} />);
     await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
     fireEvent.change(screen.getByTestId('vendor-updates-week'), { target: { value: 'last' } });
     fireEvent.change(screen.getByTestId('vendor-updates-day'), { target: { value: 'sat' } });
@@ -157,15 +181,156 @@ describe('VendorUpdatesTab', () => {
     fireEvent.change(screen.getByTestId('vendor-updates-window-hours'), { target: { value: '6' } });
     fireEvent.change(screen.getByTestId('vendor-updates-catch-up'), { target: { value: '3' } });
     fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'never' } });
-    fireEvent.change(screen.getByTestId('vendor-updates-dell-blocked'), { target: { value: 'ABC12, DEF34\nABC12' } });
+    fireEvent.change(screen.getByTestId('vendor-updates-hp-blocked'), { target: { value: 'ABC12, DEF34\nABC12' } });
     fireEvent.click(screen.getByTestId('vendor-updates-save'));
     await waitFor(() => expect(m.save).toHaveBeenCalled());
     expect(lastSaved()).toMatchObject({
       schedule: { weekOfMonth: 'last', dayOfWeek: 'sat', windowStart: '22:30', windowHours: 6 },
       catchUpNights: 3,
       reboot: 'never',
-      vendors: { dell: { blockedUpdateIds: ['ABC12', 'DEF34'] } },
+      vendors: { dell: { blockedUpdateIds: [] }, hp: { blockedUpdateIds: ['ABC12', 'DEF34'] } },
     });
+  });
+
+  // #14673: the Dell tool restarts a device by itself when nobody is signed in, so every
+  // Dell run needs a restart Breeze controls. The Restart choice says what it means for Dell.
+  describe('the Restart choice with Dell switched on', () => {
+    const dellAndHp = (dellEnabled: boolean, reboot: string) => stored({ driver: true }, {
+      reboot,
+      vendors: {
+        dell: { enabled: dellEnabled, categories: { driver: true }, blockedUpdateIds: [] },
+        hp: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+      },
+    });
+
+    it('Overnight: Dell updates restart inside the window, and the Dell tool may restart it first without the countdown', async () => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(true, 'overnight'))} />);
+      const note = await screen.findByTestId('vendor-updates-dell-restart-note');
+      expect(note.textContent).toMatch(/Dell updates restart the device inside the window/);
+      expect(note.textContent).toMatch(/nobody is signed in/);
+      expect(note.textContent).toMatch(/within a few minutes of the install, without the countdown/);
+      expect(note.textContent).not.toMatch(/DCU/);
+    });
+
+    it('Never restart: Dell updates are not run, and why', async () => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(true, 'overnight'))} />);
+      await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+      fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'never' } });
+      const note = screen.getByTestId('vendor-updates-dell-restart-note');
+      expect(note.textContent).toBe('Dell updates are not run with this choice. The Dell tool restarts a device by itself when nobody is signed in.');
+    });
+
+    it.each(['overnight', 'never'])('%s with Dell off says nothing about Dell', async (reboot) => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(false, reboot))} />);
+      await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+      expect(screen.queryByTestId('vendor-updates-dell-restart-note')).toBeNull();
+      expect(screen.queryByTestId('vendor-updates-hp-restart-note')).toBeNull();
+    });
+
+    it('switching Dell off removes the note', async () => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(true, 'never'))} />);
+      await screen.findByTestId('vendor-updates-dell-restart-note');
+      fireEvent.click(screen.getByTestId('vendor-updates-dell-enabled'));
+      expect(screen.queryByTestId('vendor-updates-dell-restart-note')).toBeNull();
+    });
+  });
+
+  // #14713: a Dell run starts at least 2 hours before the window closes, so a shorter
+  // window than 3 hours holds none. A warning only: other vendors in the policy still run.
+  describe('a window too short for Dell', () => {
+    const withWindow = (windowHours: number, over: Record<string, unknown> = {}) => stored({ driver: true }, {
+      schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours },
+      vendors: {
+        dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+        hp: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+      },
+      ...over,
+    });
+    const warning = () => screen.queryByTestId('vendor-updates-dell-window-too-short');
+    const open = async (settings: Record<string, unknown>) => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(settings)} />);
+      await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+    };
+
+    it('warns and names the shortest window, for Dell only', async () => {
+      await open(withWindow(2));
+      expect(warning()?.textContent).toBe('This window is too short for Dell updates, so none will run. Set the window to at least 3 hours.');
+      expect(screen.queryByTestId('vendor-updates-hp-window-too-short')).toBeNull();
+    });
+
+    it('follows the field: gone at 3 hours, back at 1, silent while it is empty', async () => {
+      await open(withWindow(2));
+      const hours = screen.getByTestId('vendor-updates-window-hours');
+      fireEvent.change(hours, { target: { value: '3' } });
+      expect(warning()).toBeNull();
+      fireEvent.change(hours, { target: { value: '1' } });
+      expect(warning()).not.toBeNull();
+      fireEvent.change(hours, { target: { value: '' } });
+      expect(warning()).toBeNull();
+    });
+
+    it('is not shown with Dell off, nor with Never restart, which already says none run', async () => {
+      await open(withWindow(2));
+      fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'never' } });
+      expect(warning()).toBeNull();
+      expect(screen.getByTestId('vendor-updates-dell-restart-note').textContent).toMatch(/not run with this choice/);
+      fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'overnight' } });
+      expect(warning()).not.toBeNull();
+      fireEvent.click(screen.getByTestId('vendor-updates-dell-enabled'));
+      expect(warning()).toBeNull();
+    });
+
+    it('does not claim that Dell updates restart the device in a window that runs none', async () => {
+      await open(withWindow(2));
+      expect(screen.queryByTestId('vendor-updates-dell-restart-note')).toBeNull();
+    });
+
+    it('does not block saving', async () => {
+      await open(withWindow(2));
+      fireEvent.click(screen.getByTestId('vendor-updates-save'));
+      await waitFor(() => expect(m.save).toHaveBeenCalledTimes(1));
+      expect(lastSaved().schedule.windowHours).toBe(2);
+    });
+  });
+
+  // #12265: Dell cannot honour a blocklist, so the tab does not offer one.
+  it('Dell offers no blocked-updates field, with a short reason; other vendors keep it', async () => {
+    serveGates(gates({ driver: true }));
+    const both = stored({ driver: true }, {
+      vendors: {
+        dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+        hp: { enabled: false, categories: {}, blockedUpdateIds: [] },
+      },
+    });
+    render(<VendorUpdatesTab {...props} existingLink={link(both)} />);
+    await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+    expect(screen.queryByTestId('vendor-updates-dell-blocked')).toBeNull();
+    expect(screen.getByTestId('vendor-updates-dell-blocked-unsupported').textContent)
+      .toMatch(/Dell does not support blocking individual updates/);
+    expect(screen.getByTestId('vendor-updates-hp-blocked')).toBeTruthy();
+    expect(screen.queryByTestId('vendor-updates-hp-blocked-unsupported')).toBeNull();
+  });
+
+  it('a Dell blocklist stored before #12265 is named as the reason Dell runs stopped, and saving drops it', async () => {
+    serveGates(gates({ driver: true }));
+    const legacy = stored({ driver: true }, {
+      vendors: { dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: ['ABC12', 'DEF34'] } },
+    });
+    render(<VendorUpdatesTab {...props} existingLink={link(legacy)} />);
+    await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+    const notice = screen.getByTestId('vendor-updates-dell-blocked-stored');
+    expect(notice.textContent).toContain('ABC12, DEF34');
+    expect(notice.textContent).toMatch(/no Dell updates run/i);
+    // Not flagged as unreadable: the stored blob still parses, and its other vendors still run.
+    expect(screen.queryByTestId('vendor-updates-stored-invalid')).toBeNull();
+    fireEvent.click(screen.getByTestId('vendor-updates-save'));
+    await waitFor(() => expect(m.save).toHaveBeenCalled());
+    expect(lastSaved().vendors.dell.blockedUpdateIds).toEqual([]);
   });
 
   it('out-of-range schedule values block the save with a message', async () => {

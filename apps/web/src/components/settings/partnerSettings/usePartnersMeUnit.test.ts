@@ -49,6 +49,24 @@ describe('partners/me unit', () => {
     expect(v.aiBudgets).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-ai-budget-thresholds' });
   });
 
+  it('flags an invalid brand colour or logo URL on the branding tab (#11823)', () => {
+    const base = fixtureState();
+    const bad = { ...base, branding: { primaryColor: 'notacolor', secondaryColor: '#12', logoUrl: 'javascript:alert(1)' } };
+    expect(partnersMeValidity(bad).branding).toEqual({
+      isValid: false, invalidCount: 3, firstInvalidFieldId: 'partner-branding-primary-color',
+    });
+    const good = { ...base, branding: { primaryColor: '#2563eb', secondaryColor: '#abc', logoUrl: 'https://cdn.example/l.png' } };
+    expect(partnersMeValidity(good).branding?.isValid).toBe(true);
+    expect(partnersMeValidity({ ...base, branding: {} }).branding?.isValid).toBe(true);
+  });
+
+  it('does not flag a legacy branding value the user has not changed (#11823)', () => {
+    const base = { ...fixtureState(), branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } };
+    expect(partnersMeValidity(base, {}, base).branding?.isValid).toBe(true);
+    const edited = { ...base, branding: { ...base.branding, primaryColor: 'blue' } };
+    expect(partnersMeValidity(edited, {}, base).branding?.firstInvalidFieldId).toBe('partner-branding-primary-color');
+  });
+
   it('unparseable threshold text makes the AI budgets tab dirty without touching the ladder', () => {
     const base = fixtureState();
     const edited = { ...base, aiBudgetsThresholdsRaw: '50,abc' };

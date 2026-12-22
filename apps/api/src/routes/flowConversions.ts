@@ -34,7 +34,7 @@ import { switchConversion } from '../services/flows/conversion/switch';
 
 export const flowConversionRoutes = new Hono();
 
-type Status = 403 | 404 | 409 | 422;
+type Status = 400 | 403 | 404 | 409 | 422;
 
 /**
  * Every write: the permission, then MFA (403 MFA_REQUIRED), then a human at
@@ -82,6 +82,12 @@ const REVERT_STATUS: Record<string, Status> = {
   partner_wide_forbidden: 403,
   interactive_session_required: 403,
   delegation_scope_restricted: 403,
+  // Turning the Job back on is judged like any other door that turns a Job on
+  // (services/configPolicyCodeAuthoring.ts); the codes and statuses are its.
+  SCRIPTS_EXECUTE_REQUIRED: 403,
+  SOFTWARE_DEPLOY_EXECUTE_REQUIRED: 403,
+  MFA_REQUIRED: 403,
+  SCRIPT_NOT_ACCESSIBLE: 400,
 };
 const BULK_STATUS: Record<string, Status> = {
   partner_wide_forbidden: 403,
@@ -170,6 +176,11 @@ flowConversionRoutes.post(
   async (c) => {
     const { id } = c.req.valid('param');
     const result = await revertConversion(c.get('auth'), id);
+    if (!result.ok && 'message' in result) {
+      // The automation routes' refusal body for the same rule: prose in
+      // `error`, the machine token in `code`.
+      return c.json({ error: result.message, code: result.error }, REVERT_STATUS[result.error] ?? 403);
+    }
     if (!result.ok) return failure(c, REVERT_STATUS, result);
     return c.json({ conversion: result.conversion });
   },

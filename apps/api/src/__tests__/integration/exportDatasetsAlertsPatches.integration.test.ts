@@ -178,6 +178,7 @@ function request(orgId: string, frame: string[], o: Partial<DatasetRequest> = {}
     runTargets: frame,
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     notes: [],
     ...o,

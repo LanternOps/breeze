@@ -50,6 +50,12 @@ import { syncDraftQuoteTaxRate } from './quoteService';
 
 export interface AcceptQuoteParams {
   quoteId: string;
+  /** The organizations the quote may live under. A capability-link caller
+   *  (the public accept route) passes the set its token resolves to (its own
+   *  org plus merge survivors): the quote is then locked only inside that set,
+   *  and an empty set refuses with 404 before any read. Omitted by callers
+   *  whose own scoped read already bound the quote to the caller's org. */
+  orgIds?: readonly string[];
   signerName: string;
   signerEmail?: string | null;
   ipAddress?: string | null;
@@ -190,7 +196,11 @@ export async function acceptQuote(
   // FOR UPDATE: serialize concurrent accepts on the same quote (we're already in
   // the caller's transaction). Without the row lock two READ COMMITTED accepts
   // both pass the status guard and each create an invoice (atom-1/C2).
-  const [quote] = await db.select().from(quotes).where(eq(quotes.id, params.quoteId)).for('update').limit(1);
+  if (params.orgIds && params.orgIds.length === 0) throw new QuoteServiceError('Quote not found', 404, 'QUOTE_NOT_FOUND');
+  const quoteMatch = params.orgIds
+    ? and(eq(quotes.id, params.quoteId), inArray(quotes.orgId, [...params.orgIds]))
+    : eq(quotes.id, params.quoteId);
+  const [quote] = await db.select().from(quotes).where(quoteMatch).for('update').limit(1);
   if (!quote) throw new QuoteServiceError('Quote not found', 404, 'QUOTE_NOT_FOUND');
   // Durable single-use backstop (#2875, wave-3 schema 2026-08-06-c): a
   // token-based response whose jti was already consumed on this row is a

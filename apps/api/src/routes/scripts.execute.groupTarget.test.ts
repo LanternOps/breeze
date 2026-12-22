@@ -35,7 +35,10 @@ const { resolveScriptRunTargetsMock } = vi.hoisted(() => ({
   resolveScriptRunTargetsMock: vi.fn(),
 }));
 
-vi.mock('../services/scriptRunTargets', () => ({
+vi.mock('../services/scriptRunTargets', async (importOriginal) => ({
+  // The caller-class decision is pure: keep the real one, so the route is
+  // tested with what it actually hands the resolver.
+  scriptRunPartnerGroupAccess: (await importOriginal<typeof import('../services/scriptRunTargets')>()).scriptRunPartnerGroupAccess,
   resolveScriptRunTargets: resolveScriptRunTargetsMock,
 }));
 
@@ -172,6 +175,22 @@ vi.mock('drizzle-orm', async (importOriginal) => {
 
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
+    // `x-test-auth`: a partner user with access to every organization
+    // (`partner-all`), with selected access (`partner-selected`), or system scope.
+    const testAuth = c.req.header('x-test-auth');
+    if (testAuth === 'partner-all' || testAuth === 'partner-selected' || testAuth === 'system') {
+      const partner = testAuth !== 'system';
+      c.set('auth', {
+        user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+        scope: partner ? 'partner' : 'system',
+        partnerId: partner ? 'ffffffff-ffff-4fff-8fff-ffffffffffff' : null,
+        partnerOrgAccess: testAuth === 'partner-all' ? 'all' : testAuth === 'partner-selected' ? 'selected' : null,
+        orgId: null,
+        accessibleOrgIds: null,
+        canAccessOrg: () => true,
+      });
+      return next();
+    }
     c.set('auth', {
       user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
       scope: 'organization',
@@ -197,7 +216,7 @@ vi.mock('../middleware/auth', () => ({
     if (c.req.header('x-site-restricted') === 'true') {
       c.set('permissions', {
         permissions: [{ resource, action }],
-        partnerId: null,
+        partnerId: c.get('auth')?.partnerId ?? null,
         orgId: ORG_ID,
         roleId: 'role-123',
         scope: 'organization',
@@ -236,12 +255,14 @@ const admitted = (deviceIds: string[]) => ({
   runAs: 'system',
   ignoredParameters: [],
   auditOrgId: ORG_ID,
+  deviceOrgIds: Object.fromEntries(deviceIds.map((id) => [id, ORG_ID])) as Record<string, string>,
 });
 
 const resolvedOk = (deviceIds: string[], warnings: string[] = []) => ({
   ok: true,
   deviceIds,
   warnings,
+  resolvedDeviceOrgIds: Object.fromEntries(deviceIds.map((id) => [id, ORG_ID])) as Record<string, string>,
   resolvedGroups: [{ id: G1, orgId: ORG_ID, memberCount: deviceIds.length, refused: false }],
 });
 
@@ -347,7 +368,7 @@ describe('POST /scripts/:id/execute — group target (#8598)', () => {
   it('returns 400 PARTNER_GROUP_TARGET_UNSUPPORTED without dispatching', async () => {
     resolveScriptRunTargetsMock.mockResolvedValueOnce({
       ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
-      error: 'Partner-wide device groups can only be targeted by partner configuration policies', groupIds: [G1],
+      error: 'Partner-wide device groups cannot be used as a target here', groupIds: [G1],
     });
     const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post({ target: { type: 'groups', groupIds: [G1] } }));
     expect(res.status).toBe(400);
@@ -487,5 +508,286 @@ describe('POST /scripts/:id/execute — group target (#8598)', () => {
     expect(res.status).toBe(400);
     expect(resolveScriptRunTargetsMock).not.toHaveBeenCalled();
     expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /scripts/:id/execute — partner groups (#13193)', () => {
+  let app: Hono;
+  const PG = '99999999-9999-4999-8999-999999999993';
+  const D3 = '33333333-3333-4333-8333-333333333333';
+  const REJECTED_PARTNER_REFUSAL = {
+    ok: false, status: 403, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error: 'needs all organizations', groupIds: [PG],
+  };
+
+  /** Admitted in two organizations, one batch each. */
+  const admittedTwoOrgs = () => ({
+    ...admitted([]),
+    auditOrgId: null,
+    deviceOrgIds: { [D1]: ORG_ID, [D2]: ORG_ID, [D3]: ORG_ID_2 } as Record<string, string>,
+    admission: {
+      requestId: REQUEST_ID,
+      status: 'queued',
+      targets: [
+        { requestedDeviceId: D1, admission: 'admitted', executionId: 'exec-1', batchId: 'batch-a' },
+        { requestedDeviceId: D2, admission: 'admitted', executionId: 'exec-2', batchId: 'batch-a' },
+        { requestedDeviceId: D3, admission: 'admitted', executionId: 'exec-3', batchId: 'batch-b' },
+      ],
+    },
+  });
+
+  /** An organization group of ORG_ID (D1, D2) beside a partner group (D2, D3). */
+  const resolvedTwoOrgs = () => ({
+    ok: true,
+    deviceIds: [D1, D2, D3],
+    warnings: [],
+    resolvedDeviceOrgIds: { [D1]: ORG_ID, [D2]: ORG_ID, [D3]: ORG_ID_2 } as Record<string, string>,
+    resolvedGroups: [
+      { id: G1, orgId: ORG_ID, memberCount: 2, refused: false },
+      { id: PG, orgId: null, memberCount: 2, refused: false },
+    ],
+    byOrg: {
+      [ORG_ID]: {
+        deviceIds: [D1, D2],
+        resolvedGroups: [
+          { id: G1, orgId: ORG_ID, memberCount: 2, refused: false },
+          { id: PG, orgId: null, memberCount: 1, refused: false },
+        ],
+      },
+      [ORG_ID_2]: { deviceIds: [D3], resolvedGroups: [{ id: PG, orgId: null, memberCount: 1, refused: false }] },
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // An earlier test leaves a queued resolution unconsumed on purpose.
+    resolveScriptRunTargetsMock.mockReset();
+    executeScriptOnDevicesMock.mockReset();
+    app = new Hono();
+    app.route('/scripts', scriptRoutes);
+  });
+
+  it('a partner user with access to every organization resolves with the partner-group option', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    executeScriptOnDevicesMock.mockResolvedValueOnce(admittedTwoOrgs());
+
+    const res = await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(resolveScriptRunTargetsMock).toHaveBeenCalledWith(expect.objectContaining({
+      partnerGroups: { kind: 'allowed', partnerId: PARTNER_ID },
+    }));
+    expect(executeScriptOnDevicesMock).toHaveBeenCalledWith(expect.objectContaining({ deviceIds: [D1, D2, D3] }));
+  });
+
+  it('writes script.execute_group_target and script.execute once per organization, each with the request id', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    executeScriptOnDevicesMock.mockResolvedValueOnce(admittedTwoOrgs());
+
+    await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    const groupRows = auditCalls('script.execute_group_target');
+    expect(groupRows).toHaveLength(2);
+    expect(groupRows.map((row) => [row.orgId, row.details?.deviceIds, row.details?.count, row.details?.requestId, row.details?.outcome]))
+      .toEqual([
+        [ORG_ID, [D1, D2], 2, REQUEST_ID, 'admitted'],
+        [ORG_ID_2, [D3], 1, REQUEST_ID, 'admitted'],
+      ]);
+    const executeRows = auditCalls('script.execute');
+    expect(executeRows).toHaveLength(2);
+    expect(executeRows.map((row) => [
+      row.orgId,
+      (row.details?.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId),
+      row.details?.batchIds,
+      row.details?.requestId,
+    ])).toEqual([
+      [ORG_ID, [D1, D2], ['batch-a'], REQUEST_ID],
+      [ORG_ID_2, [D3], ['batch-b'], REQUEST_ID],
+    ]);
+  });
+
+  it("each organization's rows name only its own groups and the partner's, with its own counts and status", async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    const result = admittedTwoOrgs();
+    result.admission.status = 'partially_queued';
+    result.admission.targets[1] = { requestedDeviceId: D2, admission: 'excluded', reasonCode: 'os_incompatible' } as never;
+    executeScriptOnDevicesMock.mockResolvedValueOnce(result);
+
+    await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [G1, PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    const rows = [...auditCalls('script.execute_group_target'), ...auditCalls('script.execute')];
+    const scopeOf = (row: (typeof rows)[number]) => [
+      row.action,
+      row.orgId,
+      row.details?.target,
+      row.details?.resolvedGroups,
+      row.action === 'script.execute'
+        ? (row.details?.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId)
+        : row.details?.deviceIds,
+    ];
+    expect(rows.map(scopeOf)).toEqual([
+      ['script.execute_group_target', ORG_ID, { type: 'groups', groupIds: [G1, PG] },
+        [{ id: G1, orgId: ORG_ID, memberCount: 2, refused: false }, { id: PG, orgId: null, memberCount: 1, refused: false }], [D1, D2]],
+      ['script.execute_group_target', ORG_ID_2, { type: 'groups', groupIds: [PG] },
+        [{ id: PG, orgId: null, memberCount: 1, refused: false }], [D3]],
+      ['script.execute', ORG_ID, { type: 'groups', groupIds: [G1, PG] },
+        [{ id: G1, orgId: ORG_ID, memberCount: 2, refused: false }, { id: PG, orgId: null, memberCount: 1, refused: false }], [D1, D2]],
+      ['script.execute', ORG_ID_2, { type: 'groups', groupIds: [PG] },
+        [{ id: PG, orgId: null, memberCount: 1, refused: false }], [D3]],
+    ]);
+    const executeStatus = auditCalls('script.execute').map((row) => [row.orgId, row.details?.admissionStatus]);
+    expect(executeStatus).toEqual([[ORG_ID, 'partially_queued'], [ORG_ID_2, 'queued']]);
+  });
+
+  it('a partner-owned script: an organization none of whose devices was admitted gets its group-target row and its own script.execute row', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    const result = admittedTwoOrgs();
+    result.script = { id: SCRIPT_ID_1, name: 'Script One', orgId: null } as never;
+    result.admission.status = 'partially_queued';
+    result.admission.targets[2] = { requestedDeviceId: D3, admission: 'excluded', reasonCode: 'os_incompatible' } as never;
+    executeScriptOnDevicesMock.mockResolvedValueOnce(result);
+
+    await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    expect(auditCalls('script.execute_group_target').map((row) => [row.orgId, row.details?.deviceIds, row.details?.outcome]))
+      .toEqual([[ORG_ID, [D1, D2], 'admitted'], [ORG_ID_2, [D3], 'none_admitted']]);
+    expect(auditCalls('script.execute').map((row) => [
+      row.orgId,
+      (row.details?.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId),
+      row.details?.admissionStatus,
+    ])).toEqual([[ORG_ID, [D1, D2], 'queued'], [ORG_ID_2, [D3], 'rejected']]);
+  });
+
+  it("an organization-owned script: only its organization gets organization rows; the other organization's denied devices are one partner-level row", async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    const result = admittedTwoOrgs();
+    result.script = { id: SCRIPT_ID_1, name: 'Script One', orgId: ORG_ID } as never;
+    result.admission.status = 'partially_queued';
+    result.admission.targets[2] = { requestedDeviceId: D3, admission: 'denied', reasonCode: 'script_org_mismatch' } as never;
+    executeScriptOnDevicesMock.mockResolvedValueOnce(result);
+
+    await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    const groupRows = auditCalls('script.execute_group_target');
+    expect(groupRows.map((row) => [row.orgId, row.details?.deviceIds, row.details?.target, row.details?.resolvedGroups, row.details?.outcome]))
+      .toEqual([
+        [ORG_ID, [D1, D2], { type: 'groups', groupIds: [G1, PG] },
+          [{ id: G1, orgId: ORG_ID, memberCount: 2, refused: false }, { id: PG, orgId: null, memberCount: 1, refused: false }], 'admitted'],
+        [null, [D3], { type: 'groups', groupIds: [PG] }, [{ id: PG, orgId: null, memberCount: 1, refused: false }], 'none_admitted'],
+      ]);
+    // The partner-level row carries the remainder's status, per-device refusals and count.
+    expect(groupRows[1]!.details).toMatchObject({
+      count: 1,
+      admissionStatus: 'rejected',
+      targets: [{ requestedDeviceId: D3, admission: 'denied', reasonCode: 'script_org_mismatch' }],
+      requestId: REQUEST_ID,
+    });
+    expect(auditCalls('script.execute').map((row) => [
+      row.orgId,
+      (row.details?.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId),
+    ])).toEqual([[ORG_ID, [D1, D2]]]);
+    expect(vi.mocked(writeRouteAudit).mock.calls.some(([, event]) => event.orgId === ORG_ID_2)).toBe(false);
+  });
+
+  it('records each device under the organization it was admitted in, not the one it was resolved in', async () => {
+    // Resolved in ORG_ID, then moved: admission read D2 in ORG_ID_2 and dispatched it in batch-b.
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedTwoOrgs());
+    const result = admittedTwoOrgs();
+    result.deviceOrgIds = { [D1]: ORG_ID, [D2]: ORG_ID_2, [D3]: ORG_ID_2 };
+    result.admission.targets[1] = { requestedDeviceId: D2, admission: 'admitted', executionId: 'exec-2', batchId: 'batch-b' };
+    executeScriptOnDevicesMock.mockResolvedValueOnce(result);
+
+    await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    expect(auditCalls('script.execute_group_target').map((row) => [row.orgId, row.details?.deviceIds]))
+      .toEqual([[ORG_ID, [D1]], [ORG_ID_2, [D2, D3]]]);
+    expect(auditCalls('script.execute').map((row) => [
+      row.orgId,
+      (row.details?.targets as { requestedDeviceId: string }[]).map((t) => t.requestedDeviceId),
+      row.details?.batchIds,
+    ])).toEqual([[ORG_ID, [D1], ['batch-a']], [ORG_ID_2, [D2, D3], ['batch-b']]]);
+  });
+
+  it('a partner user with selected organization access gets 403 PARTNER_GROUP_TARGET_UNSUPPORTED naming the requirement', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(REJECTED_PARTNER_REFUSAL);
+
+    const res = await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-selected' }),
+    );
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [PG] });
+    expect(resolveScriptRunTargetsMock).toHaveBeenCalledWith(expect.objectContaining({
+      partnerGroups: { kind: 'denied', error: expect.stringContaining('access to all organizations') },
+    }));
+    expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+    // The rejected request's own row: no organization; the writer attributes it to the caller's partner.
+    expect(auditCalls('script.execute_group_target')).toEqual([
+      expect.objectContaining({ orgId: null, result: 'failure', details: expect.objectContaining({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED' }) }),
+    ]);
+  });
+
+  it('a partner user with access to every organization but a site list is denied the partner-group option', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(REJECTED_PARTNER_REFUSAL);
+
+    const res = await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all', 'x-site-restricted': 'true' }),
+    );
+
+    expect(res.status).toBe(403);
+    expect(resolveScriptRunTargetsMock).toHaveBeenCalledWith(expect.objectContaining({
+      partnerGroups: { kind: 'denied', error: expect.stringContaining('sites') },
+    }));
+  });
+
+  it('an organization user and a system caller get no partner-group option (today\'s refusal)', async () => {
+    for (const headers of [{}, { 'x-test-auth': 'system' }] as Record<string, string>[]) {
+      resolveScriptRunTargetsMock.mockResolvedValueOnce({
+        ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', error: 'refused', groupIds: [PG],
+      });
+      const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post({ target: { type: 'groups', groupIds: [PG] } }, headers));
+      expect(res.status).toBe(400);
+    }
+    expect(resolveScriptRunTargetsMock).toHaveBeenCalledTimes(2);
+    for (const [input] of resolveScriptRunTargetsMock.mock.calls) {
+      expect(input.partnerGroups).toBeUndefined();
+    }
+  });
+
+  it('a rejected partner-group request (over the cap) is one row against no organization', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce({
+      ok: false, status: 400, code: 'TOO_MANY_TARGETS', error: 'too many', count: 501,
+      perGroupCounts: [{ id: PG, memberCount: 501 }],
+      resolvedGroups: [{ id: PG, orgId: null, memberCount: 501, refused: false }],
+    });
+
+    const res = await app.request(
+      `/scripts/${SCRIPT_ID_1}/execute`,
+      post({ target: { type: 'groups', groupIds: [PG] } }, { 'x-test-auth': 'partner-all' }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(auditCalls('script.execute_group_target')).toEqual([
+      expect.objectContaining({ orgId: null, details: expect.objectContaining({ code: 'TOO_MANY_TARGETS', count: 501 }) }),
+    ]);
   });
 });

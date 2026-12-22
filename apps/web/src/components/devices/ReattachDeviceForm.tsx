@@ -27,6 +27,8 @@ export interface ReattachDeviceFormProps {
   /** Known factor counts skip the discovery reads; tests pass them. */
   passkeyCount?: number;
   mfaMethod?: string | null;
+  /** Whether an authenticator app is enrolled (`GET /users/me`), as primary or backup. */
+  totpEnrolled?: boolean;
   /** Back out without requesting (also closes the pending view). */
   onClose: () => void;
   /** The server accepted the request (202): the parent refreshes what it shows. */
@@ -41,6 +43,13 @@ export interface ReattachDeviceFormProps {
   onConflict?: (code: string | undefined) => void;
   /** The form is submitting or waiting for the second factor: the parent locks its own choices. */
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * #8318 §9.3: the viewer is a technician and the source is a parked device
+   * a deploy key enrolled, so a `hint` reattach needs a full partner admin.
+   * The form explains it and does not offer the request; a `tpm_continuity`
+   * candidate is unaffected. The server checks this again.
+   */
+  fullAdminRequiredForHint?: boolean;
 }
 
 /**
@@ -56,14 +65,6 @@ interface HeldGrant {
   key: string;
   mintedAt: number;
 }
-
-/**
- * Until wave T2 (TPM evidence) the route always requests `hint`
- * (routes/devices/reattach.ts) and binds `hint` in the step-up, whatever the
- * read says. When T2 ships, change this, the step-up resource and the name
- * gate together with the route.
- */
-const REQUEST_EVIDENCE_LEVEL = 'hint' as const;
 
 type Phase = 'form' | 'stepUp' | 'pending';
 
@@ -94,11 +95,13 @@ export default function ReattachDeviceForm({
   candidate,
   passkeyCount,
   mfaMethod,
+  totpEnrolled,
   onClose,
   onRequested,
   onTargetChanged,
   onConflict,
   onBusyChange,
+  fullAdminRequiredForHint = false,
 }: ReattachDeviceFormProps) {
   const { t } = useTranslation('devices');
 
@@ -140,15 +143,20 @@ export default function ReattachDeviceForm({
     setIntent(null);
   }, [candidate.deviceId, candidate.targetVersion]);
 
-  const { tier, ensureTier } = useReauthTier(passkeyCount, mfaMethod);
+  const { tier, ensureTier } = useReauthTier(passkeyCount, mfaMethod, totpEnrolled);
   const noUsableFactor = phase === 'stepUp' && tier === 'password';
-  const hint = REQUEST_EVIDENCE_LEVEL === 'hint';
+  // The level the candidates read showed (#8318 wave T2). It is sent as
+  // `expectedEvidenceLevel` and bound in the step-up; a `tpm_continuity`
+  // candidate needs no typed name. If the server now judges it weaker, it
+  // answers 409 evidence_changed and the parent re-reads the candidates.
+  const evidenceLevel = candidate.evidenceLevel === 'tpm_continuity' ? 'tpm_continuity' : 'hint';
+  const hint = evidenceLevel === 'hint';
 
   const resource = canonicalDeviceReattachResource({
     sourceDeviceId: source.deviceId,
     targetDeviceId: candidate.deviceId,
     targetVersion: candidate.targetVersion,
-    evidenceLevel: REQUEST_EVIDENCE_LEVEL,
+    evidenceLevel,
     restoreDecommissioned: candidate.requiresRestore && restoreDecommissioned,
   });
   const resourceKey = JSON.stringify(resource);
@@ -280,7 +288,8 @@ export default function ReattachDeviceForm({
   const nameConfirmed = !hint || confirmTargetNameMatches(confirmName, candidate.hostname);
   const osGate = !candidate.osChanged || acknowledgeOsChange;
   const restoreGate = !candidate.requiresRestore || restoreDecommissioned;
-  const canSubmit = source.rebindSupported && possessionConfirmed && nameConfirmed && osGate && restoreGate
+  const needsFullAdmin = fullAdminRequiredForHint && hint;
+  const canSubmit = !needsFullAdmin && source.rebindSupported && possessionConfirmed && nameConfirmed && osGate && restoreGate
     && !submitting && (phase === 'form' || tier === 'passkey' || usableGrant !== null || code.length === 6);
   // Only while a request is in flight. In the step-up phase the fields stay
   // editable so a refusal (an OS change, a removed record) can be answered;
@@ -306,8 +315,24 @@ export default function ReattachDeviceForm({
     { key: 'lastSeen', label: t('reattachDialog.fields.lastSeenAt'), source: dateOr(source.lastSeenAt), target: dateOr(candidate.lastSeenAt) },
   ];
 
+  // Why a TPM key did not count. No line for a device with no key: most
+  // devices have none, and it says nothing new. The source's gaps are judged
+  // first (deviceReattach/evidence.ts), so a source gap can show while the
+  // old record has no key; the line is still true.
+  const tpmGapLabel = (() => {
+    switch (candidate.evidenceGap) {
+      case 'source_key_changed': return t('reattachDialog.evidenceGap.sourceKeyChanged');
+      case 'source_key_not_proven_by_install': return t('reattachDialog.evidenceGap.sourceKeyNotProvenByInstall');
+      case 'target_key_changed': return t('reattachDialog.evidenceGap.targetKeyChanged');
+      case 'keys_differ': return t('reattachDialog.evidenceGap.keysDiffer');
+      case 'key_shared': return t('reattachDialog.evidenceGap.keyShared');
+      default: return null;
+    }
+  })();
+
   const evidenceLabel = (() => {
     switch (candidate.evidence) {
+      case 'tpm_ek': return t('reattachDialog.evidence.tpmEk');
       case 'system_uuid': return t('reattachDialog.evidence.systemUuid');
       case 'serial': return t('reattachDialog.evidence.serial');
       case 'hostname': return t('reattachDialog.evidence.hostname');
@@ -371,17 +396,26 @@ export default function ReattachDeviceForm({
       <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-sm">
         <p data-testid="reattach-evidence">{t('reattachDialog.matchedOn', { evidence: evidenceLabel })}</p>
         <p className="text-xs font-medium text-warning" data-testid="reattach-evidence-notice">
-          {/* The TPM sentence is for TPM evidence only. Requests are `hint`
-              until wave T2 (REQUEST_EVIDENCE_LEVEL above); change both together. */}
-          {candidate.evidenceLevel === 'tpm_continuity'
+          {/* The TPM sentence is for TPM evidence only: it says key
+              continuity, never a genuine TPM. */}
+          {!hint
             ? t('reattachDialog.evidenceNoticeTpm')
             : t('reattachDialog.evidenceNoticeHint')}
         </p>
+        {hint && tpmGapLabel && (
+          <p className="text-xs text-muted-foreground" data-testid="reattach-evidence-gap">{tpmGapLabel}</p>
+        )}
       </div>
 
       <p className="text-sm text-muted-foreground" data-testid="reattach-consequences">
         {t('reattachDialog.consequences', { target: candidate.hostname, source: source.hostname })}
       </p>
+
+      {needsFullAdmin && (
+        <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="reattach-needs-full-admin">
+          {t('reattachDialog.technicianHintBlocked')}
+        </p>
+      )}
 
       {!source.rebindSupported && (
         <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="reattach-rebind-unsupported">
@@ -389,6 +423,8 @@ export default function ReattachDeviceForm({
         </p>
       )}
 
+      {/* A request this person cannot make asks for no confirmations (§9.3). */}
+      {!needsFullAdmin && (<>
       <label className="flex items-start gap-2 text-sm">
         <input
           type="checkbox"
@@ -447,6 +483,7 @@ export default function ReattachDeviceForm({
           />
         </div>
       )}
+      </>)}
 
       {phase === 'stepUp' && (
         noUsableFactor ? (
@@ -499,7 +536,7 @@ export default function ReattachDeviceForm({
         >
           {t('reattachDialog.cancel')}
         </button>
-        {!noUsableFactor && (
+        {!noUsableFactor && !needsFullAdmin && (
           <button
             type="button"
             onClick={handleSubmit}

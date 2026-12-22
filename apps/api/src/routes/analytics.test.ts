@@ -845,7 +845,7 @@ describe('analytics routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data.periodType).toBe('monthly');
-      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0, byStatus: { online: 2, offline: 1 } });
       expect(body.data.highlights).toEqual([]);
     });
 
@@ -1260,6 +1260,30 @@ describe('analytics routes', () => {
         expect(body.exclusions.excludedDevices).toBe(1);
       });
 
+      it('checks every device against one group-check scan for the request, and a fresh one per request', async () => {
+        const definition = {
+          id: 'sla-1', orgId: ORG_ID, name: 'M', uptimeTarget: 90,
+          measurementWindow: 'monthly', excludeMaintenanceWindows: true
+        };
+        const devices = Array.from({ length: 23 }, (_, i) => online(`d${i}`));
+        mockSelectOnce([definition]);
+        mockSelectOnce(devices);
+        await getCompliance();
+        mockSelectOnce([definition]);
+        mockSelectOnce(devices.slice(0, 2));
+        await getCompliance();
+
+        const calls = isDeviceInMaintenanceMock.mock.calls as Array<[string, { scan?: unknown }?]>;
+        expect(calls.map(([id]) => id)).toEqual([...devices, ...devices.slice(0, 2)].map((d) => d.id));
+        const first = calls[0]![1]?.scan;
+        expect(first).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
+        expect(calls.slice(0, 23).every(([, opts]) => opts?.scan === first)).toBe(true);
+        const second = calls[23]![1]?.scan;
+        expect(second).toEqual({ rows: expect.any(Map), notFound: expect.any(Set), pending: expect.any(Map), admitted: expect.any(Map) });
+        expect(second).not.toBe(first);
+        expect(calls[24]![1]?.scan).toBe(second);
+      });
+
       it('reports maintenance exclusion as unavailable when the lookup throws', async () => {
         mockSelectOnce([{
           id: 'sla-1', orgId: ORG_ID, name: 'M', uptimeTarget: 90,
@@ -1457,8 +1481,10 @@ describe('analytics routes', () => {
         headers: { Authorization: 'Bearer token' }
       });
       expect(live.status).toBe(200);
+      // metricsStore takes resolved org ids (#14216): the selection intersected
+      // with the token's reach, so only the selected org, and never the rest.
       expect(whereOf(1)).toContain(selectedOrg(ORG_A, 'metricRollups.orgId'));
-      expect(whereOf(1)).toContain(tokenReach('metricRollups.orgId'));
+      expect(whereOf(1)).not.toContain(tokenReach('metricRollups.orgId'));
 
       vi.mocked(db.select).mockClear();
       mockSelectOnce([]); // no stored predictions
@@ -1965,7 +1991,7 @@ describe('analytics routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect((await res.json()).data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+        expect((await res.json()).data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
         expect(db.select).toHaveBeenCalledTimes(2);
         expect(whereOf(0)).toContain(SITE_PREDICATE);
         expect(whereOf(1)).toContain(SITE_PREDICATE);
@@ -2002,7 +2028,7 @@ describe('analytics routes', () => {
         expect(summary.status).toBe(200);
         expect((await summary.json()).data).toEqual({
           periodType: 'weekly',
-          devices: { total: 0, online: 0, offline: 0, pending: 0 },
+          devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
           totalDevices: 0,
           onlineDevices: 0,
           offlineDevices: 0,

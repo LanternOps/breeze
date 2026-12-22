@@ -5,17 +5,15 @@
 // getFieldDef()/getAllFilterFields() picks up the merged list automatically
 // on the re-render this hook's store subscription triggers once the fetch
 // resolves — no prop threading required.
-import { useEffect } from 'react';
-import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
+//
+// Inside a device list the fields are the list's organization's (#14214): a
+// list pinned to an organization offers that organization's fields, not the
+// switcher's (useListCustomFieldDefinitions).
 import { customFieldToFilterField, setCustomFilterFields } from './filterFields';
+import { useListCustomFieldDefinitions } from './useListCustomFieldDefinitions';
 
 export function useSyncCustomFilterFields(): void {
-  const definitions = useCustomFieldDefinitionsStore((s) => s.definitions);
-  const fetchCustomFieldDefinitions = useCustomFieldDefinitionsStore((s) => s.fetchCustomFieldDefinitions);
-
-  useEffect(() => {
-    void fetchCustomFieldDefinitions();
-  }, [fetchCustomFieldDefinitions]);
+  const definitions = useListCustomFieldDefinitions();
 
   // Deliberately NOT a useEffect: an effect runs after commit, one render
   // too late for this render's own children (Chip, FilterAddDropdown,

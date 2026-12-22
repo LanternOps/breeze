@@ -30,20 +30,19 @@
         "unableToLoad": "Unable to load: {{sources}}"
       },
       "lastUpdated": "Updated {{time}}",
+      "nothingToMeasure": "No enrolled device to measure",
       "subtitle": "Insights across your fleet and services",
       "title": "Analytics",
       "trend": {
         "operationalHealth": "Operational health",
         "weekOf": "Week of {{date}}"
       },
+      "valueNotLoaded": "This figure could not be loaded",
       "widgets": {
         "alertTable": {
           "count": "Count",
           "severity": "Severity",
           "title": "Alert Statistics"
-        },
-        "capacity": {
-          "title": "Disk Capacity Forecast"
         },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} policies evaluated",
@@ -69,16 +68,6 @@
         }
       }
     },
-    "capacityForecast": {
-      "actual": "Actual",
-      "critical": "Critical",
-      "criticalValue": "Critical {{value}}{{unit}}",
-      "current": "Current",
-      "description": "Capacity projection based on recent usage",
-      "trend": "Trend",
-      "warnValue": "Warn {{value}}{{unit}}",
-      "warning": "Warning"
-    },
     "chartWidget": {
       "noData": "No data available"
     },
@@ -101,12 +90,14 @@
       "operationalHealth": "Operational health",
       "totalDevices": "Total devices",
       "uptime": "Uptime",
-      "warnings": "Warnings",
       "weeklyTrend": "Weekly trend"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critical below {{value}}",
       "criticalValue": "Critical {{value}}",
+      "loadFailed": "The compliance figure could not be loaded",
       "noData": "No compliance checks to evaluate",
+      "warnBelow": "Warning below {{value}}",
       "warnValue": "Warn {{value}}"
     },
     "queryBuilder": {
@@ -118,6 +109,7 @@
         "sum": "Sum"
       },
       "coverageNote": "Queries cover the first {{count}} online devices only. Offline devices and the rest of a larger fleet are not included.",
+      "customRangeIncomplete": "Choose a start and an end date, start first, to run the query.",
       "description": "Choose a metric and aggregation to query across your online devices",
       "errors": {
         "failedToExecuteQuery": "Failed to execute query",
@@ -150,6 +142,12 @@
         "last7Days": "Last 7 days"
       },
       "title": "Query Builder"
+    },
+    "slaAgreements": {
+      "label": "Agreement",
+      "loadFailed": "The figure of this agreement could not be loaded",
+      "shown": "Showing 1 of {{total}} agreements",
+      "shownCut": "Showing 1 of {{total}} agreements. The list offers the {{shown}} changed last."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Last 30 days",
@@ -199,6 +197,36 @@
       },
       "noPermission": "Ask an administrator with organization management access to create an SLA definition.",
       "title": "No SLA definition yet"
+    },
+    "storageRunway": {
+      "title": "Storage runway",
+      "description": "Volumes projected to fill, soonest first",
+      "windowLabel": "Fills within",
+      "windowDays_one": "{{count}} day",
+      "windowDays_other": "{{count}} days",
+      "windowAll": "All growing",
+      "columns": {
+        "device": "Device",
+        "organization": "Organization",
+        "volume": "Volume",
+        "used": "Used",
+        "pace": "Pace",
+        "projected": "Projected full"
+      },
+      "pacePerMonth": "{{pace}}/mo",
+      "dueNow": "{{date}} (due now)",
+      "inDays_one": "{{date}} (in {{count}} day)",
+      "inDays_other": "{{date}} (in {{count}} days)",
+      "asOf": "as of {{date}}",
+      "estimated": "Estimated",
+      "estimatedTitle": "This forecast rests partly on estimated history: usage from before disk recording began",
+      "empty": "No volumes are projected to fill in this window",
+      "gathering_one": "{{count}} volume still gathering history",
+      "gathering_other": "{{count}} volumes still gathering history",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "previous": "Previous",
+      "next": "Next",
+      "loadError": "Could not load the storage runway."
     },
     "tableWidget": {
       "filterPlaceholder": "Filter",
@@ -295,6 +323,13 @@
         "run": "Generate preview",
         "error": "Could not generate the preview."
       },
+      "lifecyclePreview": {
+        "title": "Preview",
+        "description": "Builds the current lifecycle report, including the Storage section, with the options above. It runs only when you ask.",
+        "run": "Generate preview",
+        "error": "Could not generate the preview.",
+        "empty": "No computers or other equipment match this report."
+      },
       "description": "Update the configuration for \"{{name}}\".",
       "errors": {
         "fetchReport": "Failed to fetch report",
@@ -341,6 +376,23 @@
         "otherEquipment": "Other equipment",
         "recommendations": "What we recommend",
         "replaceNow": "Replace now",
+        "storage": {
+          "asOf": "Projections as of {{date}}.",
+          "drive": "Drive {{drive}}",
+          "estimated": "Estimated",
+          "estimatedNote": "Estimated: based partly on system-drive measurements from before daily disk history began.",
+          "full": "Full {{when}}",
+          "gathering": "Still gathering history",
+          "growth": "Growth {{pace}}",
+          "inUse": "{{used}} of {{total}} in use",
+          "more_one": "and {{count}} more.",
+          "more_other": "and {{count}} more.",
+          "notAvailable": "Storage forecasts are not available yet. Each drive needs about three weeks of daily history.",
+          "nothingProjected": "No drives are projected to fill within 180 days.",
+          "title": "Storage",
+          "within180": "Projected to fill in 91 to 180 days",
+          "within90": "Projected to fill within 90 days"
+        },
         "unknownAge": "Purchase date unknown"
       },
       "backupStatus": {
@@ -444,7 +496,11 @@
         "adminsWithoutMfa": "Administrators without MFA",
         "mfaUnknown": "MFA state unknown",
         "dormant": "Dormant accounts"
-      }
+      },
+      "deviceGroup": "Device group: {{name}}",
+      "deviceGroupEvaluated": "Members evaluated {{date}}",
+      "deviceGroupPending": "Evaluation pending",
+      "deviceGroupStatic": "Static group"
     },
     "reportsList": {
       "actions": {
@@ -470,9 +526,13 @@
         "deleteReport": "Failed to delete report",
         "downloadFailed": "Download failed",
         "fetchReports": "Failed to fetch reports",
+        "fetchRuns": "The recent runs could not be loaded",
         "generateReport": "Failed to generate report",
         "generic": "An error occurred",
         "noCompletedRun": "No completed run to open yet"
+      },
+      "notes": {
+        "pdfTooLarge": "The report was saved as CSV: it is too large for a PDF."
       },
       "formats": {
         "csv": "CSV",
@@ -483,11 +543,12 @@
       "never": "Never",
       "notGeneratedYet": "Not generated yet",
       "success": {
-        "generated": "Report \"{{name}}\" generated."
+        "generated": "Report \"{{name}}\" generated.",
+        "deleted": "Report \"{{name}}\" deleted."
       },
       "visibleInPortal": "Visible in customer portal",
       "newReport": "New Report",
-      "nextOccurrence": "Next: {{next}}",
+      "nextOccurrence": "Next: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Fleet Design",
         "ai_org_narrative": "Weekly AI Operations Narrative",
@@ -562,8 +623,15 @@
         "noRecipients": "No recipients",
         "noRecipientsHint": "The last scheduled run had nobody to email. Add recipients to deliver this report.",
         "partial": "Partly delivered",
-        "failed": "Email not sent"
-      }
+        "failed": "Email not sent",
+        "partialHint": "The email of the last scheduled run reached only some of its recipients.",
+        "failedHint": "The email of the last scheduled run was not sent."
+      },
+      "nextZoneUnknown": "The next run is not shown: its time zone is not available to you.",
+      "shownOfTotal": "Showing {{shown}} of {{total}}.",
+      "loadMore": "Load more",
+      "filterOnShown": "The filter looks only in the reports shown.",
+      "runsAllOrganizations": "Runs of all organizations, not only of the one selected at the top."
     },
     "reportBuilder": {
       "actions": {
@@ -676,14 +744,6 @@
               "iso27001": "ISO 27001"
             }
           },
-          "scope": {
-            "label": "Coverage scope",
-            "options": {
-              "all_devices": "All devices",
-              "by_group": "By device group",
-              "by_site": "By site"
-            }
-          },
           "scoring": {
             "label": "Scoring method",
             "options": {
@@ -769,10 +829,10 @@
       "dataSourceSummary": "{{label}}: {{value}}",
       "dayOfMonth": "Day of month",
       "dayOfWeek": "Day of week",
-      "deviceFilterDescription": "Scope this report to devices matching the filter below.",
       "emailDistributionList": "Email distribution list",
       "errors": {
         "generatePreview": "Failed to generate preview",
+        "generateReport": "Failed to generate report",
         "generic": "An error occurred",
         "loadLivePreview": "Failed to load live preview",
         "reportNameRequired": "Report name is required.",
@@ -858,10 +918,6 @@
         "reportName": "Report name",
         "saveAsTemplate": "Save as template",
         "templateName": "Template name"
-      },
-      "filterModes": {
-        "deviceFilter": "Device Filter",
-        "recordFilters": "Record Filters"
       },
       "filterOperators": {
         "contains": "Contains",
@@ -1019,7 +1075,12 @@
         "tuesday": "Tuesday",
         "wednesday": "Wednesday"
       },
-      "where": "Where"
+      "where": "Where",
+      "deviceScope": {
+        "description": "Limit this report to the members of one or more device groups. It combines with any other filter on this report.",
+        "seriesDescription": "Partner-wide device groups only. Each organization's report covers that organization's members of the group.",
+        "title": "Device group"
+      }
     },
     "reportTemplates": {
       "blankConfigurationDescription": "Configure a report from scratch or start with a blank configuration.",

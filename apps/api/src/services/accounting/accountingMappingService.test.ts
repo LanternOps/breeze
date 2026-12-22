@@ -79,6 +79,17 @@ vi.mock('../../db', () => ({
 vi.mock('./accountingConnectionService', () => ({
   getConnection: getConnectionMock,
   resolveActiveConnection: resolveActiveConnectionMock,
+  // The non-decrypting read of the same row: derived from the fixture above so
+  // a test that changes the connection changes both reads.
+  resolveActiveConnectionDestination: async (dbc: unknown, partnerId: string) => {
+    const row = await resolveActiveConnectionMock(dbc, partnerId);
+    return row
+      ? {
+        id: row.id, provider: row.provider, status: row.status,
+        environment: row.environment, realmIdFingerprint: row.realmIdFingerprint ?? null,
+      }
+      : null;
+  },
 }));
 
 vi.mock('./accountingTokens', () => ({
@@ -128,6 +139,7 @@ const ITEM_A = 'item-a';
 function connectedConn(overrides: Record<string, unknown> = {}) {
   return {
     id: 'c1', partnerId: PARTNER, provider: 'quickbooks', realmId: 'r1', accessToken: 'stale-tok',
+    realmIdFingerprint: 'fp1:k1:aa01',
     environment: 'sandbox', status: 'connected', defaultIncomeAccountRef: '79',
     // Matches stubReads' default org/partner currency ('USD'), so the Phase-B
     // create-time home-currency guard is satisfied unless a test opts out.
@@ -1429,6 +1441,146 @@ describe('syncMappedEntity', () => {
     expect(upsertCustomerMock).toHaveBeenCalled();
   });
 
+  describe('the connection is re-read right before the provider write', () => {
+    const linkedOrg = () => stubReads({
+      orgs: [{ id: ORG_A, name: 'Acme', currencyCode: 'USD' }],
+      mappings: [orgMappingRow({ linkStatus: 'confirmed', remoteEntityId: 'qb-1', remoteSyncToken: '3' })],
+    });
+
+    it('stops the write when the connection is disconnected while the sync is in flight', async () => {
+      linkedOrg();
+      // The token step runs after the prep read; the operator disconnects then.
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(null);
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected', status: 404 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when the connection was replaced by a new one mid-sync', async () => {
+      linkedOrg();
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ id: 'c-new' }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected' });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when the connection needs reconnecting by then', async () => {
+      linkedOrg();
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ status: 'reauth_required' }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'reauth_required', status: 409 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when the same connection was reconnected to another company mid-sync', async () => {
+      linkedOrg();
+      // A same-provider reconnect updates the partner's row in place: same id,
+      // still connected, but a different company behind it.
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ realmId: 'r2', realmIdFingerprint: 'fp1:k1:bb02' }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected', status: 404 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when the same connection was reconnected to another environment mid-sync', async () => {
+      linkedOrg();
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ environment: 'production' }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected', status: 404 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when the company changed and neither side has a fingerprint to compare', async () => {
+      getConnectionMock.mockResolvedValue(connectedConn({ realmIdFingerprint: null }));
+      linkedOrg();
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ realmId: 'r2', realmIdFingerprint: null }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected', status: 404 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when the fallback realm read cannot decrypt the row', async () => {
+      linkedOrg();
+      // The fingerprints differ (a key rotation, or another company), so the
+      // re-read falls back to the decrypted realm; that read fails. A doubt
+      // about which company the row points at must stop the write.
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        resolveActiveConnectionMock
+          .mockResolvedValueOnce(connectedConn({ realmIdFingerprint: 'fp1:k2:cc03' }))
+          .mockRejectedValueOnce(new Error('Failed to decrypt the stored value'));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toThrow();
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when only the captured side has a fingerprint and the company changed', async () => {
+      linkedOrg();
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ realmId: 'r2', realmIdFingerprint: null }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected', status: 404 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('stops the write when only the current row has a fingerprint and the company changed', async () => {
+      getConnectionMock.mockResolvedValue(connectedConn({ realmIdFingerprint: null }));
+      linkedOrg();
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ realmId: 'r2', realmIdFingerprint: 'fp1:k1:bb02' }));
+        return 'still-fresh-token';
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).rejects.toMatchObject({ code: 'not_connected', status: 404 });
+      expect(upsertCustomerMock).not.toHaveBeenCalled();
+    });
+
+    it('still writes when only the fingerprint key changed for the same company', async () => {
+      linkedOrg();
+      // A key rotation re-fingerprints the same realm under the new key.
+      getValidAccessTokenMock.mockImplementationOnce(async () => {
+        getConnectionMock.mockResolvedValue(connectedConn({ realmIdFingerprint: 'fp1:k2:cc03' }));
+        return 'still-fresh-token';
+      });
+      upsertCustomerMock.mockResolvedValueOnce({ id: 'qb-1', remoteVersion: '4' });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).resolves.toMatchObject({ remoteEntityId: 'qb-1', syncStatus: 'synced' });
+      expect(upsertCustomerMock).toHaveBeenCalledOnce();
+    });
+
+    it('writes when the connection is still connected, outside any DB context', async () => {
+      linkedOrg();
+      upsertCustomerMock.mockImplementationOnce(async () => {
+        expect(ctx.depth).toBe(0);
+        return { id: 'qb-1', remoteVersion: '4' };
+      });
+
+      await expect(syncMappedEntity(syncOrg(), runCtx)).resolves.toMatchObject({ remoteEntityId: 'qb-1', syncStatus: 'synced' });
+      expect(upsertCustomerMock).toHaveBeenCalledOnce();
+    });
+  });
+
   it('still updates an already-linked Customer whose currency differs from the realm (CurrencyRef is fixed at create)', async () => {
     getConnectionMock.mockResolvedValue(connectedConn({ homeCurrency: 'USD' }));
     stubReads({
@@ -1511,6 +1663,27 @@ describe('resolveConnection targets (Xero W01)', () => {
     resolveActiveConnectionMock.mockResolvedValue(connectedConn({ id: 'c-new', provider: 'quickbooks' }));
     const { resolveConnection } = await import('./accountingMappingService');
     await expect(resolveConnection('p1', { connectionId: 'c-old' })).rejects.toMatchObject({ code: 'not_connected' });
+  });
+
+  describe('a connectionId target that carries the company a job was verified against', () => {
+    const verified = { provider: 'quickbooks', environment: 'sandbox', realmId: 'r1' } as const;
+
+    it('resolves while the connection still points at that company', async () => {
+      resolveActiveConnectionMock.mockResolvedValue(connectedConn());
+      const { resolveConnection } = await import('./accountingMappingService');
+      await expect(resolveConnection('p1', { connectionId: 'c1', destination: verified })).resolves.toMatchObject({ id: 'c1' });
+    });
+
+    it.each([
+      ['another company (same row, reconnected in place)', { realmId: 'r2', realmIdFingerprint: 'fp1:k1:bb02' }],
+      ['another environment', { environment: 'production' }],
+      ['another provider', { provider: 'xero' }],
+    ])('is not_connected once the same row points at %s', async (_case, moved) => {
+      resolveActiveConnectionMock.mockResolvedValue(connectedConn(moved));
+      const { resolveConnection } = await import('./accountingMappingService');
+      await expect(resolveConnection('p1', { connectionId: 'c1', destination: verified }))
+        .rejects.toMatchObject({ code: 'not_connected', status: 404 });
+    });
   });
 
   it('no row at all keeps the QuickBooks wording for a quickbooks route and a neutral one otherwise', async () => {

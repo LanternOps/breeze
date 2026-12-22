@@ -9,6 +9,9 @@ import type { WispThreadLink } from '@breeze/shared';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const h = vi.hoisted(() => {
   const state: Record<string, unknown> = {};
   const store = Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state) : state), {
@@ -226,7 +229,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
       reset({ wisp, sessionId: 's-live' });
       const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(await screen.findByTestId('ai-chat-input-mock')).toBeInTheDocument();
-      expect(h.state.wispPageThreadId).toBe('th-1');
+      await waitFor(() => expect(h.state.wispPageThreadId).toBe('th-1'));
       view.unmount();
       expect(h.state.wispPageThreadId).toBeNull();
     });
@@ -235,6 +238,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
       reset({ wisp, sessionId: 's-live' });
       const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(await screen.findByTestId('ai-chat-input-mock')).toBeInTheDocument();
+      await waitFor(() => expect(h.state.wispPageThreadId).toBe('th-1'));
       act(() => { Object.assign(h.state, { wisp: null, sessionId: 's-plain' }); });
       view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(h.state.wispPageThreadId).toBeNull();
@@ -244,6 +248,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
       reset({ wisp, sessionId: 's-live' });
       const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
       expect(await screen.findByTestId('ai-chat-input-mock')).toBeInTheDocument();
+      await waitFor(() => expect(h.state.wispPageThreadId).toBe('th-1'));
       Object.assign(h.state, { wispPageThreadId: 'th-other' });
       view.unmount();
       expect(h.state.wispPageThreadId).toBe('th-other');
@@ -834,7 +839,6 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
     id, threadId: 'th-1', status, dueAt, instruction: `do ${id}`, subject: null, firedAt: status === 'fired' ? dueAt : null, createdAt: dueAt,
   });
   const withPosts = (posts: unknown[]) => route({ timeline: () => json({ data: { items: posts, nextCursor: null } }) });
-  const scrollIntoView = vi.fn();
 
   beforeEach(() => {
     reset({ wisp, sessionId: 's-live' });
@@ -845,8 +849,6 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
     checkInsApi.listWispCheckIns.mockReset().mockResolvedValue([]);
     checkInsApi.cancelWispCheckIn.mockReset().mockResolvedValue(undefined);
     toast.showToast.mockReset();
-    scrollIntoView.mockReset();
-    Element.prototype.scrollIntoView = scrollIntoView;
     window.history.replaceState(null, '', window.location.pathname);
   });
 
@@ -981,26 +983,26 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
     window.history.replaceState(null, '', `${window.location.pathname}#checkin=ci-1`);
     fetchMock.mockImplementation(withPosts([checkInPost('ci-0'), checkInPost('ci-1')]));
     const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} refreshKey={0} />);
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute('data-check-in-id', 'ci-1');
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(document.querySelector('[data-testid="wisp-post"][data-check-in-id="ci-1"]'), { block: 'center' });
+    expect(scrollWithinNearest.mock.calls[0][0]).toHaveAttribute('data-check-in-id', 'ci-1');
     view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} refreshKey={1} />);
     await waitFor(() => expect(timelineCalls().length).toBeGreaterThanOrEqual(2));
     await new Promise((r) => requestAnimationFrame(() => r(null)));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
 
   it('a bell clicked while the page is open (hash change) scrolls to that post', async () => {
     fetchMock.mockImplementation(withPosts([checkInPost('ci-0'), checkInPost('ci-1')]));
     render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
     expect(await screen.findAllByTestId('wisp-post')).toHaveLength(2);
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
     act(() => {
       window.history.replaceState(null, '', `${window.location.pathname}#checkin=ci-0`);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-    expect(scrollIntoView.mock.contexts[0]).toHaveAttribute('data-check-in-id', 'ci-0');
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+    expect(scrollWithinNearest.mock.calls[0][0]).toHaveAttribute('data-check-in-id', 'ci-0');
   });
 
   it('a paused grant shows the post without Run now or chip', async () => {
@@ -1062,5 +1064,47 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
       expect(await screen.findByTestId('wisp-home-thread-flag')).toBeInTheDocument();
       expect(screen.queryByTestId('wisp-composer-link')).toBeNull();
     });
+  });
+});
+
+describe('live names and next moves (docs/agents/wisp-experience.md)', () => {
+  const FS = { name: 'NW-FS-01', kind: 'device', id: 'd1', href: '/devices/d1', label: 'NW-FS-01', status: 'online' };
+  const DC = { ...FS, name: 'HL-DC-01', id: 'd2', href: '/devices/d2' };
+  const REPLY = 'NW-FS-01 is full and HL-DC-01 missed a backup.\n\nWant me to look at HL-DC-01?';
+  const lookups = () => fetchMock.mock.calls.filter((c) => (c[0] as string).endsWith('/mentions'));
+  const say = (content: string, over: Record<string, unknown> = {}) => [
+    { id: 'u1', role: 'user', content: 'hey', createdAt: new Date() },
+    { id: 'a1', role: 'assistant', content, createdAt: new Date(), ...over },
+  ];
+  const show = (state: Record<string, unknown>) => {
+    fetchMock.mockImplementation(async (url: string) =>
+      (url.endsWith('/mentions') ? json({ data: { mentions: [FS, DC] } }) : route()(url)));
+    reset({ sessionId: 's-live', wisp, ...state });
+    return render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-live" />);
+  };
+
+  it('looks up the names in a finished reply and offers what to say next', async () => {
+    show({ messages: say(REPLY) });
+    await waitFor(() => expect(screen.getAllByTestId('wisp-next-move').map((b) => b.textContent)).toEqual(['Yes, go ahead', 'More on NW-FS-01']));
+    expect(JSON.parse(lookups()[0]![1].body as string)).toEqual({ text: REPLY });
+    fireEvent.click(screen.getByText('More on NW-FS-01'));
+    expect(h.state.sendMessage).toHaveBeenCalledWith('Tell me more about NW-FS-01.');
+  });
+
+  it('says yes in words Wisp can act on', async () => {
+    show({ messages: say(REPLY) });
+    fireEvent.click(await screen.findByText('Yes, go ahead'));
+    expect(h.state.sendMessage).toHaveBeenCalledWith('Yes, go ahead.');
+  });
+
+  it.each([
+    ['while the reply streams', { messages: say(REPLY, { isStreaming: true }), isStreaming: true }],
+    ['while an approval card waits: the card is the next move', { messages: say(REPLY), pendingApproval: { executionId: 'e1' } }],
+    ['after the technician has answered', { messages: [...say(REPLY), { id: 'u2', role: 'user', content: 'no', createdAt: new Date() }] }],
+  ])('offers nothing %s', async (_name, state) => {
+    show(state);
+    await screen.findByTestId('ai-chat-input-mock');
+    await act(async () => {});
+    expect(screen.queryByTestId('wisp-next-move')).toBeNull();
   });
 });

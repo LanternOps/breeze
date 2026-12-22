@@ -22,6 +22,7 @@ import {
   type ToolOwnerRef,
 } from '../toolSources/resolver';
 import { FLOW_TOOL_NAMES } from './toolNames';
+import { isToolMaturityHidden } from '../aiToolEnvGates';
 
 export type FlowCatalogEntry =
   | { source: 'core'; name: string; deviceArgs: readonly string[] }
@@ -67,9 +68,12 @@ export const FLOW_OWNED_REFERENCE_FIELDS: Readonly<Record<string, Readonly<Recor
   run_script: { scriptId: 'script', groupId: 'device_group' },
 };
 
-/** Registered in the core tool registry at all (flow-eligible or not). */
+/**
+ * Registered in the core tool registry at all (flow-eligible or not). A hidden feature's tool
+ * reads as unregistered, so the validator answers `tool_not_found` like executeTool does.
+ */
 export function isRegisteredCoreTool(name: string): boolean {
-  return aiTools.has(name);
+  return aiTools.has(name) && !isToolMaturityHidden(name);
 }
 
 /** Core tools a flow step may name. Computed at call time (the registry is a live map). */

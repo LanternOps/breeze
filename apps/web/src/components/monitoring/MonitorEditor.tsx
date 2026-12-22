@@ -37,7 +37,9 @@ import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useHydrated } from '@/hooks/useHydrated';
 import { BuiltInBadge } from './BuiltInBadge';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import AccessDenied from '../shared/AccessDenied';
 import ActionsEditor, {
+  UnlistedOption,
   type Script,
   type NotificationChannel,
   type SoftwareCatalogItem,
@@ -49,7 +51,11 @@ import DeployMonitorDialog from './DeployMonitorDialog';
 import MonitorDevicesTable from './MonitorDevicesTable';
 import MonitorActivityTab from './MonitorActivityTab';
 import MonitorLifecycleFields from './MonitorLifecycleFields';
-import { defaultConditionFor } from './monitorKindFields';
+import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
+import { useListLoad, type ListLoadResult } from './useListLoad';
+import ListLoadNotice from './ListLoadNotice';
+import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { fetchAllSoftware } from '@/lib/softwareFetch';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -217,6 +223,21 @@ const DEFAULT_VALUES: MonitorFormValues = {
   aiAgentId: null,
 };
 
+async function loadScripts(): Promise<ListLoadResult<Script>> {
+  let truncated = false;
+  const { data } = await fetchAllScripts<Script>({ onTruncated: () => { truncated = true; } });
+  return { data, truncated };
+}
+const loadSoftware = () => fetchAllSoftware<SoftwareCatalogItem>();
+/** `GET /ai/agents` is not paged: one answer holds every agent. */
+async function loadAiAgents(): Promise<ListLoadResult<AiAgent>> {
+  const response = await fetchWithAuth('/ai/agents');
+  if (!response.ok) throw new Error(`AI agents read failed (status ${response.status})`);
+  const body = await response.json();
+  if (!Array.isArray(body?.data)) throw new Error('AI agents response has no list');
+  return { data: body.data, truncated: false };
+}
+
 export interface MonitorEditorProps {
   monitorId?: string;
 }
@@ -271,6 +292,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const jwt = useJwtClaims();
   const currentPartnerId = jwt.status === 'resolved' ? jwt.claims.partnerId : null;
   const createdEditorUrl = useRef<string | undefined>(undefined);
+  // True while a NEW monitor's auto-resolve is On only because its kind defaults it on
+  // (NEW_MONITOR_AUTO_RESOLVE), so switching to another kind can hand it back to inherit.
+  const autoResolveFromKindDefault = useRef(false);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   // `isPartnerScope` decodes the access token, which the server never has, so
   // the owner-scope block would otherwise appear only on the client and make
@@ -280,6 +304,10 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   const [loading, setLoading] = useState(!isNew);
+  // The form of an existing monitor exists only once the monitor was read:
+  // before that it would hold defaults, and Save would write them (#14908).
+  const [hasRead, setHasRead] = useState(isNew);
+  const [loadFailure, setLoadFailure] = useState<'failed' | 'notFound' | 'noAccess' | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
@@ -294,10 +322,13 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   >(null);
 
   const [kindsMeta, setKindsMeta] = useState<KindMeta[]>([]);
-  const [scripts, setScripts] = useState<Script[]>([]);
-  const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
-  const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
+  const scripts = useListLoad(loadScripts);
+  const softwareCatalog = useListLoad(loadSoftware);
+  const aiAgents = useListLoad(loadAiAgents);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentsFailed, setAttachmentsFailed] = useState(false);
+  // Changes after an attach, so the affected devices are read again.
+  const [attachmentsVersion, setAttachmentsVersion] = useState(0);
   const [builtinKey, setBuiltinKey] = useState<string | null>(null);
   const [loadedName, setLoadedName] = useState<string | undefined>();
   // Null for a partner-wide monitor — DeployMonitorDialog falls back to the
@@ -333,7 +364,6 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   const watchKind = watch('kind');
   const watchSeverity = watch('severity');
-  const watchDeliveryChannelIds = watch('deliveryChannelIds');
   const watchAiAgentId = watch('aiAgentId');
   const watchDeliveryMode = watch('deliveryMode');
   const watchOwnerScope = watch('ownerScope');
@@ -441,56 +471,32 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     }
   }, []);
 
-  const fetchScripts = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/scripts');
-      if (response.ok) {
-        const data = await response.json();
-        setScripts(data.data ?? data.scripts ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchSoftwareCatalog = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/software/catalog');
-      if (response.ok) {
-        const data = await response.json();
-        setSoftwareCatalog(data.data ?? data.catalog ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchAiAgents = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/ai/agents');
-      if (response.ok) {
-        const data = await response.json();
-        setAiAgents(Array.isArray(data?.data) ? data.data : []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchMonitor = useCallback(async () => {
+  // `keepEdits` leaves the form fields alone: Retry after a failed reload must
+  // not replace what was typed since.
+  const fetchMonitor = useCallback(async ({ keepEdits = false }: { keepEdits?: boolean } = {}) => {
     if (isNew || !monitorId) return;
     try {
       setLoading(true);
       setError(undefined);
+      setLoadFailure(null);
       const response = await fetchWithAuth(`/monitor-definitions/${monitorId}`);
-      if (!response.ok) throw new Error(stableT('monitoring:editor.errors.load'));
+      if (!response.ok) {
+        setLoadFailure(response.status === 404 ? 'notFound' : response.status === 403 ? 'noAccess' : 'failed');
+        return;
+      }
       const data = await response.json();
       const monitor = data?.data ?? data;
+      // A 200 without a monitor is not a read; `reset` would fill in defaults.
+      if (typeof monitor?.kind !== 'string') throw new Error('monitor response has no monitor');
       setAttachments(Array.isArray(monitor.attachments) ? monitor.attachments : []);
+      setAttachmentsFailed(false);
       setBuiltinKey(typeof monitor.builtinKey === 'string' ? monitor.builtinKey : null);
       setMonitorOrgId(typeof monitor.orgId === 'string' ? monitor.orgId : null);
       setMonitorPartnerId(typeof monitor.partnerId === 'string' ? monitor.partnerId : null);
       setLoadedName(typeof monitor.name === 'string' ? monitor.name : undefined);
+      setLoadedPsaBoardId(typeof monitor.psaBoardId === 'number' ? monitor.psaBoardId : null);
+      setHasRead(true);
+      if (keepEdits) return;
       const storedRecovery = monitor.autoResolveConditions ?? null;
       const recoveryIsKindShaped = isKindShapedRecoveryCondition(monitor.kind, storedRecovery);
       reset({
@@ -521,27 +527,49 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         aiAgentId: monitor.aiAgentId ?? null,
         psaBoardId: typeof monitor.psaBoardId === 'number' ? String(monitor.psaBoardId) : '',
       });
-      setLoadedPsaBoardId(typeof monitor.psaBoardId === 'number' ? monitor.psaBoardId : null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('monitoring:editor.errors.load'));
+      console.error('[monitor-editor] could not read the monitor', err);
+      setLoadFailure('failed');
     } finally {
       setLoading(false);
     }
-  }, [isNew, monitorId, reset, stableT]);
+  }, [isNew, monitorId, reset]);
+
+  /** After an attach: the form, with its unsaved changes, is not touched (#14905). */
+  const fetchAttachments = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth(`/monitor-definitions/${monitorId}`);
+      if (!response.ok) throw new Error(`attachments read failed (status ${response.status})`);
+      const monitor = (await response.json())?.data;
+      if (!Array.isArray(monitor?.attachments)) throw new Error('monitor response has no attachments');
+      setAttachments(monitor.attachments);
+      setAttachmentsFailed(false);
+    } catch (err) {
+      console.error('[monitor-editor] could not read the attachments', err);
+      setAttachmentsFailed(true);
+    }
+  }, [monitorId]);
 
   useEffect(() => {
     void fetchKinds();
-    void fetchScripts();
-    void fetchSoftwareCatalog();
-    void fetchAiAgents();
     void fetchMonitor();
-  }, [fetchKinds, fetchScripts, fetchSoftwareCatalog, fetchAiAgents, fetchMonitor]);
+  }, [fetchKinds, fetchMonitor]);
 
   const handleKindChange = (kind: MonitorKind) => {
     setValue('kind', kind, { shouldDirty: true });
     setValue('condition', defaultConditionFor(kind), { shouldDirty: true });
     // An authored recovery condition belongs to the old kind and would fail validation on the new one.
     setValue('clearsWhenEnabled', false, { shouldDirty: true });
+    if (!isNew) return;
+    if (NEW_MONITOR_AUTO_RESOLVE[kind]) {
+      if (getValues('autoResolve') === null) {
+        setValue('autoResolve', true, { shouldDirty: true });
+        autoResolveFromKindDefault.current = true;
+      }
+    } else if (autoResolveFromKindDefault.current) {
+      autoResolveFromKindDefault.current = false;
+      if (getValues('autoResolve') === true) setValue('autoResolve', null, { shouldDirty: true });
+    }
   };
 
   useEffect(() => {
@@ -550,6 +578,10 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     const kind = params.get('kind');
     if (!kind || !(MONITOR_KINDS as readonly string[]).includes(kind)) return;
     setValue('kind', kind as MonitorKind);
+    if (NEW_MONITOR_AUTO_RESOLVE[kind as MonitorKind] && getValues('autoResolve') === null) {
+      setValue('autoResolve', true);
+      autoResolveFromKindDefault.current = true;
+    }
     const condition = defaultConditionFor(kind as MonitorKind);
     const checkType = params.get('checkType');
     if (kind === 'network_check') {
@@ -691,6 +723,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           void navigateTo(createdEditorUrl.current);
         }
       } else {
+        // What was submitted is stored now, so "unsaved" means edits after this.
+        reset(values);
         void fetchMonitor();
       }
     } catch (err) {
@@ -790,10 +824,66 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   usePageItemName(loadedName);
 
+  const scriptsNotice = (
+    <ListLoadNotice list={scripts} failedText={t('monitoring:editor.pickers.scriptsFailed')} testId="monitor-editor-scripts" />
+  );
+  const softwareNotice = (
+    <ListLoadNotice list={softwareCatalog} failedText={t('monitoring:editor.pickers.softwareFailed')} testId="monitor-editor-software" />
+  );
+
+  const channelsLoaded = channelRail.status === 'success';
+  const unknownChannel = (id: string) => (channelsLoaded ? t('scripts:automationForm.failure.notify.unknownChannel', { id }) : id);
+  const channelsNotice = (
+    <ListLoadNotice
+      list={{ ...channelRail, truncated: false }}
+      failedText={t('scripts:automationForm.channels.loadFailed')}
+      testId="monitor-editor-action-channels"
+    />
+  );
+  // A stored policy that is not offered: by its name when it was read, else as unknown.
+  const storedPolicyName = escalationPolicies.find((policy) => policy.id === watchEscalationPolicyId)?.name
+    ?? (escalationRail.status === 'success' && watchEscalationPolicyId
+      ? t('monitoring:editor.pickers.unknownPolicy', { id: watchEscalationPolicyId })
+      : undefined);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (!hasRead) {
+    return (
+      <div className="space-y-6">
+        <Breadcrumbs
+          items={[
+            { label: t('monitoring:editor.breadcrumb.monitors'), href: '/alerts/monitors' },
+            { label: t('monitoring:editor.titleEdit') },
+          ]}
+        />
+        {loadFailure === 'noAccess' ? (
+          <AccessDenied testId="monitor-editor-no-access" message={t('monitoring:editor.load.noAccess')} />
+        ) : (
+          <div
+            role="alert"
+            data-testid={loadFailure === 'notFound' ? 'monitor-editor-not-found' : 'monitor-editor-load-failed'}
+            className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive"
+          >
+            <p>{loadFailure === 'notFound' ? t('monitoring:editor.load.notFound') : t('monitoring:editor.errors.load')}</p>
+            {loadFailure !== 'notFound' && (
+              <button
+                type="button"
+                data-testid="monitor-editor-load-retry"
+                onClick={() => void fetchMonitor()}
+                className="rounded-md border bg-background px-4 py-2 font-medium text-foreground hover:bg-muted"
+              >
+                {t('common:actions.retry')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -928,13 +1018,37 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           </div>
         )}
 
+        {loadFailure && (
+          <div
+            role="alert"
+            data-testid="monitor-editor-reload-failed"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            <span>
+              {loadFailure === 'notFound' && `${t('monitoring:editor.load.notFound')} `}
+              {loadFailure === 'noAccess' && `${t('monitoring:editor.load.noAccess')} `}
+              {t('monitoring:editor.load.reloadFailed')}
+            </span>
+            <button
+              type="button"
+              data-testid="monitor-editor-reload-retry"
+              onClick={() => void fetchMonitor({ keepEdits: isDirty })}
+              className="font-medium underline"
+            >
+              {t('common:actions.retry')}
+            </button>
+          </div>
+        )}
+
         {error && (
           <div data-testid="monitor-editor-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+        <form onSubmit={handleSubmit(onSubmit)} className="rounded-lg border bg-card p-6 shadow-xs">
+          {/* No input while a save runs: the reload that follows would overwrite it. */}
+          <fieldset disabled={saving} className="min-w-0 space-y-6">
           {isNew && hydrated && isPartnerScope && (
             <fieldset className="space-y-2 rounded-md border p-4" data-testid="monitor-editor-owner-scope">
               <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
@@ -1051,23 +1165,36 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 data-testid="monitor-editor-ai-agent"
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('aiAgentId')}
+                value={watchAiAgentId ?? ''}
               >
                 <option value="">—</option>
-                {aiAgents.map((agent) => (
+                {watchAiAgentId && !aiAgents.data.some((agent) => agent.id === watchAiAgentId) && (
+                  <option value={watchAiAgentId}>{watchAiAgentId}</option>
+                )}
+                {aiAgents.data.map((agent) => (
                   <option key={agent.id} value={agent.id}>
                     {agent.name}
                   </option>
                 ))}
               </select>
+              <ListLoadNotice
+                list={aiAgents}
+                failedText={t('monitoring:editor.pickers.aiAgentsFailed')}
+                testId="monitor-editor-ai-agents"
+              />
             </div>
             <p className="text-xs text-muted-foreground">{t('monitoring:editor.responsesHint')}</p>
             <ActionsEditor
               name="responses"
               compact
               allowAiTriage={!!watchAiAgentId}
-              scripts={scripts}
+              scripts={scripts.data}
               notificationChannels={notificationChannels}
-              softwareCatalog={softwareCatalog}
+              channelsLoaded={channelsLoaded}
+              channelsNotice={channelsNotice}
+              softwareCatalog={softwareCatalog.data}
+              scriptsNotice={scriptsNotice}
+              softwareNotice={softwareNotice}
             />
             <RestartResponseFields />
             {errors.responses && (
@@ -1107,24 +1234,44 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               : rail.status === 'loading' ? <p key={index} role="status">{t('alerts:deliveryPage.loading')}</p> : null)}
 
             {watchDeliveryMode === 'channels' && (
-              <div className="space-y-2">
-                <label htmlFor="monitor-editor-channels" className="text-xs font-medium text-muted-foreground">{t('monitoring:editor.fields.channels')}</label>
-                <select
-                  multiple
-                  id="monitor-editor-channels"
-                  data-testid="monitor-editor-channels"
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  {...register('deliveryChannelIds')}
-                  value={watchDeliveryChannelIds}
-                  disabled={channelRail.status !== 'success'}
-                >
-                  {notificationChannels.map((channel) => (
-                    <option key={channel.id} value={channel.id}>
-                      {channel.name} ({channel.type})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Controller
+                name="deliveryChannelIds"
+                control={control}
+                render={({ field }) => (
+                  // Checkboxes, as in the delivery drawers: a plain click in a multiple
+                  // select would drop every other choice, also one the list lacks.
+                  <fieldset
+                    data-testid="monitor-editor-channels"
+                    disabled={!channelsLoaded}
+                    className="max-h-64 space-y-1 overflow-y-auto rounded-md border bg-background px-3 py-2 disabled:opacity-60"
+                  >
+                    <legend className="px-1 text-xs font-medium text-muted-foreground">{t('monitoring:editor.fields.channels')}</legend>
+                    {[
+                      ...field.value
+                        .filter((id) => !notificationChannels.some((channel) => channel.id === id))
+                        .map((id) => ({ id, label: unknownChannel(id) })),
+                      ...notificationChannels.map((channel) => ({ id: channel.id, label: `${channel.name} (${channel.type})` })),
+                    ].map(({ id, label }) => (
+                      <label key={id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          data-testid={`monitor-editor-channel-${id}`}
+                          checked={field.value.includes(id)}
+                          onChange={(event) => field.onChange(event.target.checked
+                            ? [...field.value, id]
+                            : field.value.filter((chosen) => chosen !== id))}
+                          onBlur={field.onBlur}
+                          className="h-4 w-4 shrink-0 rounded border-muted"
+                        />
+                        <span className="min-w-0 break-words">{label}</span>
+                      </label>
+                    ))}
+                    {channelsLoaded && notificationChannels.length === 0 && (
+                      <p className="text-xs text-muted-foreground">{t('alerts:notificationChannelsPage.noChannelsConfiguredYet')}</p>
+                    )}
+                  </fieldset>
+                )}
+              />
             )}
             {watchDeliveryMode === 'inherit' && <p className="text-xs text-muted-foreground">{t('monitoring:editor.deliveryPreview.draft')}</p>}
             {watchDeliveryMode === 'inherit' && (
@@ -1140,12 +1287,19 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 <label htmlFor="monitor-editor-escalation-policy" className="text-xs font-medium text-muted-foreground">
                   {t('monitoring:editor.fields.escalationPolicy')}
                 </label>
-                <select id="monitor-editor-escalation-policy" data-testid="monitor-editor-escalation-policy"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...register('escalationPolicyId')}
-                  value={watchEscalationPolicyId ?? ''} disabled={escalationRail.status !== 'success'}>
-                  <option value="">{t('monitoring:editor.deliveryModes.inherit')}</option>
-                  {compatibleEscalationPolicies.map(policy => <option key={policy.id} value={policy.id}>{policy.name}</option>)}
-                </select>
+                <Controller
+                  name="escalationPolicyId"
+                  control={control}
+                  render={({ field }) => (
+                    <select {...field} id="monitor-editor-escalation-policy" data-testid="monitor-editor-escalation-policy"
+                      className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      value={field.value ?? ''} disabled={escalationRail.status !== 'success'}>
+                      <option value="">{t('monitoring:editor.deliveryModes.inherit')}</option>
+                      <UnlistedOption value={field.value} items={compatibleEscalationPolicies} label={storedPolicyName} />
+                      {compatibleEscalationPolicies.map(policy => <option key={policy.id} value={policy.id}>{policy.name}</option>)}
+                    </select>
+                  )}
+                />
               </div>
             )}
             {showPsaBoardSelect && (
@@ -1239,9 +1393,13 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               name="recurrenceActions"
               compact
               allowAiTriage={!!watchAiAgentId}
-              scripts={scripts}
+              scripts={scripts.data}
               notificationChannels={notificationChannels}
-              softwareCatalog={softwareCatalog}
+              channelsLoaded={channelsLoaded}
+              channelsNotice={channelsNotice}
+              softwareCatalog={softwareCatalog.data}
+              scriptsNotice={scriptsNotice}
+              softwareNotice={softwareNotice}
             />
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" data-testid="monitor-editor-pause-responses" {...register('pauseResponsesOnEscalation')} />
@@ -1263,7 +1421,20 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   {t('monitoring:editor.actions.deploy')}
                 </button>
               </div>
-              {attachments.length === 0 ? (
+              {attachmentsFailed && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t('monitoring:editor.errors.attachments')}{' '}
+                  <button
+                    type="button"
+                    data-testid="monitor-editor-attachments-retry"
+                    onClick={() => void fetchAttachments()}
+                    className="font-medium underline"
+                  >
+                    {t('common:actions.retry')}
+                  </button>
+                </p>
+              )}
+              {attachments.length === 0 ? !attachmentsFailed && (
                 <p className="text-sm text-muted-foreground">{t('monitoring:editor.noAttachments')}</p>
               ) : (
                 <ul className="space-y-2">
@@ -1288,7 +1459,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   ))}
                 </ul>
               )}
-              <MonitorDevicesTable monitorId={monitorId!} />
+              <MonitorDevicesTable key={attachmentsVersion} monitorId={monitorId!} />
             </section>
           )}
 
@@ -1314,6 +1485,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               {isLoading ? t('monitoring:editor.actions.saving') : t('monitoring:editor.actions.save')}
             </button>
           </div>
+          </fieldset>
         </form>
         </>
         )}
@@ -1326,7 +1498,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             onClose={() => setDeployOpen(false)}
             onDeployed={() => {
               setDeployOpen(false);
-              void fetchMonitor();
+              setAttachmentsVersion((version) => version + 1);
+              void fetchAttachments();
             }}
           />
         )}

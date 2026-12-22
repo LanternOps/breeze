@@ -7,8 +7,10 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getApprovalAssertion } from '../../stores/authenticator';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
 import { type ElevationRequest, FLOW_ICONS, FLOW_LABELS, requestTarget } from './types';
+import RemediationApprovalSummary from './RemediationApprovalSummary';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass } from './ui';
 import { RegisterApproverDeviceLink } from '../approvals/RegisterApproverDeviceLink';
 
@@ -356,7 +358,10 @@ export default function PamRespondModal({
               {requestTarget(request)}
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">
-              {request.deviceHostname ?? request.deviceId} · {request.subjectUsername} ·{' '}
+              <span data-testid="pam-respond-device">
+                {deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId)}
+              </span>{' '}
+              · {request.subjectUsername} ·{' '}
               {FLOW_LABELS[request.flowType]}
             </div>
             {request.reason && (
@@ -366,6 +371,13 @@ export default function PamRespondModal({
                   reason: request.reason,
                 })}
               </div>
+            )}
+            {request.remediationApproval && (
+              <RemediationApprovalSummary
+                record={request.remediationApproval}
+                request={request}
+                matchesCurrent={request.remediationApprovalMatchesCurrent ?? null}
+              />
             )}
           </div>
         </div>

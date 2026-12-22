@@ -9,14 +9,13 @@ import {
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { compareBaselineScan, normalizeBaselineScanSchedule } from '../services/networkBaseline';
-import { enqueueDiscoveryScanAfterCommit, type DiscoveredHostResult } from './discoveryWorker';
+import { enqueueDiscoveryScanAfterCommit } from './discoveryWorker';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { attachWorkerObservability } from './workerObservability';
 import {
   resolveBaselineDispatchAuthority,
   type BaselineBlockedReason
 } from '../services/networkBaselineAuthority';
-import { bullmqJobId } from '../services/bullmqUtils';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -39,23 +38,35 @@ interface ExecuteBaselineScanJobData {
   siteId: string;
   subnet: string;
   /**
-   * `schedule` = the recurring planner issued this tick and
-   * it must match `authorityGeneration` exactly. `manual` = an interactive
-   * operator scan, already authorized live by the request that triggered it, so
-   * it carries no generation. An absent trigger is a pre-upgrade payload still
-   * sitting in Redis and is treated as `schedule` — fail closed.
+   * `schedule` = the recurring planner issued this tick and it must match
+   * `authorityGeneration` exactly. An absent trigger is a pre-upgrade payload
+   * still sitting in Redis and is treated as `schedule` — fail closed.
+   *
+   * `manual` is no longer produced: an interactive "Scan Now" is dispatched by
+   * the request that authorized it (`runManualBaselineScan`), which writes the
+   * discovery job itself. A queued `manual` payload has no server-written
+   * request behind it and is refused.
    */
   trigger?: 'schedule' | 'manual';
   authorityGeneration?: number;
 }
 
+/**
+ * No longer produced: a scan is compared with its baseline in the transaction
+ * that stores it (discoveryWorker `processResults`). Consumed only for a
+ * comparison an earlier release queued and left in Redis.
+ */
 interface CompareBaselineJobData {
   type: 'compare-baseline';
   baselineId: string;
   orgId: string;
   siteId: string;
+  /**
+   * The completed discovery job to compare. The hosts are read from what that
+   * job stored, never from the queue; a pre-upgrade payload's `hosts` field is
+   * ignored.
+   */
   jobId: string;
-  hosts: DiscoveredHostResult[];
 }
 
 type NetworkBaselineJobData =
@@ -226,57 +237,102 @@ export async function processExecuteScan(data: ExecuteBaselineScanJobData): Prom
   discoveryJobId: string | null;
   blockedReason?: BaselineBlockedReason;
 }> {
+  // Only the recurring planner enqueues this job. An interactive scan is
+  // dispatched by the request that authorized it (POST
+  // /network/baselines/:id/scan -> runManualBaselineScan), so a payload that
+  // claims `manual` names no server-written request and must not skip the
+  // recurring gate below. Refuse it before touching any row: no lock, no
+  // profile, no discovery job, and no scheduleBlockedReason write (a refused
+  // payload says nothing about the schedule's authority).
+  if (data.trigger === 'manual') {
+    console.warn(
+      `[NetworkBaselineWorker] Refusing queued manual scan for baseline ${data.baselineId}: interactive scans are dispatched by their request`
+    );
+    return { queued: false, discoveryJobId: null };
+  }
+
   // Lock the baseline row for the remainder of this job's transaction
   // (the worker's withSystemDbAccessContext IS the transaction) before deciding
   // anything. A concurrent re-arm or disable then serialises against this read
   // instead of racing it, and the authority resolution below observes state that
   // cannot change underneath the dispatch.
-  const [baseline] = await db
-    .select()
-    .from(networkBaselines)
-    .where(eq(networkBaselines.id, data.baselineId))
-    .limit(1)
-    .for('update');
+  const baseline = await lockBaselineForDispatch(data.baselineId);
 
   if (!baseline) {
     console.warn(`[NetworkBaselineWorker] Baseline ${data.baselineId} not found — may have been deleted. Skipping scan.`);
     return { queued: false, discoveryJobId: null };
   }
 
-  // The recurring gate answers "may this schedule keep firing with
-  // nobody watching". An interactive "Scan Now" is a live request that
-  // POST /network/baselines/:id/scan already authorized (org reach + site
-  // ceiling + devices:write), so it is NOT subject to the envelope, schedule-
-  // enabled or generation checks — running them there broke manual scans for
-  // exactly the baselines an operator most needs to reach: paused ones and every
-  // legacy row awaiting re-approval. A manual run also never writes
-  // scheduleBlockedReason, in either direction: it must neither block a schedule
-  // nor silently clear a block the recurring path recorded.
-  //
-  // An absent trigger is a pre-upgrade queue payload: treat it as scheduled with
-  // no generation, so a legacy row (no envelope) fails closed.
-  const isScheduled = data.trigger !== 'manual';
+  // An absent trigger is a pre-upgrade queue payload: treat it as scheduled
+  // with no generation, so a legacy row (no envelope) fails closed.
+  const decision = await resolveBaselineDispatchAuthority(baseline, {
+    expectedGeneration:
+      typeof data.authorityGeneration === 'number' ? data.authorityGeneration : null
+  });
 
-  if (isScheduled) {
-    const decision = await resolveBaselineDispatchAuthority(baseline, {
-      expectedGeneration:
-        typeof data.authorityGeneration === 'number' ? data.authorityGeneration : null
-    });
-
-    if (!decision.allowed) {
-      // No discovery job, no auto-created profile, no Redis effect — and no
-      // throw, so one revoked baseline never takes down the tick.
-      console.warn(
-        `[NetworkBaselineWorker] Baseline ${baseline.id} dispatch denied: ${decision.reason}`
-      );
-      await db
-        .update(networkBaselines)
-        .set({ scheduleBlockedReason: decision.reason, updatedAt: new Date() })
-        .where(eq(networkBaselines.id, baseline.id));
-      return { queued: false, discoveryJobId: null, blockedReason: decision.reason };
-    }
+  if (!decision.allowed) {
+    // No discovery job, no auto-created profile, no Redis effect — and no
+    // throw, so one revoked baseline never takes down the tick.
+    console.warn(
+      `[NetworkBaselineWorker] Baseline ${baseline.id} dispatch denied: ${decision.reason}`
+    );
+    await db
+      .update(networkBaselines)
+      .set({ scheduleBlockedReason: decision.reason, updatedAt: new Date() })
+      .where(eq(networkBaselines.id, baseline.id));
+    return { queued: false, discoveryJobId: null, blockedReason: decision.reason };
   }
 
+  return dispatchBaselineDiscoveryScan(baseline, { isScheduled: true });
+}
+
+/**
+ * An interactive "Scan Now", run by the request that authorized it (POST
+ * /network/baselines/:id/scan: org reach + site ceiling + devices:write) in
+ * that request's DB context. The request writes the discovery job row itself,
+ * so nothing a worker would have to trust travels through the queue.
+ *
+ * The recurring-authority envelope answers "may this schedule keep firing with
+ * nobody watching" and is NOT consulted here: running it on an interactive scan
+ * broke manual scans for exactly the baselines an operator most needs to reach —
+ * paused ones and every legacy row awaiting re-approval. A manual run also never
+ * writes scheduleBlockedReason, in either direction: it must neither block a
+ * schedule nor silently clear a block the recurring path recorded.
+ */
+export async function runManualBaselineScan(baselineId: string): Promise<{
+  queued: boolean;
+  discoveryJobId: string | null;
+}> {
+  // Same row lock as the recurring path, so a concurrent re-arm, disable or
+  // scheduled dispatch serialises against this one.
+  const baseline = await lockBaselineForDispatch(baselineId);
+  if (!baseline) {
+    return { queued: false, discoveryJobId: null };
+  }
+  return dispatchBaselineDiscoveryScan(baseline, { isScheduled: false });
+}
+
+async function lockBaselineForDispatch(baselineId: string) {
+  const [baseline] = await db
+    .select()
+    .from(networkBaselines)
+    .where(eq(networkBaselines.id, baselineId))
+    .limit(1)
+    .for('update');
+  return baseline;
+}
+
+/**
+ * Resolve (or auto-create) the baseline's discovery profile, create the
+ * discovery job unless one is already active, enqueue its dispatch after the
+ * surrounding transaction commits, and record it as the baseline's last scan.
+ * Runs in the caller's DB context: the worker's system transaction for a
+ * recurring dispatch, the request's transaction for an interactive one.
+ */
+async function dispatchBaselineDiscoveryScan(
+  baseline: typeof networkBaselines.$inferSelect,
+  options: { isScheduled: boolean }
+): Promise<{ queued: boolean; discoveryJobId: string | null }> {
   let [profile] = await db
     .select()
     .from(discoveryProfiles)
@@ -333,9 +389,9 @@ export async function processExecuteScan(data: ExecuteBaselineScanJobData): Prom
   }
 
   if (created.created) {
-    // This handler runs inside runWithSystemDbAccess; enqueue only after the
-    // job row commits (#7187 hazard). A failed enqueue leaves the row 'scheduled'
-    // for the discovery scheduler's re-dispatch sweep.
+    // Enqueue only after the job row commits (#7187 hazard). A failed enqueue
+    // leaves the row 'scheduled' for the discovery scheduler's re-dispatch
+    // sweep.
     enqueueDiscoveryScanAfterCommit({
       jobId: discoveryJob.id,
       profileId: profile.id,
@@ -351,7 +407,7 @@ export async function processExecuteScan(data: ExecuteBaselineScanJobData): Prom
       lastScanJobId: discoveryJob.id,
       // Only a recurring dispatch that passed the gate may clear the block — a
       // manual scan proves nothing about the schedule's authority.
-      ...(isScheduled ? { scheduleBlockedReason: null } : {}),
+      ...(options.isScheduled ? { scheduleBlockedReason: null } : {}),
       updatedAt: new Date()
     })
     .where(eq(networkBaselines.id, baseline.id));
@@ -368,7 +424,9 @@ async function processCompareBaseline(data: CompareBaselineJobData) {
     orgId: data.orgId,
     siteId: data.siteId,
     jobId: data.jobId,
-    hosts: data.hosts ?? []
+    // Runs after the scan committed: a later scan may have re-stamped the rows
+    // read as this scan's hosts, so no known device is reported disappeared.
+    reportDisappeared: false
   });
 }
 
@@ -395,70 +453,6 @@ async function scheduleRecurringScanPlanner(): Promise<void> {
       await queue.removeRepeatableByKey(job.key);
     }
   }
-}
-
-export async function enqueueBaselineScan(
-  baselineId: string,
-  orgId: string,
-  siteId: string,
-  subnet: string
-): Promise<string> {
-  const queue = getNetworkBaselineQueue();
-  const job = await queue.add(
-    'execute-baseline-scan',
-    {
-      type: 'execute-baseline-scan',
-      baselineId,
-      orgId,
-      siteId,
-      subnet,
-      // Interactive operator scan: authorized live by the request that triggered
-      // it, so it carries no recurring-authority generation. The dispatch gate
-      // still runs — it just does not require a generation match.
-      trigger: 'manual'
-    },
-    {
-      jobId: `baseline-scan-${baselineId}`,
-      removeOnComplete: { count: 50 },
-      removeOnFail: { count: 100 }
-    }
-  );
-
-  if (!job.id) {
-    throw new Error('BullMQ returned a job without an ID');
-  }
-  return job.id;
-}
-
-export async function enqueueBaselineComparison(
-  baselineId: string,
-  jobId: string,
-  orgId: string,
-  siteId: string,
-  hosts: DiscoveredHostResult[]
-): Promise<string> {
-  const queue = getNetworkBaselineQueue();
-  const job = await queue.add(
-    'compare-baseline',
-    {
-      type: 'compare-baseline',
-      baselineId,
-      jobId,
-      orgId,
-      siteId,
-      hosts
-    },
-    {
-      jobId: bullmqJobId('baseline-compare', baselineId, jobId),
-      removeOnComplete: { count: 50 },
-      removeOnFail: { count: 100 }
-    }
-  );
-
-  if (!job.id) {
-    throw new Error('BullMQ returned a job without an ID');
-  }
-  return job.id;
 }
 
 export async function initializeNetworkBaselineWorker(): Promise<void> {

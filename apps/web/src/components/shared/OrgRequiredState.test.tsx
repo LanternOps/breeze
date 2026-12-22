@@ -40,6 +40,12 @@ describe('OrgRequiredState', () => {
     expect(screen.getByText('This page shows one organization at a time.')).toBeInTheDocument();
   });
 
+  it('takes the test id of the list or page that draws it', () => {
+    render(<OrgRequiredState testId="fruit-list-state-org-required" />);
+    expect(screen.getByTestId('fruit-list-state-org-required')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-required-state')).toBeNull();
+  });
+
   it('quick-picks an org via the shared switch ritual', async () => {
     render(<OrgRequiredState />);
     fireEvent.click(screen.getByText('Org 1'));

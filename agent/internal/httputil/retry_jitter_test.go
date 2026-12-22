@@ -93,12 +93,38 @@ func TestApplyPositiveJitterSpreadsIdenticalInputs(t *testing.T) {
 // ---------- Do() honors AND jitters Retry-After (#2728) ----------
 
 // End-to-end proof through Do(): a 429 carrying Retry-After is respected as a
-// lower bound, and concurrent callers do not all wake at the same instant.
+// lower bound, and concurrent callers do not all wait the same amount.
+//
+// The test observes the wait Do hands to the afterFn seam (the delay it
+// computed) instead of timing each caller's whole Do call. Measured wall-clock
+// time is when a caller resumed, not what it asked for: a scheduler stall that
+// spans the callers' timer expiries (plausible under -race on a loaded runner)
+// lets them all resume together, so their measured times collapse to one value
+// even though the computed waits differ (#14282). That Do really blocks on the
+// wait is covered by TestDoWithoutHintUnchanged (retry_loop_test.go).
+// Must not be combined with t.Parallel(): it swaps the afterFn package global.
+//
+// 32 callers: a symmetric (±) jitter would put at least one wait below
+// Retry-After in all but (1/2)^32 of runs.
 func TestDoJittersServerRetryAfter(t *testing.T) {
-	const retryAfterSecs = 1
+	const (
+		callers    = 32
+		retryAfter = time.Second
+		jitterFrac = 0.3
+	)
 
 	var mu sync.Mutex
-	var gaps []time.Duration
+	var waits []time.Duration
+	orig := afterFn
+	afterFn = func(d time.Duration) <-chan time.Time {
+		mu.Lock()
+		waits = append(waits, d)
+		mu.Unlock()
+		ch := make(chan time.Time, 1)
+		ch <- time.Time{}
+		return ch
+	}
+	t.Cleanup(func() { afterFn = orig })
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "1")
@@ -111,36 +137,40 @@ func TestDoJittersServerRetryAfter(t *testing.T) {
 		InitialDelay:  10 * time.Millisecond,
 		MaxDelay:      time.Second,
 		BackoffFactor: 2.0,
-		JitterFrac:    0.3,
+		JitterFrac:    jitterFrac,
 	}
 
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			start := time.Now()
+	for range callers {
+		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			// Expected to fail: the server always 429s.
 			_, _ = Do(ctx, srv.Client(), "GET", srv.URL, nil, nil, cfg)
-			mu.Lock()
-			gaps = append(gaps, time.Since(start))
-			mu.Unlock()
-		}()
+		})
 	}
 	wg.Wait()
 
-	minSleep := time.Duration(retryAfterSecs) * time.Second
-	distinct := make(map[time.Duration]struct{})
-	for _, g := range gaps {
-		if g < minSleep {
-			t.Fatalf("retried after %v — earlier than the server's Retry-After of %v", g, minSleep)
-		}
-		// Bucket to 10ms so scheduling noise doesn't fake a spread.
-		distinct[g.Round(10*time.Millisecond)] = struct{}{}
+	mu.Lock()
+	defer mu.Unlock()
+	// MaxRetries 1: each caller waits exactly once, between its two attempts.
+	if len(waits) != callers {
+		t.Fatalf("Do requested %d waits, want %d (one per caller)", len(waits), callers)
 	}
+	maxWait := time.Duration(float64(retryAfter) * (1 + jitterFrac))
+	distinct := make(map[time.Duration]struct{}, callers)
+	for _, w := range waits {
+		if w < retryAfter {
+			t.Fatalf("Do asked to wait %v — earlier than the server's Retry-After of %v", w, retryAfter)
+		}
+		if w > maxWait {
+			t.Fatalf("Do asked to wait %v, want <= %v (Retry-After plus %.0f%% jitter)", w, maxWait, jitterFrac*100)
+		}
+		distinct[w] = struct{}{}
+	}
+	// Each wait is drawn from a float64 in [0, 1) scaled to 300 ms, so with
+	// real jitter identical values in nanoseconds do not happen.
 	if len(distinct) < 2 {
-		t.Fatalf("all %d callers slept the same amount — Retry-After is not jittered", len(gaps))
+		t.Fatalf("all %d callers were asked to wait the same %v — Retry-After is not jittered", callers, waits[0])
 	}
 }

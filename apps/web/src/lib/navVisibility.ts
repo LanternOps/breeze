@@ -17,6 +17,7 @@ import { useAuthStore } from '../stores/auth';
 import { useOrgStore } from '../stores/orgStore';
 import { getJwtClaims } from './authScope';
 import { isNavGateVisible, type NavGate, type NavGateContext } from './navGates';
+import { usePreviewFeatures } from './featureMaturity';
 
 export type NavDestinationGate = Pick<
   NavGate,
@@ -26,6 +27,7 @@ export type NavDestinationGate = Pick<
   | 'platformAdminOnly'
   | 'partnerScopeOnly'
   | 'requiresPartnerWideAdmin'
+  | 'feature'
 >;
 
 export type NavViewer = NavGateContext;
@@ -37,6 +39,7 @@ const GATE_KEYS = [
   'platformAdminOnly',
   'partnerScopeOnly',
   'requiresPartnerWideAdmin',
+  'feature',
 ] as const satisfies readonly (keyof NavDestinationGate)[];
 
 /** The gate-only slice of a nav item (drops name, href, icon, testId, …). */
@@ -60,6 +63,9 @@ export function useNavViewer(): NavViewer {
   // Reactive trigger only: the access token is the cache key for the scope decode.
   const accessToken = useAuthStore((s) => s.tokens?.accessToken ?? null);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
+  // Store read only (no /config request): until something loads it, every
+  // hidden feature stays closed.
+  const previewFeatures = usePreviewFeatures();
   return useMemo<NavViewer>(
     () => ({
       isPlatformAdmin,
@@ -69,8 +75,9 @@ export function useNavViewer(): NavViewer {
       aiForOfficeEnabled: false,
       serviceManagementMode,
       canManagePartnerWide,
+      previewFeatures,
     }),
     // accessToken is a cache key only: getScope() re-reads the decoded claims.
-    [isPlatformAdmin, permissions, canManagePartnerWide, accessToken, serviceManagementMode],
+    [isPlatformAdmin, permissions, canManagePartnerWide, accessToken, serviceManagementMode, previewFeatures],
   );
 }

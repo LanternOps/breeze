@@ -37,6 +37,9 @@ export default defineConfig({
       '@breeze/shared/utils/brandContrast': fileURLToPath(
         new URL('../../packages/shared/src/utils/brandContrast.ts', import.meta.url)
       ),
+      '@breeze/shared/featureOwnership': fileURLToPath(
+        new URL('../../packages/shared/src/featureOwnership/index.ts', import.meta.url)
+      ),
       '@breeze/shared/testing': fileURLToPath(new URL('../../packages/shared/src/testing', import.meta.url)),
       '@breeze/shared/validators': fileURLToPath(new URL('../../packages/shared/src/validators', import.meta.url)),
       '@breeze/shared': fileURLToPath(
@@ -54,6 +57,7 @@ export default defineConfig({
     }
   },
   test: {
+    execArgv: ['--no-experimental-webstorage'], // Node 25+ has its own localStorage, which hides the DOM one
     globals: true,
     environment: 'jsdom',
     setupFiles: ['src/__tests__/setup.ts'],

@@ -52,13 +52,20 @@ export interface EdrCapabilities {
    * Opt-in. Columns only the per-endpoint detail call knows: on conflict the list
    * upsert keeps the stored value instead of overwriting it with the list's
    * placeholder. A first insert still takes the list values. Default [] = every
-   * column overwrites (GravityZone).
+   * column overwrites.
    */
   detailOwnedFields?: readonly EdrDetailOwnedField[];
   /** Opt-in. Vendor calls per tenant/connection, fed to `planCadence`; default `DEFAULT_ESTIMATED_CALLS`. */
   estimatedCalls?: { perTenantDetection: number; perTenantInventory: number; perConnectionOverhead: number };
   /** Open detections re-read per mapped tenant per inventory run. Default 20; only read when `detectionStatusModel === 'reread_open_on_inventory'`. */
   rereadOpenPerRun?: number;
+  /** Opt-in. The adapter may return `kind: 'closed'` from `rereadDetectionStatus`. Default false: such updates are dropped and logged. */
+  closesAbsentDetections?: boolean;
+  /**
+   * Opt-in. A budget shared by EVERY connection of this provider on this deployment (one Redis per
+   * region), for a vendor that also meters per calling IP. Checked in addition to `requestBudget`.
+   */
+  providerBudget?: { perSecond?: number; perMinute?: number; perHour?: number; perDay?: number };
 }
 
 export interface VendorEdrTenant {
@@ -88,8 +95,14 @@ export interface VendorEdrDetection {
   vendorEndpointId: string | null; severity: EdrSeverity; vendorSeverity: string | null;
   status: EdrDetectionStatus; vendorStatus: string | null; title: string | null;
   category: string | null; threatName: string | null; filePath: string | null;
-  processName: string | null; mitreTechniques: string[]; detectedAt: Date | null;
-  resolvedAt: Date | null; lastVendorUpdateAt: Date | null; details: Record<string, unknown>;
+  processName: string | null; mitreTechniques: string[];
+  /**
+   * The three times: `null` = known to be empty (clears a stored value); `undefined` = could not be
+   * read this run (GravityZone, account timezone read failed, #12821): the stored value is kept and
+   * a new row starts with none. Never a guessed time.
+   */
+  detectedAt: Date | null | undefined;
+  resolvedAt: Date | null | undefined; lastVendorUpdateAt: Date | null | undefined; details: Record<string, unknown>;
   /**
    * Adapter-owned vendor locator for later reads/actions on this object (Emsisoft: the incident's
    * sha1 / host / IP). Written by sync from vendor data only, never from a request. Stored in
@@ -107,8 +120,9 @@ export interface EdrDetectionRef {
   groupKey: string | null;
 }
 
-/** The vendor's current verdict for one re-read detection row. */
-export interface EdrDetectionStatusUpdate {
+/** The vendor's current record of one re-read detection row. */
+export interface EdrDetectionFullUpdate {
+  kind?: 'full';
   vendorDetectionId: string;
   vendorKind: EdrVendorKind;
   status: EdrDetectionStatus;
@@ -118,6 +132,23 @@ export interface EdrDetectionStatusUpdate {
   resolvedAt: Date | null;
   lastVendorUpdateAt: Date | null;
 }
+
+/**
+ * The object is no longer open at the vendor, and the vendor has no record to read a severity from:
+ * the row closes and keeps the severity it had. Only from an adapter that declares
+ * `capabilities.closesAbsentDetections`.
+ */
+export interface EdrDetectionClosedUpdate {
+  kind: 'closed';
+  vendorDetectionId: string;
+  vendorKind: EdrVendorKind;
+  status: 'resolved';
+  vendorStatus: string;
+  resolvedAt: Date;
+}
+
+/** What a re-read established about one detection row. */
+export type EdrDetectionStatusUpdate = EdrDetectionFullUpdate | EdrDetectionClosedUpdate;
 
 export interface EdrDetectionPage {
   detections: VendorEdrDetection[];
@@ -132,7 +163,14 @@ export type EdrTestResult =
 
 export type GuardedFetch = (
   url: string,
-  init: { method: 'GET' | 'POST' | 'PATCH'; headers: Record<string, string>; body?: string; timeoutMs?: number },
+  init: {
+    method: 'GET' | 'POST' | 'PATCH';
+    headers: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+    /** Overall bound on the whole exchange (safeFetch `deadlineMs`); unset = safeFetch's default. */
+    deadlineMs?: number;
+  },
 ) => Promise<{ status: number; headers: Headers; text(): Promise<string> }>;
 
 export interface EdrRateLimiter { acquire(operationClass?: string): Promise<void> }
@@ -162,7 +200,9 @@ export type EdrActionRequest =
  * `succeeded` = the vendor accepted (and, for a synchronous call, applied) it;
  * `submitted` = the vendor queued a task to poll; `failed` = a TERMINAL vendor
  * verdict, only ever returned by `getActionStatus` (a refused `performAction`
- * throws `EdrProviderRequestError` instead).
+ * throws `EdrProviderRequestError` instead). For an isolate / un-isolate the
+ * ledger never takes `succeeded` from here: dispatch records it `submitted`
+ * and the reconciler confirms it from inventory `isolation_state` (#12789).
  */
 export type EdrActionResult =
   | { status: 'succeeded' }
@@ -231,7 +271,10 @@ export interface EdrProviderAdapter {
   listDetections(ctx: EdrAdapterContext, tenant: VendorEdrTenantRef, cursor: string | null, now: Date): Promise<EdrDetectionPage>;
   /**
    * Present iff `detectionStatusModel === 'reread_open_on_inventory'`. Read-only vendor calls. Returns
-   * updates ONLY for refs the vendor still knows: a ref it cannot find is omitted and never closed.
+   * updates only for refs whose current state the adapter can establish: a `full` update from a vendor
+   * record, or (only when `capabilities.closesAbsentDetections`) a `closed` update when the adapter has
+   * affirmative, adapter-documented evidence that the object is no longer open. A ref whose state cannot
+   * be established is omitted and never closed.
    * ALL-OR-NOTHING per tenant like `listEndpoints`: a failure throws.
    */
   rereadDetectionStatus?(ctx: EdrAdapterContext, tenant: VendorEdrTenantRef, refs: EdrDetectionRef[]): Promise<EdrDetectionStatusUpdate[]>;
@@ -257,7 +300,11 @@ export interface EdrProviderAdapter {
     tenant: VendorEdrTenantRef,
     vendorActionId: string,
   ): Promise<EdrActionResult | { status: 'submitted' }>;
-  /** W03. Crash/ambiguity reconciliation. Read-only vendor calls ONLY — never re-sends. */
+  /**
+   * W03. Crash/ambiguity reconciliation. Read-only vendor calls ONLY — never re-sends.
+   * Also the only confirmation of an accepted isolate / un-isolate (#12789): a
+   * live read taken after the request. Required for an adapter offering either.
+   */
   reconcileAction?(ctx: EdrAdapterContext, tenant: VendorEdrTenantRef, req: EdrActionRequest): Promise<EdrReconcileVerdict>;
   /**
    * W03 PR-B. PURE secret check + hint extraction for an inbound vendor push.

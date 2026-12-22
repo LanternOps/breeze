@@ -22,7 +22,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({ db: {}, assertOutsideHeldDbContext: vi.fn() }));
 
-import { verifyGithubReleaseArtifactBuffer } from './releaseArtifactManifest';
+import {
+  fetchVerifiedGithubReleaseArtifact,
+  verifyGithubReleaseArtifactBuffer,
+} from './releaseArtifactManifest';
 import { requiredPlatformTrustFor } from './releaseAssetTrust';
 import {
   ResponseTooLargeError,
@@ -31,13 +34,24 @@ import {
 } from './urlSafety';
 
 type StubbedResponse =
-  | { status: number; headers?: Record<string, string>; body?: Buffer }
+  | {
+      status: number;
+      headers?: Record<string, string>;
+      body?: Buffer;
+      /** Delivered as separate 'data' events; with `truncated`, no 'end' follows. */
+      chunks?: Buffer[];
+      truncated?: boolean;
+      /** Leave the response open: neither 'end' nor 'close' is emitted. */
+      open?: boolean;
+    }
   | { networkError: string };
 
 interface RecordedRequest {
   protocol: 'http' | 'https';
   host: string;
   path: string;
+  /** The stubbed response, once one was delivered. */
+  res?: { destroy: ReturnType<typeof vi.fn> };
 }
 
 /**
@@ -78,8 +92,21 @@ function installRequestStub(
         res.statusMessage = '';
         res.headers = outcome.headers ?? {};
         res.setEncoding = vi.fn();
+        // Streamed responses (streamResponse: true) pause, resume and destroy
+        // the live response; the stub delivers everything up front.
+        res.pause = vi.fn();
+        res.resume = vi.fn();
+        res.destroy = vi.fn();
+        res.complete = !outcome.truncated;
+        recorded.res = res;
         callback?.(res);
         if (outcome.body) res.emit('data', outcome.body);
+        for (const chunk of outcome.chunks ?? []) res.emit('data', chunk);
+        if (outcome.open) return;
+        if (outcome.truncated) {
+          res.emit('close');
+          return;
+        }
         res.emit('end');
       });
       return req;
@@ -286,5 +313,99 @@ describe('verifyGithubReleaseArtifactBuffer — GitHub manifest redirects', () =
     // Positive half: the helper must actually be CALLED, not merely imported —
     // an orphaned import would satisfy a bare identifier match.
     expect(source).toMatch(/safeFetchFollowingRedirects\s*\(/);
+  });
+});
+
+describe('fetchVerifiedGithubReleaseArtifact — streamed asset download (#13938)', () => {
+  const originalEnv = process.env;
+  let restoreRequests: (() => void) | undefined;
+  const ASSET_URL = 'https://github.com/LanternOps/breeze/releases/download/v1.2.3/breeze-agent.msi';
+  const chunks = Array.from({ length: 6 }, (_, i) => Buffer.alloc(4096, i + 1));
+  const asset = Buffer.concat(chunks);
+
+  function stubGithub(
+    assetResponse: { chunks: Buffer[]; truncated?: boolean },
+    redirect: { open?: boolean; body?: Buffer } = {},
+  ) {
+    const signed = makeSignedManifest('breeze-agent.msi', asset);
+    process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+    const stub = installRequestStub((req) => {
+      if (req.host === 'github.com') {
+        return {
+          status: 302,
+          headers: { location: `https://objects.githubusercontent.com/breeze${req.path}?token=abc` },
+          // Only the asset hop is streamed; the manifest hops are buffered.
+          ...(pathWithoutQuery(req.path).endsWith('.msi') ? redirect : {}),
+        };
+      }
+      if (req.host === 'objects.githubusercontent.com') {
+        const requestPath = pathWithoutQuery(req.path);
+        if (requestPath.endsWith('.msi')) return { status: 200, ...assetResponse };
+        return { status: 200, body: requestPath.endsWith('.ed25519') ? signed.signature : signed.manifest };
+      }
+      return { status: 404, body: Buffer.from('not found') };
+    });
+    restoreRequests = stub.restore;
+    return stub;
+  }
+
+  function fetchAsset() {
+    return fetchVerifiedGithubReleaseArtifact({
+      assetName: 'breeze-agent.msi',
+      assetUrl: ASSET_URL,
+      manifestUrl: MANIFEST_URL,
+      signatureUrl: SIGNATURE_URL,
+      expectedRepository: 'lanternops/breeze',
+      expectedRelease: 'v1.2.3',
+      maxAssetBytes: 1024 * 1024,
+    });
+  }
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    __setLookupForTests(async () => [{ address: '93.184.216.34', family: 4 }]);
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+    __setLookupForTests(null);
+    restoreRequests?.();
+    restoreRequests = undefined;
+  });
+
+  it('follows the redirect and verifies a multi-chunk body read from the live stream', async () => {
+    const stub = stubGithub({ chunks });
+
+    const result = await fetchAsset();
+
+    expect(result.buffer.equals(asset)).toBe(true);
+    expect(result.verified.sha256).toBe(createHash('sha256').update(asset).digest('hex'));
+    expect(
+      stub.requests.filter((req) => pathWithoutQuery(req.path).endsWith('.msi')).map((req) => req.host),
+    ).toEqual(['github.com', 'objects.githubusercontent.com']);
+  });
+
+  it('releases each redirect hop instead of leaving its live body unread', async () => {
+    const stub = stubGithub({ chunks }, { open: true, body: Buffer.from('<html>moved</html>') });
+
+    await expect(fetchAsset()).resolves.toMatchObject({ buffer: asset });
+
+    const hops = stub.requests.filter(
+      (req) => req.host === 'github.com' && pathWithoutQuery(req.path).endsWith('.msi'),
+    );
+    expect(hops.length).toBeGreaterThan(0);
+    for (const hop of hops) expect(hop.res?.destroy).toHaveBeenCalled();
+  });
+
+  it('refuses a body whose connection closes before it is complete', async () => {
+    stubGithub({ chunks: chunks.slice(0, 3), truncated: true });
+
+    await expect(fetchAsset()).rejects.toThrow(/closed before the body was complete/);
+  });
+
+  it('refuses a body larger than the signed size at the streaming ceiling', async () => {
+    stubGithub({ chunks: [...chunks, Buffer.alloc(10, 9)] });
+
+    await expect(fetchAsset()).rejects.toThrow(ResponseTooLargeError);
   });
 });

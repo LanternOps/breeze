@@ -4,11 +4,15 @@ import SiteList from '@/components/settings/SiteList';
 import SiteModals from '@/components/settings/SiteModals';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
+import { siteRecordHref } from '@/lib/siteLinks';
 import { handleSessionExpired } from '@/stores/auth';
 
 export interface OrgSitesTabProps {
   orgId: string;
   orgName?: string;
+  /** A site was created, edited or deleted; the record header re-reads its count (#12294). */
+  onSitesChanged?: () => void;
 }
 
 /**
@@ -20,9 +24,10 @@ export interface OrgSitesTabProps {
  * `orgIdOverride: orgId`, so the list is always the record's own sites
  * regardless of what the OrgSwitcher currently points at.
  */
-export default function OrgSitesTab({ orgId, orgName }: OrgSitesTabProps) {
+export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSitesTabProps) {
   const { t } = useTranslation('settings');
-  const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t });
+  const canWrite = usePermissions().can('sites', 'write');
+  const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t, onChanged: onSitesChanged });
 
   useEffect(() => {
     void siteCrud.refresh();
@@ -57,7 +62,7 @@ export default function OrgSitesTab({ orgId, orgName }: OrgSitesTabProps) {
         <SiteList
           sites={siteCrud.sites}
           onAddSite={siteCrud.openAdd}
-          onEdit={siteCrud.openEdit}
+          onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
           onDelete={siteCrud.openDelete}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
         />

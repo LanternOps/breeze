@@ -19,7 +19,9 @@ interface DocsEntry {
    * Optional per-tab docs, keyed by the first segment of the URL hash (e.g.
    * `#patches` or `#anomalies/<id>` → `patches` / `anomalies`). When the current
    * hash matches a key, that tab's doc wins over the page-level `docsPath`; an
-   * unknown or absent hash falls back to `docsPath`. This is how tabbed pages
+   * unknown or absent hash falls back to `docsPath`. A two-segment key
+   * (`performance/storage`) is tried first; an unknown second segment falls back
+   * to the first-segment tab. This is how tabbed pages
    * surface a dedicated doc per tab from the single global help button.
    */
   tabs?: Record<string, DocsTabEntry>;
@@ -136,6 +138,7 @@ const docsMapping: DocsEntry[] = [
     tabs: {
       'linked-profiles': { docsPath: '/features/linked-profiles/', label: 'Linked Profiles' },
       performance: { docsPath: '/features/performance-metrics/', label: 'Performance Metrics' },
+      'performance/storage': { docsPath: '/features/disk-space-over-time/', label: 'Disk Space Over Time' },
       alerts: { docsPath: '/features/alerts/', label: 'Alerts' },
       anomalies: { docsPath: '/features/ml-insights/', label: 'Anomalies' },
       tickets: { docsPath: '/features/ticketing/', label: 'Tickets' },
@@ -164,6 +167,7 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/alerts/channels', docsPath: '/features/alerts/', label: 'Notification Channels' },
   { pattern: '/alerts/correlations', docsPath: '/features/ml-insights/', label: 'Alert Correlations' },
   { pattern: '/alerts', docsPath: '/features/alerts/', label: 'Alerts' },
+  { pattern: '/tickets/import', docsPath: '/features/ticket-import/', label: 'Ticket Import' },
   { pattern: '/tickets', docsPath: '/features/ticketing/', label: 'Ticketing' },
   { pattern: '/timesheet', docsPath: '/features/ticketing/', label: 'Timesheet' },
   { pattern: '/billing/invoices', docsPath: '/features/invoices/', label: 'Invoices' },
@@ -253,7 +257,13 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/integrations', docsPath: '/features/integrations/', label: 'Integrations' },
   { pattern: '/incidents', docsPath: '/features/incident-response/', label: 'Incident Response' },
   { pattern: '/reports', docsPath: '/features/reports/', label: 'Reports' },
-  { pattern: '/analytics', docsPath: '/features/reports/', label: 'Analytics' },
+  {
+    pattern: '/analytics',
+    docsPath: '/features/reports/',
+    label: 'Analytics',
+    // The Storage runway list lives on the #capacity tab.
+    tabs: { capacity: { docsPath: '/features/disk-space-over-time/', label: 'Disk Space Over Time' } },
+  },
   { pattern: '/audit', docsPath: '/reference/audit-logs/', label: 'Audit Logs' },
   { pattern: '/logs', docsPath: '/features/log-shipping/', label: 'Log Shipping' },
   { pattern: '/fleet', docsPath: '/features/fleet-hygiene/', label: 'Fleet Hygiene Findings' },
@@ -289,9 +299,9 @@ const docsMapping: DocsEntry[] = [
  * Resolve the best-matching documentation URL and label for a given app path,
  * optionally narrowing to a tab-specific doc using the current URL hash.
  *
- * `hash` may be passed with or without a leading `#`; only its first
- * slash-delimited segment is used (so `#anomalies/<id>` matches the `anomalies`
- * tab). When it matches a tab of the winning path entry, that tab's doc is
+ * `hash` may be passed with or without a leading `#`; the first two
+ * slash-delimited segments are tried as a key (`performance/storage`), then the
+ * first alone (so `#anomalies/<id>` matches the `anomalies` tab). When it matches a tab of the winning path entry, that tab's doc is
  * returned; otherwise the page-level doc is used. Omitting `hash` preserves the
  * original path-only behavior.
  */
@@ -300,11 +310,18 @@ export function getDocsForPath(
   hash?: string,
 ): { url: string; label: string } {
   const normalized = pathname.replace(/\/$/, '') || '/';
-  const tabKey = hash ? hash.replace(/^#/, '').split('/')[0] : '';
+  const segments = hash ? hash.replace(/^#/, '').split('/') : [];
+  const firstKey = segments[0] ?? '';
+  // A two-segment key (`performance/storage`) is tried before the first segment.
+  const pairKey = segments.length > 1 && segments[1] ? `${segments[0]}/${segments[1]}` : '';
 
   for (const entry of docsMapping) {
     if (normalized === entry.pattern || normalized.startsWith(entry.pattern + '/')) {
-      const tab = tabKey ? entry.tabs?.[tabKey] : undefined;
+      const own = (key: string): DocsTabEntry | undefined =>
+        key && entry.tabs && Object.prototype.hasOwnProperty.call(entry.tabs, key)
+          ? entry.tabs[key]
+          : undefined;
+      const tab = own(pairKey) ?? own(firstKey);
       if (tab) {
         return { url: `${DOCS_BASE_URL}${tab.docsPath}`, label: tab.label };
       }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -111,6 +111,8 @@ vi.mock('../services/eventBus', () => ({
 }));
 
 vi.mock('../services/automationRuntime', () => ({
+  // The owner is active here: the admissions' first check passes.
+  automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
@@ -138,6 +140,14 @@ vi.mock('../services/subjectResponseOutbox', () => ({
   drainSubjectResponseOutbox: drainSubjectResponseOutboxMock,
 }));
 
+// The managed branch reads the triggering alert's row; here it is an open
+// alert of the event's device.
+vi.mock('../services/automationTriggerAlert', () => ({
+  loadOpenTriggerAlert: vi.fn(async (alertId: unknown) => (
+    typeof alertId === 'string' ? { id: alertId, severity: 'high', ruleId: 'rule-1' } : null
+  )),
+}));
+
 vi.mock('../services/redis', () => ({
   getRedisConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -160,6 +170,16 @@ vi.mock('../services/auditEvents', () => ({
 import { createAutomationWorker } from './automationWorker';
 import { executeAutomationRun } from '../services/automationRuntime';
 import { isRedisAvailable } from '../services/redis';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-28T00:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 const SCHEDULE_AUTOMATION = {
   id: 'auto-sched-1',
@@ -210,7 +230,7 @@ function job(data: Record<string, unknown>) {
 const SCHEDULE_JOB = job({
   type: 'trigger-schedule',
   automationId: SCHEDULE_AUTOMATION.id,
-  slotKey: '2026-09-28T00:00',
+  slotKey: '202609280000',
   scanAt: '2026-09-28T00:00:00.000Z',
 });
 

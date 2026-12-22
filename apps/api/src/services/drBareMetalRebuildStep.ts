@@ -9,7 +9,7 @@
 // per device with `identity: new`. See
 // docs/superpowers/plans/backup/2026-09-18-bare-metal-w05-restore-as-vm-dr-plans.md
 // Global Constraints ("DR step contract") and Tasks 7–8.
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DR_STEP_BARE_METAL_REBUILD, normalizeDrStepType } from '@breeze/shared/constants';
 import { backupSnapshots } from '../db/schema/backup';
@@ -152,6 +152,7 @@ export async function resolveLatestRestorableSnapshotId(
         eq(backupSnapshots.orgId, orgId),
         eq(backupSnapshots.deviceId, deviceId),
         eq(backupSnapshots.bareMetalRestorable, true),
+        sql`${backupSnapshots.coverageKind} is distinct from ${'seed_checkpoint'}`,
       ),
     )
     .orderBy(desc(backupSnapshots.timestamp))
@@ -180,6 +181,7 @@ export async function resolveLatestRestorableSnapshot(
         eq(backupSnapshots.orgId, orgId),
         eq(backupSnapshots.deviceId, deviceId),
         eq(backupSnapshots.bareMetalRestorable, true),
+        sql`${backupSnapshots.coverageKind} is distinct from ${'seed_checkpoint'}`,
       ),
     )
     .orderBy(desc(backupSnapshots.timestamp))

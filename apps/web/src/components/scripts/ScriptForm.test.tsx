@@ -598,10 +598,14 @@ describe('ScriptForm sourced parameters', () => {
     const hint = await screen.findByTestId('script-parameter-secret-hint');
     expect(hint).toHaveTextContent('BREEZE_VAR_API_TOKEN');
     expect(screen.getByPlaceholderText('e.g. vendor_token')).toBeInTheDocument();
-    // A secret parameter is always required, always a string, and can carry no
-    // default — the API rejects any of those, so the form must not offer them.
+    // A secret parameter is always a string and can carry no default — the API
+    // rejects either, so the form must not offer them. It CAN be optional
+    // (#12613), so the Required checkbox is offered, checked by default.
     expect(screen.queryByPlaceholderText('Default')).toBeNull();
-    expect(screen.queryByText('Required')).toBeNull();
+    expect(screen.getByTestId('script-parameter-secret-required')).toBeChecked();
+    const help = screen.getByTestId('script-parameter-secret-required-help');
+    expect(help).toHaveTextContent('BREEZE_VAR_API_TOKEN is not set');
+    expect(help).toHaveTextContent(/cannot be read still fails/);
     // The plain-mode "this is a secret, the save will be rejected" warning must
     // NOT fire here — a secret is exactly what this arm wants.
     expect(screen.queryByTestId('script-parameter-secret-warning')).toBeNull();
@@ -740,6 +744,88 @@ describe('ScriptForm sourced parameters', () => {
       type: 'string',
       required: true,
     });
+  });
+
+  // #12613 — the Required checkbox on a secret parameter round-trips.
+  it('submits required:false when the Required box is cleared on a secret row', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <ScriptForm
+        isNew
+        onSubmit={onSubmit}
+        defaultValues={{
+          ...draft,
+          parameters: [{ name: 'api_token', source: 'tenantSecret', variableKey: 'api_password', required: true }],
+        }}
+      />
+    );
+
+    const box = await screen.findByTestId('script-parameter-secret-required');
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /save script/i }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].parameters[0]).toEqual({
+      name: 'api_token',
+      source: 'tenantSecret',
+      variableKey: 'api_password',
+      type: 'string',
+      required: false,
+    });
+  });
+
+  it('loads a stored optional secret with the Required box cleared, and keeps it on save', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <ScriptForm
+        isNew
+        onSubmit={onSubmit}
+        defaultValues={{
+          ...draft,
+          parameters: [{ name: 'api_token', source: 'tenantSecret', variableKey: 'api_password', required: false }],
+        }}
+      />
+    );
+
+    expect(await screen.findByTestId('script-parameter-secret-required')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /save script/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].parameters[0].required).toBe(false);
+  });
+
+  it('switching away from an optional secret and back makes it required again', async () => {
+    render(
+      <ScriptForm
+        isNew
+        defaultValues={{
+          ...draft,
+          parameters: [{ name: 'api_token', source: 'tenantSecret', variableKey: 'api_password', required: false }],
+        }}
+      />
+    );
+
+    expect(await screen.findByTestId('script-parameter-secret-required')).not.toBeChecked();
+    const source = screen.getByLabelText('Source for parameter 1');
+    fireEvent.change(source, { target: { value: 'tenantVariable' } });
+    expect(screen.queryByTestId('script-parameter-secret-required')).toBeNull();
+    fireEvent.change(source, { target: { value: 'tenantSecret' } });
+    expect(screen.getByTestId('script-parameter-secret-required')).toBeChecked();
+  });
+
+  it('shows a secret row with no stored required flag as required (the default)', async () => {
+    render(
+      <ScriptForm
+        isNew
+        defaultValues={{
+          ...draft,
+          parameters: [{ name: 'api_token', source: 'tenantSecret', variableKey: 'api_password' }],
+        }}
+      />
+    );
+
+    expect(await screen.findByTestId('script-parameter-secret-required')).toBeChecked();
   });
 
   it('shows a help affordance explaining how scripts read/write a bound device custom field', async () => {
@@ -888,5 +974,127 @@ describe('ScriptForm custom-field help (#5233)', () => {
     fireEvent.click(screen.getByTestId('custom-field-help-toggle'));
     fireEvent.click(screen.getByTestId('custom-field-help-insert'));
     await waitFor(() => expect(screen.getByTestId('mock-monaco').textContent).toContain('::breeze:custom-fields::'));
+  });
+});
+
+// #12669: a closed CollapsibleSection is `inert`, so react-hook-form cannot
+// focus an invalid field inside it and Save looked like it did nothing.
+describe('ScriptForm opens the collapsed section holding the first error (#12669)', () => {
+  const SCRIPT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const DEVICE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const draft = { name: 'Draft', category: 'Custom', language: 'powershell' as const, osTypes: ['windows' as const], content: 'echo hi' };
+  const isInert = (el: HTMLElement) => el.closest('[inert]') !== null;
+  const toggle = (section: RegExp) => fireEvent.click(screen.getByRole('button', { name: section }));
+
+  // Repro from the issue: open Execution Settings, type a bad timeout, collapse.
+  const collapseWithBadTimeout = () => {
+    toggle(/execution settings/i);
+    const timeout = screen.getByLabelText('Timeout (seconds)') as HTMLInputElement;
+    fireEvent.change(timeout, { target: { value: '9999' } });
+    toggle(/execution settings/i);
+    expect(isInert(timeout)).toBe(true);
+    return timeout;
+  };
+
+  // jsdom models the `inert` attribute but still lets focus() land inside it.
+  // A browser does not, which is the whole bug, so make focus() honour it here.
+  const nativeFocus = HTMLElement.prototype.focus;
+  let focusSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      if (!this.closest('[inert]')) nativeFocus.call(this, options);
+    });
+    editorInstances.length = 0;
+    localStorage.clear();
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    orgStoreMock.mockReturnValue({ organizations: [], partners: [], sites: [] });
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      new Response(JSON.stringify({
+        data: String(url).startsWith('/devices')
+          ? [{ id: DEVICE_ID, hostname: 'test-box', osType: 'windows', status: 'online' }]
+          : [],
+      }), { status: 200 })
+    );
+  });
+  afterEach(() => {
+    focusSpy.mockRestore();
+    vi.clearAllMocks();
+  });
+
+  it('opens Execution Settings and focuses an out-of-range timeout instead of doing nothing', async () => {
+    const onSubmit = vi.fn();
+    render(<ScriptForm isNew onSubmit={onSubmit} defaultValues={draft} />);
+    const timeout = collapseWithBadTimeout();
+
+    fireEvent.click(screen.getByRole('button', { name: /save script/i }));
+
+    await waitFor(() => expect(isInert(timeout)).toBe(false));
+    await waitFor(() => expect(timeout).toHaveFocus());
+    expect(screen.getByText('Timeout cannot exceed 1 hour (3600 seconds)')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('opens Parameters and focuses the invalid row field', async () => {
+    const onSubmit = vi.fn();
+    render(<ScriptForm isNew onSubmit={onSubmit} defaultValues={draft} />);
+    toggle(/parameters/i);
+    fireEvent.click(screen.getByRole('button', { name: /add parameter/i }));
+    toggle(/parameters/i);
+    const paramName = screen.getByPlaceholderText('paramName');
+    expect(isInert(paramName)).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /save script/i }));
+
+    await waitFor(() => expect(isInert(paramName)).toBe(false));
+    await waitFor(() => expect(paramName).toHaveFocus());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('opens Exit Code Severity and focuses the invalid exit code', async () => {
+    const onSubmit = vi.fn();
+    render(<ScriptForm isNew onSubmit={onSubmit} defaultValues={draft} />);
+    toggle(/exit code severity/i);
+    fireEvent.click(screen.getByRole('button', { name: /add exit code/i }));
+    toggle(/exit code severity/i);
+    const exitCode = screen.getByPlaceholderText('e.g. 1');
+    expect(isInert(exitCode)).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /save script/i }));
+
+    await waitFor(() => expect(isInert(exitCode)).toBe(false));
+    await waitFor(() => expect(exitCode).toHaveFocus());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('test run save: still fails, and now opens the section and focuses the field', async () => {
+    const onSubmit = vi.fn();
+    render(<ScriptForm scriptId={SCRIPT_ID} onSubmit={onSubmit} defaultValues={draft} />);
+    await screen.findByText('test-box');
+    fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+    const timeout = collapseWithBadTimeout();
+
+    fireEvent.click(screen.getByTestId('test-run-button'));
+
+    // The runner shows its save-failed message only when onSaveChanges resolved false.
+    expect(await screen.findByText(/save failed/i)).toBeInTheDocument();
+    await waitFor(() => expect(isInert(timeout)).toBe(false));
+    await waitFor(() => expect(timeout).toHaveFocus());
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('/execute'))).toBe(false);
+  });
+
+  it('leaves sections closed when the first error is in an always-visible field', async () => {
+    const onSubmit = vi.fn();
+    render(<ScriptForm isNew onSubmit={onSubmit} defaultValues={draft} />);
+    const timeout = collapseWithBadTimeout();
+    const name = screen.getByLabelText('Script name') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: '' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /save script/i }));
+
+    await waitFor(() => expect(name).toHaveFocus());
+    expect(isInert(timeout)).toBe(true);
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

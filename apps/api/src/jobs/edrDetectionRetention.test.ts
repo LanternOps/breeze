@@ -151,6 +151,8 @@ describe('EDR detection retention worker', () => {
       expect(text).toMatch(/status IN \(\$\d+, \$\d+, \$\d+, \$\d+\)/);
       expect(text).toContain('COALESCE(resolved_at, last_vendor_update_at, updated_at)');
       expect(text).toMatch(/COALESCE\(resolved_at, last_vendor_update_at, updated_at\) < \$\d+::timestamptz/);
+      // Server receipt time is a floor: a vendor time in the past cannot age a recently received row.
+      expect(text).toMatch(/AND updated_at < \$\d+::timestamptz/);
       for (const status of ['resolved', 'dismissed', 'false_positive', 'mitigated']) {
         expect(params).toContain(status);
       }

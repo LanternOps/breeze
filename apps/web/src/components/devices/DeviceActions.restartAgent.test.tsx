@@ -9,7 +9,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import DeviceActions from './DeviceActions';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),

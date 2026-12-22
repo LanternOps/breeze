@@ -114,6 +114,7 @@ import { authMiddleware } from '../middleware/auth';
 import { insertLatestSoftwareVersion } from '../services/softwareVersionShared';
 import { uploadBinary, deleteBinary, isS3Configured, S3ConfigError, S3OperationError } from '../services/s3Storage';
 import { writeRouteAudit } from '../services/auditEvents';
+import { captureException } from '../services/sentry';
 
 const CATALOG_ID = '11111111-1111-4111-8111-111111111111';
 const UPLOAD_ID = '22222222-2222-4222-8222-222222222222';
@@ -133,6 +134,7 @@ function makeSession(overrides: Record<string, unknown> = {}) {
     tempPath: uploadSessionTempPath(UPLOAD_ID),
     ownerInstanceId: PROCESS_INSTANCE_ID,
     versionMetadata: { version: '1.2.3' },
+    createdBy: 'user-123',
     ...overrides,
   };
 }
@@ -259,6 +261,18 @@ describe('software upload-session routes', () => {
       expect(inserted.versionMetadata).toEqual({ version: '1.2.3', architecture: 'x64' });
     });
 
+    it('an uploaded installer becomes the latest version: without devices:execute the session is refused', async () => {
+      permissionGate.denied.add('devices:execute');
+      selectQueue([catalogRow]); // catalog lookup only: refused before the cap usage read
+      const res = await app.request(`/software/catalog/${CATALOG_ID}/versions/uploads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validBody),
+      });
+      expect(res.status).toBe(403);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     describe('session caps (local-disk DoS guard)', () => {
       const createReq = (fileSize = validBody.fileSize) =>
         app.request(`/software/catalog/${CATALOG_ID}/versions/uploads`, {
@@ -281,6 +295,37 @@ describe('software upload-session routes', () => {
 
         const res = await createReq();
         expect(res.status).toBe(201);
+      });
+
+      it('takes the per-owner create lock before reading the caps', async () => {
+        const order: string[] = [];
+        // A standing implementation, restored below, rather than a one-shot
+        // one: if the route never takes the lock, nothing is left queued on
+        // db.execute for a later test to consume.
+        const executeDefault = vi.mocked(db.execute).getMockImplementation();
+        vi.mocked(db.execute).mockImplementation((async (query: unknown) => {
+          order.push(`execute:${JSON.stringify(query)}`);
+          return [];
+        }) as any);
+        vi.mocked(db.select)
+          .mockReturnValueOnce(chainMock([catalogRow]) as any)
+          .mockImplementationOnce((() => {
+            order.push('select:caps');
+            return chainMock([makeUsage()]);
+          }) as any);
+        vi.mocked(db.insert).mockReturnValueOnce(chainMock([{ id: UPLOAD_ID }]) as any);
+
+        let res: Response;
+        try {
+          res = await createReq();
+        } finally {
+          vi.mocked(db.execute).mockImplementation(executeDefault!);
+        }
+        expect(res.status).toBe(201);
+        expect(order).toHaveLength(2);
+        expect(order[0]).toMatch(/^execute:.*pg_advisory_xact_lock/);
+        expect(order[0]).toContain('org-123');
+        expect(order[1]).toBe('select:caps');
       });
 
       it('429s the 6th concurrent session for an org', async () => {
@@ -573,6 +618,26 @@ describe('software upload-session routes', () => {
       expect(db.update).not.toHaveBeenCalled();
     });
 
+    // Only the user who created the session (and passed its install-spec,
+    // devices.execute and site checks) may write its bytes.
+    it('refuses a chunk for a session another user created: 404, nothing written', async () => {
+      // Every read of the session (the pre-read and the in-lock re-read)
+      // returns the other user's active session, so only the creator check
+      // can refuse the write.
+      vi.mocked(db.select).mockImplementation(() => chainMock([makeSession({ createdBy: 'user-other' })]) as any);
+      vi.mocked(db.update).mockImplementation(() => chainMock([{ bytesReceived: 5 }]) as any);
+      try {
+        const res = await putChunk(0, 'hello');
+        expect(res.status).toBe(404);
+        expect((await res.json()).error).toBe('Upload session not found');
+        expect(db.update).not.toHaveBeenCalled();
+        await expect(readFile(uploadSessionTempPath(UPLOAD_ID), 'utf8')).rejects.toThrow();
+      } finally {
+        vi.mocked(db.select).mockImplementation(() => chainMock([]) as any);
+        vi.mocked(db.update).mockImplementation(() => chainMock([]) as any);
+      }
+    });
+
     it('409s with the authoritative bytesReceived on an offset gap', async () => {
       selectQueue([makeSession({ bytesReceived: 5 })], [makeSession({ bytesReceived: 5 })]);
 
@@ -821,6 +886,37 @@ describe('software upload-session routes', () => {
       expectScopedByCatalog(capture.calls, CATALOG_ID);
     });
 
+    it('reports a temp file it could not remove, and still removes the session row', async () => {
+      // A directory at the temp path makes unlink fail with a non-ENOENT
+      // error on every platform (EISDIR / EPERM).
+      const tempPath = uploadSessionTempPath(UPLOAD_ID);
+      await mkdir(tempPath, { recursive: true });
+      try {
+        selectQueue([makeSession()]);
+        const res = await app.request(
+          `/software/catalog/${CATALOG_ID}/versions/uploads/${UPLOAD_ID}`,
+          { method: 'DELETE' },
+        );
+        expect(res.status).toBe(200);
+        expect(db.delete).toHaveBeenCalledTimes(1);
+        expect(captureException).toHaveBeenCalledWith(expect.objectContaining({
+          code: expect.stringMatching(/^(EISDIR|EPERM)$/),
+        }));
+      } finally {
+        await rm(tempPath, { recursive: true, force: true });
+      }
+    });
+
+    it('a temp file that is already gone is not reported', async () => {
+      selectQueue([makeSession()]);
+      const res = await app.request(
+        `/software/catalog/${CATALOG_ID}/versions/uploads/${UPLOAD_ID}`,
+        { method: 'DELETE' },
+      );
+      expect(res.status).toBe(200);
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
     it('404s for an unknown session, having still queried scoped by catalog', async () => {
       const capture = captureChain([]);
       vi.mocked(db.select).mockReturnValueOnce(capture.chain);
@@ -917,6 +1013,32 @@ describe('software upload-session routes', () => {
       }));
       expect(db.delete).toHaveBeenCalledTimes(1); // session row removed
       await expect(readFile(tempPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('reports a temp file it could not remove after a successful completion', async () => {
+      const tempPath = await seedTempFile('helloworld');
+      selectQueue(
+        [makeSession({ bytesReceived: 10 })],
+        [makeSession({ bytesReceived: 10 })],
+        [catalogRow],
+      );
+      // Once the bytes are in object storage, put a directory where the temp
+      // file was, so the final unlink fails with a non-ENOENT error.
+      vi.mocked(uploadBinary).mockImplementationOnce(async (path: string) => {
+        await rm(path, { force: true });
+        await mkdir(path, { recursive: true });
+      });
+      vi.mocked(insertLatestSoftwareVersion).mockResolvedValueOnce({ id: 'ver-1' } as any);
+      try {
+        const res = await app.request(completeUrl, { method: 'POST' });
+        expect(res.status).toBe(201);
+        expect(db.delete).toHaveBeenCalledTimes(1);
+        expect(captureException).toHaveBeenCalledWith(expect.objectContaining({
+          code: expect.stringMatching(/^(EISDIR|EPERM)$/),
+        }));
+      } finally {
+        await rm(tempPath, { recursive: true, force: true });
+      }
     });
 
     it('409s when bytesReceived !== fileSize', async () => {
@@ -1250,8 +1372,7 @@ describe('chunked upload install spec (#6958)', () => {
       expect(inserted).toBeUndefined();
     });
 
-    it('(b) no script needs no devices.execute', async () => {
-      permissionGate.denied.add('devices:execute');
+    it('(b) no script, with devices.execute → 201', async () => {
       const { res } = await createSession({ supportedOs: ['windows'] });
       expect(res.status).toBe(201);
     });
@@ -1290,6 +1411,14 @@ describe('chunked upload install spec (#6958)', () => {
     it('(b) re-checks devices.execute at completion (a grant revoked mid-upload) → 403, nothing uploaded', async () => {
       permissionGate.denied.add('devices:execute');
       const { res, insertArgs } = await complete({ supportedOs: ['windows'], preInstallScript: 'x' });
+      expect(res.status).toBe(403);
+      expect(uploadBinary).not.toHaveBeenCalled();
+      expect(insertArgs).toBeUndefined();
+    });
+
+    it('an installer with no script still needs devices.execute at completion (a grant revoked mid-upload) → 403, nothing uploaded', async () => {
+      permissionGate.denied.add('devices:execute');
+      const { res, insertArgs } = await complete({});
       expect(res.status).toBe(403);
       expect(uploadBinary).not.toHaveBeenCalled();
       expect(insertArgs).toBeUndefined();
@@ -1409,6 +1538,36 @@ describe('partner-wide package uploads (#9246)', () => {
       expect(usageWhere).toContain('sus_partner_id');
       expect(usageWhere).toContain('partner-123');
       expect(usageWhere).not.toContain('org-child-a');
+    });
+
+    it('takes the partner-owned create lock before reading the caps', async () => {
+      asPartner('all');
+      const order: string[] = [];
+      const executeDefault = vi.mocked(db.execute).getMockImplementation();
+      vi.mocked(db.execute).mockImplementation((async (query: unknown) => {
+        order.push(`execute:${JSON.stringify(query)}`);
+        return [];
+      }) as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chainMock([partnerCatalog]) as any)
+        .mockImplementationOnce((() => {
+          order.push('select:caps');
+          return chainMock([makeUsage()]);
+        }) as any);
+      vi.mocked(db.insert).mockReturnValueOnce(chainMock([{ id: UPLOAD_ID }]) as any);
+
+      let res: Response;
+      try {
+        res = await postCreate(body, '?orgId=org-child-a');
+      } finally {
+        vi.mocked(db.execute).mockImplementation(executeDefault!);
+      }
+      expect(res.status, await res.clone().text()).toBe(201);
+      expect(order).toHaveLength(2);
+      expect(order[0]).toMatch(/^execute:.*pg_advisory_xact_lock/);
+      expect(order[0]).toContain('software-upload-session-create:partner:partner-123');
+      expect(order[0]).not.toContain('org-child-a');
+      expect(order[1]).toBe('select:caps');
     });
 
     it('403 for a partner user with orgAccess "selected", before any session exists', async () => {

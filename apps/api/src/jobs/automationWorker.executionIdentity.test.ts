@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 // #5221 B2 — no automation here has a conversion: today's admission path.
 vi.mock('../services/flows/conversion/claims', async () =>
   (await import('../__tests__/helpers/noConversionClaims')).noConversionClaims());
@@ -24,6 +24,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  configPolicyAssignments: { configPolicyId: 'cpas.configPolicyId', level: 'cpas.level', targetId: 'cpas.targetId' },
   automations: {},
   configPolicyAutomations: { id: 'cpa.id', enabled: 'cpa.enabled' },
   configPolicyEffectiveFeatureLinks: {
@@ -62,6 +63,8 @@ vi.mock('../services/automationRuntime', () => ({
   createAutomationRunRecord: vi.fn(),
   executeAutomationRun: vi.fn(),
   executeConfigPolicyAutomationRun: vi.fn(),
+  recordConfigPolicyAutomationRun: vi.fn(async () => ({ runId: '99999999-9999-4999-8999-999999999999', reused: false })),
+  recordConfigPolicyAutomationRunNotStarted: vi.fn(async () => null),
   formatScheduleTriggerKey: vi.fn(),
   isCronDue: vi.fn(() => true),
   normalizeAutomationTrigger: vi.fn(),
@@ -73,6 +76,10 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -88,10 +95,23 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }))
 import { __testOnly, collectDueConfigPolicyScheduleDispatches } from './automationWorker';
 import { db } from '../db';
 import { configPolicyEffectiveFeatureLinks, configurationPolicies } from '../db/schema';
+import { recordConfigPolicyAutomationRun, recordConfigPolicyAutomationRunNotStarted } from '../services/automationRuntime';
 import {
+  isInMaintenanceWindow,
   resolveAutomationsForDeviceWithPolicy,
+  resolveMaintenanceConfigForDevice,
   scanScheduledAutomations,
 } from '../services/featureConfigResolver';
+
+// Schedule triggers accept a scan time only near the current time; pin the
+// clock to this file's fixture slot.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T10:00:20.000Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 
 const { processTriggerConfigPolicySchedule, processScanSchedules } = __testOnly;
 
@@ -102,9 +122,12 @@ const AUTOMATION = {
   timezone: 'UTC',
 };
 
+const TRIGGER_KEY = '11111111-1111-4111-8111-111111111111';
+
 function candidate(policyId: string, targetId: string) {
   return {
     automation: AUTOMATION as any,
+    trigger: { key: TRIGGER_KEY, cron: AUTOMATION.cronExpression, timezone: AUTOMATION.timezone },
     assignmentLevel: 'organization',
     assignmentTargetId: targetId,
     policyId,
@@ -202,7 +225,7 @@ const jobData = {
 } as any;
 
 function automationChain() {
-  return chain([{ id: 'cp-auto-1', featureLinkId: 'fl-parent' }]);
+  return chain([{ id: 'cp-auto-1', featureLinkId: 'fl-parent', triggerType: 'schedule', cronExpression: '0 10 * * *', timezone: 'UTC' }]);
 }
 
 describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASSIGNED policy', () => {
@@ -211,6 +234,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     queueAdd.mockClear();
     queueGetJob.mockClear();
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockReset();
+    vi.mocked(recordConfigPolicyAutomationRunNotStarted).mockClear();
   });
 
   it('does not schedule the shadowed parent when the converted child has no legacy executables', async () => {
@@ -222,6 +246,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', automations: [] });
     expect(await processTriggerConfigPolicySchedule({ ...jobData, configPolicyId: 'parent', policyId: 'parent' }))
@@ -236,6 +261,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(ownerChain)
       .mockReturnValueOnce(effectiveChain)
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(chain([]) as any); // device resolution → none
 
     await processTriggerConfigPolicySchedule(jobData);
@@ -273,11 +299,19 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     // two sends an operator hunting for a deleted row that is merely archived.
     vi.mocked(db.select)
       .mockReturnValueOnce(automationChain())
-      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'archived' }]));
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'archived' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]));
 
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({
       skipped: 'config_policy_inactive',
     });
+    // #13622 — and the slot leaves a visible run row saying why.
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'skipped',
+      skipReason: 'policy_inactive',
+      reason: expect.stringContaining('archived'),
+      occurrenceKey: expect.stringContaining(':schedule:'),
+    }));
   });
 
   it('skips when the automation is no longer effective for the assigned policy', async () => {
@@ -291,6 +325,8 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({
       skipped: 'automation_not_effective_for_policy',
     });
+    // Not this policy's automation any more: no run row is recorded against it.
+    expect(recordConfigPolicyAutomationRunNotStarted).not.toHaveBeenCalled();
   });
 
   it('keeps only devices whose WINNING automation assignment is this dispatch policy', async () => {
@@ -303,6 +339,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
 
     // dev-1 is governed by this policy; dev-2 is also covered by a closer
@@ -317,7 +354,13 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
 
     expect(result).toEqual({ devicesQueued: 1 });
     const [, payload, opts] = queueAdd.mock.calls[0]!;
-    expect((payload as any).targetDeviceIds).toEqual(['dev-1']);
+    // The devices are recorded on the run row; the job names only the row.
+    expect(vi.mocked(recordConfigPolicyAutomationRun)).toHaveBeenCalledWith(expect.objectContaining({
+      configPolicyId: 'child-a',
+      targetDeviceIds: ['dev-1'],
+    }));
+    expect((payload as any).targetDeviceIds).toBeUndefined();
+    expect((payload as any).runId).toBe('99999999-9999-4999-8999-999999999999');
     expect((payload as any).configPolicyId).toBe('child-a');
     expect(opts!.jobId).toBe('cp-automation-run-cp-auto-1-child-a-202601011000');
     expect(opts!.jobId).not.toContain(':');
@@ -333,6 +376,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
     vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue(null);
 
@@ -340,6 +384,114 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       skipped: 'no_winning_devices',
     });
     expect(queueAdd).not.toHaveBeenCalled();
+    // #13622 — no device resolved at all, so no sibling dispatch runs them
+    // either: the slot is recorded as failed.
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed',
+      reason: expect.stringContaining('could not be resolved'),
+      configPolicyId: 'child-a',
+      occurrenceKey: 'cp-auto-1:schedule:202601011000',
+    }));
+    // A failure is not a skip: it carries no skip reason.
+    expect(vi.mocked(recordConfigPolicyAutomationRunNotStarted).mock.calls[0]![0].skipReason).toBeUndefined();
+  });
+
+  it('records nothing when every device resolves to a DIFFERENT policy (the sibling dispatch runs them)', async () => {
+    const deviceChain: any = {
+      from: vi.fn(() => deviceChain),
+      innerJoin: vi.fn(() => deviceChain),
+      where: vi.fn(() => Promise.resolve([{ id: 'dev-1' }])),
+    };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(automationChain())
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
+      .mockReturnValueOnce(deviceChain);
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue(
+      { configPolicyId: 'other-policy', automations: [{ id: 'cp-auto-1' } as any] } as any,
+    );
+
+    expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'no_winning_devices' });
+    expect(recordConfigPolicyAutomationRunNotStarted).not.toHaveBeenCalled();
+  });
+
+  it('records a failed slot when the maintenance status of every device could not be checked (#13622)', async () => {
+    const deviceChain: any = {
+      from: vi.fn(() => deviceChain),
+      innerJoin: vi.fn(() => deviceChain),
+      where: vi.fn(() => Promise.resolve([{ id: 'dev-1' }, { id: 'dev-2' }])),
+    };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(automationChain())
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
+      .mockReturnValueOnce(deviceChain);
+    vi.mocked(resolveMaintenanceConfigForDevice).mockRejectedValueOnce(new Error('lookup down'))
+      .mockRejectedValueOnce(new Error('lookup down'));
+
+    expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'all_devices_in_maintenance' });
+    expect(queueAdd).not.toHaveBeenCalled();
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed',
+      reason: expect.stringContaining('could not be checked'),
+      details: expect.objectContaining({ devicesConsidered: 2, maintenanceCheckErrors: 2 }),
+    }));
+    expect(vi.mocked(recordConfigPolicyAutomationRunNotStarted).mock.calls[0]![0].skipReason).toBeUndefined();
+  });
+
+  it('records a skipped slot when every device is in a suppressing maintenance window (#13622, #9900)', async () => {
+    const deviceChain: any = {
+      from: vi.fn(() => deviceChain),
+      innerJoin: vi.fn(() => deviceChain),
+      where: vi.fn(() => Promise.resolve([{ id: 'dev-1' }])),
+    };
+    vi.mocked(db.select)
+      .mockReturnValueOnce(automationChain())
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
+      .mockReturnValueOnce(deviceChain);
+    vi.mocked(resolveMaintenanceConfigForDevice).mockResolvedValueOnce({} as any);
+    vi.mocked(isInMaintenanceWindow).mockReturnValueOnce({ active: true, suppressAutomations: true } as any);
+
+    expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'all_devices_in_maintenance' });
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'skipped',
+      skipReason: 'all_devices_in_maintenance',
+      reason: expect.stringContaining('maintenance window'),
+      details: expect.objectContaining({ devicesConsidered: 1, maintenanceCheckErrors: 0 }),
+    }));
+  });
+
+  it('records a skipped slot with no_target_devices when the assignments resolve to no devices (#9900)', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(automationChain())
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
+      .mockReturnValueOnce(chain([]) as any); // device resolution → none
+
+    expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'no_target_devices' });
+    expect(queueAdd).not.toHaveBeenCalled();
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'skipped',
+      skipReason: 'no_target_devices',
+      reason: expect.stringContaining('resolve to no devices'),
+      configPolicyId: 'child-a',
+      occurrenceKey: 'cp-auto-1:schedule:202601011000',
+    }));
+  });
+
+  it('a failure to record the skipped slot does not fail the job', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(automationChain())
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'archived' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]));
+    vi.mocked(recordConfigPolicyAutomationRunNotStarted).mockRejectedValueOnce(new Error('insert failed'));
+
+    expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'config_policy_inactive' });
   });
 
   it('falls back to the legacy policyId for a job enqueued before this deploy', async () => {
@@ -349,6 +501,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(automationChain())
       .mockReturnValueOnce(ownerChain)
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(chain([]) as any);
 
     await processTriggerConfigPolicySchedule(legacyJob as any);
@@ -373,7 +526,7 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     vi.mocked(db.select).mockReturnValueOnce(chain([]) as any);
   });
 
-  it('keys the schedule job on (automation, assigned policy, slot)', async () => {
+  it('keys the schedule job on (automation, trigger, assigned policy, slot)', async () => {
     vi.mocked(scanScheduledAutomations).mockResolvedValue([
       candidate('child-a', 'org-a'),
       candidate('child-b', 'org-b'),
@@ -391,7 +544,8 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     for (const [, payload, opts] of scheduleJobs) {
       const policyId = (payload as any).configPolicyId as string;
       expect(['child-a', 'child-b']).toContain(policyId);
-      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${policyId}-${(payload as any).slotKey}`);
+      expect((payload as any).triggerKey).toBe(TRIGGER_KEY);
+      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${TRIGGER_KEY}-${policyId}-${(payload as any).slotKey}`);
     }
   });
 });

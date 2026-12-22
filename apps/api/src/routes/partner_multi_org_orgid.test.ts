@@ -69,6 +69,7 @@ vi.mock('../middleware/auth', () => ({
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  requireInteractiveSession: vi.fn(() => async (_c: any, next: any) => next()),
   // orgs.ts imports requirePartner at module load and uses it as bare
   // middleware (orgs.ts:350/367/622); without a stub here the mocked auth
   // module yields `undefined` for it and route registration throws.

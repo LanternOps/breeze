@@ -8,12 +8,14 @@ const {
   selectRows,
   rowsToCsvMock,
   rowsToXlsxMock,
+  loadBrandingMock,
 } = vi.hoisted(() => ({
   auditSensitiveReadMock: vi.fn(),
   getReportRunMock: vi.fn(),
   selectRows: [] as unknown[][],
   rowsToCsvMock: vi.fn((_type: unknown, rows: unknown[]) => `csv:${JSON.stringify(rows)}`),
   rowsToXlsxMock: vi.fn(),
+  loadBrandingMock: vi.fn(),
 }));
 
 vi.mock('../../middleware/auth', () => ({
@@ -133,6 +135,12 @@ vi.mock('@breeze/shared', async (importOriginal) => {
   };
 });
 
+// #12048: the PDF download carries the run's org branding; the loader's RLS
+// behaviour is proven in reportBrandingPartnerVisibility.integration.test.ts.
+vi.mock('../../services/reportBranding', () => ({
+  loadReportBrandingForOrg: loadBrandingMock,
+}));
+
 vi.mock('../../services/sensitiveReadAudit', () => ({
   auditSensitiveRead: auditSensitiveReadMock,
 }));
@@ -170,6 +178,8 @@ describe('report run sensitive-read audit', () => {
     vi.clearAllMocks();
     selectRows.length = 0;
     getReportRunMock.mockResolvedValue(runAccess());
+    loadBrandingMock.mockReset();
+    loadBrandingMock.mockResolvedValue(null);
     rowsToCsvMock.mockImplementation((_type: unknown, rows: unknown[]) => `csv:${JSON.stringify(rows)}`);
   });
 
@@ -232,6 +242,41 @@ describe('report run sensitive-read audit', () => {
       });
     },
   );
+
+  // #14914: the browser renders the PDF, so the row limit is decided here.
+  describe('a software report too large for a PDF', () => {
+    const software = (count: number, reportFormat: string, reportType = 'software_inventory') => {
+      selectRows.push([{
+        id: RUN_ID, orgId: ORG_ID, status: 'completed', reportType, reportName: 'Software', reportFormat,
+        result: { rows: Array.from({ length: count }, (_, i) => ({ softwareName: `App ${i}` })) },
+      }]);
+    };
+
+    it.each([['no format', ''], ['format=pdf', '?format=pdf']])('answers CSV with a note for %s', async (_label, query) => {
+      software(4001, 'pdf');
+      const res = await app().request(`/reports/runs/${RUN_ID}/download${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/csv');
+      expect(res.headers.get('content-disposition')).toMatch(/software_inventory-report-.*\.csv"$/);
+      expect(res.headers.get('x-breeze-report-note')).toBe('pdf_too_large');
+      expect(auditSensitiveReadMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ format: 'csv', rowCount: 4001 }));
+    });
+
+    it.each([
+      ['4,000 rows as PDF', 4000, 'pdf', '', 'software_inventory', 'application/json'],
+      ['CSV asked for', 4001, 'pdf', '?format=csv', 'software_inventory', 'text/csv'],
+      ['a CSV report', 4001, 'csv', '', 'software_inventory', 'text/csv'],
+      ['the JSON snapshot', 4001, 'pdf', '?format=json', 'software_inventory', 'application/json'],
+      ['Excel asked for', 4001, 'pdf', '?format=excel', 'software_inventory', 'spreadsheetml'],
+      ['another report type', 4001, 'pdf', '', 'device_inventory', 'application/json'],
+    ])('leaves %s as it was', async (_label, count, reportFormat, query, type, contentType) => {
+      software(count, reportFormat, type);
+      const res = await app().request(`/reports/runs/${RUN_ID}/download${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain(contentType);
+      expect(res.headers.get('x-breeze-report-note')).toBeNull();
+    });
+  });
 
   // #9956: "Excel" used to be TSV text saved as .xls (Excel warned on open).
   it('serves Excel as a real .xlsx workbook and audits its byte length', async () => {
@@ -560,5 +605,69 @@ describe('report run sensitive-read audit', () => {
 
     expect(res.status).toBe(200);
     expect(rowsToCsvMock).toHaveBeenCalledWith('ticket_sla_performance', rows);
+  });
+});
+
+describe('PDF download branding for org-scoped staff (#12048)', () => {
+  const branding = { name: 'Example MSP', logoDataUrl: 'data:image/png;base64,AAAA', logoAspect: 4, pageSize: 'letter' };
+  const pdfRow = (format = 'pdf') => ({
+    id: RUN_ID, orgId: ORG_ID, status: 'completed',
+    result: { rows: [{ hostname: 'pc-1' }], rowCount: 1 },
+    reportType: 'device_inventory', reportName: 'Inventory', reportFormat: format,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectRows.length = 0;
+    getReportRunMock.mockResolvedValue(runAccess());
+    loadBrandingMock.mockReset();
+  });
+
+  it("attaches the run org's branding, resolved from the access-checked row's org", async () => {
+    loadBrandingMock.mockResolvedValue(branding);
+    selectRows.push([pdfRow()]);
+    const res = await app().request(`/reports/runs/${RUN_ID}/download`);
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.branding).toEqual(branding);
+    expect(loadBrandingMock).toHaveBeenCalledExactlyOnceWith(ORG_ID);
+  });
+
+  it('never loads branding for a run the caller cannot access', async () => {
+    getReportRunMock.mockResolvedValueOnce(null);
+    const res = await app().request(`/reports/runs/${RUN_ID}/download`);
+    expect(res.status).toBe(404);
+    expect(loadBrandingMock).not.toHaveBeenCalled();
+  });
+
+  it('does not take the org from the request', async () => {
+    loadBrandingMock.mockResolvedValue(branding);
+    selectRows.push([pdfRow()]);
+    await app().request(`/reports/runs/${RUN_ID}/download?orgId=99999999-9999-4999-8999-999999999999`);
+    expect(loadBrandingMock).toHaveBeenCalledExactlyOnceWith(ORG_ID);
+  });
+
+  it('omits branding on JSON downloads and for a partner-owned report (no org)', async () => {
+    loadBrandingMock.mockResolvedValue(branding);
+    selectRows.push([pdfRow('json')]);
+    expect((await (await app().request(`/reports/runs/${RUN_ID}/download`)).json()).branding).toBeUndefined();
+    selectRows.push([{ ...pdfRow(), orgId: null }]);
+    expect((await (await app().request(`/reports/runs/${RUN_ID}/download`)).json()).branding).toBeUndefined();
+    expect(loadBrandingMock).not.toHaveBeenCalled();
+  });
+
+  it('exports unbranded, and still succeeds, when the loader throws or finds no partner', async () => {
+    loadBrandingMock.mockRejectedValueOnce(new Error('db down'));
+    selectRows.push([pdfRow()]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failed = await app().request(`/reports/runs/${RUN_ID}/download`);
+    expect(failed.status).toBe(200);
+    expect((await failed.json()).branding).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('branding'), expect.objectContaining({ runId: RUN_ID }));
+    warn.mockRestore();
+
+    loadBrandingMock.mockResolvedValueOnce({ name: null, logoDataUrl: null, logoAspect: null });
+    selectRows.push([pdfRow()]);
+    expect((await (await app().request(`/reports/runs/${RUN_ID}/download`)).json()).branding).toBeUndefined();
   });
 });

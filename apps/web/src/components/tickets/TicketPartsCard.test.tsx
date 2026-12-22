@@ -1,8 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketPartsCard from './TicketPartsCard';
@@ -313,5 +321,130 @@ describe('TicketPartsCard', () => {
       rerender(<TicketPartsCard ticketId="tk-1" readOnly />);
       expect(screen.queryByTestId('ticket-parts-form')).toBeNull();
     });
+  });
+});
+
+describe('TicketPartsCard scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests neither parts nor catalog and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    const { container } = render(<TicketPartsCard ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-parts-card"]')).toBeNull();
+  });
+
+  it('partner scope: still requests parts and the catalog', async () => {
+    authToken.value = tokenFor('partner');
+    render(<TicketPartsCard ticketId="tk-1" />);
+    await screen.findByTestId('ticket-part-p-1');
+    const urls = fetchWithAuth.mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain('/tickets/tk-1/parts');
+    expect(urls.some((u) => u.startsWith('/catalog'))).toBe(true);
+  });
+});
+
+// #14905: "No parts." is an answer, so only a read that succeeded may give it.
+describe('TicketPartsCard failed reads', () => {
+  const failed = (status: number) => ({ ok: false, status, json: async () => ({ error: 'x' }) }) as Response;
+  const partsRoute = (answer: (ticketId: string) => Response | Promise<Response>) => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      const m = /^\/tickets\/([^/]+)\/parts$/.exec(url);
+      return m && !init?.method ? answer(m[1]) : jsonRes({});
+    });
+  };
+
+  it.each([
+    ['a 500', () => failed(500)],
+    ['a 403', () => failed(403)],
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a body without a list', () => jsonRes(null)],
+  ])('shows an error with Retry, never "No parts.", after %s', async (_name, answer) => {
+    partsRoute(answer as () => Response | Promise<Response>);
+    const onCountChange = vi.fn();
+    render(<TicketPartsCard ticketId="tk-1" onCountChange={onCountChange} />);
+    expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('Parts could not be loaded.');
+    expect(screen.queryByTestId('ticket-parts-empty')).toBeNull();
+    expect(onCountChange).not.toHaveBeenCalledWith(expect.any(Number));
+
+    partsRoute(() => jsonRes([]));
+    fireEvent.click(screen.getByTestId('ticket-parts-retry'));
+    expect(await screen.findByTestId('ticket-parts-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-parts-error')).toBeNull();
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(0));
+  });
+
+  it('does not say "No parts." while the first read is still running', async () => {
+    partsRoute(() => new Promise<Response>(() => {}));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    await act(async () => {});
+    expect(screen.queryByTestId('ticket-parts-empty')).toBeNull();
+    expect(screen.getByTestId('ticket-parts-loading')).toBeInTheDocument();
+  });
+
+  it('switching to a ticket whose read fails leaves neither the parts nor the count of the earlier one', async () => {
+    partsRoute((id) => (id === 'tk-1' ? jsonRes(parts) : failed(500)));
+    const onCountChange = vi.fn();
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" onCountChange={onCountChange} />);
+    await screen.findByTestId('ticket-part-p-1');
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1));
+    rerender(<TicketPartsCard ticketId="tk-2" onCountChange={onCountChange} />);
+    expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
+    expect(await screen.findByTestId('ticket-parts-error')).toBeInTheDocument();
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(null));
+  });
+
+  it('a late answer for the earlier ticket changes nothing', async () => {
+    let resolveOld: (r: Response) => void = () => {};
+    partsRoute((id) => (id === 'tk-1' ? new Promise<Response>((r) => { resolveOld = r; }) : jsonRes([])));
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" />);
+    rerender(<TicketPartsCard ticketId="tk-2" />);
+    await screen.findByTestId('ticket-parts-empty');
+    await act(async () => { resolveOld(jsonRes(parts)); });
+    expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
+    expect(screen.getByTestId('ticket-parts-empty')).toBeInTheDocument();
+  });
+
+  it('an older read that fails after a newer one succeeded changes nothing', async () => {
+    let failOld: (r: Response) => void = () => {};
+    partsRoute(() => failed(500));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    const retry = await screen.findByTestId('ticket-parts-retry');
+    partsRoute(() => new Promise<Response>((r) => { failOld = r; }));
+    fireEvent.click(retry);
+    partsRoute(() => jsonRes(parts));
+    fireEvent.click(retry);
+    await screen.findByTestId('ticket-part-p-1');
+    await act(async () => { failOld(failed(500)); });
+    expect(screen.queryByTestId('ticket-parts-error')).toBeNull();
+  });
+
+  it('a delete that settles after a ticket switch does not discard the read of the new ticket', async () => {
+    let finishDelete: (r: Response) => void = () => {};
+    let answerNew: (r: Response) => void = () => {};
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') return new Promise<Response>((r) => { finishDelete = r; });
+      if (url === '/tickets/tk-1/parts') return jsonRes(parts);
+      if (url === '/tickets/tk-2/parts') return new Promise<Response>((r) => { answerNew = r; });
+      return jsonRes({});
+    });
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    fireEvent.click(screen.getByTestId('ticket-part-delete-confirm-yes-p-1'));
+    rerender(<TicketPartsCard ticketId="tk-2" />);
+    await act(async () => { finishDelete(jsonRes({})); });
+    await act(async () => { answerNew(jsonRes([{ ...parts[0], id: 'p-new' }])); });
+    expect(await screen.findByTestId('ticket-part-p-new')).toBeInTheDocument();
+  });
+
+  it('a failed refresh after a change keeps the list and says it is not current', async () => {
+    partsRoute(() => jsonRes(parts));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    partsRoute(() => failed(500));
+    fireEvent.click(screen.getByTestId('ticket-part-delete-confirm-yes-p-1'));
+    expect(await screen.findByTestId('ticket-parts-error')).toHaveTextContent('could not be refreshed');
+    expect(screen.getByTestId('ticket-part-p-1')).toBeInTheDocument();
   });
 });

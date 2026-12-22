@@ -73,7 +73,7 @@ type World = {
   orgRunning?: Array<{ orgId: string; count: number }>;
   partnerRunning?: Array<{ partnerId: string; count: number }>;
   candidates?: Array<Array<{ id: string; deviceId: string }>>;
-  waitingManual?: Array<{ id: string }>;
+  waitingManual?: Array<{ id: string; expires_key?: string }>;
 };
 
 function respondWith(w: World) {
@@ -366,5 +366,96 @@ describe('pumpSweeps', () => {
     expect(text).toContain('command_id is null');
     expect(text).toContain('limit');
     expect(whereParams(stmt)).toContain(NOW.toISOString());
+  });
+
+  it('#10057 gap 2 the waiting page rotates: a full page moves the next tick past its last row, a short page starts over', async () => {
+    const waitingStmt = () => ops().find((o) => o.kind === 'execute' && whereText(o).includes('queue_expires_at >'))!;
+    const fullPage = Array.from({ length: 200 }, (_, i) => ({
+      id: `m-${String(i).padStart(3, '0')}`,
+      expires_key: `2026-10-26 11:00:00.${String(i).padStart(6, '0')}`,
+    }));
+
+    respondWith({ waitingManual: fullPage });
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereText(waitingStmt())).not.toContain('(queue_expires_at, id) >');
+
+    h.recording!.ops.length = 0;
+    respondWith({ waitingManual: [{ id: 'm-200', expires_key: '2026-10-26 11:00:01.000000' }] });
+    const second = await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereText(waitingStmt())).toContain('(queue_expires_at, id) >');
+    expect(whereParams(waitingStmt())).toEqual(expect.arrayContaining(['2026-10-26 11:00:00.000199', 'm-199']));
+    expect(second.manualReadmitted).toBe(1);
+
+    h.recording!.ops.length = 0;
+    respondWith({});
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereText(waitingStmt())).not.toContain('(queue_expires_at, id) >');
+  });
+
+  it('#10057 gap 2 a page whose re-admission could not all be enqueued is read again next tick', async () => {
+    const waitingStmt = () => ops().find((o) => o.kind === 'execute' && whereText(o).includes('queue_expires_at >'))!;
+    const page = (from: number) => Array.from({ length: 200 }, (_, i) => ({
+      id: `m-${String(from + i).padStart(3, '0')}`,
+      expires_key: `2026-10-26 11:00:00.${String(from + i).padStart(6, '0')}`,
+    }));
+
+    // Tick 1 reads the first page and enqueues it: the cursor moves past it.
+    respondWith({ waitingManual: page(0) });
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+
+    // Tick 2 reads the second page, but one of its jobs is not enqueued.
+    h.recording!.ops.length = 0;
+    respondWith({ waitingManual: page(200) });
+    h.enqueue.mockImplementationOnce(async (jobs: Array<{ scanId: string }>) => ({
+      failed: jobs.filter((j) => j.scanId === 'm-205'),
+    }));
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereParams(waitingStmt())).toEqual(expect.arrayContaining(['2026-10-26 11:00:00.000199', 'm-199']));
+
+    // Tick 3 reads the second page again, from the same cursor.
+    h.recording!.ops.length = 0;
+    respondWith({ waitingManual: [{ id: 'm-205', expires_key: '2026-10-26 11:00:00.000205' }] });
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereParams(waitingStmt())).toEqual(expect.arrayContaining(['2026-10-26 11:00:00.000199', 'm-199']));
+    expect(whereParams(waitingStmt())).not.toContain('m-399');
+
+    // A short page starts over.
+    h.recording!.ops.length = 0;
+    respondWith({});
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereText(waitingStmt())).not.toContain('(queue_expires_at, id) >');
+  });
+
+  it('#10057 gap 2 a page is read again at most once: a job that keeps failing does not hold the pump on its page', async () => {
+    const waitingStmt = () => ops().find((o) => o.kind === 'execute' && whereText(o).includes('queue_expires_at >'))!;
+    const page = (from: number) => Array.from({ length: 200 }, (_, i) => ({
+      id: `m-${String(from + i).padStart(3, '0')}`,
+      expires_key: `2026-10-26 11:00:00.${String(from + i).padStart(6, '0')}`,
+    }));
+    const failM5 = async (jobs: Array<{ scanId: string }>) => ({ failed: jobs.filter((j) => j.scanId === 'm-005') });
+
+    // Tick 1: the first page, one job fails: the next tick reads it again.
+    respondWith({ waitingManual: page(0) });
+    h.enqueue.mockImplementationOnce(failM5);
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+
+    // Tick 2: the same page again (no cursor), and the same job fails again.
+    h.recording!.ops.length = 0;
+    respondWith({ waitingManual: page(0) });
+    h.enqueue.mockImplementationOnce(failM5);
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereText(waitingStmt())).not.toContain('(queue_expires_at, id) >');
+
+    // Tick 3 moves on past the page.
+    h.recording!.ops.length = 0;
+    respondWith({ waitingManual: [{ id: 'm-200', expires_key: '2026-10-26 11:00:00.000200' }] });
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereParams(waitingStmt())).toEqual(expect.arrayContaining(['2026-10-26 11:00:00.000199', 'm-199']));
+
+    // A short page starts over.
+    h.recording!.ops.length = 0;
+    respondWith({});
+    await pumpSweeps(NOW, { enqueue: h.enqueue });
+    expect(whereText(waitingStmt())).not.toContain('(queue_expires_at, id) >');
   });
 });

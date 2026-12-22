@@ -139,7 +139,7 @@ it('delivery pushes only the pre-created command; a retry after an infrastructur
   expect((await loaded(view.id)).command!.status).toBe('pending'); // claim released
 
   await deliverWorkstation(view.id);
-  expect(dispatch).toHaveBeenLastCalledWith(f.device.agentId, expect.objectContaining({ id: command!.id, type: 'caller_verify' }));
+  expect(dispatch).toHaveBeenLastCalledWith(f.device.agentId, expect.objectContaining({ id: command!.id, type: 'caller_verify' }), { recordUnder: undefined });
   expect((await loaded(view.id)).command!.status).toBe('sent');
   await sys(async () => {
     expect(await db.select().from(deviceCommands).where(eq(deviceCommands.deviceId, f.device.id))).toHaveLength(1);
@@ -165,6 +165,13 @@ it('applies a duplicated approval once, binds the agent principal only after the
     expect(binding).toMatchObject({ osPrincipal: 'S-1-5-21-1000-2000-3000-1001', osUsername: 'alex', source: 'observed_login' });
     const verifiedAudits = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, view.id), eq(auditLogs.action, 'caller_verification.verified')));
     expect(verifiedAudits).toHaveLength(1);
+    // The first binding names the device whose workstation answered, and what it bound.
+    const observed = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, f.binding.id), eq(auditLogs.action, 'caller_verification.binding_observed')));
+    expect(observed).toHaveLength(1);
+    expect(observed[0]!).toMatchObject({
+      actorType: 'agent', actorId: f.device.id,
+      details: { deviceId: f.device.id, hostname: f.device.hostname, osPrincipal: 'S-1-5-21-1000-2000-3000-1001', osUsername: 'alex' },
+    });
   });
 
   // The next challenge answered by that same principal is bound: tier 3.

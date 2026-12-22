@@ -8,7 +8,9 @@ vi.mock('./auth', () => ({
   fetchWithAuth: vi.fn()
 }));
 vi.mock('./orgStore', () => ({ useOrgStore: { getState: () => ({ currentOrgId: null }) } }));
+vi.mock('../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
+import { showToast } from '../components/shared/Toast';
 import { fetchWithAuth } from './auth';
 import { useAiStore } from './aiStore';
 import type { PendingApproval } from './processStreamEvent';
@@ -68,13 +70,31 @@ describe('aiStore approvals decided elsewhere (#9431)', () => {
     expect(useAiStore.getState().pendingApproval?.resolution).toBeUndefined();
   });
 
-  it('any other refusal still surfaces as an error and leaves the card actionable', async () => {
+  it('any other refusal is toasted once and leaves the card actionable', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'Execution not found or already processed' }, 404));
 
     await useAiStore.getState().approveExecution('exec-1', true);
 
-    expect(useAiStore.getState().error).toBe('Execution not found or already processed');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Execution not found or already processed' }));
+    expect(useAiStore.getState().error).toBeNull();
     expect(useAiStore.getState().pendingApproval?.resolution).toBeUndefined();
+  });
+
+  it('an approve the approval policy refuses keeps the card pending and links it to Approvals, with no toast', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({
+      error: 'step_up_required', requiredLevel: 2, approvalRequestId: '11111111-2222-4333-8444-555555555555',
+    }, 403));
+
+    await useAiStore.getState().approveExecution('exec-1', true);
+
+    expect(useAiStore.getState().pendingApproval).toMatchObject({
+      executionId: 'exec-1',
+      policyRefusal: { approvalRequestId: '11111111-2222-4333-8444-555555555555', code: 'step_up_required' },
+    });
+    expect(useAiStore.getState().pendingApproval?.resolution).toBeUndefined();
+    expect(useAiStore.getState().error).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('re-reads the session when the window comes back with a card up and no live stream', async () => {

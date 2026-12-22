@@ -255,9 +255,11 @@ const primaryChipColor = 'border-primary/40 bg-primary/10 text-primary';
 
 interface DiscoveredAssetListProps {
   timezone?: string;
+  /** One site's assets (the page's resolved `#assets/site/<id>`); the API narrows by it. */
+  siteId?: string;
 }
 
-export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListProps) {
+export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAssetListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { approve, dismiss } = useNetworkAssetMutations();
@@ -276,7 +278,9 @@ export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListPro
     try {
       setLoading(true);
       setError(undefined);
-      const response = await fetchWithAuth('/discovery/assets');
+      const response = await fetchWithAuth(
+        siteId ? `/discovery/assets?${new URLSearchParams({ siteId })}` : '/discovery/assets'
+      );
       if (!response.ok) {
         throw new Error(stableT('discoveredAssetList.errors.fetch'));
       }
@@ -291,7 +295,7 @@ export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListPro
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, [siteId, stableT]);
 
   const filteredAssets = useMemo(() => {
     let result = assets;

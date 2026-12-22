@@ -20,3 +20,11 @@ describe('AnalyticsPage date-range select accessible name (#7156)', () => {
     expect(await screen.findByRole('combobox', { name: 'Date range' })).toBeInTheDocument();
   });
 });
+
+describe('AnalyticsPage maturity label', () => {
+  it('the heading carries the analytics Beta badge', async () => {
+    render(<AnalyticsPage />);
+    const badge = await screen.findByTestId('maturity-badge-analytics');
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(badge);
+  });
+});

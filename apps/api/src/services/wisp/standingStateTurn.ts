@@ -33,7 +33,7 @@ import { getRedis } from '../redis';
 import { registerClusterInvalidator } from '../clusterInvalidator';
 import { captureException } from '../sentry';
 import { GrantInactiveError, resolveGrantCeiling } from './grantAuthority';
-import { loadStandingStateFacts, renderPausedStandingStateBlock, renderStandingStateBlock, type StandingStateFacts } from './standingLoop';
+import { loadStandingStateFacts, renderPausedStandingStateBlock, renderStandingStateBlock, renderUserClock, type StandingStateFacts } from './standingLoop';
 
 export const STANDING_FACTS_TTL_MS = 60_000;
 export const STANDING_HASH_KEY_PREFIX = 'wisp:standing-hash:';
@@ -105,7 +105,9 @@ export function forgetStandingStateFacts(grantId: string): void {
 export const STANDING_SPEND_STEPS = 10;
 
 /**
- * The facts' identity, minus what only says time has passed (concern ages),
+ * The facts' identity, minus what only says time has passed (concern ages)
+ * and the count of low/normal tickets (#11677: routine churn; the block shows
+ * the newest figure whenever it is sent for another reason),
  * with spend coarsened to tenths of the budget: every chat turn costs a few
  * cents, and an exact figure would re-send the block on nearly every turn.
  * A user action (#11611) is part of the identity: a new one re-sends the block;
@@ -118,6 +120,8 @@ function factsFingerprint(facts: StandingStateFacts): string {
   const timeless = {
     ...rest,
     concerns: { ...facts.concerns, top: facts.concerns.top.map(({ ageMinutes: _age, ...concern }) => concern) },
+    // #11677: low and normal tickets come and go all day; only urgent and high ones re-send the block.
+    tickets: facts.tickets === null ? null : (({ other: _other, ...attention }) => attention)(facts.tickets),
     spend: {
       budgetCentsPerDay: spend.budgetCentsPerDay,
       step: Math.floor((spend.totalCents * STANDING_SPEND_STEPS) / Math.max(1, spend.budgetCentsPerDay)),
@@ -129,8 +133,24 @@ function factsFingerprint(facts: StandingStateFacts): string {
 /** The fingerprint of the paused block, which carries no facts. */
 const PAUSED_FINGERPRINT = 'paused';
 
+/**
+ * #11677: what the facts are cut by besides the grant: the caller's org reach
+ * and its site and exact-device allowlists (sorted, so order does not matter).
+ * Two sessions of one user with different reach never share a cached read.
+ */
+function reachKey(auth: AuthContext): string {
+  const sorted = (ids: readonly string[] | null | undefined) => (ids == null ? null : [...ids].sort());
+  return createHash('sha256').update(JSON.stringify([
+    auth.partnerId ?? null,
+    auth.scope ?? null,
+    sorted(auth.accessibleOrgIds),
+    sorted(auth.allowedSiteIds),
+    sorted(auth.allowedDeviceIds),
+  ])).digest('hex').slice(0, 32);
+}
+
 async function cachedFacts(input: { grantId: string; revisionId: string; auth: AuthContext }, now: Date): Promise<TurnFacts> {
-  const key = `${input.grantId}:${input.revisionId}:${input.auth.user.id}`;
+  const key = `${input.grantId}:${input.revisionId}:${input.auth.user.id}:${reachKey(input.auth)}`;
   const hit = factsCache.get(key);
   if (hit && now.getTime() - hit.readAt < STANDING_FACTS_TTL_MS) return hit.facts;
 
@@ -205,6 +225,31 @@ export async function standingStateForTurn(input: {
   const hash = facts === 'paused' ? PAUSED_FINGERPRINT : factsFingerprint(facts);
   if ((await lastSentHash(input.sessionId)) === hash) return null;
   return { block: facts === 'paused' ? renderPausedStandingStateBlock(now) : renderStandingStateBlock(facts, now), hash };
+}
+
+/**
+ * One line with the user's local weekday, date and time, for EVERY turn: a
+ * session can last for days and the standing-state block rides only on a change,
+ * so without it Wisp counts days wrong ("Monday is 5 days away", on a Monday)
+ * and quotes UTC. The zone is the one the brief resolves; the read is the facts
+ * cache `standingStateForTurn` just filled. Null, never a throw, without facts.
+ */
+export async function userClockForTurn(input: {
+  grantId: string;
+  revisionId: string;
+  auth: AuthContext;
+  now?: Date;
+}): Promise<string | null> {
+  if (!wispEnabled()) return null;
+  const now = input.now ?? new Date();
+  try {
+    const facts = await cachedFacts(input, now);
+    return facts === null || facts === 'paused' ? null : renderUserClock(now, facts.brief.timezone);
+  } catch (err) {
+    // `standingStateForTurn` reports the same failed read for this turn.
+    console.warn('[wisp] user clock: the fact read failed; sending the turn without it', { grantId: input.grantId, error: errText(err) });
+    return null;
+  }
 }
 
 /**

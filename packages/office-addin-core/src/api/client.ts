@@ -12,6 +12,7 @@ import {
   type ClientAiTemplate,
   type ClientHost,
   type CreateSessionBody,
+  type SendMessageAccepted,
   type SendMessageBody,
   type SessionCreated,
   type SessionHistory,
@@ -117,19 +118,27 @@ export async function listSessions(
   return [];
 }
 
-/** POST /client-ai/sessions/:id/messages → 202 { accepted: true }; the turn streams over GET /events. */
+/**
+ * POST /client-ai/sessions/:id/messages → 202 { accepted: true, writeApproval? };
+ * the turn streams over GET /events.
+ */
 export async function sendMessage(
   sessionId: string,
   message: SendMessageBody,
   fetchImpl?: FetchLike,
-): Promise<void> {
-  await expectOk(
+): Promise<SendMessageAccepted> {
+  const body = await expectOk(
     await apiFetch(
       `/client-ai/sessions/${sessionId}/messages`,
       { method: 'POST', body: JSON.stringify(message) },
       fetchImpl,
     ),
   );
+  const writeApproval =
+    body && typeof body === 'object' ? (body as { writeApproval?: unknown }).writeApproval : undefined;
+  return writeApproval === 'ask' || writeApproval === 'allow_auto'
+    ? { accepted: true, writeApproval }
+    : { accepted: true };
 }
 
 /** POST /client-ai/sessions/:id/tool-results — resolves a parked tool_request server-side. */

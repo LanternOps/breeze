@@ -14,12 +14,23 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { attachWorkerObservability } from './workerObservability';
 import { cronFromEnv } from './scheduleRegistry';
-import { warnOnRetentionBacklog } from './retentionBatch';
+import {
+  jobBatchBound,
+  jobRetentionDays,
+  REPRESENTABLE_RETENTION_DAYS,
+  warnOnRetentionBacklog,
+} from './retentionBatch';
 
 const { db } = dbModule;
+// user_risk_scores is under forced row-level security: a DELETE without the
+// system context matches no rows and reports success, so a missing helper is
+// an error, never a reason to run contextless.
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
-  return typeof withSystem === 'function' ? withSystem(fn) : fn();
+  if (typeof withSystem !== 'function') {
+    throw new Error('[UserRiskRetention] withSystemDbAccessContext is not available; refusing to run without a system context');
+  }
+  return withSystem(fn);
 };
 
 const QUEUE_NAME = 'user-risk-retention';
@@ -40,6 +51,11 @@ function parsePositiveIntEnv(name: string, defaultValue: number): number {
 }
 
 const DEFAULT_RETENTION_DAYS = Math.max(30, parsePositiveIntEnv('USER_RISK_RETENTION_DAYS', 90));
+/**
+ * The longest window a queued job may ask for: whatever it asks, up to a
+ * bound past any row's age (REPRESENTABLE_RETENTION_DAYS); never shorter.
+ */
+const MAX_JOB_RETENTION_DAYS = Math.max(DEFAULT_RETENTION_DAYS, REPRESENTABLE_RETENTION_DAYS);
 // Daily cron slot, not an interval: `every: 24h` is epoch-anchored and piles
 // every daily job onto 00:00:00.000 UTC (see jobs/scheduleRegistry.ts).
 const RETENTION_CRON = cronFromEnv(
@@ -63,8 +79,8 @@ export async function compactUserRiskSnapshots(options: {
   maxBatches?: number;
 }) {
   const retentionDays = Math.max(30, options.retentionDays);
-  const batchSize = Math.max(1, options.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, options.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(options.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(options.maxBatches, MAX_BATCHES);
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
   const start = Date.now();
 
@@ -126,9 +142,9 @@ export function createUserRiskRetentionWorker(): Worker<RetentionJobData> {
     async (job: Job<RetentionJobData>) => {
       return runWithSystemDbAccess(async () => {
         const result = await compactUserRiskSnapshots({
-          retentionDays: job.data.retentionDays ?? DEFAULT_RETENTION_DAYS,
-          batchSize: job.data.batchSize,
-          maxBatches: job.data.maxBatches,
+          retentionDays: jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_JOB_RETENTION_DAYS),
+          batchSize: jobBatchBound(job.data.batchSize, BATCH_SIZE),
+          maxBatches: jobBatchBound(job.data.maxBatches, MAX_BATCHES),
         });
         console.log(
           `[UserRiskRetention] Compacted user risk snapshots older than ${result.retentionDays} days (deleted=${result.deleted}, batches=${result.batches}, hasMore=${result.hasMore}) in ${result.durationMs}ms`

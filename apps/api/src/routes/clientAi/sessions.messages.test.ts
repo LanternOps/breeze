@@ -271,6 +271,21 @@ describe('POST /client-ai/sessions/:id/messages', () => {
     );
   });
 
+  it('tells the pane the organization\'s current write approval at the start of each turn, and keeps it on the live session for tool requests', async () => {
+    dbInsertMock.mockImplementation(() => ({ values: vi.fn(() => Promise.resolve()) }));
+    policyState.policy = { ...policyState.policy, writeApproval: 'allow_auto' };
+    const first = await postMessage({ content: 'first' });
+    expect(await first.json()).toEqual({ accepted: true, writeApproval: 'allow_auto' });
+    expect((activeSession as { clientWriteApproval?: string }).clientWriteApproval).toBe('allow_auto');
+
+    // The organization switches to Ask while the conversation is open.
+    policyState.policy = { ...policyState.policy, writeApproval: 'ask' };
+    activeSession.state = 'idle';
+    const second = await postMessage({ content: 'second' });
+    expect(await second.json()).toEqual({ accepted: true, writeApproval: 'ask' });
+    expect((activeSession as { clientWriteApproval?: string }).clientWriteApproval).toBe('ask');
+  });
+
   it('402s on budget exhaustion, 429s on rate limit (preflight per message)', async () => {
     checkClientBudgetMock.mockResolvedValueOnce('Daily AI budget for your organization has been reached ($5.00).');
     expect((await postMessage({ content: 'hi' })).status).toBe(402);
@@ -285,7 +300,7 @@ describe('POST /client-ai/sessions/:id/messages', () => {
 
     const res = await postMessage({ content: 'sum column B please' });
     expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ accepted: true });
+    expect(await res.json()).toEqual({ accepted: true, writeApproval: 'ask' });
 
     expect(valuesSpy).toHaveBeenCalledWith(expect.objectContaining({
       sessionId: SESSION_ID, role: 'user', content: 'sum column B please',

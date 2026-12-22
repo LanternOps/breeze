@@ -179,7 +179,14 @@ describe('fix outcome lifecycle (real Postgres)', () => {
     const evt = { id: randomUUID(), type: 'alert.resolved', orgId: w.o1, source: 't', priority: 'normal',
       payload: { alertId: a.alertId, resolvedAt: resolvedAt.toISOString(), resolvedBy: null, resolutionReason: 'condition_cleared' },
       metadata: { timestamp: '' } } as never;
-    await Promise.all([handleFixOutcomeEvent(evt), handleFixOutcomeEvent(evt)]); // redelivery
+    // A redelivery can read the first handler's hold. Keep the event clock
+    // inside that hold until the test supplies telemetry and advances time.
+    vi.useFakeTimers({ toFake: ['Date'], now: t0.getTime() + 2 * H });
+    try {
+      await Promise.all([handleFixOutcomeEvent(evt), handleFixOutcomeEvent(evt)]); // redelivery
+    } finally {
+      vi.useRealTimers();
+    }
     const holding = await outcomeRow(a.outcomeId);
     expect(holding.state).toBe('holding');
     await reportTelemetry(w.o1, w.d1, resolvedAt, new Date(resolvedAt.getTime() + 24 * H));

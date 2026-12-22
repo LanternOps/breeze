@@ -11,6 +11,7 @@ import {
   freeKinds,
   lines,
   toggle,
+  toolCapabilitiesChosenToSend,
   type Draft,
 } from './agentDraft';
 
@@ -42,9 +43,12 @@ function baseDraft(overrides: Partial<Draft> = {}): Draft {
     supervisedActionKeys: [],
     scriptIds: [],
     ticketAutonomousWrites: false,
+    ticketWorkRuns: false,
+    ticketReplyMode: 'draft',
     alertCategories: [],
     offeringId: null,
     offeringIdTouched: false,
+    toolCapabilitiesChosen: [],
     ...overrides,
   };
 }
@@ -100,6 +104,31 @@ describe('draftFrom', () => {
     expect(draft.alertCategories).toEqual(['patching']);
   });
 
+  it('defaults ticketWorkRuns to false and reads a stored triggers.ticketWorkRuns', () => {
+    expect(draftFrom(null, { ownerScope: 'organization', kind: 'helpdesk' }).ticketWorkRuns).toBe(false);
+    const draft = draftFrom(
+      { kind: 'helpdesk', ownerScope: 'organization', orgId: 'org-1', triggers: { ticketWorkRuns: true } } as never,
+      { ownerScope: 'organization', kind: 'helpdesk' },
+    );
+    expect(draft.ticketWorkRuns).toBe(true);
+  });
+
+  it('writes ticketWorkRuns back in the save body', () => {
+    const body = buildAgentSaveBody(baseDraft({ ticketWorkRuns: true }), { isCreate: true, orgId: 'org-1' });
+    expect((body.triggers as { ticketWorkRuns?: boolean } | undefined)?.ticketWorkRuns).toBe(true);
+  });
+
+  it('defaults ticketReplyMode to draft, reads review, and writes it into the PATCH body', () => {
+    expect(draftFrom(null, { ownerScope: 'organization', kind: 'helpdesk' }).ticketReplyMode).toBe('draft');
+    const draft = draftFrom(
+      { kind: 'helpdesk', ownerScope: 'organization', orgId: 'org-1', triggers: { ticketReplyMode: 'review' } } as never,
+      { ownerScope: 'organization', kind: 'helpdesk' },
+    );
+    expect(draft.ticketReplyMode).toBe('review');
+    const body = buildAgentSaveBody(baseDraft({ ticketReplyMode: 'review' }), { isCreate: false, orgId: 'org-1' });
+    expect((body.triggers as { ticketReplyMode?: string } | undefined)?.ticketReplyMode).toBe('review');
+  });
+
   it('defaults alertCategories to [] when the agent has none stored', () => {
     const draft = draftFrom(null, { ownerScope: 'partner', kind: 'patch' });
     expect(draft.alertCategories).toEqual([]);
@@ -131,6 +160,8 @@ describe('buildAgentSaveBody', () => {
         alertSeverities: ['critical', 'high'],
         respectMaintenanceWindows: true,
         ticketAutonomousWrites: false,
+        ticketWorkRuns: false,
+        ticketReplyMode: 'draft',
       },
       toolAllowlist: ['manage_services:restart', 'run_script'],
       protectedResources: { services: ['spooler'], paths: [], registryKeys: [] },
@@ -160,6 +191,8 @@ describe('buildAgentSaveBody', () => {
         alertSeverities: ['critical', 'high'],
         respectMaintenanceWindows: true,
         ticketAutonomousWrites: false,
+        ticketWorkRuns: false,
+        ticketReplyMode: 'draft',
       },
       toolAllowlist: ['manage_services:restart', 'run_script'],
       protectedResources: { services: ['spooler'], paths: [], registryKeys: [] },
@@ -357,5 +390,49 @@ describe('research save-body projection (W2)', () => {
 
   it('every other kind is unchanged (negative control)', () => {
     expect(buildAgentSaveBody(baseDraft(), { isCreate: false, orgId: 'o-1' })).toHaveProperty('toolAllowlist');
+  });
+});
+
+// #13236 W2 (T2.12) — `toolCapabilitiesChosen` records which capabilities the
+// operator chose in full. It is a picker record with no effect on authority:
+// the body carries it only when the caller passes a value (the forms pass the
+// live set once the catalog is loaded and the ceiling question is settled);
+// research and troubleshoot bodies never carry it.
+describe('toolCapabilitiesChosen in the draft and save body (#13236 W2)', () => {
+  const ceiling = { toolAllowlist: ['manage_services'], supervisedActionKeys: [], scriptIds: [] };
+
+  it('draftFrom carries the stored list, and [] when the DTO lacks it', () => {
+    const stored = draftFrom(
+      { kind: 'triage', ownerScope: 'partner', orgId: null, toolCapabilitiesChosen: ['services_startup', 'tickets'] } as never,
+      { ownerScope: 'partner', kind: 'triage' },
+    );
+    expect(stored.toolCapabilitiesChosen).toEqual(['services_startup', 'tickets']);
+    expect(draftFrom({ kind: 'triage', ownerScope: 'partner', orgId: null } as never, { ownerScope: 'partner', kind: 'triage' }).toolCapabilitiesChosen).toEqual([]);
+    expect(draftFrom(null, { ownerScope: 'partner', kind: 'triage' }).toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('buildAgentSaveBody includes it only when opts.toolCapabilitiesChosen is defined', () => {
+    const draft = baseDraft({ toolCapabilitiesChosen: ['services_startup'] });
+    expect(buildAgentSaveBody(draft, { isCreate: false, orgId: 'o-1' })).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(draft, { isCreate: true, orgId: 'o-1' })).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(draft, { isCreate: false, orgId: 'o-1', toolCapabilitiesChosen: ['tickets'] }).toolCapabilitiesChosen).toEqual(['tickets']);
+    expect(buildAgentSaveBody(draft, { isCreate: true, orgId: 'o-1', toolCapabilitiesChosen: [] }).toolCapabilitiesChosen).toEqual([]);
+  });
+
+  it('never for research or troubleshoot bodies', () => {
+    const opts = { isCreate: false, orgId: null, toolCapabilitiesChosen: ['tickets'] };
+    expect(buildAgentSaveBody(baseDraft({ kind: 'research', ownerScope: 'partner' }), opts)).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(baseDraft({ kind: 'research', ownerScope: 'organization' }), { ...opts, isCreate: true, orgId: 'o-1' })).not.toHaveProperty('toolCapabilitiesChosen');
+    expect(buildAgentSaveBody(baseDraft({ kind: 'troubleshoot', ownerScope: 'partner' }), opts)).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  it('toolCapabilitiesChosenToSend: the live set once the catalog is loaded and the ceiling question is settled, otherwise nothing', () => {
+    const draft = baseDraft({ toolCapabilitiesChosen: ['services_startup'] });
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'not_applicable', ceiling: null })).toEqual(['services_startup']);
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'resolved', ceiling })).toEqual(['services_startup']);
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: false, ceilingState: 'not_applicable', ceiling: null })).toBeUndefined();
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'loading', ceiling: null })).toBeUndefined();
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'failed', ceiling: null })).toBeUndefined();
+    expect(toolCapabilitiesChosenToSend(draft, { catalogLoaded: true, ceilingState: 'resolved', ceiling: null })).toBeUndefined();
   });
 });

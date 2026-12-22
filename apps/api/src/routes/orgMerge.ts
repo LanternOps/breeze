@@ -34,6 +34,7 @@ import { PERMISSIONS } from '../services/permissions';
 import { resolvePartnerOrgReach, type PartnerOrgReach } from '../services/partnerOrgSelection';
 import { MergeValidationError, previewOrgMerge } from '../services/orgMerge';
 import { enqueueOrgMerge, getOrgMergeQueue, type OrgMergeJobPayload } from '../jobs/orgMerge';
+import { createOrgJobRequest } from '../services/orgJobRequests';
 
 export const orgMergeRoutes = new Hono();
 
@@ -232,10 +233,26 @@ orgMergeRoutes.post(
       );
     }
 
+    // Every check above passed (pair authorization, second factor, typed
+    // name, preview verdict): record the request, bound to this pair, this
+    // partner and this requester, and hand the job only its id. The worker
+    // claims the row before anything is fenced. Committed in its own
+    // transaction before the enqueue so the worker never runs ahead of it.
+    const request = await createOrgJobRequest({
+      kind: 'org_merge',
+      subjectOrgId: loserId,
+      survivorOrgId: survivorId,
+      subjectPartnerId: authz.partnerId,
+      requestedBy: auth.user.id,
+      basis: 'org_merge',
+      confirmation: confirmName,
+    });
+
     const { id: jobId } = await enqueueOrgMerge({
       loserOrgId: loserId,
       survivorOrgId: survivorId,
       partnerId: authz.partnerId,
+      requestId: request.id,
       performedBy: auth.user.id,
       performedByEmail: auth.user.email,
     });

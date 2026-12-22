@@ -103,6 +103,49 @@ describe('aiDispatch adapter (#5022 W01)', () => {
     expect(executeCommand).not.toHaveBeenCalled();
   });
 
+  // #13202 review: `bitlockerSuspend` is server-only (the restart decision
+  // sets it inside prepareDeviceCommand). The AI's bare queue lane neither
+  // types it nor forwards it.
+  it('aiQueueCommand never forwards bitlockerSuspend to queueCommand', async () => {
+    await aiQueueCommand(withOrigin, 'manage_alerts', 'dev-1', 'reboot', {}, 'user-1', {
+      // @ts-expect-error bitlockerSuspend is not an AI lane option
+      bitlockerSuspend: true,
+    });
+    const options = vi.mocked(queueCommand).mock.calls.at(-1)?.[4] as Record<string, unknown>;
+    expect(options).toMatchObject({ aiOrigin: AGENT_ORIGIN });
+    expect(options).not.toHaveProperty('bitlockerSuspend');
+  });
+
+  // #13203: the operator's one-restart choice is a console decision; an AI
+  // lane neither types nor forwards it.
+  // #5137: only a tool call in the person's own chat session is captured as that
+  // person's command; every other principal keeps the claim checks it had.
+  it.each([
+    ['user_session', true],
+    ['api_key', false],
+    ['oauth_grant', false],
+    ['helper', false],
+    ['ai_agent', false],
+    ['unknown', false],
+  ])('#5137: a %s caller is queued with requesterSession %s, whatever the tool passed', async (kind, expected) => {
+    const auth = { aiOrigin: { kind: 'ai_assistant' }, principal: { kind } } as never;
+    await aiQueueCommandForExecution(auth, 'manage_patches', 'dev-1', 'rollback_patches', {}, { userId: 'u1', requesterSession: true } as never);
+    expect(vi.mocked(queueCommandForExecution).mock.calls[0]![3]).toMatchObject({ requesterSession: expected });
+    await aiDispatchDeviceCommand(auth, 'manage_patches', { deviceId: 'dev-1', type: 'rollback_patches', userId: 'u1', requesterSession: true } as never);
+    expect(vi.mocked(dispatchDeviceCommand).mock.calls[0]![0]).toMatchObject({ requesterSession: expected });
+  });
+
+  it('aiDispatchDeviceCommand drops bitLockerChoice', async () => {
+    await aiDispatchDeviceCommand(withOrigin, 'manage_alerts', {
+      deviceId: 'dev-1',
+      type: 'reboot',
+      bitLockerChoice: 'none',
+    } as unknown as Parameters<typeof aiDispatchDeviceCommand>[2]);
+    const input = vi.mocked(dispatchDeviceCommand).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(input).toMatchObject({ deviceId: 'dev-1', type: 'reboot', aiOrigin: AGENT_ORIGIN });
+    expect(input).not.toHaveProperty('bitLockerChoice');
+  });
+
   it('fails closed: it never silently dispatches an unattributed command', () => {
     expect.assertions(1);
     try {
@@ -291,12 +334,13 @@ describe('aiDispatch refuses raw network-isolation commands (#10919)', () => {
   };
 
   it.each(RAW_COMMANDS)('aiExecuteCommand refuses %s %j', async (type, payload) => {
-    expect(await aiExecuteCommand(auth, 't', 'device', type, payload)).toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES });
+    expect(await aiExecuteCommand(auth, 't', 'device', type, payload))
+      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
     expectNothingDispatched();
   });
   it.each(RAW_COMMANDS)('aiExecuteCommandWithSystemPrecheck refuses %s %j', async (type, payload) => {
     expect(await aiExecuteCommandWithSystemPrecheck(auth, 't', 'device', type, payload, {} as never))
-      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES });
+      .toEqual({ status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' });
     expectNothingDispatched();
   });
   it.each(RAW_COMMANDS)('aiQueueCommandForExecution refuses %s %j', async (type, payload) => {

@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -82,21 +83,27 @@ var protocolInfo bool
 const backupStopDrainTimeout = backupipc.BackupStopDrainTimeout
 
 type activeCommandCanceller struct {
+	*commandTracking
+	runResult *runDelivery
+}
+
+type commandTracking struct {
 	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc
 	contexts map[string]context.Context
 	// done is closed by the tracking cleanup once the command has fully
 	// unwound, so a targeted backup_stop can join the run instead of
 	// reporting "stopped" while VSS teardown or an upload is still in flight.
-	done map[string]chan struct{}
+	done      map[string]chan struct{}
+	seedStops map[chan struct{}]func()
 }
 
 func newActiveCommandCanceller() *activeCommandCanceller {
-	return &activeCommandCanceller{
+	return &activeCommandCanceller{commandTracking: &commandTracking{
 		cancels:  make(map[string]context.CancelFunc),
 		contexts: make(map[string]context.Context),
 		done:     make(map[string]chan struct{}),
-	}
+	}}
 }
 
 // track registers commandID and returns its cancellable context. Calling it
@@ -104,6 +111,14 @@ func newActiveCommandCanceller() *activeCommandCanceller {
 // existing context is returned with a no-op cleanup, so the first tracker
 // (the execution queue for queued workloads) keeps ownership of the lifetime.
 func (c *activeCommandCanceller) track(commandID string) (context.Context, func()) {
+	ctx, cleanup := c.commandTracking.track(commandID)
+	if c.runResult != nil {
+		ctx = context.WithValue(ctx, runResultKey{}, c.runResult)
+	}
+	return ctx, cleanup
+}
+
+func (c *commandTracking) track(commandID string) (context.Context, func()) {
 	c.mu.Lock()
 	if ctx, exists := c.contexts[commandID]; exists {
 		c.mu.Unlock()
@@ -141,14 +156,26 @@ func (c *activeCommandCanceller) rebind(commandID string, ctx context.Context) {
 
 // cancel aborts one tracked command and returns whether it was tracked.
 func (c *activeCommandCanceller) cancel(commandID string) bool {
+	stopped, _ := c.stopCommand(commandID, false)
+	return stopped
+}
+
+// Select the stop action while holding the same lock used to register seed
+// publication. Invoke it outside the lock, as with ordinary cancellation.
+func (c *activeCommandCanceller) stopCommand(commandID string, checkpoint bool) (stopped, publishing bool) {
 	c.mu.Lock()
+	request := c.seedStops[c.done[commandID]]
 	cancel := c.cancels[commandID]
 	c.mu.Unlock()
+	if checkpoint && request != nil {
+		request()
+		return true, true
+	}
 	if cancel == nil {
-		return false
+		return false, false
 	}
 	cancel()
-	return true
+	return true, false
 }
 
 // waitDone blocks until commandID's cleanup has run or timeout elapses.
@@ -172,20 +199,46 @@ func (c *activeCommandCanceller) waitDone(commandID string, timeout time.Duratio
 }
 
 func (c *activeCommandCanceller) cancelAll() bool {
+	return c.stopAll(false)
+}
+
+// Only backup_stop can ask a seed to publish. Losing IPC still cancels
+// everything, including any checkpoint already being published.
+func (c *activeCommandCanceller) stopAll(checkpoint bool) bool {
 	c.mu.Lock()
 	if len(c.cancels) == 0 {
 		c.mu.Unlock()
 		return false
 	}
 
+	var draining []chan struct{}
 	cancels := make([]context.CancelFunc, 0, len(c.cancels))
-	for _, cancel := range c.cancels {
+	for id, cancel := range c.cancels {
+		if request := c.seedStops[c.done[id]]; checkpoint && request != nil {
+			cancel = request
+		} else if request != nil {
+			draining = append(draining, c.done[id])
+		}
 		cancels = append(cancels, cancel)
 	}
 	c.mu.Unlock()
 
 	for _, cancel := range cancels {
 		cancel()
+	}
+	// During helper shutdown give active seeds time to remove their
+	// in-flight markers. Bound the whole drain and never join ordinary runs.
+	if len(draining) > 0 {
+		timer := time.NewTimer(backupStopDrainTimeout)
+		defer timer.Stop()
+		for _, done := range draining {
+			select {
+			case <-done:
+			case <-timer.C:
+				slog.Warn("timed out draining seed commands on shutdown")
+				return true
+			}
+		}
 	}
 	return true
 }
@@ -230,16 +283,19 @@ func initLogging(cfg *config.Config) func() {
 	}
 	logging.Init(cfg.LogFormat, cfg.LogLevel, output)
 
-	// Go runtime panics write to fd 2, which bypasses slog entirely and would
-	// otherwise go to NUL under the service. Point stderr at its own plain
-	// file rather than the rotating writer: rotation renames the file out from
-	// under any handle we hand off, and a panic trace split across a rotation
-	// boundary is worse than useless. Panics are rare, so this stays tiny.
+	// Go runtime panics bypass slog and would otherwise go to NUL under
+	// the service. Keep a separate plain file: rotation could split the
+	// trace. SetCrashOutput duplicates the handle for crashes only, leaving
+	// ordinary stderr diagnostics out of the panic log.
 	if pf, err := os.OpenFile(
 		filepath.Join(logDir, "backup-panic.log"),
 		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600,
 	); err == nil {
-		redirectStderr(pf)
+		err = debug.SetCrashOutput(pf, debug.CrashOptions{})
+		_ = pf.Close()
+		if err != nil {
+			slog.Warn("Could not enable the backup crash log. Backup will continue without it.", "error", err)
+		}
 	}
 
 	// We are spawned by the agent service and run as SYSTEM/root, so the full
@@ -265,6 +321,7 @@ func initLogging(cfg *config.Config) func() {
 }
 
 func runBackupHelper() {
+	agentHelper = true
 	if socketPath == "" {
 		socketPath = ipc.DefaultSocketPath()
 	}
@@ -292,12 +349,21 @@ func runBackupHelper() {
 	if err := procspawn.EnableInAgentCgroup(); err != nil {
 		log.Error("cannot place backup child processes outside the agent cgroup", "error", err.Error())
 	}
+	backup.CleanupRestoreScratch(backupRestoreWorkRoot())
 	helperStagingDir = resolveBackupStagingDir(cfg.BackupStagingDir)
 	// #5460: a helper killed mid-export never ran its deferred cleanup; reclaim
-	// those VM-sized dirs from both places they could have been staged.
-	if n := sweepOrphanedHypervStaging([]string{helperStagingDir, os.TempDir()}, hypervOrphanMinAge, hypervOrphanLegacyMinAge); n > 0 {
+	// those VM-sized dirs from every place they could have been staged.
+	if n := sweepOrphanedHypervStagingAtStartup(helperStagingDir); n > 0 {
 		log.Info("removed orphaned Hyper-V staging dirs", "count", n)
 	}
+	// #13227: a helper killed mid checkpoint backup left its checkpoint (and
+	// perhaps the VM's checkpoint type) behind; the journal proves which.
+	// Windows only, in the background (it can wait out a merge).
+	startHypervCheckpointRecoveryAtStartup(log)
+	// #13228: a helper killed mid checkpoint restore left a pinned VM folder
+	// and staging folder; the restore journal says which, and whether the
+	// imported VM verifies.
+	startHypervRestoreRecoveryAtStartup(log)
 	log.Info("breeze-backup starting",
 		"version", version,
 		"pid", os.Getpid(),
@@ -350,6 +416,9 @@ func runBackupHelper() {
 	go func() {
 		<-sigCh
 		log.Info("received shutdown signal")
+		// Before cancel, so the notice precedes the connection's end and any
+		// result the cancelled runs send (#13804).
+		announceShutdownSignal(conn, shutdownNoticeWait)
 		cancel()
 	}()
 
@@ -485,10 +554,8 @@ func initBackupManager(cfg *config.Config) *backup.BackupManager {
 		Retention:          retention,
 		VSSEnabled:         cfg.BackupVSSEnabled,
 		SystemStateEnabled: cfg.BackupSystemStateEnabled,
-		// W06: paths are always set here (guard above), so system state ON is
-		// the whole-machine shape — capture NTFS security descriptors exactly
-		// as managerFromBackupRunPayload does for a wholeMachine run.
-		CaptureSecurityDescriptors: cfg.BackupSystemStateEnabled,
+		// Capture NTFS permissions for both file and whole-machine backups.
+		CaptureSecurityDescriptors: true,
 		StagingDir:                 stagingDir,
 		AgentID:                    cfg.AgentID,
 		AgentVersion:               version,
@@ -598,7 +665,7 @@ func initVaultState(cfg *config.Config, mgr *backup.BackupManager) *vaultManager
 func detectCapabilities() backupipc.BackupCapabilities {
 	caps := backupipc.BackupCapabilities{
 		SupportsSystemState: true,
-		Providers:           []string{"local", "s3", "azure", "gcs", "b2"},
+		Providers:           []string{"local", "s3"},
 	}
 	if runtime.GOOS == "windows" {
 		caps.SupportsVSS = true
@@ -652,7 +719,7 @@ func commandLoop(ctx context.Context, conn *ipc.Conn, mgr *backup.BackupManager,
 			// bounded round trip; parking those behind another workload would
 			// time out the caller and then run the command anyway, orphaned.
 			if json.Unmarshal(env.Payload, &req) == nil && req.QueueAsync && isBackupWorkload(req.CommandType) {
-				ticket = queue.enqueue(req.CommandID, commandCanceller)
+				ticket = admitBackupWorkload(queue, commandCanceller, req)
 				if ticket == nil {
 					// A retried envelope acknowledges the existing admission; it
 					// must not execute or settle that command a second time.
@@ -697,6 +764,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		return
 	}
 
+	var delivery runDelivery
 	start := time.Now()
 	run := func() backupipc.BackupCommandResult {
 		if req.QueueAsync {
@@ -708,6 +776,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 					sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 				}
 			}); err != nil {
+				if r, ok := hypervStoppedBeforeStart(req); ok {
+					return r
+				}
 				return fail(err.Error())
 			}
 		}
@@ -716,14 +787,18 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 			// overlap a backup_run that reached RunBackupContext without a
 			// ticket (it acquires the same guard internally). Synchronous
 			// mssql/hyperv from a non-queue-aware server take neither the FIFO
-			// nor the guard and are not cancel-tracked — the pre-queue
-			// behaviour, kept so their bounded round trip never blocks.
+			// nor the guard — the pre-queue behaviour, kept so their bounded
+			// round trip never blocks. mssql is then not cancel-tracked;
+			// hyperv tracks itself (runTrackedHyperv).
 			ctx, cleanup := commandCanceller.track(req.CommandID)
 			defer cleanup()
 			ctx, release, err := backup.AcquireExecutionWithProgress(ctx, func() {
 				sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 			})
 			if err != nil {
+				if r, ok := hypervStoppedBeforeStart(req); ok && ctx.Err() != nil {
+					return r
+				}
 				return fail(err.Error())
 			}
 			defer release()
@@ -748,6 +823,11 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 				sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "executing"})
 			})
 			defer stop()
+		}
+		if req.CommandType == "backup_run" {
+			// Direct and brokered managers both obtain their context through
+			// track. Share cancellation state, but scope delivery to this call.
+			commandCanceller = &activeCommandCanceller{commandTracking: commandCanceller.commandTracking, runResult: &delivery}
 		}
 		return executeCommand(req, mgr, vaultState, conn, commandCanceller)
 	}
@@ -777,7 +857,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		// backup stuck `running` until the stale-backup reaper failed it
 		// (#3001). Send failures are logged inside sendBackupResult under
 		// component=backup so they ship server-side.
-		_ = sendUnsolicitedResult(conn, result)
+		_ = sendUnsolicitedResult(conn, req.CommandType, result, delivery.built)
 		return
 	}
 
@@ -803,7 +883,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 	// Same oversize guard as the async path above: the synchronous reply is
 	// what resolves the agent's pending request, so dropping it strands the
 	// command until its forward wait times out (#3001).
-	_ = sendBackupResult(conn, env.ID, result)
+	_ = sendBackupResultWithBuild(conn, env.ID, req.CommandType, result, delivery.built)
 }
 
 // sendUnsolicitedResult sends a terminal backup_result envelope that is not
@@ -817,9 +897,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 //
 // It goes through sendBackupResult so the payload is bounded to the IPC frame
 // first — see result_bounds.go and #3001.
-func sendUnsolicitedResult(conn *ipc.Conn, result backupipc.BackupCommandResult) error {
+func sendUnsolicitedResult(conn *ipc.Conn, commandType string, result backupipc.BackupCommandResult, built *builtRunResult) error {
 	id := fmt.Sprintf("%s-final-%d", result.CommandID, time.Now().UnixNano())
-	return sendBackupResult(conn, id, result)
+	return sendBackupResultWithBuild(conn, id, commandType, result, built)
 }
 
 func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManager, vaultState *vaultManagerRef, conn *ipc.Conn, commandCanceller *activeCommandCanceller) backupipc.BackupCommandResult {
@@ -833,10 +913,16 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 		if payload.JobID != "" {
 			// Join the run like the untargeted path's mgr.Stop() does, so the
 			// server does not mark the row terminal while VSS teardown or an
-			// in-flight upload is still writing. Native SQL/Hyper-V exports
-			// cannot be interrupted, so the join is bounded; "drained":false
-			// tells the caller the slot is still held.
-			stopped := commandCanceller.cancel(payload.JobID)
+			// in-flight upload is still writing. Native SQL exports cannot be
+			// interrupted, and a stopped Hyper-V export can take minutes to
+			// stop its VMMS job and restart a crash-mode VM, so the join is
+			// bounded; "drained":false tells the caller the slot is still held.
+			// The pause route sends reason "cancelled". The active slice
+			// determines stop semantics regardless of the reason string.
+			stopped, publishing := commandCanceller.stopCommand(payload.JobID, true)
+			if publishing {
+				return ok(`{"stopped":true,"drained":false}`)
+			}
 			drained := true
 			if stopped {
 				drained = commandCanceller.waitDone(payload.JobID, backupStopDrainTimeout)
@@ -918,7 +1004,7 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			// backup config still has runs to stop. Falling through to
 			// "backup not configured" made Stop a silent no-op for every
 			// policy-managed device.
-			return ok(fmt.Sprintf(`{"stopped":%t}`, commandCanceller.cancelAll()))
+			return ok(fmt.Sprintf(`{"stopped":%t}`, commandCanceller.stopAll(true)))
 		// D20b item B: mssql_backup/hyperv_backup/mssql_restore/hyperv_restore/
 		// mssql_verify used to fall straight through to the generic "backup not
 		// configured on this device" below whenever the helper had no
@@ -945,7 +1031,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V backup requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervBackup(req.Payload, payloadMgr)
+			return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+				return execHypervBackup(ctx, req.Payload, payloadMgr)
+			})
 		case "mssql_restore":
 			// execMSSQLRestore already tolerates a nil manager (mgr == nil
 			// means no provider/staging base) and fails with the specific
@@ -964,7 +1052,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V restore requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervRestore(req.Payload, payloadMgr)
+			return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+				return execHypervRestore(ctx, req.Payload, payloadMgr)
+			})
 		case "mssql_verify":
 			// Same nil-tolerant handling as mssql_restore above.
 			payloadMgr, err := managerFromProviderPayload(req.Payload)
@@ -1010,7 +1100,7 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "backup_list":
 		return marshalResult(backup.ListSnapshots(mgr.GetProvider()))
 	case "backup_stop":
-		cancelled := commandCanceller.cancelAll()
+		cancelled := commandCanceller.stopAll(true)
 		stopped := mgr.Stop()
 		return ok(fmt.Sprintf(`{"stopped":%t}`, stopped || cancelled))
 	case "backup_restore":
@@ -1072,9 +1162,13 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "hyperv_discover":
 		return execHypervDiscover()
 	case "hyperv_backup":
-		return execHypervBackup(req.Payload, mgr)
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervBackup(ctx, req.Payload, mgr)
+		})
 	case "hyperv_restore":
-		return execHypervRestore(req.Payload, mgr)
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervRestore(ctx, req.Payload, mgr)
+		})
 	case "hyperv_checkpoint":
 		return execHypervCheckpoint(req.Payload)
 	case "hyperv_vm_state":
@@ -1098,26 +1192,87 @@ func runBackupRunCommand(ctx context.Context, req backupipc.BackupCommandRequest
 	mgr.SetProgressFn(func(p backup.RunProgress) {
 		sendBackupRunProgress(conn, req.CommandID, backupRunProgressFrame(req.CommandID, p))
 	})
-	result := marshalBackupRunResult(mgr.RunBackupContext(ctx, excludes))
+	completion := runCompletion{builder: runBuilder{commandID: req.CommandID}}
+	job, runErr := mgr.RunBackupContext(backup.WithResultConsumer(ctx, completion.consume), excludes)
 	// Auto-sync to vault after successful backup (async — don't block command response)
-	if result.Success {
-		go autoSyncToVault(result.Stdout, vaultState, conn, mgr.GetProvider())
+	source := mgr.GetProvider()
+	built := completion.finish(job, runErr, func(id string) {
+		autoSyncToVault(id, vaultState, conn, source)
+	})
+	if out, ok := ctx.Value(runResultKey{}).(*runDelivery); ok {
+		out.built = &built
 	}
-	return result
+	return built.result
+}
+
+// A streaming run calls consume before releasing its workspace. Retain only
+// the fitted result so vault sync can start after the run has returned.
+type runCompletion struct {
+	builder runBuilder
+	built   *builtRunResult
+}
+
+func (c *runCompletion) consume(job *backup.BackupJob, err error, index backup.ResultFileIndex) {
+	if index != nil {
+		built := c.builder.buildBackupRunResult(job, err, index)
+		c.built = &built
+	}
+}
+
+func (c *runCompletion) finish(job *backup.BackupJob, err error, syncVault func(string)) builtRunResult {
+	if c.built == nil {
+		// Today's run, an in-memory fallback, or an early error.
+		return c.builder.finishBackupRun(job, err, syncVault)
+	}
+	if c.built.result.Success && job != nil && job.Snapshot != nil && job.Snapshot.ID != "" && syncVault != nil {
+		go syncVault(job.Snapshot.ID)
+	}
+	return *c.built
 }
 
 // backupRunProgressFrame is the wire frame for one backup_run progress report.
 func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.BackupProgress {
+	var covered *int64
+	switch p.SeedPhase {
+	case "inventorying", "seeding", "reconciling", "publishing":
+		covered = &p.SeedBytesCovered
+	}
+	if p.SeedBytesCoveredCumulative || p.SeedBytesCovered != 0 {
+		covered = &p.SeedBytesCovered
+	}
+	var filesOnly, inventoried *int64
+	if p.SeedFilesInventoried != 0 || p.SeedEntriesInventoried != 0 {
+		inventoried = &p.SeedFilesInventoried
+	}
+	if covered != nil {
+		filesOnly = &p.SeedFilesCoveredOnly
+	}
+	phase := "uploading"
+	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
+		phase = p.SeedPhase
+	}
+	current, processed := p.BytesDone, int64(0)
+	if p.UploadedBytes != nil {
+		current, processed = *p.UploadedBytes, p.BytesDone
+	}
 	return backupipc.BackupProgress{
-		CommandID: commandID, Phase: "uploading",
-		Current: p.BytesDone, Total: p.BytesTotal,
-		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal,
+		CommandID: commandID, Phase: phase, Activity: p.Phase, WriterWaitUntil: p.WriterWaitUntil,
+		Current: current, BytesProcessed: processed, Total: p.BytesTotal,
+		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal, PhaseFiles: p.PhaseFiles,
 		// The resume/dedupe check counters (#11014): the server counts their
 		// movement as progress, so a long check pass is not reaped as wedged.
 		VerifiedFiles: p.VerifiedFiles, VerifiedBytes: p.VerifiedBytes,
 		// Forwarded so the server records backup_jobs.snapshot_id mid-run
 		// (#3006). Empty on pre-snapshot keepalives.
 		SnapshotID: p.SnapshotID,
+		SeedPhase:  p.SeedPhase, SeedFilesInventoried: inventoried, SeedEntriesInventoried: p.SeedEntriesInventoried,
+		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
+		SeedFilesCovered: p.SeedFilesCovered, SeedFilesCoveredOnly: filesOnly,
+		SeedBytesCovered: covered, SeedBytesCoveredCumulative: p.SeedBytesCoveredCumulative,
+		SliceSecondsLeft: p.SliceSecondsLeft,
+		SliceCallsLeft:   p.SliceCallsLeft,
+		SliceObjectsLeft: p.SliceObjectsLeft,
+		SliceStopReason:  p.SliceStopReason,
 	}
 }
 
@@ -1131,24 +1286,8 @@ func fail(msg string) backupipc.BackupCommandResult {
 	return backupipc.BackupCommandResult{Success: false, Stderr: msg}
 }
 
-// marshalBackupRunResult is marshalResult for backup_run specifically, differing
-// on ONE point: a failed run still carries its job body.
-//
-// The generic marshalResult throws `v` away when err != nil, so on every hard
-// failure the server received Stderr and nothing else. That silently defeated
-// #3027 on the branch where the diagnostics matter most: job.VSSMetadata and
-// job.Warning were both built by then — recording, say, that no shadow copy
-// could be created and which writers were wedged — and both were discarded one
-// frame before the wire. The counters (filesBackedUp, errorCount) went with
-// them.
-//
-// Success stays false and Stderr still carries the failure reason, so the server
-// still records the job `failed` (routes/agentWs.ts gates on
-// `result.status === 'completed'`). The body only adds detail to a failure that
-// was going to be a failure regardless. A body that cannot be marshalled is
-// simply omitted — a marshalling problem must never escalate into losing the
-// failure reason itself.
-func marshalBackupRunResult(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
+// marshalRunSummary only sees jobs without an inline file list.
+func marshalRunSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
 	job = withoutSecurityDescriptorTable(job)
 	if err == nil {
 		return marshalResult(job, nil)

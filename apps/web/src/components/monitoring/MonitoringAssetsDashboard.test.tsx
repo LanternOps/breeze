@@ -58,6 +58,13 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
   const row = async () => within(await screen.findByTestId(surface));
 
   describe('MonitoringAssetsDashboard — reachability and collection columns (W01 fields)', () => {
+    it('names an asset by the label it was added with, not its IP (#11824)', async () => {
+      wire([{ ...baseAsset, hostname: null, label: 'QA sweep printer' }]);
+      render(<MonitoringAssetsDashboard />);
+
+      expect(await (await row()).findByText('QA sweep printer')).toBeInTheDocument();
+    });
+
     it('names the source and the age, never a bare "Online"', async () => {
       wire();
       render(<MonitoringAssetsDashboard />);
@@ -213,4 +220,33 @@ describe.each(['responsive-table-desktop', 'responsive-table-cards'])('%s', (sur
     });
   });
 
+});
+
+describe('MonitoringAssetsDashboard — showAllInitially (#11824)', () => {
+  it('lists unmonitored assets from the first read, so a just-added asset is visible', async () => {
+    wire();
+    render(<MonitoringAssetsDashboard showAllInitially />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith('/monitoring/assets'));
+    expect(reads[0]).toContain('includeUnconfigured=true');
+  });
+});
+
+describe('MonitoringAssetsDashboard — an action that outlives the site filter (#14512)', () => {
+  it.each(['pause', 'disable'])('%s started under the site refreshes the full list once the site is gone', async (action) => {
+    let finish!: (r: Response) => void;
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => (init?.method
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : Promise.resolve(res({ data: [baseAsset] }))));
+    const { rerender } = render(<MonitoringAssetsDashboard siteId="site-1" />);
+    fireEvent.click((await screen.findAllByTestId(`monitoring-asset-${action}-asset-1`))[0]!);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    rerender(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe('/monitoring/assets?orgId=org-1'));
+    const before = fetchMock.mock.calls.length;
+    finish(res({ success: true }));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+    expect(fetchMock.mock.calls.slice(before).map(([url]) => url)).toEqual(['/monitoring/assets?orgId=org-1']);
+  });
 });

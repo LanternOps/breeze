@@ -631,6 +631,7 @@ export async function postCompletionRecord(
   const [comment] = await dbh
     .insert(ticketComments)
     .values({
+      channel: 'console', authorRole: 'ai_assistant',
       ticketId: input.ticketId,
       userId: null,
       portalUserId: null,

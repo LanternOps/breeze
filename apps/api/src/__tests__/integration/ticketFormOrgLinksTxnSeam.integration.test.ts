@@ -58,6 +58,12 @@ function partnerContext(partnerId: string, orgIds: string[]): DbAccessContext {
   };
 }
 
+// The matching caller: an orgAccess='all' partner member, whose org list
+// leaves out the partner's inactive orgs (they stay manageable as links).
+function allOrgsCaller(partnerId: string, orgIds: string[]) {
+  return { scope: 'partner' as const, partnerId, accessibleOrgIds: orgIds, partnerOrgAccess: 'all' as const };
+}
+
 const baseForm = { name: 'Onboarding', fields: [], defaultTags: [] };
 
 afterEach(async () => {
@@ -85,7 +91,7 @@ describe('ticket_forms org-links transaction seam (POST with visibleOrgIds)', ()
         .values({ ...baseForm, partnerId: partner.id, orgId: null })
         .returning();
       if (!row) throw new Error('parent insert returned no row');
-      await syncTicketFormOrgLinks(row.id, [orgA.id, orgB.id], partner.id);
+      await syncTicketFormOrgLinks(row.id, [orgA.id, orgB.id], partner.id, allOrgsCaller(partner.id, [orgA.id, orgB.id]));
       return row.id;
     });
     created.push(formId);
@@ -120,7 +126,7 @@ describe('ticket_forms org-links transaction seam (POST with visibleOrgIds)', ()
         .values({ ...baseForm, partnerId: partner.id, orgId: null })
         .returning();
       if (!row) throw new Error('parent insert returned no row');
-      await syncTicketFormOrgLinks(row.id, [orgA.id, suspendedOrg.id], partner.id);
+      await syncTicketFormOrgLinks(row.id, [orgA.id, suspendedOrg.id], partner.id, allOrgsCaller(partner.id, [orgA.id]));
       return row.id;
     });
     created.push(formId);
@@ -147,7 +153,7 @@ describe('ticket_forms org-links transaction seam (POST with visibleOrgIds)', ()
         .values({ ...baseForm, partnerId: partner.id, orgId: null })
         .returning();
       if (!row) throw new Error('parent insert returned no row');
-      await syncTicketFormOrgLinks(row.id, [orgA.id, softDeletedOrg.id], partner.id);
+      await syncTicketFormOrgLinks(row.id, [orgA.id, softDeletedOrg.id], partner.id, allOrgsCaller(partner.id, [orgA.id]));
       return row.id;
     });
     created.push(formId);
@@ -176,7 +182,7 @@ describe('ticket_forms org-links transaction seam (POST with visibleOrgIds)', ()
           .returning();
         if (!row) throw new Error('parent insert returned no row');
         try {
-          await syncTicketFormOrgLinks(row.id, [orgA.id, foreignOrg.id], partner.id);
+          await syncTicketFormOrgLinks(row.id, [orgA.id, foreignOrg.id], partner.id, allOrgsCaller(partner.id, [orgA.id]));
         } catch (err) {
           // Emulate the route's rollback-on-sync-failure.
           await db.delete(ticketForms).where(eq(ticketForms.id, row.id));

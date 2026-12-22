@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
@@ -27,8 +28,9 @@ interface PartRow {
 interface Props {
   /** Inside a titled Details section: no own rule or heading. */
   embedded?: boolean;
-  /** Reports how many parts the ticket carries, for the section summary. */
-  onCountChange?: (count: number) => void;
+  /** Reports how many parts the ticket carries, for the section summary;
+   *  `null` while the list of this ticket has not been read. */
+  onCountChange?: (count: number | null) => void;
   ticketId: string;
   /** The ticket org's currency (ISO 4217). Drives the catalog prefill (#3775):
    *  unit price comes from the item's price-book row in THIS currency (blank
@@ -43,12 +45,30 @@ interface Props {
 
 export default function TicketPartsCard({ ticketId, currencyCode, readOnly = false, embedded = false, onCountChange }: Props) {
   const { t } = useTranslation('tickets');
+  // Parts and the catalog are partner-only on the API; skip both for an
+  // organization-scope token (#13578) and render nothing.
+  const orgScope = useIsOrganizationScope();
   const [parts, setParts] = useState<PartRow[]>([]);
+  // True only after a read of THIS ticket's list succeeded: until then an empty
+  // `parts` means "not read", never "no parts" (#14905).
   const [partsLoaded, setPartsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // The workbench swaps ticketId without remounting. Dropped during render so no
+  // frame shows the earlier ticket's parts.
+  const [shownTicketId, setShownTicketId] = useState(ticketId);
+  if (shownTicketId !== ticketId) {
+    setShownTicketId(ticketId);
+    setParts([]);
+    setPartsLoaded(false);
+    setLoadFailed(false);
+  }
+  const latestTicketId = useRef(ticketId);
+  latestTicketId.current = ticketId;
+  const loadSeq = useRef(0);
   const onCountRef = useRef(onCountChange);
   onCountRef.current = onCountChange;
   useEffect(() => {
-    if (partsLoaded) onCountRef.current?.(parts.length);
+    onCountRef.current?.(partsLoaded ? parts.length : null);
   }, [partsLoaded, parts.length]);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -69,11 +89,18 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    // A mutation started on an earlier ticket asks for that ticket's list.
+    if (orgScope || ticketId !== latestTicketId.current) return;
+    const seq = ++loadSeq.current;
     const res = await fetchWithAuth(`/tickets/${ticketId}/parts`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
-    if (res?.data) { setParts(res.data as PartRow[]); setPartsLoaded(true); }
-  }, [ticketId]);
+    if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
+    if (!Array.isArray(res?.data)) { setLoadFailed(true); return; }
+    setParts(res.data as PartRow[]);
+    setPartsLoaded(true);
+    setLoadFailed(false);
+  }, [ticketId, orgScope]);
 
   useEffect(() => {
     void refresh();
@@ -82,11 +109,12 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   // Load active catalog items for the picker once. A failure (e.g. nothing in
   // the catalog) just leaves the picker empty — parts stay free-text.
   useEffect(() => {
+    if (orgScope) return;
     void listCatalog({ isActive: true, limit: 200 })
       .then((r) => (r.ok ? r.json() : null))
       .then((body) => { if (body?.data) setCatalog(body.data as CatalogItem[]); })
       .catch(() => { /* picker simply has no options */ });
-  }, []);
+  }, [orgScope]);
 
   // A form left open when the ticket turns read-only (merged while editing)
   // stops rendering; nothing on it could save.
@@ -230,11 +258,31 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     }
   };
 
+  if (orgScope) return null;
+
   return (
     <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-parts-card">
       {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketPartsCard.title')}</p>}
 
-      {parts.length === 0 && !showForm && (
+      {!partsLoaded && !loadFailed && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-parts-loading">{t('common:states.loading')}</p>
+      )}
+
+      {loadFailed && (
+        <div className="mt-1 flex items-center gap-2 text-xs" role="alert" data-testid="ticket-parts-error">
+          <span className="text-destructive">{partsLoaded ? t('ticketPartsCard.refreshFailed') : t('ticketPartsCard.loadFailed')}</span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="rounded-md border px-2 py-0.5 hover:bg-muted"
+            data-testid="ticket-parts-retry"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
+
+      {partsLoaded && parts.length === 0 && !loadFailed && !showForm && (
         <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-parts-empty">{t('ticketPartsCard.empty')}</p>
       )}
 

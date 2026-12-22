@@ -21,7 +21,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
 import C2CConnectionWizard from './C2CConnectionWizard';
 import C2CRestoreDialog from './C2CRestoreDialog';
-import AlphaBadge from '../shared/AlphaBadge';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
 
@@ -244,7 +245,7 @@ function C2CDashboardInner() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer={t('longTail.c2c.C2CDashboard.alphaDisclaimer')} />
+      <MaturityBadge feature="c2c_backup" variant="banner" disclaimer={t('longTail.c2c.C2CDashboard.alphaDisclaimer')} />
 
       {consentSuccess && (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
@@ -537,13 +538,18 @@ function C2CDashboardInner() {
   );
 }
 
+// Cloud Backup is a hidden feature in the feature maturity registry: the page
+// renders the not-found panel unless the server previews it, and nothing below
+// mounts (so no c2c request fires) while it is unavailable.
 // The c2c APIs are per-organization (they 400 on an org-less request), so the
-// gate resolves loading/error/empty/fleet before the data component — with all
-// its fetch effects — ever mounts without an org.
+// org gate resolves loading/error/empty/fleet before the data component — with
+// all its fetch effects — ever mounts without an org.
 export default function C2CDashboard() {
   return (
-    <OrgRequiredGate>
-      <C2CDashboardInner />
-    </OrgRequiredGate>
+    <FeatureGate feature="c2c_backup" mode="page">
+      <OrgRequiredGate>
+        <C2CDashboardInner />
+      </OrgRequiredGate>
+    </FeatureGate>
   );
 }

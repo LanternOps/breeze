@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 type mockEnumerator struct {
@@ -27,6 +27,19 @@ func (m *mockEnumerator) ActiveSessions() []SessionInfo {
 func isolateFromHostHelper(mgr *Manager, dir string) {
 	mgr.binaryPath = filepath.Join(dir, "no-such-helper", "breeze-helper")
 	mgr.binaryVersionFunc = func(string) (string, error) { return "", errBinaryVersionUnsupported }
+}
+
+// placeUnversionedBinary puts a file at mgr.binaryPath so isInstalled() is
+// true. InstalledVersion reports "" when the binary is absent (#13141), so a
+// test of the status-file fallback needs the binary present.
+func placeUnversionedBinary(t *testing.T, mgr *Manager) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(mgr.binaryPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mgr.binaryPath, []byte("bin"), 0755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestApplyDisabledStopsRunningHelperAfterRestart(t *testing.T) {
@@ -62,6 +75,7 @@ func TestApplyDisabledStopsRunningHelperAfterRestart(t *testing.T) {
 		}
 		return true, nil
 	}
+	mgr.pinProcessFunc = pinAs("501", nil) // the status file's PID runs in its own session
 	mgr.isOurProcessFunc = func(pid int, binaryPath string) bool { return pid == 4242 }
 	mgr.sessions["501"] = newSessionState("501", tmpDir)
 
@@ -105,6 +119,7 @@ func TestApplyRestartsHelperOnConfigChangeWhenIdle(t *testing.T) {
 	mgr.sessionEnumerator = &mockEnumerator{
 		sessions: []SessionInfo{{Key: "501", Username: "alice", UID: 501}},
 	}
+	mgr.pinProcessFunc = pinAs("501", nil) // the status file's PID runs in its own session
 	mgr.isOurProcessFunc = func(pid int, binaryPath string) bool { return pid == 4242 }
 	mgr.stopIfOursFunc = func(pid int, binaryPath string) (bool, error) { stopped++; return true, nil }
 	mgr.spawnFunc = func(sessionKey, binaryPath string, args ...string) (int, error) {
@@ -425,6 +440,7 @@ func TestApplyReapsOnDiskSessionNotSurfacedByEnumerator(t *testing.T) {
 	mgr.sessionEnumerator = &mockEnumerator{
 		sessions: []SessionInfo{{Key: "501", Username: "alice", UID: 501}},
 	}
+	mgr.pinProcessFunc = pinAs("999", nil) // the status file's PID runs in its own session
 	mgr.isOurProcessFunc = func(pid int, binaryPath string) bool { return false }
 	mgr.stopIfOursFunc = func(pid int, binaryPath string) (bool, error) {
 		stoppedPIDs = append(stoppedPIDs, pid)
@@ -490,6 +506,7 @@ func TestInstalledVersionSessionStatus(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	isolateFromHostHelper(mgr, tmpDir)
+	placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 	mgr.sessions["100"] = newSessionState("100", tmpDir)
 
 	if got := mgr.InstalledVersion(); got != "0.113.0" {
@@ -508,6 +525,7 @@ func TestInstalledVersionLegacyFallback(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	isolateFromHostHelper(mgr, tmpDir)
+	placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 
 	if got := mgr.InstalledVersion(); got != "0.111.1" {
 		t.Fatalf("InstalledVersion() fallback = %q, want %q", got, "0.111.1")
@@ -561,6 +579,7 @@ func TestInstalledVersionPrefersOnDiskBinaryVersion(t *testing.T) {
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
 	mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper.exe")
+	placeUnversionedBinary(t, mgr)
 	mgr.sessions["2"] = newSessionState("2", tmpDir) // no status file
 	mgr.binaryVersionFunc = func(path string) (string, error) {
 		if path != mgr.binaryPath {
@@ -588,6 +607,8 @@ func TestInstalledVersionOnDiskWinsOverSessionStatus(t *testing.T) {
 	}
 	mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 	mgr.baseDir = tmpDir
+	mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper")
+	placeUnversionedBinary(t, mgr) // on disk; the stub supplies its version
 	mgr.sessions["1"] = newSessionState("1", tmpDir)
 	mgr.binaryVersionFunc = func(string) (string, error) { return "0.114.0", nil }
 
@@ -612,6 +633,8 @@ func TestInstalledVersionFallsBackToStatusWhenBinaryVersionUnreadable(t *testing
 		t.Run(name, func(t *testing.T) {
 			mgr := New(context.Background(), nil, nil, "", WithMachineInstallOwner(true))
 			mgr.baseDir = tmpDir
+			mgr.binaryPath = filepath.Join(tmpDir, "breeze-helper")
+			placeUnversionedBinary(t, mgr) // installed, version unreadable (#13141)
 			mgr.sessions["1"] = newSessionState("1", tmpDir)
 			mgr.binaryVersionFunc = func(string) (string, error) { return "", readErr }
 			if got := mgr.InstalledVersion(); got != "0.113.0" {

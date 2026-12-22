@@ -15,7 +15,7 @@ export interface ServiceInfo {
   name: string;
   displayName: string;
   status: 'running' | 'stopped' | 'paused' | 'starting' | 'stopping';
-  startType: 'auto' | 'manual' | 'disabled' | 'auto_delayed';
+  startType: 'auto' | 'manual' | 'disabled' | 'auto_delayed' | 'masked';
   account: string;
   description: string;
   path: string;

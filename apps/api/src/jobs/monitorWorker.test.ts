@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockDb, ctxState, queueMock, neSpy } = vi.hoisted(() => ({
+const { mockDb, ctxState, queueMock, neSpy, workerState, tenantStateMock } = vi.hoisted(() => ({
+  // The dispatch-time tenant re-read; 'active' unless a test says otherwise.
+  tenantStateMock: vi.fn(async (_orgId: string): Promise<'active' | 'draining' | null> => 'active'),
+  // The processor the module hands to `new Worker(...)`, so a test can run a job
+  // through the same parse, name check and handler the real worker uses.
+  workerState: { processor: null as null | ((job: unknown) => Promise<unknown>) },
   mockDb: {
     select: vi.fn(),
     insert: vi.fn(),
@@ -26,7 +31,12 @@ vi.mock('bullmq', () => ({
     getRepeatableJobs = queueMock.getRepeatableJobs;
     removeRepeatableByKey = queueMock.removeRepeatableByKey;
   },
-  Worker: class {},
+  Worker: class {
+    constructor(_name: string, processor: (job: unknown) => Promise<unknown>) {
+      workerState.processor = processor;
+    }
+    on() { return this; }
+  },
   Job: class {},
   UnrecoverableError: class extends Error {},
 }));
@@ -115,6 +125,16 @@ vi.mock('../db/schema', () => ({
   }
 }));
 
+// A marker for the tenant liveness predicate, so a test can see which column a
+// scheduler query hands it.
+vi.mock('../services/tenantStatus', async () => {
+  const { sql } = await vi.importActual<typeof import('drizzle-orm')>('drizzle-orm');
+  return {
+    buildAgentTenantActivePredicate: (column: unknown) => sql`agent_tenant_active(${column})`,
+    getAgentTenantState: tenantStateMock,
+  };
+});
+
 vi.mock('../services/redis', () => ({
   getRedisConnection: vi.fn(() => ({})),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
@@ -141,7 +161,7 @@ vi.mock('../services/alertService', () => ({
 }));
 
 import { db } from '../db';
-import { organizations } from '../db/schema';
+import { devices, networkMonitors, organizations } from '../db/schema';
 import { isCooldownActive, setCooldown } from '../services/alertCooldown';
 import { resolveAlert, createSourcedAlert } from '../services/alertService';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
@@ -182,7 +202,14 @@ const {
   processScheduler,
   selectExecutionAgentForMonitor,
   processCheckMonitor,
+  initializeMonitorWorker,
+  enqueueMonitorCheck,
 } = await import('./monitorWorker');
+
+beforeEach(() => {
+  tenantStateMock.mockReset();
+  tenantStateMock.mockResolvedValue('active');
+});
 
 describe('selectExecutionAgentForMonitor (SR5-08 site-bound fallback)', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -277,6 +304,30 @@ describe('processScheduler (#1105 connection-hold)', () => {
     ]);
     // The prod held-context tripwire never fires for the enqueue path.
     expect(ctxState.events.some((e) => e.startsWith('tripwire-violation'))).toBe(false);
+  });
+
+  it('reads only monitors of a live org, and fans a partner-wide one out only to live orgs', async () => {
+    const wheres: unknown[] = [];
+    vi.mocked(db.select).mockImplementation((() => ({
+      from: () => ({
+        where: async (condition: unknown) => {
+          wheres.push(condition);
+          // due monitors: one partner-wide; then the partner's orgs
+          return wheres.length === 1
+            ? [{ id: 'm1', orgId: null, partnerId: 'p1', pollingInterval: 60, lastChecked: null }]
+            : [{ id: 'o1', partnerId: 'p1' }];
+        },
+      }),
+    })) as any);
+
+    await processScheduler();
+
+    expect(wheres).toHaveLength(2);
+    const [dueWhere, fanOutWhere] = wheres.map((w) => JSON.stringify(w));
+    expect(dueWhere).toContain('agent_tenant_active(');
+    expect(dueWhere).toContain('networkMonitors.orgId');
+    expect(fanOutWhere).toContain('agent_tenant_active(');
+    expect(fanOutWhere).toContain('organizations.id');
   });
 
   it('returns early without enqueuing when no monitors are due', async () => {
@@ -929,6 +980,73 @@ describe('processCheckMonitor (wave 3.5b #4084 — dispatch via facade)', () => 
   });
 });
 
+describe('processCheckMonitor: the tenant is re-read before the check is sent', () => {
+  const MONITOR_ROW = {
+    id: 'monitor-1',
+    orgId: 'org-1',
+    assetId: null,
+    isActive: true,
+    name: 'Edge Ping',
+    target: '8.8.8.8',
+    monitorType: 'icmp_ping',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(buildMonitorCommand).mockReturnValue({ id: 'cmd-1', type: 'network_check', payload: {} } as never);
+    vi.mocked(isAgentConnectedAnywhere).mockResolvedValue(true);
+    vi.mocked(dispatchCommandToAgent).mockResolvedValue({ status: 'sent', via: 'local' });
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectLimitResolved([MONITOR_ROW]) as any)
+      .mockReturnValueOnce(selectLimitResolved([{ agentId: 'agent-1' }]) as any)
+      .mockReturnValueOnce(selectLimitResolved([MONITOR_ROW]) as any)
+      .mockReturnValueOnce(selectLimitResolved([{ agentId: 'agent-1' }]) as any);
+  });
+
+  it('a check queued before its organization was suspended is not sent', async () => {
+    tenantStateMock.mockResolvedValue(null);
+
+    const result = await processCheckMonitor({ type: 'check-monitor', monitorId: 'monitor-1', orgId: 'org-1' });
+
+    expect(result).toEqual({ dispatched: false, agentId: null });
+    expect(tenantStateMock).toHaveBeenCalledWith('org-1');
+    expect(vi.mocked(dispatchCommandToAgent)).not.toHaveBeenCalled();
+  });
+
+  it('a check for an offboarding organization is not sent', async () => {
+    tenantStateMock.mockResolvedValue('draining');
+
+    const result = await processCheckMonitor({ type: 'check-monitor', monitorId: 'monitor-1', orgId: 'org-1' });
+
+    expect(result).toEqual({ dispatched: false, agentId: null });
+    expect(vi.mocked(dispatchCommandToAgent)).not.toHaveBeenCalled();
+  });
+
+  it('a check started from the check-now route for a suspended organization is not sent', async () => {
+    tenantStateMock.mockResolvedValue(null);
+    queueMock.add.mockClear();
+    await enqueueMonitorCheck('monitor-1', 'org-1');
+    const [name, data] = queueMock.add.mock.calls.at(-1) as unknown as [string, Record<string, unknown>];
+    workerState.processor = null;
+    await initializeMonitorWorker();
+
+    const out = await workerState.processor!({ id: 'job-route-1', name, data });
+
+    expect(out).toEqual({ dispatched: false, agentId: null });
+    expect(tenantStateMock).toHaveBeenCalledWith('org-1');
+    expect(vi.mocked(dispatchCommandToAgent)).not.toHaveBeenCalled();
+  });
+
+  it('a check for an active organization is sent', async () => {
+    const result = await processCheckMonitor({ type: 'check-monitor', monitorId: 'monitor-1', orgId: 'org-1' });
+
+    expect(result).toEqual({ dispatched: true, agentId: 'agent-1' });
+    expect(tenantStateMock).toHaveBeenCalledWith('org-1');
+    expect(vi.mocked(dispatchCommandToAgent)).toHaveBeenCalledTimes(1);
+  });
+});
+
 /**
  * #5291 W04 - partner-wide network checks.
  *
@@ -1199,5 +1317,167 @@ describe('partner-wide network monitors (#5291 W04)', () => {
     // The dedupe read must be scoped the same way, or a recovered sibling org
     // would suppress this org's alert.
     expect(JSON.stringify(alertDedupeWhereArgs)).toContain('org-a');
+  });
+});
+
+// Answers each select by the table it reads, whatever order the handler reads in.
+function routeSelectsByTable(rowsByTable: Map<unknown, unknown[]>) {
+  vi.mocked(db.select).mockImplementation((() => {
+    let rows: unknown[] = [];
+    const chain: Record<string, unknown> = {};
+    chain.from = (table: unknown) => { rows = rowsByTable.get(table) ?? []; return chain; };
+    for (const step of ['where', 'orderBy', 'innerJoin', 'leftJoin', 'for']) chain[step] = () => chain;
+    chain.limit = () => Promise.resolve(rows);
+    chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
+    return chain;
+  }) as any);
+}
+
+describe('process-check-result: the reporting org must be allowed to run the monitor', () => {
+  const resultJob = (extra: Record<string, unknown>) => ({
+    id: 'job-result-1',
+    name: 'process-check-result',
+    data: {
+      type: 'process-check-result',
+      monitorId: 'monitor-1',
+      result: { monitorId: 'monitor-1', status: 'online', responseMs: 5 },
+      meta: { actorType: 'agent', actorId: 'agent-1', source: 'route:agentWs:monitor-result' },
+      ...extra,
+    },
+  });
+
+  let insertedResults: Array<Record<string, unknown>>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    insertedResults = [];
+    vi.mocked(db.transaction).mockImplementation(async (callback: any) => callback({
+      insert: vi.fn().mockReturnValue({
+        values: vi.fn().mockImplementation(async (values: Record<string, unknown>) => {
+          insertedResults.push(values);
+        }),
+      }),
+      update: vi.fn().mockReturnValue({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+      }),
+    }));
+    workerState.processor = null;
+    await initializeMonitorWorker();
+    expect(workerState.processor).toBeTypeOf('function');
+  });
+
+  it('records a result from the monitor\'s own org and one of its devices', async () => {
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: 'org-1', partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+      [devices, [{ id: 'device-1' }]],
+    ]));
+
+    const out = await workerState.processor!(resultJob({ orgId: 'org-1', deviceId: 'device-1' }));
+
+    expect(out).toEqual({ resultWritten: true });
+    expect(insertedResults).toHaveLength(1);
+    expect(insertedResults[0]).toMatchObject({ monitorId: 'monitor-1', orgId: 'org-1', deviceId: 'device-1' });
+  });
+
+  it('records a partner-wide monitor\'s result from an org under its partner, against that org and its device', async () => {
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: null, partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+      [organizations, [{ id: 'org-a' }]],
+      [devices, [{ id: 'device-a' }]],
+    ]));
+
+    const out = await workerState.processor!(resultJob({ orgId: 'org-a', deviceId: 'device-a' }));
+
+    expect(out).toEqual({ resultWritten: true });
+    expect(insertedResults).toHaveLength(1);
+    expect(insertedResults[0]).toMatchObject({ monitorId: 'monitor-1', orgId: 'org-a', deviceId: 'device-a' });
+  });
+
+  it('records a payload with no org or device for an org-owned monitor under the monitor\'s org', async () => {
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: 'org-1', partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+    ]));
+
+    const out = await workerState.processor!(resultJob({}));
+
+    expect(out).toEqual({ resultWritten: true });
+    expect(insertedResults).toHaveLength(1);
+    expect(insertedResults[0]).toMatchObject({ monitorId: 'monitor-1', orgId: 'org-1', deviceId: null });
+  });
+
+  // Unchanged behaviour, pinned so a change to it is deliberate: a partner-wide
+  // monitor's result with no reporting org (the reporting device row was gone
+  // when the result arrived) has no tenant to attribute to, so it is recorded
+  // with no org and no device.
+  it('records a payload with no org for a partner-wide monitor with no org and no device', async () => {
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: null, partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+    ]));
+
+    const out = await workerState.processor!(resultJob({}));
+
+    expect(out).toEqual({ resultWritten: true });
+    expect(insertedResults).toHaveLength(1);
+    expect(insertedResults[0]).toMatchObject({ monitorId: 'monitor-1', orgId: null, deviceId: null });
+  });
+
+  it('refuses a result for another org\'s monitor and records nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // device-2 really is org-2's device; the monitor is org-1's.
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: 'org-1', partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+      [devices, [{ id: 'device-2' }]],
+    ]));
+
+    const out = await workerState.processor!(resultJob({ orgId: 'org-2', deviceId: 'device-2' }));
+
+    expect(out).toEqual({ resultWritten: false });
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(insertedResults).toHaveLength(0);
+    expect(resolveAlert).not.toHaveBeenCalled();
+    expect(createSourcedAlert).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('refuses a result for a partner-wide monitor from an org outside its partner', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // The org lookup under the monitor's partner misses.
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: null, partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+      [organizations, []],
+      [devices, [{ id: 'device-9' }]],
+    ]));
+
+    const out = await workerState.processor!(resultJob({ orgId: 'org-elsewhere', deviceId: 'device-9' }));
+
+    expect(out).toEqual({ resultWritten: false });
+    expect(db.transaction).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('refuses a result that names a device outside the reporting org', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // No device with that id in org-1.
+    routeSelectsByTable(new Map<unknown, unknown[]>([
+      [networkMonitors, [{ id: 'monitor-1', orgId: 'org-1', partnerId: 'partner-1', assetId: null, consecutiveFailures: 0 }]],
+      [devices, []],
+    ]));
+
+    const out = await workerState.processor!(resultJob({ orgId: 'org-1', deviceId: 'device-of-org-2' }));
+
+    expect(out).toEqual({ resultWritten: false });
+    expect(db.transaction).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('refuses a result for a monitor that no longer exists', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    routeSelectsByTable(new Map<unknown, unknown[]>([[networkMonitors, []], [devices, [{ id: 'device-1' }]]]));
+
+    const out = await workerState.processor!(resultJob({ orgId: 'org-1', deviceId: 'device-1' }));
+
+    expect(out).toEqual({ resultWritten: false });
+    expect(db.transaction).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

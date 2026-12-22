@@ -1,3 +1,5 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { phaseWithWait } from './backupJobProgress';
 import type { RefObject } from 'react';
 import {
   AlertTriangle,
@@ -284,9 +286,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   // the row would otherwise render as an anonymous "Warning".
                   console.warn(`[BackupOverview] Unmapped backup job status "${normalizedStatus}" — rendering as Warning`);
                 }
+                const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
                 const status = mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
-                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog ?? job.warning).warning).diagnostic;
                 return (
                   <div
                     key={job.id}
@@ -302,6 +305,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         <div>
                           <p className="text-sm font-semibold text-foreground">{resolveJobDevice(job)}</p>
                           <p className="text-xs text-muted-foreground">{resolveJobConfig(job)}</p>
+                          {phase && <p className="text-xs text-muted-foreground">{phase}</p>}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
@@ -316,12 +320,17 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     {/* #9543: skipped reparse points are informational and
                         stay on the job's details, not in this red error line. */}
                     {jobDiagnostic ? (
-                      <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                      <div className={cn('mt-3 flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
+                        job.warning || job.status === 'completed'
+                          ? 'border-warning/20 bg-warning/5 text-warning'
+                          : 'border-destructive/20 bg-destructive/5 text-destructive'
+                      )}>
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} />
                         <span className="line-clamp-2">{jobDiagnostic}</span>
                       </div>
                     ) : null}
+                    <BackupErrorDetail detail={job.errorDetail} />
                   </div>
                 );
               })

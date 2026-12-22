@@ -7,7 +7,8 @@
 // destination would show against the tile's number computed from one fixture.
 //
 //   alerts   : page fetches /alerts (org-scoped) and filters client-side by the
-//              hash; rows shown == /alerts/summary bySeverity (active only).
+//              hash; rows shown == /alerts/summary openBySeverity (active and
+//              acknowledged).
 //   vulns    : the list query string the page sends == the predicate behind
 //              /vulnerabilities/stats; findings-grain tiles are "affected"
 //              links (rows are CVEs), the KEV CVE count is a count link.
@@ -45,7 +46,10 @@ vi.mock('../../../stores/auth', () => ({
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: vi.fn(() => Promise.resolve()) }));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 const orgStoreState = vi.hoisted(() => ({
@@ -83,8 +87,16 @@ function installFakeServer() {
     const path = url.split('?')[0]!;
     if (path === '/alerts/summary') return json(alertSummaryFor(s));
     if (path === '/alerts') {
+      // The real API filters in the query (status, comma-separated severity)
+      // before paging; the page no longer filters those client-side.
+      const q = queryOf(url);
+      const sevs = q.severity ? q.severity.split(',') : null;
+      const rows = alertListFor(s).filter(
+        (a) => (!q.status || q.status.split(',').includes(a.status)) && (!sevs || sevs.includes(a.severity)),
+      );
       return json({
-        data: alertListFor(s).map((a) => ({
+        pagination: { page: 1, limit: 25, total: rows.length, totalPages: 1 },
+        data: rows.map((a) => ({
           id: a.id,
           title: `alert-${a.id}`,
           message: 'm',
@@ -181,7 +193,7 @@ describe('alerts destination: link ⇒ chips ⇒ rows equal the tile', () => {
           render(<AlertsPage />);
 
           const wantedIds = alertListFor(session())
-            .filter((a) => a.status === expectation.status && expectation.severities.includes(a.severity))
+            .filter((a) => expectation.status.split(',').includes(a.status) && (!expectation.severities.length || expectation.severities.includes(a.severity)))
             .map((a) => `alert-${a.id}`);
           // The chips show every selected severity.
           for (const sev of expectation.severities) {

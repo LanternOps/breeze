@@ -1,11 +1,15 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { edrDetections, edrEndpoints, edrTenants } from '../../db/schema';
 import type { ProviderSyncTx } from '../backupProviders/persist';
-import { validateVendorUrl } from './guardedFetch';
+import { checkTenantHost } from './guardedFetch';
 import { getEdrProvider } from './registry';
 import { pgErrorCode } from '../../utils/pgErrors';
+import type { EdrSeverity } from '@breeze/shared';
+import { isHeldAsUnknown } from './detectionHold';
 import type {
   EdrDetailOwnedField,
+  EdrDetectionClosedUpdate,
+  EdrDetectionFullUpdate,
   EdrDetectionPage,
   EdrDetectionRef,
   EdrDetectionStatusUpdate,
@@ -71,6 +75,9 @@ export const MISSING_TENANT_ENDPOINT_RETENTION_DAYS = 7;
 
 const UPSERT_CHUNK = 500;
 const ERROR_MAX = 1000;
+/** Detection times an adapter may leave undefined ("not read this run", #12821). */
+const DETECTION_TIME_FIELDS = ['detectedAt', 'resolvedAt', 'lastVendorUpdateAt'] as const;
+type DetectionTimeField = (typeof DETECTION_TIME_FIELDS)[number];
 
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -120,12 +127,8 @@ export async function upsertTenants(
   const seen = new Map<string, VendorEdrTenant>();
   for (const tenant of tenants) seen.set(tenant.vendorTenantId, tenant);
   const values = [...seen.values()].map((tenant) => {
-    let apiHost: string | null = null;
-    if (tenant.apiHost) {
-      const checked = validateVendorUrl(tenant.apiHost, allowlist);
-      if (checked.ok) apiHost = tenant.apiHost.slice(0, 300);
-      else rejectedHosts.set(tenant.vendorTenantId, `api_host rejected: ${checked.reason}`);
-    }
+    const host = checkTenantHost(tenant.apiHost, allowlist);
+    if (!host.ok) rejectedHosts.set(tenant.vendorTenantId, host.error);
     return {
       connectionId: conn.id,
       partnerId: conn.partnerId,
@@ -134,7 +137,7 @@ export async function upsertTenants(
       vendorParentId: clip(tenant.parentId, 128),
       vendorTenantType: clip(tenant.tenantType, 40),
       vendorExternalCode: clip(tenant.externalCode, 255),
-      apiHost,
+      apiHost: host.ok ? clip(host.apiHost, 300) : null,
       lastSeenAt: now,
       vendorMissingSince: null,
       updatedAt: now,
@@ -490,11 +493,16 @@ export async function persistDetections(
     // last_detection_sync_at, not the cursor (an adapter may never return one).
     // The ON CONFLICT set list omits notified_severity, so an existing row's
     // notification state is never touched by a re-sync.
+    // #12825: except a row it can neither date nor call active (isHeldAsUnknown): that one is held
+    // at 'unknown' so the history it belongs to raises nothing, yet it still alerts once the vendor
+    // calls it open. Every other row is stamped at its own severity, as before.
     const firstSync = tenant.lastDetectionSyncAt === null;
-    const values = [...byKey.values()].map((d) => {
+    const firstSyncStamp = (d: VendorEdrDetection): EdrSeverity =>
+      isHeldAsUnknown({ ...d, notifiedSeverity: null }) ? 'unknown' : d.severity;
+    const toRow = (d: VendorEdrDetection) => {
       const endpoint = d.vendorEndpointId ? endpointByVendorId.get(d.vendorEndpointId) : undefined;
       return {
-        ...(firstSync ? { notifiedSeverity: d.severity } : {}),
+        ...(firstSync ? { notifiedSeverity: firstSyncStamp(d) } : {}),
         connectionId: conn.id,
         partnerId: conn.partnerId,
         orgId,
@@ -515,15 +523,58 @@ export async function persistDetections(
         filePath: d.filePath,
         processName: clip(d.processName, 500),
         mitreTechniques: d.mitreTechniques,
-        detectedAt: d.detectedAt,
-        resolvedAt: d.resolvedAt,
-        lastVendorUpdateAt: d.lastVendorUpdateAt,
+        detectedAt: d.detectedAt ?? null,
+        resolvedAt: d.resolvedAt ?? null,
+        lastVendorUpdateAt: d.lastVendorUpdateAt ?? null,
         details: withBreezeLocator(d),
         updatedAt: now,
       };
-    });
+    };
 
-    for (const batch of chunk(values, UPSERT_CHUNK)) {
+    // #12821: a time the adapter could not read this run is undefined. It inserts as null and is
+    // left out of ON CONFLICT, so a stored value stays. A SET list is per statement, so rows are
+    // grouped by which times are unread; an adapter that reads every time yields one group.
+    const groups = new Map<string, { unread: readonly DetectionTimeField[]; rows: Array<ReturnType<typeof toRow>> }>();
+    for (const d of byKey.values()) {
+      const unread = DETECTION_TIME_FIELDS.filter((f) => d[f] === undefined);
+      const key = unread.join(',');
+      let group = groups.get(key);
+      if (!group) groups.set(key, (group = { unread, rows: [] }));
+      group.rows.push(toRow(d));
+    }
+
+    for (const { unread, rows } of groups.values()) for (const batch of chunk(rows, UPSERT_CHUNK)) {
+      const set: Record<string, SQL> = {
+        severity: sql`excluded.severity`,
+        vendorSeverity: sql`excluded.vendor_severity`,
+        status: sql`excluded.status`,
+        vendorStatus: sql`excluded.vendor_status`,
+        title: sql`excluded.title`,
+        category: sql`excluded.category`,
+        threatName: sql`excluded.threat_name`,
+        filePath: sql`excluded.file_path`,
+        processName: sql`excluded.process_name`,
+        mitreTechniques: sql`excluded.mitre_techniques`,
+        detectedAt: sql`excluded.detected_at`,
+        resolvedAt: sql`excluded.resolved_at`,
+        lastVendorUpdateAt: sql`excluded.last_vendor_update_at`,
+        details: sql`excluded.details`,
+        // STICKY attribution: a detection's vendor endpoint is fixed at its first non-null
+        // attribution. A later rename / name reuse can never re-bind it to another machine;
+        // a later value only fills a null. (No-op for GravityZone: its endpoint id never changes.)
+        vendorEndpointId: sql`COALESCE(${edrDetections.vendorEndpointId}, excluded.vendor_endpoint_id)`,
+        // endpoint_id / breeze_device_id may only be FILLED while they describe the SAME vendor endpoint the
+        // row keeps. If the stored vendor id differs from the incoming one (name reuse after a re-enrol), a
+        // NULLed link (endpoint row pruned -> FK SET NULL) must not be filled from the other machine.
+        endpointId: sql`CASE WHEN ${edrDetections.vendorEndpointId} IS NULL OR ${edrDetections.vendorEndpointId} = excluded.vendor_endpoint_id THEN COALESCE(${edrDetections.endpointId}, excluded.endpoint_id) ELSE ${edrDetections.endpointId} END`,
+        // A closed detection keeps its historical device; refreshDetectionDeviceLinks
+        // re-points open ones. Only fill a missing link here (same-endpoint rule as above).
+        breezeDeviceId: sql`CASE WHEN ${edrDetections.vendorEndpointId} IS NULL OR ${edrDetections.vendorEndpointId} = excluded.vendor_endpoint_id THEN COALESCE(${edrDetections.breezeDeviceId}, excluded.breeze_device_id) ELSE ${edrDetections.breezeDeviceId} END`,
+        updatedAt: sql`excluded.updated_at`,
+        // org_id / tenant_id / notified_severity / detached_at / last_site_id are
+        // DELIBERATELY absent: a live row never moves across orgs.
+      };
+      for (const field of unread) delete set[field];
       const written = await tx
         .insert(edrDetections)
         .values(batch)
@@ -533,36 +584,7 @@ export async function persistDetections(
           // (detached_at set) is invisible to this conflict target, so a
           // re-fetched detection after a remap inserts a fresh row.
           targetWhere: sql`${edrDetections.detachedAt} IS NULL`,
-          set: {
-            severity: sql`excluded.severity`,
-            vendorSeverity: sql`excluded.vendor_severity`,
-            status: sql`excluded.status`,
-            vendorStatus: sql`excluded.vendor_status`,
-            title: sql`excluded.title`,
-            category: sql`excluded.category`,
-            threatName: sql`excluded.threat_name`,
-            filePath: sql`excluded.file_path`,
-            processName: sql`excluded.process_name`,
-            mitreTechniques: sql`excluded.mitre_techniques`,
-            detectedAt: sql`excluded.detected_at`,
-            resolvedAt: sql`excluded.resolved_at`,
-            lastVendorUpdateAt: sql`excluded.last_vendor_update_at`,
-            details: sql`excluded.details`,
-            // STICKY attribution: a detection's vendor endpoint is fixed at its first non-null
-            // attribution. A later rename / name reuse can never re-bind it to another machine;
-            // a later value only fills a null. (No-op for GravityZone: its endpoint id never changes.)
-            vendorEndpointId: sql`COALESCE(${edrDetections.vendorEndpointId}, excluded.vendor_endpoint_id)`,
-            // endpoint_id / breeze_device_id may only be FILLED while they describe the SAME vendor endpoint the
-            // row keeps. If the stored vendor id differs from the incoming one (name reuse after a re-enrol), a
-            // NULLed link (endpoint row pruned -> FK SET NULL) must not be filled from the other machine.
-            endpointId: sql`CASE WHEN ${edrDetections.vendorEndpointId} IS NULL OR ${edrDetections.vendorEndpointId} = excluded.vendor_endpoint_id THEN COALESCE(${edrDetections.endpointId}, excluded.endpoint_id) ELSE ${edrDetections.endpointId} END`,
-            // A closed detection keeps its historical device; refreshDetectionDeviceLinks
-            // re-points open ones. Only fill a missing link here (same-endpoint rule as above).
-            breezeDeviceId: sql`CASE WHEN ${edrDetections.vendorEndpointId} IS NULL OR ${edrDetections.vendorEndpointId} = excluded.vendor_endpoint_id THEN COALESCE(${edrDetections.breezeDeviceId}, excluded.breeze_device_id) ELSE ${edrDetections.breezeDeviceId} END`,
-            updatedAt: sql`excluded.updated_at`,
-            // org_id / tenant_id / notified_severity / detached_at / last_site_id are
-            // DELIBERATELY absent: a live row never moves across orgs.
-          },
+          set,
           // Defence in depth: a conflict row owned by another tenant/org is skipped
           // (and counted below) rather than overwritten.
           setWhere: sql`${edrDetections.tenantId} = excluded.tenant_id AND ${edrDetections.orgId} = excluded.org_id`,
@@ -593,6 +615,25 @@ export async function persistDetections(
   }
 
   return { upserted, failedTenants, skipped };
+}
+
+/**
+ * Store the host the vendor lists now (`null` = rejected, or none) for tenants
+ * whose stored host differs. For the inventory run in which every tenant fetch
+ * failed: Phase 3 and its `upsertTenants` do not run then, but the detection
+ * stream and response actions call the STORED host and must not stay on an old one.
+ */
+export async function persistTenantHosts(
+  tx: EdrSyncTx,
+  moved: ReadonlyArray<{ tenantId: string; apiHost: string | null }>,
+  now: Date,
+): Promise<void> {
+  for (const { tenantId, apiHost } of moved) {
+    await tx
+      .update(edrTenants)
+      .set({ apiHost: clip(apiHost, 300), updatedAt: now })
+      .where(eq(edrTenants.id, tenantId));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -646,11 +687,12 @@ export async function loadOpenDetectionRefs(
 }
 
 /**
- * Phase 3 writer for the re-read. A narrow UPDATE: status/severity/resolution
- * fields only. It never moves org_id / tenant_id and never touches
+ * Phase 3 writer for the re-read. Narrow UPDATEs: status/severity/resolution
+ * fields only, and for a `closed` update status and resolution alone (the vendor
+ * gave no severity to write). It never moves org_id / tenant_id and never touches
  * `notified_severity`, so Phase 4 still sees an escalation. Rows the adapter was
- * asked about but omitted (the vendor no longer knows them) are NOT closed: they
- * only get `updated_at` bumped so they rotate to the back of the queue.
+ * asked about but omitted (their state could not be established) are NOT closed:
+ * they only get `updated_at` bumped so they rotate to the back of the queue.
  */
 export async function applyDetectionStatusUpdates(
   tx: EdrSyncTx,
@@ -665,8 +707,18 @@ export async function applyDetectionStatusUpdates(
 ): Promise<number> {
   let changed = 0;
   const updatedKeys = new Set(o.updates.map((u) => `${u.vendorKind}\u0000${u.vendorDetectionId}`));
+  const closed = o.updates.filter((u): u is EdrDetectionClosedUpdate => u.kind === 'closed');
+  const full = o.updates.filter((u): u is EdrDetectionFullUpdate => u.kind !== 'closed');
+  // Both statements write exactly the same rows: this tenant's live, still-open ones.
+  const liveOpenRow = sql`d.connection_id = ${o.connectionId}::uuid
+        AND d.tenant_id = ${o.tenantId}::uuid
+        AND d.org_id = ${o.orgId}::uuid
+        AND d.vendor_kind = v.vendor_kind
+        AND d.vendor_detection_id = v.vendor_detection_id
+        AND d.detached_at IS NULL
+        AND d.status IN ('open', 'in_progress', 'unknown')`;
 
-  for (const batch of chunk(o.updates, 200)) {
+  for (const batch of chunk(full, 200)) {
     const values = sql.join(
       batch.map((u) => sql`(
         ${u.vendorDetectionId.slice(0, 255)}::text, ${u.vendorKind}::text, ${u.status}::text, ${clip(u.vendorStatus, 64)}::text,
@@ -686,13 +738,28 @@ export async function applyDetectionStatusUpdates(
           last_vendor_update_at = v.last_vendor_update_at,
           updated_at = now()
       FROM (VALUES ${values}) AS v(vendor_detection_id, vendor_kind, status, vendor_status, severity, vendor_severity, resolved_at, last_vendor_update_at)
-      WHERE d.connection_id = ${o.connectionId}::uuid
-        AND d.tenant_id = ${o.tenantId}::uuid
-        AND d.org_id = ${o.orgId}::uuid
-        AND d.vendor_kind = v.vendor_kind
-        AND d.vendor_detection_id = v.vendor_detection_id
-        AND d.detached_at IS NULL
-        AND d.status IN ('open', 'in_progress', 'unknown')
+      WHERE ${liveOpenRow}
+      RETURNING d.id
+    `);
+    changed += (written as unknown as unknown[]).length;
+  }
+
+  for (const batch of chunk(closed, 200)) {
+    const values = sql.join(
+      batch.map((u) => sql`(
+        ${u.vendorDetectionId.slice(0, 255)}::text, ${u.vendorKind}::text, ${u.status}::text,
+        ${clip(u.vendorStatus, 64)}::text, ${u.resolvedAt.toISOString()}::timestamptz
+      )`),
+      sql`, `,
+    );
+    const written = await tx.execute(sql`
+      UPDATE edr_detections AS d
+      SET status = v.status,
+          vendor_status = v.vendor_status,
+          resolved_at = v.resolved_at,
+          updated_at = now()
+      FROM (VALUES ${values}) AS v(vendor_detection_id, vendor_kind, status, vendor_status, resolved_at)
+      WHERE ${liveOpenRow}
       RETURNING d.id
     `);
     changed += (written as unknown as unknown[]).length;

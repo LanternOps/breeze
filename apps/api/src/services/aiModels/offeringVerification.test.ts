@@ -152,6 +152,23 @@ describe('verifyConnectionOffering', () => {
     });
   });
 
+  it('the basic-stage grant carries the operator context-window override (#12455)', async () => {
+    h.offering = { ...h.offering!, contextWindowOverride: 32_768 };
+    const gw = await getModelGateway();
+    const grantSpy = vi.spyOn(gw, 'grant');
+    await verifyConnectionOffering({ offeringId: 'o1', partnerId: 'p1' });
+    const first = grantSpy.mock.calls[0]![0];
+    expect(first.purpose).toBe('verification');
+    expect(first.knownWindows).toEqual(new Map([['qwen', { window: 32_768, source: 'override' }]]));
+  });
+
+  it('the basic-stage grant carries no knownWindows when no window is known (#12455)', async () => {
+    const gw = await getModelGateway();
+    const grantSpy = vi.spyOn(gw, 'grant');
+    await verifyConnectionOffering({ offeringId: 'o1', partnerId: 'p1' });
+    expect(grantSpy.mock.calls[0]![0]).not.toHaveProperty('knownWindows');
+  });
+
   it('drives the harness through a loopback gateway grant with the placeholder key', async () => {
     await verifyConnectionOffering({ offeringId: 'o1', partnerId: 'p1' });
     const [input, transport] = h.harnessArgs!;
@@ -240,15 +257,17 @@ describe('verifyConnectionOffering', () => {
     expect(await verifyConnectionOffering({ offeringId: 'o1', partnerId: 'p1' })).toMatchObject({ state: 'verified', connectionChanged: false });
   });
 
-  it('fails → state failed, tools off, scrubbed ≤200-char summary; the resolver reads it as failed (no tools)', async () => {
-    h.harness = { ...PASS, passed: false, steps: [{ name: 'direct_tool_use', ok: false, detail: `no tool_use block ${'x'.repeat(500)}` }] };
+  it('fails → state failed, tools off, scrubbed summary that keeps a long upstream reason (#14453); the resolver reads it as failed (no tools)', async () => {
+    h.harness = { ...PASS, passed: false, steps: [{ name: 'direct_tool_use', ok: false, detail: `no tool_use block ${'x'.repeat(500)} ACTIONABLE_TAIL` }] };
     const r = await verifyConnectionOffering({ offeringId: 'o1', partnerId: 'p1' });
     expect(r.state).toBe('failed');
     const caps = writtenCaps();
     expect(caps.tool_use).toEqual({ supported: false });
     const summary = (caps.breeze_verification as { summary: string }).summary;
     expect(summary.startsWith('direct_tool_use: no tool_use block')).toBe(true);
-    expect(summary.length).toBeLessThanOrEqual(200);
+    expect(summary).toContain('ACTIONABLE_TAIL');
+    expect(summary.length).toBeGreaterThan(300);
+    expect(summary.length).toBeLessThanOrEqual(2500);
     const read = verifiedGatewayCapabilities(caps, FINGERPRINT);
     expect(read.state).toBe('failed');
     expect(read.capabilities.supportsTools).toBe(false);
@@ -286,7 +305,7 @@ describe('verifyConnectionOffering', () => {
       expect(text).not.toContain(childToken);
       expect(text).not.toContain(proxyToken);
     }
-    expect((r.record.summary ?? '').length).toBeLessThanOrEqual(200);
+    expect((r.record.summary ?? '').length).toBeLessThanOrEqual(2500);
 
     // Error text: a harness that throws with the key in its message (captured, not thrown).
     h.harnessImpl = async () => { throw new Error(`boom ${UPSTREAM_KEY}`); };

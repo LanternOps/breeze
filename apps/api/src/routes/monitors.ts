@@ -1,17 +1,25 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
-import { and, eq, like, desc, sql, gte, lte, or, isNull } from 'drizzle-orm';
-import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { and, eq, like, desc, sql, gte, lte, or, isNull, inArray } from 'drizzle-orm';
+import {
+  authMiddleware,
+  requireMfa,
+  requirePermission,
+  requireScope,
+  withAuthDbAccessContext,
+  type AuthContext as RequestAuthContext,
+} from '../middleware/auth';
 import { db } from '../db';
 import { networkMonitors, networkMonitorResults, networkMonitorAlertRules, discoveredAssets } from '../db/schema';
 import { isRedisAvailable } from '../services/redis';
-import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
+import { isOnline, sendIfConnected } from '../services/agentRouting';
 import { writeRouteAudit } from '../services/auditEvents';
 import { enqueueMonitorCheck } from '../jobs/monitorWorker';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { buildMonitorCommand } from '../services/monitorCommands';
 import { managedByMonitorResponse } from '../services/monitors/managedRowGuard';
+import { resolveSiteListFilter } from '../services/assetAccessScope';
 import { selectMonitorExecutor } from '../services/networkExecutorSelection';
 
 // --- Helpers ---
@@ -56,6 +64,8 @@ type AuthContext = {
  * #5291 W04 — `network_monitors.org_id` is nullable now (org XOR partner). A
  * partner-wide row owns no org, so it can carry no org-scoped discovered asset
  * and therefore no site; site gating for it is vacuously "no site".
+ *
+ * {@link monitorAtSiteCondition} is this rule as SQL. Change both together.
  */
 async function getMonitorSiteId(monitor: { orgId: string | null; assetId: string | null; siteId?: string | null }): Promise<string | null> {
   if (!monitor.orgId) return null;
@@ -67,6 +77,25 @@ async function getMonitorSiteId(monitor: { orgId: string | null; assetId: string
     .where(and(eq(discoveredAssets.id, monitor.assetId), eq(discoveredAssets.orgId, monitor.orgId)))
     .limit(1);
   return asset?.siteId ?? null;
+}
+
+/**
+ * `getMonitorSiteId(monitor) === siteId` as a WHERE fragment, for the list's
+ * `siteId` filter (#14512): the check's own site, else its asset's current
+ * site. Pinned to the site's organization, which leaves out partner-wide rows.
+ */
+function monitorAtSiteCondition({ siteId, orgId }: { siteId: string; orgId: string }) {
+  const assetsAtSite = db
+    .select({ id: discoveredAssets.id })
+    .from(discoveredAssets)
+    .where(and(eq(discoveredAssets.orgId, orgId), eq(discoveredAssets.siteId, siteId)));
+  return and(
+    eq(networkMonitors.orgId, orgId),
+    or(
+      eq(networkMonitors.siteId, siteId),
+      and(isNull(networkMonitors.siteId), inArray(networkMonitors.assetId, assetsAtSite)),
+    ),
+  )!;
 }
 
 async function hasMonitorSiteAccess(
@@ -207,6 +236,7 @@ const monitorTypes = ['icmp_ping', 'tcp_port', 'http_check', 'dns_check'] as con
 
 const listMonitorsSchema = z.object({
   orgId: z.string().guid().optional(),
+  siteId: z.string().guid().optional(),
   assetId: z.string().guid().optional(),
   monitorType: z.enum(monitorTypes).optional(),
   status: z.enum(['online', 'offline', 'degraded', 'unknown']).optional(),
@@ -260,6 +290,11 @@ monitorRoutes.get(
     const auth = c.get('auth');
     const query = c.req.valid('query');
 
+    const site = query.siteId
+      ? await resolveSiteListFilter(auth, c.get('permissions') as UserPermissions | undefined, query.siteId, query.orgId)
+      : null;
+    if (site && 'error' in site) return c.json({ error: site.error }, site.status);
+
     let inferredOrgId = query.orgId;
     if (!inferredOrgId && query.assetId) {
       const [asset] = await db
@@ -274,6 +309,10 @@ monitorRoutes.get(
       }
       inferredOrgId = asset.orgId;
     }
+    if (site) {
+      if (inferredOrgId && inferredOrgId !== site.orgId) return c.json({ error: 'Site not found' }, 404);
+      inferredOrgId = site.orgId;
+    }
 
     const orgResult = resolveOrgId(auth, inferredOrgId);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
@@ -281,6 +320,7 @@ monitorRoutes.get(
     const conditions: ReturnType<typeof eq>[] = [];
     const ownerCondition = monitorReadOwnerCondition(auth as AuthContext, orgResult.orgId);
     if (ownerCondition) conditions.push(ownerCondition);
+    if (site) conditions.push(monitorAtSiteCondition(site));
     if (query.includeRetired !== 'true') conditions.push(isNull(networkMonitors.retiredAt));
     if (query.assetId) conditions.push(eq(networkMonitors.assetId, query.assetId));
     if (query.monitorType) conditions.push(eq(networkMonitors.monitorType, query.monitorType));
@@ -531,6 +571,11 @@ monitorRoutes.post(
   }
 );
 
+// Self-managed DB context (middleware/selfManagedDbContextRoutes.ts): the
+// handler holds no request transaction, so its send can wait on the relay to
+// an agent connected to another API process (#13656 W2b). Each read runs in a
+// short context with the caller's exact scope; the online checks and the send
+// run outside any.
 monitorRoutes.post(
   '/:id/test',
   requireScope('organization', 'partner', 'system'),
@@ -538,45 +583,53 @@ monitorRoutes.post(
   requireMfa(),
   zValidator('param', monitorIdParamSchema),
   async (c) => {
-    const auth = c.get('auth') as AuthContext;
+    const auth = c.get('auth') as RequestAuthContext;
     const { id: monitorId } = c.req.valid('param');
-    const monitorResult = await requireMonitorAccess(auth, monitorId, c.get('permissions') as UserPermissions | undefined);
-    if ('error' in monitorResult) return c.json({ error: monitorResult.error }, monitorResult.status);
-    const monitor = monitorResult.monitor;
+    const permissions = c.get('permissions') as UserPermissions | undefined;
+    const noOnlineAgent = () => c.json({
+      data: { monitorId, status: 'failed', error: 'No online agent available', testedAt: new Date().toISOString() }
+    });
 
-    const agentId = await selectExecutionAgentForMonitor(monitor, c.get('permissions') as UserPermissions | undefined);
+    const picked = await withAuthDbAccessContext(auth, async () => {
+      const access = await requireMonitorAccess(auth, monitorId, permissions);
+      if ('error' in access) return { access } as const;
+      return { access, agentId: await selectExecutionAgentForMonitor(access.monitor, permissions) } as const;
+    });
+    if ('error' in picked.access) return c.json({ error: picked.access.error }, picked.access.status);
+    const { monitor } = picked.access;
+    const agentId = picked.agentId;
     if (agentId === 'SITE_ACCESS_DENIED') {
       return c.json({ error: 'Access to this site denied' }, 403);
     }
-    if (!agentId || !isAgentConnected(agentId)) {
-      return c.json({
-        data: { monitorId, status: 'failed', error: 'No online agent available', testedAt: new Date().toISOString() }
-      });
-    }
+    if (!agentId || !(await isOnline(agentId))) return noOnlineAgent();
 
     // Re-read access and pin the selected executor: a move, revocation or
     // disconnect during selection must not send a probe using stale scope.
-    const current = await requireMonitorAccess(auth, monitorId, c.get('permissions') as UserPermissions | undefined);
-    if ('error' in current) return c.json({ error: current.error }, current.status);
-    const eligible = await selectExecutionAgentForMonitor(current.monitor, c.get('permissions') as UserPermissions | undefined, agentId);
-    if (eligible === 'SITE_ACCESS_DENIED') return c.json({ error: 'Access to this site denied' }, 403);
-    if (current.monitor.orgId !== monitor.orgId || eligible !== agentId || !isAgentConnected(agentId)) {
-      return c.json({
-        data: { monitorId, status: 'failed', error: 'No online agent available', testedAt: new Date().toISOString() }
-      });
-    }
-    const command = buildMonitorCommand(current.monitor);
-    const sent = sendCommandToAgent(agentId, command);
+    const current = await withAuthDbAccessContext(auth, async () => {
+      const access = await requireMonitorAccess(auth, monitorId, permissions);
+      if ('error' in access) return { access } as const;
+      return { access, eligible: await selectExecutionAgentForMonitor(access.monitor, permissions, agentId) } as const;
+    });
+    if ('error' in current.access) return c.json({ error: current.access.error }, current.access.status);
+    if (current.eligible === 'SITE_ACCESS_DENIED') return c.json({ error: 'Access to this site denied' }, 403);
+    if (current.access.monitor.orgId !== monitor.orgId || current.eligible !== agentId) return noOnlineAgent();
+    const result = await sendIfConnected(agentId, buildMonitorCommand(current.access.monitor));
+    if (result === 'not_connected') return noOnlineAgent();
 
+    // `uncertain` (the relay could not confirm the write): never reported as
+    // queued. The caller gets the answer it gets for an agent that is not
+    // connected; the audit row records the attempt.
+    const sent = result === 'delivered';
     writeRouteAudit(c, {
       orgId: monitor.orgId,
       action: 'monitor.test',
       resourceType: 'network_monitor',
       resourceId: monitor.id,
       resourceName: monitor.name,
-      details: { queued: sent },
+      details: result === 'uncertain' ? { queued: false, delivery: 'unconfirmed' } : { queued: sent },
       result: sent ? 'success' : 'failure'
     });
+    if (result === 'uncertain') return noOnlineAgent();
 
     return c.json({
       data: {

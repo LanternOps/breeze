@@ -49,7 +49,13 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { wispActivityQuerySchema, wispTimelineQuerySchema } from '@breeze/shared';
+import {
+  ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  toAssessmentAutonomyLevel,
+  type AssessmentAutonomyLevel,
+  wispActivityQuerySchema,
+  wispTimelineQuerySchema,
+} from '@breeze/shared';
 import { aiArtifactCaptureEnabled } from '../config/env';
 import { db } from '../db';
 import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
@@ -66,7 +72,7 @@ import { captureException } from '../services/sentry';
 import { currentActivity, InvalidActivityCursorError, listActivity, type CurrentActivity } from '../services/wisp/activity';
 import { spendSummary } from '../services/wisp/budget';
 import { assertWithinCeiling, CeilingViolationError, GrantInactiveError, resolveGrantCeiling, type GrantCeiling } from '../services/wisp/grantAuthority';
-import { getActiveGrantForUser, wideningAvailable, type WispGrantStatus } from '../services/wisp/grants';
+import { assessmentAutonomySelectable, getActiveGrantForUser, wideningAvailable, type WispGrantStatus } from '../services/wisp/grants';
 import { firstLookPostTimes, firstLookStateFrom } from '../services/wisp/threadPosts';
 import {
   THREAD_ATTACHMENT_MAX_BYTES,
@@ -168,7 +174,10 @@ export type OwnThread = {
     pausedReason: string | null;
     unattendedReads: boolean;
     unattendedReadsPinned: boolean;
+    unattendedEventLogs: boolean;
     summaryRefine: boolean;
+    /** #12956: the live assessment autonomy level. */
+    assessmentAutonomy: AssessmentAutonomyLevel;
   };
 };
 
@@ -199,7 +208,9 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
         grantPausedReason: wispGrants.pausedReason,
         grantUnattendedReads: wispGrants.unattendedReads,
         grantUnattendedReadsPinned: sql<boolean>`EXISTS (SELECT 1 FROM wisp_grant_revisions r WHERE r.id = ${wispGrants.currentRevisionId} AND r.ceiling_snapshot->>'unattendedReads' = 'true')`,
+        grantUnattendedEventLogsPinned: sql<boolean>`EXISTS (SELECT 1 FROM wisp_grant_revisions r WHERE r.id = ${wispGrants.currentRevisionId} AND r.ceiling_snapshot->>'unattendedEventLogs' = 'true')`,
         grantSummaryRefine: wispGrants.summaryRefine,
+        grantAssessmentAutonomy: wispGrants.assessmentAutonomy,
       })
       .from(wispThreads)
       .innerJoin(wispGrants, and(eq(wispGrants.id, wispThreads.grantId), eq(wispGrants.partnerId, wispThreads.partnerId)))
@@ -234,7 +245,10 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
       pausedReason: row.grantPausedReason ?? null,
       unattendedReads: row.grantUnattendedReads === true && row.grantUnattendedReadsPinned === true,
       unattendedReadsPinned: row.grantUnattendedReadsPinned === true,
+      unattendedEventLogs: row.grantUnattendedReads === true && row.grantUnattendedReadsPinned === true && row.grantUnattendedEventLogsPinned === true,
       summaryRefine: row.grantSummaryRefine === true,
+      // The CHECK names the four levels; anything else reads as the lowest.
+      assessmentAutonomy: toAssessmentAutonomyLevel(row.grantAssessmentAutonomy),
     },
   };
 }
@@ -297,6 +311,8 @@ export const ceilingRefusal = (c: Context, reason: 'inactive' | 'corrupt') =>
 
 export type GrantForPayload = {
   id: string;
+  /** #12956 W03b (B11, B30): the selectable levels follow the grantor's live reach. */
+  grantorUserId: string;
   status: WispGrantStatus;
   orgId: string | null;
   expiresAt: Date;
@@ -306,7 +322,9 @@ export type GrantForPayload = {
   pausedReason: string | null;
   unattendedReads: boolean;
   unattendedReadsPinned: boolean;
+  unattendedEventLogs: boolean;
   summaryRefine: boolean;
+  assessmentAutonomy: AssessmentAutonomyLevel;
 };
 
 /** GET / and GET /:id return the same members. */
@@ -317,6 +335,8 @@ export async function threadPayload(partnerId: string, thread: WispThread, grant
     spendSummary(grant.id),
     firstLookPostTimes(thread.id),
   ]);
+  // #12956 W03b (B11): the same helper as the grants route's DTO, so the two cannot diverge.
+  const selectable = (await assessmentAutonomySelectable([{ ...grant, partnerId }])).get(grant.id) ?? [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS];
   return {
     thread: threadDto(thread),
     focusOrgName,
@@ -337,7 +357,12 @@ export async function threadPayload(partnerId: string, thread: WispThread, grant
       pausedReason: grant.pausedReason,
       unattendedReads: grant.unattendedReads === true,
       unattendedReadsPinned: grant.unattendedReadsPinned === true,
+      unattendedEventLogs: grant.unattendedEventLogs === true,
       summaryRefine: grant.summaryRefine === true,
+      // #12956: the live level.
+      assessmentAutonomy: grant.assessmentAutonomy,
+      // #12956 W03b: the levels the grantor may choose now (Act within policy only while available).
+      assessmentAutonomySelectable: selectable,
     },
     wideningAvailable: widening,
     // #11145: the chat surfaces have no timeline to read, so they learn it here.
@@ -381,7 +406,8 @@ wispThreadRoutes.get('/', zValidator('query', threadQuery), async (c) => {
 wispThreadRoutes.get('/:id', async (c) => {
   const own = await loadOwnThread(c);
   if (!own) return c.json(NOT_FOUND, 404);
-  return c.json({ data: await threadPayload(partnerIdOf(authOf(c)), own.thread, { ...own.grant }) });
+  // loadOwnThread only answers the caller's own thread: its grantor is the caller.
+  return c.json({ data: await threadPayload(partnerIdOf(authOf(c)), own.thread, { ...own.grant, grantorUserId: authOf(c).user.id }) });
 });
 
 /** The live line names an org: show it only while that org is still inside the grant's live ceiling. */

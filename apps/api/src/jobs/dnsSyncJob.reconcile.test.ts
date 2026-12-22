@@ -47,12 +47,19 @@ const AFTER = '2026-10-02T00:00:00.000Z'; // added after last sync
 function setup(
   type: 'blocklist' | 'allowlist',
   domains: Array<string | { domain: string; addedAt: string }>,
-  lastSynced: Date | null = null
+  lastSynced: Date | null = null,
+  pendingRemovals: string[] = []
 ) {
   mockDb.select.mockReturnValue(
     selectReturning([
       {
-        policy: { id: 'pol-1', type, domains: domains.map((d) => (typeof d === 'string' ? { domain: d } : d)), lastSynced },
+        policy: {
+          id: 'pol-1',
+          type,
+          domains: domains.map((d) => (typeof d === 'string' ? { domain: d } : d)),
+          lastSynced,
+          pendingRemovals: pendingRemovals.map((domain) => ({ domain, removedAt: BEFORE })),
+        },
         integration: { id: 'int-1', orgId: 'org-1', provider: 'pihole', apiKey: 'k', apiSecret: 's', config: {} },
       },
     ]),
@@ -94,13 +101,13 @@ describe('processPolicySync reconcile (#8404)', () => {
     expect(setCalls.some((p) => p.syncStatus === 'synced')).toBe(true);
   });
 
-  it('still honours removals from the delta and never removes a domain still in the policy', async () => {
-    const provider = setup('allowlist', ['keep.example']);
+  it('honours recorded removals and never removes a domain still in the policy', async () => {
+    const provider = setup('allowlist', ['keep.example'], null, ['gone.example', 'keep.example']);
 
     const res = await processPolicySync({
       type: 'sync-policy',
       policyId: 'pol-1',
-      operations: { add: [], remove: ['gone.example', 'keep.example'] },
+      operations: { add: [] },
     });
 
     expect(provider.addAllowlistDomain.mock.calls.map((c) => c[0])).toEqual(['keep.example']);
@@ -120,12 +127,12 @@ describe('processPolicySync reconcile (#8404)', () => {
     expect(provider.addBlocklistDomain.mock.calls.map((c) => c[0])).toEqual(['a.example']);
   });
   it('normalizes the removal filter (case/whitespace) so an in-policy domain is never removed', async () => {
-    const provider = setup('blocklist', ['keep.example']);
+    const provider = setup('blocklist', ['keep.example'], null, ['KEEP.Example ']);
 
     await processPolicySync({
       type: 'sync-policy',
       policyId: 'pol-1',
-      operations: { add: [], remove: ['KEEP.Example '] },
+      operations: { add: [] },
     });
 
     expect(provider.removeBlocklistDomain).not.toHaveBeenCalled();

@@ -15,12 +15,13 @@ import type { TicketDetail, TicketSummary } from './ticketConfig';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector?: (s: { user: { id: string; name: string; permissions: unknown[] } }) => unknown) => {
       const s = { user: { id: 'user-1', name: 'Test Agent', permissions: [] } };
       return selector ? selector(s) : s;
     },
-    { getState: () => ({ user: { id: 'user-1', name: 'Test Agent', permissions: [] } }) },
+    { subscribe: vi.fn(), getState: () => ({ user: { id: 'user-1', name: 'Test Agent', permissions: [] } }) },
   ),
 }));
 vi.mock('../../lib/authScope', () => ({

@@ -26,6 +26,8 @@ import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '.
 import { commandResultHandlers } from '../../services/commandResultHandlers';
 import { dispatchOemUpdateRun, type OemDispatchInput } from '../../services/oemUpdates/dispatch';
 import { applyOemUpdateResult, applyOemUpdateVerification } from '../../services/oemUpdates/results';
+import { settleRebootWhenFinished } from '../../services/oemUpdates/rebootWhenFinished';
+import { parseStoredOemResult } from '../../services/oemUpdates/storedResult';
 import { runOemUpdatesTick } from '../../jobs/oemUpdatesWorker';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -130,6 +132,37 @@ describe('vendor update seam against real PostgreSQL', () => {
       occurrenceKey: '2027-01',
       returnDeadlineAt: null,
     });
+  });
+
+  // #12266: a Run Now must not use up the night's scheduled attempt, nor erase one.
+  runDb('only a scheduled dispatch records the scheduled attempt; a later Run Now leaves it as it was', async () => {
+    const { org, deviceId } = await seed();
+
+    const scheduled = await dispatchOemUpdateRun(runInput(deviceId, org.id, { trigger: 'scheduled', occurrenceKey: '2027-01' }));
+    expect(scheduled.ok).toBe(true);
+    const afterScheduled = await statusRow(deviceId);
+    expect(afterScheduled!.lastScheduledAttemptAt).toBeInstanceOf(Date);
+    expect(afterScheduled!.lastScheduledAttemptAt!.getTime()).toBe(afterScheduled!.lastAttemptAt!.getTime());
+
+    // Settle it so the seam allows the next run.
+    await withSystemDbAccessContext(() => db.update(deviceCommands)
+      .set({ status: 'completed', completedAt: new Date() })
+      .where(eq(deviceCommands.id, (scheduled as { commandId: string }).commandId)));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const runNow = await dispatchOemUpdateRun(runInput(deviceId, org.id));
+    expect(runNow.ok).toBe(true);
+    const afterRunNow = await statusRow(deviceId);
+    expect(afterRunNow!.lastAttemptAt!.getTime()).toBeGreaterThan(afterScheduled!.lastAttemptAt!.getTime());
+    expect(afterRunNow!.lastScheduledAttemptAt!.getTime()).toBe(afterScheduled!.lastScheduledAttemptAt!.getTime());
+  });
+
+  runDb('a Run Now on a device that never had a scheduled run records no scheduled attempt', async () => {
+    const { org, deviceId } = await seed();
+    await expect(dispatchOemUpdateRun(runInput(deviceId, org.id))).resolves.toMatchObject({ ok: true });
+    const status = await statusRow(deviceId);
+    expect(status!.lastAttemptAt).toBeInstanceOf(Date);
+    expect(status!.lastScheduledAttemptAt).toBeNull();
   });
 
   runDb('refuses at the seam with the flag off, and queues nothing', async () => {
@@ -402,6 +435,39 @@ describe('vendor update seam against real PostgreSQL', () => {
     expect(status!.rebootPendingSince).toBeInstanceOf(Date);
   });
 
+  // #14713: the Dell tool restarted the device before its result, or a heartbeat, came in.
+  runDb('a Run now that wants a restart is settled by the next heartbeat: the device has already restarted', async () => {
+    const { org, deviceId } = await seed();
+    const MINUTE = 60_000;
+    const now = Date.now();
+    const res = await dispatchOemUpdateRun(runInput(deviceId, org.id));
+    const commandId = res.ok ? res.commandId : '';
+    const startedAt = new Date(now - 40 * MINUTE);
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', createdAt: new Date(startedAt.getTime() - 1_000), executedAt: startedAt, completedAt: new Date(now - 3 * MINUTE) })
+      .where(eq(deviceCommands.id, commandId));
+    await getTestDb().update(deviceOemUpdateStatus)
+      .set({ lastOutcome: 'success_reboot_required', rebootRequired: true, rebootPendingSince: startedAt })
+      .where(eq(deviceOemUpdateStatus.deviceId, deviceId));
+    const seen = (lastSeenAt: number, uptimeSeconds: number, heartbeatAt: number) => getTestDb().update(devices).set({
+      lastSeenAt: new Date(lastSeenAt),
+      uptimeSeconds,
+      batteryStatus: { present: false, reportedAt: new Date(heartbeatAt + 40).toISOString() },
+    }).where(eq(devices.id, deviceId));
+    const run = { commandId, deviceId, orgId: org.id };
+
+    await seen(now - 4 * MINUTE, 30 * 24 * 60 * 60, now - 12 * MINUTE);
+    await expect(settleRebootWhenFinished(run)).resolves.toBe('no_heartbeat_yet');
+    expect((await statusRow(deviceId))!.rebootPendingSince).toEqual(startedAt);
+
+    await seen(now, 5 * 60, now);
+    await expect(settleRebootWhenFinished(run)).resolves.toBe('settled');
+    expect(await statusRow(deviceId)).toMatchObject({ rebootRequired: false, rebootPendingSince: null });
+    const reboots = await withSystemDbAccessContext(() => db.select({ id: deviceCommands.id }).from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'schedule_reboot'))));
+    expect(reboots).toEqual([]);
+  });
+
   runDb('a second BIOS run blocked by the reboot the first still owes leaves the monitor armed', async () => {
     const { org, deviceId } = await seed();
     const first = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
@@ -511,6 +577,90 @@ describe('vendor update seam against real PostgreSQL', () => {
     await applyOemUpdateVerification({ deviceId, verification: { commandId, bitlockerAfter: 'on', biosVersionAfter: '1.21.0' } });
     const [resolved] = await getTestDb().select().from(alerts).where(eq(alerts.deviceId, deviceId));
     expect(resolved!.status).toBe('resolved');
+  });
+
+  // #14541 items 5 and 9: the lab BIOS run's report came after a later run became
+  // current, and the BIOS version had not changed.
+  runDb('verification for the BIOS run after a later run became current, with the BIOS unchanged', async () => {
+    const { org, deviceId } = await seed();
+    await getTestDb().update(deviceHardware).set({ model: 'OptiPlex 7060' }).where(eq(deviceHardware.deviceId, deviceId));
+    const biosRun = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
+    const biosCommandId = biosRun.ok ? biosRun.commandId : '';
+    const biosResult = {
+      lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+      rebootRequired: true, shutdownRequired: false, skippedCategories: [], takeover: 'not_attempted',
+      items: [{ title: 'Dell OptiPlex 7060 System BIOS', category: 'bios', version: '1.32.0', result: 'installed' }],
+    };
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', result: { status: 'completed', exitCode: 0, stdout: JSON.stringify(biosResult) } })
+      .where(eq(deviceCommands.id, biosCommandId));
+    await applyOemUpdateResult({ commandId: biosCommandId, deviceId, result: biosResult });
+
+    // A later driver-only run becomes current before the restart.
+    const laterRun = await dispatchOemUpdateRun(runInput(deviceId, org.id));
+    expect(laterRun.ok).toBe(true);
+    const laterCommandId = laterRun.ok ? laterRun.commandId : '';
+
+    await expect(applyOemUpdateVerification({
+      deviceId,
+      verification: { commandId: biosCommandId, bitlockerAfter: 'on', biosVersionAfter: '1.20.0' },
+    })).resolves.toBe(true);
+    const after = await statusRow(deviceId);
+    expect(after).toMatchObject({
+      lastCommandId: laterCommandId,
+      bitlockerAfter: 'on',
+      biosVersionBefore: '1.20.0',
+      biosVersionAfter: '1.20.0',
+      returnDeadlineAt: null,
+    });
+    const [stored] = await getTestDb().select({ result: deviceCommands.result }).from(deviceCommands)
+      .where(eq(deviceCommands.id, biosCommandId));
+    // Read back the way the history does.
+    const rewritten = parseStoredOemResult(stored!.result);
+    expect(rewritten).toMatchObject({ outcome: 'failed', errorCode: 'bios_unchanged_needs_display' });
+    expect(rewritten!.items[0]!.result).toBe('failed');
+    // The status row belongs to the later run: the rewrite does not reach it.
+    expect(after!.lastOutcome).toBe('success_reboot_required');
+    expect(after!.lastErrorCode).toBeNull();
+  });
+
+  runDb('an unchanged BIOS on the current run fails the run on the status row too', async () => {
+    const { org, deviceId } = await seed();
+    const biosRun = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
+    const commandId = biosRun.ok ? biosRun.commandId : '';
+    const result = {
+      lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+      rebootRequired: true, shutdownRequired: false, skippedCategories: [], takeover: 'not_attempted',
+      items: [{ title: 'Dell Latitude 7420 System BIOS', category: 'bios', version: '1.21.0', result: 'installed' }],
+    };
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', result: { status: 'completed', exitCode: 0, stdout: JSON.stringify(result) } })
+      .where(eq(deviceCommands.id, commandId));
+    await applyOemUpdateResult({ commandId, deviceId, result });
+    await expect(applyOemUpdateVerification({
+      deviceId,
+      verification: { commandId, bitlockerAfter: 'on', biosVersionAfter: '1.20.0' },
+    })).resolves.toBe(true);
+    expect(await statusRow(deviceId)).toMatchObject({
+      lastOutcome: 'failed', lastErrorCode: 'bios_unchanged_after_restart', installedCount: 0, failedCount: 1,
+      returnDeadlineAt: null, rebootRequired: false,
+    });
+  });
+
+  runDb('verification for an older BIOS run is ignored once a newer BIOS run owns the monitor', async () => {
+    const { org, deviceId } = await seed();
+    const first = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
+    const firstId = first.ok ? first.commandId : '';
+    await getTestDb().update(deviceCommands).set({ status: 'completed' }).where(eq(deviceCommands.id, firstId));
+    const second = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['firmware'] }));
+    expect(second.ok).toBe(true);
+    await expect(applyOemUpdateVerification({
+      deviceId,
+      verification: { commandId: firstId, bitlockerAfter: 'on', biosVersionAfter: '1.21.0' },
+    })).resolves.toBe(false);
+    const after = await statusRow(deviceId);
+    expect(after!.biosVersionAfter).toBeNull();
+    expect(after!.returnDeadlineAt).toBeInstanceOf(Date);
   });
 
   runDb('concurrent first fire of a vendor update alert leaves one rule', async () => {

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 // ---------------------------------------------------------------------------
 // #1896 — patchSchedulerWorker.scanAndCreateJobs must NOT run the whole scan
@@ -17,6 +19,12 @@ const maintenanceDepths: number[] = [];
 let contextOpenCount = 0;
 let maxDepth = 0;
 let selectResults: unknown[][] = [];
+// What the patch_jobs insert returns: the new row, or none when the occurrence
+// key already holds a job (ON CONFLICT DO NOTHING).
+let insertReturns: unknown[] = [{ id: 'job-1' }];
+const insertChains: Array<Record<string, ReturnType<typeof vi.fn>>> = [];
+// Statements the scheduler sends through db.execute (the occurrence insert).
+const executedStatements: unknown[] = [];
 
 function chain(result: unknown) {
   const c: Record<string, unknown> = {};
@@ -39,7 +47,14 @@ vi.mock('../db', () => ({
     }),
     insert: vi.fn(() => {
       dbCallDepths.push(contextDepth);
-      return chain([{ id: 'job-1' }]);
+      const c = chain(insertReturns);
+      insertChains.push(c as Record<string, ReturnType<typeof vi.fn>>);
+      return c;
+    }),
+    execute: vi.fn(async (statement: unknown) => {
+      dbCallDepths.push(contextDepth);
+      executedStatements.push(statement);
+      return insertReturns;
     }),
     update: vi.fn(() => {
       dbCallDepths.push(contextDepth);
@@ -156,10 +171,67 @@ describe('patchSchedulerWorker.scanAndCreateJobs — DB context boundaries (#189
     winnerDepths.length = 0;
     winnerFor = () => null;
     selectResults = [];
+    insertReturns = [{ id: 'job-1' }];
+    insertChains.length = 0;
+    executedStatements.length = 0;
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  // Two scans in different processes can both pass the existence read for the
+  // same due occurrence. The occurrence key is unique in the database over
+  // rows the scheduler marks: the insert that loses does nothing, and the scan
+  // neither counts nor enqueues it. These cases run the scheduler itself and
+  // read the statement it sends.
+  function occurrenceInsert(): { sql: string; params: unknown[] } {
+    const inserts = executedStatements
+      .map((statement) => new PgDialect().sqlToQuery(statement as SQL))
+      .filter((q) => /insert into patch_jobs/i.test(q.sql));
+    expect(inserts).toHaveLength(1);
+    const text = inserts[0]!.sql.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').toLowerCase();
+    return { sql: text, params: inserts[0]!.params };
+  }
+
+  it('marks the occurrence job so the occurrence index covers it', async () => {
+    selectResults = dueOnePolicyOneDevice();
+
+    const result = await scanAndCreateJobs();
+
+    expect(result.created).toBe(1);
+    const targets = occurrenceInsert().params
+      .filter((p): p is string => typeof p === 'string' && p.startsWith('{'))
+      .map((p) => JSON.parse(p) as Record<string, unknown>)
+      .find((t) => 'scheduleOccurrenceKey' in t);
+    expect(targets).toMatchObject({
+      resolvedTimezone: 'UTC',
+      scheduleOccurrenceKey: '2026-06-25T02:00',
+      scheduleOccurrenceUnique: true,
+    });
+    expect(result.enqueueJobIds).toEqual(['job-1']);
+  });
+
+  it('does nothing only on a conflict of the occurrence index, named as the conflict target', async () => {
+    selectResults = dueOnePolicyOneDevice();
+
+    await scanAndCreateJobs();
+
+    expect(occurrenceInsert().sql).toContain(
+      ("on conflict (org_id, config_policy_id, (targets->>'resolvedTimezone'), (targets->>'scheduleOccurrenceKey')) " +
+        "where (targets->>'scheduleOccurrenceUnique') = 'true' do nothing").toLowerCase(),
+    );
+  });
+
+  it('creates and enqueues nothing when another scan already created the occurrence job', async () => {
+    selectResults = dueOnePolicyOneDevice();
+    insertReturns = [];
+
+    const result = await scanAndCreateJobs();
+
+    occurrenceInsert();
+    expect(result.created).toBe(0);
+    expect(result.enqueueJobIds).toEqual([]);
   });
 
   it('runs each DB op (incl. per-device maintenance check) in its own short context — no single context spans the scan', async () => {

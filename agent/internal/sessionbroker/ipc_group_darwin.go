@@ -84,16 +84,21 @@ func EnsureIPCGroup() error {
 // dscl's exit status, so a caller that sees a nil error knows the user really
 // is a member.
 func EnsureIPCGroupMember(username string) (bool, error) {
+	outcome, err := ensureIPCGroupMemberOutcome(username)
+	return outcome.Added, err
+}
+
+// ensureIPCGroupMemberOutcome is EnsureIPCGroupMember with the whole outcome.
+func ensureIPCGroupMemberOutcome(username string) (groupMemberOutcome, error) {
 	outcome, err := ensureGroupMemberViaDscl(runDscl, IPCGroupName, username)
-	if outcome.ReadErr != nil {
-		// Logged rather than swallowed because this branch cannot tell the benign
-		// "freshly created group has no GroupMembership key yet" case apart from a
-		// real read failure (wedged opendirectoryd, a directory-bound node, a
-		// permissions problem). In the benign case it fires at most once per host
-		// — the append gives the group a member, so every later read succeeds — so
-		// a line that keeps recurring is itself the signal something is wrong.
-		log.Warn("could not read IPC group membership; assuming the group is empty and appending",
+	if outcome.PriorUnknown {
+		// A real read failure (wedged opendirectoryd, a directory-bound node, a
+		// permissions problem); dscl's "No such key" answer for a group with no
+		// members is not one. Nothing was appended: an addition made without
+		// knowing the prior membership could never be recorded or removed. A
+		// later pass whose read succeeds adds the account.
+		log.Warn("could not read IPC group membership; not adding the account this pass",
 			"group", IPCGroupName, "user", username, "error", outcome.ReadErr.Error())
 	}
-	return outcome.Added, err
+	return outcome, err
 }

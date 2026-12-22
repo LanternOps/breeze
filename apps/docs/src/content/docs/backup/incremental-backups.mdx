@@ -66,12 +66,25 @@ A run also starts a new chain after the agent on the device is re-enrolled, beca
 
 When a run is interrupted, the device keeps a checkpoint journal of the files it has already uploaded. The next run continues the same backup: it checks that each recorded file is unchanged and still stored correctly, then uploads only what is left. A journal is used for up to 7 days after the interrupted run started. After that, the backup starts over.
 
+A run that follows an interrupted run can wait before it uploads anything, until the interrupted run can no longer write to the same backup, which can take several minutes. While it waits, the job list, the job details and the device's **Backup** tab show **Waiting for the interrupted run to be released** and about how long until it starts, instead of a running job at 0 bytes. The message goes away once the time passes or data starts to move.
+
 A failed run leaves the objects it uploaded in the bucket so that a later run can continue from them. A run that is stopped without a journal, or that ends with no files, deletes what it uploaded.
 
 Breeze's storage cleanup is the only process that deletes backup objects, and it waits before doing so:
 
 - An object that no backup points to is deleted once it is more than 48 hours old.
 - The objects of an unfinished run are kept until the newest of them is 9 days old, which is longer than a journal can be resumed.
+
+## Working files on the device (v0.133.0)
+
+From agent 0.133.0, a file backup writes its list of files to working files on the device's disk as it goes, instead of holding the whole list in memory. This is on by default and uses much less memory on computers with millions of files.
+
+The working files go in a `.breeze-file-spool` folder inside the folder that holds the checkpoint journal: the directory set as `backup_staging_dir` in the agent's `agent.yaml`, or, when that is not set, a private folder of the backup component. They are removed when the run ends. How much space a run needs is estimated from the number of files in the backup it builds on and the size of any checkpoint journal, plus a reserve of 2% of the volume or 1 GiB, whichever is smaller.
+
+- **Not enough space, or the folder cannot be used, before the run starts.** The run falls back to the old in-memory method and the agent logs the warning `backup workspace unavailable, using in-memory backup pass`. The backup still runs.
+- **The disk fills during the run.** The run does not switch methods part-way. It fails with a message starting `disk_full:` that names the folder, and says that nothing was published and the next run resumes. Free space on that volume so the next run can reuse the checkpoint journal. If you point `backup_staging_dir` at another directory, the agent looks for the journal there and may start over.
+
+To return one computer to the old in-memory method, set the environment variable `BREEZE_BACKUP_FILE_PASS=inmemory` in the environment the backup helper runs in. The agent logs which method each run used (`selected backup file pass`).
 
 ## Reading a job's Uploaded and Reused numbers
 

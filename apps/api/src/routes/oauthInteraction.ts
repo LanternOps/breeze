@@ -2,19 +2,28 @@ import { Hono } from 'hono';
 import { isCimdClientId } from '../oauth/cimdHosts';
 import { isLoopbackRedirectHost } from '../oauth/redirectUriPolicy';
 import { HTTPException } from 'hono/http-exception';
+import { errors as oidcErrors } from 'oidc-provider';
 import type { HttpBindings } from '@hono/node-server';
 import { and, eq } from 'drizzle-orm';
-import { mcpDomainsInputSchema, normalizeMcpDomainsInput, type McpGrantableDomain } from '@breeze/shared';
+import {
+  mcpDomainsInputSchema,
+  mcpToolListModeInputSchema,
+  normalizeMcpDomainsInput,
+  type McpGrantableDomain,
+  type McpToolListMode,
+} from '@breeze/shared';
 import { getProvider } from '../oauth/provider';
 import { setGrantBreezeMeta } from '../oauth/adapter';
 import { isAcceptedResourceIndicator } from '../oauth/resourceIndicators';
 import { computeEffectiveMcpScopes } from '../oauth/effectiveScopes';
-import { authMiddleware } from '../middleware/auth';
+import { authMiddleware, hasSatisfiedMfa, requireMfa } from '../middleware/auth';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { oauthClients, oauthClientPartnerGrants, partners, partnerUsers, users } from '../db/schema';
 import { BILLING_URL, MCP_OAUTH_ENABLED, OAUTH_ISSUER } from '../config/env';
-import { ERROR_IDS, logOauthError } from '../oauth/log';
+import { ERROR_IDS, logOauthError, logOauthInfo } from '../oauth/log';
 import { writeRouteAudit } from '../services/auditEvents';
+import { getPriorConnectionToolListModes } from '../services/mcpConnectionToolListMode';
+import { effectiveMcpToolListMode, mcpToolListDefault } from '../services/mcpToolListMode';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,17 +32,72 @@ const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
 
 export const oauthInteractionRoutes = new Hono<{ Bindings: HttpBindings }>();
 
-async function interactionDetails(provider: Awaited<ReturnType<typeof getProvider>>, _c: any, uid: string) {
-  // Use Interaction.find(uid) directly with the UID from the URL path
-  // instead of provider.interactionDetails(req, res), which reads UID from
-  // the `_interaction` cookie. Why: a single OAuth flow can have multiple
-  // sequential prompts (e.g. login then consent). Each time the provider
-  // resumes the flow it sets a NEW _interaction cookie with the new UID,
-  // but the browser may still hold the old cookie when it loads the new
-  // consent page (timing/race) — so cookie UID and URL UID can disagree.
-  // The URL UID is authoritative, the dashboard JWT (authMiddleware) gates
-  // who can call this endpoint, and the UID is a 21-char URL-safe random
-  // string with a 1-hour TTL — same security surface as the cookie.
+export const INTERACTION_NOT_IN_THIS_BROWSER_CODE = 'interaction_not_in_this_browser';
+/**
+ * One message for every refusal below. The server cannot tell an older
+ * request that a newer one in the same browser replaced (the provider keeps
+ * one interaction cookie per browser) from a request another browser
+ * started, and the text must not say anything about another user's request,
+ * so it names each possible cause instead of guessing one.
+ */
+export const INTERACTION_NOT_IN_THIS_BROWSER_MESSAGE =
+  "This authorization request can't be completed in this browser. It was started in another browser, " +
+  'was replaced by a newer request started in this browser, or the session it was started in has ended ' +
+  'or changed. Start the connection again from this browser.';
+
+/** 403 with a `code` the consent page translates. */
+export class InteractionNotInThisBrowserError extends HTTPException {
+  readonly code = INTERACTION_NOT_IN_THIS_BROWSER_CODE;
+
+  constructor() {
+    super(403, { message: INTERACTION_NOT_IN_THIS_BROWSER_MESSAGE });
+    this.name = 'InteractionNotInThisBrowserError';
+  }
+
+  // A fresh JSON Response per call, so the code survives on an app without
+  // the shared error handler too.
+  override getResponse(): Response {
+    return Response.json({ error: this.message, message: this.message, code: this.code }, { status: 403 });
+  }
+}
+
+function refuseThisBrowser(uid: string, reason: string): never {
+  logOauthInfo({
+    errorId: ERROR_IDS.OAUTH_INTERACTION_BROWSER_REFUSED,
+    message: 'Consent request refused: not the browser that started it',
+    context: { uid, reason },
+  });
+  throw new InteractionNotInThisBrowserError();
+}
+
+type OauthProvider = Awaited<ReturnType<typeof getProvider>>;
+
+/**
+ * Loads the interaction named in the URL and requires that the calling
+ * browser is the one that started it.
+ *
+ * The interaction is looked up by the URL uid first, so an expired link
+ * still reports 404 (the consent page shows "expired"). The browser check
+ * then reads the provider's signed `_interaction` cookie through
+ * `provider.interactionDetails(req, res)`: the provider sets that cookie on
+ * the browser that called `/oauth/auth`, scoped to path `/` (see
+ * `cookies.short` in oauth/provider.ts) and signed with
+ * OAUTH_COOKIE_SECRET. The uid it names must equal the URL uid. A browser
+ * with no cookie, a cookie with a missing or wrong signature, or the cookie
+ * of a different request gets 403 and nothing about the request.
+ *
+ * Every consent decision goes through here, which is what keeps the
+ * decision with the browser that will resume the flow: the provider hands
+ * the authorization code to whichever browser holds the matching resume
+ * cookie, and that is always the starting browser. The dashboard user check
+ * (`ensureInteractionBoundToUser`) still applies on top.
+ *
+ * Login and consent are completed by the one decision below (the result
+ * carries both), so there is no separate login step to bind. When the
+ * provider needs another prompt after a resume, it sets the new uid's
+ * cookie on the same redirect that opens the next consent page.
+ */
+async function loadInteractionForThisBrowser(provider: OauthProvider, c: any, uid: string) {
   let details: any;
   try {
     details = await (provider as any).Interaction.find(uid);
@@ -49,15 +113,41 @@ async function interactionDetails(provider: Awaited<ReturnType<typeof getProvide
   if (!details) {
     throw new HTTPException(404, { message: 'interaction expired or mismatched' });
   }
+
+  const incoming = c.env?.incoming;
+  const outgoing = c.env?.outgoing;
+  if (!incoming || !outgoing) {
+    refuseThisBrowser(uid, 'no raw request to read the interaction cookie from');
+  }
+  let browserInteraction: { uid?: unknown } | undefined;
+  try {
+    browserInteraction = await (provider as any).interactionDetails(incoming, outgoing);
+  } catch (err) {
+    if (err instanceof oidcErrors.SessionNotFound) {
+      // The provider's own reason: no cookie, the cookie's request is gone,
+      // or the session it was started in ended or changed account.
+      const reason = (err as { error_description?: unknown }).error_description;
+      refuseThisBrowser(uid, typeof reason === 'string' && reason ? reason : err.message);
+    }
+    logOauthError({
+      errorId: ERROR_IDS.OAUTH_INTERACTION_FIND_FAILED,
+      message: 'Reading the interaction cookie failed unexpectedly',
+      err,
+      context: { uid },
+    });
+    throw new HTTPException(500, { message: 'failed to load interaction' });
+  }
+  if (!browserInteraction || browserInteraction.uid !== details.uid) {
+    refuseThisBrowser(uid, 'cookie names a different request');
+  }
   return details;
 }
 
 /**
  * Binds the interaction to the dashboard user who is currently posting.
  *
- * Threat model: anyone with a valid dashboard JWT could otherwise complete
- * an OAuth flow that another user initiated — the URL `uid` is the only
- * authority and the consent UI doesn't verify the initiating account. After
+ * Runs after loadInteractionForThisBrowser has confirmed the calling browser
+ * started the request; this adds the account check on top. After
  * the OIDC login prompt, `details.session.accountId` is normally pinned to
  * the user that signed in. We:
  *   1. Reject if `session.accountId` is set AND not equal to the dashboard
@@ -85,7 +175,12 @@ function ensureInteractionBoundToUser(details: any, userId: string): void {
 
 async function parseConsentBody(
   c: any,
-): Promise<{ partner_id: string; approve: boolean; mcp_domains: McpGrantableDomain[] | null }> {
+): Promise<{
+  partner_id: string;
+  approve: boolean;
+  mcp_domains: McpGrantableDomain[] | null;
+  mcp_tool_list_mode: McpToolListMode | null;
+}> {
   let body: unknown;
   try {
     body = await c.req.json();
@@ -96,7 +191,7 @@ async function parseConsentBody(
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new HTTPException(400, { message: 'invalid consent request body' });
   }
-  const candidate = body as { partner_id?: unknown; approve?: unknown; mcp_domains?: unknown };
+  const candidate = body as { partner_id?: unknown; approve?: unknown; mcp_domains?: unknown; mcp_tool_list_mode?: unknown };
   if (typeof candidate.approve !== 'boolean') {
     throw new HTTPException(400, { message: 'approve must be a boolean' });
   }
@@ -111,10 +206,17 @@ async function parseConsentBody(
     throw new HTTPException(400, { message: 'mcp_domains must be a non-empty list of valid tool domains' });
   }
 
+  // #12429: absent/null = follow the deployment default.
+  const parsedMode = mcpToolListModeInputSchema.safeParse(candidate.mcp_tool_list_mode ?? null);
+  if (!parsedMode.success) {
+    throw new HTTPException(400, { message: 'mcp_tool_list_mode must be "full" or "progressive"' });
+  }
+
   return {
     partner_id: candidate.partner_id,
     approve: candidate.approve,
     mcp_domains: normalizeMcpDomainsInput(parsedDomains.data),
+    mcp_tool_list_mode: parsedMode.data,
   };
 }
 
@@ -123,7 +225,7 @@ if (MCP_OAUTH_ENABLED) {
 
   oauthInteractionRoutes.get('/interaction/:uid', async (c) => {
     const provider = await getProvider();
-    const details = await interactionDetails(provider, c, c.req.param('uid'));
+    const details = await loadInteractionForThisBrowser(provider, c, c.req.param('uid'));
     const resource = details.params.resource as string | undefined;
     // #2363: accept the tight alias set (…/sse, trailing slash, …/message)
     // alongside the canonical OAUTH_RESOURCE_URL. The /oauth/auth
@@ -219,9 +321,18 @@ if (MCP_OAUTH_ENABLED) {
     // a given partner will actually grant — never the raw client-requested/
     // displayed set, which may exceed a read-only or execute-disabled
     // partner's policy. No Grant exists yet at this point in the flow.
+    // #12429: what re-consenting for a given partner starts from — that
+    // partner's newest active connection, never another partner's.
+    const priorToolListModes = await getPriorConnectionToolListModes({
+      userId,
+      clientId,
+      partnerIds: memberships.map((m) => m.partnerId),
+    });
     const partnersWithScopes = await Promise.all(
       memberships.map(async (membership) => ({
         ...membership,
+        prior_mcp_tool_list_mode: priorToolListModes.get(membership.partnerId) ?? null,
+        effective_mcp_tool_list_mode: effectiveMcpToolListMode(priorToolListModes.get(membership.partnerId) ?? null),
         effectiveScopes: await computeEffectiveMcpScopes({
           requested: requestScopes,
           displayed: displayScopes,
@@ -247,12 +358,21 @@ if (MCP_OAUTH_ENABLED) {
       scopes: displayScopes,
       resource: resource ?? null,
       partners: partnersWithScopes,
+      mcp_tool_list_default: mcpToolListDefault(),
+      // The decision below needs an MFA session; the page says so up front
+      // instead of offering controls that would be refused.
+      decision_requires_mfa: !hasSatisfiedMfa(c.get('auth')),
     });
   });
 
+  // Consent mints a long-lived delegated credential, so it needs the same
+  // proven MFA session as creating an API key. Registered with use() so the
+  // handler below keeps its typed `uid` path parameter.
+  oauthInteractionRoutes.use('/interaction/:uid/consent', requireMfa());
+
   oauthInteractionRoutes.post('/interaction/:uid/consent', async (c) => {
     const provider = await getProvider();
-    const details = await interactionDetails(provider, c, c.req.param('uid'));
+    const details = await loadInteractionForThisBrowser(provider, c, c.req.param('uid'));
     const resource = details.params.resource as string | undefined;
     // #2363: same alias acceptance as the GET handler above.
     if (resource && !isAcceptedResourceIndicator(resource)) {
@@ -469,6 +589,7 @@ if (MCP_OAUTH_ENABLED) {
         partner_id: body.partner_id,
         org_id: orgId,
         mcp_domains: body.mcp_domains,
+        mcp_tool_list_mode: body.mcp_tool_list_mode,
       });
     } catch {
       // setGrantBreezeMeta already logs with errorId. Surface a generic 500
@@ -529,6 +650,7 @@ if (MCP_OAUTH_ENABLED) {
           user_id: userId,
           grantId,
           mcpDomains: body.mcp_domains,
+          mcpToolListMode: body.mcp_tool_list_mode,
         },
       });
     } catch (err) {
@@ -542,11 +664,9 @@ if (MCP_OAUTH_ENABLED) {
       });
     }
 
-    // We can't use provider.interactionResult(req, res, ...) here for the
-    // same reason we don't use interactionDetails(): it reads the UID from
-    // the _interaction cookie, which can lag the URL by one step in a
-    // multi-prompt flow (login → consent). Set the result on the
-    // interaction directly and return the canonical resume URL.
+    // The interaction loaded above is already the one this browser's
+    // `_interaction` cookie names (loadInteractionForThisBrowser), so set the
+    // result on it directly and return the canonical resume URL.
     (details as any).result = {
       login: { accountId: userId },
       consent: { grantId },

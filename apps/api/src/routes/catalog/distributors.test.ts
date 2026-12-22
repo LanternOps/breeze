@@ -100,6 +100,19 @@ vi.mock('../../services/tdSynnexEcExpress', () => ({
   },
 }));
 
+const { routeAuditMock, acceptSftpHostKeyMock } = vi.hoisted(() => ({
+  routeAuditMock: vi.fn(),
+  acceptSftpHostKeyMock: vi.fn(),
+}));
+vi.mock('../../services/auditEvents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/auditEvents')>()),
+  writeRouteAudit: routeAuditMock,
+}));
+vi.mock('../../services/tdSynnexSftpSync', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/tdSynnexSftpSync')>()),
+  acceptSftpHostKey: acceptSftpHostKeyMock,
+}));
+
 import { importTdSynnexCatalogItem } from '../../services/tdSynnexDigitalBridge';
 import { importEcExpressCatalogItem } from '../../services/tdSynnexEcExpress';
 import { catalogDistributorRoutes } from './distributors';
@@ -118,6 +131,8 @@ beforeEach(() => {
   Object.values(pax8Svc).forEach((f) => f.mockReset());
   importTdSynnexCatalogItemMock.mockReset();
   importEcExpressCatalogItemMock.mockReset();
+  routeAuditMock.mockReset();
+  acceptSftpHostKeyMock.mockReset();
   mfaGate.block = false;
 });
 
@@ -392,5 +407,72 @@ describe('POST /distributors/pax8/import', () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.code).toBe('PAX8_NOT_CONFIGURED');
+  });
+});
+
+// ── POST /distributors/td-synnex-sftp/host-key/accept ────────────────────────
+
+describe('POST /distributors/td-synnex-sftp/host-key/accept', () => {
+  const VALID_FP = `SHA256:${'A'.repeat(43)}`;
+  const post = (body: unknown, partnerOrgAccess: 'all' | 'selected' = 'all') => {
+    const a = new Hono();
+    a.use('*', async (c: any, next: any) => {
+      c.set('auth', { user: { id: 'u1' }, partnerId: 'p1', orgId: null, scope: 'partner', partnerOrgAccess, accessibleOrgIds: null });
+      await next();
+    });
+    a.route('/', catalogDistributorRoutes);
+    return a.request('/distributors/td-synnex-sftp/host-key/accept', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  };
+
+  it('requires MFA', async () => {
+    mfaGate.block = true;
+    const res = await post({ fingerprint: VALID_FP });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe('MFA required');
+  });
+
+  it('requires full partner org access', async () => {
+    const res = await post({ fingerprint: VALID_FP }, 'selected');
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).not.toBe('MFA required');
+  });
+
+  it('rejects a value that is not an SSH SHA256 fingerprint', async () => {
+    const res = await post({ fingerprint: 'not-a-fingerprint' });
+    expect(res.status).toBe(400);
+  });
+
+  it('accepts the key and audits the accepted and the replaced fingerprint', async () => {
+    const PREVIOUS_FP = `SHA256:${'B'.repeat(43)}`;
+    const status = { id: 'int-1', host: 'sftp.us.tdsynnex.com', hostKey: { fingerprint: VALID_FP }, hostKeyPresented: null };
+    acceptSftpHostKeyMock.mockResolvedValueOnce({ status, previousFingerprint: PREVIOUS_FP });
+
+    const res = await post({ fingerprint: VALID_FP });
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual(status);
+    expect(acceptSftpHostKeyMock).toHaveBeenCalledWith(expect.objectContaining({ partnerId: 'p1' }), VALID_FP);
+    expect(routeAuditMock).toHaveBeenCalledTimes(1);
+    expect(routeAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: null,
+      action: 'catalog.td_synnex_sftp.host_key_accepted',
+      resourceType: 'td_synnex_sftp_integration',
+      resourceId: 'int-1',
+      details: { host: 'sftp.us.tdsynnex.com', fingerprint: VALID_FP, previousFingerprint: PREVIOUS_FP },
+    }));
+  });
+
+  it('writes no audit when the key cannot be accepted', async () => {
+    const { TdSynnexSftpError } = await import('../../services/tdSynnexSftpSync');
+    acceptSftpHostKeyMock.mockRejectedValueOnce(new TdSynnexSftpError('not presented', 'SFTP_HOST_KEY_NOT_PRESENTED'));
+
+    const res = await post({ fingerprint: VALID_FP });
+
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(routeAuditMock).not.toHaveBeenCalled();
   });
 });

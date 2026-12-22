@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+
+	"github.com/breeze-rmm/agent/internal/agentfile"
 )
 
 // Read-only verification of an agent ProgramData path.
@@ -198,4 +201,166 @@ func checkProgramDataObjectTrusting(p string, sec programDataPathSecurity, extra
 		}
 	}
 	return nil
+}
+
+// dataRootEntryAction is what the Windows start-up repair does with one entry
+// directly in the data folder.
+type dataRootEntryAction int
+
+const (
+	// dataRootKeep: the agent's own entry (or a link, which the sweep
+	// removes). The existing sweep resets its permissions if they are loose.
+	dataRootKeep dataRootEntryAction = iota
+	// dataRootSetAside: another account wrote it. It is moved out of the
+	// data folder unread, never re-owned and kept.
+	dataRootSetAside
+	// dataRootUndecided: the owner could not be checked (a domain account
+	// while the domain is unreachable). It is left exactly as it is and
+	// decided again on the next start.
+	dataRootUndecided
+)
+
+func (a dataRootEntryAction) String() string {
+	switch a {
+	case dataRootKeep:
+		return "keep"
+	case dataRootSetAside:
+		return "set aside"
+	}
+	return "undecided"
+}
+
+// dataRootEntryDecision decides about an entry directly in the data folder
+// from its owner, the same way the Unix repair does: kept when SYSTEM,
+// Administrators, TrustedInstaller or an administrator account owns it,
+// whatever its DACL (an upgraded install's own files may still carry the
+// permissive access rule the folder had before it was hardened); set aside
+// when anyone else owns it or its DACL keeps the agent from reading it.
+func dataRootEntryDecision(sec programDataPathSecurity) dataRootEntryAction {
+	if sec.Unreadable {
+		return dataRootSetAside
+	}
+	if sec.NameSurrogate {
+		return dataRootKeep
+	}
+	switch configOwnerVerdictFor(sec.OwnerSID) {
+	case configOwnerUntrusted:
+		return dataRootSetAside
+	case configOwnerUnverified:
+		return dataRootUndecided
+	}
+	return dataRootKeep
+}
+
+// dataRootRecordNames are the files in the data folder whose content decides
+// what rollback recovery does: the state, the note of the begun rollback and
+// the swap journal (lower case; names compare without case). Repairing one in
+// place would keep whatever another account wrote before the repair, so one
+// that another account could change is set aside instead.
+var dataRootRecordNames = map[string]bool{
+	"agent-rollback-state.json": true,
+	"agent-rollback-begun.json": true,
+	"agent-rollback-swap.json":  true,
+}
+
+func isDataRootRecord(name string) bool {
+	return dataRootRecordNames[strings.ToLower(name)]
+}
+
+// isDataRootStateRecord reports whether name is the rollback state among the
+// records. When only the note or journal is set aside, a state that passed
+// its own check stays: it holds the outcomes still to send and the records of
+// earlier rollbacks, and with no note its active rollback is ended, not acted
+// on (rollback.Executor.Reconcile).
+func isDataRootStateRecord(name string) bool {
+	return strings.ToLower(name) == "agent-rollback-state.json"
+}
+
+// dataRootEntryDecisionFor is dataRootEntryDecision for the entry name in the
+// data folder: a rollback record (isDataRootRecord) that would be kept but
+// whose owner or access list lets another account change it is set aside
+// rather than repaired in place.
+func dataRootEntryDecisionFor(name string, sec programDataPathSecurity) dataRootEntryAction {
+	action := dataRootEntryDecision(sec)
+	if action != dataRootKeep || !isDataRootRecord(name) || sec.NameSurrogate {
+		return action
+	}
+	// Only the owner and access list matter here: a record compressed in
+	// place carries a reparse point the agent's file check accepts.
+	access := sec
+	access.Reparse = false
+	if checkProgramDataObject(name, access) != nil {
+		return dataRootSetAside
+	}
+	return action
+}
+
+// dataRootAsideInfix joins the data folder's name and the time in the name
+// of a folder its set-aside entries are moved to (<data>.untrusted-<time>).
+const dataRootAsideInfix = ".untrusted-"
+
+// staleDataRootAsideNames returns, among the names in the data folder's
+// parent, the set-aside folders of dataDir older than the newest
+// agentfile.SetAsideKeep. They are removed before a new one is made (so at
+// most SetAsideKeep+1 exist after a pass), and entries written again and
+// again cannot fill the disk. Only names ending in
+// a time the agent writes (agentfile.IsSetAsideTime) are set-aside folders.
+func staleDataRootAsideNames(dataDir string, names []string) []string {
+	prefix := filepathBase(dataDir) + dataRootAsideInfix
+	var aside []string
+	for _, name := range names {
+		if strings.HasPrefix(name, prefix) && agentfile.IsSetAsideTime(name[len(prefix):]) {
+			aside = append(aside, name)
+		}
+	}
+	return agentfile.OlderThanNewest(aside, agentfile.SetAsideKeep)
+}
+
+// checkDataRootAsideFolder decides, from a folder's security read on its
+// handle, whether a folder with the set-aside name is one the agent made:
+// the agent creates each with an Administrators owner and a protected access
+// list for SYSTEM and Administrators only (windowsProgramDataDirCreateSDDL).
+// The owner shows who made the folder; a standard account cannot make SYSTEM
+// or Administrators an owner. The protected access list that lets no other
+// account write shows that no other account could add entries to it after it
+// was made. A name alone shows neither.
+func checkDataRootAsideFolder(p string, sec programDataPathSecurity, protected bool) error {
+	if !protected {
+		return fmt.Errorf("%s does not carry the protected access list the agent gives its set-aside folders", p)
+	}
+	return checkProgramDataObject(p, sec)
+}
+
+// dataRootAsideToRemove splits the set-aside folders among names (the data
+// folder's parent) into those to remove and those left. Only folders whose
+// name ends in a time the agent writes (agentfile.IsSetAsideTime) and that
+// check accepts (made by the agent) count: the newest agentfile.SetAsideKeep
+// of them are kept and older ones removed. A name with the set-aside prefix
+// and another ending, or a folder check refuses, is left, never removed, and
+// not counted.
+func dataRootAsideToRemove(dataDir string, names []string, check func(name string) error) (remove, left []string) {
+	prefix := filepathBase(dataDir) + dataRootAsideInfix
+	var own []string
+	for _, name := range names {
+		if !strings.HasPrefix(name, prefix) || len(name) == len(prefix) {
+			continue
+		}
+		if !agentfile.IsSetAsideTime(name[len(prefix):]) || check(name) != nil {
+			left = append(left, name)
+			continue
+		}
+		own = append(own, name)
+	}
+	sort.Strings(left)
+	return staleDataRootAsideNames(dataDir, own), left
+}
+
+// filepathBase is the last element of a path in either separator style, so
+// the decision above reads Windows paths the same on every platform.
+func filepathBase(p string) string {
+	p = strings.TrimRight(p, `\/`)
+	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }

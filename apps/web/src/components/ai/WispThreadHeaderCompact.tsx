@@ -80,7 +80,7 @@ export default function WispThreadHeaderCompact({
     { id: 'wisp-home', label: t('wisp.header.menu.openHome'), href: '/wisp', testId: 'wisp-sidebar-open-home' },
     ...paneMenuItems,
     { id: 'wisp-settings', label: t('wisp.header.menu.settings'), onSelect: () => openSettings(true), testId: 'wisp-settings' },
-    { id: 'wisp-refresh', label: t('wisp.header.menu.refresh'), onSelect: () => openRefresh(false), testId: 'wisp-refresh-grant' },
+    { id: 'wisp-refresh', label: t('wisp.header.menu.refresh'), onSelect: () => openRefresh(), testId: 'wisp-refresh-grant' },
     { id: 'wisp-revoke', label: t('wisp.header.menu.revoke'), onSelect: askRevoke, tone: 'destructive', separatorBefore: true, testId: 'wisp-revoke' },
   ];
 
@@ -150,7 +150,7 @@ export default function WispThreadHeaderCompact({
         creditsExhausted={aiCreditsExhausted(usage) && !(error && errorCode === 'credits_exhausted')}
         budgetMax={settings.budgetMax}
         onRaise={onRaise}
-        onRefresh={() => openRefresh(false)}
+        onRefresh={() => openRefresh()}
         onStartNewConversation={() => void startNewConversation()}
         onDismissRefreshHint={dismissRefreshHint}
         onWispChange={updateWisp}

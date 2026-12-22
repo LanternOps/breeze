@@ -52,9 +52,10 @@ function updateReturning(...perCall: unknown[][]) {
   }));
 }
 
+const authScope = vi.hoisted(() => ({ value: 'organization' }));
 vi.mock('../../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
-    c.set('auth', { user: { id: 'user-1', email: 't@example.com' }, orgId: 'org-1', scope: 'organization' });
+    c.set('auth', { user: { id: 'user-1', email: 't@example.com' }, orgId: 'org-1', scope: authScope.value });
     return next();
   }),
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
@@ -105,6 +106,8 @@ import { MIN_AGENT_VERSION_SYSTEM_CLEANUP } from '../../services/systemCleanup';
 const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
 const COMMAND_ID = '33333333-3333-4333-8333-333333333333';
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
+const TENANT_INACTIVE_MSG =
+  'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
 
 const modernDevice = { id: DEVICE_ID, orgId: 'org-1', hostname: 'LAB-1', agentVersion: '0.116.0' };
 
@@ -130,6 +133,7 @@ const catalog = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authScope.value = 'organization';
   selectMock.mockReturnValue(selectReturning([]));
   getDeviceWithOrgAndSiteCheckMock.mockResolvedValue(modernDevice);
   checkDeviceRemoteToolsPolicyMock.mockResolvedValue({ allowed: true });
@@ -165,6 +169,14 @@ describe('POST /devices/:id/filesystem/system-cleanup/list', () => {
     const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
     expect(res.status).toBe(409);
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 TENANT_INACTIVE when the device\'s organization or partner is not active', async () => {
+    queueCommandForExecutionMock.mockResolvedValue({ error: TENANT_INACTIVE_MSG, refusal: 'tenant_inactive' });
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
 });
 
@@ -297,6 +309,21 @@ describe('POST /devices/:id/filesystem/system-cleanup/run', () => {
     expect(res.status).toBe(500);
     // A `running` row nobody will ever close is worse than no row at all.
     expect(updateMock).toHaveBeenCalled();
+  });
+
+  it('answers 409 TENANT_INACTIVE when the device\'s organization or partner is not active, and still marks the run failed', async () => {
+    const setSpy = vi.fn((_values: unknown) => ({ where: () => Promise.resolve([{ id: RUN_ID }]) }));
+    updateMock.mockReturnValue({ set: setSpy });
+    queueCommandForExecutionMock.mockResolvedValue({ error: TENANT_INACTIVE_MSG, refusal: 'tenant_inactive' });
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/run`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ actionIds: ['linux_pkg_cache_clean'] }),
+    });
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({ code: 'TENANT_INACTIVE' });
+    expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });
 });
 
@@ -561,5 +588,14 @@ describe('routes that keep the request transaction read in it', () => {
     vi.mocked(withAuthDbAccessContext).mockClear();
     await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
     expect(withAuthDbAccessContext).toHaveBeenCalled();
+  });
+});
+
+describe('the session scope goes with the queued cleanup (#5137)', () => {
+  it.each([['partner', 'partner'], ['organization', undefined]])('a %s session: requesterScope %s', async (scope, expected) => {
+    authScope.value = scope;
+    const res = await app().request(`/devices/${DEVICE_ID}/filesystem/system-cleanup/list`, { method: 'POST' });
+    expect(res.status).toBe(202);
+    expect(queueCommandForExecutionMock.mock.calls[0]![3].requesterScope).toBe(expected);
   });
 });

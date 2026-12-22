@@ -11,7 +11,7 @@ import type { z } from 'zod';
 import { db, hasDbAccessContext, withDbTransaction } from '../db';
 import { backupConfigs, c2cBackupConfigs, c2cBackupItems, c2cBackupJobs, c2cConnections } from '../db/schema';
 import type { createC2cConfigSchema, updateC2cConfigSchema } from '../routes/c2c/schemas';
-import { isHoldingOrg } from './unassignedPool/protectedOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { isPgForeignKeyViolation } from '../utils/pgErrors';
 
 export type C2cConfigRow = typeof c2cBackupConfigs.$inferSelect;
@@ -56,8 +56,10 @@ export async function listC2cConfigs(orgId: string): Promise<C2cConfigRow[]> {
 }
 
 export async function createC2cConfig(orgId: string, input: CreateC2cConfigInput): Promise<C2cConfigResult<C2cConfigRow>> {
-  // canAccessOrg is true for system scope: the holding org is never a target.
-  if (await isHoldingOrg(orgId)) return { ok: false, code: 'PROTECTED_ORG' };
+  // Neither Breeze-managed org is a target: canAccessOrg is true for the
+  // holding org under system scope, and the Quick Support org is in every
+  // partner member's accessible set.
+  if (await managedOrgRefusal(orgId)) return { ok: false, code: 'PROTECTED_ORG' };
 
   const [connection] = await db
     .select({ id: c2cConnections.id })

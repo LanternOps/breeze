@@ -1,5 +1,5 @@
 import { Job, type JobsOptions, Queue, UnrecoverableError, Worker } from 'bullmq';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import {
   devices,
@@ -603,16 +603,22 @@ async function upsertIncidents(params: {
       .filter((value): value is string => typeof value === 'string' && value.length > 0)
   ));
 
+  // An incident's agent id only links a device of the incident's own org: the
+  // agent must be one of this org's agents and its device must still be in this
+  // org. An agent of another org (a vendor record naming it under this org)
+  // falls back to the org-scoped hostname match below.
   const agentDeviceRows = agentIds.length > 0
     ? await db
       .select({
         huntressAgentId: huntressAgents.huntressAgentId,
-        deviceId: huntressAgents.deviceId,
+        deviceId: devices.id,
       })
       .from(huntressAgents)
+      .leftJoin(devices, and(eq(devices.id, huntressAgents.deviceId), eq(devices.orgId, params.orgId)))
       .where(
         and(
           eq(huntressAgents.integrationId, params.integrationId),
+          eq(huntressAgents.orgId, params.orgId),
           inArray(huntressAgents.huntressAgentId, agentIds)
         )
       )
@@ -726,6 +732,33 @@ async function upsertIncidents(params: {
   return { created, updated };
 }
 
+/**
+ * Clears the device link on this integration's stored incidents, for the given
+ * organizations, whose linked device is not in the incident's organization.
+ * Incidents are fetched incrementally, so an incident that does not change
+ * upstream is never rewritten by upsertIncidents; this corrects such rows at
+ * every sync whether or not the vendor returns them again.
+ */
+async function clearIncidentDevicesOutsideOrg(params: {
+  integrationId: string;
+  orgIds: string[];
+}): Promise<number> {
+  if (params.orgIds.length === 0) return 0;
+  const cleared = await db
+    .update(huntressIncidents)
+    .set({ deviceId: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(huntressIncidents.integrationId, params.integrationId),
+        inArray(huntressIncidents.orgId, params.orgIds),
+        isNotNull(huntressIncidents.deviceId),
+        sql`NOT EXISTS (SELECT 1 FROM ${devices} WHERE ${devices.id} = ${huntressIncidents.deviceId} AND ${devices.orgId} = ${huntressIncidents.orgId})`
+      )
+    )
+    .returning({ id: huntressIncidents.id });
+  return cleared.length;
+}
+
 // Exported for unit testing the DB-context boundaries (#1697). The production
 // entry points are the BullMQ worker (scheduled) and ingestHuntressWebhookPayload.
 export async function syncIntegrationById(
@@ -781,7 +814,7 @@ export async function syncIntegrationById(
         db
           .update(huntressIntegrations)
           .set({ lastSyncStatus: 'running', lastSyncError: null, updatedAt: new Date() })
-          .where(eq(huntressIntegrations.id, integration.id))
+          .where(and(eq(huntressIntegrations.id, integration.id), eq(huntressIntegrations.isActive, true)))
       );
     } catch (err) {
       // A 'running'-write failure here usually means the connection pool is
@@ -886,9 +919,17 @@ export async function syncIntegrationById(
         updatedIncidents += incidentResult.updated;
       }
 
+      // Every organization this integration maps, including ones the vendor
+      // returned nothing for in this run.
+      await clearIncidentDevicesOutsideOrg({
+        integrationId: integration.id,
+        orgIds: Array.from(new Set(mappedOrgIds.values())),
+      });
+
       // Persist this run's result counts (#1736) in the SAME transaction as the
       // success status + lastSyncAt, so the counts the UI shows can never get
-      // out of step with "succeeded at <lastSyncAt>".
+      // out of step with "succeeded at <lastSyncAt>". Only onto an active row: a
+      // disconnect that committed while this sync ran keeps its state (#12691).
       await db
         .update(huntressIntegrations)
         .set({
@@ -900,7 +941,7 @@ export async function syncIntegrationById(
           lastSyncOrgs: discoveredOrganizations.length,
           updatedAt: new Date(),
         })
-        .where(eq(huntressIntegrations.id, integration.id));
+        .where(and(eq(huntressIntegrations.id, integration.id), eq(huntressIntegrations.isActive, true)));
 
       return {
         integrationId: integration.id,
@@ -946,7 +987,7 @@ export async function syncIntegrationById(
                 lastSyncError: `${source}: ${message}`.slice(0, 2000),
                 updatedAt: new Date(),
               })
-              .where(eq(huntressIntegrations.id, integrationId))
+              .where(and(eq(huntressIntegrations.id, integrationId), eq(huntressIntegrations.isActive, true)))
           )
         );
       } catch (dbErr) {

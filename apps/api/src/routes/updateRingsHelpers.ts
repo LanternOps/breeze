@@ -7,6 +7,7 @@ import {
   patchPolicies
 } from '../db/schema';
 import {
+  createExecutionTargetScan,
   warningsForRefusedExecutionGroups,
   type RefusedExecutionGroup,
 } from '../services/executionTargetGating';
@@ -71,6 +72,7 @@ async function resolveRingAssignedDeviceIds(
   const deviceIds = new Set<string>();
   const refusedGroups = new Map<string, RefusedExecutionGroup>();
   const seen = new Set<string>();
+  const scan = createExecutionTargetScan();
 
   for (const a of assignments) {
     const key = JSON.stringify([a.level, a.targetId, a.policyOrgId, a.roleFilter ?? null, a.osFilter ?? null]);
@@ -80,7 +82,7 @@ async function resolveRingAssignedDeviceIds(
     const expanded = await resolveAssignmentDevices(
       a,
       { policyOrgId: a.policyOrgId, policyPartnerId: ringPartnerId, requirePartnerId: ringPartnerId },
-      { refusedGroups: 'exclude', auditAction: 'update_ring.execution_target_refused_agent_reported_fields' }
+      { refusedGroups: 'exclude', auditAction: 'update_ring.execution_target_refused_agent_reported_fields', scan }
     );
     for (const id of expanded.deviceIds) deviceIds.add(id);
     for (const group of expanded.refusedGroups) refusedGroups.set(group.id, group);

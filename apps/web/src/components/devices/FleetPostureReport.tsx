@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { toCsv } from "../../lib/csvExport";
@@ -18,10 +17,17 @@ import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
+import { parseHashGrammar } from "../../lib/hashParams";
+import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
+import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
+import { FleetPostureScanList } from "./FleetPostureScanList";
+import { clearPostureListHash, postureStatusLabel, type PostureScanSet } from "./fleetPostureList";
 import {
   CATEGORY_LABELS,
   STATUS_BADGE,
+  competesWithBreeze,
   isCategoryKey,
+  noneDetectedIsRisk,
   type CategoryKey,
 } from "../../lib/postureCategories";
 
@@ -59,19 +65,6 @@ type Summary = {
   orgs: OrgSummary[];
 };
 
-type DrillDevice = {
-  id: string;
-  orgId: string;
-  hostname: string;
-  displayName: string | null;
-  status: string;
-  osType: string;
-  lastSeenAt: string | null;
-  collectedAt: string | null;
-  detectionStatus: string;
-  detectionVersion: string | null;
-};
-
 // ── Constants (same conventions as DeviceManagementTab) ──────────────
 
 const CATEGORY_ORDER: CategoryKey[] = [
@@ -92,154 +85,17 @@ const WINDOW_OPTIONS = [7, 14, 30, 90];
 
 /**
  * Remote-access products that ship as a separately-installed component of a
- * competing RMM and SURVIVE that RMM's uninstall (the plan's definition of an
- * orphan risk): ScreenConnect outlives a ConnectWise Automate uninstall;
- * Splashtop outlives Atera and Syncro uninstalls. Deliberately NOT every
- * remote-access detection — flagging an MSP's own sanctioned TeamViewer/
- * AnyDesk on every visit would train users to ignore the banner. A true
- * per-device orphan check (RA present AND its parent RMM absent) needs a
- * server-side cross-category query — follow-up on #3244.
+ * competing RMM and can outlive that RMM's uninstall: ScreenConnect outlives a
+ * ConnectWise Automate uninstall; Splashtop outlives Atera and Syncro
+ * uninstalls. Deliberately NOT every remote-access detection — flagging an
+ * MSP's own sanctioned TeamViewer/AnyDesk on every visit would train users to
+ * ignore the banner. The callout says "found", never "orphaned": whether the
+ * parent RMM is gone needs a server-side cross-category query (#3244).
  */
-const ORPHAN_RISK_REMOTE_ACCESS = new Set(["ScreenConnect", "Splashtop"]);
+const SEPARATE_REMOTE_ACCESS = new Set(["ScreenConnect", "Splashtop"]);
 
 function statusBadgeClass(status: string): string {
   return STATUS_BADGE[(status as keyof typeof STATUS_BADGE)] ?? STATUS_BADGE.unknown;
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return formatUserDateTime(date, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-// ── Drill-down device list ───────────────────────────────────────────
-
-function DrillDownList({
-  category,
-  product,
-  status,
-  stalenessDays,
-  orgId,
-  orgNames,
-}: {
-  category: CategoryKey;
-  product: string;
-  status: string;
-  stalenessDays: number;
-  /** The org whose count this drill-down explains. Passed explicitly: in
-   *  "All organizations" mode fetchWithAuth injects no orgId, and without it
-   *  the list would span every accessible org under one org's heading. */
-  orgId: string;
-  orgNames: Map<string, string>;
-}) {
-  const { t } = useTranslation("devices");
-  const [devices, setDevices] = useState<DrillDevice[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-
-  const fetchPage = useCallback(
-    async (nextPage: number, append: boolean) => {
-      setLoading(true);
-      setError(undefined);
-      try {
-        const params = new URLSearchParams({
-          category,
-          product,
-          status,
-          orgId,
-          stalenessDays: String(stalenessDays),
-          page: String(nextPage),
-          limit: "50",
-        });
-        const response = await fetchWithAuth(
-          `/devices/management-posture/devices?${params.toString()}`
-        );
-        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-        const body = await response.json();
-        setTotal(body.data.total ?? 0);
-        setDevices((prev) => (append ? [...prev, ...body.data.devices] : body.data.devices));
-        setPage(nextPage);
-      } catch (err) {
-        setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [category, product, status, stalenessDays, orgId]
-  );
-
-  useEffect(() => {
-    fetchPage(1, false);
-  }, [fetchPage]);
-
-  return (
-    <div className="border-t border-border bg-muted/30 p-3" data-testid="posture-drilldown">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs text-muted-foreground">
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colHostname")}</th>
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colOrganization")}</th>
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colDetectedVersion")}</th>
-            <th className="py-1 pr-3 font-medium">{t("fleetPosture.colScannedAt")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {devices.map((d) => (
-            <tr key={d.id} className="border-t border-border/50" data-testid="posture-drilldown-row">
-              <td className="py-1.5 pr-3">
-                <a href={`/devices/${d.id}`} className="text-primary hover:underline">
-                  {d.displayName || d.hostname}
-                </a>
-              </td>
-              <td className="py-1.5 pr-3">{orgNames.get(d.orgId) ?? d.orgId}</td>
-              <td className="py-1.5 pr-3">{d.detectionVersion ?? "—"}</td>
-              <td className="py-1.5 pr-3">
-                {d.collectedAt ? formatDateTime(d.collectedAt) : "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {loading && (
-        <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t("fleetPosture.loading")}
-        </div>
-      )}
-      {/* Errors render inline so an already-loaded page of rows survives a
-          failed "Load more"; retrying refetches only the failed page. */}
-      {error && !loading && (
-        <div className="flex items-center gap-2 py-2 text-sm text-destructive" data-testid="posture-drilldown-error">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => fetchPage(page + (devices.length > 0 ? 1 : 0), devices.length > 0)}
-            className="rounded-md border border-border px-2 py-0.5 text-xs hover:bg-muted"
-          >
-            {t("fleetPosture.retry")}
-          </button>
-        </div>
-      )}
-      {!loading && !error && devices.length < total && (
-        <button
-          type="button"
-          onClick={() => fetchPage(page + 1, true)}
-          className="mt-2 rounded-md border border-border px-3 py-1 text-sm hover:bg-muted"
-          data-testid="posture-drilldown-more"
-        >
-          {t("fleetPosture.loadMore")}
-        </button>
-      )}
-    </div>
-  );
 }
 
 // ── Main component ───────────────────────────────────────────────────
@@ -250,19 +106,34 @@ export default function FleetPostureReport() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   // SSR-safe hash-derived tab state (#2421): starts from the default and
-  // adopts the hash pre-paint. isCategoryKey does an own-property check — a
-  // plain `raw in CATEGORY_LABELS` would also match inherited keys like
-  // '#toString' and wedge the page on an invalid category.
-  const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) =>
-    isCategoryKey(raw) ? raw : undefined
-  );
+  // adopts the hash pre-paint. The category is the hash's tab: the drill-down
+  // list writes its own `posture.*` keys after it. isCategoryKey does an
+  // own-property check — a plain `raw in CATEGORY_LABELS` would also match
+  // inherited keys like '#toString' and wedge the page on an invalid category.
+  const [category, setCategory] = useHashState<CategoryKey>("rmm", (raw) => {
+    const tab = parseHashGrammar(raw, CATEGORY_ORDER).tab;
+    return tab !== null && isCategoryKey(tab) ? tab : undefined;
+  });
+  // #14316: a header org switch re-renders this page in place. Keep the category
+  // tab (same meaning in every org); never the `posture.*` drill-down keys, which
+  // belong to the org being left. Read at switch time.
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    const tab = parseHashGrammar(window.location.hash, CATEGORY_ORDER).tab;
+    return tab !== null && isCategoryKey(tab) ? tab : null;
+  }), []);
   const [stalenessDays, setStalenessDays] = useState(7);
   const [summary, setSummary] = useState<Summary>();
   const [remoteAccess, setRemoteAccess] = useState<Summary>();
   const [raUnavailable, setRaUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [expanded, setExpanded] = useState<string>();
+  const [expanded, setExpandedState] = useState<string>();
+  // Each drill-down is its own list: opening, switching or closing one drops
+  // the previous list's filter, sort and page from the URL.
+  const setExpanded = useCallback((next: string | undefined) => {
+    clearPostureListHash();
+    setExpandedState(next);
+  }, []);
   // Out-of-order guard: rapid category/window switches fire overlapping
   // fetches; only the latest request may commit state, otherwise a slower
   // older response would render under the newer selection.
@@ -278,7 +149,7 @@ export default function FleetPostureReport() {
     try {
       const query = (cat: CategoryKey) =>
         `/devices/management-posture/summary?category=${cat}&stalenessDays=${stalenessDays}`;
-      // The orphaned-remote-access callout is best-effort; the main report
+      // The remote-access callout is best-effort; the main report
       // must not fail because of it — so its rejection is swallowed here and
       // surfaced as an explicit "findings unavailable" note instead.
       const [main, ra] = await Promise.all([
@@ -295,7 +166,7 @@ export default function FleetPostureReport() {
       setSummary(mainData);
       setRemoteAccess(raData);
       // Missing security findings must be visible, not silent — this report
-      // is the only place the orphaned-RA exposure surfaces.
+      // is the only place these agents surface.
       setRaUnavailable(category !== "remoteAccess" && raData === undefined);
     } catch (err) {
       if (seq !== requestSeq.current) return;
@@ -304,7 +175,7 @@ export default function FleetPostureReport() {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [category, stalenessDays, currentOrgId]);
+  }, [category, stalenessDays, currentOrgId, setExpanded]);
 
   useEffect(() => {
     fetchSummary();
@@ -342,19 +213,30 @@ export default function FleetPostureReport() {
     downloadBlob(blob, `fleet-posture-${summary.category}-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
-  const orphanProducts =
+  const foundRemoteAccess =
     remoteAccess?.orgs.flatMap((o) =>
       o.products
-        .filter((p) => ORPHAN_RISK_REMOTE_ACCESS.has(p.product))
+        .filter((p) => SEPARATE_REMOTE_ACCESS.has(p.product))
         .map((p) => ({ orgId: o.orgId, ...p }))
     ) ?? [];
+
+  const competing = competesWithBreeze(category);
+  const noneIsRisk = noneDetectedIsRisk(category);
+  // The scan lists share the drill-down's hash keys, so only one of them is open.
+  const toggleScanSet = (set: PostureScanSet) => setExpanded(expanded === set ? undefined : set);
+  const openScanSet: PostureScanSet | undefined =
+    expanded === "neverScanned" || expanded === "stale" ? expanded : undefined;
+  const unknownCaveat = (unknown: number) =>
+    competing ? t("fleetPosture.zeroCaveat", { unknown }) : t("fleetPosture.unknownCaveat", { unknown });
 
   return (
     <div className="space-y-4" data-testid="fleet-posture-report">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">{t("fleetPosture.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("fleetPosture.subtitle")}</p>
+          <p className="text-sm text-muted-foreground">
+            {competing ? t("fleetPosture.subtitle") : t("fleetPosture.subtitleDetected")}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm text-muted-foreground" htmlFor="posture-category">
@@ -441,7 +323,8 @@ export default function FleetPostureReport() {
               value={summary.totals.totalDevices}
             />
             <StatCard
-              label={t("fleetPosture.detected")}
+              testId="posture-total-detected"
+              label={competing ? t("fleetPosture.detected") : t("fleetPosture.productDetected")}
               value={summary.totals.detectedDevices}
               hint={t("fleetPosture.freshOf", {
                 fresh: summary.totals.freshDetectedDevices,
@@ -449,22 +332,51 @@ export default function FleetPostureReport() {
               })}
             />
             <StatCard
+              testId="posture-total-none-detected"
               label={t("fleetPosture.cleanFresh")}
               value={summary.totals.scannedNoneDetected}
+              tone={noneIsRisk && summary.totals.scannedNoneDetected > 0 ? "warn" : undefined}
+              hint={
+                noneIsRisk && summary.totals.scannedNoneDetected > 0
+                  ? t("fleetPosture.noneDetectedHint")
+                  : undefined
+              }
             />
             <StatCard
+              testId="posture-total-stale"
+              open={openScanSet === "stale"}
+              onOpen={summary.totals.stale > 0 ? () => toggleScanSet("stale") : undefined}
               label={t("fleetPosture.stale")}
               value={summary.totals.stale}
               tone={summary.totals.stale > 0 ? "warn" : undefined}
               hint={summary.totals.stale > 0 ? t("fleetPosture.staleHint") : undefined}
             />
             <StatCard
+              testId="posture-total-never-scanned"
+              open={openScanSet === "neverScanned"}
+              onOpen={summary.totals.neverScanned > 0 ? () => toggleScanSet("neverScanned") : undefined}
               label={t("fleetPosture.neverScanned")}
               value={summary.totals.neverScanned}
               tone={summary.totals.neverScanned > 0 ? "warn" : undefined}
-              hint={summary.totals.neverScanned > 0 ? t("fleetPosture.neverScannedHint") : undefined}
+              hint={
+                summary.totals.neverScanned === 0
+                  ? undefined
+                  : competing
+                    ? t("fleetPosture.neverScannedHint")
+                    : t("fleetPosture.neverScannedNeutralHint")
+              }
             />
           </div>
+
+          {openScanSet && (
+            <FleetPostureScanList
+              key={openScanSet}
+              set={openScanSet}
+              category={summary.category}
+              stalenessDays={summary.stalenessDays}
+              orgId={currentOrgId}
+            />
+          )}
 
           {/* Never render a bare zero: 0 detections with unknown devices is a
               different fact from 0 with everything fresh. */}
@@ -476,9 +388,7 @@ export default function FleetPostureReport() {
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <span>
-                  {t("fleetPosture.zeroCaveat", {
-                    unknown: summary.totals.neverScanned + summary.totals.stale,
-                  })}
+                  {unknownCaveat(summary.totals.neverScanned + summary.totals.stale)}
                 </span>
               </div>
             )}
@@ -489,23 +399,23 @@ export default function FleetPostureReport() {
             </p>
           )}
 
-          {orphanProducts.length > 0 && category !== "remoteAccess" && (
+          {foundRemoteAccess.length > 0 && category !== "remoteAccess" && (
             <div
-              className="rounded-md border border-red-500/40 bg-red-500/10 p-4"
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4"
               data-testid="posture-orphan-callout"
             >
               <div className="flex items-center gap-2 font-medium">
-                <ShieldAlert className="h-5 w-5 text-red-600" />
+                <ShieldAlert className="h-5 w-5 text-amber-600" />
                 {t("fleetPosture.securityTitle")}
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
                 {t("fleetPosture.securityBody")}
               </p>
               <ul className="mt-2 space-y-1 text-sm">
-                {orphanProducts.map((p) => (
+                {foundRemoteAccess.map((p) => (
                   <li key={`${p.orgId}-${p.product}-${p.status}`} className="flex items-center gap-2">
                     <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(p.status)}`}>
-                      {p.status}
+                      {postureStatusLabel(t, p.status)}
                     </span>
                     <span className="font-medium">{p.product}</span>
                     <span className="text-muted-foreground">
@@ -533,13 +443,17 @@ export default function FleetPostureReport() {
                     {t("fleetPosture.progressEnrolled", { count: org.totalDevices })}
                   </span>
                   <span data-testid="posture-progress-both">
-                    {t("fleetPosture.progressBoth", { count: org.freshDetectedDevices })}
+                    {competing
+                      ? t("fleetPosture.progressBoth", { count: org.freshDetectedDevices })
+                      : t("fleetPosture.progressDetected", { count: org.freshDetectedDevices })}
                   </span>
-                  <span data-testid="posture-progress-breeze-only">
-                    {t("fleetPosture.progressBreezeOnly", {
-                      count:
-                        org.totalDevices - org.neverScanned - org.stale - org.freshDetectedDevices,
-                    })}
+                  <span
+                    className={noneIsRisk && freshNoneDetected(org) > 0 ? "text-amber-600" : undefined}
+                    data-testid="posture-progress-breeze-only"
+                  >
+                    {competing
+                      ? t("fleetPosture.progressBreezeOnly", { count: freshNoneDetected(org) })
+                      : t("fleetPosture.progressNoneDetected", { count: freshNoneDetected(org) })}
                   </span>
                   <span
                     className={org.neverScanned + org.stale > 0 ? "text-amber-600" : undefined}
@@ -553,7 +467,7 @@ export default function FleetPostureReport() {
                 <p className="p-3 text-sm text-muted-foreground" data-testid="posture-org-empty">
                   {t("fleetPosture.noDetections", { category: CATEGORY_LABELS[summary.category] })}{" "}
                   {org.neverScanned + org.stale > 0 &&
-                    t("fleetPosture.zeroCaveat", { unknown: org.neverScanned + org.stale })}
+                    unknownCaveat(org.neverScanned + org.stale)}
                 </p>
               ) : (
                 <table className="w-full text-sm">
@@ -577,9 +491,7 @@ export default function FleetPostureReport() {
                           onToggle={() => setExpanded(isOpen ? undefined : key)}
                           product={p}
                           category={summary.category}
-                          stalenessDays={summary.stalenessDays}
                           orgId={org.orgId}
-                          orgNames={orgNames}
                         />
                       );
                     })}
@@ -594,27 +506,64 @@ export default function FleetPostureReport() {
   );
 }
 
+/** Devices with a fresh scan that found nothing: neither unknown nor detected. */
+function freshNoneDetected(org: OrgSummary): number {
+  return org.totalDevices - org.neverScanned - org.stale - org.freshDetectedDevices;
+}
+
 function StatCard({
   label,
   value,
   hint,
   tone,
+  testId,
+  open,
+  onOpen,
 }: {
   label: string;
   value: number;
   hint?: string;
   tone?: "warn";
+  testId?: string;
+  open?: boolean;
+  /** Opens (and closes) the list of the devices this card counts. */
+  onOpen?: () => void;
 }) {
+  const className = `rounded-md border p-3 ${
+    tone === "warn" ? "border-amber-500/40 bg-amber-500/10" : "border-border"
+  }`;
+  const content = (
+    <>
+      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        {label}
+        {onOpen &&
+          (open ? (
+            <ChevronDown aria-hidden="true" className="h-4 w-4" />
+          ) : (
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          ))}
+      </span>
+      <span className="block text-xl font-semibold">{value}</span>
+      {hint && <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>}
+    </>
+  );
+  if (!onOpen) {
+    return (
+      <div className={className} data-testid={testId}>
+        {content}
+      </div>
+    );
+  }
   return (
-    <div
-      className={`rounded-md border p-3 ${
-        tone === "warn" ? "border-amber-500/40 bg-amber-500/10" : "border-border"
-      }`}
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-expanded={open === true}
+      className={`${className} text-left hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+      data-testid={testId}
     >
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-xl font-semibold">{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
-    </div>
+      {content}
+    </button>
   );
 }
 
@@ -623,17 +572,13 @@ function FragmentRow({
   onToggle,
   product,
   category,
-  stalenessDays,
   orgId,
-  orgNames,
 }: {
   isOpen: boolean;
   onToggle: () => void;
   product: ProductRow;
   category: CategoryKey;
-  stalenessDays: number;
   orgId: string;
-  orgNames: Map<string, string>;
 }) {
   const { t } = useTranslation("devices");
   return (
@@ -646,7 +591,7 @@ function FragmentRow({
         <td className="p-3 font-medium">{product.product}</td>
         <td className="p-3">
           <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(product.status)}`}>
-            {product.status}
+            {postureStatusLabel(t, product.status)}
           </span>
         </td>
         <td className="p-3">{product.deviceCount}</td>
@@ -667,13 +612,11 @@ function FragmentRow({
       {isOpen && (
         <tr>
           <td colSpan={5} className="p-0">
-            <DrillDownList
+            <FleetPostureDrillDown
               category={category}
               product={product.product}
               status={product.status}
-              stalenessDays={stalenessDays}
               orgId={orgId}
-              orgNames={orgNames}
             />
           </td>
         </tr>

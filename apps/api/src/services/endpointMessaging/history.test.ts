@@ -41,6 +41,12 @@ describe('getEndpointMessageDetail site scope (#9014)', () => {
     expect(out?.deliveries).toHaveLength(1);
   });
 
+  it('each delivery carries the device display name next to the hostname (#14589)', async () => {
+    h.queue = [[row], [{ ...delivery, displayName: 'Front Desk PC' }, { ...delivery, id: 'd2', displayName: null }], []];
+    const out = await getEndpointMessageDetail({ auth, messageRowId: MSG });
+    expect(out?.deliveries.map((d) => [d.hostname, d.displayName])).toEqual([['h', 'Front Desk PC'], ['h', null]]);
+  });
+
   it('site-clamped caller with no in-scope delivery gets null (no body leak, no further reads)', async () => {
     h.queue = [[row], [] /* visibility probe: none */];
     const out = await getEndpointMessageDetail({ auth, permissions: { allowedSiteIds: [SITE_A] }, messageRowId: MSG });

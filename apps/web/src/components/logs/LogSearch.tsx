@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, Save, Search } from 'lucide-react';
 
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { toCsv } from '@/lib/csvExport';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -10,6 +11,7 @@ import { toCsv } from '@/lib/csvExport';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
 
 type EventLogRow = {
   log: {
@@ -68,6 +70,7 @@ export default function LogSearch() {
   const [savedQueriesError, setSavedQueriesError] = useState(false);
   const [savedQueriesVersion, setSavedQueriesVersion] = useState(0);
   const searchRequest = useRef<AbortController | null>(null);
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   const [startTime, setStartTime] = useState(() => toDatetimeLocalInput(new Date(Date.now() - (24 * 60 * 60 * 1000))));
   const [endTime, setEndTime] = useState(() => toDatetimeLocalInput(new Date()));
@@ -196,6 +199,7 @@ export default function LogSearch() {
         body: JSON.stringify({
           name: name.trim(),
           isShared: false,
+          ...(currentOrgId ? { orgId: currentOrgId } : {}),
           filters: {
             query: query.trim() || undefined,
             source: source.trim() || undefined,
@@ -247,7 +251,7 @@ export default function LogSearch() {
       row.log.source,
       row.log.eventId ?? '',
       row.log.message,
-      row.device?.hostname ?? row.log.deviceId,
+      row.device?.displayName || row.device?.hostname || row.log.deviceId,
       row.site?.name ?? '',
     ]);
 
@@ -441,7 +445,11 @@ export default function LogSearch() {
                   <td className="px-3 py-2">{row.log.source}</td>
                   <td className="max-w-[640px] px-3 py-2 text-xs leading-relaxed">{row.log.message}</td>
                   <td className="px-3 py-2 text-xs">
-                    <div className="font-medium">{row.device?.hostname ?? row.log.deviceId}</div>
+                    <DeviceCell
+                      device={{ id: row.log.deviceId, name: row.device?.displayName || row.device?.hostname || row.log.deviceId, hostname: row.device?.hostname }}
+                      showOrg={false}
+                      className="[&_a]:text-xs"
+                    />
                     <div className="text-muted-foreground">{row.site?.name ?? t('longTail.logs.LogSearch.unknownSite')}</div>
                   </td>
                 </tr>

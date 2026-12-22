@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { testRegexBounded } from './boundedRegex';
 
 /**
  * DLP configuration for Breeze AI for Office (spec §6).
@@ -7,13 +8,15 @@ import { z } from 'zod';
  * `dlpConfigSchema.parse({})` materialises the documented defaults: redact
  * for financial/credential detectors (creditCard, ssn, iban, apiKey),
  * email/phone off. The engine (apps/api/src/services/clientAiDlp.ts) parses
- * stored configs with this schema and degrades invalid configs to
- * DEFAULT_DLP_CONFIG — never to "everything off".
+ * stored configs with dlpStoredConfigSchema (same shape, static pattern
+ * guards only) and blocks a payload whose stored config cannot be used —
+ * never "everything off", never a silent fall back to the defaults.
  *
- * ReDoS mitigation for custom patterns. This module is imported by the
- * browser-side Plan-4 policy editor's live regex test box (for instant
- * feedback), so it stays engine-independent and WASM-free; it cannot
- * assume RE2 is available. Two layers, both server-side, do the actual
+ * ReDoS mitigation for custom patterns. This module is part of the shared
+ * package, which is also bundled for the browser, so it stays
+ * engine-independent and WASM-free; it cannot assume RE2 is available. (The
+ * web policy editor's live test box compiles patterns itself; it does not
+ * call this module.) Two layers, both server-side, do the actual
  * enforcement on top of what this file checks:
  *   - apps/api/src/services/clientAiDlp.ts and
  *     ee/workspace/src/content/dlp.ts compile and match custom rule
@@ -60,17 +63,20 @@ import { z } from 'zod';
  *      independent of — and does not rely on — probe strings happening to
  *      trigger the blowup at a given length.
  *   5. bounded timed probes: the pattern executes against short (≤25 char)
- *      worst-case inputs under a wall-clock budget. Defense-in-depth for
- *      shapes (3)/(4) don't cover; probes are short enough that even a
- *      fully catastrophic pattern that slips past both costs at most a few
- *      hundred ms ONCE at config-save time, never per message.
+ *      worst-case inputs on a helper thread (./boundedRegex.ts) that is
+ *      stopped at PROBE_BUDGET_MS. Defense-in-depth for shapes (3)/(4)
+ *      don't cover — and they cannot cover every shape: a flat alternation
+ *      of two spellings of one character, (a|[a])+$, backtracks as badly as
+ *      a nested one. The hard stop is what bounds the cost; reading a clock
+ *      after each probe would not, because a single probe can run for hours.
+ *      In a runtime without threads (the browser) the probes are skipped.
  *   6. (engine-side) per-call scan budget + input size caps in
  *      apps/api/src/services/clientAiDlp.ts (DLP_SCAN_BUDGET_MS et al.), and
  *      a hard wall-clock execution timeout on the match-time re-check in
  *      apps/api/src/services/scriptProposals/verify.ts.
  *
- * The Plan-4 policy editor's live regex test box should call
- * validateDlpPattern directly for instant feedback.
+ * In a runtime without threads (a browser) guard 5 is skipped and the
+ * structural verdict stands; the server re-checks on save.
  */
 
 export const DLP_BUILTIN_RULES = ['creditCard', 'ssn', 'iban', 'apiKey', 'email', 'phone'] as const;
@@ -101,6 +107,16 @@ const PATTERN_PROBES = [
   'a0a0'.repeat(6) + '!',
 ];
 const PROBE_BUDGET_MS = 50;
+/**
+ * Total time the probes may hold the calling thread within one turn of the
+ * event loop. A turn covers one synchronous stretch of work: a schema parse
+ * of a whole config, a route handler's loop over patterns, a flow
+ * validator's pass over its steps. Once spent, the remaining patterns of
+ * that turn are refused with `pattern_check_budget_exceeded` without
+ * running, so one request with many slow patterns cannot hold the thread
+ * for seconds. Accepted patterns are cached, so a retry makes progress.
+ */
+const PROBE_TURN_BUDGET_MS = 500;
 
 const BACKREFERENCE = /\\[1-9]/;
 // Quantified atom (+, *, ?, or a closing {m,n} brace) immediately before a
@@ -112,11 +128,40 @@ const NESTED_QUANTIFIER = /[+*?}]\)[+*{?]/;
 // that actually scans messages — apps/api/src/services/clientAiDlp.ts,
 // ee/workspace/src/content/dlp.ts) cannot compile either form, so a pattern
 // using one would otherwise pass this JS-only check and only fail later,
-// deep in the scan path. Surfacing it here gives the same rejection
-// instantly in the browser-side policy editor's live test box.
+// deep in the scan path. Surfacing it here gives the same rejection at
+// save time, before the pattern is stored.
 const LOOKAROUND = /\(\?[=!]|\(\?<[=!]/;
 
 export type DlpPatternValidation = { ok: true } | { ok: false; reason: string };
+
+/**
+ * A refusal that says the check could not run now, not that the pattern is
+ * unsafe: the turn's probe budget was already spent (see
+ * PROBE_TURN_BUDGET_MS), possibly by another request. The same input can
+ * pass on a later turn, so callers answer "try again" (an HTTP 503 with
+ * Retry-After, or a deferred re-check) rather than a validation error.
+ */
+export function isRetryablePatternCheckReason(reason: string): boolean {
+  return reason === 'pattern_check_budget_exceeded';
+}
+
+/**
+ * Params on the zod issue a pattern refusal adds, so a caller holding only
+ * the parse result can tell a retryable refusal apart from a real one.
+ */
+export type PatternCheckIssueParams = { patternCheck: string };
+
+/**
+ * True when there is at least one issue and every issue is a pattern refusal
+ * that `isRetryablePatternCheckReason` accepts. Any other issue means the
+ * input needs changing, so it is not retryable as it stands.
+ */
+export function onlyRetryablePatternCheckIssues(issues: ReadonlyArray<{ message: string; params?: unknown }>): boolean {
+  return issues.length > 0 && issues.every((issue) => {
+    const reason = (issue.params as Partial<PatternCheckIssueParams> | undefined)?.patternCheck;
+    return typeof reason === 'string' && isRetryablePatternCheckReason(reason);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Structural parse helpers for the ambiguous-alternation check (guard 4).
@@ -317,26 +362,81 @@ export function validateDlpPatternStatic(pattern: string): DlpPatternValidation 
  * verification claims — cap at their own schema limit). Any other
  * tenant-authored-regex sink should call this directly rather than
  * reimplementing catastrophic-backtracking detection. Runs real regex
- * execution (up to PROBE_BUDGET_MS per pattern), so it is a write-time gate,
- * NOT a hot scan/read path check — use `validateDlpPatternStatic` there.
+ * execution on a helper thread stopped at PROBE_BUDGET_MS, so the calling
+ * thread waits at most that long (plus helper start-up on first use); it is
+ * still a write-time gate rather than a hot scan path check — use
+ * `validateDlpPatternStatic` there. Reasons: `pattern_too_slow` when the
+ * probes do not finish in time, `pattern_check_unavailable` when the helper
+ * thread cannot run in a Node process, `pattern_check_budget_exceeded` when
+ * earlier patterns in the same turn already used PROBE_TURN_BUDGET_MS.
  */
 export function validateRegexSafety(pattern: string): DlpPatternValidation {
   const structural = validateRegexStructure(pattern);
   if (!structural.ok) return structural;
-
-  const re = new RegExp(pattern, 'gu');
-  const start = Date.now();
-  for (const probe of PATTERN_PROBES) {
-    re.lastIndex = 0;
-    re.test(probe);
-    if (Date.now() - start > PROBE_BUDGET_MS) return { ok: false, reason: 'pattern_too_slow' };
+  if (acceptedPatterns.has(pattern)) return { ok: true };
+  if (probeTurnSpentMs >= PROBE_TURN_BUDGET_MS) {
+    return { ok: false, reason: 'pattern_check_budget_exceeded' };
   }
-  return { ok: true };
+
+  // The probes run on a helper thread that is stopped at the budget: a
+  // single backtracking `test` call cannot be interrupted from the thread
+  // that made it, and this check runs on threads that serve other requests.
+  const started = performance.now();
+  const outcome = testRegexBounded(pattern, 'gu', PATTERN_PROBES, PROBE_BUDGET_MS);
+  if (outcome.status !== 'unsupported') chargeProbeTurn(performance.now() - started);
+  switch (outcome.status) {
+    case 'done':
+      rememberAccepted(pattern);
+      return { ok: true };
+    case 'timeout':
+      return { ok: false, reason: 'pattern_too_slow' };
+    case 'invalid':
+      return { ok: false, reason: 'invalid_regex' };
+    case 'unsupported':
+      // No threads in this runtime (the browser). The probes are a server
+      // check; here the structural verdict stands and the server decides.
+      return structural;
+    case 'unavailable':
+      return { ok: false, reason: 'pattern_check_unavailable' };
+  }
+}
+
+/** Probe time spent in the current turn (see PROBE_TURN_BUDGET_MS). */
+let probeTurnSpentMs = 0;
+let probeTurnResetPending = false;
+function chargeProbeTurn(ms: number): void {
+  probeTurnSpentMs += Math.max(ms, 0);
+  if (probeTurnResetPending) return;
+  probeTurnResetPending = true;
+  // setImmediate (Node) runs after the current turn and its microtasks;
+  // setTimeout is the fallback in other runtimes.
+  const g = globalThis as { setImmediate?: (callback: () => void) => unknown };
+  const schedule = g.setImmediate ?? ((callback: () => void) => setTimeout(callback, 0));
+  schedule(() => {
+    probeTurnSpentMs = 0;
+    probeTurnResetPending = false;
+  });
 }
 
 /**
- * Full gate for custom rule patterns (guards 1-5). Used by the schema below,
- * the Plan-4 live test box, and any write-time validation path — NOT a hot
+ * Patterns that already passed the probes in this process, so re-parsing a
+ * stored config (the DLP scan path parses it on every scan) does not pay a
+ * helper round trip per rule. Only acceptances are kept: a refusal is
+ * re-checked, so a refusal caused by a busy moment does not stick.
+ */
+const ACCEPTED_PATTERN_CACHE_SIZE = 512;
+const acceptedPatterns = new Set<string>();
+function rememberAccepted(pattern: string): void {
+  if (acceptedPatterns.size >= ACCEPTED_PATTERN_CACHE_SIZE) {
+    const oldest = acceptedPatterns.values().next().value;
+    if (oldest !== undefined) acceptedPatterns.delete(oldest);
+  }
+  acceptedPatterns.add(pattern);
+}
+
+/**
+ * Full gate for custom rule patterns (guards 1-5). Used by the schema below
+ * and any write-time validation path — NOT a hot
  * scan/read path, since guard 5 runs real regex execution and can cost up to
  * PROBE_BUDGET_MS per pattern.
  */
@@ -346,26 +446,31 @@ export function validateDlpPattern(pattern: string): DlpPatternValidation {
   return validateRegexSafety(pattern);
 }
 
-export const dlpCustomRuleSchema = z
-  .object({
-    id: z.string().guid(),
-    name: z.string().trim().min(1).max(60),
-    pattern: z
-      .string()
-      .min(1)
-      .max(DLP_MAX_PATTERN_LENGTH)
-      .superRefine((pattern, ctx) => {
-        const v = validateDlpPattern(pattern);
-        if (!v.ok) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `unsafe or invalid pattern: ${v.reason}`,
-          });
-        }
-      }),
-    action: dlpRuleActionSchema,
-  })
-  .strict();
+function customRuleSchemaWith(checkPattern: (pattern: string) => DlpPatternValidation) {
+  return z
+    .object({
+      id: z.string().guid(),
+      name: z.string().trim().min(1).max(60),
+      pattern: z
+        .string()
+        .min(1)
+        .max(DLP_MAX_PATTERN_LENGTH)
+        .superRefine((pattern, ctx) => {
+          const v = checkPattern(pattern);
+          if (!v.ok) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `unsafe or invalid pattern: ${v.reason}`,
+              params: { patternCheck: v.reason } satisfies PatternCheckIssueParams,
+            });
+          }
+        }),
+      action: dlpRuleActionSchema,
+    })
+    .strict();
+}
+
+export const dlpCustomRuleSchema = customRuleSchemaWith(validateDlpPattern);
 export type DlpCustomRule = z.infer<typeof dlpCustomRuleSchema>;
 
 export const dlpBuiltinsSchema = z
@@ -384,24 +489,38 @@ export const dlpBuiltinsSchema = z
   // the v3 behavior. DEFAULT_DLP_CONFIG depends on this.
   .prefault({});
 
-export const dlpConfigSchema = z
-  .object({
-    builtins: dlpBuiltinsSchema,
-    customRules: z
-      .array(dlpCustomRuleSchema)
-      .max(DLP_MAX_CUSTOM_RULES)
-      .refine((rules) => new Set(rules.map((r) => r.id)).size === rules.length, {
-        message: 'custom rule ids must be unique',
-      })
-      .default([]),
-  })
-  // No top-level default/prefault here. builtins (.prefault) + customRules
-  // (.default) already materialise the full config for dlpConfigSchema.parse({})
-  // (→ DEFAULT_DLP_CONFIG). A top-level default would, under v4, ALSO fire for
-  // `dlpConfig: dlpConfigSchema.optional()` on an absent key, injecting a full
-  // config and breaking partial-PUT semantics (the field must stay undefined
-  // when the client omits it).
-  .strict();
+function configSchemaWith(customRule: typeof dlpCustomRuleSchema) {
+  return z
+    .object({
+      builtins: dlpBuiltinsSchema,
+      customRules: z
+        .array(customRule)
+        .max(DLP_MAX_CUSTOM_RULES)
+        .refine((rules) => new Set(rules.map((r) => r.id)).size === rules.length, {
+          message: 'custom rule ids must be unique',
+        })
+        .default([]),
+    })
+    // No top-level default/prefault here. builtins (.prefault) + customRules
+    // (.default) already materialise the full config for dlpConfigSchema.parse({})
+    // (→ DEFAULT_DLP_CONFIG). A top-level default would, under v4, ALSO fire for
+    // `dlpConfig: dlpConfigSchema.optional()` on an absent key, injecting a full
+    // config and breaking partial-PUT semantics (the field must stay undefined
+    // when the client omits it).
+    .strict();
+}
+
+/** Full write-time schema: custom rule patterns go through every guard, including the probes. */
+export const dlpConfigSchema = configSchemaWith(dlpCustomRuleSchema);
+
+/**
+ * Same shape for READING a config that was checked by `dlpConfigSchema` when
+ * it was saved (the scan path parses it on every scan). Patterns get only the
+ * static guards (`validateDlpPatternStatic`), so a read never runs a pattern
+ * and never depends on the probe helper thread; the scanner itself matches
+ * with a linear-time engine.
+ */
+export const dlpStoredConfigSchema = configSchemaWith(customRuleSchemaWith(validateDlpPatternStatic));
 export type DlpConfig = z.infer<typeof dlpConfigSchema>;
 
 /** The materialised defaults — what an untouched org gets. */

@@ -263,9 +263,15 @@ type recoveryDownloadProvider struct {
 	// authNotBefore is the earliest time another authenticate may be sent
 	// (a server Retry-After, or our own backoff).
 	authNotBefore time.Time
-	// proactiveTriedFor is the descriptor expiresAt a proactive refresh was
-	// already attempted for — at most one attempt per expiry.
-	proactiveTriedFor time.Time
+	// proactiveFor is the descriptor expiresAt the proactive attempts below
+	// were counted for; proactiveAttempts is how many were made for it (at
+	// most proactiveMaxAttempts per expiry).
+	proactiveFor      time.Time
+	proactiveAttempts int
+	// sessionRenewal is the server's session renewal credential (#12566),
+	// sent on every re-authenticate and replaced when a refresh returns a
+	// new one. "" when the server issued none.
+	sessionRenewal string
 
 	// now is the clock seam for tests.
 	now func() time.Time
@@ -421,6 +427,17 @@ func (p *recoveryDownloadProvider) Delete(remotePath string) error {
 }
 
 func (p *recoveryDownloadProvider) Download(remotePath, localPath string) error {
+	return p.downloadBounded(remotePath, localPath, -1)
+}
+
+func (p *recoveryDownloadProvider) DownloadLimited(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
+	if maxBytes < 0 {
+		return providers.ErrDownloadLimit
+	}
+	return p.downloadBounded(remotePath, localPath, maxBytes)
+}
+
+func (p *recoveryDownloadProvider) downloadBounded(remotePath, localPath string, maxBytes int64) error {
 	if strings.TrimSpace(remotePath) == "" {
 		return fmt.Errorf("bmr: remote path is required")
 	}
@@ -438,7 +455,7 @@ func (p *recoveryDownloadProvider) Download(remotePath, localPath string) error 
 	p.maybeRefreshBeforeExpiry()
 
 	generation := p.sessionGeneration()
-	err := p.downloadWithRetry(remotePath, localPath)
+	err := p.downloadWithRetry(remotePath, localPath, maxBytes)
 	if err == nil || !isSessionExpired(err) {
 		return err
 	}
@@ -447,7 +464,7 @@ func (p *recoveryDownloadProvider) Download(remotePath, localPath string) error 
 		return refreshErr
 	}
 
-	err = p.downloadWithRetry(remotePath, localPath)
+	err = p.downloadWithRetry(remotePath, localPath, maxBytes)
 	if err != nil && isSessionExpired(err) {
 		// The session was re-established a moment ago and still answers
 		// 401: authenticating again cannot help, and doing it per file is
@@ -486,7 +503,7 @@ func isSessionExpired(err error) bool {
 // the parent recovery being cancelled, not the network: it returns
 // immediately with ctx.Err() wrapped, never a backoff, never a second
 // request.
-func (p *recoveryDownloadProvider) downloadWithRetry(remotePath, localPath string) error {
+func (p *recoveryDownloadProvider) downloadWithRetry(remotePath, localPath string, maxBytes int64) error {
 	delay := downloadRetryInitialDelay
 	var totalWaited time.Duration
 	var retried bool
@@ -494,7 +511,7 @@ func (p *recoveryDownloadProvider) downloadWithRetry(remotePath, localPath strin
 
 	for {
 		attempts++
-		err := p.downloadOnce(remotePath, localPath)
+		err := p.downloadOnce(remotePath, localPath, maxBytes)
 		if err == nil {
 			if retried {
 				slog.Info("bmr: download succeeded after retry", "path", remotePath, "attempts", attempts)
@@ -571,7 +588,7 @@ func (p *recoveryDownloadProvider) currentDescriptor() (*AuthenticatedDownloadDe
 	return p.descriptor, nil
 }
 
-func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string) error {
+func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string, maxBytes int64) error {
 	descriptor, err := p.currentDescriptor()
 	if err != nil {
 		return err
@@ -646,8 +663,14 @@ func (p *recoveryDownloadProvider) downloadOnce(remotePath, localPath string) er
 	// Report each chunk to a download-progress callback on p.ctx, if any:
 	// the bare_metal_rebuild helper's stall watchdog counts body bytes as
 	// progress, so one large file is not mistaken for a hung helper (#6664).
-	_, copyErr := io.Copy(providers.DownloadProgressWriter(p.ctx, file), resp.Body)
+	copyErr := providers.CopyDownload(providers.DownloadProgressWriter(p.ctx, file), resp.Body, maxBytes)
 	closeErr := file.Close()
+	if maxBytes >= 0 && (copyErr != nil || closeErr != nil) {
+		_ = os.Remove(localPath)
+		if errors.Is(copyErr, providers.ErrDownloadLimit) {
+			return copyErr
+		}
+	}
 	if copyErr != nil {
 		// io.Copy's error is either a read failure on resp.Body (the
 		// connection dropped or timed out mid-body — transport-class and

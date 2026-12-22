@@ -5,6 +5,7 @@ import type { TopologyTemplatePreview, TopologyTemplateApplication, TopologyTemp
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { topologyRead } from './topologyApi';
 import { topologyConfigurationApi } from './topologyConfigurationApi';
+import { randomUuid } from '@/lib/randomUuid';
 export default function TopologyTemplateApply({ request, canApply, recurringAvailable = false, onComplete }: { request: TopologyTemplatePreviewRequest; canApply: boolean; recurringAvailable?: boolean; onComplete: () => void }) {
   const { t } = useTranslation('topology');
   const [preview, setPreview] = useState<TopologyTemplatePreview>(), [operation, setOperation] = useState<TopologyTemplateApplication>(), [busy, setBusy] = useState(false), [expired, setExpired] = useState(false);
@@ -39,7 +40,7 @@ export default function TopologyTemplateApply({ request, canApply, recurringAvai
     try {
       const value = await runAction({ request: () => topologyConfigurationApi.previewResponse(request), errorFallback: t('previewFailed'), successMessage: t('previewReady'), parseSuccess: (data) => topologyTemplatePreviewSchema.parse(data) });
       if (submittedRequest !== latestRequest.current) return;
-      setPreview(value); setOperation(undefined); setExpired(false); setApplyKey(crypto.randomUUID());
+      setPreview(value); setOperation(undefined); setExpired(false); setApplyKey(randomUuid());
     } catch (cause) { handleActionError(cause, t('loadFailed'));  }
     finally { setBusy(false); }
   };

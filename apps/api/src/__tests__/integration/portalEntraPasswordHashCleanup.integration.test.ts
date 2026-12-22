@@ -74,14 +74,13 @@ type Row = {
   auth_method: string;
   auth_epoch: number;
   status: string;
-  entra_oid: string | null;
   // Raw text so equality is exact; drizzle's raw execute does not map dates.
   updated_at: string;
 };
 
 async function snapshot(): Promise<Map<string, Row>> {
   const rows = await getTestDb().execute<Row>(sql`
-    SELECT id, password_hash, auth_method, auth_epoch, status, entra_oid, updated_at::text AS updated_at
+    SELECT id, password_hash, auth_method, auth_epoch, status, updated_at::text AS updated_at
       FROM portal_users
      ORDER BY id
   `);
@@ -100,7 +99,6 @@ async function seed() {
   const db = getTestDb();
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
-  const tenantId = randomUUID();
 
   const insert = async (values: Partial<typeof portalUsers.$inferInsert>) => {
     const [row] = await db
@@ -109,6 +107,8 @@ async function seed() {
         orgId: org.id,
         email: `${randomUUID()}@cleanup.test`,
         updatedAt: STALE_UPDATED_AT,
+        // What the W2 fill trigger derived for an omitted value (dropped by W10 PR-B).
+        browserAccess: (values.authMethod ?? 'password') === 'password' ? 'granted' : 'none',
         ...values,
       })
       .returning({ id: portalUsers.id });
@@ -117,16 +117,12 @@ async function seed() {
 
   const entraWithHash = await insert({
     authMethod: 'entra',
-    entraTenantId: tenantId,
-    entraOid: randomUUID(),
     passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$fixture-entra$fixture',
     status: 'active',
     authEpoch: 3,
   });
   const entraDisabledWithHash = await insert({
     authMethod: 'entra',
-    entraTenantId: tenantId,
-    entraOid: randomUUID(),
     passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$fixture-disabled$fixture',
     status: 'disabled',
     // W8: CHECK portal_users_disabled_by_status_chk (an MSP disable).
@@ -134,8 +130,6 @@ async function seed() {
   });
   const entraWithoutHash = await insert({
     authMethod: 'entra',
-    entraTenantId: tenantId,
-    entraOid: randomUUID(),
     passwordHash: null,
     status: 'active',
   });
@@ -175,10 +169,9 @@ describe('portal_users: clear password_hash on auth_method = entra rows', () => 
       const was = before.get(id)!;
       const now = after.get(id)!;
       expect(now.password_hash).toBeNull();
-      // Nothing but the hash (and updated_at) moves: sign-in method, the
-      // Entra identity, account status and the session generation stay.
+      // Nothing but the hash (and updated_at) moves: sign-in method, account
+      // status and the session generation stay.
       expect(now.auth_method).toBe('entra');
-      expect(now.entra_oid).toBe(was.entra_oid);
       expect(now.status).toBe(was.status);
       expect(now.auth_epoch).toBe(was.auth_epoch);
       expect(now.updated_at).not.toBe(was.updated_at);

@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 const {
   authRef, getScopedTicketOr404Mock, dbSelectMock, dbInsertReturningMock,
   selectColumnArgs, insertedValues, putBytesMock, deleteBytesMock, auditMock, rateLimitAllowed,
-  openBytesMock, dbRowMock, deletedRowIds, dbEventOrder, findArtifactForAuthMock,
+  openBytesMock, dbRowMock, deletedRowIds, dbEventOrder, findArtifactForAuthMock, dbDeleteReturningMock,
 } = vi.hoisted(() => ({
   authRef: {
     current: {
@@ -27,6 +27,8 @@ const {
   openBytesMock: vi.fn(),
   findArtifactForAuthMock: vi.fn(),
   dbRowMock: vi.fn(),
+  // Rows the attachment row delete reports as removed (undefined → one row).
+  dbDeleteReturningMock: vi.fn(),
   deletedRowIds: [] as unknown[],
   // Side effects recorded from INSIDE the request, so orderings are observable.
   dbEventOrder: [] as string[],
@@ -99,7 +101,11 @@ vi.mock('../../db', () => ({
       where: vi.fn((w: unknown) => {
         deletedRowIds.push(w);
         dbEventOrder.push('row');
-        return Promise.resolve();
+        const done = Promise.resolve();
+        return {
+          returning: vi.fn(() => Promise.resolve(dbDeleteReturningMock() ?? [{ id: 'deleted-row' }])),
+          then: done.then.bind(done),
+        };
       }),
     })),
   },
@@ -553,6 +559,40 @@ describe('DELETE /tickets/:id/attachments/:attachmentId (W08 #3902)', () => {
     expect(res.status).toBe(204);
     expect(dbEventOrder).toEqual(['object', 'row']);
     expect(deletedRowIds).toHaveLength(1);
+  });
+
+  it('audits a completed delete as success', async () => {
+    dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1' }, null));
+    expect((await del()).status).toBe(204);
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'ticket.attachment.delete', resourceId: TICKET_ID, result: 'success',
+    }));
+  });
+
+  it('reports failure, and audits it, when the row delete matched no row (the ticket moved meanwhile)', async () => {
+    dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1', storageBackend: 's3', storageKey: 'ticket-attachments/x', data: null }, null));
+    // The ticket left the caller's reach: its lock reads nothing.
+    lockTicketForWriteMock.mockResolvedValueOnce(null);
+    dbDeleteReturningMock.mockReturnValueOnce([]);
+    const res = await del();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('ATTACHMENT_DELETE_INCOMPLETE');
+    expect(deleteBytesMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'ticket.attachment.delete', resourceId: TICKET_ID, result: 'failure',
+      details: expect.objectContaining({ attachmentId: ATT_ID, rowDeleted: false }),
+    }));
+  });
+
+  it('answers not found, and writes no audit row, when another request already deleted the row (a second click)', async () => {
+    dbRowMock.mockReturnValue(joinRow({ commentId: null, uploadedByUserId: 'u-1', storageBackend: 's3', storageKey: 'ticket-attachments/x', data: null }, null));
+    // The ticket is still in reach under its lock; only the row is gone.
+    dbDeleteReturningMock.mockReturnValueOnce([]);
+    const res = await del();
+    expect(res.status).toBe(404);
+    expect((await res.json()).code).toBe('ATTACHMENT_NOT_FOUND');
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it('does NOT delete the row when the object delete fails', async () => {

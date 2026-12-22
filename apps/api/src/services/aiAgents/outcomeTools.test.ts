@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import {
   buildOutcomeSdkTools, isOutcomeTool, outcomeToolsForProfile, outcomeToolsForRun, validateOutcomeToolInput,
   OUTCOME_MCP_TOOL_NAMES, OUTCOME_TOOL_NAMES,
@@ -14,6 +15,7 @@ import { aiTools } from '../aiTools';
 import { TOOL_TIERS, createBreezeMcpServer } from '../aiAgentSdkTools';
 import { verdictToolAllowlist } from './verdictProfile';
 import { analysisToolAllowlist } from './analysisProfile';
+import { ticketWorkToolAllowlist } from './ticketWorkProfile';
 import { sweepToolAllowlist } from './sweepProfile';
 import { narrativeToolAllowlist } from './narrativeProfile';
 import { triageToolAllowlist } from './triageProfile';
@@ -84,6 +86,26 @@ describe('outcome tools', () => {
     const result = await tool.handler({ classification: 'actionable', confidence: 0.9, rationale: 'disk 98%' }, {});
     expect(JSON.stringify(result)).toContain('recorded');
     expect(OUTCOME_MCP_TOOL_NAMES.submit_alert_verdict).toBe('mcp__breeze__submit_alert_verdict');
+  });
+});
+
+// AI-run helpdesk loop W04 (#4176) — the ticket_work outcome tool.
+describe('submit_ticket_findings outcome tool (#4176 W04)', () => {
+  const FINDINGS = { summary: 'Spooler stopped.', checked: ['service state'], findings: [{ claim: 'Spooler is stopped', basis: 'observed', evidenceTool: 'get_device_health' }] };
+  it('ticket_work owns exactly submit_ticket_findings', () => {
+    expect(outcomeToolsForProfile('ticket_work')).toEqual(['submit_ticket_findings']);
+    expect(OUTCOME_MCP_TOOL_NAMES.submit_ticket_findings).toBe('mcp__breeze__submit_ticket_findings');
+  });
+  it('validates with the strict shared schema: an unknown key is refused', () => {
+    expect(validateOutcomeToolInput('submit_ticket_findings', FINDINGS)).toEqual(FINDINGS);
+    expect(() => validateOutcomeToolInput('submit_ticket_findings', { ...FINDINGS, to: 'x@y.example' })).toThrow();
+    expect(() => validateOutcomeToolInput('submit_ticket_findings', { ...FINDINGS, findings: [{ claim: 'c', basis: 'certain' }] })).toThrow();
+  });
+  it('builds an SDK tool that only records', async () => {
+    const tool = buildOutcomeSdkTools(['submit_ticket_findings'])[0]!;
+    expect(tool.name).toBe('submit_ticket_findings');
+    expect(JSON.stringify(await tool.handler(FINDINGS, {}))).toContain('recorded');
+    await expect(tool.handler({ ...FINDINGS, isPublic: true }, {})).rejects.toThrow();
   });
 });
 
@@ -250,6 +272,8 @@ describe('submit_sweep_findings outcome tool (P2-2)', () => {
       assessment: assessmentToolAllowlist(['manage_services', 'run_script']),
       // Wisp delegation W1 (#11084) — reads plus proposable tools, no outcome tool.
       device_troubleshooting: troubleshootToolAllowlist(['manage_services', 'run_script']),
+      // AI-run helpdesk loop W04 (#4176) — reads, the agent's proposable tools, then the outcome tool.
+      ticket_work: ticketWorkToolAllowlist(['manage_services', 'run_script']),
     };
 
     for (const profile of AI_AGENT_RUN_PROFILES) {
@@ -414,7 +438,7 @@ describe('submit_narrative outcome tool (P2-3)', () => {
 
 /** A minimal valid `TicketTriageProposal` exercising every field. */
 const VALID_TICKET_PROPOSAL = {
-  version: 1 as const,
+  version: 2 as const,
   summary: 'The printer driver on WS-01 crashed twice this week; recommend reinstalling it.',
   fields: {
     categoryId: { value: '00000000-0000-4000-8000-0000000000f2', confidence: 0.9 },
@@ -449,6 +473,40 @@ describe('submit_ticket_proposal outcome tool (P2-4)', () => {
       .toThrow();
   });
 
+  it('validates a v2 submission and coerces a missing class (W01, #12384)', () => {
+    const out = validateOutcomeToolInput('submit_ticket_proposal', { version: 2, summary: 's', draftReply: 'r' });
+    expect(out).toMatchObject({ version: 2, draftReplyClass: 'other' });
+  });
+
+  it('refuses a version 1 submission: new runs submit version 2 only (W01, #12384)', () => {
+    expect(() => validateOutcomeToolInput('submit_ticket_proposal', { version: 1, summary: 's' })).toThrow();
+  });
+
+  // W00 C3: an invented class is coerced, never a retry. Driven through the
+  // MCP server the Agent SDK builds, because its tools/call handler parses the
+  // arguments against the advertised shape BEFORE our handler runs: a z.enum
+  // there would turn an invented label into an error result (a model retry)
+  // no matter what the shared schema does.
+  it('an invented reply class passes the SDK tools/call validation and is stored as other (W01, #12384)', async () => {
+    const server = createSdkMcpServer({ name: 'breeze', version: '1', tools: buildOutcomeSdkTools(['submit_ticket_proposal']) });
+    const callTool = (server.instance as unknown as {
+      server: { _requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<{ isError?: boolean; content?: Array<{ text?: string }> }>> };
+    }).server._requestHandlers.get('tools/call')!;
+    const extra = { signal: new AbortController().signal, requestId: 1, sendNotification: async () => {}, sendRequest: async () => {} };
+    const args = { version: 2, summary: 'Printer offline.', draftReply: 'Which printer is it?', draftReplyClass: 'apology' };
+
+    const result = await callTool({ method: 'tools/call', params: { name: 'submit_ticket_proposal', arguments: args } }, extra);
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result.content)).toContain('recorded');
+    // What the run's post-hook captures from the same input.
+    expect(validateOutcomeToolInput('submit_ticket_proposal', args).draftReplyClass).toBe('other');
+
+    // Control: the same path DOES refuse a malformed submission, so a green
+    // result above is not a path that accepts everything.
+    const bad = await callTool({ method: 'tools/call', params: { name: 'submit_ticket_proposal', arguments: { ...args, version: 1 } } }, extra);
+    expect(bad.isError).toBe(true);
+  });
+
   it('is not a registered chat/MCP tool (never reachable from routes/ai or the MCP server)', () => {
     expect(aiTools.has('submit_ticket_proposal')).toBe(false);
     expect((TOOL_TIERS as Record<string, unknown>)['submit_ticket_proposal']).toBeUndefined();
@@ -465,14 +523,14 @@ describe('submit_ticket_proposal outcome tool (P2-4)', () => {
     expect(JSON.stringify(result)).toContain('recorded');
     // Invalid input throws out of the handler so the model retries rather
     // than the run recording a malformed outcome.
-    await expect(tool.handler({ version: 1, summary: '' } as never, {})).rejects.toThrow();
+    await expect(tool.handler({ version: 2, summary: '' } as never, {})).rejects.toThrow();
   });
 
   it('describes every field of the ticket-proposal shape, recursively (the model reads these)', () => {
     const tool = buildOutcomeSdkTools(['submit_ticket_proposal'])[0]!;
     const shape = tool.inputSchema as Record<string, unknown>;
     expect(Object.keys(shape).sort()).toEqual(
-      ['device', 'draftReply', 'draftResolutionNote', 'fields', 'notes', 'summary', 'version'],
+      ['device', 'deviceWork', 'draftReply', 'draftReplyClass', 'draftResolutionNote', 'fields', 'notes', 'summary', 'version'],
     );
 
     const undescribed = undescribedLeaves(shape);
@@ -482,7 +540,10 @@ describe('submit_ticket_proposal outcome tool (P2-4)', () => {
     expect(describedLeafPaths(shape).sort()).toEqual([
       'device.hostname',
       'device.serial',
+      'deviceWork.goal',
+      'deviceWork.warranted',
       'draftReply',
+      'draftReplyClass',
       'draftResolutionNote',
       'fields.categoryId.confidence',
       'fields.categoryId.value',

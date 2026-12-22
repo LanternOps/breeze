@@ -4,7 +4,8 @@ import PamAuditTab, { buildAuditCsv } from './PamAuditTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { ElevationRequest } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -215,9 +216,31 @@ describe('buildAuditCsv', () => {
     ]);
     const [headerLine, withdrawnLine, otherLine] = csv.split('\n');
     const header = headerLine.split(',');
-    expect(header.slice(-2)).toEqual(['"withdrawnAt"', '"withdrawnReason"']);
-    expect(withdrawnLine.split(',').slice(-2)).toEqual([`"${at}"`, '"user_denied"']);
-    expect(otherLine.split(',').slice(-2)).toEqual(['""', '""']);
+    expect(header.slice(-3, -1)).toEqual(['"withdrawnAt"', '"withdrawnReason"']);
+    expect(withdrawnLine.split(',').slice(-3, -1)).toEqual([`"${at}"`, '"user_denied"']);
+    expect(otherLine.split(',').slice(-3, -1)).toEqual(['""', '""']);
+  });
+
+  // #14760: the column a consumer already reads keeps the hostname; the name
+  // shown on screen is a new last column.
+  it('keeps every earlier column in place and appends the device name', () => {
+    const csv = buildAuditCsv([
+      { ...decided, reason: 'r', deviceDisplayName: 'Front Desk PC' },
+      { ...decided, reason: 'r', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+      { ...decided, reason: 'r', deviceHostname: null, deviceDisplayName: null },
+    ]);
+    const cells = csv.split('\n').map((line) => line.split(',').map((cell) => cell.slice(1, -1)));
+    expect(cells[0]).toEqual([
+      'id', 'requestedAt', 'status', 'flowType', 'device', 'site', 'user', 'target', 'signer', 'hash',
+      'toolName', 'riskTier', 'reason', 'denialReason', 'revokedReason', 'approvedBy', 'deniedBy', 'revokedBy',
+      'approvedAt', 'expiresAt', 'decisionSource', 'matchedPolicyName', 'pamRuleName', 'withdrawnAt',
+      'withdrawnReason', 'deviceName',
+    ]);
+    expect(cells.slice(1).map((row) => [row[4], row.at(-1)])).toEqual([
+      ['WS-CHARLIE', 'Front Desk PC'],
+      ['SNAPSHOT-HOST', 'SNAPSHOT-HOST'],
+      ['dev-1', 'dev-1'],
+    ]);
   });
 
   it('neutralizes spreadsheet-formula injection in agent-supplied fields', () => {
@@ -232,5 +255,40 @@ describe('buildAuditCsv', () => {
     expect(line).toContain('"\'=cmd()|/C calc"');
     expect(line).toContain('"\'+HYPERLINK(');
     expect(line).toContain('"\'@SUM(1+1)"');
+  });
+});
+
+describe('PamAuditTab device cell', () => {
+  it('links the device by hostname, or by id when the row has no hostname', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        success: true,
+        requests: [decided, { ...decided, id: 'aud-2', deviceId: 'dev-2', deviceHostname: null }],
+        pagination: { page: 1, limit: 50, total: 2 },
+      }),
+    );
+    render(<PamAuditTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'WS-CHARLIE' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+
+  it('names the device by its display name, keeping the hostname when there is none (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        success: true,
+        requests: [
+          { ...decided, deviceDisplayName: 'Front Desk PC' },
+          { ...decided, id: 'aud-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+        ],
+        pagination: { page: 1, limit: 50, total: 2 },
+      }),
+    );
+    render(<PamAuditTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('WS-CHARLIE')).toHaveAttribute('title', 'WS-CHARLIE');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
   });
 });

@@ -66,6 +66,17 @@ describe('operator managed API local backup storage', () => {
       .rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('reports a missing intermediate directory as not found', async () => {
+    await expect(openApiLocalBackupObject('snapshots/snap-1/system-state/manifest.json', 'org-a', 'destination'))
+      .rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('reports a file standing where an intermediate directory is expected as not found', async () => {
+    await writeFile(join(destination, 'snapshots'), 'not a directory');
+    await expect(openApiLocalBackupObject('snapshots/snap-1/manifest.json', 'org-a', 'destination'))
+      .rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it.each([[undefined, 'destination'], ['org-a', undefined], ['', 'destination'], ['../org-b', 'destination'], ['org-a', '../other']])(
     'requires the owning organization and configuration ids (%s,%s)',
     async (orgId, configId) => {

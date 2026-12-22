@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { ChevronDown, ChevronRight, Clock, Loader2, Search } from "lucide-react";
 import { formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
+import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { RATE_LIMIT_CONFIGS, groupByCategory } from "./tierConfig";
 import type { ToolCategory } from "./tierConfig";
 const TIER_BADGE: Record<number, string> = {
@@ -73,7 +74,12 @@ export function RateLimitStatus() {
   const toggle = (key: string) =>
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   const q = search.toLowerCase().trim();
-  const rows = useMemo(() => (data?.limits ?? []).map(toRow), [data]);
+  // Tools of hidden features the server does not preview are not listed.
+  const previewFeatures = usePreviewFeatures();
+  const rows = useMemo(
+    () => (data?.limits ?? []).filter((limit) => !isToolHiddenForViewer(limit.toolName, previewFeatures)).map(toRow),
+    [data, previewFeatures],
+  );
   const filtered = useMemo(() => {
     if (!q) return rows;
     return rows.filter(

@@ -152,6 +152,16 @@ describe('IOC sweep routes', () => {
     expect(await res.json()).toMatchObject({ code: 'ORG_OUT_OF_SCOPE', detail: { orgIds: [ORG] } });
   });
 
+  it('answers a partner-wide group target with the sentence every other target surface uses', async () => {
+    svc.createSweep.mockResolvedValueOnce({ ok: false, status: 400, code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', detail: { groupIds: [GROUP] } });
+    const res = await app().request('/security/sweeps', json('POST', { ...request, previewDigest: DIGEST }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
+      error: 'Partner-wide device groups cannot be used as a target here',
+    });
+  });
+
   it('list paginates/filters by state', async () => {
     svc.listSweeps.mockResolvedValue({ data: [summary], total: 41, page: 2, limit: 20 });
     const res = await app().request(`/security/sweeps?state=active&orgId=${ORG}&page=2&limit=20`);

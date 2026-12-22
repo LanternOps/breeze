@@ -9,11 +9,13 @@
  * ([REDACTED:<rule>] in place) → log (events only).
  *
  * Config handling: dlpConfig arrives as unknown (jsonb via getOrgPolicy).
- * Invalid configs degrade to DEFAULT_DLP_CONFIG — financial/credential
- * redaction stays ON, never "everything off". Note this also drops the custom
- * rules of an invalid config; acceptable because the policy PUT path
- * validates with the same schema, so invalid rows only arise from
- * out-of-band DB writes.
+ * An absent config means DEFAULT_DLP_CONFIG. A stored config is parsed with
+ * dlpStoredConfigSchema — the write-time shape with only the static pattern
+ * guards, so a scan never runs the pattern probes or waits on their helper
+ * thread. A stored config that still cannot be used (only reachable through
+ * an out-of-band DB write or a guard added after it was saved) BLOCKS with
+ * one log line: falling back to the defaults would silently drop the
+ * tenant's own block/redact rules.
  *
  * Fail-closed guards: oversize payloads (cells/chars caps) and scan-budget
  * exhaustion BLOCK rather than pass unscanned content — passing unscanned
@@ -25,7 +27,7 @@
 
 import {
   DEFAULT_DLP_CONFIG,
-  dlpConfigSchema,
+  dlpStoredConfigSchema,
   type DlpConfig,
   type DlpRuleAction,
 } from '@breeze/shared/validators';
@@ -184,8 +186,18 @@ export async function applyDlp(input: {
 }): Promise<DlpResult> {
   const started = Date.now();
 
-  const parsedConfig = dlpConfigSchema.safeParse(input.dlpConfig ?? {});
-  const config: DlpConfig = parsedConfig.success ? parsedConfig.data : DEFAULT_DLP_CONFIG;
+  let config: DlpConfig = DEFAULT_DLP_CONFIG;
+  if (input.dlpConfig !== undefined && input.dlpConfig !== null) {
+    const parsedConfig = dlpStoredConfigSchema.safeParse(input.dlpConfig);
+    if (!parsedConfig.success) {
+      const first = parsedConfig.error.issues[0];
+      console.error(
+        `[clientAiDlp] stored DLP config cannot be used; blocking: org=${input.orgId} issues=${parsedConfig.error.issues.length} first=${first ? `${first.path.join('.')}: ${first.message}` : 'unknown'}`,
+      );
+      return block('dlp_config_unusable');
+    }
+    config = parsedConfig.data;
+  }
 
   // ── Bound + collect scan locations (fail closed on oversize) ──────────────
   const locations: ScanLocation[] = [];

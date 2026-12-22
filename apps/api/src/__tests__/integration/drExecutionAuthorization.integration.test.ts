@@ -1,7 +1,7 @@
 import './setup';
 
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
@@ -19,6 +19,15 @@ import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
+
+// The vm_restore_from_backup step type belongs to a hidden feature (backup_vm_restore_new) that
+// DR dispatch refuses unless previewed; these cases preview it so they keep testing reconcile.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('DR reconciliation authorization against real PostgreSQL', () => {
   // #6322 removed the no-op `SELECT ... FOR UPDATE` this case was named for

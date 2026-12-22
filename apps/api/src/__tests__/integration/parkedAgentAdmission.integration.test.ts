@@ -17,7 +17,8 @@
  *      reattach directive with, #8318 §6.2), delivers a queued self_uninstall
  *      and nothing else, and records liveness;
  *   3. the command poll/ack pair is narrowed to self_uninstall;
- *   4. token rotation (mint + confirm) and certificate renewal still work;
+ *   4. token rotation (mint + confirm) still works, and certificate renewal
+ *      is refused (#8318 spec §10.4: the parked certificate is not renewed);
  *   5. the agent WebSocket upgrade and the Helper token are refused.
  *
  * Run (needs `pnpm test-stack up`):
@@ -30,7 +31,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { getTestDb } from './setup';
+import { getTestDb, getTestRedis } from './setup';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { seedHoldingOrg } from './unassignedPoolFixtures';
 import { declareParkedDeviceAdmission } from '../../services/unassignedPool/admission';
@@ -63,7 +64,8 @@ function credentialColumns(suffix: string) {
       // No watchdog credential yet, which alone makes a rotation due.
       watchdogTokenHash: null,
       tokenIssuedAt: new Date(),
-      // Past two thirds of the certificate lifetime: renewal is due.
+      // Past two thirds of the certificate lifetime: renewal would be due,
+      // which the parked beat must still not signal (#8318 spec §10.4).
       mtlsCertIssuedAt: new Date(Date.now() - 80 * 3_600_000),
       mtlsCertExpiresAt: new Date(Date.now() + 10 * 3_600_000),
       status: 'online' as const,
@@ -202,12 +204,19 @@ describe('parked device — agent route admission (live route table)', () => {
     const denied = endpoints.filter((ep) => !isParkedAllowedAgentPath(ep.path.split('/').filter(Boolean), parked.agentId));
     // Floor so a broken enumeration cannot pass vacuously.
     expect(endpoints.length).toBeGreaterThanOrEqual(38);
-    // Seven allowed: heartbeat, the command poll and result, rotate-token and
-    // its confirm, uninstall-intent, and the reattach phase 1 (#8318 §6.3).
-    expect(denied.length).toBe(endpoints.length - 7);
+    // Nine allowed: heartbeat, the command poll and result, rotate-token and
+    // its confirm, uninstall-intent, the reattach phase 1 (#8318 §6.3), and the
+    // TPM attestation challenge and completion (#8318 wave T2).
+    expect(denied.length).toBe(endpoints.length - 9);
 
     const admitted: string[] = [];
     for (const ep of denied) {
+      // The router is called in-process, so no client address resolves and
+      // every request of the device draws on its one fixed source bucket
+      // (30 a minute, charged before the parked refusal). There are more
+      // denied routes than that, so the bucket is emptied between requests:
+      // this test is about the refusal, and the limit has its own tests.
+      await getTestRedis().del(`agent_rate_ip:${parked.id}:unresolved`);
       const res = await send(app, ep.method, ep.path, parked.agentToken);
       const body = await readBody(res);
       if (res.status !== 403 || JSON.stringify(body) !== JSON.stringify({ error: 'device_pending_assignment' })) {
@@ -246,9 +255,14 @@ describe('parked device — minimal heartbeat', () => {
     // verifies the signed `rebind` directive against them). No directive here:
     // this device is the source of no reattach intent.
     // #4618: parked beats explicitly clear containment without looking up episodes.
-    expect(Object.keys(body).sort()).toEqual(['commands', 'containment', 'manifestKeyDelegations', 'manifestTrustKeys', 'renewCert', 'rotateToken']);
+    // #8318 wave T2: plus the TPM attestation switch, and no other config key.
+    // #8318 spec §10.4: no renewCert, though renewal is due by the clock.
+    // #8318 D-1a: plus `parked: true`, the signal the agent suspends on.
+    expect(Object.keys(body).sort()).toEqual(['commands', 'configUpdate', 'containment', 'manifestKeyDelegations', 'manifestTrustKeys', 'parked', 'rotateToken']);
+    expect(body.parked).toBe(true);
+    expect(body.configUpdate).toEqual({ tpm_attestation_enabled: false });
     expect(body.containment).toEqual({ networkIsolation: null });
-    expect(body.renewCert).toBe(true);
+    expect(body.renewCert).toBeUndefined();
     expect(body.rotateToken).toBe(true);
     const delivered = body.commands as Array<{ id: string; type: string }>;
     expect(delivered.map((cmd) => cmd.id)).toEqual([uninstallId]);
@@ -278,6 +292,7 @@ describe('parked device — minimal heartbeat', () => {
     expect(res.status, await res.clone().text()).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     expect(Object.keys(body)).toContain('configUpdate');
+    expect(body).not.toHaveProperty('parked');
   });
 });
 
@@ -333,20 +348,42 @@ describe('parked device — credential rotation', () => {
     const confirm = await send(app, 'POST', `${MOUNT}/${parked.agentId}/rotate-token/confirm`, rotated.authToken);
     expect(confirm.status, await confirm.clone().text()).toBe(200);
 
-    const [row] = await getTestDb().select({ agentTokenHash: devices.agentTokenHash, pendingTokenHash: devices.pendingTokenHash })
-      .from(devices).where(eq(devices.id, parked.id));
-    expect(row).toEqual({ agentTokenHash: digest(rotated.authToken), pendingTokenHash: null });
+    const [row] = await getTestDb().select({
+      agentTokenHash: devices.agentTokenHash,
+      pendingTokenHash: devices.pendingTokenHash,
+      watchdogTokenHash: devices.watchdogTokenHash,
+    }).from(devices).where(eq(devices.id, parked.id));
+    expect(row).toEqual({
+      agentTokenHash: digest(rotated.authToken),
+      pendingTokenHash: null,
+      // The seeded row had no watchdog credential; the promotion writes one.
+      watchdogTokenHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
 
     const beat = await send(app, 'POST', `${MOUNT}/${parked.agentId}/heartbeat`, rotated.authToken, heartbeatBody);
     expect(beat.status, await beat.clone().text()).toBe(200);
+
+    // With a watchdog credential on the row, the new token's issue time counts:
+    // a second rotation straight after the first is held to the interval.
+    const again = await send(app, 'POST', `${MOUNT}/${parked.agentId}/rotate-token`, rotated.authToken);
+    expect(again.status, await again.clone().text()).toBe(429);
+    expect(again.headers.get('Retry-After')).toMatch(/^\d+$/);
   });
 
-  it('reaches certificate renewal: the parked device passes renewal authentication and the tenant gate', async () => {
+  it('refuses certificate renewal for a parked device (#8318 spec §10.4); a regular device passes renewal authentication', async () => {
     const parked = await seedParkedAgent(pool.orgId, pool.siteId);
-    const res = await send(buildAgentApp(), 'POST', `${MOUNT}/renew-cert`, parked.agentToken);
+    const regular = await seedRegularAgent(regularOrgId, regularSiteId);
+    const app = buildAgentApp();
+    for (const path of ['renew-cert', 'renew-cert/challenge', 'renew-cert/confirm']) {
+      const body = path === 'renew-cert/confirm' ? { certificateId: randomUUID() } : undefined;
+      const res = await send(app, 'POST', `${MOUNT}/${path}`, parked.agentToken, body);
+      expect(res.status, `${path}: ${await res.clone().text()}`).toBe(403);
+      expect(await res.json()).toEqual({ error: 'device_pending_assignment' });
+    }
     // The test stack has no certificate provider configured, so the route stops
     // at its provider check — AFTER bearer authentication, device status and
-    // the tenant-status gate have all admitted the parked device.
+    // the tenant-status gate have all admitted the regular device.
+    const res = await send(app, 'POST', `${MOUNT}/renew-cert`, regular.agentToken);
     expect(res.status, await res.clone().text()).toBe(400);
     expect(await res.json()).toEqual({ error: 'mTLS not configured' });
   });
@@ -357,7 +394,7 @@ describe('parked device — WebSocket and Helper ingresses', () => {
     const parked = await seedParkedAgent(pool.orgId, pool.siteId);
     const regular = await seedRegularAgent(regularOrgId, regularSiteId);
 
-    expect(await validateAgentToken(parked.agentId, parked.agentToken)).toEqual({ ok: false, reason: 'unauthorized' });
+    expect(await validateAgentToken(parked.agentId, parked.agentToken)).toEqual({ ok: false, reason: 'pending_assignment' });
     const accepted = await validateAgentToken(regular.agentId, regular.agentToken);
     expect(accepted.ok).toBe(true);
 
@@ -367,7 +404,10 @@ describe('parked device — WebSocket and Helper ingresses', () => {
       return new Response('ws', { status: 101 });
     }) as never);
     const res = await wsApp.request(`/${parked.agentId}/ws`, { headers: { Authorization: `Bearer ${parked.agentToken}` } });
-    expect(res.status).toBe(401);
+    // #8318 D-1a: the parked refusal every other ingress returns (403
+    // device_pending_assignment), so the agent waits for assignment.
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'device_pending_assignment' });
     expect(upgraded).toBe(0);
   });
 

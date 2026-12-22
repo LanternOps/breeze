@@ -354,6 +354,15 @@ describe('POST /devices/:id/oem-updates/run: refusals', () => {
     expect(body.minAgentVersion).toBeUndefined();
   });
 
+  it('a tenant that is not active answers 409 TENANT_INACTIVE, nothing queued', async () => {
+    refuse('tenant_inactive');
+    const res = await post();
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe('TENANT_INACTIVE');
+    expect(typeof body.error).toBe('string');
+  });
+
   it('agent_too_old carries the version the console needs', async () => {
     refuse('agent_too_old');
     const res = await post();
@@ -407,6 +416,7 @@ describe('GET /devices/:id/oem-updates/status', () => {
       observe: false,
       status: null,
       gates: { bios: 'closed', firmware: 'closed', driver: 'closed', application: 'closed' },
+      notRunReason: null,
     });
   });
 
@@ -538,6 +548,24 @@ describe('GET /devices/:id/oem-updates/status', () => {
       h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
       h.rows.status = row();
       expect((await (await get('status')).json()).displayState).toBe('not_managed');
+    });
+
+    // #14713: "no policy schedules vendor updates here" was wrong for these two.
+    it.each([
+      ['Never restart', policy({ reboot: 'never' }), 'restart_never'],
+      ['a window too short for Dell', policy({ schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 2 } }), 'window_too_short'],
+    ])('a policy that reaches the device but sends it no run says why: %s', async (_label, link, reason) => {
+      h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
+      h.rows.status = row();
+      expect(await (await get('status')).json()).toMatchObject({ displayState: 'not_managed', notRunReason: reason });
+    });
+
+    it('no reason when the policy runs, or none reaches the device', async () => {
+      h.rows.status = row();
+      for (const link of [policy(), null]) {
+        h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
+        expect((await (await get('status')).json()).notRunReason).toBeNull();
+      }
     });
 
     describe('a schedule that could not have run is not a miss (#11074)', () => {
@@ -673,6 +701,13 @@ describe('Run Now at stage observe', () => {
     const res = await post();
     expect(res.status).toBe(403);
     expect(h.dispatchOemObserve).not.toHaveBeenCalled();
+  });
+
+  it('observe: a tenant that is not active answers 409 TENANT_INACTIVE', async () => {
+    h.dispatchOemObserve.mockResolvedValue({ ok: false, refusal: 'tenant_inactive' });
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('TENANT_INACTIVE');
   });
 
   it.each([

@@ -227,13 +227,17 @@ async function lockTickets(tx: Tx, ids: readonly [string, string]): Promise<Map<
   const byId = new Map(reads.map((r) => [r.id, r]));
   return new Map([...locked.values()].map((r) => {
     const read = byId.get(r.id);
+    // The row is locked in this transaction, so the read under that lock must
+    // see it. Never fall back: an epoch createdAt would let an import link
+    // stamped before the ticket existed pass assertImportWrite's time check.
+    if (!read) throw new Error(`ticket ${r.id} is locked but its read under the lock returned nothing`);
     return [r.id, {
       id: r.id,
       orgId: r.orgId,
       partnerId: r.partnerId,
       deleted: r.deletedAt !== null,
-      number: read ? displayNumber(read) : '',
-      createdAt: read?.createdAt ?? new Date(0),
+      number: displayNumber(read),
+      createdAt: read.createdAt,
     }];
   }));
 }
@@ -369,6 +373,7 @@ export async function addTicketLink(
       {
         ticketId: storedSource,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Linked: ${readable(ticketLinkLabel(linkType, 'outgoing'))} ${tLocked.number}`,
         isPublic: false,
@@ -378,6 +383,7 @@ export async function addTicketLink(
       {
         ticketId: storedTarget,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Linked: ${readable(ticketLinkLabel(linkType, 'incoming'))} ${sLocked.number}`,
         isPublic: false,
@@ -441,6 +447,7 @@ export async function removeTicketLink(ticketId: string, linkId: string, actor: 
       {
         ticketId: row.sourceTicketId,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Unlinked: ${readable(ticketLinkLabel(row.linkType, 'outgoing'))} ${num(row.targetTicketId)}`,
         isPublic: false,
@@ -449,6 +456,7 @@ export async function removeTicketLink(ticketId: string, linkId: string, actor: 
       {
         ticketId: row.targetTicketId,
         ...actorAuthorFields(actor),
+        channel: 'console', authorRole: 'system',
         commentType: 'system' as const,
         content: `Unlinked: ${readable(ticketLinkLabel(row.linkType, 'incoming'))} ${num(row.sourceTicketId)}`,
         isPublic: false,

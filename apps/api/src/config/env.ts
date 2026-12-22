@@ -113,6 +113,13 @@ export function policyDecideEnabled(): boolean {
   return envFlag('BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED', false);
 }
 
+// Browser remote desktop rollout flag (#9557). Default OFF. Temporary: removed
+// once the lab leg passes (W7 of the browser remote desktop plan). Read at CALL
+// time so a test can flip it per-case without vi.resetModules().
+export function browserDesktopEnabled(): boolean {
+  return envFlag('BREEZE_BROWSER_DESKTOP_ENABLED', false);
+}
+
 // Remote desktop start fence (#5537). Every remote-desktop start dispatch site
 // refuses an agent that has not declared desktopFenceProtocolVersion=1 (the
 // durable start/terminal generation fence) with 503 agent_upgrade_required —
@@ -174,6 +181,11 @@ export function approverAssuranceDefaultEnforceFrom(): Date {
 // Read at CALL time so it can be flipped without a module reload.
 export function preAssignmentEnrollmentEnabled(): boolean {
   return envFlag('PRE_ASSIGNMENT_ENROLLMENT_ENABLED', false);
+}
+
+// Learned-network heartbeat ingest kill switch, default on; off stops learning and confirmations and gated sites then fail closed.
+export function learnedNetworksIngestEnabled(): boolean {
+  return envFlag('LEARNED_NETWORKS_INGEST_ENABLED', true);
 }
 
 // Caller verification (anti-vishing, #6354). Default ON as of W05: enforcement
@@ -382,6 +394,103 @@ export function wispEnabled(): boolean {
     && envFlag('BREEZE_AI_AGENTS_ENABLED', false)
     && envFlag('BREEZE_WISP_ENABLED', false)
   );
+}
+
+/**
+ * Wisp autonomy ladder W03a (#12956): the evidence flag. Gates the one
+ * read-only proof read the fix-watch sweep sends after a held Wisp restart,
+ * and the Wisp promotion lane. Needs Wisp on (wispEnabled()) and
+ * BREEZE_WISP_EVIDENCE_ENABLED, read at CALL time. Default OFF: with it off
+ * nothing is reserved or sent and every behaviour is wave 2's. It never
+ * needs BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED, and arms no unattended action.
+ */
+export function wispEvidenceEnabled(): boolean {
+  return wispEnabled() && envFlag('BREEZE_WISP_EVIDENCE_ENABLED', false);
+}
+
+/**
+ * Wisp autonomy ladder W03b (#12956, plan D13): the acting flag. One of the
+ * three switches `wispActingAvailable` needs; on its own it arms nothing.
+ * Default OFF, read at CALL time.
+ */
+export function wispAssessmentActEnabled(): boolean {
+  return envFlag('BREEZE_WISP_ASSESSMENT_ACT_ENABLED', false);
+}
+
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * W03b (#12956, plan D13): the organizations Wisp may act in, from
+ * BREEZE_WISP_ACT_ORG_IDS (comma-separated UUIDs). Trimmed and lower-cased;
+ * an entry that is not a canonical UUID is ignored here (config/validate.ts
+ * refuses it at boot). Empty or absent → empty set. Read at CALL time.
+ */
+export function wispActOrgIds(): ReadonlySet<string> {
+  return uuidList(process.env.BREEZE_WISP_ACT_ORG_IDS);
+}
+
+function uuidList(raw: string | undefined): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (!raw) return ids;
+  for (const entry of raw.split(',')) {
+    const id = entry.trim().toLowerCase();
+    if (CANONICAL_UUID.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * AI auto mode, wave 1 (#11990): the partners whose already decided AI
+ * approvals jobs/aiActionReviewShadow.ts reviews, from
+ * BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (comma-separated UUIDs, parsed as
+ * above). Empty or absent = the job reads nothing and calls no model. Each
+ * review is paid from the AI budget of the conversation's org, so list only
+ * partners whose AI use you pay for. Read at CALL time.
+ */
+export function aiActionReviewShadowPartnerIds(): ReadonlySet<string> {
+  return uuidList(process.env.BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS);
+}
+
+export type WispActingAvailability = 'available' | 'off' | 'org_not_listed';
+
+/**
+ * W03b (#12956, plan D13): why Wisp may or may not act in `orgId`. 'off'
+ * unless the evidence flag (which needs Wisp on), the acting flag and the
+ * global policy-decide flag are all on; then 'org_not_listed' unless the org
+ * is in BREEZE_WISP_ACT_ORG_IDS. Every input is read at CALL time (B28).
+ */
+export function wispActingAvailability(orgId: string): WispActingAvailability {
+  if (!(wispEvidenceEnabled() && wispAssessmentActEnabled() && policyDecideEnabled())) return 'off';
+  if (!wispActOrgIds().has(orgId.trim().toLowerCase())) return 'org_not_listed';
+  return 'available';
+}
+
+/**
+ * W03b (#12956, plan D13, B11): THE one availability predicate for Wisp
+ * acting. Grant selection (both grant serialisers), preview, refresh, the
+ * decision and the last check all ask this, keyed on the TARGET org (the org
+ * the grant reaches / the run's org) — never a copy of the rule. Read at CALL
+ * time, so a changed setting is seen by the next call in a running process.
+ * Self-hosted is unaffected: every input defaults off, and the evidence flag
+ * needs a hosted deployment.
+ */
+export function wispActingAvailable(orgId: string): boolean {
+  return wispActingAvailability(orgId) === 'available';
+}
+
+/** The four acting inputs, for the one start-up log line of every API and worker process (plan D13, S1). */
+export function wispActingInputsSummary(): {
+  evidence: boolean;
+  act: boolean;
+  policyDecide: boolean;
+  actOrgIds: string[];
+} {
+  return {
+    evidence: wispEvidenceEnabled(),
+    act: wispAssessmentActEnabled(),
+    policyDecide: policyDecideEnabled(),
+    actOrgIds: [...wispActOrgIds()],
+  };
 }
 
 /**
@@ -791,6 +900,94 @@ export function breezeRole(): BreezeRole {
   if (raw === 'api' || raw === 'worker') return raw;
   console.warn(`[config] BREEZE_ROLE="${raw}" is not all|api|worker — treating as all`);
   return 'all';
+}
+
+/** A slot goes into a URL path (`/i/<slot>`), so: one DNS-label-like segment. */
+const INSTANCE_SLOT_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+export function isValidInstanceSlot(value: string): boolean {
+  return INSTANCE_SLOT_PATTERN.test(value);
+}
+
+/**
+ * This API process's stable name among several (`api-1`, `api-2`, …), or `null`
+ * (#13656 W3a1). Unlike the instance id it survives a restart, so it can be
+ * routed to; it therefore never proves which process holds a socket. An invalid
+ * value refuses boot (validate.ts); here it reads as unset.
+ */
+export function breezeInstanceSlot(): string | null {
+  const raw = (process.env.BREEZE_INSTANCE_SLOT ?? '').trim();
+  return isValidInstanceSlot(raw) ? raw : null;
+}
+
+/**
+ * Longest slot name the proxy routes. A host-mode tunnel carries the slot in its
+ * leftmost DNS label, `<tunnel uuid>--<slot>`: 36 + 2 + 25 is the 63 characters
+ * a label may have.
+ */
+export const ROUTED_SLOT_MAX_LENGTH = 25;
+
+/**
+ * The entries of a `BREEZE_API_SLOTS` value, separated by commas, spaces, tabs,
+ * CRs or LFs, unchecked. Exactly the separators of
+ * docker/render-caddy-api-slots.sh (#14260): any other whitespace (a vertical
+ * tab, a no-break space…) stays inside an entry, which is then not a valid
+ * name, so the API refuses every list the proxy renderer refuses.
+ */
+export function splitApiSlots(raw: string | undefined): string[] {
+  return (raw ?? '').split(/[ \t\r\n,]+/).filter(Boolean);
+}
+
+/** A slot-valued variable with surrounding spaces, tabs, CRs and LFs dropped, as the proxy renderer reads it (#14260). */
+export function trimSlotValue(raw: string | undefined): string {
+  return (raw ?? '').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+}
+
+export function isRoutableSlot(value: string): boolean {
+  return value.length <= ROUTED_SLOT_MAX_LENGTH && isValidInstanceSlot(value);
+}
+
+/**
+ * The slots the proxy has a route for (`BREEZE_API_SLOTS`, the value
+ * docker/render-caddy-api-slots.sh renders the proxy file from), or an empty
+ * list (#13656 W3a2). Empty is every one-process install: no slot URL is minted
+ * and no slot check runs. An invalid list refuses boot (validate.ts); here its
+ * invalid entries are dropped.
+ */
+export function breezeApiSlots(): string[] {
+  return splitApiSlots(process.env.BREEZE_API_SLOTS).filter(isRoutableSlot);
+}
+
+/**
+ * The slot whose process serves every AI session (#13656 W4d), or `null` with
+ * no slots configured. `BREEZE_AI_SLOT` names it; unset, it is the first slot
+ * of `BREEZE_API_SLOTS`. The proxy sends the AI session routes there
+ * (docker/render-caddy-api-slots.sh) and every other process refuses them
+ * (middleware/aiProcessPin.ts). A value that is not a listed slot refuses boot
+ * (validate.ts); here it reads as unset.
+ */
+export function breezeAiSlot(): string | null {
+  const slots = breezeApiSlots();
+  if (slots.length === 0) return null;
+  const named = trimSlotValue(process.env.BREEZE_AI_SLOT);
+  return slots.includes(named) ? named : slots[0]!;
+}
+
+/** Whether this process serves AI sessions: always with no slots, else only the AI slot's process. */
+export function isAiProcess(): boolean {
+  const aiSlot = breezeAiSlot();
+  return aiSlot === null || breezeInstanceSlot() === aiSlot;
+}
+
+/**
+ * Whether viewer tickets are minted as V3, bound to the agent socket's owner
+ * (#13656 W3a1). Every process reads V3 whatever this says; it may be on only
+ * once no process of a release without the V3 reader is left. On, it also makes
+ * this process refuse tickets that name no owner while another API process is
+ * proven live (services/remoteTicketOwner.ts); off, those are redeemed as always.
+ */
+export function remoteTicketV3Enabled(): boolean {
+  return envFlag('BREEZE_REMOTE_TICKET_V3', false);
 }
 
 // Recognizes an AFFIRMATIVE self-host declaration: IS_HOSTED explicitly set to

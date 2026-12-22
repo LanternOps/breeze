@@ -4,6 +4,7 @@ import { WORKER_READINESS_MANIFEST, declareExpectedConsumers } from './workerRea
 
 const NON_CONSUMERS = [
   'psaTicketingReconciler',
+  'retiredQueueCleanup',
   'desktopSessionOrphanRecovery',
   'oauthRevocationRetryWorker',
   'topologyOutboxWorker',
@@ -133,6 +134,7 @@ function fakeRegistry() {
     disable: vi.fn(),
     attach: vi.fn(),
     recordInitializationFailure: vi.fn(),
+    attachedWorkers: vi.fn(() => []),
     snapshot: vi.fn(() => ({})),
     requiredConsumersRunnable: vi.fn(() => false),
   };

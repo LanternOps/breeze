@@ -1,3 +1,4 @@
+import { SeedRestoreNotice } from './RestoreSnapshotStep';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -28,6 +29,7 @@ import { formatBytes } from './backupDashboardHelpers';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { useTranslation } from 'react-i18next';
+import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
 import '../../lib/i18n';
 
 type BackupType = 'file' | 'system_image' | 'database' | 'application';
@@ -44,6 +46,8 @@ const BACKUP_TYPE_LABELS: Record<Exclude<BackupType, 'file'>, string> = {
 };
 
 type Snapshot = {
+  coverageKind?: string | null;
+  deviceId?: string | null;
   id: string;
   label: string | null;
   // Display name (then hostname) of the backed-up device, attached by
@@ -63,7 +67,8 @@ type Snapshot = {
   immutabilityEnforcement: 'application' | 'provider' | null;
   requestedImmutabilityEnforcement: 'application' | 'provider' | null;
   immutabilityFallbackReason: string | null;
-  retentionBlockedReason?: 'legal_hold' | 'immutable_until' | null;
+  /** What keeps retention from removing it; a value this build does not know reads as a generic message. */
+  retentionBlockedReason?: RetentionBlockedReason | (string & {}) | null;
   // GET /backup/snapshots; absent on an older API.
   integrityStatus?: string | null;
   bareMetalRestorable?: boolean | null;
@@ -438,6 +443,7 @@ export default function SnapshotBrowser() {
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
     [selectedSnapshotId, snapshots]
   );
+  const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
   const selectedSnapshotDisplayLabel = selectedSnapshot?.label ?? selectedSnapshot?.id ?? 'Snapshot';
   // The "auto-select the first snapshot" effect below only fires (and commits
   // `selectedSnapshotId`) on the render AFTER the fetch resolves — so on the
@@ -576,7 +582,7 @@ export default function SnapshotBrowser() {
 
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
 
-  if (loading) {
+  if (loading && snapshots.length === 0) {
     return (
       <div className="flex items-center justify-center py-16">
         <div className="text-center">
@@ -624,21 +630,23 @@ export default function SnapshotBrowser() {
           <label htmlFor="snapshot-browser-picker" className="flex items-center gap-2 text-sm text-muted-foreground">
             <History className="h-4 w-4" />
             {t('snapshotBrowser.snapshot')} </label>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <select
               id="snapshot-browser-picker"
-              className="rounded-md border bg-background px-3 py-2 text-sm"
+              className="max-w-full rounded-md border bg-background px-3 py-2 text-sm"
               value={selectedSnapshotId}
               onChange={(event) => setSelectedSnapshotId(event.target.value)}
             >
               {snapshots.map((snapshot) => (
                 <option key={snapshot.id} value={snapshot.id}>
                   {snapshotOptionLabel(snapshot)}
+                  {snapshot.coverageKind === 'seed_checkpoint' ? ` — ${t('seedRestore.partial')}` : ''}
                   {integrityLabel(snapshot.integrityStatus) ? ` — ${integrityLabel(snapshot.integrityStatus)}` : ''}
                 </option>
               ))}
             </select>
             <button
+              disabled={loading}
               onClick={fetchSnapshots}
               className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
             >
@@ -647,6 +655,7 @@ export default function SnapshotBrowser() {
           </div>
         </div>
 
+        {partial && <SeedRestoreNotice refreshing={loading} snapshot={selectedSnapshot} />}
         {selectedSnapshot && (
           <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 lg:grid-cols-[1.1fr_0.9fr]">
             <div className="space-y-3">
@@ -663,7 +672,7 @@ export default function SnapshotBrowser() {
                     {BACKUP_TYPE_LABELS[selectedSnapshot.backupType]}
                   </span>
                 )}
-                {selectedSnapshot.bareMetalRestorable === true && (
+                {!partial && selectedSnapshot.bareMetalRestorable === true && (
                   <span data-testid="snapshot-bare-metal-ok" className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700">
                     {t('snapshotBrowser.bareMetalRestorable')}
                   </span>
@@ -763,7 +772,7 @@ export default function SnapshotBrowser() {
                 {t('snapshotBrowser.theseActionsApplyToTheSelectedSnapshotOnly')} </p>
               {selectedSnapshot.retentionBlockedReason && (
                 <p className="text-xs text-muted-foreground">
-                  {t('snapshotBrowser.retentionCleanupIsCurrentlyBlockedBy')} {selectedSnapshot.retentionBlockedReason === 'legal_hold' ? 'legal hold' : 'immutability'} {t('snapshotBrowser.forThisSnapshot')} </p>
+                  {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
               )}
               <div>
                 <label className="text-xs font-medium text-muted-foreground">{t('snapshotBrowser.reason2')}</label>

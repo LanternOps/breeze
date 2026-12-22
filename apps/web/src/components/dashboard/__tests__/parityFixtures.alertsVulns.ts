@@ -2,7 +2,7 @@
 // (dashboard A-2). Same two narrowing inputs as the devices families (ambient
 // org + site allowlist), imported from parityFixtures. The fake servers mirror
 // the real predicates:
-//   GET /alerts/summary          bySeverity counts ACTIVE alerts only
+//   GET /alerts/summary          openBySeverity counts active and acknowledged alerts
 //   GET /vulnerabilities/stats   counts findings (criticalOpen, patchReady) and
 //                                distinct open KEV CVEs
 //   GET /security/dashboard      activeThreats = status 'active' threat rows
@@ -40,25 +40,41 @@ export const alertListFor = (s: Session): FixtureAlert[] => FIXTURE_ALERTS.filte
 /** GET /alerts/summary. */
 export function alertSummaryFor(s: Session) {
   const bySeverity = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-  for (const a of alertListFor(s)) if (a.status === 'active') bySeverity[a.severity] += 1;
-  return { bySeverity, byStatus: {}, total: alertListFor(s).length };
+  const openBySeverity = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const a of alertListFor(s)) {
+    if (a.status === 'active') bySeverity[a.severity] += 1;
+    if (a.status === 'active' || a.status === 'acknowledged') openBySeverity[a.severity] += 1;
+  }
+  return { bySeverity, openBySeverity, byStatus: {}, total: alertListFor(s).length };
 }
 
 export interface AlertsParityExpectation {
   status: string;
+  /** Empty: every severity. */
   severities: string[];
   /** The tile's number, from the summary, as the card computes it. */
   tileCount: (summary: ReturnType<typeof alertSummaryFor>) => number;
 }
 
-const crit = (s: ReturnType<typeof alertSummaryFor>) => s.bySeverity.critical + s.bySeverity.high;
-const warn = (s: ReturnType<typeof alertSummaryFor>) => s.bySeverity.medium;
+const open = (severity: 'critical' | 'high' | 'medium'): AlertsParityExpectation => ({
+  status: 'active,acknowledged',
+  severities: [severity],
+  tileCount: (s) => s.openBySeverity[severity],
+});
 
 export const ALERTS_PARITY: Record<string, AlertsParityExpectation> = {
-  'kpi.critical': { status: 'active', severities: ['critical', 'high'], tileCount: crit },
-  'alerts.criticalCount': { status: 'active', severities: ['critical', 'high'], tileCount: crit },
-  'kpi.warnings': { status: 'active', severities: ['medium'], tileCount: warn },
-  'alerts.warningCount': { status: 'active', severities: ['medium'], tileCount: warn },
+  'kpi.critical': open('critical'),
+  'alerts.criticalCount': open('critical'),
+  'kpi.high': open('high'),
+  'alerts.highCount': open('high'),
+  'kpi.medium': open('medium'),
+  'alerts.mediumCount': open('medium'),
+  // The total comes with the feed's own rows (same status, no severity).
+  'alerts.shownOfTotal': {
+    status: 'active,acknowledged',
+    severities: [],
+    tileCount: (s) => Object.values(s.openBySeverity).reduce((sum, n) => sum + n, 0),
+  },
 };
 
 // ---- vulnerabilities ------------------------------------------------------

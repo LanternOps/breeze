@@ -289,7 +289,7 @@ export async function createContactForTask(
   }
   const created = await createContact(
     db,
-    { orgId, email: normalized, name: null, roles: [] },
+    { orgId, email: normalized, name: null, roles: [], createdVia: 'ai' },
     { userId: requesterUserId, destinationSource: 'ai_tool' },
   );
   return { ok: true, contactId: created.id, created: true };
@@ -365,7 +365,7 @@ export async function createNewContactForTask(
   }
   const created = await createContact(
     db,
-    { orgId, email: normalized, name: person.displayName, title: person.title, siteId: person.siteId, roles: [] },
+    { orgId, email: normalized, name: person.displayName, title: person.title, siteId: person.siteId, roles: [], createdVia: 'ai' },
     { userId: requesterUserId, destinationSource: 'ai_tool' },
   );
   return { ok: true, contactId: created.id };

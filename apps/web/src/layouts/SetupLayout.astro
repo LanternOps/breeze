@@ -27,6 +27,7 @@ const setupTagline = tServer(Astro.locals.locale, 'titles.setup');
       it: the router is installed by the first page a session loads.
     -->
     <script is:inline src="/same-page-history.js"></script>
+    {titleKey && <meta name="breeze-title-key" content={titleKey} />}
     <title>{pageTitle} | Breeze RMM</title>
     <ClientRouter />
   </head>

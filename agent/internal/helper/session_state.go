@@ -2,6 +2,7 @@ package helper
 
 import (
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -22,8 +23,9 @@ type sessionState struct {
 	configPath  string
 	statusPath  string
 	lastConfig  *Config
-	pid         int // from status file (via refreshPID)
-	spawnedPID  int // PID we actually spawned (not overwritten by refreshPID)
+	configStale bool // lastConfig may not be what is on disk: a write failed or ran late
+	pid         int  // from status file (via refreshPID)
+	spawnedPID  int  // PID we actually spawned (not overwritten by refreshPID)
 	watcher     *watcher
 	lastApplied time.Time
 
@@ -89,6 +91,22 @@ type sessionState struct {
 	brandingRejectLogged bool
 	// brandingReadLogged dedupes the WARN for an unreadable stored branding.
 	brandingReadLogged bool
+
+	// userSID is the session's user as of the last heartbeat, "" when
+	// userSIDErr kept it from being identified. grantedSID is the user the
+	// session folder was last opened to, cleared for every write until the
+	// grant that follows it. openTo is the same user, kept while a busy folder
+	// holds that write up, as nothing has changed for them yet. All stay empty
+	// where Manager.sessionACL is nil. logged holds the reasons for a missing
+	// grant already logged since the last grant, so each is logged once.
+	userSID    string
+	userSIDErr error
+	grantedSID string
+	openTo     string
+	logged     map[string]bool
+	// writeFailure is the config write failure last logged, "" after a write
+	// that worked. See noteWriteFailure.
+	writeFailure string
 }
 
 func newSessionState(key, baseDir string) *sessionState {
@@ -98,6 +116,37 @@ func newSessionState(key, baseDir string) *sessionState {
 		configPath: filepath.Join(sessionDir, "helper_config.yaml"),
 		statusPath: filepath.Join(sessionDir, "helper_status.yaml"),
 	}
+}
+
+// noteWriteFailure logs a failed config write once for as long as the reason
+// stays the same: the write is retried on every heartbeat. A file or folder
+// someone has open is no fault of the agent's, and the session's user can keep
+// one open at will, so that is one reason whatever the error says.
+func (s *sessionState) noteWriteFailure(err error) {
+	const held = "held by another process"
+	reason := err.Error()
+	if heldByAnotherProcess(err) {
+		reason = held
+	}
+	if s.writeFailure == reason {
+		return
+	}
+	s.writeFailure = reason
+	if reason == held {
+		log.Warn("Breeze Assist settings not updated: another process has the session folder or a file in it open; trying again on every heartbeat",
+			"session", s.key, "error", err.Error())
+		return
+	}
+	log.Error("failed to write per-session config", "session", s.key, "error", err.Error())
+}
+
+// noteWriteWorked logs the end of what noteWriteFailure logged.
+func (s *sessionState) noteWriteWorked() {
+	if s.writeFailure == "" {
+		return
+	}
+	log.Info("Breeze Assist settings written after earlier failures", "session", s.key, "failure", s.writeFailure)
+	s.writeFailure = ""
 }
 
 // freshCrashTracking gives Assist a fresh chance after a deliberate change
@@ -116,7 +165,7 @@ func (s *sessionState) clearUserWait() {
 }
 
 func (s *sessionState) configUnchanged(cfg *Config) bool {
-	if s.lastConfig == nil {
+	if s.lastConfig == nil || s.configStale {
 		return false
 	}
 	return s.lastConfig.ShowOpenPortal == cfg.ShowOpenPortal &&
@@ -126,7 +175,18 @@ func (s *sessionState) configUnchanged(cfg *Config) bool {
 		s.lastConfig.DeviceName == cfg.DeviceName &&
 		s.lastConfig.DeviceStatus == cfg.DeviceStatus &&
 		s.lastConfig.LastCheckin == cfg.LastCheckin &&
-		brandingEqual(s.lastConfig.Branding, cfg.Branding)
+		brandingEqual(s.lastConfig.Branding, cfg.Branding) &&
+		boolPtrEqual(s.lastConfig.AssistantEnabled, cfg.AssistantEnabled) &&
+		s.lastConfig.FirstTab == cfg.FirstTab &&
+		s.lastConfig.FirstRunNotice == cfg.FirstRunNotice &&
+		slices.Equal(s.lastConfig.CustomLinks, cfg.CustomLinks)
+}
+
+func boolPtrEqual(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (s *sessionState) refreshPID() {

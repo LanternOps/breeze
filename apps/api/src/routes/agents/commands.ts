@@ -2,7 +2,9 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { and, eq, getTableColumns } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
+// Type only: the registry itself is imported dynamically below.
+import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { dbWriteExpectingRows } from '../../db/dbWriteExpectingRows';
 import { commandCasPriorStatusTags } from '../../services/commandCasDiagnostics';
 import { deviceCommands } from '../../db/schema';
@@ -26,8 +28,15 @@ import {
 import { captureException } from '../../services/sentry';
 import { ingestRestorePointOutcome } from '../../services/restorePointIngest';
 import { markCommandResultProcessingFailed } from '../../services/commandResultProcessingFailure';
-import { processCollectedAuditPolicyCommandResult } from '../../services/auditBaselineService';
-import { CommandTypes, queueCommandForExecution } from '../../services/commandQueue';
+import { CommandTypes } from '../../services/commandQueue';
+import {
+  DEVICE_UNINSTALL_HANDOFF_RETRIES,
+  lockDeviceForUninstallResult,
+  redeliverFailedDeviceRemoveUninstall,
+} from '../../services/deviceUninstallDrain';
+import { lockDeviceForAuditApplyResult } from '../../services/auditApplyResultLock';
+import { AGENT_SESSION_HEADER } from '@breeze/shared';
+import { parseAgentSessionHeader } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { prepareClaimedCommandsForDelivery } from '../../services/commandDelivery';
 import { redactResultAgainstCommandSecrets } from '../../services/commandSecretRedaction';
@@ -103,6 +112,7 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   'system_cleanup_run',
   'file_delete',
   'network_discovery',
+  'network_discovery_guarded',
   'hyperv_backup',
   'mssql_backup',
   'snmp_poll',
@@ -136,6 +146,16 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   // Registry-only, so both transports apply the same leaf handler.
   'execute_containment',
   'release_containment',
+  // #14401: the collected policy, and the collection that verifies an applied
+  // baseline, whichever transport settles the command.
+  'collect_audit_policy',
+  'apply_audit_policy_baseline',
+  // #14129 (plan P6): patch installs and their outcomes. This route has no
+  // inline block for any of the three, so HTTP-polling agents never finalized
+  // a patch job device or reported an outcome.
+  'install_patches',
+  'verify_packages',
+  'repair_package',
 ]);
 
 const PAM_COMMAND_TYPES = new Set(['pam_apply_v2', 'pam_cleanup_v2']);
@@ -228,10 +248,11 @@ commandsRoutes.get('/:id/commands', async (c) => {
   // outside the closure those would be contextless bare-pool queries (#1375).
   // Unlike the heartbeat there is no capability report on this path, so the
   // gate reads the stored column.
+  const agentSessionId = parseAgentSessionHeader(c.req.header(AGENT_SESSION_HEADER));
   const deliverableCommands = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
       const commands = await claimPendingCommandsForDevice(
-        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
+        { deviceId: agent.deviceId, agentId: agent.agentId, installIncarnation: agent.installIncarnation, agentSessionId },
         10,
         agent.role,
         // #2774 / #3986 — drain narrowing (tenant offboarding OR device
@@ -546,10 +567,19 @@ commandsRoutes.post(
         ? commandPayload.drExecutionId
         : null;
     let pamAcknowledgement: PamResultAcknowledgement | undefined;
+    // #12502, #14401: work a handler owes once the request transaction commits.
+    let afterCommit: CommandResultAfterCommit | undefined;
 
     let finalized: 'stale' | 'queue_ack' | 'rejected' | 'recorded';
     try {
       finalized = await withDbTransaction(async () => {
+        // #12714: a failed self_uninstall may be re-delivered below, which
+        // reads the devices row under lock. Take that lock BEFORE the CAS,
+        // in the order restore uses (devices, then the command row).
+        if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
+          await lockDeviceForUninstallResult(db, command.deviceId);
+        }
+        await lockDeviceForAuditApplyResult(command, normalizedData.status);
         let updated: unknown;
         const updatedRows = await dbWriteExpectingRows(
           'device_commands.rest_result_terminal_cas',
@@ -609,8 +639,8 @@ commandsRoutes.post(
 
         // Per-type persistence. Every failure PROPAGATES (#3530) — the
         // catch below turns it into a rollback + park + 500. Genuinely
-        // best-effort follow-ups (the post-apply audit-policy re-collect, DR
-        // reconcile enqueue, topology telemetry) run after the savepoint.
+        // best-effort follow-ups (DR reconcile enqueue, topology telemetry)
+        // run after the savepoint.
         if (
           command.type === securityCommandTypes.collectStatus ||
           command.type === securityCommandTypes.scan ||
@@ -622,7 +652,8 @@ commandsRoutes.post(
         }
 
         if (command.type === filesystemAnalysisCommandType) {
-          await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId);
+          const owed = await handleFilesystemAnalysisCommandResult(command, normalizedData, agent.orgId, agent.agentId ?? agentId);
+          if (owed) afterCommit = owed;
         }
 
         if (
@@ -648,10 +679,6 @@ commandsRoutes.post(
           await handleSoftwareRemediationCommandResult(command, normalizedData);
         }
 
-        if (command.type === 'collect_audit_policy' && normalizedData.status === 'completed') {
-          await processCollectedAuditPolicyCommandResult(command.deviceId, stdout);
-        }
-
         if (command.type === 'cis_benchmark' || command.type === 'apply_cis_remediation') {
           await handleCisCommandResult(command, normalizedData);
         }
@@ -661,6 +688,7 @@ commandsRoutes.post(
             status: normalizedData.status,
             stdout,
             error: normalizedData.error,
+            errorCode: normalizedData.errorCode,
           });
         }
 
@@ -687,6 +715,22 @@ commandsRoutes.post(
             stderr: normalizedData.stderr,
             error: normalizedData.error,
           });
+        }
+
+        // #12714: a failed device-remove uninstall hand-off is re-delivered
+        // under a small budget until its deadline, instead of ending the
+        // drain on the first failure.
+        if (command.type === CommandTypes.SELF_UNINSTALL && normalizedData.status !== 'completed') {
+          const redelivery = await redeliverFailedDeviceRemoveUninstall(db, {
+            id: commandId,
+            deviceId: command.deviceId,
+            createdBy: command.createdBy,
+          });
+          if (redelivery.requeued) {
+            console.warn(
+              `[agents] self_uninstall ${commandId} failed on device ${command.deviceId}; re-delivering as ${redelivery.commandId} (retry ${redelivery.retry} of ${DEVICE_UNINSTALL_HANDOFF_RETRIES})`,
+            );
+          }
         }
 
         if (drExecutionId) {
@@ -731,6 +775,7 @@ commandsRoutes.post(
               resolvedDeviceId: command.deviceId,
               stdout,
             });
+            if (outcome && outcome.kind === 'afterCommit') afterCommit = outcome;
             if (PAM_COMMAND_TYPES.has(command.type)) {
               if (!outcome || outcome.kind !== 'pam') {
                 throw new Error(`PAM result handler returned no acknowledgement for ${command.type}`);
@@ -785,6 +830,12 @@ commandsRoutes.post(
     }
     if (finalized === 'queue_ack') return c.json({ success: true });
 
+    // #12502: registered only now that the savepoint returned 'recorded' (a work item registered inside a
+    // savepoint that rolls back would still run when the request commits). It starts after the request
+    // transaction commits, so a lock the handler took is released before its queue I/O, and it is dropped if
+    // the request rolls back. The agent's answer does not wait for it; a failure is recorded on the job.
+    if (afterCommit) runAfterDbContextCommit(afterCommit.label, afterCommit.run);
+
     // #4757 W06: terminalise the restore-point ledger only after the CAS won
     // (a losing duplicate returned 'stale' above), outside the savepoint so a
     // ledger failure can never roll the result back, and before the
@@ -819,33 +870,6 @@ commandsRoutes.post(
     if (finalized === 'rejected') {
       console.warn(`[agents] ${validationError}`);
       return c.json({ success: true });
-    }
-
-    if (command.type === CommandTypes.APPLY_AUDIT_POLICY_BASELINE && normalizedData.status === 'completed') {
-      // Best-effort follow-up (#3530 classification): this enqueues a NEW
-      // verification command; it persists nothing about this result.
-      try {
-        // Break out of the request-scoped transaction so the follow-up command
-        // row is committed before the agent can submit its result.
-        const collectResult = await runOutsideDbContext(() =>
-          withSystemDbAccessContext(() =>
-            queueCommandForExecution(
-              command.deviceId,
-              CommandTypes.COLLECT_AUDIT_POLICY,
-              {},
-              { preferHeartbeat: false }
-            )
-          )
-        );
-        if (!collectResult.command) {
-          const errMsg = `failed to enqueue post-apply audit policy collection for ${commandId}: ${collectResult.error ?? 'unknown error'}`;
-          console.error(`[agents] ${errMsg}`);
-          captureException(new Error(errMsg));
-        }
-      } catch (err) {
-        console.error(`[agents] post-apply verification enqueue failed for ${commandId}:`, err);
-        captureException(err);
-      }
     }
 
     // Topology ingestion stays best-effort and outside the savepoint (#3530

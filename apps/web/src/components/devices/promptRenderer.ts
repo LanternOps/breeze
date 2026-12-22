@@ -36,6 +36,7 @@ const ISSUE_KEYS: Record<string, string> = {
   webview2_outdated: 'webview2Outdated',
   crash_loop: 'crashLoop',
   unmanaged_install: 'unmanagedInstall',
+  no_desktop_session: 'noDesktopSession',
 };
 
 export type HelperInstallIssueKey =
@@ -44,6 +45,7 @@ export type HelperInstallIssueKey =
   | 'webview2Outdated'
   | 'crashLoop'
   | 'unmanagedInstall'
+  | 'noDesktopSession'
   | 'unknown';
 
 /** Locale-key suffix for an install-issue code; a code from a newer agent is "unknown". */
@@ -53,9 +55,15 @@ export function helperInstallIssueKey(code: string): HelperInstallIssueKey {
 
 /**
  * Codes the agent reports while Assist is on disk but it does not run it: an
- * outdated WebView2 runtime, a crash loop, or an install it did not make with
- * deploy off. The others mean Assist is not installed.
+ * outdated WebView2 runtime, a crash loop, an install it did not make with
+ * deploy off, or no Linux desktop session to start it in. The others mean
+ * Assist is not installed.
  */
 export function helperInstalledDespiteIssue(code: string): boolean {
-  return code === 'webview2_outdated' || code === 'crash_loop' || code === 'unmanaged_install';
+  return (
+    code === 'webview2_outdated' ||
+    code === 'crash_loop' ||
+    code === 'unmanaged_install' ||
+    code === 'no_desktop_session'
+  );
 }

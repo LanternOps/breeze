@@ -89,3 +89,11 @@ describe('W06 ticket-ops tool input schemas', () => {
     expect(validateToolInput('manage_tickets', { action: 'bulk_update', ticketIds: Array(51).fill(UUID), priority: 'high' }).success).toBe(false);
   });
 });
+
+describe('manage_tickets draft replyClass (W01, #12384)', () => {
+  it('accepts a known replyClass, refuses an unknown one, and still accepts none (a pre-W01 intent)', () => {
+    expect(validateToolInput('manage_tickets', { action: 'draft', ticketId: UUID, kind: 'reply', content: 'x', replyClass: 'fix_confirmation' }).success).toBe(true);
+    expect(validateToolInput('manage_tickets', { action: 'draft', ticketId: UUID, kind: 'reply', content: 'x', replyClass: 'nope' }).success).toBe(false);
+    expect(validateToolInput('manage_tickets', { action: 'draft', ticketId: UUID, kind: 'reply', content: 'x' }).success).toBe(true);
+  });
+});

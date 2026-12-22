@@ -76,6 +76,9 @@ vi.mock('../services/logForwarding', () => {
   });
   return {
     getOrgForwardingConfig: readConfig,
+    // Device-bound read: only a device of the job's org gets a destination.
+    getDeviceForwardingConfig: vi.fn(async (orgId: string, deviceId: string) =>
+      (deviceId.startsWith('foreign-') ? null : readConfig(orgId))),
     bulkIndexToEndpoint: send,
     // Combined read-then-send helper, same observable steps as the two above.
     bulkIndexEvents: vi.fn(async (orgId: string, docs: unknown[]) => {
@@ -284,6 +287,7 @@ describe('log forwarding worker processor', () => {
     callOrder.length = 0;
     dbDepth.value = 0;
     processorRef.current = null;
+    vi.mocked(bulkIndexToEndpoint).mockClear();
     await initializeLogForwardingWorker();
   });
 
@@ -301,6 +305,15 @@ describe('log forwarding worker processor', () => {
     const sends = callOrder.filter((e) => e.startsWith('network:send'));
     expect(sends).toEqual(['network:send@depth0']);
     expect(callOrder.indexOf('network:send@depth0')).toBeGreaterThan(callOrder.lastIndexOf('db:exit'));
+  });
+
+  it('forwards nothing for a device that does not belong to the job org', async () => {
+    const result = await processorRef.current!({
+      data: { orgId: 'org-1', deviceId: 'foreign-device', hostname: 'h', events: [event(1)] },
+    });
+
+    expect(result).toEqual({ indexed: 0, errors: 0 });
+    expect(bulkIndexToEndpoint).not.toHaveBeenCalled();
   });
 
   it('sends nothing when forwarding is not configured', async () => {

@@ -98,6 +98,20 @@ describe('deleteDeviceCascade lock ordering', () => {
       statements.indexOf(matches[0]!),
     );
   });
+  it("removes only the device's own device-level config policy assignments, before the device row (#12293)", async () => {
+    const { tx, statements } = captureTx();
+    await deleteDeviceCascade(tx, 'device-1');
+    const matches = statements.filter((s) => s.includes('config_policy_assignments'));
+    expect(matches).toHaveLength(1);
+    const statement = matches[0]!;
+    expect(statement).toContain('DELETE FROM config_policy_assignments');
+    // Scoped to the device level: a group, site or org row must never match.
+    expect(statement).toContain("level = 'device' AND target_id = ");
+    expect(statement).toContain('"device-1"');
+    expect(statements.findIndex((s) => s.includes('FOR UPDATE'))).toBeLessThan(statements.indexOf(statement));
+    expect(statements.indexOf(statement)).toBeLessThan(statements.indexOf('__DELETE_DEVICES_ROW__'));
+  });
+
   it('locks the devices row BEFORE touching any child table (40P01, cf. #3739)', async () => {
     // FK constraints force children-before-parent for the DELETEs, so the
     // order cannot be inverted to match the rest of the codebase. Every other
@@ -144,11 +158,22 @@ describe('deleteDeviceCascade lock ordering', () => {
     expect(statements.filter(statement => statement.includes('breeze_detach_topology_inventory_binding'))).toHaveLength(1);
     expect(statements[detach]).toContain("'device', d.id, d.org_id, d.site_id");
     expect(statements[detach]).toContain('FROM devices d WHERE d.id = ');
-    const assetDetach = statements.findIndex(statement => statement.includes('UPDATE') && statement.includes('discovered_assets') && statement.includes('linked_device_id'));
+    const assetDetach = statements.findIndex(statement => statement.includes('UPDATE') && statement.includes('discovered_assets') && statement.includes('linked_device_id') && !statement.includes('FOR UPDATE'));
     expect(assetDetach).toBeGreaterThan(2);
     expect(detach).toBeGreaterThan(assetDetach);
     const bindingDelete = statements.findIndex(statement => statement.includes('DELETE FROM') && statement.includes('topology_node_bindings'));
     expect(bindingDelete).toBeGreaterThan(detach); // Required registry entry remains as a no-op.
+  });
+
+  it('locks the discovered assets linking the device in ascending id, after the device and before the detach', async () => {
+    const { tx, statements } = captureTx();
+    await deleteDeviceCascade(tx, 'device-1');
+    const lock = statements.findIndex((s) => s.includes('SELECT id FROM discovered_assets WHERE linked_device_id = ')
+      && s.includes(' ORDER BY id FOR UPDATE'));
+    const detach = statements.findIndex((s) => s.includes('UPDATE') && s.includes('discovered_assets') && s.includes('linked_device_id')
+      && !s.includes('FOR UPDATE'));
+    expect(lock).toBeGreaterThan(1); // the device lock is statement 1
+    expect(detach).toBeGreaterThan(lock);
   });
 
   it('restores the caller lock_timeout immediately after taking the lock', async () => {
@@ -438,7 +463,7 @@ describe('deleteDeviceCascade link detach (#3952)', () => {
   /** The UPDATE this cascade issues for one linked_device_id table. */
   function detachStatementFor(statements: string[], table: string): string {
     const match = statements.filter(
-      (s) => s.includes(table) && s.includes('linked_device_id')
+      (s) => s.includes(table) && s.includes('linked_device_id') && !s.includes('FOR UPDATE')
     );
     // Exactly one, or the assertions below could be reading the wrong statement.
     expect(match, `expected one detach UPDATE for ${table}`).toHaveLength(1);

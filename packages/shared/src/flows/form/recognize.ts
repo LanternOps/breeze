@@ -1,6 +1,6 @@
-import { compileFlowForm } from './compile';
+import { compileFlowForm, FlowFormTargetError } from './compile';
 import { decodeFlowForm } from './decode';
-import { normalizeFlowDocument, structurallyEqual } from './equality';
+import { normalizeFormDocument, structurallyEqual } from './equality';
 import type { FlowFormValues } from './types';
 
 export type FlowFormRecognition =
@@ -13,19 +13,23 @@ export type FlowFormRecognition =
  * same document (both normalized with the schema, so omitted defaults do not
  * matter and key order does not matter). Anything the form cannot rebuild
  * exactly (a custom timeout, `limits`, `notices`, a hand-written `when`, a
- * per-device converted notice, an `ai` or `http_request` step) therefore opens
- * read-only, with the Document tab as the edit surface: saving from the form
- * can never drop a field.
+ * converted notification action sent per device, an `ai` or `http_request`
+ * step) therefore opens read-only, with the Document tab as the edit surface:
+ * saving from the form can never drop a field. Both on-failure notice shapes
+ * (the converter's per-device one and the editor's summary) are form-shaped.
  */
 export function recognizeFlowForm(doc: unknown): FlowFormRecognition {
-  const normalized = normalizeFlowDocument(doc);
+  const normalized = normalizeFormDocument(doc);
   if (!normalized) return { formShaped: false, reason: 'invalid_document' };
   const values = decodeFlowForm(normalized);
   if (!values) return { formShaped: false, reason: 'not_decodable' };
-  let recompiled: ReturnType<typeof normalizeFlowDocument>;
+  let recompiled: ReturnType<typeof normalizeFormDocument>;
   try {
-    recompiled = normalizeFlowDocument(compileFlowForm(values));
-  } catch {
+    recompiled = normalizeFormDocument(compileFlowForm(values));
+  } catch (err) {
+    // The expected refusal (decode never yields it, but compile is the judge). Anything else is a bug in
+    // decode or compile: still not form-shaped (the Document tab edits it), but said out loud.
+    if (!(err instanceof FlowFormTargetError)) console.error('[recognizeFlowForm] recompiling the decoded form failed', err);
     return { formShaped: false, reason: 'differs_after_recompile' };
   }
   if (!recompiled || !structurallyEqual(normalized, recompiled)) {
@@ -34,4 +38,4 @@ export function recognizeFlowForm(doc: unknown): FlowFormRecognition {
   return { formShaped: true, values };
 }
 
-export { normalizeFlowDocument } from './equality';
+export { normalizeFlowDocument, normalizeFormDocument } from './equality';

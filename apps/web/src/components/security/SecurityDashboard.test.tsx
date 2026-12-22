@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
@@ -105,6 +105,24 @@ describe('SecurityDashboard', () => {
     expect(screen.queryByText('1 devices reviewed')).toBeNull();
   });
 
+  it('names a flagged device by its display name with the hostname under it (#14760)', async () => {
+    routeSecurity({
+      ...overviewPayload,
+      adminAccountAudit: {
+        ...overviewPayload.adminAccountAudit,
+        devices: [
+          { id: 'dev-1', name: 'FIN-WS-014', displayName: 'Front desk', issue: 'default_account' },
+          { id: 'dev-2', name: 'FIN-WS-015', displayName: null, issue: 'weak_password' },
+        ],
+      },
+    }, threatsPayload);
+    render(<SecurityDashboard />);
+    const named = await screen.findByRole('link', { name: /Front desk/ });
+    expect(named).toHaveAttribute('href', '/devices/dev-1');
+    expect(within(named).getByText('FIN-WS-014')).toHaveAttribute('title', 'FIN-WS-014');
+    expect(screen.getAllByText('FIN-WS-015')).toHaveLength(1);
+  });
+
   it('renders score, interpolated captions, and deep links on the happy path', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     render(<SecurityDashboard />);
@@ -119,11 +137,17 @@ describe('SecurityDashboard', () => {
     expect(screen.getByText('43 devices audited')).toBeInTheDocument();
     expect(screen.getByText(/^Updated\s/)).toBeInTheDocument();
 
-    // Severity rows deep-link to the pre-filtered vulnerabilities view.
+    // The card counts CVE findings, so its links open the CVE fleet page
+    // (not the Threats page), pre-filtered to the open findings of that severity.
     const criticalRow = screen.getByRole('link', { name: /critical/i });
     expect(criticalRow).toHaveAttribute(
       'href',
-      '/security/vulnerabilities#severity=critical'
+      '/vulnerabilities#cves&status=open&severity=critical'
+    );
+    const card = screen.getByTestId('security-overview-vulnerabilities-card');
+    expect(within(card).getByRole('link', { name: /view details/i })).toHaveAttribute(
+      'href',
+      '/vulnerabilities'
     );
 
     // Flagged devices link to the device, with a "+N more" overflow link.

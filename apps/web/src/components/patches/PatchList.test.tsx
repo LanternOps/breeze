@@ -90,6 +90,36 @@ describe('PatchList CVE chips', () => {
   });
 });
 
+describe('PatchList name column keeps a readable width (#14316)', () => {
+  it('keeps severity, release and devices as columns at laptop width and hides only source and OS', () => {
+    render(<PatchList patches={[makePatch({ outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
+    const desktop = within(screen.getByTestId('responsive-table-desktop'));
+    const headers = desktop.getAllByRole('columnheader');
+    const byLabel = (re: RegExp) => headers.find((h) => re.test(h.textContent ?? ''))!;
+
+    expect(byLabel(/patch/i).className).toMatch(/min-w-\[/);
+    // hidden only below 2xl (1536px)
+    for (const re of [/source/i, /^os/i]) {
+      expect(byLabel(re).className).toMatch(/\bhidden\b.*2xl:table-cell/);
+    }
+    // visible as columns at 1440: either never hidden, or hidden only below a breakpoint at or under 1440px
+    for (const re of [/severity/i, /release/i, /devices/i]) {
+      expect(byLabel(re).className).toMatch(/min-\[1400px\]:table-cell/);
+      expect(byLabel(re).className).not.toMatch(/2xl:table-cell|xl:table-cell/);
+    }
+  });
+
+  it('keeps the hidden fields reachable under the name', () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    render(<PatchList patches={[makePatch({ id, outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
+    const meta = screen.getAllByTestId(`patch-row-${id}-meta`)[0];
+    expect(meta).toHaveTextContent(/third_party/i);
+    expect(meta).toHaveTextContent(/windows/i);
+    expect(meta).toHaveTextContent(/3 devices/i);
+    expect(screen.getAllByTestId(`patch-row-${id}-severity-chip`)[0].className).toMatch(/min-\[1400px\]:hidden/);
+  });
+});
+
 describe('PatchList filter selects accessible name (#7156)', () => {
   it('gives the severity and status filter selects a real accessible name', () => {
     render(<PatchList patches={[]} />);

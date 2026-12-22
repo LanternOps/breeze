@@ -150,7 +150,6 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   searchSessions: vi.fn(),
   listM365Connections: vi.fn(),
   resolveDefaultModel: vi.fn(() => 'claude-test'),
@@ -882,7 +881,11 @@ describe('POST /ai/sessions/:id/ticket', () => {
   it('creates a ticket with source ai and logs time for a partner-scope caller', async () => {
     const res = await postTicket('s1', partnerAuth, body);
     expect(res.status).toBe(201);
-    expect(createTicketMock).toHaveBeenCalledWith(expect.objectContaining({ source: 'ai', orgId: 'org1', deviceId: 'dev1' }), expect.any(Object));
+    // W03: a user actor, but the AI chose the device (W00 C5).
+    expect(createTicketMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'ai', orgId: 'org1', deviceId: 'dev1', deviceLinkSource: 'ai' }),
+      expect.objectContaining({ kind: 'user' }),
+    );
     expect(createTimeEntryMock).toHaveBeenCalledTimes(1);
     const json = await res.json();
     expect(json).toMatchObject({ resolved: false, timeLogged: true });

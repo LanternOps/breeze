@@ -1,5 +1,8 @@
 import { TIME_SYNC_FINDING_CODES, type MonitorKind } from '@breeze/shared';
 
+/** The script id of a new script monitor until a script is chosen: a valid id that is no script. */
+export const NO_SCRIPT_ID = '00000000-0000-0000-0000-000000000000';
+
 /**
  * The monitor editor's condition fields render from this map rather than
  * hand-coding each kind's form (#5289). Keys MUST match `monitorConditionSchemas`
@@ -12,6 +15,8 @@ export type FieldKind = 'number' | 'text' | 'select' | 'operator' | 'script' | '
 export interface KindField {
   key: string;
   labelKey: string;
+  /** Optional help text rendered under the input (`condition-field-hint-<key>`). */
+  hintKey?: string;
   kind: FieldKind;
   options?: readonly string[];
   min?: number;
@@ -302,7 +307,26 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
       max: 365,
     },
   ],
+  disk_runway: [
+    {
+      key: 'withinDays',
+      labelKey: 'monitoring:monitors.fields.disk_runway.withinDays',
+      hintKey: 'monitoring:monitors.fields.disk_runway.withinDaysHint',
+      kind: 'number',
+      min: 1,
+      max: 365,
+    },
+  ],
 };
+
+/**
+ * Kinds whose NEW monitors start with auto-resolve On in the editor instead of
+ * Inherit. Applies only while the form's `autoResolve` is still `null`, and
+ * never to an existing monitor. The API and the AI tool keep `null` (inherit).
+ * `disk_runway`: an alert closes when the volume's projection recovers, which
+ * needs auto-resolve on, and the built-in default is off.
+ */
+export const NEW_MONITOR_AUTO_RESOLVE: Partial<Record<MonitorKind, true>> = { disk_runway: true };
 
 /**
  * Per-`checkType` default targets for the `network_check` kind (#MSA-1). When
@@ -365,7 +389,7 @@ export function defaultConditionFor(kind: MonitorKind): Record<string, unknown> 
       // Nil UUID placeholder — same idiom as `service`/`process`'s placeholder
       // names above; the editor's script picker replaces it once a real
       // script is chosen.
-      return { scriptId: '00000000-0000-0000-0000-000000000000', intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true };
+      return { scriptId: NO_SCRIPT_ID, intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true };
     case 'network_check':
       return { checkType: 'icmp_ping', target: '8.8.8.8', pollingIntervalSeconds: 60, timeoutSeconds: 5, consecutiveFailures: 2, degradedIsFailure: false };
     case 'composite':
@@ -390,5 +414,7 @@ export function defaultConditionFor(kind: MonitorKind): Record<string, unknown> 
       };
     case 'container_image_currency':
       return { minDaysBehind: 7 };
+    case 'disk_runway':
+      return { withinDays: 30 };
   }
 }

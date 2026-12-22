@@ -18,12 +18,14 @@ vi.mock('../../db', () => {
 });
 vi.mock('../partnerWideAccess', () => ({
   canManagePartnerWidePolicies: (auth: { scope?: string }) => auth.scope === 'partner',
+  canReadPartnerWideRows: (auth: { scope?: string; partnerId?: string | null }, owner: string | null) =>
+    auth.scope === 'system' || (auth.scope === 'partner' && !!auth.partnerId && auth.partnerId === owner),
   PARTNER_WIDE_WRITE_DENIED_MESSAGE: 'denied',
 }));
 
 import {
   DEFAULT_ROW_NAME, DEFAULT_ROW_PRIORITY, DeliveryWriteError,
-  assertDefaultRowPatch, escalationPolicyCompatible, upsertDefaultRow,
+  assertChannelsWritable, assertDefaultRowPatch, escalationPolicyCompatible, upsertDefaultRow,
 } from './routingRuleWrites';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -63,26 +65,59 @@ describe('escalationPolicyCompatible', () => {
   });
 });
 
+const orgAuth = { scope: 'organization' as const, canAccessOrg: (id: string) => id === ORG };
+
 describe('upsertDefaultRow', () => {
   it('inserts the org row with the fixed name/priority when none exists', async () => {
-    selectQueue.push([]);
-    const row = await upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: ['aaaaaaaa-0000-4000-8000-000000000012'], escalationPolicyId: null }, { scope: 'organization' });
+    // existing default row, the channel lookup, the org lookup
+    selectQueue.push([], [{ id: 'aaaaaaaa-0000-4000-8000-000000000012', orgId: ORG, partnerId: null }], [{ id: ORG, partnerId: PARTNER }]);
+    const row = await upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: ['aaaaaaaa-0000-4000-8000-000000000012'], escalationPolicyId: null }, orgAuth);
     expect(inserted.current).toMatchObject({ orgId: ORG, partnerId: null, name: DEFAULT_ROW_NAME, priority: DEFAULT_ROW_PRIORITY, conditions: {}, channelIds: ['aaaaaaaa-0000-4000-8000-000000000012'], enabled: true, isDefault: true });
     expect(row.id).toBe('row-1');
   });
   it('updates channels/escalation in place when the row exists', async () => {
     selectQueue.push([{ id: 'existing', orgId: ORG, partnerId: null, isDefault: true }]);
-    await upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: [], escalationPolicyId: 'e1' }, { scope: 'organization' });
+    await upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: [], escalationPolicyId: 'e1' }, orgAuth);
     expect(inserted.current).toBeUndefined();
     expect(updated.current).toMatchObject({ channelIds: [], escalationPolicyId: 'e1' });
   });
   it.each([[[]], [['33333333-3333-4333-8333-333333333333']]])('shared writer rejects site ceiling %j', async allowedSiteIds => {
     await expect(upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: [], escalationPolicyId: null },
-      { scope: 'organization', allowedSiteIds })).rejects.toMatchObject({ status: 403 });
+      { ...orgAuth, allowedSiteIds })).rejects.toMatchObject({ status: 403 });
     expect(inserted.current).toBeUndefined(); expect(updated.current).toBeUndefined();
   });
   it('partner row requires canManagePartnerWidePolicies', async () => {
-    await expect(upsertDefaultRow({ orgId: null, partnerId: PARTNER }, { channelIds: [], escalationPolicyId: null }, { scope: 'organization' }))
+    await expect(upsertDefaultRow({ orgId: null, partnerId: PARTNER }, { channelIds: [], escalationPolicyId: null }, orgAuth))
       .rejects.toMatchObject({ status: 403 });
+  });
+  it('refuses a channel the writer cannot see, writing nothing', async () => {
+    selectQueue.push([], [{ id: 'partner-channel', orgId: null, partnerId: PARTNER }], [{ id: ORG, partnerId: PARTNER }]);
+    await expect(upsertDefaultRow({ orgId: ORG, partnerId: null }, { channelIds: ['partner-channel'], escalationPolicyId: null }, orgAuth))
+      .rejects.toMatchObject({ status: 400 });
+    expect(inserted.current).toBeUndefined(); expect(updated.current).toBeUndefined();
+  });
+});
+
+describe('assertChannelsWritable', () => {
+  const partnerAuth = { scope: 'partner' as const, partnerId: PARTNER, canAccessOrg: (id: string) => id === ORG };
+  const OTHER_ORG = '33333333-3333-4333-8333-333333333333';
+
+  it('a partner-wide rule takes its own partner-wide channels and its orgs\' channels', async () => {
+    selectQueue.push([{ id: 'pw', orgId: null, partnerId: PARTNER }, { id: 'oc', orgId: ORG, partnerId: null }], [{ id: ORG, partnerId: PARTNER }]);
+    await expect(assertChannelsWritable(['pw', 'oc'], { orgId: null, partnerId: PARTNER }, partnerAuth)).resolves.toBeUndefined();
+  });
+  it('a partner-wide rule refuses another partner\'s partner-wide channel', async () => {
+    selectQueue.push([{ id: 'pw', orgId: null, partnerId: OTHER_PARTNER }]);
+    await expect(assertChannelsWritable(['pw'], { orgId: null, partnerId: PARTNER }, { ...partnerAuth, scope: 'system' as const }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+  it('a partner-wide rule refuses a channel of an org outside the partner', async () => {
+    selectQueue.push([{ id: 'oc', orgId: OTHER_ORG, partnerId: null }], [{ id: OTHER_ORG, partnerId: OTHER_PARTNER }]);
+    await expect(assertChannelsWritable(['oc'], { orgId: null, partnerId: PARTNER }, { ...partnerAuth, canAccessOrg: () => true }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+  it('kept ids are not looked up at all', async () => {
+    await expect(assertChannelsWritable(['kept'], { orgId: ORG, partnerId: null }, orgAuth, { keep: ['kept'] })).resolves.toBeUndefined();
+    expect(selectQueue).toHaveLength(0);
   });
 });

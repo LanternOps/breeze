@@ -5,8 +5,11 @@
  * Before this, each of ten heartbeat resolvers ran its own assignment query
  * (ten statements per beat). The set is a SUPERSET of every one of them:
  * ownership = the device's org OR its partner's partner-wide policies (raw
- * partner), targets = device / site / org / its groups / its partner (raw),
- * NO role/OS predicate. Each resolver then applies ITS OWN rules in TypeScript
+ * partner), targets = device / site / org / its stored and admitted groups /
+ * its partner (raw), NO role/OS predicate. `applicableCandidates` matches a
+ * group assignment on the stored groups (the protective resolvers' rule); the
+ * execution-gated resolvers select theirs through
+ * `executionGatedAssignments.ts`. Each resolver then applies ITS OWN rules in TypeScript
  * (`applicableCandidates` with its `ApplicabilityRule`, plus whatever filtering
  * and ranking it already did) and must produce exactly what its own SQL did —
  * the parity suite proves that per resolver against real Postgres.
@@ -23,6 +26,11 @@
  * null sub-object means "no settings row", which every inner-joining resolver
  * treats as "this candidate does not exist" — never as defaults.
  *
+ * A set may be read for fewer features (`featureTypes`): the alert evaluation's
+ * (`alertEvaluationPolicySet.ts`, #14571) carries only `monitors` and
+ * `maintenance`. `requireFeatureRead` refuses a resolver whose feature the set
+ * was not read for, so "not read" can never pass for "no policy".
+ *
  * Order: assignment created_at, id, then link feature_type. Ranking ties that
  * today's SQL left to plan order are therefore won by the earliest assignment
  * (the legacy queries got the same ORDER BY, so both paths agree).
@@ -34,6 +42,7 @@ import {
   configPolicyEffectiveFeatureLinks,
   configPolicyEventLogSettings,
   configPolicyHardwareMonitoringSettings,
+  configPolicyMaintenanceSettings,
   configPolicyOnedriveSettings,
   configPolicyPatchSettings,
   configPolicyTimeSyncSettings,
@@ -57,7 +66,11 @@ export const POLICY_SET_FEATURE_TYPES = [
   'event_log', 'hardware_monitoring', 'helper', 'monitors', 'onedrive_helper',
   'pam', 'patch', 'security_agents', 'software_policy', 'time_sync', 'wake_on_lan', 'warranty',
 ] as const;
-export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number];
+/**
+ * `maintenance` is read only by the alert evaluation's set (`alertEvaluationPolicySet.ts`)
+ * and `security` only by the scan schedule's (`devicePolicySetBatch.ts`), never by the heartbeat's.
+ */
+export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance' | 'security';
 export type PolicyAssignmentLevel = (typeof configPolicyAssignments.$inferSelect)['level'];
 
 export type EventLogSettingsRow = Pick<typeof configPolicyEventLogSettings.$inferSelect,
@@ -77,6 +90,8 @@ export type TimeSyncSettingsRow = Pick<typeof configPolicyTimeSyncSettings.$infe
 export type OnedriveSettingsRow = Pick<typeof configPolicyOnedriveSettings.$inferSelect,
   'id' | 'silentAccountConfig' | 'filesOnDemand' | 'kfmSilentOptIn' | 'kfmFolders' | 'kfmBlockOptOut' | 'tenantAssociationId' | 'restartOnChange'>;
 
+export type MaintenanceSettingsRow = typeof configPolicyMaintenanceSettings.$inferSelect;
+
 export interface PolicySetLink {
   /** The UNDERLYING link id (a parent's id for an inherited link). */
   readonly id: string;
@@ -90,6 +105,8 @@ export interface PolicySetLink {
   readonly ring?: PatchRingRow | null;
   readonly timeSync: TimeSyncSettingsRow | null;
   readonly onedrive: OnedriveSettingsRow | null;
+  /** Only in a set read for `maintenance`. */
+  readonly maintenance?: MaintenanceSettingsRow | null;
 }
 
 export interface PolicyCandidate {
@@ -113,6 +130,8 @@ export interface DevicePolicySet {
   readonly deviceId: string;
   readonly hierarchy: DeviceHierarchy;
   readonly candidates: readonly PolicyCandidate[];
+  /** The features the set was read for; absent = the heartbeat's (`POLICY_SET_FEATURE_TYPES`). */
+  readonly featureTypes?: readonly PolicySetFeatureType[];
 }
 
 /** One row of the set statement (exported for tests). */
@@ -139,10 +158,11 @@ export interface PolicySetRow {
   ring?: PatchRingRow | null;
   timeSync: TimeSyncSettingsRow | null;
   onedrive: OnedriveSettingsRow | null;
+  maintenance?: MaintenanceSettingsRow | null;
 }
 
 /** A left-joined nested object is present only when its primary key is. */
-function present<T extends { id: string | null }>(value: T | null): (T & { id: string }) | null {
+export function present<T extends { id: string | null }>(value: T | null): (T & { id: string }) | null {
   return value && value.id !== null ? (value as T & { id: string }) : null;
 }
 
@@ -160,8 +180,12 @@ export async function loadDevicePolicySet(hierarchy: DeviceHierarchy, executor: 
   })));
 }
 
-/** The set statement, unexecuted — exported so the EXPLAIN probe in agentHotPathQueryBudget.integration.test.ts can EXPLAIN exactly it. */
-export function policySetQuery(hierarchy: DeviceHierarchy, executor: DbExecutor = db) {
+/**
+ * Which assignments may target the device, and whose policies: the WHERE
+ * clause of every set statement. A superset of each resolver's own rule
+ * ({@link applicableCandidates} applies that).
+ */
+export function policySetScope(hierarchy: DeviceHierarchy): SQL {
   const partnerId = hierarchy.org?.partnerId ?? null;
   const ownership: SQL = partnerId
     ? sql`(${configurationPolicies.orgId} = ${hierarchy.orgId} OR (${configurationPolicies.orgId} IS NULL AND ${configurationPolicies.partnerId} = ${partnerId}))`
@@ -171,13 +195,20 @@ export function policySetQuery(hierarchy: DeviceHierarchy, executor: DbExecutor 
     and(eq(configPolicyAssignments.level, 'site'), eq(configPolicyAssignments.targetId, hierarchy.siteId))!,
     and(eq(configPolicyAssignments.level, 'organization'), eq(configPolicyAssignments.targetId, hierarchy.orgId))!,
   ];
-  if (hierarchy.groupIds.length > 0) {
-    targets.push(and(eq(configPolicyAssignments.level, 'device_group'), inArray(configPolicyAssignments.targetId, [...hierarchy.groupIds]))!);
+  // Stored groups, and the groups a person admitted the device to: the
+  // execution-gated resolvers' candidates (`executionGatedAssignments.ts`).
+  const groupIds = [...new Set([...hierarchy.groupIds, ...(hierarchy.admittedGroupIds ?? [])])];
+  if (groupIds.length > 0) {
+    targets.push(and(eq(configPolicyAssignments.level, 'device_group'), inArray(configPolicyAssignments.targetId, groupIds))!);
   }
   if (partnerId) {
     targets.push(and(eq(configPolicyAssignments.level, 'partner'), eq(configPolicyAssignments.targetId, partnerId))!);
   }
+  return and(ownership, or(...targets))!;
+}
 
+/** The set statement, unexecuted — exported so the EXPLAIN probe in agentHotPathQueryBudget.integration.test.ts can EXPLAIN exactly it. */
+export function policySetQuery(hierarchy: DeviceHierarchy, executor: DbExecutor = db) {
   const link = configPolicyEffectiveFeatureLinks;
   const ev = configPolicyEventLogSettings;
   const hw = configPolicyHardwareMonitoringSettings;
@@ -243,11 +274,15 @@ export function policySetQuery(hierarchy: DeviceHierarchy, executor: DbExecutor 
     .leftJoin(pp, and(eq(pp.id, link.featurePolicyId), eq(link.featureType, 'patch')))
     .leftJoin(ts, and(eq(ts.featureLinkId, link.id), eq(link.featureType, 'time_sync')))
     .leftJoin(od, and(eq(od.featureLinkId, link.id), eq(link.featureType, 'onedrive_helper')))
-    .where(and(ownership, or(...targets)))
+    .where(policySetScope(hierarchy))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id), asc(link.featureType));
 }
 
-export function groupPolicySetRows(hierarchy: DeviceHierarchy, rows: readonly PolicySetRow[]): DevicePolicySet {
+export function groupPolicySetRows(
+  hierarchy: DeviceHierarchy,
+  rows: readonly PolicySetRow[],
+  featureTypes: readonly PolicySetFeatureType[] = POLICY_SET_FEATURE_TYPES,
+): DevicePolicySet {
   const byAssignment = new Map<string, { row: PolicySetRow; links: Partial<Record<PolicySetFeatureType, PolicySetLink>> }>();
   for (const row of rows) {
     let entry = byAssignment.get(row.assignmentId);
@@ -273,6 +308,7 @@ export function groupPolicySetRows(hierarchy: DeviceHierarchy, rows: readonly Po
       ring: row.ring ?? null,
       timeSync: row.timeSync,
       onedrive: row.onedrive,
+      maintenance: row.maintenance ?? null,
     });
   }
   const candidates = [...byAssignment.values()].map(({ row, links }) => Object.freeze({
@@ -290,7 +326,7 @@ export function groupPolicySetRows(hierarchy: DeviceHierarchy, rows: readonly Po
     parentPolicyId: row.parentPolicyId,
     links: Object.freeze(links),
   }));
-  return Object.freeze({ deviceId: hierarchy.deviceId, hierarchy, candidates: Object.freeze(candidates) });
+  return Object.freeze({ deviceId: hierarchy.deviceId, hierarchy, candidates: Object.freeze(candidates), featureTypes });
 }
 
 // ---------------------------------------------------------------- guard
@@ -304,6 +340,19 @@ export class DevicePolicySetMismatchError extends Error {
     super(`device policy set for ${setDeviceId} was passed to a resolver for ${resolverDeviceId}`);
     this.name = 'DevicePolicySetMismatchError';
   }
+}
+
+export class DevicePolicySetFeatureNotReadError extends Error {
+  constructor(readonly featureType: PolicySetFeatureType) {
+    super(`device policy set was not read for ${featureType}`);
+    this.name = 'DevicePolicySetFeatureNotReadError';
+  }
+}
+
+/** Throws unless the set was read for `featureType`: its absence from the links would read as "no policy". */
+export function requireFeatureRead(set: DevicePolicySet, featureType: PolicySetFeatureType): void {
+  const read: readonly PolicySetFeatureType[] = set.featureTypes ?? POLICY_SET_FEATURE_TYPES;
+  if (!read.includes(featureType)) throw new DevicePolicySetFeatureNotReadError(featureType);
 }
 
 /** The caller's set for `deviceId`, or undefined to make the resolver read its own. */
@@ -378,6 +427,7 @@ export function candidatesWithLink(
   featureType: PolicySetFeatureType,
   rule: ApplicabilityRule,
 ): Array<{ candidate: PolicyCandidate; link: PolicySetLink }> {
+  requireFeatureRead(set, featureType);
   return applicableCandidates(set, rule).flatMap((candidate) => {
     const link = candidate.links[featureType];
     return link ? [{ candidate, link }] : [];

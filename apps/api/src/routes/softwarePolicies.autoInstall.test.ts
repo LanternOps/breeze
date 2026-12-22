@@ -83,6 +83,12 @@ import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess
 import { db } from '../db';
 import type { SoftwarePolicyRemediationOptions } from '../db/schema/softwarePolicies';
 
+// A policy lookup result that can be awaited directly or through the PATCH
+// handler's `.for('update')` row lock.
+function lockableRows<T>(rows: T[]) {
+  return Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) });
+}
+
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const POLICY_ID = '22222222-2222-4222-8222-222222222222';
 
@@ -165,7 +171,7 @@ describe('#5505 remediationOptions.autoInstall reaches the server', () => {
   it('PATCH persists autoInstall into remediation_options', async () => {
     let updateSetArg: Record<string, unknown> | undefined;
     (db.select as any).mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: POLICY_ID, orgId: ORG_ID, isActive: true, mode: 'allowlist', enforceMode: true, remediationOptions: null }]) }) }),
+      from: () => ({ where: () => ({ limit: () => lockableRows([{ id: POLICY_ID, orgId: ORG_ID, isActive: true, mode: 'allowlist', enforceMode: true, remediationOptions: null }]) }) }),
     });
     (db.transaction as any).mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
       update: () => ({
@@ -199,7 +205,7 @@ describe('#5505 D3 — arming autoInstall requires devices.execute + MFA', () =>
 
   function mockStoredPolicy(row: Record<string, unknown>) {
     (db.select as any).mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([row]) }) }),
+      from: () => ({ where: () => ({ limit: () => lockableRows([row]) }) }),
     });
   }
 
@@ -433,7 +439,7 @@ describe('#5505 D3 — partner-wide policies cannot be armed from an org-scoped 
 
   it('PATCH arming a partner-wide policy from an org-scoped token is refused and writes nothing', async () => {
     (db.select as any).mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{
+      from: () => ({ where: () => ({ limit: () => lockableRows([{
         id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, isActive: true,
         mode: 'allowlist', enforceMode: true, remediationOptions: null,
       }]) }) }),

@@ -1,12 +1,13 @@
-import { and, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
-import { db, withDbTransactionIfHeld } from '../../db';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { db, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import { monitorDeviceState, networkMonitors, organizations } from '../../db/schema';
 import { evaluateNetworkCheckAlertsForDevice } from '../alertService';
 import { detachMonitorFromDevice } from './episodeService';
-import { resolveNetworkCheckAlertDeviceForMonitor } from './networkCheckAlertDevice';
+import { loadAlertEvaluationPolicies, type AlertEvaluationPolicies } from '../alertEvaluationPolicySet';
+import { resolveMonitorsForDevice, type MonitorResolution } from './monitorResolver';
+import { resolveNetworkCheckAlertDeviceForMonitor, runWithNetworkCheckAlertDevices } from './networkCheckAlertDevice';
 import { captureException } from '../sentry';
-import { notHoldingOrgCondition } from '../unassignedPool/selectorPredicate';
-import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
+import { alertEligibleOrgCondition, isAlertEligibleOrg } from '../alertSweepEligibility';
 
 /**
  * #6353 — the device-independent `network_check` alert sweep.
@@ -36,8 +37,18 @@ import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
  *      alert device is closed as `monitor_detached`, so the alert device can
  *      move (a newer device enrolls) without a stranded episode.
  *
- * Runs under the same system DB context the alert worker already uses for
- * `evaluate-device`; nothing here escalates further.
+ * Each device is resolved ONCE per org per tick (#14572), whichever check asks
+ * first: the choice of the alert device, the evaluation on it and the verdict
+ * handler all use that one resolution. Nothing is kept for the next tick or
+ * shared with another org.
+ *
+ * Runs in ONE system transaction per org, held by the alert worker; nothing
+ * here escalates further. Everything whose failure is caught below runs in a
+ * savepoint with the catch outside it (#14949), or one failed statement would
+ * refuse the whole org's commit: one savepoint per check for the choice of its
+ * device, one per device, and one per check inside the evaluation. An alert
+ * undone by a savepoint is never announced: its event is staged on its own row
+ * and published from that row after the commit.
  */
 
 /**
@@ -69,12 +80,30 @@ export async function selectNetworkCheckOrgIds(): Promise<string[]> {
     .from(organizations)
     .where(and(
       or(...membership),
-      eq(organizations.status, 'active'),
-      ne(organizations.type, 'quick_support'),
-      notHoldingOrgCondition(),
+      alertEligibleOrgCondition(),
     ));
 
   return orgs.map((o) => o.id);
+}
+
+interface SweptDevice {
+  resolution: MonitorResolution;
+  /** For the evaluation; undefined when the device is gone (it then finds that itself). */
+  policies: AlertEvaluationPolicies | undefined;
+}
+
+/** Reads each device's policy and monitors once. For ONE org's pass; a failed read is not kept. */
+function createDeviceReader(): (deviceId: string) => Promise<SweptDevice> {
+  const read = new Map<string, SweptDevice>();
+  return async (deviceId) => {
+    const known = read.get(deviceId);
+    if (known) return known;
+    const loaded = await loadAlertEvaluationPolicies(deviceId);
+    const resolution = await resolveMonitorsForDevice(deviceId, db, loaded);
+    const device: SweptDevice = { resolution, policies: loaded && { ...loaded, monitorResolution: resolution } };
+    read.set(deviceId, device);
+    return device;
+  };
 }
 
 export interface NetworkCheckOrgSweepResult {
@@ -85,7 +114,7 @@ export interface NetworkCheckOrgSweepResult {
   devicesEvaluated: number;
   /** Checks with no eligible alert device in the org (nothing to attach an alert to). */
   checksWithoutDevice: number;
-  /** Checks whose alert-device resolution threw; reported, skipped this tick. */
+  /** Checks whose alert-device resolution or evaluation failed; reported, skipped this tick. */
   checksFailed: number;
   /** Alert devices whose evaluation threw; their checks are not detach-swept this tick. */
   devicesFailed: number;
@@ -120,7 +149,7 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   // A miss is a deny, and an org that stopped qualifying between enqueue and
   // run (deactivated, or a quick-support org) is skipped like the per-device
   // sweep skips it.
-  if (!org || org.status !== 'active' || org.type === 'quick_support' || isUnassignedPoolOrgType(org.type)) return result;
+  if (!org || !isAlertEligibleOrg(org)) return result;
 
   // Own checks OR the partner's partner-wide checks — never `eq(orgId)` alone,
   // which silently matches nothing for an `org_id NULL` definition.
@@ -147,13 +176,17 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   // ONE alert device per check. Group by device so an org whose checks all
   // land on the same device (the common case: no asset binding) costs one
   // resolution pass, not one per check.
+  const readDevice = createDeviceReader();
   const alertDeviceByMonitor = new Map<string, string>();
   const monitorsByDevice = new Map<string, Set<string>>();
   for (const check of checks) {
     const monitorId = check.monitorId as string;
     let deviceId: string | null;
     try {
-      deviceId = await resolveNetworkCheckAlertDeviceForMonitor({ orgId, assetId: check.assetId, monitorId });
+      deviceId = await withDbTransaction(() => resolveNetworkCheckAlertDeviceForMonitor(
+        { orgId, assetId: check.assetId, monitorId },
+        async (id) => (await readDevice(id)).resolution,
+      ));
     } catch (error) {
       // One check's resolution failure must not cost the org's other checks
       // their evaluation this tick.
@@ -181,16 +214,23 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   }
 
   // Monitors whose alert device was actually evaluated this tick. Only these
-  // take part in the stale-episode detach below: a device whose evaluation
-  // threw never opened/refreshed its episode, so closing the OLD device's
+  // take part in the stale-episode detach below: a check whose evaluation
+  // failed never opened/refreshed its episode, so closing the OLD device's
   // episode for it would turn "not evaluated" into "resolved".
   const evaluatedMonitorIds = new Set<string>();
   for (const [deviceId, monitorIds] of monitorsByDevice) {
     try {
-      const created = await evaluateNetworkCheckAlertsForDevice(deviceId, monitorIds);
+      const { alertIds, failedMonitorIds } = await withDbTransaction(async () => {
+        const { policies } = await readDevice(deviceId);
+        return runWithNetworkCheckAlertDevices(
+          { orgId, byMonitor: alertDeviceByMonitor },
+          () => evaluateNetworkCheckAlertsForDevice(deviceId, monitorIds, policies),
+        );
+      });
       result.devicesEvaluated++;
-      result.alertIds.push(...created);
-      for (const id of monitorIds) evaluatedMonitorIds.add(id);
+      result.checksFailed += failedMonitorIds.size;
+      result.alertIds.push(...alertIds);
+      for (const id of monitorIds) if (!failedMonitorIds.has(id)) evaluatedMonitorIds.add(id);
     } catch (error) {
       // One device's failure must not cost the org's other checks their alert.
       result.devicesFailed++;
@@ -209,31 +249,23 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   // open forever: the per-device sweep deliberately never detaches
   // network_check episodes (it does not evaluate them), and the old device is
   // never evaluated by this sweep again.
+  //
+  // Only the episode: for a check with no linked asset the alert device is
+  // the org's most recently seen one, which can change from one sweep to the
+  // next while the check is still failing. The monitor has not stopped
+  // applying, so its alerts are not retired here (#13081 review).
   const monitorIds = [...evaluatedMonitorIds];
   if (monitorIds.length > 0) {
+    let open: Array<{ monitorId: string; deviceId: string }> = [];
     try {
-      // One savepoint, counted after it: a failure rolls back every detach here,
-      // so none of them may stay in the count (#11225).
-      result.staleEpisodesDetached += await withDbTransactionIfHeld(async () => {
-        let detached = 0;
-        const open = await db
-          .select({ monitorId: monitorDeviceState.monitorId, deviceId: monitorDeviceState.deviceId })
-          .from(monitorDeviceState)
-          .where(and(
-            eq(monitorDeviceState.orgId, orgId),
-            inArray(monitorDeviceState.monitorId, monitorIds),
-            isNotNull(monitorDeviceState.currentEpisodeId),
-          ));
-        for (const row of open) {
-          // Belt and braces with the inArray above: never touch a monitor that
-          // was not evaluated this tick.
-          if (!evaluatedMonitorIds.has(row.monitorId)) continue;
-          if (alertDeviceByMonitor.get(row.monitorId) === row.deviceId) continue;
-          await detachMonitorFromDevice(row.monitorId, row.deviceId);
-          detached++;
-        }
-        return detached;
-      });
+      open = await withDbTransactionIfHeld(() => db
+        .select({ monitorId: monitorDeviceState.monitorId, deviceId: monitorDeviceState.deviceId })
+        .from(monitorDeviceState)
+        .where(and(
+          eq(monitorDeviceState.orgId, orgId),
+          inArray(monitorDeviceState.monitorId, monitorIds),
+          isNotNull(monitorDeviceState.currentEpisodeId),
+        )));
     } catch (error) {
       console.error(`[NetworkCheckSweep] Failed to detach stale network check episodes for org ${orgId}:`, error);
       captureException(error, undefined, {
@@ -241,6 +273,31 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
         issue: 'network_check_sweep_detach_failed',
         orgId,
       });
+    }
+    for (const row of open) {
+      // Belt and braces with the inArray above: never touch a monitor that
+      // was not evaluated this tick.
+      if (!evaluatedMonitorIds.has(row.monitorId)) continue;
+      if (alertDeviceByMonitor.get(row.monitorId) === row.deviceId) continue;
+      // One savepoint per pair, caught outside it: a failing pair is reported
+      // and retried next tick without rolling back the others, and only a
+      // committed detach is counted (#11225, #13081 review).
+      try {
+        await withDbTransactionIfHeld(() => detachMonitorFromDevice(row.monitorId, row.deviceId));
+        result.staleEpisodesDetached++;
+      } catch (error) {
+        console.error(
+          `[NetworkCheckSweep] Failed to detach stale network check episode of monitor ${row.monitorId} on device ${row.deviceId} (org ${orgId}):`,
+          error,
+        );
+        captureException(error, undefined, {
+          area: 'monitors',
+          issue: 'network_check_sweep_detach_failed',
+          orgId,
+          monitorId: row.monitorId,
+          deviceId: row.deviceId,
+        });
+      }
     }
   }
 

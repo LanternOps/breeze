@@ -12,6 +12,7 @@ vi.mock('../db', () => ({
   db: {
     insert: vi.fn(),
     delete: vi.fn(),
+    select: vi.fn(),
   },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>, label?: string) => {
     dbCtx.depth++;
@@ -35,9 +36,30 @@ vi.mock('../db/schema', async () => ({
   ).wingetPackageIndex,
 }));
 
+// An in-memory Redis for the queued-run spacing keys: GET, SET (NX / PX) and DEL.
+const fakeRedis = vi.hoisted(() => {
+  const store = new Map<string, string>();
+  return {
+    store,
+    get: async (key: string) => store.get(key) ?? null,
+    set: async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes('NX') && store.has(key)) return null;
+      store.set(key, value);
+      return 'OK';
+    },
+    del: async (key: string) => (store.delete(key) ? 1 : 0),
+    eval: async (_script: string, _keys: number, key: string, expected: string) => {
+      if (store.get(key) !== expected) return 0;
+      store.delete(key);
+      return 1;
+    },
+  };
+});
+
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => false),
+  getRedis: vi.fn(() => fakeRedis),
 }));
 
 vi.mock('./workerObservability', () => ({
@@ -161,13 +183,27 @@ describe('compareWingetVersions / pickLatestVersion', () => {
 // ---------------------------------------------------------------------------
 
 function treeResponse(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  const status = init.status ?? 200;
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: (k: string) => init.headers?.[k.toLowerCase()] ?? null },
-    text: async () => JSON.stringify(body),
-  } as unknown as Response;
+  return new Response(JSON.stringify(body), { status: init.status ?? 200, headers: init.headers });
+}
+
+/**
+ * A 200 reply whose body streams `chunks` blocks of `chunkBytes` each and
+ * counts how many the reader pulled.
+ */
+function oversizedResponse(chunkBytes: number, chunks: number) {
+  const block = new Uint8Array(chunkBytes).fill(0x20);
+  let pulled = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (pulled >= chunks) {
+        controller.close();
+        return;
+      }
+      pulled += 1;
+      controller.enqueue(block);
+    },
+  });
+  return { response: new Response(body, { status: 200 }), pulled: () => pulled };
 }
 
 /** Renders a Drizzle SQL fragment to the string Postgres would receive. */
@@ -224,6 +260,16 @@ describe('runWingetIndexSync', () => {
     if (!outcome.ok) throw outcome.error;
     return outcome.value;
   }
+
+  it('stops reading a reply at the size limit instead of buffering all of it, and refuses it', async () => {
+    const MB = 1024 * 1024;
+    const reply = oversizedResponse(4 * MB, 15); // 60 MB on offer, the limit is 40 MB
+    vi.stubGlobal('fetch', vi.fn(async () => reply.response));
+
+    await expect(runWithTimers(runWingetIndexSync())).rejects.toThrow(/too large/);
+    // At most one block past the 40 MB limit was read.
+    expect(reply.pulled()).toBeLessThanOrEqual(11);
+  });
 
   it('walks each bucket, upserts packages and prunes stale generations', async () => {
     const fetchMock = vi.fn(async (url: string) => {
@@ -634,7 +680,24 @@ describe('runWingetIndexSync — DB context never spans network I/O (#6348)', ()
       deleteDepths.push(dbCtx.depth);
       return { where: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 'stale' }]) })) };
     });
+    lastIndexWrite(null);
+    fakeRedis.store.clear();
   });
+
+  /** The newest `updated_at` in the index (chunk writes of any run, finished or not). */
+  function lastIndexWrite(at: Date | null) {
+    (db as unknown as { select: unknown }).select = vi.fn(() => ({
+      from: vi.fn(async () => [{ lastWriteAt: at }]),
+    }));
+  }
+
+  const FINISHED_KEY = 'winget-index-sync:last-finished-at';
+  const CLAIM_KEY = 'winget-index-sync:run-claim';
+
+  function processor() {
+    createWingetIndexSyncWorker();
+    return vi.mocked(Worker).mock.calls.at(-1)![1] as (job: unknown) => Promise<unknown>;
+  }
 
   afterEach(() => {
     vi.useRealTimers();
@@ -712,6 +775,85 @@ describe('runWingetIndexSync — DB context never spans network I/O (#6348)', ()
 
     expect(summary.skipped).toBe('rate_limited');
     expect(vi.mocked(withSystemDbAccessContext)).not.toHaveBeenCalled();
+  });
+
+  // A queued run spends the shared anonymous GitHub budget, so queued runs are
+  // spaced: one less than 6 hours after the last run finished is skipped.
+  // The scheduled run is daily, so it always passes.
+  it('skips a queued sync less than 6 hours after the last run finished, without fetching', async () => {
+    const fetchMock = walkFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    fakeRedis.store.set(FINISHED_KEY, String(Date.now() - 5 * 60 * 60 * 1000));
+
+    const summary = (await runWithTimers(processor()({ id: 'job-2', name: 'sync', data: {} }))) as { skipped?: unknown };
+
+    expect(summary.skipped).toBe('too_soon');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('runs the scheduled daily sync when the last run finished a day ago', async () => {
+    vi.stubGlobal('fetch', walkFetch());
+    fakeRedis.store.set(FINISHED_KEY, String(Date.now() - 24 * 60 * 60 * 1000));
+
+    const summary = (await runWithTimers(processor()({ id: 'job-2', name: 'sync', data: {} }))) as { pruned: boolean };
+
+    expect(summary.pruned).toBe(true);
+    expect(fetchDepths).toHaveLength(3);
+  });
+
+  it('runs the first sync when no run has finished', async () => {
+    vi.stubGlobal('fetch', walkFetch());
+
+    const summary = (await runWithTimers(processor()({ id: 'job-1', name: 'sync', data: {} }))) as { pruned: boolean };
+
+    expect(summary.pruned).toBe(true);
+  });
+
+  it('records when a run finished and releases its claim', async () => {
+    vi.stubGlobal('fetch', walkFetch());
+    const before = Date.now();
+
+    await runWithTimers(processor()({ id: 'job-1', name: 'sync', data: {} }));
+
+    expect(Number(fakeRedis.store.get(FINISHED_KEY))).toBeGreaterThanOrEqual(before);
+    expect(fakeRedis.store.has(CLAIM_KEY)).toBe(false);
+  });
+
+  // A walk that stopped partway (worker crash) has written chunks minutes ago;
+  // BullMQ re-runs the stalled job, and that re-run must walk again.
+  it('re-runs a job whose walk stopped partway, though the index was written minutes ago', async () => {
+    vi.stubGlobal('fetch', walkFetch());
+    lastIndexWrite(new Date(Date.now() - 5 * 60 * 1000));
+    fakeRedis.store.set(CLAIM_KEY, 'job-1');
+
+    const summary = (await runWithTimers(processor()({ id: 'job-1', name: 'sync', data: {} }))) as { pruned: boolean };
+
+    expect(summary.pruned).toBe(true);
+    expect(fetchDepths).toHaveLength(3);
+  });
+
+  it('skips another queued job while a run holds the claim, without fetching', async () => {
+    const fetchMock = walkFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    fakeRedis.store.set(CLAIM_KEY, 'job-1');
+
+    const summary = (await runWithTimers(processor()({ id: 'job-2', name: 'sync', data: {} }))) as { skipped?: unknown };
+
+    expect(summary.skipped).toBe('too_soon');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fakeRedis.store.get(CLAIM_KEY)).toBe('job-1');
+  });
+
+  it('a run that fails releases its claim and records no finish, so the next job may run', async () => {
+    vi.stubGlobal('fetch', walkFetch());
+    (db as unknown as { insert: unknown }).insert = vi.fn(() => {
+      throw new Error('upsert failed');
+    });
+
+    await expect(runWithTimers(processor()({ id: 'job-1', name: 'sync', data: {} }))).rejects.toThrow('upsert failed');
+
+    expect(fakeRedis.store.has(CLAIM_KEY)).toBe(false);
+    expect(fakeRedis.store.has(FINISHED_KEY)).toBe(false);
   });
 
   it('the BullMQ processor does not wrap the walk in a DB context', async () => {

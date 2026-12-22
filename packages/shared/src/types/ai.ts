@@ -254,6 +254,39 @@ export type AiApprovalOutcome = 'approved' | 'not_approved' | 'expired' | 'ended
 export type AiApprovalWaitingOn = 'you' | 'other_approvers';
 
 /**
+ * #11990 W01: why an approval card needs a person. Decided by code in the chat
+ * gate (`apps/api/src/services/approvalAskReason.ts`), never by a model, and
+ * sent as a code so each client words it in the reader's language. A client
+ * shows nothing for a code it does not know. When each one applies is
+ * documented, in order, on `approvalAskReason`.
+ */
+export const AI_APPROVAL_ASK_REASON_CODES = [
+  'standing_instruction',
+  'chat_paused',
+  'pause_unknown',
+  'outside_plan',
+  'many_devices',
+  'all_customers',
+  'runs_as_admin',
+  'remote_control',
+  'customer_sees',
+  'changes_access',
+  'affects_billing',
+  'reads_private',
+  'lowers_protection',
+  'cannot_undo',
+  'changes_policy',
+  'runs_on_its_own',
+  'changes_alerting',
+  'needs_approver',
+] as const;
+export type AiApprovalAskReasonCode = (typeof AI_APPROVAL_ASK_REASON_CODES)[number];
+export type AiApprovalAskReason =
+  /** `count` is always 2 or more. */
+  | { code: 'many_devices'; count: number }
+  | { code: Exclude<AiApprovalAskReasonCode, 'many_devices'> };
+
+/**
  * #9428: machine codes the server puts on an `error` stream event. A client
  * decides from the code, never the message text, whether "Try again" can help.
  * Only `timeout`, `provider_error` and `stream_error` are retryable server
@@ -275,6 +308,16 @@ export type AiStreamErrorCode =
   | 'session_evicted'
   | 'topology_limit'
   | 'topology_failed';
+
+export interface AssistRequestProposalEvent {
+  type: 'request_proposal';
+  proposalId: string;
+  subject: string;
+  summary: string;
+  wantsPerson: boolean;
+}
+
+export type HelperAiStreamEvent = AiStreamEvent | AssistRequestProposalEvent;
 
 export type AiStreamEvent =
   | { type: 'message_start'; messageId: string }
@@ -358,7 +401,7 @@ export type AiStreamEvent =
    * requester's phone; `waitingOn` says who must decide.
    * The thinking indicator shows the wait from these while the card is open.
    */
-  | { type: 'approval_required'; pushedToPhone?: boolean; waitingOn?: AiApprovalWaitingOn; executionId: string; approvalRequestId?: string; selfApprovalRequestId?: string; approvalScope?: AiApprovalScope; intentExpiresAt?: string; approvalWindowMs?: number; approvalExpiresAt?: string; toolName: string; input: Record<string, unknown>; description: string; requiresAdminApproval?: boolean; deviceContext?: { hostname: string; displayName?: string; status: string; lastSeenAt?: string; activeSessions?: Array<{ username: string; activityState?: string; idleMinutes?: number; sessionType: string }> }; intentBacked?: boolean; scriptRunContext?: AiScriptRunContext | null; scriptProposal?: AiApprovalScriptProposalSummary; standingInstructionConflict?: AiStandingInstructionConflict; ticketContext?: AiApprovalTicketContext }
+  | { type: 'approval_required'; pushedToPhone?: boolean; waitingOn?: AiApprovalWaitingOn; executionId: string; approvalRequestId?: string; selfApprovalRequestId?: string; approvalScope?: AiApprovalScope; intentExpiresAt?: string; approvalWindowMs?: number; approvalExpiresAt?: string; toolName: string; input: Record<string, unknown>; description: string; requiresAdminApproval?: boolean; deviceContext?: { hostname: string; displayName?: string; status: string; lastSeenAt?: string; activeSessions?: Array<{ username: string; activityState?: string; idleMinutes?: number; sessionType: string }> }; intentBacked?: boolean; scriptRunContext?: AiScriptRunContext | null; scriptProposal?: AiApprovalScriptProposalSummary; standingInstructionConflict?: AiStandingInstructionConflict; ticketContext?: AiApprovalTicketContext; deviceList?: AiApprovalDeviceList; askReason?: AiApprovalAskReason }
   /**
    * W03 (#5612): a proposal outcome delivered into the author's chat session —
    * request-changes findings + note, or a verification result. The durable
@@ -384,7 +427,8 @@ export type AiStreamEvent =
   | { type: 'plan_step_complete'; planId: string; stepIndex: number; toolName: string; isError: boolean }
   | { type: 'plan_complete'; planId: string; status: 'completed' | 'aborted' }
   | { type: 'plan_screenshot'; planId: string; stepIndex: number; imageBase64: string }
-  | { type: 'approval_mode_changed'; mode: AiApprovalMode }
+  /** `paused` is absent from a server that predates the stored pause (#11990). */
+  | { type: 'approval_mode_changed'; mode: AiApprovalMode; paused?: boolean }
   | { type: 'title_updated'; title: string }
   | { type: 'message_end'; inputTokens: number; outputTokens: number }
   | { type: 'warning'; message: string; context?: string }
@@ -400,7 +444,15 @@ export type AiStreamEvent =
   //    services/clientSessionTools.ts when the model calls a client-declared tool.
   | { type: 'client_tool_request'; toolUseId: string; toolName: string; input: Record<string, unknown> }
   // ── AI for Office (client sessions) — published by the client tool bridge/handlers ──
-  | { type: 'tool_request'; toolUseId: string; toolName: string; input: Record<string, unknown>; mutating: boolean }
+  | {
+      type: 'tool_request';
+      toolUseId: string;
+      toolName: string;
+      input: Record<string, unknown>;
+      mutating: boolean;
+      /** The organization's write approval as last read for this session; the pane turns Auto-apply off on anything but 'allow_auto'. */
+      writeApproval?: 'ask' | 'allow_auto';
+    }
   | {
       type: 'tool_completed';
       toolUseId: string;
@@ -479,6 +531,24 @@ export type AiApprovalTicketContext = {
   subject: string;
   requesterName?: string;
   requesterEmail?: string;
+};
+
+/**
+ * #14795: the devices an approval of an assistant software removal
+ * (`manage_software_inventory` action `remove`) is pinned to, resolved from the
+ * pinned `deviceIds` when it is read, under the reader's own access (the
+ * device's current org and site). `devices` holds only devices the reader may
+ * see; `notViewable` counts the pinned devices they may not, and `notFound`
+ * the ones no longer in the organization (deleted or moved out). `total` is the
+ * number of pinned devices. Sent on the Action approvals row
+ * (`targetDeviceList`) and on the chat card (`deviceList`).
+ */
+export type AiApprovalDeviceList = {
+  orgName: string | null;
+  devices: Array<{ id: string; displayName: string | null; hostname: string }>;
+  total: number;
+  notViewable: number;
+  notFound: number;
 };
 
 export type AiPendingCardEvent = Extract<AiStreamEvent, { type: 'approval_required' | 'plan_approval_required' }>;

@@ -186,7 +186,10 @@ type Step = { msg: unknown } | { post: (postToolUse: PostToolUse) => Promise<voi
  * processor pulls the next message — exactly how the MCP handler racing ahead
  * of the stream consumer looks from the processor's side.
  */
-async function runTurn(sessionId: string, steps: Step[]): Promise<ActiveSession> {
+async function runTurn(
+  sessionId: string, steps: Step[],
+  { model = PLATFORM_CONFIG, serverName = 'breeze' } = {},
+): Promise<ActiveSession> {
   let postToolUse: PostToolUse | undefined;
   queryMock.mockImplementation(() => ({
     async *[Symbol.asyncIterator]() {
@@ -202,10 +205,10 @@ async function runTurn(sessionId: string, steps: Step[]): Promise<ActiveSession>
     close: vi.fn(),
   }));
   const session = await manager.getOrCreate(
-    sessionId, DB_SESSION, AUTH, undefined, 'PROMPT', undefined, PLATFORM_CONFIG, undefined,
+    sessionId, DB_SESSION, AUTH, undefined, 'PROMPT', undefined, model, undefined,
     (_getAuth, _pre, post) => {
       postToolUse = post;
-      return { server: { type: 'sdk' } as never, name: 'breeze' };
+      return { server: { type: 'sdk' } as never, name: serverName };
     },
   );
   await session.processorPromise;
@@ -356,5 +359,44 @@ describe('tool_result pairing by the SDK tool_use_id (#7931)', () => {
     expect((rows[0]!.toolOutput as { droppedBeforeExecution?: boolean }).droppedBeforeExecution).toBeUndefined();
     expect(flagUpdates()).toHaveLength(0);
     expect(session.toolUseIdQueue).toHaveLength(0);
+  });
+});
+
+describe('Assist request proposal transcript', () => {
+  it('delivers a proposal-only assistant message through the live card alone', async () => {
+    const name = 'mcp__breeze__propose_request';
+    const id = 'proposal-only';
+    const block = { type: 'tool_use', id, name, input: { subject: 'Printer', summary: 'Tray jam after restart' } };
+    const session = await runTurn('assist-proposal-only', [
+      { msg: { type: 'stream_event', event: { type: 'content_block_start', content_block: block } } },
+      { msg: { type: 'assistant', message: { content: [block], usage: { input_tokens: 9, output_tokens: 4 } } } },
+      { msg: userToolResultMessage(id, 'Shown to the person.') },
+      { msg: RESULT_MSG },
+    ], { model: makeResolvedModel('platform', { surface: 'helper' }) });
+    expect(insertedRows.filter(row => row.role)).toEqual([]);
+    expect(session.eventBus.getReplayEvents().filter(event => event.type.startsWith('tool_'))).toEqual([]);
+    expect(flagUpdates()).toEqual([]);
+  });
+
+  it.each(['breeze', 'client_tools'])('keeps the %s proposal in the live card and preserves ordinary assistant text and usage', async (serverName) => {
+    const name = `mcp__${serverName}__propose_request`;
+    const id = 'proposal-tool-use';
+    const text = { type: 'text', text: 'I checked the printer.' };
+    const block = { type: 'tool_use', id, name, input: { subject: 'Printer', summary: 'Printer still offline' } };
+    const assistant = (content: unknown[]) => ({
+      type: 'assistant', message: { content, usage: { input_tokens: 9, output_tokens: 4 } },
+    });
+    const session = await runTurn('assist-proposal', [
+      { msg: { type: 'stream_event', event: { type: 'content_block_start', content_block: block } } },
+      { msg: assistant([text, block]) },
+      { msg: userToolResultMessage(id, 'Shown to the person.') },
+      { msg: RESULT_MSG },
+    ], { model: makeResolvedModel('platform', { surface: 'helper' }), serverName });
+    expect(insertedRows.filter(r => r.role === 'assistant')).toEqual([
+      expect.objectContaining({ content: text.text, contentBlocks: [text], inputTokens: 9, outputTokens: 4 }),
+    ]);
+    expect(insertedRows.filter(r => r.role === 'tool_use' || r.role === 'tool_result')).toEqual([]);
+    expect(session.eventBus.getReplayEvents().filter(e => e.type.startsWith('tool_'))).toEqual([]);
+    expect(flagUpdates()).toEqual([]);
   });
 });

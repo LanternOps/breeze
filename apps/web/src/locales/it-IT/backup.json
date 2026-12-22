@@ -1,8 +1,80 @@
 {
+  "seedJobs": {
+    "checkpointed": "Punto di controllo caricato",
+    "uploading": "Caricamento in corso",
+    "seed_snapshot_dropped": "Il punto di controllo è stato scartato.",
+    "seed_not_due": "Non è ancora il momento di continuare il primo backup.",
+    "seed_window_closed": "La finestra di backup è terminata.",
+    "helper_downgraded": "La versione installata del programma di backup non supporta il backup iniziale in più fasi.",
+    "seed_result_missing": "Il programma di backup non ha restituito un rapporto completo sul backup iniziale.",
+    "seed_result_mismatch": "Il risultato del backup iniziale non corrisponde a questa attività.",
+    "base_unavailable": "Il backup precedente non è disponibile.",
+    "seed_empty_slice": "Nessun progresso durante questa esecuzione.",
+    "deferred_for_update": "Il backup iniziale è stato rinviato per un aggiornamento.",
+    "deferred_for_reboot": "Il backup iniziale è stato rinviato per un riavvio.",
+    "otherStarted": "Gli altri backup sono iniziati.",
+    "seed_checkpoint_mismatch": "Il punto di controllo caricato non corrisponde a questo backup.",
+    "seed_epoch_conflict": "Lo stato di avanzamento del backup iniziale è cambiato prima della conferma del punto di controllo.",
+    "seeding_disabled": "Il backup iniziale in più fasi è disattivato."
+  },
+  "seedRestore": {
+    "completeRequired": "Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "partial": "Backup incompleto",
+    "selective": "Puoi ripristinare solo i file elencati. Seleziona i file che ti servono. Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "folders": "Cartelle non ancora incluse nel backup",
+    "loading": "Caricamento delle cartelle…",
+    "error": "Impossibile caricare le cartelle.",
+    "empty": "Nessuna cartella in elenco.",
+    "notReady": "Questo punto di controllo non è ancora pronto per il ripristino. Breeze deve prima confermarlo e completare l’elenco dei file."
+  },
+  "seedSeries": {
+    "title": "Backup iniziale",
+    "waiting_for_previous_writer": "In attesa della fine della sessione di backup precedente",
+    "preparing": "Download dell’elenco dei file del backup precedente",
+    "checking": "Verifica dei file",
+    "publishing": "Pubblicazione del backup",
+    "recalculating": "{{size}} salvati (ricalcolo in corso)",
+    "waitRemaining": "mancano al massimo {{minutes}} min",
+    "inventorying": "Inventario dei file in corso",
+    "seeding": "Backup dei file in corso",
+    "reconciling": "Verifica delle modifiche",
+    "coverage": "Salvato il {{percent}}% di {{total}}",
+    "bytes": "Dati salvati: {{size}}",
+    "files": "File salvati: {{files}}",
+    "last": "Ultimo punto di controllo: {{time}}",
+    "next": "Prossima esecuzione possibile a partire da {{time}}",
+    "live": "Una o più cartelle sono state lette direttamente dal sistema in uso. I file potrebbero essere cambiati durante il backup.",
+    "restarted": "Il backup iniziale è ripartito dopo una modifica dei criteri. Dati salvati in precedenza: {{size}}.",
+    "paused": "Backup iniziale in pausa",
+    "disabled": "Il backup iniziale in più fasi è disattivato.",
+    "waiting": "In attesa della prossima finestra di backup",
+    "unsupported": "La destinazione non supporta il backup iniziale in più fasi.",
+    "stalled": "Il backup iniziale è bloccato.",
+    "no_promotion_72h": "Il backup iniziale è bloccato. Nessun nuovo punto di controllo in 72 ore disponibili per il backup.",
+    "not_converging": "Il backup iniziale è bloccato. La quantità di dati rimanenti non è diminuita in tre esecuzioni.",
+    "pause": "Metti in pausa il backup iniziale",
+    "resume": "Riprendi il backup iniziale",
+    "resumed": "Backup iniziale ripreso",
+    "warning": "Backup iniziale in pausa, ma Breeze non è riuscito a interrompere l’esecuzione in corso.",
+    "mfa": "Accedi di nuovo con l’autenticazione a due fattori per modificare il backup iniziale.",
+    "failed": "Impossibile modificare il backup iniziale.",
+    "conflict": "Lo stato del backup iniziale è cambiato. Aggiorna la pagina e riprova.",
+    "outstanding": "File che non è stato possibile salvare",
+    "loading": "Caricamento dell’elenco dei file non inclusi nel backup…",
+    "empty": "Nessun file è stato escluso dal backup.",
+    "error": "Impossibile caricare l’elenco dei file non inclusi nel backup.",
+    "limited": "Troppe richieste. Riprova tra qualche minuto.",
+    "segmented": "Non è ancora possibile visualizzare l’elenco dei file perché è suddiviso in più parti.",
+    "truncated": "Sono visualizzati i primi 100 file non inclusi nel backup.",
+    "too_large_for_session": "Troppo grande per una sola sessione",
+    "unreadable": "Impossibile leggere il file",
+    "set_aside_after_crashes": "Saltato dopo più arresti anomali",
+    "incomplete": "Questo elenco potrebbe essere incompleto.",
+    "loaded": "Elenco dei file caricato."
+  },
   "backupDashboard": {
     "loading": "Caricamento...",
     "loadingBackupOverview": "Caricamento panoramica backup...",
-    "alpha": "Alpha",
     "tryAgain": "Riprova",
     "activeInstantBoots": "Avvii istantanei attivi",
     "monitorInstantBootSessionsThatAreStillPending": "Monitora le sessioni di avvio istantaneo ancora in sospeso o in esecuzione."
@@ -37,11 +109,27 @@
     "noBackupJobsMatchYourFilters": "Nessun processo di backup corrisponde ai filtri.",
     "cancel": "Annulla",
     "stop": "Arresta",
+    "failedToCancelJob": "Impossibile annullare il processo",
+    "notStoppable": "Solo i processi in coda e in esecuzione possono essere interrotti",
+    "viewDetails": "Mostra dettagli",
+    "stopManyTitle": "Interrompere {{count}} processi di backup?",
+    "stopManyMessage": "{{count}} processi di backup in coda o in esecuzione verranno interrotti. I processi già terminati restano invariati.",
+    "jobDetailsTitle": "Processo di backup su {{device}}",
+    "bulkCode": {
+      "notFound": "Processo non trovato",
+      "siteDenied": "Nessun accesso al sito del dispositivo",
+      "notCancelable": "Già terminato",
+      "stopSignalNotSent": "Interruzione non inviata al dispositivo",
+      "stopSignalNotSentCount": "{{count}} interrotti senza raggiungere il dispositivo, che potrebbe ancora caricare dati"
+    },
     "stalled": "Bloccato",
     "stalledTooltip": "Nessun dato ricevuto da {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} file",
     "speedValue": "{{value}}/s",
     "etaValue": "circa {{value}} rimanenti",
+    "writerWaitLabel": "In attesa del rilascio dell’esecuzione interrotta",
+    "writerWaitRemaining": "inizia tra circa {{value}}",
+    "writerWaitExplain": "Un’esecuzione precedente di questo backup è stata interrotta. La successiva attende che la prima non possa più scrivere nello stesso snapshot, così i dati non si mescolano mai. Non c’è alcun guasto: il backup parte da solo.",
     "created": "Creato",
     "updated": "Aggiornato",
     "files": "File",
@@ -49,6 +137,7 @@
     "policyId": "ID criterio",
     "featureLinkId": "ID collegamento funzionalità",
     "errorLog": "Log errori",
+    "warningLabel": "Avviso",
     "errorCount_one": "{{count}} errore",
     "errorCount_other": "{{count}} errori",
     "failedCount_one": "{{count}} non riuscito",
@@ -139,6 +228,7 @@
     "verificationActions": "Azioni di verifica",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Esegui controlli per validare integrità e recuperabilità del backup.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Il dispositivo è offline. La verifica richiede un agente connesso.",
+    "verificationStartsOnlyWhenOnline": "La verifica parte solo quando lo stato del dispositivo è Online. Riprova quando lo è.",
     "integrityCheck": "Controllo integrità",
     "testRestore": "Ripristino di test",
     "refresh": "Aggiorna",
@@ -157,6 +247,8 @@
     "noBackupConfigured": "Nessun backup configurato",
     "assignABackupPolicyToProtectThisDevice": "Assegna un criterio di backup per proteggere questo dispositivo.",
     "lastBackup": "Ultimo backup",
+    "lastBackupEnded": "terminato {{time}}",
+    "lastBackupNoneFinished": "Ancora nessun backup terminato",
     "policyAssigned": "Criterio assegnato",
     "awaitingFirstBackupRun": "In attesa della prima esecuzione del backup",
     "lastSuccess": "Ultimo successo:",
@@ -165,7 +257,10 @@
     "starting": "Avvio...",
     "backupStartedForThisDevice": "Backup avviato per questo dispositivo.",
     "aBackupIsAlreadyRunningForThisDevice": "Un backup è già in esecuzione per questo dispositivo.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Per questo dispositivo è già presente un backup in coda o in esecuzione.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Il dispositivo è offline. I backup richiedono un agente connesso.",
+    "backupsStartOnlyWhenOnline": "I backup partono solo quando lo stato del dispositivo è Online. Riprova quando lo è.",
+    "fullLog": "Log completo",
     "refresh": "Aggiorna",
     "jobHistory": "Cronologia processi",
     "type": "Tipo",
@@ -181,6 +276,7 @@
     "lastBackupFailed": "Ultimo backup non riuscito",
     "lastBackupFailedWithCategory": "Ultimo backup non riuscito: {{category}}",
     "lastBackupCompletedWithWarnings": "Ultimo backup completato con avvisi",
+    "warningLabel": "Avviso",
     "lastBackupCompletedWithErrors": "Ultimo backup completato con errori",
     "writer": "Writer",
     "state": "Stato",
@@ -205,8 +301,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyOnlyToTheSelectedRestore": "Queste azioni si applicano solo al punto di ripristino selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisRestorePoint": "per questo punto di ripristino.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "immutableForDays": "Immutabile per (giorni)",
@@ -225,9 +319,13 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} punto di ripristino",
     "restorePointCount_other": "{{count}} punti di ripristino",
+    "filesScanned": "File analizzati: {{files}}",
+    "filesChecked": "File controllati: {{files}}",
     "activePhase": {
       "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
+      "waiting_for_previous_run": "In attesa del rilascio di un’esecuzione interrotta",
+      "checking": "Controllo dei dati già caricati",
       "resuming": "Ripresa di un backup interrotto",
       "scanning": "Analisi dei file",
       "backing_up": "Backup in esecuzione"
@@ -236,6 +334,9 @@
       "title": "Backup in corso",
       "processedOfTotal": "{{done}} di {{total}} elaborati",
       "processed": "{{done}} elaborati",
+      "checked": "{{done}} controllati",
+      "checkedWithFiles_one": "{{done}} controllati · {{files}} file",
+      "checkedWithFiles_other": "{{done}} controllati · {{files}} file",
       "lastHeard": "Ultimo segnale dal dispositivo: {{relative}}",
       "mode": {
         "file": "Backup dei file",
@@ -266,28 +367,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Caricamento chiavi di crittografia...",
     "encryptionKeys": "Chiavi di crittografia",
-    "createKey": "Crea chiave",
-    "keyName": "Nome chiave",
-    "eGProductionBackupKey": "es. Chiave backup produzione",
-    "keyType": "Tipo chiave",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Crea",
-    "cancel": "Annulla",
-    "keyCreatedSuccessfully": "Chiave creata correttamente",
-    "saveThisKeyHashSecurelyItWillNot": "Salva questo hash della chiave in modo sicuro. Non verrà mostrato di nuovo.",
     "noEncryptionKeysConfigured": "Nessuna chiave di crittografia configurata.",
     "name": "Nome",
     "type": "Tipo",
     "status": "Stato",
     "created": "Creata",
     "expires": "Scade",
-    "actions": "Azioni",
-    "rotate": "Ruota",
-    "deactivate": "Disattiva",
-    "rotateEncryptionKey": "Ruota chiave di crittografia",
-    "thisWillGenerateANewKeyAndMark": "Verrà generata una nuova chiave e la chiave corrente verrà contrassegnata come ruotata. I backup esistenti crittografati con la vecchia chiave resteranno accessibili.",
-    "confirmRotate": "Conferma rotazione"
+    "unavailableNotice": "Le chiavi di crittografia lato client non sono ancora disponibili. Le chiavi elencate qui non vengono usate per crittografare alcun backup.",
+    "providerEncryptionNote": "Oggi i backup sono crittografati a riposo dal provider di archiviazione, quando la destinazione lo supporta (crittografia lato server di Amazon S3).",
+    "statusActive": "Attiva",
+    "statusInactive": "Inattiva"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Caricamento VM Hyper-V...",
@@ -298,6 +387,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Esiste un host Hyper-V protetto, ma il rilevamento richiede che l'host sia online.",
     "hyperVBackup": "Backup Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Gestisci VM, checkpoint, ripristino come VM e operazioni di avvio istantaneo.",
+    "manageVmsCheckpointsAndRestoreAsVm": "Gestisci VM, checkpoint e operazioni di ripristino come VM.",
     "discoverHyperVHost": "Rileva host Hyper-V",
     "selectProtectedHost": "Seleziona host protetto",
     "noProtectedHyperVHosts": "Nessun host Hyper-V protetto",
@@ -397,7 +487,7 @@
     "selective": "Selettivo",
     "expiresInHours": "Scade tra ore",
     "optionalTargetConfigJson": "JSON configurazione destinazione opzionale",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\":\"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"facoltativo\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Archiviato nel token per l'agente di ripristino. Lascia vuoto se non servono override.",
     "createToken": "Crea token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Il token in chiaro viene restituito una sola volta, quindi copia il comando subito dopo la creazione.",
@@ -488,6 +578,8 @@
     "failedToLoadToken": "Impossibile caricare il token",
     "failedToRefreshToken": "Impossibile aggiornare il token",
     "failedToPreviewBootstrap": "Impossibile visualizzare l'anteprima bootstrap",
+    "previewUnavailableSessionActive": "Anteprima non disponibile: questo token ha già una sessione di ripristino. Un'anteprima accede con il token e non può leggere una sessione detenuta dall'assistente di ripristino. Usa Aggiorna per seguire il ripristino.",
+    "previewUnavailableNeedsRecoveryHelper": "Anteprima non disponibile: questo snapshot fa riferimento a file archiviati con snapshot precedenti, che solo l'assistente di ripristino può leggere. Esegui il comando di ripristino sul computer di destinazione.",
     "failedToRevokeToken": "Impossibile revocare il token",
     "failedToCopyToClipboard": "Impossibile copiare negli appunti.",
     "failedToCreateRecoveryBundle": "Impossibile creare il bundle di ripristino",
@@ -536,10 +628,14 @@
     "destination": "Destinazione",
     "restoreToAStagingFolderOrProvideAn": "Ripristina in una cartella di staging sul dispositivo o in un percorso a tua scelta.",
     "stagingFolder": "Cartella di staging sul dispositivo",
-    "stagingFolderHint": "I file vengono salvati nella directory temporanea del dispositivo (breeze-restore); gli originali non vengono mai sovrascritti.",
+    "stagingFolderHint": "I file vengono salvati in una cartella di staging nella directory dei dati dell'agente Breeze; gli originali non vengono mai sovrascritti.",
     "alternatePath": "Percorso alternativo",
     "alternatePathPlaceholder": "ad es. D:\\Restored o /var/restore",
     "alternatePathRequired": "Inserisci un percorso di destinazione per continuare.",
+    "alternatePathLayoutHint": "Ogni file mantiene il percorso originale completo in questa cartella. Ad esempio, C:\\Users\\a\\report.docx, ripristinato in D:\\Restored, finisce in D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} è la radice di un'unità o di una condivisione. Ogni file mantiene il percorso completo sotto la destinazione, quindi se i file provengono da questa unità, un ripristino qui sovrascrive ogni originale. Per conservare gli originali, scegli invece una cartella nuova e vuota.",
+    "rootTargetConfirm": "Sovrascrivi i file originali",
+    "reviewOverwritesOriginals": "Sovrascrive i file originali nei loro percorsi originali.",
     "restoreToANewFolder": "Ripristina in una nuova cartella.",
     "reviewConfirm": "Rivedi e conferma",
     "confirmTheRestoreSummaryBeforeStarting": "Conferma il riepilogo del ripristino prima di iniziare.",
@@ -559,6 +655,7 @@
     "commandTarget": "Comando / destinazione",
     "command": "Comando:",
     "targetPath": "Percorso destinazione:",
+    "restoredTo": "File scritti in:",
     "completed": "Completato:",
     "noRestoreHistoryYetStartARestoreTo": "Nessuna cronologia di ripristino. Avvia un ripristino per caricare qui i dettagli del risultato in tempo reale.",
     "recentRestoreHistory": "Cronologia ripristini recente",
@@ -594,6 +691,10 @@
     "cancelRestoreFailed": "Impossibile annullare il ripristino."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
+    "seedGraceError": "Inserisci un numero intero da 1 a 365.",
+    "seedGraceHelp": "Durante il primo backup, le notifiche possono subire ritardi. Gli obiettivi non raggiunti vengono comunque conteggiati.",
+    "saveFailed": "Impossibile salvare la configurazione SLA.",
     "name": "Nome",
     "eGCriticalServersSla": "es. SLA server critici",
     "rpoTargetMinutes": "Obiettivo RPO (minuti)",
@@ -607,9 +708,15 @@
     "sendAlertWhenSlaIsBreached": "Invia un avviso quando lo SLA viene violato",
     "active": "Attivo",
     "enableSlaMonitoring": "Abilita monitoraggio SLA",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi."
   },
   "sLADashboard": {
+    "rpoBreach": "Violazione RPO",
+    "rtoBreach": "Violazione RTO",
+    "missedBackup": "Backup mancato",
+    "seeding": "Backup iniziale (obiettivo del punto di ripristino non raggiunto)",
+    "held": "Notifica in sospeso",
     "loadingSlaData": "Caricamento dati SLA...",
     "compliance": "Conformita",
     "activeBreaches": "Violazioni attive",
@@ -631,7 +738,12 @@
     "device": "Dispositivo",
     "eventType": "Tipo evento",
     "detected": "Rilevato",
-    "resolved": "Risolto"
+    "resolved": "Risolto",
+    "notMeasured": "Non misurato",
+    "noSlaConfiguredPrompt": "Nessun SLA configurato. Aggiungi una configurazione SLA per iniziare a misurare la conformità dei backup.",
+    "noTargetedConfigsPrompt": "Nessuna configurazione SLA attiva ha come destinazione un dispositivo o un gruppo, quindi non viene misurato nulla.",
+    "unscopedConfigsWarning": "{{count}} configurazione/i SLA non hanno come destinazione alcun dispositivo o gruppo. Non vengono misurate e non contano per la conformità. Modificale per scegliere un ambito.",
+    "noTargets": "Nessuna destinazione"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Caricamento snapshot...",
@@ -658,8 +770,6 @@
     "reason": "Motivo:",
     "protectionControls": "Controlli di protezione",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Queste azioni si applicano solo allo snapshot selezionato. La protezione applicativa viene rispettata dalla pulizia basata sui criteri di conservazione di Breeze. Rilasciare la protezione può rendere uno snapshot scaduto immediatamente idoneo all'eliminazione.",
-    "retentionCleanupIsCurrentlyBlockedBy": "La pulizia basata sui criteri di conservazione è attualmente bloccata da",
-    "forThisSnapshot": "per questo snapshot.",
     "reason2": "Motivo",
     "reasonForApplyingOrReleasingProtection": "Motivo per applicare o rilasciare la protezione",
     "applicationImmutabilityDays": "Giorni di immutabilità applicativa",
@@ -724,6 +834,7 @@
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",
     "vmRestoreWizard": "Procedura guidata ripristino VM",
     "restoreABackupAsAHyperVVirtual": "Ripristina un backup come macchina virtuale Hyper-V o avvio istantaneo.",
+    "restoreABackupAsAHyperVVirtualMachine": "Ripristina un backup come macchina virtuale Hyper-V.",
     "selectBackupSnapshot": "Seleziona snapshot di backup",
     "chooseTheSnapshotToRestoreAsAVirtual": "Scegli lo snapshot da ripristinare come macchina virtuale.",
     "noSnapshotsAvailable": "Nessuno snapshot disponibile.",
@@ -773,7 +884,8 @@
     "rebuildErrorSnapshotNotFound": "Questo snapshot non esiste più. Aggiorna la pagina e scegli un altro snapshot.",
     "rebuildErrorHostNotFound": "L’host di ricostruzione selezionato non esiste più. Scegli un altro host.",
     "enterAVmNameToContinue": "Inserisci un nome per la VM per continuare.",
-    "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino."
+    "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino.",
+    "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -849,7 +961,8 @@
     "executeErrorInvalidSourceReference": "Avvio non riuscito: un gruppo di ripristino fa riferimento a un'origine di ripristino con un identificatore non valido. Modifica il gruppo e riseleziona l'origine.",
     "executeErrorInvalidStepConfig": "Avvio non riuscito: un gruppo di ripristino ha una configurazione del passaggio non valida. Modifica il gruppo e correggi le impostazioni.",
     "executeErrorResourceNotFound": "Avvio non riuscito: uno snapshot a cui questo piano fa riferimento non esiste più. Modifica il gruppo interessato e scegli uno snapshot attuale.",
-    "executeErrorBackupWriteRequired": "Avvio non riuscito: questo piano contiene un gruppo di ricostruzione bare-metal, che richiede l'autorizzazione di scrittura dei backup."
+    "executeErrorBackupWriteRequired": "Avvio non riuscito: questo piano contiene un gruppo di ricostruzione bare-metal, che richiede l'autorizzazione di scrittura dei backup.",
+    "executeErrorStepTypeUnavailable": "Avvio non riuscito: questo piano contiene un gruppo il cui tipo di passaggio non è disponibile su questo server. Cambia il tipo di passaggio di quel gruppo, poi avvia di nuovo il piano."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",
@@ -1035,6 +1148,14 @@
     "hypervConsistencyLabel": "Coerenza",
     "hypervConsistencyApp": "Coerente con l'applicazione (VSS)",
     "hypervConsistencyCrash": "Coerente dopo arresto anomalo",
+    "hypervMethodLabel": "Metodo di backup",
+    "hypervMethodExport": "Esportazione (copia prima la VM in locale)",
+    "hypervMethodCheckpoint": "Checkpoint (nessuna copia locale)",
+    "hypervMethodHelp": "Il checkpoint crea un checkpoint di produzione e carica i dischi della VM dalla posizione in cui si trovano. Alcune VM non possono usarlo (dischi pass-through o condivisi, Hyper-V Replica); questi backup falliscono indicando il motivo.",
+    "hypervMethodOffNote": "È impostato il metodo checkpoint, ma il server lo ha disattivato per questa organizzazione. L'impostazione viene conservata e i backup Hyper-V usano il metodo di esportazione finché non viene attivato.",
+    "hypervMethodCheckFailedNote": "Impossibile verificare se il metodo checkpoint è disponibile. L'impostazione salvata viene conservata; riapri questa pagina per riprovare.",
+    "hypervConsistencyCheckpointNote": "Il metodo checkpoint tenta sempre per primo un checkpoint coerente con le applicazioni.",
+    "hypervConsistencyExportHelp": "Coerente con l'applicazione mette il guest in stato di quiete tramite il suo servizio di integrazione per il backup (copia shadow del volume in Windows, hv_vss_daemon in Linux) e copia la VM senza la sua memoria. Se il guest non può essere messo in quiete, o la VM è salvata o in pausa, il backup non riesce e ne indica il motivo invece di ripiegare su un'altra modalità. Coerente dopo arresto anomalo salva una VM in esecuzione per la copia e poi la riavvia.",
     "hypervExcludeVmsLabel": "Escludi VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Nessuna VM esclusa.",
@@ -1093,6 +1214,7 @@
       "no_backups": "Nessun backup",
       "completed": "Completato",
       "overdue": "Nessun backup recente",
+      "firstBackupRunning": "Primo backup in corso",
       "completed_with_errors": "Completato con errori",
       "in_progress": "In corso",
       "unsuccessful": "Non riuscito",
@@ -1137,6 +1259,7 @@
       "history": "Ultimi 28 giorni",
       "errors": "Errori",
       "verifiedBootable": "Avviabilità verificata",
+      "lastTestRestore": "Ultimo ripristino di prova",
       "agent": "Agente"
     },
     "verifiedBootable": {
@@ -1144,6 +1267,14 @@
       "failed": "Non riuscito",
       "never_run": "Mai eseguito",
       "not_applicable": "n.d."
+    },
+    "testRestore": {
+      "passed": "Superato",
+      "failed": "Non riuscito",
+      "partial": "Parziale",
+      "pending": "In attesa",
+      "running": "In corso",
+      "never": "Mai"
     },
     "dataSource": {
       "files": "File e cartelle",
@@ -1243,6 +1374,14 @@
       "label": "Problema di archiviazione",
       "hint": "Breeze non è riuscito a scrivere nella destinazione del backup, oppure l’autorizzazione al caricamento è scaduta. Verifica la configurazione dell’archiviazione, le credenziali e lo spazio libero."
     },
+    "device_disk_low": {
+      "label": "Spazio su disco insufficiente sul dispositivo",
+      "hint": "Il dispositivo ha esaurito lo spazio per i file di lavoro del backup. Libera spazio sull’unità indicata nel messaggio. Il backup riprenderà alla prossima esecuzione."
+    },
+    "staging_volume_low": {
+      "label": "Spazio insufficiente sull’unità di staging",
+      "hint": "L’host Hyper-V ha esaurito lo spazio per la copia temporanea che crea di ogni VM prima del caricamento. Libera spazio sul volume indicato nel messaggio o sposta lo staging su un volume con più spazio (vedi la documentazione dei backup Hyper-V)."
+    },
     "agent": {
       "label": "Problema dell’agente",
       "hint": "Il componente di backup sul dispositivo si è arrestato in modo imprevisto. Aggiorna l’agente ed esegui di nuovo il backup. Se continua a succedere, controlla i log dell’agente sul dispositivo."
@@ -1259,6 +1398,10 @@
       "label": "Annullato",
       "hint": "Interrotto da un utente, o da Breeze, prima del completamento."
     },
+    "skipped": {
+      "label": "Saltato",
+      "hint": "Un backup precedente di questa selezione era ancora in esecuzione, quindi questa esecuzione pianificata è stata saltata. Nessun errore."
+    },
     "unknown": {
       "label": "Altro errore",
       "hint": "Breeze non riconosce ancora questo errore. Il messaggio completo è riportato sotto."
@@ -1268,6 +1411,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "La destinazione del backup ha rifiutato la richiesta. Verifica che la chiave di accesso sia valida e abbia permessi di scrittura, la policy del bucket e lo stato dell’account di archiviazione, quindi esegui Testa connessione."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Il provider di archiviazione ha rifiutato la richiesta perché è stato raggiunto un limite o una quota dell’account. Aumenta il limite o libera spazio presso il provider. I limiti giornalieri si azzerano automaticamente."
     },
     "storage_not_found": {
       "hint": "La destinazione del backup segnala che il bucket o i suoi oggetti non esistono. Verifica che il bucket esista ancora e che nessuna regola di ciclo di vita elimini i dati di backup."
@@ -1282,7 +1428,11 @@
       "hint": "La sessione di caricamento è terminata prima della fine dell’esecuzione. L’esecuzione successiva riprende da dove si è fermata questa."
     },
     "helper_stopped": {
-      "hint": "Il processo di backup sul dispositivo è stato interrotto durante l’esecuzione, comunemente perché il dispositivo è andato in stop, si è riavviato o si è spento. Mantienilo attivo e acceso durante la finestra di backup."
+      "hint": "La sessione con il componente di supporto per il backup è terminata in anticipo. Verifica se il dispositivo è entrato in sospensione, si è riavviato o si è spento. Mantienilo acceso e attivo durante la finestra di backup ed esegui nuovamente il backup."
+    },
+    "agent_restarted": {
+      "label": "Interrotto da un riavvio dell’agente",
+      "hint": "L’agente è stato aggiornato o riavviato durante questo backup, quindi l’esecuzione si è fermata. Il dispositivo non ha alcun problema. L’esecuzione successiva riprende da dove si è fermata questa."
     },
     "run_cancelled_on_device": {
       "hint": "L’esecuzione è stata interrotta sul dispositivo, comunemente da un riavvio o da uno spegnimento."
@@ -1328,5 +1478,12 @@
     "explainer": "Vengono caricati solo i file nuovi o modificati. I file invariati vengono riutilizzati dai backup precedenti eseguiti da questo dispositivo verso la stessa destinazione.",
     "learnMore": "Come funzionano i backup incrementali",
     "resumedAt": "Questa esecuzione ha ripreso un backup interrotto il {{time}}."
+  },
+  "retentionBlocked": {
+    "legalHold": "La pulizia di conservazione è bloccata dal blocco legale di questo snapshot.",
+    "policyLegalHold": "La pulizia di conservazione è bloccata da un blocco legale impostato in un criterio che si applica a questo dispositivo. Rilasciare il blocco solo su questo snapshot non lo rimuove.",
+    "immutable": "La pulizia di conservazione è bloccata dalla finestra di immutabilità di questo snapshot.",
+    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza perché è l’ultimo punto di ripristino per questo dispositivo e questa configurazione.",
+    "unknown": "La pulizia di conservazione è attualmente bloccata per questo snapshot."
   }
 }

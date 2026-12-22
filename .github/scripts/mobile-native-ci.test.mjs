@@ -110,6 +110,9 @@ test('native check compiles a secret-free unsigned simulator build from frozen d
   assert.match(build, /-configuration Debug/u);
   assert.match(build, /-sdk iphonesimulator/u);
   assert.match(build, /-destination 'generic\/platform=iOS Simulator'/u);
+  assert.doesNotMatch(build, /-arch\s|(?:EXCLUDED_ARCHS|ARCHS|ONLY_ACTIVE_ARCH)=/u, 'keep the generic simulator architectures');
+  assert.match(build, /-jobs 3\s/u);
+  assert.match(build, /COMPILER_INDEX_STORE_ENABLE=NO\b/u);
   assert.match(build, /CODE_SIGNING_ALLOWED=NO/u);
   assert.match(build, /SENTRY_DISABLE_AUTO_UPLOAD: 'true'/u);
   assert.match(build, /set -o pipefail/u, 'tee must not hide compilation errors');
@@ -121,8 +124,8 @@ test('CI Success keeps existing required checks and requires both new jobs', () 
   for (const name of ['lint', 'typecheck', 'test-api', 'test-web', 'test-agent', 'test-mobile', 'mobile-native-changes', 'build-mobile-ios']) {
     assert.ok(dependencies?.includes(name), `Missing required dependency ${name}`);
   }
-  assert.match(job('lint'), /node --test \.github\/scripts\/mobile-native-ci\.test\.mjs/u);
-  assert.match(job('lint'), /node --test \.github\/scripts\/mobile-lockfile-closure\.test\.mjs/u);
+  assert.match(job('lint'), /node --test --test-timeout=\d+ \.github\/scripts\/mobile-native-ci\.test\.mjs/u);
+  assert.match(job('lint'), /node --test --test-timeout=\d+ \.github\/scripts\/mobile-lockfile-closure\.test\.mjs/u);
 });
 
 test('Test Web is sharded four ways like Test API', () => {

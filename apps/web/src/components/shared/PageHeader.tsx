@@ -14,6 +14,8 @@ export interface PageHeaderProps {
   /** data-testid passthrough on the `h1` title, for pages migrating an
    *  existing heading testid used elsewhere (e.g. e2e specs). */
   headingTestId?: string;
+  /** Rendered inside the `h1`, after the title (e.g. `<MaturityBadge feature="…" />`). */
+  badge?: ReactNode;
 }
 
 /**
@@ -30,6 +32,7 @@ export function PageHeader({
   actions,
   testId,
   headingTestId,
+  badge,
 }: PageHeaderProps): JSX.Element {
   return (
     <div
@@ -46,7 +49,10 @@ export function PageHeader({
           </div>
         )}
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight" data-testid={headingTestId}>{title}</h1>
+          <h1 className="text-xl font-semibold tracking-tight" data-testid={headingTestId}>
+            {title}
+            {badge && <span className="ml-2 align-middle">{badge}</span>}
+          </h1>
           {description && (
             <p className="mt-1 max-w-prose text-muted-foreground">{description}</p>
           )}

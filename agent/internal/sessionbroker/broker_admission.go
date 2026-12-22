@@ -309,6 +309,7 @@ func (b *Broker) registerNonLifecycleSession(identityKey string, helperRole ipc.
 		if onClosed != nil {
 			onClosed(victim)
 		}
+		b.notifyPromptRendererDisconnected(victim)
 		for _, callback := range callbacks {
 			callback(victim)
 		}
@@ -417,6 +418,7 @@ func (b *Broker) commitWindowsHelper(reservation *helperAuthReservation, session
 		if onClosed != nil {
 			onClosed(victim)
 		}
+		b.notifyPromptRendererDisconnected(victim)
 		for _, callback := range callbacks {
 			callback(victim)
 		}

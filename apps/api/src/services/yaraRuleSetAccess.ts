@@ -16,6 +16,29 @@ import type { PublishRuleSetResult } from './yaraRuleSetPublisher';
 
 export const BUILTIN_READ_ONLY = 'The built-in rule set is read-only';
 
+export const AUTO_QUARANTINE_EXECUTE_REQUIRED_CODE = 'AUTO_QUARANTINE_EXECUTE_REQUIRED';
+
+/**
+ * A set with auto-quarantine on moves files on every device that scans with
+ * it, and its rules decide which files. Adding, editing or deleting its rules
+ * (by hand or by IOC import) therefore needs `devices:execute`, the same
+ * permission as switching auto-quarantine on. A delete is included because a
+ * YARA `global` rule gates every other rule compiled into its set, so removing
+ * one widens what is matched. Disabling the set and switching auto-quarantine
+ * off narrow what is moved and stay on `devices:write`.
+ */
+export const AUTO_QUARANTINE_RULE_WRITE_DENIED_MESSAGE =
+  'This rule set quarantines files automatically, so adding, editing or deleting its rules requires the devices:execute permission.';
+
+/** null = allowed; otherwise the 403 body for a rule add, edit or delete on this set. */
+export function autoQuarantineRuleWriteDenial(
+  set: Pick<YaraRuleSet, 'autoQuarantine'>,
+  holdsDevicesExecute: boolean,
+): { error: string; code: string } | null {
+  if (!set.autoQuarantine || holdsDevicesExecute) return null;
+  return { error: AUTO_QUARANTINE_RULE_WRITE_DENIED_MESSAGE, code: AUTO_QUARANTINE_EXECUTE_REQUIRED_CODE };
+}
+
 /**
  * Sets visible to the caller (on top of RLS, which is the real boundary):
  * own orgs, the caller's partner's partner-wide sets, and the built-in pack.

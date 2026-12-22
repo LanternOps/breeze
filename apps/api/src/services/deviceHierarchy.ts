@@ -17,16 +17,23 @@
  *     (like resolvePolicyCheckInterval) treats a missing org as
  *     "device missing";
  *   - every other resolver uses the raw partner.
- * No heartbeat resolver filters groups for execution safety, so `groupIds` is
- * every membership row, unfiltered.
+ * `groupIds` is every membership row, unfiltered: the protective resolvers
+ * match their group assignments on it. `admittedGroupIds` is the groups a
+ * person admitted the device to (admissions in effect; none are read while
+ * reviewed groups do not run): an
+ * admitted device the rule no longer matches has no membership row. The
+ * execution-gated resolvers take their candidate groups from both and keep a
+ * group's assignment only where the device executes in it
+ * (`executionGatedAssignments.ts`).
  *
  * Tenancy: a hierarchy is for ONE device. `hierarchyFor` throws when a resolver
  * for device A is handed device B's hierarchy, so a wiring mistake fails the
  * feature for that beat instead of configuring A with B's policies.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { deviceGroupMemberships, devices, organizations, sites } from '../db/schema';
+import { admittedGroupIdsAggregate } from './executionGroupMembers';
 import type { DbExecutor } from './monitors/monitorCompiler';
 
 export interface DeviceHierarchy {
@@ -41,6 +48,13 @@ export interface DeviceHierarchy {
   readonly site: { readonly id: string; readonly name: string; readonly timezone: string } | null;
   /** Every device_group_memberships.group_id for the device. Unfiltered. */
   readonly groupIds: readonly string[];
+  /**
+   * The groups a person admitted the device to, in effect, while reviewed
+   * groups run (`loadDeviceHierarchy` always sets it; [] while they do not).
+   * Unjudged: candidates for the execution-gated resolvers only. Absent in a
+   * hand-built hierarchy, which then reaches no group through an admission.
+   */
+  readonly admittedGroupIds?: readonly string[];
 }
 
 export interface DeviceHierarchyOpts {
@@ -83,15 +97,8 @@ export function parseGroupIds(raw: unknown): string[] {
   return value;
 }
 
-/**
- * One statement: the device, LEFT JOINed to its org and site, with its group
- * ids aggregated in a correlated subquery. LEFT joins keep the device row when
- * the org or site is not visible in the caller's context (the resolvers' own
- * reads then see "no org" / "no site", and so do they here). RLS applies to
- * every table in the statement exactly as it does to the three separate reads.
- */
-export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor = db): Promise<DeviceHierarchy | null> {
-  const [row] = await executor
+function hierarchyQuery(executor: DbExecutor) {
+  return executor
     .select({
       deviceId: devices.id,
       orgId: devices.orgId,
@@ -108,15 +115,14 @@ export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor
         from ${deviceGroupMemberships}
         where ${deviceGroupMemberships.deviceId} = ${devices.id}
       ), '[]'::jsonb)`,
+      admittedGroupIds: admittedGroupIdsAggregate(),
     })
     .from(devices)
     .leftJoin(organizations, eq(organizations.id, devices.orgId))
-    .leftJoin(sites, eq(sites.id, devices.siteId))
-    .where(eq(devices.id, deviceId))
-    .limit(1);
+    .leftJoin(sites, eq(sites.id, devices.siteId));
+}
 
-  if (!row) return null;
-
+function toHierarchy(row: Awaited<ReturnType<typeof hierarchyQuery>>[number]): DeviceHierarchy {
   return Object.freeze({
     deviceId: row.deviceId,
     orgId: row.orgId,
@@ -130,5 +136,29 @@ export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor
       ? Object.freeze({ id: row.siteRowId, name: row.siteName, timezone: row.siteTimezone })
       : null,
     groupIds: Object.freeze(parseGroupIds(row.groupIds)),
+    admittedGroupIds: Object.freeze(parseGroupIds(row.admittedGroupIds)),
   });
+}
+
+/**
+ * One statement: the device, LEFT JOINed to its org and site, with its group
+ * ids (and its admitted groups) aggregated in correlated subqueries. LEFT joins keep the device row when
+ * the org or site is not visible in the caller's context (the resolvers' own
+ * reads then see "no org" / "no site", and so do they here). RLS applies to
+ * every table in the statement exactly as it does to the three separate reads.
+ */
+export async function loadDeviceHierarchy(deviceId: string, executor: DbExecutor = db): Promise<DeviceHierarchy | null> {
+  const [row] = await hierarchyQuery(executor).where(eq(devices.id, deviceId)).limit(1);
+  return row ? toHierarchy(row) : null;
+}
+
+/**
+ * {@link loadDeviceHierarchy} for many devices in one statement, for a worker
+ * that resolves a fleet per tick (#14572). A device that does not exist (or is
+ * not visible in the caller's context) is absent from the result. The caller
+ * bounds the list (`devicePolicySetBatch.ts` chunks it).
+ */
+export async function loadDeviceHierarchies(deviceIds: readonly string[], executor: DbExecutor = db): Promise<DeviceHierarchy[]> {
+  if (deviceIds.length === 0) return [];
+  return (await hierarchyQuery(executor).where(inArray(devices.id, [...deviceIds]))).map(toHierarchy);
 }

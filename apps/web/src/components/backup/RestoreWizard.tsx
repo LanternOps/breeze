@@ -1,3 +1,5 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -14,6 +16,7 @@ import {
   Server,
   XCircle
 } from 'lucide-react';
+import { isVolumeRootRestoreTarget, RESTORE_TARGET_PATH_MAX_LENGTH } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
@@ -41,6 +44,7 @@ import {
   selectedFolderFileTotal,
 } from './folderSelection';
 import RestoreSnapshotStep, {
+  SeedRestoreNotice,
   groupSnapshotsByDevice,
   snapshotDeviceKey,
   type RestoreSnapshot,
@@ -74,6 +78,9 @@ type RestoreJob = {
   selectedPaths?: string[];
   status: string;
   targetPath?: string | null;
+  // The folder the device wrote the files under (#12736); null from a
+  // helper that predates it, or before the device reports.
+  restoredTo?: string | null;
   createdAt: string;
   startedAt?: string | null;
   completedAt?: string | null;
@@ -153,7 +160,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   const [pickedSnapshotId, setPickedSnapshotId] = useState(initialSnapshotId ?? '');
   // Source device the operator chose in step 1; null until they pick one.
   const [chosenDeviceKey, setChosenDeviceKey] = useState<string | null>(null);
-  const [restoreType, setRestoreType] = useState<RestoreType>(
+  const [requestedType, setRestoreType] = useState<RestoreType>(
     initialSelectedPaths && initialSelectedPaths.length > 0 ? 'selective' : 'full'
   );
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(
@@ -171,6 +178,12 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   // was unreachable, so nobody saw it; now that it is mounted, a pre-filled
   // stranger's path is a restore aimed at the wrong directory one click away.
   const [alternatePath, setAlternatePath] = useState('');
+  // #12638: a volume-root destination (C:\, /) writes every file back over
+  // its original. The operator confirms that explicitly; the confirmation is
+  // dropped whenever the path changes, so it never carries to another path.
+  const [overwriteOriginals, setOverwriteOriginals] = useState(false);
+  const alternateIsRoot = destination === 'alternate' && isVolumeRootRestoreTarget(alternatePath);
+  const rootTargetUnconfirmed = alternateIsRoot && !overwriteOriginals;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [restoreError, setRestoreError] = useState<string>();
@@ -276,6 +289,8 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
+  const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
+  const restoreType = partial ? 'selective' : requestedType;
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the listing again from the root.
@@ -291,11 +306,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
 
   useEffect(() => {
     if (!snapshotId) return;
+    // Keep selective scope after leaving a partial backup until Full is explicitly chosen.
+    if (partial) setRestoreType('selective');
     if (lastSnapshotId.current && lastSnapshotId.current !== snapshotId) {
       setSelectedFiles(new Set());
     }
     lastSnapshotId.current = snapshotId;
-  }, [snapshotId]);
+  }, [partial, snapshotId]);
 
   const loadDir = useCallback(async (dir: string, cursor?: string | null) => {
     if (!snapshotId) return;
@@ -458,6 +475,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         restoreType,
         selectedPaths: restoreType === 'selective' ? Array.from(selectedFiles) : [],
         targetPath: destination === 'alternate' ? alternatePath : undefined,
+        ...(alternateIsRoot && overwriteOriginals ? { allowOverwriteOriginals: true } : {}),
         ...extras,
       };
 
@@ -470,6 +488,11 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             body: JSON.stringify(requestBody)
           }),
         errorFallback: 'Failed to start restore',
+        friendly: code => {
+          if (code === 'checkpoint_selective_only') return t('seedRestore.selective');
+          if (code === 'checkpoint_not_ready') return t('seedRestore.notReady');
+          return undefined;
+        },
         parseSuccess: (data) => ((data as { data?: RestoreJob })?.data ?? data) as RestoreJob,
         suppressErrorToast: suppressUnattestedRestoreStepUpToast,
       });
@@ -501,7 +524,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     } finally {
       setRestoring(false);
     }
-  }, [alternatePath, destination, fetchRestoreHistory, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
+  }, [alternateIsRoot, alternatePath, destination, fetchRestoreHistory, overwriteOriginals, restoreType, selectedFiles, selectedSnapshot, snapshotId, t]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleRestore = useCallback(() => {
@@ -575,7 +598,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       )}
       {unattestedStepUp.prompt}
       {restoreError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {restoreError}
         </div>
       )}
@@ -587,7 +610,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           <span>{restoreSuccess}</span>
           <button
             type="button"
-            onClick={() => latestRestoreRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+            onClick={() => {
+              if (latestRestoreRef.current) scrollWithinNearest(latestRestoreRef.current, { block: 'start', behavior: 'smooth' });
+            }}
             className="text-xs font-medium underline underline-offset-2 hover:no-underline"
           >
             {t('restoreWizard.viewProgress')}
@@ -630,18 +655,24 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             />
           )}
 
+          {partial && <SeedRestoreNotice snapshot={selectedSnapshot} />}
           {step === 1 && (
             <div className="space-y-4">
               <div>
                 <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectRestoreType')}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')} </p>
+                {!partial && (
+                  <p className="text-sm text-muted-foreground">
+                    {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')}
+                  </p>
+                )}
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <button
+                  data-testid="restore-type-full"
+                  disabled={partial}
                   onClick={() => setRestoreType('full')}
                   className={cn(
-                    'rounded-lg border p-4 text-left',
+                    'rounded-lg border p-4 text-left disabled:opacity-50',
                     restoreType === 'full'
                       ? 'border-primary bg-primary/5'
                       : 'border-muted bg-muted/20'
@@ -817,10 +848,35 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                     className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                     placeholder={t('restoreWizard.alternatePathPlaceholder')}
                     value={alternatePath}
-                    onChange={(event) => setAlternatePath(event.target.value)}
+                    maxLength={RESTORE_TARGET_PATH_MAX_LENGTH}
+                    onChange={(event) => {
+                      setAlternatePath(event.target.value);
+                      setOverwriteOriginals(false);
+                    }}
                   />
                   {!alternatePath.trim() && (
                     <p className="text-xs text-muted-foreground">{t('restoreWizard.alternatePathRequired')}</p>
+                  )}
+                  <p className="text-xs text-muted-foreground">{t('restoreWizard.alternatePathLayoutHint')}</p>
+                  {alternateIsRoot && (
+                    <div
+                      data-testid="restore-root-target-warning"
+                      className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+                    >
+                      <p className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        {t('restoreWizard.rootTargetWarning', { path: alternatePath.trim() })}
+                      </p>
+                      <label className="flex items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          data-testid="restore-overwrite-originals"
+                          checked={overwriteOriginals}
+                          onChange={(event) => setOverwriteOriginals(event.target.checked)}
+                        />
+                        {t('restoreWizard.rootTargetConfirm')}
+                      </label>
+                    </div>
                   )}
                 </div>
               )}
@@ -889,6 +945,11 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       ? t('restoreWizard.stagingFolder')
                       : `Alternate path: ${alternatePath.trim() || '(none entered)'}`}
                   </p>
+                  {alternateIsRoot && overwriteOriginals ? (
+                    <p data-testid="restore-review-overwrites-originals" className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                      {t('restoreWizard.reviewOverwritesOriginals')}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="rounded-md border border-dashed bg-muted/30 p-4">
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -929,7 +990,8 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                   restoring ||
                   !selectedSnapshot ||
                   (restoreType === 'selective' && selectedFiles.size === 0) ||
-                  (destination === 'alternate' && !alternatePath.trim())
+                  (destination === 'alternate' && !alternatePath.trim()) ||
+                  rootTargetUnconfirmed
                 }
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
@@ -1003,6 +1065,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>{latestKnownRestore.errorSummary}</span>
                     </div>
+                    <BackupErrorDetail detail={latestKnownRestore.resultDetails?.errorDetail} />
                   </div>
                 ) : null}
 
@@ -1031,6 +1094,11 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       {latestKnownRestore.deviceName ?? t('restoreWizard.unknownDevice')} · {restoreKindLabel(latestKnownRestore)}
                     </p>
                     <p className="mt-1 text-xs text-foreground">{t('restoreWizard.targetPath')} {latestKnownRestore.targetPath ?? t('restoreWizard.stagingFolder')}</p>
+                    {latestKnownRestore.restoredTo ? (
+                      <p data-testid="restore-job-restored-to" className="mt-1 break-all text-xs text-foreground">
+                        {t('restoreWizard.restoredTo')} {latestKnownRestore.restoredTo}
+                      </p>
+                    ) : null}
                     <p className="mt-1 text-xs text-foreground">{t('restoreWizard.completed')} {formatTimestamp(latestKnownRestore.completedAt)}</p>
                     {latestKnownRestore.commandId ? (
                       <details className="mt-2 text-xs text-muted-foreground">
@@ -1102,6 +1170,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       {job.errorSummary ? (
                         <p className="mt-2 line-clamp-2 text-xs text-destructive">{job.errorSummary}</p>
                       ) : null}
+                      <BackupErrorDetail detail={job.resultDetails?.errorDetail} />
                     </div>
                   );
                 })

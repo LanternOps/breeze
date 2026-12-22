@@ -13,7 +13,8 @@
  *
  * Import closure: `prom-client`, `./metricsRegistry`, `./eventLoopMonitor`,
  * `./dbConnectTimeoutStats`, `../db/dbPoolHealthMonitor`, `../db/poolAdmission`,
- * `../db/prologueDeadline` and `../db/lagTolerantTimeout` — none of which
+ * `../db/prologueDeadline`, `../db/lagTolerantTimeout` and `../db/readOnlyDatabase`
+ * (`@breeze/shared` only) — none of which
  * reach `routes/`, which is what lets `worker.ts` load this module at boot
  * without violating `services/workerEntrypointClosure.contract.test.ts`.
  *
@@ -44,8 +45,12 @@ import {
   getWedgedBackendSideClientCloseFailures,
 } from '../db/wedgedBackends';
 import { ABANDONED_RETURN_KINDS, getRequestPoolAdmission } from '../db/poolAdmission';
+import { POOL_LANES } from '../db/poolLane';
 import { getDeadlineExpiryTotals } from '../db/prologueDeadline';
+import { getDbContextCounts } from '../db/dbContextCounts';
 import { TIMER_LATENESS_VALUES } from '../db/lagTolerantTimeout';
+import { getDiskFullErrorsLogged, isPoolObservedReadOnly } from '../db/readOnlyDatabase';
+import { getProcessAutoPrepareAdmission } from '../db/autoPrepare';
 // W07: process CPU + owned agent sockets (spec §3 agent-cost KPI)
 import './capacityMetrics';
 
@@ -293,6 +298,31 @@ const dbPoolAdmissionAbandonedReturnedGauge = new Gauge({
   labelNames: ['how'] as const,
   registers: [register]
 });
+// #8840 - pool lanes. `lane` is a bounded enum (interactive|agent|background).
+// -1 when this process has no request pool, as above.
+const dbPoolLaneInUseGauge = new Gauge({
+  name: 'breeze_db_pool_lane_in_use',
+  help: 'Transaction permits held, by the lane they are charged to (interactive, agent, background); -1 when no request pool',
+  labelNames: ['lane'] as const,
+  registers: [register]
+});
+const dbPoolLaneWaitingGauge = new Gauge({
+  name: 'breeze_db_pool_lane_waiting',
+  help: 'Requests waiting for a transaction permit, by lane; -1 when no request pool',
+  labelNames: ['lane'] as const,
+  registers: [register]
+});
+const dbPoolLaneGrantWaitP95Gauge = new Gauge({
+  name: 'breeze_db_pool_lane_grant_wait_p95_seconds',
+  help: 'p95 wait of permits granted in the admission wait-stats window (POOL_WAIT_STATS_WINDOW_MS), by lane; 0 with no grants',
+  labelNames: ['lane'] as const,
+  registers: [register]
+});
+const dbPoolInteractiveReserveGauge = new Gauge({
+  name: 'breeze_db_pool_interactive_reserve',
+  help: 'Permits held back for interactive (console/API) work that agent and background work never take (DB_POOL_INTERACTIVE_RESERVE); -1 when no request pool',
+  registers: [register]
+});
 const dbPoolAcquireTimeoutsGauge = new Gauge({
   name: 'breeze_db_pool_acquire_timeouts_total',
   help: 'Requests that hit DB_POOL_ACQUIRE_TIMEOUT_MS (#8229), by whether the timer fired late (event-loop stall); monotonic',
@@ -304,6 +334,95 @@ const dbPrologueDeadlineExpiriesGauge = new Gauge({
   help: 'RLS GUC prologue deadlines that expired, by whether the timer fired late (event-loop stall); monotonic',
   labelNames: ['timer'] as const,
   registers: [register]
+});
+
+// #11732: the database storage alerts (monitoring/rules/breeze-rules.yml,
+// `breeze-database-storage`). Both are read at scrape time from in-memory
+// values, so they need no seeding and survive resetMetrics().
+// The flag comes from the read-only session recovery monitor (a pooled
+// `transaction_read_only` read every 30 s) and the readiness probe. It stays 1
+// until the sessions opened while read-only are recycled.
+new Gauge({
+  name: 'breeze_db_read_only',
+  help: '1 while this process has observed its database pool read-only (default_transaction_read_only = on, or a standby), else 0',
+  registers: [register],
+  collect() {
+    this.set(isPoolObservedReadOnly() ? 1 : 0);
+  },
+});
+// #13611: top-level transactions this process opened, by the label of the code
+// path that opened them. A joined (nested) context is not counted, so the sum
+// tracks this process's share of Postgres xact_commit. Label set is bounded in
+// db/dbContextCounts.ts (cap, overflow -> `other`).
+new Counter({
+  name: 'breeze_db_contexts_total',
+  help: 'Top-level database transactions opened by this process, by context label and scope; monotonic',
+  labelNames: ['label', 'scope'] as const,
+  registers: [register],
+  collect() {
+    this.reset();
+    for (const row of getDbContextCounts()) this.inc({ label: row.label, scope: row.scope }, row.count);
+  },
+});
+new Counter({
+  name: 'breeze_db_disk_full_errors_total',
+  help: 'Console calls this process made that carried a Postgres SQLSTATE 53100 (disk_full) error; monotonic',
+  registers: [register],
+  collect() {
+    this.reset();
+    this.inc(getDiskFullErrorsLogged());
+  },
+});
+
+// #13913: automatic statement preparation (DB_AUTO_PREPARE). Read at scrape
+// time from db/autoPrepare.ts; all zero when the flag is off.
+new Gauge({
+  name: 'breeze_db_auto_prepare_enabled',
+  help: '1 when DB_AUTO_PREPARE=on in this process, else 0',
+  registers: [register],
+  collect() {
+    this.set(getProcessAutoPrepareAdmission()?.callback ? 1 : 0);
+  },
+});
+new Gauge({
+  name: 'breeze_db_auto_prepare_admitted_statements',
+  help: 'SQL texts admitted for automatic preparation (never decreases; capped by DB_AUTO_PREPARE_MAX_STATEMENTS)',
+  registers: [register],
+  collect() {
+    this.set(getProcessAutoPrepareAdmission()?.snapshot().admitted ?? 0);
+  },
+});
+new Gauge({
+  name: 'breeze_db_auto_prepare_candidate_statements',
+  help: 'SQL texts being counted toward admission (capped at 5000; 0 once the statement cap is reached)',
+  registers: [register],
+  collect() {
+    this.set(getProcessAutoPrepareAdmission()?.snapshot().candidates ?? 0);
+  },
+});
+new Gauge({
+  name: 'breeze_db_auto_prepare_cap_saturated',
+  help: '1 when the cap is full: statements = DB_AUTO_PREPARE_MAX_STATEMENTS admitted, candidates = counting map full',
+  labelNames: ['cap'] as const,
+  registers: [register],
+  collect() {
+    const snapshot = getProcessAutoPrepareAdmission()?.snapshot();
+    this.set({ cap: 'statements' }, snapshot?.statementCapReached ? 1 : 0);
+    this.set({ cap: 'candidates' }, snapshot?.candidateCapReached ? 1 : 0);
+  },
+});
+new Counter({
+  name: 'breeze_db_auto_prepare_executions_total',
+  help: 'Unnamed drizzle executions seen by the admission callback, by whether they were sent prepared; monotonic',
+  labelNames: ['prepared'] as const,
+  registers: [register],
+  collect() {
+    this.reset();
+    const snapshot = getProcessAutoPrepareAdmission()?.snapshot();
+    const prepared = snapshot?.preparedExecutionsTotal ?? 0;
+    this.inc({ prepared: 'true' }, prepared);
+    this.inc({ prepared: 'false' }, (snapshot?.executionsTotal ?? 0) - prepared);
+  },
 });
 
 /**
@@ -451,6 +570,13 @@ function updateDbPoolAdmissionMetrics(): void {
   dbPoolAdmissionWaitingGauge.set(snapshot?.waiting ?? -1);
   dbPoolAdmissionAbandonedGauge.set(snapshot?.abandoned ?? -1);
   dbPoolAdmissionEffectivePermitsGauge.set(snapshot?.effectivePermits ?? -1);
+  dbPoolInteractiveReserveGauge.set(snapshot?.interactiveReserve ?? -1);
+  const laneWaits = gate?.laneWaitStats();
+  for (const lane of POOL_LANES) {
+    dbPoolLaneInUseGauge.labels(lane).set(snapshot?.lanes[lane].inUse ?? -1);
+    dbPoolLaneWaitingGauge.labels(lane).set(snapshot?.lanes[lane].waiting ?? -1);
+    dbPoolLaneGrantWaitP95Gauge.labels(lane).set((laneWaits?.[lane].grantWaitP95Ms ?? 0) / 1000);
+  }
   const totals = gate?.totals();
   dbPoolAdmissionCancelledWaitersGauge.set(totals?.cancelledWaiters ?? 0);
   dbPoolAdmissionAbandonedTotalGauge.set(totals?.abandoned ?? 0);

@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, devices } from '../../db/schema';
+import { tickets, devices, sites } from '../../db/schema';
 import { siteAccessCheck } from '../../middleware/auth';
 import type { AuthContext } from '../../middleware/auth';
 
@@ -116,7 +116,7 @@ export async function filterAlertsBySiteScope<T extends { deviceId: string | nul
  * callers (partner/system scope, or org users without a site restriction).
  * Exported for direct unit testing of the tri-state contract.
  */
-export function ticketSiteScopeCondition(auth: AuthContext): SQL | undefined {
+export function ticketSiteScopeCondition(auth: Pick<AuthContext, 'allowedSiteIds'>): SQL | undefined {
   const allowed = auth.allowedSiteIds;
   if (!allowed) return undefined;
   if (allowed.length === 0) return isNull(tickets.deviceId);
@@ -130,6 +130,97 @@ export function ticketSiteScopeCondition(auth: AuthContext): SQL | undefined {
 }
 
 /**
+ * The outcome of resolving `GET /tickets?siteId=` (#14528): either the WHERE
+ * fragment for "tickets on this site's devices", or the refusal to send.
+ */
+export type TicketSiteFilterResult =
+  | { ok: true; condition: SQL }
+  | { ok: false; status: 403 | 404; error: string };
+
+/**
+ * Resolve the queue's `siteId` filter: tickets whose device is currently at
+ * the site. Device-less tickets are excluded under this filter only; without
+ * it, {@link ticketSiteScopeCondition} keeps them visible to site-restricted
+ * readers.
+ *
+ * The site axis is app-layer (RLS does not enforce it), so a caller with a
+ * site allowlist naming a site outside it — an empty list included — is
+ * refused before anything is read, as `GET /discovery/assets` does. The site
+ * is then read on the request's DB access context, so a site the caller's RLS
+ * context cannot see has no row and answers 404, as does a site in an
+ * organization the caller cannot access. Both the ticket rows and the devices
+ * subquery are pinned to the site's organization, so a site id can never pull
+ * rows from another organization.
+ */
+export async function resolveTicketSiteFilter(
+  auth: Pick<AuthContext, 'scope' | 'allowedSiteIds' | 'canAccessOrg'>,
+  siteId: string,
+): Promise<TicketSiteFilterResult> {
+  if (auth.allowedSiteIds && !siteAccessCheck(auth.allowedSiteIds)(siteId)) {
+    return { ok: false, status: 403, error: 'Access to this site denied' };
+  }
+  const [site] = await db
+    .select({ id: sites.id, orgId: sites.orgId })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .limit(1);
+  if (!site || (auth.scope !== 'system' && !auth.canAccessOrg(site.orgId))) {
+    return { ok: false, status: 404, error: 'Site not found' };
+  }
+  const siteDevices = db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(and(eq(devices.siteId, site.id), eq(devices.orgId, site.orgId)));
+  return {
+    ok: true,
+    condition: and(eq(tickets.orgId, site.orgId), inArray(tickets.deviceId, siteDevices))!,
+  };
+}
+
+/** Sentinel returned by buildScopeConditions when the caller context is broken. */
+export const SCOPE_MISSING = Symbol('SCOPE_MISSING');
+
+/**
+ * Build the scope conditions for bulk queries (stats, list, global search).
+ * Returns an array of SQL conditions to splice into a caller's conditions array,
+ * or the SCOPE_MISSING sentinel when partner scope lacks a partnerId (broken context).
+ * Caller is responsible for checking auth.orgId and returning 403 before calling
+ * this when scope === 'organization' and orgId is missing.
+ */
+export function buildScopeConditions(auth: AuthContext): SQL[] | typeof SCOPE_MISSING {
+  const conditions: SQL[] = [];
+  if (auth.scope === 'organization' && auth.orgId) {
+    conditions.push(eq(tickets.orgId, auth.orgId));
+  } else if (auth.scope === 'partner') {
+    if (!auth.partnerId) return SCOPE_MISSING;
+    conditions.push(eq(tickets.partnerId, auth.partnerId));
+    const orgIds = auth.accessibleOrgIds ?? [];
+    conditions.push(orgIds.length > 0 ? inArray(tickets.orgId, orgIds) : sql`false`);
+  }
+  return conditions;
+}
+
+/**
+ * The reach of the `manage_tickets` list action (aiToolsTicketing.ts) as WHERE
+ * fragments: never a soft-deleted ticket, the caller's org condition, the site
+ * axis ({@link ticketSiteScopeCondition}) and the exact-device axis of a
+ * device-bound run (deviceless tickets stay visible on both, as there). The
+ * list action and Wisp's standing state (#11677) both read through this, so
+ * what Wisp is told about and what its tool would list cannot drift.
+ *
+ * `auth.orgCondition` is undefined for a system-scope auth: a caller running
+ * in system DB context must add its own explicit org list.
+ */
+export function ticketListReachConditions(auth: AuthContext): SQL[] {
+  const conditions: SQL[] = [isNull(tickets.deletedAt)];
+  const orgCond = auth.orgCondition(tickets.orgId);
+  if (orgCond) conditions.push(orgCond);
+  const scope = ticketCounterpartScopeCondition(auth);
+  if (scope) conditions.push(scope);
+  return conditions;
+}
+
+/**
  * The visibility getScopedTicketOr404 applies to ONE ticket, as a list
  * condition on the other end of a ticket link: the site axis, plus the
  * exact-device axis of a device-bound AI run (allowedDeviceIds), which
@@ -137,7 +228,7 @@ export function ticketSiteScopeCondition(auth: AuthContext): SQL | undefined {
  * visible on both axes, as there. Shared by GET /tickets/:id/links and the
  * manage_tickets `list_links` action so the two cannot drift.
  */
-export function ticketCounterpartScopeCondition(auth: AuthContext): SQL | undefined {
+export function ticketCounterpartScopeCondition(auth: Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>): SQL | undefined {
   const site = ticketSiteScopeCondition(auth);
   const allowed = auth.allowedDeviceIds;
   if (!allowed) return site;

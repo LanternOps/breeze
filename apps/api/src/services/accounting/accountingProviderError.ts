@@ -80,6 +80,31 @@ export class AccountingProviderError extends Error {
   }
 }
 
+/**
+ * After a code exchange, the provider did not confirm that the new token
+ * belongs to the company the callback named. Nothing may be stored: the route
+ * audits it and answers `company_not_confirmed`. `reason` is `refused` when the
+ * provider answered 401/403 for that company, `unexpected_response` when it
+ * answered with something other than the company information, and
+ * `invalid_company_id` when the id is not a company id at all (refused before
+ * any request to the provider).
+ */
+export class AccountingCompanyNotConfirmedError extends AccountingProviderError {
+  readonly reason: 'refused' | 'unexpected_response' | 'invalid_company_id';
+
+  constructor(init: { provider: AccountingProviderId; reason: 'refused' | 'unexpected_response' | 'invalid_company_id'; httpStatus?: number }) {
+    super({
+      kind: 'validation',
+      provider: init.provider,
+      operation: 'company confirmation',
+      message: 'The provider did not confirm that the authorization belongs to the company named in the callback',
+      httpStatus: init.httpStatus,
+    });
+    this.name = 'AccountingCompanyNotConfirmedError';
+    this.reason = init.reason;
+  }
+}
+
 export function isAccountingProviderError(err: unknown): err is AccountingProviderError {
   return err instanceof AccountingProviderError;
 }

@@ -46,6 +46,7 @@ func (f *fakeBackend) Healthy(context.Context, Directive) (bool, error) {
 	return f.healthy, nil
 }
 func (f *fakeBackend) Finalize(context.Context, Directive) error { return nil }
+func (f *fakeBackend) SetAside(context.Context) error            { return nil }
 func (f *fakeBackend) Recover(context.Context, Directive) error {
 	f.recover.Add(1)
 	if f.failAt == "recover" {

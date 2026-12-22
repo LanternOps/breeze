@@ -8,9 +8,8 @@
  * mocked unit suite (`changes.test.ts`) stubs `../../db` entirely and would
  * happily "accept" a bogus changeType the real enum would reject with a
  * Postgres error. This suite drives the actual `changesRoutes` handler
- * against the test DB as the unprivileged `breeze_app` role, under the same
- * `withDbAccessContext` shape `agentAuthMiddleware` sets up for every
- * non-self-managed agent route (see `middleware/agentAuth.ts:455-469`), so
+ * against the test DB as the unprivileged `breeze_app` role, in the org-scoped
+ * context the route opens for itself (`middleware/agentOrgDbContext.ts`), so
  * the `device_change_log` RLS insert/select policies
  * (`breeze_has_org_access(org_id)`) are exercised for real rather than
  * bypassed.
@@ -60,22 +59,20 @@ async function insertDevice(orgId: string, siteId: string): Promise<{ id: string
   });
 }
 
-/** Submits a change batch through the real Hono handler, under the same
- * withDbAccessContext wrap agentAuthMiddleware applies in production. */
-async function submitChanges(orgId: string, agentId: string, changes: unknown[]) {
+/** Submits a change batch through the real Hono handler, which opens its own
+ * org-scoped context, as agentAuthMiddleware leaves it to (#13958). */
+async function submitChanges(orgId: string, device: { id: string; agentId: string }, changes: unknown[]) {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('agent', { orgId, agentId, role: 'agent' } as never);
+    c.set('agent', { deviceId: device.id, orgId, agentId: device.agentId, partnerId: null, role: 'agent' } as never);
     await next();
   });
   app.route('/agents', changesRoutes);
-  return withDbAccessContext(agentRequestContext(orgId), async () =>
-    app.request(`/agents/${agentId}/changes`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ changes }),
-    })
-  );
+  return app.request(`/agents/${device.agentId}/changes`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ changes }),
+  });
 }
 
 describe('device change ingest — hardware & os_version (real Postgres, #2502 Phase 2)', () => {
@@ -83,7 +80,7 @@ describe('device change ingest — hardware & os_version (real Postgres, #2502 P
     const env = await setupTestEnvironment({ scope: 'organization' });
     const dev = await insertDevice(env.organization.id, env.site.id);
 
-    const res = await submitChanges(env.organization.id, dev.agentId, [
+    const res = await submitChanges(env.organization.id, dev, [
       {
         timestamp: new Date().toISOString(),
         changeType: 'hardware',
@@ -120,7 +117,7 @@ describe('device change ingest — one bad row does not sink the batch (real Pos
     const dev = await insertDevice(env.organization.id, env.site.id);
     const ts = () => new Date().toISOString();
 
-    const res = await submitChanges(env.organization.id, dev.agentId, [
+    const res = await submitChanges(env.organization.id, dev, [
       {
         timestamp: ts(),
         changeType: 'software',
@@ -190,7 +187,7 @@ describe('device change ingest — one bad row does not sink the batch (real Pos
       afterValue: i === 210 ? { version: 'bad\ud800' } : { version: `1.${i}` },
     }));
 
-    const res = await submitChanges(env.organization.id, dev.agentId, changes);
+    const res = await submitChanges(env.organization.id, dev, changes);
 
     expect(res.status).toBe(207);
     expect(await res.json()).toEqual({ success: true, count: 249, total: 250, dropped: 1, partial: true });

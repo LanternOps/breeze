@@ -12,6 +12,7 @@ import {
   changeTicketStatus,
   getTicket,
   getTickets,
+  markTicketRepliesRead,
   statusRequiresResolutionNote,
   SYSTEM_COMMENT_TYPES,
   TICKET_STATUS_TRANSITIONS,
@@ -21,7 +22,23 @@ beforeEach(() => {
   coreRequest.mockReset();
 });
 
+it('marks replies read through the core ticket endpoint', async () => {
+  coreRequest.mockResolvedValue({ marked: 2 });
+  await expect(markTicketRepliesRead('t1')).resolves.toBeUndefined();
+  expect(coreRequest).toHaveBeenCalledWith('/tickets/t1/reply-notifications/read', { method: 'POST' });
+});
+
 describe('buildTicketListQuery', () => {
+  it('sends only the selected reply filter', () => {
+    const unread = buildTicketListQuery({ replies: 'unread' });
+    const waiting = buildTicketListQuery({ replies: 'waiting' });
+    expect(unread).toContain('unreadReplies=true');
+    expect(unread).not.toContain('waitingForTechnician');
+    expect(waiting).toContain('waitingForTechnician=true');
+    expect(waiting).not.toContain('unreadReplies');
+    expect(buildTicketListQuery({})).not.toMatch(/unreadReplies|waitingForTechnician/);
+  });
+
   it('defaults to page 1 and does not send an assignee for "all"', () => {
     const q = new URLSearchParams(buildTicketListQuery({ assignee: 'all' }));
     expect(q.get('page')).toBe('1');

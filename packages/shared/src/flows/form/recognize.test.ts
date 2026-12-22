@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowDocumentV1 } from '../../validators/flows';
+import type { FlowFormDocument } from './types';
 import { compileFlowForm } from './compile';
 import { decodeFlowForm } from './decode';
-import { normalizeFlowDocument } from './equality';
+import { normalizeFormDocument } from './equality';
 import { recognizeFlowForm } from './recognize';
-import { CHANNEL, FORM_CASES } from './testCases';
+import { CHANNEL, CHANNEL_2, FORM_CASES } from './testCases';
 
-const doc = (label: string): FlowDocumentV1 => compileFlowForm(FORM_CASES.find(([l]) => l === label)![1]);
+const doc = (label: string): FlowFormDocument => compileFlowForm(FORM_CASES.find(([l]) => l === label)![1]);
 const clone = <T,>(v: T): T => structuredClone(v);
 const notFormShaped = (d: unknown, reason?: string) => {
   const r = recognizeFlowForm(d);
@@ -43,7 +44,7 @@ describe('recognizeFlowForm', () => {
     const withNotices = { ...clone(doc('scheduled script on a group')), notices: { channelId: CHANNEL } };
     notFormShaped(withNotices, 'differs_after_recompile');
     // decode alone ignores them; the recompile comparison is what catches the loss.
-    expect(decodeFlowForm(normalizeFlowDocument(withLimits)!)).not.toBeNull();
+    expect(decodeFlowForm(normalizeFormDocument(withLimits)!)).not.toBeNull();
   });
 
   it('a when expression the form did not emit is not form-shaped', () => {
@@ -61,6 +62,68 @@ describe('recognizeFlowForm', () => {
       ...step('a2_notify', 'notify', { channelId: CHANNEL, title: 'x', message: 'Automation x executed on {{item.hostname}}', severity: 'info' }),
       forEach: { items: 'steps.a1_devices.output.devices', as: 'item', maxItems: 500, concurrency: 1 },
     });
+    notFormShaped(d, 'not_decodable');
+  });
+
+  it('a per-device on-failure notice reopens as perDevice and a summary as summary', () => {
+    const perDevice = recognizeFlowForm(doc('onFailure notify with two channels over two scripts'));
+    expect(perDevice.formShaped && perDevice.values.onFailure).toEqual({ mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'perDevice' });
+    const summary = recognizeFlowForm(doc('onFailure summary with two channels over two scripts'));
+    expect(summary.formShaped && summary.values.onFailure).toEqual({ mode: 'notify', channelIds: [CHANNEL, CHANNEL_2], notice: 'summary' });
+  });
+
+  it('a document mixing the per-device and summary notice for one action is not form-shaped', () => {
+    const d = clone(doc('onFailure notify with two channels over two scripts'));
+    // a0: failed + failnotice_0 + failnotice_1; swap the second notice for a summary.
+    const summaryStep = doc('onFailure summary with two channels over two scripts').steps.find((s) => s.id === 'a0_failsummary_1')!;
+    d.steps.splice(3, 1, clone(summaryStep));
+    expect(d.steps.map((s) => s.id).slice(0, 4)).toEqual(['a0_run_script', 'a0_failed', 'a0_failnotice_0', 'a0_failsummary_1']);
+    notFormShaped(d, 'not_decodable');
+  });
+
+  it('a document with a per-device notice on one script and a summary on another is not form-shaped', () => {
+    const perDevice = doc('onFailure notify with two channels over two scripts');
+    const summary = doc('onFailure summary with two channels over two scripts');
+    const mixed = clone(summary);
+    const a0Block = perDevice.steps.filter((s) => s.id.startsWith('a0_'));
+    mixed.steps = [...clone(a0Block), ...clone(summary.steps.filter((s) => !s.id.startsWith('a0_')))];
+    expect(mixed.steps.map((s) => s.id)).toEqual([
+      'a0_run_script', 'a0_failed', 'a0_failnotice_0', 'a0_failnotice_1',
+      'a1_run_script', 'a1_failsummary_0', 'a1_failsummary_1', 'a2_notify',
+    ]);
+    notFormShaped(mixed, 'not_decodable');
+    // And the other way round: a summary on the first script, per-device on the second.
+    const reversed = clone(perDevice);
+    reversed.steps = [
+      ...clone(summary.steps.filter((s) => s.id.startsWith('a0_'))),
+      ...clone(perDevice.steps.filter((s) => !s.id.startsWith('a0_'))),
+    ];
+    expect(reversed.steps.map((s) => s.id)).toEqual([
+      'a0_run_script', 'a0_failsummary_0', 'a0_failsummary_1',
+      'a1_run_script', 'a1_failed', 'a1_failnotice_0', 'a1_failnotice_1', 'a2_notify',
+    ]);
+    notFormShaped(reversed, 'not_decodable');
+  });
+
+  it('a stray per-device resolve step in a summary document is not decodable', () => {
+    const d = clone(doc('onFailure summary with two channels over two scripts'));
+    const failed = doc('onFailure notify with two channels over two scripts').steps.find((s) => s.id === 'a0_failed')!;
+    d.steps.splice(1, 0, clone(failed));
+    notFormShaped(d, 'not_decodable');
+  });
+
+  it('a summary notice carrying a for-each or a different when is not form-shaped', () => {
+    const withForEach = clone(doc('onFailure summary with two channels over two scripts'));
+    withForEach.steps[1]!.forEach = { items: 'steps.targets.output.devices', as: 'item', maxItems: 500, concurrency: 1 };
+    notFormShaped(withForEach, 'differs_after_recompile');
+    const otherWhen = clone(doc('onFailure summary with two channels over two scripts'));
+    otherWhen.steps[1]!.when = 'steps.a0_run_script.output.failedCount > 0';
+    notFormShaped(otherWhen, 'differs_after_recompile');
+  });
+
+  it('a summary notice that is not a notify step is not form-shaped', () => {
+    const d = clone(doc('onFailure summary with two channels over two scripts'));
+    d.steps[1]!.tool = 'create_alert';
     notFormShaped(d, 'not_decodable');
   });
 
@@ -88,7 +151,7 @@ describe('recognizeFlowForm', () => {
   });
 
   it('a hand-edited counts suffix is not form-shaped', () => {
-    const d = clone(doc('manual script then notify (counts suffix)'));
+    const d = clone(doc('on demand script then notify (counts suffix)'));
     d.steps[1]!.input.message = 'Done. {{steps.a0_run_script.output.succeededCount}} ok';
     notFormShaped(d, 'differs_after_recompile');
   });
@@ -115,7 +178,7 @@ describe('recognizeFlowForm', () => {
 
   it('the triggering device is only a form target for an event trigger', () => {
     const d = clone(doc('event on the triggering device'));
-    d.trigger = { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' };
+    d.triggers = [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }];
     notFormShaped(d, 'not_decodable');
   });
 
@@ -126,15 +189,21 @@ describe('recognizeFlowForm', () => {
     expect(compileFlowForm(asContinue)).toEqual(compileFlowForm(lone));
     const r = recognizeFlowForm(compileFlowForm(asContinue));
     expect(r.formShaped && r.values.onFailure).toEqual({ mode: 'stop' });
-    // A notify-only list names no selector, so the target is the trigger's default (the editor must make the person choose on adding a device action).
+    // A notify-only list names no selector, so a schedule flow reopens with no target chosen (the editor holds Save until a device action has one).
     const noticeOnly = { ...lone, actions: [FORM_CASES.find(([l]) => l === 'schedule with a notify-only action list')![1].actions[0]!] };
     const r2 = recognizeFlowForm(compileFlowForm(noticeOnly));
-    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(r2.formShaped && r2.values.target).toEqual({ kind: 'unset' });
   });
 
+  it('a v2 document with a step the form does not emit is not_decodable', () => {
+    const steps = [{ id: 'look', tool: 'list_devices' }];
+    notFormShaped({ version: 2, name: 'x', triggers: [], steps }, 'not_decodable');
+    notFormShaped({ version: 2, name: 'x', triggers: 'nope', steps }, 'invalid_document');
+  });
   it('an invalid document is invalid_document', () => {
     notFormShaped(null, 'invalid_document');
     notFormShaped({ version: 1, name: 'x' }, 'invalid_document');
+    notFormShaped({ version: 3, name: 'x', triggers: [], steps: [{ id: 'look', tool: 'list_devices' }] }, 'invalid_document');
     notFormShaped({ ...doc('scheduled script on a group'), steps: [] }, 'invalid_document');
   });
 

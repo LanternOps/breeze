@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { DashboardGroup } from '@breeze/shared';
 import { RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '../../stores/auth';
@@ -20,9 +21,13 @@ import PatchComplianceCard from './PatchComplianceCard';
 import VulnerabilitiesCard from './VulnerabilitiesCard';
 import RecentActivity from './RecentActivity';
 import RecentlyViewedCard, { RECENTLY_VIEWED_LIMIT } from './RecentlyViewedCard';
+import DashboardGroupsCard from './DashboardGroupsCard';
+import { dashboardGroupCountsById, dashboardGroupCountsRequest, dashboardGroupsInScope } from './dashboardGroupCounts';
+import { OPEN_ALERT_STATUSES } from './dashboardLinks';
+import { DASHBOARD_GROUPS_PATH } from '../../lib/dashboardGroups';
 import { useRecentsStore, selectRecentEntries } from '../../stores/recentsStore';
 import type {
-  AlertRow,
+  AlertsFeedData,
   AlertsSummary,
   AuditLogEntry,
   DeviceStats,
@@ -39,6 +44,8 @@ function getGreetingKey(): string {
   if (hour < 17) return 'dashboard.greeting.afternoon';
   return 'dashboard.greeting.evening';
 }
+
+const ALERTS_PATH = `/alerts?status=${OPEN_ALERT_STATUSES.join(',')}&limit=6`;
 
 const AUDIT_PATH = `/audit-logs/logs?limit=5&skipCount=true&excludeActions=${encodeURIComponent(
   DEFAULT_DASHBOARD_EXCLUDE_ACTIONS.join(',')
@@ -82,10 +89,10 @@ export default function DashboardPage() {
   const devices = useDashboardQuery<DeviceStats>('/devices/stats', tick, (j: any) => j.data);
   const alertsSummary = useDashboardQuery<AlertsSummary>('/alerts/summary', tick, (j: any) => j);
   // No sort param: the alerts list always orders by triggeredAt desc.
-  const alerts = useDashboardQuery<AlertRow[]>(
-    '/alerts?status=active,acknowledged&limit=6',
+  const alerts = useDashboardQuery<AlertsFeedData>(
+    ALERTS_PATH,
     tick,
-    (j: any) => j.data ?? []
+    (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null })
   );
   const offline = useDashboardQuery<OfflineDevice[]>(
     '/devices?status=offline&limit=25',
@@ -105,6 +112,35 @@ export default function DashboardPage() {
   const patch = useDashboardQuery<PatchCompliance>('/patches/compliance', heavyTick, (j: any) => j.data);
   const security = useDashboardQuery<SecurityOverview>('/security/dashboard', heavyTick, (j: any) => j.data);
   const vulns = useDashboardQuery<VulnerabilityStats>('/vulnerabilities/stats', heavyTick, (j: any) => j);
+
+  // Device groups card (#13139): the groups the user shows, then one counts
+  // request for those in the switcher's scope. A remove (or a refused counts
+  // read) re-reads the groups by bumping `groupEdits`; the sum of two
+  // increasing counters changes whenever either does.
+  const [groupEdits, setGroupEdits] = useState(0);
+  const rereadGroups = useCallback(() => setGroupEdits((c) => c + 1), []);
+  const dashboardGroups = useDashboardQuery<DashboardGroup[]>(DASHBOARD_GROUPS_PATH, tick + groupEdits, (j: any) => j.data ?? []);
+  const countedGroupIds = useMemo(
+    () => dashboardGroupsInScope(dashboardGroups.data ?? [], currentOrgId).shown.map((g) => g.id),
+    [dashboardGroups.data, currentOrgId],
+  );
+  const countsBody = useMemo(
+    () =>
+      countedGroupIds.length === 0
+        ? ''
+        : JSON.stringify(
+            dashboardGroupCountsRequest(currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }, countedGroupIds),
+          ),
+    [countedGroupIds, currentOrgId],
+  );
+  // The selector reads the ids of the request it answers: a body change
+  // re-fetches and drops the older answer, so the two always match.
+  const groupCounts = useDashboardQuery<Record<string, number>>(
+    '/devices/query/counts',
+    tick,
+    (j) => dashboardGroupCountsById(j, countedGroupIds),
+    { enabled: countedGroupIds.length > 0, init: { method: 'POST', body: countsBody, skipOrgIdInjection: true } },
+  );
 
   useEffect(() => {
     setGreeting(t(/* i18n-dynamic */ getGreetingKey()));
@@ -149,13 +185,14 @@ export default function DashboardPage() {
 
   const refresh = () => setTick((c) => c + 5);
   const firstName = user?.name?.split(' ')[0];
-  const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns];
+  const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns, dashboardGroups, groupCounts];
   const isRefreshing = allQueries.some((q) => q.isFetching);
   // Widgets keep stale data on a failed poll — that's deliberate — but the
   // failure itself must be visible somewhere, or a wall-mounted dashboard
   // ages silently during an outage.
   const refreshFailed = allQueries.some((q) => q.error != null && q.data != null);
   const showPosture = !(security.unavailable && patch.unavailable && vulns.unavailable);
+  const showSideColumn = !dashboardGroups.unavailable || showRecentlyViewed;
 
   return (
     <div className="space-y-6">
@@ -194,7 +231,7 @@ export default function DashboardPage() {
             onRetry={refresh}
           />
         </div>
-        <FleetStatusCard devices={devices} offline={offline} />
+        <FleetStatusCard devices={devices} offline={offline} alerts={alertsSummary} />
       </div>
 
       {showPosture && (
@@ -205,11 +242,22 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className={cn('grid items-start gap-6', showRecentlyViewed && 'lg:grid-cols-3')}>
-        <div className={cn(showRecentlyViewed && 'lg:col-span-2')}>
+      <div className={cn('grid items-start gap-6', showSideColumn && 'lg:grid-cols-3')}>
+        <div className={cn(showSideColumn && 'lg:col-span-2')}>
           <RecentActivity activity={activity} onRetry={refresh} />
         </div>
-        {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
+        {showSideColumn && (
+          <div data-testid="dashboard-side-column" className="flex flex-col gap-6">
+            <DashboardGroupsCard
+              groups={dashboardGroups}
+              counts={groupCounts}
+              currentOrgId={currentOrgId}
+              onGroupsChanged={rereadGroups}
+              onRetry={refresh}
+            />
+            {showRecentlyViewed && <RecentlyViewedCard entries={recentEntries} />}
+          </div>
+        )}
       </div>
     </div>
   );

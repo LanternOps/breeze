@@ -157,6 +157,29 @@ describe('contract crud routes', () => {
     expect(svc.updateContract).toHaveBeenCalledWith(CONTRACT_ID, { name: 'Updated Name' }, expect.anything());
   });
 
+  it('PATCH /:id writes a contract.update audit row naming the changed fields', async () => {
+    (svc.updateContract as any).mockResolvedValue({ id: CONTRACT_ID, orgId: ORG_ID, name: 'Updated Name', status: 'draft' });
+    const res = await app().request(`/${CONTRACT_ID}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Updated Name', intervalMonths: 3 }),
+    });
+    expect(res.status).toBe(200);
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: ORG_ID, action: 'contract.update', resourceType: 'contract', resourceId: CONTRACT_ID,
+      resourceName: 'Updated Name', details: { changedFields: ['intervalMonths', 'name'] },
+    }));
+  });
+
+  it('PATCH /:id writes no update audit when the service refuses', async () => {
+    const { ContractServiceError } = await import('../../services/contractTypes');
+    (svc.updateContract as any).mockRejectedValue(new ContractServiceError('Denied', 403, 'ORG_DENIED'));
+    const res = await app().request(`/${CONTRACT_ID}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x' }),
+    });
+    expect(res.status).toBe(403);
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
   it('PATCH /:id rejects an invalid body (bad intervalMonths → 400, no service call)', async () => {
     const res = await app().request(`/${CONTRACT_ID}`, {
       method: 'PATCH',

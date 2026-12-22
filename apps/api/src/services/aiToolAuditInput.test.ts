@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { summarizeToolInputForAudit } from './aiToolAuditInput';
+import { hmacFingerprint } from './secretCrypto';
 
 const MD5 = 'f'.repeat(32);
 
@@ -27,5 +29,44 @@ describe('summarizeToolInputForAudit (#6268)', () => {
   it('is the identity for every other tool', () => {
     const input = { action: 'scan', deviceId: 'd-1', iocs: [{ kind: 'md5', value: MD5 }] };
     expect(summarizeToolInputForAudit('security_scan', input)).toBe(input);
+  });
+});
+
+describe('manage_policy_feature_link input in the generic tool audit row', () => {
+  const input = () => ({
+    action: 'update',
+    configPolicyId: 'p-1',
+    featureLinkId: 'l-1',
+    inlineSettings: {
+      enabled: true,
+      items: [{ actions: [{ type: 'execute_command', command: 'net user svc value /add', parameters: { region: 'eu-x' }, headers: { 'X-Probe': 'probe-v' } }] }],
+      smtpPassword: 'stored-value',
+    },
+  });
+
+  it('records command text, parameters and headers only as a keyed digest and masks credential-like names', () => {
+    const original = input();
+    const out = summarizeToolInputForAudit('manage_policy_feature_link', original);
+    const text = JSON.stringify(out);
+    for (const raw of ['net user svc value /add', 'eu-x', 'X-Probe', 'probe-v', 'stored-value']) expect(text).not.toContain(raw);
+    const action = (out as any).inlineSettings.items[0].actions[0];
+    expect(action.type).toBe('execute_command');
+    expect(action.command).toEqual({ redacted: true, fingerprint: expect.stringMatching(/^fp1:/) });
+    expect((out as any).inlineSettings.smtpPassword).toBe('[REDACTED]');
+    expect(out).toMatchObject({ action: 'update', configPolicyId: 'p-1', featureLinkId: 'l-1' });
+    // The caller's object is not mutated (the same input is executed elsewhere).
+    expect(original.inlineSettings.items[0]!.actions[0]!.command).toBe('net user svc value /add');
+  });
+
+  it('an input with no settings passes through unchanged', () => {
+    expect(summarizeToolInputForAudit('manage_policy_feature_link', { action: 'list', configPolicyId: 'p-1' }))
+      .toEqual({ action: 'list', configPolicyId: 'p-1' });
+  });
+
+  it('the digest is keyed: not a plain hash of the value', () => {
+    const out = summarizeToolInputForAudit('manage_policy_feature_link', input()) as any;
+    const fingerprint = out.inlineSettings.items[0].actions[0].command.fingerprint as string;
+    expect(fingerprint).not.toContain(createHash('sha256').update(JSON.stringify('net user svc value /add')).digest('hex'));
+    expect(fingerprint).not.toBe(hmacFingerprint(JSON.stringify('net user svc value /add')));
   });
 });

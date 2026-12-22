@@ -38,7 +38,8 @@
  */
 import { and, eq } from 'drizzle-orm';
 import {
-  flowDocumentV1Schema,
+  flowDocumentSchema,
+  flowWebhookTriggerOf,
   SWITCH_LEAD_MS,
   type ConversionSwitchRequest,
   type FlowConversionDto,
@@ -219,7 +220,7 @@ export async function switchConversion(
       widened = [...converted.findings, ...(ledger.findings ?? [])].some((f) => f.code === 'site_ceiling_removed');
       if (widened && !req.acceptScopeWidening) return refuse({ ok: false, error: 'scope_widening_not_accepted' });
 
-      const draft = flowDocumentV1Schema.safeParse(flow.definition);
+      const draft = flowDocumentSchema.safeParse(flow.definition);
       if (!draft.success) return refuse({ ok: false, error: 'draft_rejected', reason: 'draft_unparseable' });
 
       // 3. Generated scripts as the user, then ONE draft save with their ids.
@@ -248,7 +249,7 @@ export async function switchConversion(
       }
 
       // 4. The legacy webhook secret, carried (never logged or returned).
-      if (draft.data.trigger.type === 'webhook') {
+      if (flowWebhookTriggerOf(draft.data)) {
         const plaintext = legacyWebhookSecret(job.trigger);
         if (plaintext) {
           const carried = await setFlowWebhookSecretFromLegacy(db, flow.id, plaintext);

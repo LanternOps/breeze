@@ -27,7 +27,7 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 
 const { enqueueReconcileMock, resolvedBackupConfig } = vi.hoisted(() => ({
@@ -317,6 +317,15 @@ const GROUP_DENIED = 'Group not found or access denied';
 async function commandCount(): Promise<number> {
   return (await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands)).length;
 }
+
+// restore_as_vm's Hyper-V engine and instant boot are hidden features (feature maturity
+// registry); these cases preview them so they keep testing the site and org axes.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('W03 Hyper-V and VM restore tools — site axis + org axis (real Postgres, breeze_app)', () => {
   let f: Fixture;

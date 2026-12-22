@@ -327,6 +327,26 @@ describe('#7431 — issuance writes the active certificate-history row', () => {
   });
 });
 
+describe('a decommissioned device is never given an active certificate', () => {
+  runDb('issuance for a decommissioned device returns null, records no active row and revokes the provider cert durably', async () => {
+    const seeded = await seedDevice();
+    await getTestDb().update(devices).set({ status: 'decommissioned', decommissionedAt: new Date() }).where(eq(devices.id, seeded.deviceId));
+
+    const issued = await withSystemDbAccessContext(() => issueMtlsCertForDevice(seeded.deviceId, seeded.orgId));
+
+    expect(issued).toBeNull();
+    expect((await legacyColumnsFor(seeded.deviceId)).cfId).toBeNull();
+    const issuedId = provider.issued[0]!.id;
+    await vi.waitFor(async () => {
+      const rows = await historyFor(seeded.deviceId);
+      expect(rows.filter((r) => r.state === 'active' || r.state === 'pending_activation')).toHaveLength(0);
+      // The marker row (the device row still exists) carries the revocation.
+      expect(rows.find((r) => r.providerCertificateId === issuedId)?.state).toBe('revoked');
+    });
+    expect(provider.revoked).toEqual([issuedId]);
+  });
+});
+
 describe('#7432 — re-issuance supersedes and revokes the previous active row', () => {
   runDb('approve-shaped re-issuance (org-scoped context) demotes the old active row, revokes its provider cert, and binds the new serial', async () => {
     const oldProviderId = `cf-old-${randomUUID()}`;

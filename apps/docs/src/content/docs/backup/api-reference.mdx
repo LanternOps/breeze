@@ -1,6 +1,6 @@
 ---
 title: Backup API Reference
-description: REST API endpoints for backup storage configurations, jobs, snapshots, restores, VSS, SQL Server, Hyper-V, encryption keys, SLAs, and disaster recovery.
+description: REST API endpoints for backup storage configurations, jobs, snapshots, restores, VSS, SQL Server, Hyper-V, SLAs, and disaster recovery.
 sidebar:
   order: 16
   label: "API Reference"
@@ -56,9 +56,9 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/restore` | Initiate a restore (`snapshotId`, optional `deviceId`, `targetPath`) |
+| POST | `/backup/restore` | Initiate a restore (`snapshotId`, optional `deviceId`, `targetPath`, `allowOverwriteOriginals` — required for a volume-root `targetPath`). Without `targetPath`, files go to a staging folder in the Breeze agent's data directory, **not** to their original locations; to restore in place, send the files' volume root as `targetPath` with `allowOverwriteOriginals: true` |
 | GET | `/backup/restore` | List restore jobs (filter: `deviceId`, `snapshotId`, `status`, `from`, `to`) |
-| GET | `/backup/restore/:id` | Get a single restore job with status and result details |
+| GET | `/backup/restore/:id` | Get a single restore job with status and result details. `restoredTo` is the folder the device wrote the files under (the staging folder when `targetPath` is `null`); it is `null` until the device reports it, and from a backup component that predates it |
 
 ---
 
@@ -112,8 +112,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/restore/as-vm` | Restore a snapshot as a new VM |
-| POST | `/backup/restore/instant-boot` | Instant boot a VM from snapshot |
+| POST | `/backup/restore/as-vm` | Rebuild a whole-machine snapshot into a VHDX on a rebuild host (`engine: "rebuild"`) |
 
 ---
 
@@ -121,7 +120,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`) |
+| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`). Needs a proven second factor: a session signed in with one, a step-up grant in `secondFactorGrant` (operation `recovery_credential_mint`, resource `{ kind: "bmr_token", snapshotId }`), or a current authenticator code in `reauthMfaCode`. Refused with `TWO_FACTOR_DISABLED` when the server runs with `ENABLE_2FA=false` |
 | GET | `/backup/bmr/tokens/:id` | Get recovery token metadata |
 
 ### Boot Media
@@ -149,18 +148,6 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 
 ---
 
-## Encryption Keys
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/backup/encryption/keys` | List encryption keys |
-| POST | `/backup/encryption/keys` | Create encryption key |
-| GET | `/backup/encryption/keys/:id` | Get key metadata |
-| POST | `/backup/encryption/keys/:id/rotate` | Rotate key |
-| DELETE | `/backup/encryption/keys/:id` | Deactivate a key (soft delete; blocked if a snapshot still references it) |
-
----
-
 ## Local Vaults
 
 | Method | Path | Description |
@@ -178,38 +165,14 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/sla/configs` | Create SLA configuration |
+| POST | `/backup/sla/configs` | Create SLA configuration. Requires at least one device or device group in `targetDevices` / `targetGroups`; otherwise `400` |
 | GET | `/backup/sla/configs` | List SLA configurations |
-| PATCH | `/backup/sla/configs/:id` | Update an SLA configuration |
+| PATCH | `/backup/sla/configs/:id` | Update an SLA configuration. `400` if the change would leave it with no devices and no groups |
 | DELETE | `/backup/sla/configs/:id` | Delete an SLA configuration and its events |
 | GET | `/backup/sla/events` | Query SLA events and breaches |
 | GET | `/backup/sla/dashboard` | Compliance dashboard: active configs, breach counts, average RPO/RTO |
 
----
-
-## Cloud-to-Cloud (C2C)
-
-<Aside type="caution">
-  Sync and restore execution are not yet implemented. `POST /c2c/configs/:id/run` creates a job that immediately fails with `c2c_sync_not_implemented`, and restore jobs fail the same way with `c2c_restore_not_implemented`. Connection and config setup below work today.
-</Aside>
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/c2c/m365/config` | Check if platform M365 app is configured |
-| GET | `/c2c/m365/consent-url` | Generate Microsoft admin consent URL |
-| GET | `/c2c/m365/callback` | OAuth callback (public, CSRF-protected) |
-| GET | `/c2c/connections` | List C2C connections |
-| POST | `/c2c/connections` | Create connection (manual mode) |
-| GET | `/c2c/connections/:id` | Get connection details |
-| DELETE | `/c2c/connections/:id` | Revoke a connection |
-| POST | `/c2c/connections/:id/test` | Test a connection; for a platform-app connection this also refreshes (re-authorizes) its access token |
-| GET | `/c2c/configs` | List C2C backup configs |
-| POST | `/c2c/configs` | Create/update backup scope and schedule |
-| POST | `/c2c/configs/:id/run` | Trigger a sync (fails immediately — not yet implemented) |
-| GET | `/c2c/items` | Search/browse backed-up items (filter: `configId`, `userEmail`, `itemType`, `search`) |
-| GET | `/c2c/dashboard` | Connection, item, and storage summary stats |
-| POST | `/c2c/restore` | Restore items by id (fails immediately — not yet implemented, see caution above) |
-| GET | `/c2c/restore/:id` | Get a restore job's status |
+An SLA config that targets no device and no group measures nothing. The dashboard counts such configs in `unscopedConfigs` (and the rest in `measuredConfigs`), never as compliant. When no config is measured, `compliancePercent`, `avgRpoMinutes` and `avgRtoMinutes` are `null`, not 100 or 0. Configs saved with an empty scope before this rule are kept and can still be renamed or deactivated.
 
 ---
 

@@ -12,6 +12,24 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// These tests run a result for the poll the device is waiting on; the
+// pending-poll rule itself is covered by snmpWorker.pendingPoll.test.ts.
+vi.mock('../services/snmpPendingPoll', () => ({
+  newSnmpPollId: (deviceId: string) => `snmp-${deviceId}-test`,
+  consumePendingSnmpPoll: vi.fn(async () => {
+    ctxState.events.push(`consume@depth${ctxState.depth}`);
+    return true;
+  }),
+  countRefusedSnmpPollResult: vi.fn(),
+}));
+
+// The dispatch handlers re-read the tenant before sending; these tests run an
+// active tenant.
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: vi.fn(async () => 'active'),
+}));
+
 const { mockDb, ctxState, queueMock, agentRelayMock } = vi.hoisted(() => ({
   mockDb: {
     select: vi.fn(),
@@ -79,6 +97,9 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  // Read by the scheduler's tenant liveness predicate (services/tenantStatus).
+  organizations: { id: 'organizations.id' },
+  partners: { id: 'partners.id' },
   snmpDevices: {
     id: 'snmpDevices.id',
     orgId: 'snmpDevices.orgId',
@@ -98,7 +119,11 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     isEphemeral: 'devices.isEphemeral',
     status: 'devices.status',
+    id: 'devices.id',
+    deviceRole: 'devices.deviceRole',
+    enrolledAt: 'devices.enrolledAt',
   },
+  deviceNetwork: { deviceId: 'deviceNetwork.deviceId', ipAddress: 'deviceNetwork.ipAddress' },
 }));
 
 vi.mock('../services/redis', () => ({
@@ -130,6 +155,28 @@ function selectLimitChain(rows: unknown[], label: string) {
           return rows;
         }),
       }),
+    }),
+  };
+}
+
+/**
+ * The agent-selection reads (#8950): `.from().where().orderBy().limit()` for
+ * the candidate list, and `.from().innerJoin().where().orderBy().limit()` for
+ * the on-subnet address rows. Both log the depth they ran at.
+ */
+function selectOrderedChain(rows: unknown[], label: string) {
+  const terminal = {
+    orderBy: vi.fn().mockReturnValue({
+      limit: vi.fn().mockImplementation(async () => {
+        ctxState.events.push(`${label}@depth${ctxState.depth}`);
+        return rows;
+      }),
+    }),
+  };
+  return {
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue(terminal),
+      innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue(terminal) }),
     }),
   };
 }
@@ -263,12 +310,13 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
       .mockReturnValueOnce(
         selectLimitChain([{ oids: [{ oid: '1.3.6.1.2.1.1.1.0' }] }], 'templateSelect') as never
       )
-      .mockReturnValueOnce(selectLimitChain([{ agentId: 'agent-1' }], 'agentSelect') as never);
+      .mockReturnValueOnce(selectOrderedChain([{ deviceId: 'dev-1', agentId: 'agent-1', deviceRole: 'server', enrolledAt: new Date(0) }], 'agentSelect') as never)
+      .mockReturnValueOnce(selectOrderedChain([], 'agentSubnetSelect') as never);
 
     const result = await runJob({ type: 'poll-device', deviceId: 'd1', orgId: 'o1' });
 
     expect(result).toEqual({ dispatched: true, agentId: 'agent-1' });
-    // The attempt stamp and all three reads share ONE context; the WS
+    // The attempt stamp and all the reads share ONE context; the WS
     // connectivity check and the socket write happen only after it closes.
     //
     // The dispatch counter (#3217) sits in its OWN short context between them:
@@ -284,6 +332,7 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
       'deviceSelect@depth1',
       'templateSelect@depth1',
       'agentSelect@depth1',
+      'agentSubnetSelect@depth1',
       'ctx:exit',
       'isAgentConnected@depth0',
       'ctx:enter',
@@ -321,7 +370,7 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
     mockDb.insert.mockReturnValue({ values: valuesMock } as never);
 
     const result = await runJob({
-      type: 'process-poll-results',
+      type: 'process-poll-results', pollId: 'poll-1',
       deviceId: 'd1',
       metrics: [
         { oid: '1.3.6.1.2.1.1.1.0', name: 'sysDescr', value: 'router', timestamp: '2026-08-07T00:00:00.000Z' },
@@ -338,11 +387,16 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
     // dispatch, so a metric-persistence failure must roll it back and keep the
     // count. Reordering these two, or splitting them into separate contexts,
     // would let a device that never persists metrics look healthy forever.
+    //
+    // `consume` opens the write context: the pending poll is cleared in the
+    // same commit as the metrics, so a crash between the two contexts leaves
+    // the poll pending and a retry of the result is stored.
     expect(ctxState.events).toEqual([
       'ctx:enter',
       'orgSelect@depth1',
       'ctx:exit',
       'ctx:enter',
+      'consume@depth1',
       'insert@depth1',
       'clearFailures@depth1',
       'ctx:exit',
@@ -352,7 +406,7 @@ describe('snmpWorker DB-context scoping (#3215)', () => {
   it('process-poll-results skips the write context entirely when the device is unknown', async () => {
     mockDb.select.mockReturnValueOnce(selectLimitChain([], 'orgSelect') as never);
 
-    const result = await runJob({ type: 'process-poll-results', deviceId: 'gone', metrics: [] });
+    const result = await runJob({ type: 'process-poll-results', pollId: 'poll-1', deviceId: 'gone', metrics: [] });
 
     expect(result).toEqual({ metricsWritten: 0 });
     expect(mockDb.insert).not.toHaveBeenCalled();

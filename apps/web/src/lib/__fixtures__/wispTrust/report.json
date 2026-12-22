@@ -1,0 +1,82 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "502ab461-e4f3-48ce-8230-08411fb221dc",
+      "windowDays": 30,
+      "generatedAt": "2026-12-02T21:24:45.258Z",
+      "totals": {
+        "proposed": 57,
+        "notSent": 1,
+        "awaitingApproval": 1,
+        "acceptedByPerson": 55,
+        "acceptedByPolicy": 0,
+        "declined": 0,
+        "expiredOrWithdrawn": 0,
+        "notRunRunning": 1,
+        "notRunUnconfirmed": 0,
+        "notRunOther": 1,
+        "notRunWithdrawn": 0,
+        "notRunNotDelivered": 0,
+        "done": 2,
+        "failed": 50,
+        "indeterminate": 1,
+        "held": 1,
+        "didNotHold": 1,
+        "unknown": 0,
+        "checking": 0,
+        "notChecked": 0
+      },
+      "operations": [
+        {
+          "opKey": "manage_services:restart",
+          "counts": {
+            "proposed": 57,
+            "notSent": 1,
+            "awaitingApproval": 1,
+            "acceptedByPerson": 55,
+            "acceptedByPolicy": 0,
+            "declined": 0,
+            "expiredOrWithdrawn": 0,
+            "notRunRunning": 1,
+            "notRunUnconfirmed": 0,
+            "notRunOther": 1,
+            "notRunWithdrawn": 0,
+            "notRunNotDelivered": 0,
+            "done": 2,
+            "failed": 50,
+            "indeterminate": 1,
+            "held": 1,
+            "didNotHold": 1,
+            "unknown": 0,
+            "checking": 0,
+            "notChecked": 0
+          },
+          "graduation": null,
+          "adverseCount": 51,
+          "promotion": {
+            "creditedHeld": 0,
+            "bar": 20,
+            "earliestCreditedAt": null,
+            "blockedReason": "below_assessment_threshold",
+            "current": null,
+            "pendingRequest": null,
+            "requestRefusal": "evidence_off",
+            "actingAvailable": false,
+            "acting": {
+              "available": false,
+              "policyOptIn": false,
+              "promotionValid": false,
+              "blocked": true,
+              "grantId": null,
+              "grantLevel": null,
+              "limitedBy": null
+            }
+          }
+        }
+      ],
+      "unclassified": 0,
+      "legacyRowsOmitted": 0
+    }
+  }
+}

@@ -61,6 +61,11 @@ describe('ExecutionHistory filter selects accessible name (#7156)', () => {
 });
 
 describe('ExecutionHistory', () => {
+  it('shows the device of each run as a link to the device record', () => {
+    render(<ExecutionHistory executions={rows} />);
+    expect(screen.getByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
+  });
+
   it('filters on a search term without throwing when scriptName or deviceHostname is missing', () => {
     render(<ExecutionHistory executions={rows} />);
 
@@ -159,6 +164,43 @@ describe('ExecutionHistory', () => {
   });
 });
 
+describe('ExecutionHistory device display name (#14316)', () => {
+  const named = [
+    { ...rows[0], deviceDisplayName: 'Front Desk PC' },
+    { ...rows[1], deviceDisplayName: null },
+  ] as unknown as ScriptExecution[];
+
+  it('shows the display name when set and the hostname when not', () => {
+    render(<ExecutionHistory executions={named} />);
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/d1');
+    expect(screen.queryByRole('link', { name: 'alpha-01' })).toBeNull();
+    expect(screen.getByText('alpha-01')).toHaveAttribute('title', 'alpha-01');
+    expect(screen.getByRole('link', { name: 'beta-02' })).toHaveAttribute('href', '/devices/d2');
+  });
+
+  it('sorts by the shown name, not the hostname', () => {
+    // hostname order is alpha-01 < beta-02; shown-name order is "Zulu Desk" > beta-02.
+    const mixed = [
+      { ...rows[0], deviceDisplayName: 'Zulu Desk' },
+      { ...rows[1], deviceDisplayName: null },
+    ] as unknown as ScriptExecution[];
+    render(<ExecutionHistory executions={mixed} />);
+    fireEvent.click(screen.getByText('Device'));
+    expect(within(bodyRows()[0]).getByRole('link', { name: 'beta-02' })).toBeInTheDocument();
+    expect(within(bodyRows()[1]).getByRole('link', { name: 'Zulu Desk' })).toBeInTheDocument();
+  });
+
+  it('search matches the display name and still matches the hostname', () => {
+    render(<ExecutionHistory executions={named} />);
+    const input = screen.getByPlaceholderText('Search...');
+    fireEvent.change(input, { target: { value: 'front desk' } });
+    expect(bodyRows()).toHaveLength(1);
+    fireEvent.change(input, { target: { value: 'alpha-01' } });
+    expect(bodyRows()).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
+  });
+});
+
 // A `pending` execution has no `started_at` yet (the API returns NULL until
 // the agent picks it up); the STARTED column must not misrender that as an
 // epoch date, and DURATION must be computed from real timestamps rather than
@@ -230,5 +272,32 @@ describe('ExecutionHistory queued label follows the device status (#9563)', () =
   it('an offline device reads device offline', () => {
     render(<ExecutionHistory executions={queuedRow('offline')} />);
     expect(within(bodyRows()[0]!).getByText('Queued — device offline')).toBeInTheDocument();
+  });
+});
+
+// #13159 — list rows: a run cancelled before delivery has no duration/exit code;
+// one stopped while running keeps both.
+describe('ExecutionHistory cancelled rows (#13159)', () => {
+  const cancelledRows = [
+    {
+      id: 'q1', scriptId: 's1', scriptName: 'Clear Temp', deviceId: 'd1', deviceHostname: 'offline-01',
+      status: 'cancelled', cancelState: 'confirmed', cancelPrevStatus: 'queued',
+      startedAt: '2026-12-04T09:00:00.000Z', completedAt: '2026-12-04T09:00:23.000Z',
+    },
+    {
+      id: 'r1', scriptId: 's2', scriptName: 'Long Job', deviceId: 'd2', deviceHostname: 'online-02',
+      status: 'cancelled', cancelState: 'confirmed', cancelPrevStatus: 'running',
+      startedAt: '2026-12-04T10:00:00.000Z', completedAt: '2026-12-04T10:02:05.000Z', exitCode: 137,
+    },
+  ] as unknown as ScriptExecution[];
+
+  it('shows "Did not run" for the queued-cancelled row and real data for the running-cancelled row', () => {
+    render(<ExecutionHistory executions={cancelledRows} />);
+    const [queued, running] = bodyRows();
+    expect(within(queued).getByText('Did not run')).toBeInTheDocument();
+    expect(within(queued).queryByText('23s')).not.toBeInTheDocument();
+    expect(within(running).getByText('2m 5s')).toBeInTheDocument();
+    expect(within(running).getByText('137')).toBeInTheDocument();
+    expect(within(running).queryByText('Did not run')).not.toBeInTheDocument();
   });
 });

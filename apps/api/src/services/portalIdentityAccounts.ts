@@ -8,15 +8,18 @@
  *    (services/portalOidc/accountResolution.ts, writer `sso_instant`).
  *
  * The account is identity-only (W3 D2): `auth_method` names the provider,
- * never `password`, and it has no password hash. Entra rows also carry
- * `entra_tenant_id` / `entra_oid` until identities release C (W3 D4 writer
- * fence). Status and browser access come from services/portalAccountState.ts.
+ * never `password`, and it has no password hash. The identity row is the only
+ * record of the external identity (W10: the legacy `portal_users.entra_*`
+ * columns are no longer written). Status and browser access come from
+ * services/portalAccountState.ts.
  *
  * Runs on the caller's transaction (`tx`), every statement in sequence.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { portalUserIdentities, portalUsers } from '../db/schema';
 import { linkLoginToContact } from './contacts/loginLink';
+import type { ReportRecipientAuthority } from './contacts/reportRecipientAddress';
+import type { LOGIN_SELF_PROVISIONED_ADDRESS } from './contacts/types';
 import { lockPortalInviteAddresses } from './contacts/portalInvite';
 import { initialPortalAccountState } from './portalAccountState';
 import { PORTAL_GOOGLE_ISSUER, entraIssuer, type IdentityExecutor } from './portalUserIdentities';
@@ -34,6 +37,16 @@ export type CreateIdentityOnlyAccountInput = {
   contactAddress: string | null;
   /** The approving Breeze user, or null for a self-provisioning (instant) sign-in. */
   actorUserId: string | null;
+  /**
+   * `sso_request_approved`: the approving staff member's authority, for the
+   * scheduled-report recipient rule the contact link is held to.
+   */
+  reportRecipientAuthority?: ReportRecipientAuthority;
+  /**
+   * Set only by a sign-in whose own verified address is linked (see
+   * ContactActor); ignored for `sso_request_approved`.
+   */
+  seriesRecipientGrowth?: typeof LOGIN_SELF_PROVISIONED_ADDRESS;
   /**
    * W9 (#11386, plan D4): `scim_provision` / `scim_provision_inactive` — a SCIM
    * POST. The identity is `linked_via = 'scim'` and carries {@link scim}; the
@@ -64,10 +77,10 @@ export type CreateIdentityOnlyAccountOutcome =
  * 2. Bind the login to the org's contact for `contactAddress`, when given.
  * 3. Insert the login and then the identity, both `ON CONFLICT DO NOTHING`
  *    (no target: every unique key), so a taken identity never raises 23505.
- *    The login can only conflict on the legacy `(entra_tenant_id, entra_oid)`
- *    key, the identity on `(issuer, subject)`. Either way the identity is
- *    linked elsewhere — possibly in an org this context cannot see — and the
- *    outcome is `identity_linked`.
+ *    The identity can conflict on `(issuer, subject)` (the login on no key
+ *    of its own any more: W10 dropped the legacy entra_* write). Either way the
+ *    identity is linked elsewhere — possibly in an org this context cannot
+ *    see — and the outcome is `identity_linked`.
  *
  * On `identity_linked` the contact link and possibly the login row HAVE been
  * written on `tx`: the caller must roll its transaction back (both callers
@@ -96,7 +109,21 @@ export async function createIdentityOnlyAccount(
       orgId: input.orgId,
       email: input.contactAddress,
       name: input.name,
-      actor: { userId: input.actorUserId },
+      // An approval is a staff action, judged on the approver's authority
+      // only, never as a sign-in's own address. Any other writer is exempt
+      // (for the portal role alone) only when its caller says the address is
+      // the signing-in person's own verified one; an absent marker is not.
+      actor: input.writer === 'sso_request_approved'
+        ? {
+          userId: input.actorUserId,
+          ...(input.reportRecipientAuthority ? { reportRecipientAuthority: input.reportRecipientAuthority } : {}),
+        }
+        : {
+          userId: input.actorUserId,
+          ...(input.reportRecipientAuthority ? { reportRecipientAuthority: input.reportRecipientAuthority } : {}),
+          ...(input.seriesRecipientGrowth ? { seriesRecipientGrowth: input.seriesRecipientGrowth } : {}),
+        },
+      createdVia: 'portal',
       roles: ['portal'],
       unionRoles: ['portal'],
     })).contactId
@@ -111,7 +138,6 @@ export async function createIdentityOnlyAccount(
       name: input.name,
       passwordHash: null,
       authMethod: input.provider,
-      ...(input.provider === 'entra' ? { entraTenantId: input.tid, entraOid: input.oid } : {}),
       status: initial.status,
       browserAccess: initial.browserAccess,
       // W9: non-null only for scim_provision_inactive ('scim').

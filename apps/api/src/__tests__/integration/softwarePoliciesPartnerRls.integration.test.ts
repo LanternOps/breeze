@@ -264,7 +264,7 @@ describe('software_policies RLS — dual-axis (2026-07-01 migration)', () => {
 });
 
 describe('software_policy_audit RLS — dual-owned, at-least-one-axis (2026-07-01 migration)', () => {
-  it('a dual-owned audit row (device org + policy partner) is visible to BOTH the org and the partner', async () => {
+  it('a dual-owned audit row (device org + policy partner) is visible to the org and to partner callers with that org', async () => {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner.id });
     const policyId = await seedPartnerPolicy(partner.id);
@@ -290,10 +290,17 @@ describe('software_policy_audit RLS — dual-owned, at-least-one-axis (2026-07-0
     );
     expect(visibleToOrg).toHaveLength(1);
 
-    const visibleToPartner = await withDbAccessContext(partnerContext(partner.id, []), () =>
+    const visibleToPartner = await withDbAccessContext(partnerContext(partner.id, [org.id]), () =>
       db.select({ id: softwarePolicyAudit.id }).from(softwarePolicyAudit).where(eq(softwarePolicyAudit.id, audit!.id)),
     );
     expect(visibleToPartner).toHaveLength(1);
+
+    // The row names the device's org: the partner axis alone (a member without
+    // that org's access, or an OAuth client the org has blocked) does not read it.
+    const visibleToPartnerWithoutOrg = await withDbAccessContext(partnerContext(partner.id, []), () =>
+      db.select({ id: softwarePolicyAudit.id }).from(softwarePolicyAudit).where(eq(softwarePolicyAudit.id, audit!.id)),
+    );
+    expect(visibleToPartnerWithoutOrg).toHaveLength(0);
   });
 
   it('the owner CHECK rejects an audit row with NEITHER axis set', async () => {

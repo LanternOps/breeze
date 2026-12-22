@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowDetailDto, FlowValidationResult } from '@breeze/shared';
 import { FlowStepList } from './FlowStepList';
-import { TriggerSummary } from './TriggerSummary';
+import { TriggerSummaries } from './TriggerSummary';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FLOW_CARD_TOOLS = new Set(['draft_flow', 'get_flow']);
@@ -10,6 +10,13 @@ const FLOW_CARD_TOOLS = new Set(['draft_flow', 'get_flow']);
 export interface FlowToolPayload {
   flow: FlowDetailDto;
   validation: FlowValidationResult;
+}
+
+/** v1 `trigger` has a type; v2 `triggers` is a list of objects with a kind. */
+function hasReadableTriggers(definition: unknown): boolean {
+  const d = definition as { version?: unknown; trigger?: { type?: unknown }; triggers?: unknown };
+  if (d.version !== 2) return typeof d.trigger?.type === 'string';
+  return Array.isArray(d.triggers) && d.triggers.every((t: { kind?: unknown } | null) => typeof t?.kind === 'string');
 }
 
 /**
@@ -40,7 +47,7 @@ export function parseFlowToolResult(toolName: string | undefined, output: unknow
   if (
     !flow || typeof flow !== 'object' || typeof flow.id !== 'string' ||
     !flow.definition || !Array.isArray(flow.definition.steps) || !objects(flow.definition.steps) ||
-    typeof (flow.definition.trigger as { type?: unknown } | undefined)?.type !== 'string' ||
+    !hasReadableTriggers(flow.definition) ||
     !validation || typeof validation !== 'object' ||
     !Array.isArray(validation.steps) || !objects(validation.steps) ||
     !Array.isArray(validation.issues) || !objects(validation.issues)
@@ -76,7 +83,7 @@ export default function FlowDraftCard({ flow, validation }: FlowToolPayload) {
         )}
       </div>
       <p className="font-mono text-xs text-muted-foreground">
-        <TriggerSummary trigger={flow.definition.trigger} />
+        <TriggerSummaries definition={flow.definition} />
       </p>
       <FlowStepList steps={flow.definition.steps} summaries={validation.steps} compact />
       <p className="text-xs text-muted-foreground" data-testid="flow-draft-issue-counts">

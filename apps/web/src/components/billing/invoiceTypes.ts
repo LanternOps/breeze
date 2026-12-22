@@ -295,6 +295,7 @@ export const STATUS_LABELS: Record<InvoiceStatus, string> = {
   overdue: 'Overdue',
   paid: 'Paid',
   void: 'Void',
+  refunded: 'Refunded',
 };
 
 // The semantic pill vocabulary (STATUS_PILL roles + StatusPillRole) now lives in
@@ -316,6 +317,7 @@ export const STATUS_ROLES: Record<InvoiceStatus, { role: StatusPillRole; classNa
   overdue: { role: 'danger' },
   paid: { role: 'success' },
   void: { role: 'neutral', className: 'line-through' },
+  refunded: { role: 'neutral' },
 };
 
 export const STATUS_COLORS = Object.fromEntries(

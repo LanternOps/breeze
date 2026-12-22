@@ -11,7 +11,7 @@ import { Queue, Worker, Job, UnrecoverableError } from 'bullmq';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { withSystemDbAccessContext } from '../db';
-import { bulkIndexToEndpoint, clearClientCache, getOrgForwardingConfig } from '../services/logForwarding';
+import { bulkIndexToEndpoint, clearClientCache, getDeviceForwardingConfig } from '../services/logForwarding';
 import { attachWorkerObservability } from './workerObservability';
 import { envInt } from '../utils/envInt';
 
@@ -235,7 +235,9 @@ export async function initializeLogForwardingWorker(): Promise<void> {
       // Short system context for the config read only. It is released before
       // the outbound request so no pooled DB connection or transaction is
       // held across network I/O (the send may take up to its full timeout).
-      const config = await withSystemDbAccessContext(() => getOrgForwardingConfig(orgId));
+      // The read is device-bound: a device that is not in the job's org gets
+      // no destination, so its events never reach that org's log store.
+      const config = await withSystemDbAccessContext(() => getDeviceForwardingConfig(orgId, deviceId));
       if (!config) return { indexed: 0, errors: 0 };
 
       const docs = events.map((e) => ({

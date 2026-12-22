@@ -76,11 +76,12 @@ func nudgeSecureDesktop() {
 // probe rather than per attempt, for two reasons. First, SendInput,
 // InvalidateRect and RedrawWindow all act on the *calling thread's* desktop, and
 // unlike the capture loop the probe does not run on a prepareCaptureThread
-// goroutine — newPlatformCapturer releases its OS-thread lock once initDXGI
-// succeeds, so Go may have migrated StartSession onto a thread that is not on
-// the input desktop. Second, switchThreadToInputDesktop deliberately leaves its
-// HDESK open (closing it would detach the thread), so calling it per attempt
-// would leak one desktop handle per attempt.
+// goroutine — newPlatformCapturer moves its thread back off the input desktop
+// and releases its OS-thread lock once initDXGI returns, so StartSession may be
+// on a thread that is not on the input desktop. Second,
+// switchThreadToInputDesktop leaves its HDESK open (CloseDesktop refuses the
+// thread's own desktop), so calling it per attempt would leak one desktop
+// handle per attempt.
 func newProbeRepainter() (repaint func(), release func()) {
 	runtime.LockOSThread()
 	switchThreadToInputDesktop()

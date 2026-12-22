@@ -25,6 +25,7 @@
  */
 
 import { and, arrayContains, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import type { ContactCreatedVia } from '@breeze/shared';
 import { contacts, type Contact } from '../../db/schema/contacts';
 import { sites } from '../../db/schema/orgs';
 import { pgErrorCode } from '../../utils/pgErrors';
@@ -36,10 +37,15 @@ import {
   replaceSiteContact,
   type ContactExecutor,
 } from './compat';
-import { CONTACT_ROLES, type ContactRole } from './types';
+import { CONTACT_ROLES, LOGIN_SELF_PROVISIONED_ADDRESS, type ContactRole } from './types';
 import { syncLegacyContactRoles } from './responsibilities';
 import { recordDestinationChangeWithExecutor } from '../callerVerification/destinations';
 import type { DestinationSource } from '../callerVerification/types';
+import {
+  guardContactAddressChange,
+  guardContactSeriesRecipientGrowth,
+  type ReportRecipientAuthority,
+} from './reportRecipientAddress';
 
 export type { ContactExecutor } from './compat';
 
@@ -52,6 +58,22 @@ export interface ContactActor {
    * MUST say so — only human-sourced destinations can ever establish.
    */
   destinationSource?: DestinationSource;
+  /**
+   * The person behind the write, for the scheduled-report recipient rule
+   * (`reportRecipientAddress.ts`). Without it, the address of a contact who
+   * receives a scheduled report cannot be changed.
+   */
+  reportRecipientAuthority?: ReportRecipientAuthority;
+  /**
+   * Set ONLY by sign-in provisioning that links a portal login to the contact
+   * at the login's own verified address with no staff member behind it (a
+   * first sign-in or self-registration, or the organization's identity
+   * provider provisioning the person). The `portal` role that link adds is
+   * then not held to the scheduled-report recipient rule; nothing else is
+   * exempt (see `guardContactSeriesRecipientGrowth`). An absent authority
+   * never means allowed.
+   */
+  seriesRecipientGrowth?: typeof LOGIN_SELF_PROVISIONED_ADDRESS;
 }
 
 export interface ContactListFilters {
@@ -83,9 +105,11 @@ export interface CreateContactInput {
   roles?: string[];
   isPrimary?: boolean;
   notes?: string | null;
+  /** Where the contact came from. Required: the DB default ('unknown') exists only for old processes mid-deploy. */
+  createdVia: ContactCreatedVia;
 }
 
-export type UpdateContactInput = Partial<Omit<CreateContactInput, 'orgId'>>;
+export type UpdateContactInput = Partial<Omit<CreateContactInput, 'orgId' | 'createdVia'>>;
 
 export type ContactValidationCode = 'no-identifier' | 'invalid-role' | 'site-not-in-org';
 
@@ -110,6 +134,11 @@ const contactColumns = () => ({
   roles: contacts.roles,
   isPrimary: contacts.isPrimary,
   notes: contacts.notes,
+  // W03 (#4176): how the contact was created and whether staff confirmed it
+  // as a ticket requester; the contacts card flags unconfirmed ones.
+  createdVia: contacts.createdVia,
+  requesterConfirmedBy: contacts.requesterConfirmedBy,
+  requesterConfirmedAt: contacts.requesterConfirmedAt,
   createdAt: contacts.createdAt,
   updatedAt: contacts.updatedAt,
 });
@@ -118,6 +147,7 @@ export type ContactRecord = Pick<
   Contact,
   'id' | 'orgId' | 'siteId' | 'name' | 'email' | 'phone' | 'mobile'
   | 'title' | 'roles' | 'isPrimary' | 'notes' | 'createdAt' | 'updatedAt'
+  | 'createdVia' | 'requesterConfirmedBy' | 'requesterConfirmedAt'
 >;
 
 function clean(value: string | null | undefined): string | null {
@@ -330,7 +360,7 @@ async function reprojectSiteContact(
     ? { name: primary.name, email: primary.email, phone: primary.phone }
     : null;
 
-  await replaceSiteContact(exec, orgId, siteId, blob, actorId);
+  await replaceSiteContact(exec, orgId, siteId, blob, 'staff', actorId);
 }
 
 function contactListWhere(orgId: string, filters: ContactListFilters): SQL {
@@ -533,6 +563,19 @@ export async function createContact(
   if (isPrimary || billing) {
     await lockProjectionScopes(exec, input.orgId, isPrimary && siteId !== null ? [siteId] : []);
   }
+
+  // A report series rule mails the org's primary contact and org-level role
+  // holders: a new contact it names is a new recipient of its reports, so it
+  // is checked before the first write. After the parent locks, as in
+  // updateContact, so both take the organization before any report row.
+  await guardContactSeriesRecipientGrowth(exec, {
+    orgId: input.orgId,
+    contactId: null,
+    planned: { siteId, isPrimary, roles: roles ?? [], email: fields.email },
+    authority: actor.reportRecipientAuthority,
+    selfProvisionedAddress: actor.seriesRecipientGrowth === LOGIN_SELF_PROVISIONED_ADDRESS,
+  });
+
   if (isPrimary) ({ demotedBillingContact } = await demoteScopePrimary(exec, input.orgId, siteId));
 
   const [created] = await exec
@@ -546,6 +589,7 @@ export async function createContact(
       isPrimary,
       notes: clean(input.notes),
       createdBy: actor.userId,
+      createdVia: input.createdVia,
     })
     .returning(contactColumns());
 
@@ -597,12 +641,17 @@ export async function updateContact(
 
   // Everything above derives from `existing`, which `getContact` read WITHOUT a
   // lock. `current` is that same reading once it has been confirmed under one.
-  let current: Pick<ContactRecord, 'isPrimary' | 'siteId' | 'roles'> = existing;
+  let current: Pick<ContactRecord, 'isPrimary' | 'siteId' | 'roles' | 'email'> = existing;
 
   // The organization (whenever the row is or becomes org-level — its billing
   // role decides organizations.billing_contact) plus every site that can lose
   // or gain a primary: EXACTLY the set of parents the re-projection may write.
-  if (initialScopes.orgLevel || siteScopes.size > 0) {
+  // An edit of the primary flag, roles or site is also read under the
+  // organization lock even for a site-pinned row: the series-recipient check
+  // below decides on the row's pin, which a concurrent edit (an un-pin takes
+  // the same lock) may have changed since the unlocked read.
+  const membershipMayChange = patch.isPrimary !== undefined || patch.roles !== undefined || patch.siteId !== undefined;
+  if (initialScopes.orgLevel || siteScopes.size > 0 || membershipMayChange) {
     await lockProjectionScopes(exec, orgId, [...siteScopes]);
 
     // Re-read the target under those locks, and only then act. Without this,
@@ -617,7 +666,7 @@ export async function updateContact(
     // contact is decided by the LOCKED row, never by the unlocked one — a
     // concurrent writer may have granted or removed the billing role since.
     const [locked] = await exec
-      .select({ isPrimary: contacts.isPrimary, siteId: contacts.siteId, roles: contacts.roles })
+      .select({ isPrimary: contacts.isPrimary, siteId: contacts.siteId, roles: contacts.roles, email: contacts.email })
       .from(contacts)
       .where(and(eq(contacts.id, contactId), eq(contacts.orgId, orgId)))
       .limit(1)
@@ -645,6 +694,37 @@ export async function updateContact(
     }
   }
 
+  // The primary flag, roles and site are what a series report rule names a
+  // contact by: a change to any of them can add this contact to a report.
+  // Checked against the locked row, and first: this check writes nothing,
+  // while the address check below re-stamps reports, so a refusal here must
+  // come before it.
+  const rolesMayChange = patch.roles !== undefined || patch.siteId !== undefined;
+  if (patch.isPrimary !== undefined || rolesMayChange) {
+    await guardContactSeriesRecipientGrowth(exec, {
+      orgId,
+      contactId,
+      planned: {
+        siteId: nextSiteId,
+        isPrimary: nextIsPrimary,
+        // What syncLegacyContactRoles below is handed: the guard works out from
+        // the stored assignments which of these it adds at Organization scope.
+        roles: rolesMayChange ? (roles ?? current.roles ?? []) : null,
+        previousSiteId: current.siteId,
+        email: patch.email === undefined ? current.email : fields.email,
+      },
+      authority: actor.reportRecipientAuthority,
+      selfProvisionedAddress: actor.seriesRecipientGrowth === LOGIN_SELF_PROVISIONED_ADDRESS,
+    });
+  }
+
+  // The address is where any scheduled report this contact receives goes:
+  // checked (and those reports re-stamped) before the first write below.
+  if (patch.email !== undefined) {
+    await guardContactAddressChange(exec, {
+      orgId, contactId, nextEmail: fields.email, authority: actor.reportRecipientAuthority,
+    });
+  }
   // Demote the incumbent whenever this row is claiming a primary slot it does
   // not already hold — a scope move counts, even with is_primary unchanged.
   // A column written before it carried `contactId` finds its contact by email,

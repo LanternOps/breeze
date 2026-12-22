@@ -65,8 +65,14 @@ import {
   updateConfigPolicy,
   deleteConfigPolicy,
   PartnerWideWriteDeniedError,
+  PamLinkWriteError,
+  removeFeatureLink,
 } from './configurationPolicy';
 import { db } from '../db';
+
+/** The authority of a caller holding pam.manage_policy with MFA. */
+const PAM_AUTHORITY = { scriptsExecute: false, pamManagePolicy: true, mfaSatisfied: true, canAccessOrg: () => true };
+const PAM_AUTHORIZED = { codeAuthority: PAM_AUTHORITY } as const;
 import {
   configPolicyFeatureLinks,
 } from '../db/schema';
@@ -84,7 +90,8 @@ function selectLimitRows(rows: unknown[]) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
   chain.where = vi.fn(() => chain);
-  chain.limit = vi.fn(() => Promise.resolve(rows));
+  // updateFeatureLink reads its link with .limit(1).for('update').
+  chain.limit = vi.fn(() => Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) }));
   return chain;
 }
 
@@ -249,6 +256,29 @@ describe('patch feature link writes strip retired approval keys (#8188)', () => 
     for (const key of RETIRED_APPROVAL_KEYS) expect(inline).not.toHaveProperty(key);
   });
 
+  it('reads the link under a row lock and hands that row to the caller as the previous state', async () => {
+    const stored = { id: 'link-1', configPolicyId: 'policy-1', featureType: 'patch', featurePolicyId: null, inlineSettings: PATCH_INPUT };
+    const lockFor = vi.fn(() => Promise.resolve([stored]));
+    const chain: any = {};
+    // The link row; no normalized patch settings row, so the mirror is what applied.
+    let table: unknown;
+    chain.from = vi.fn((t: unknown) => { table = t; return chain; });
+    chain.where = vi.fn(() => chain);
+    chain.limit = vi.fn(() => {
+      const rows = table === configPolicyFeatureLinks ? [stored] : [];
+      return Object.assign(Promise.resolve(rows), { for: lockFor });
+    });
+    const tx = txWithStoredPatchLink(PATCH_INPUT);
+    tx.select = vi.fn(() => chain);
+    const onLockedPrevious = vi.fn();
+
+    await updateFeatureLink('link-1', { inlineSettings: { ...PATCH_INPUT, scheduleTime: '05:00' } }, 'policy-1', undefined, undefined, { onLockedPrevious });
+
+    expect(lockFor).toHaveBeenCalledWith('update');
+    expect(onLockedPrevious).toHaveBeenCalledTimes(1);
+    expect(onLockedPrevious).toHaveBeenCalledWith(stored);
+  });
+
   it('addFeatureLink saves a payload with the retired keys and strips them', async () => {
     let storedJsonb: any;
     let rowValues: any;
@@ -294,7 +324,7 @@ describe('patch feature link writes strip retired approval keys (#8188)', () => 
       insert: vi.fn(() => ({ values: vi.fn(() => Promise.resolve([])) })),
     };
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
-    await expect(updateFeatureLink('link-pam', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1'))
+    await expect(updateFeatureLink('link-pam', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1', undefined, undefined, PAM_AUTHORIZED))
       .resolves.not.toBeNull();
   });
 });
@@ -449,14 +479,14 @@ describe('addFeatureLink — pam inlineSettings service-layer validation', () =>
   it('throws ZodError before entering the transaction when uacInterceptionEnabled is string "false"', async () => {
     // transaction should never be called — validation is pre-transaction
     await expect(
-      addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: 'false' })
+      addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: 'false' }, undefined, undefined, PAM_AUTHORIZED)
     ).rejects.toThrow();
     expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
   });
 
   it('throws ZodError for unknown extra key on pam inlineSettings', async () => {
     await expect(
-      addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: true, rogue: 'x' })
+      addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: true, rogue: 'x' }, undefined, undefined, PAM_AUTHORIZED)
     ).rejects.toThrow();
     expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
   });
@@ -477,7 +507,7 @@ describe('addFeatureLink — pam inlineSettings service-layer validation', () =>
     };
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
 
-    const link = await addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: false });
+    const link = await addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: false }, undefined, undefined, PAM_AUTHORIZED);
     expect(link).toBeDefined();
     expect(vi.mocked(db.transaction)).toHaveBeenCalledOnce();
   });
@@ -498,7 +528,7 @@ describe('addFeatureLink — pam inlineSettings service-layer validation', () =>
     };
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
 
-    const link = await addFeatureLink('policy-1', 'pam', null, {});
+    const link = await addFeatureLink('policy-1', 'pam', null, {}, undefined, undefined, PAM_AUTHORIZED);
     expect(link).toBeDefined();
   });
 
@@ -519,8 +549,8 @@ describe('addFeatureLink — pam inlineSettings service-layer validation', () =>
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
 
     // Should not throw — pam validation is skipped for null/undefined inlineSettings
-    await expect(addFeatureLink('policy-1', 'pam', null, null)).resolves.toBeDefined();
-    await expect(addFeatureLink('policy-1', 'pam', null, undefined)).resolves.toBeDefined();
+    await expect(addFeatureLink('policy-1', 'pam', null, null, undefined, undefined, PAM_AUTHORIZED)).resolves.toBeDefined();
+    await expect(addFeatureLink('policy-1', 'pam', null, undefined, undefined, undefined, PAM_AUTHORIZED)).resolves.toBeDefined();
   });
 });
 
@@ -555,28 +585,147 @@ describe('updateFeatureLink — pam inlineSettings service-layer validation', ()
   it('throws ZodError when updating pam link with uacInterceptionEnabled as string "false"', async () => {
     makeTxWithExistingPamLink();
     await expect(
-      updateFeatureLink('link-pam', { inlineSettings: { uacInterceptionEnabled: 'false' } }, 'policy-1')
+      updateFeatureLink('link-pam', { inlineSettings: { uacInterceptionEnabled: 'false' } }, 'policy-1', undefined, undefined, PAM_AUTHORIZED)
     ).rejects.toThrow();
   });
 
   it('throws ZodError when updating pam link with unknown extra key', async () => {
     makeTxWithExistingPamLink();
     await expect(
-      updateFeatureLink('link-pam', { inlineSettings: { rogue: true } }, 'policy-1')
+      updateFeatureLink('link-pam', { inlineSettings: { rogue: true } }, 'policy-1', undefined, undefined, PAM_AUTHORIZED)
     ).rejects.toThrow();
   });
 
   it('succeeds when updating pam link with valid inlineSettings { uacInterceptionEnabled: false }', async () => {
     makeTxWithExistingPamLink();
-    const result = await updateFeatureLink('link-pam', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1');
+    const result = await updateFeatureLink('link-pam', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1', undefined, undefined, PAM_AUTHORIZED);
     expect(result).not.toBeNull();
   });
 
   it('succeeds when updating pam link with inlineSettings: null (clear settings)', async () => {
     makeTxWithExistingPamLink();
     // null inlineSettings means "clear" — pam validation is skipped
-    const result = await updateFeatureLink('link-pam', { inlineSettings: null }, 'policy-1');
+    const result = await updateFeatureLink('link-pam', { inlineSettings: null }, 'policy-1', undefined, undefined, PAM_AUTHORIZED);
     expect(result).not.toBeNull();
+  });
+});
+
+// ============================================================
+// pam link writes: service backstop for the caller's pam.manage_policy
+// ============================================================
+
+describe('pam link writes need a caller that checked pam.manage_policy (service backstop)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function insertTx(row: Record<string, unknown>) {
+    const tx = {
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({ onConflictDoNothing: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([row])) })) })),
+      })),
+    };
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+    return tx;
+  }
+
+  function existingLinkTx(featureType: string) {
+    const existing = { id: 'link-1', configPolicyId: 'policy-1', featureType, featurePolicyId: null, inlineSettings: {} };
+    const chain: any = {};
+    chain.from = vi.fn(() => chain);
+    chain.where = vi.fn(() => chain);
+    chain.limit = vi.fn(() => Object.assign(Promise.resolve([existing]), { for: vi.fn(() => Promise.resolve([existing])) }));
+    chain.for = vi.fn(() => Promise.resolve([existing]));
+    const tx: any = {
+      select: vi.fn(() => chain),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([existing])) })) })) })),
+      delete: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([existing])) })) })),
+      insert: vi.fn(() => ({ values: vi.fn(() => Promise.resolve([])) })),
+    };
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+    return tx;
+  }
+
+  it('addFeatureLink refuses a pam link from a caller that did not check, and writes nothing', async () => {
+    const tx = insertTx({ id: 'link-1', featureType: 'pam' });
+    const err = await addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(PamLinkWriteError);
+    expect(err).toMatchObject({ status: 403, body: { code: 'PAM_MANAGE_POLICY_REQUIRED' } });
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('addFeatureLink writes a pam link for a caller that checked', async () => {
+    const tx = insertTx({ id: 'link-1', featureType: 'pam' });
+    await expect(addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: true }, undefined, undefined, PAM_AUTHORIZED))
+      .resolves.toMatchObject({ id: 'link-1' });
+    expect(tx.insert).toHaveBeenCalledTimes(1);
+  });
+
+  it('updateFeatureLink refuses a pam link change from a caller that did not check; with the check it writes', async () => {
+    let tx = existingLinkTx('pam');
+    await expect(updateFeatureLink('link-1', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1'))
+      .rejects.toBeInstanceOf(PamLinkWriteError);
+    expect(tx.update).not.toHaveBeenCalled();
+    tx = existingLinkTx('pam');
+    await expect(updateFeatureLink('link-1', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1', undefined, undefined, PAM_AUTHORIZED))
+      .resolves.not.toBeNull();
+    expect(tx.update).toHaveBeenCalled();
+  });
+
+  it('removeFeatureLink refuses a pam link removal from a caller that did not check; with the check it removes', async () => {
+    let tx = existingLinkTx('pam');
+    await expect(removeFeatureLink('link-1', 'policy-1')).rejects.toBeInstanceOf(PamLinkWriteError);
+    expect(tx.delete).not.toHaveBeenCalled();
+    tx = existingLinkTx('pam');
+    // The locked read returns the link; every later read (monitoring settings,
+    // retired history, the inherited-code check) finds nothing.
+    tx.select = vi.fn(() => {
+      const chain: any = {};
+      for (const k of ['from', 'where', 'innerJoin', 'leftJoin', 'orderBy', 'limit']) chain[k] = vi.fn(() => chain);
+      chain.for = vi.fn(() => Promise.resolve([{ id: 'link-1', configPolicyId: 'policy-1', featureType: 'pam', featurePolicyId: null, inlineSettings: {} }]));
+      chain.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve([]).then(res, rej);
+      return chain;
+    });
+    await expect(removeFeatureLink('link-1', 'policy-1', PAM_AUTHORIZED)).resolves.toMatchObject({ featureType: 'pam', kept: false });
+    expect(tx.delete).toHaveBeenCalled();
+  });
+
+  // The service judges the caller's authority itself: a caller that reaches it
+  // without passing the route's gate (or says "checked" without proof) is refused.
+  const NO_PAM = { codeAuthority: { ...PAM_AUTHORITY, pamManagePolicy: false } };
+  const NO_MFA = { codeAuthority: { ...PAM_AUTHORITY, mfaSatisfied: false } };
+  const PLAIN_FLAG = { pamManagePolicyAuthorized: true } as any;
+
+  it('addFeatureLink refuses a caller whose authority lacks pam.manage_policy or MFA, and a bare "checked" flag', async () => {
+    const tx = insertTx({ id: 'link-1', featureType: 'pam' });
+    for (const [options, code] of [[NO_PAM, 'PAM_MANAGE_POLICY_REQUIRED'], [NO_MFA, 'MFA_REQUIRED'], [PLAIN_FLAG, 'PAM_MANAGE_POLICY_REQUIRED']] as const) {
+      await expect(addFeatureLink('policy-1', 'pam', null, { uacInterceptionEnabled: true }, undefined, undefined, options as any))
+        .rejects.toMatchObject({ status: 403, body: { code } });
+    }
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it('updateFeatureLink refuses a caller whose authority lacks pam.manage_policy or MFA, and a bare "checked" flag', async () => {
+    for (const [options, code] of [[NO_PAM, 'PAM_MANAGE_POLICY_REQUIRED'], [NO_MFA, 'MFA_REQUIRED'], [PLAIN_FLAG, 'PAM_MANAGE_POLICY_REQUIRED']] as const) {
+      const tx = existingLinkTx('pam');
+      await expect(updateFeatureLink('link-1', { inlineSettings: { uacInterceptionEnabled: false } }, 'policy-1', undefined, undefined, options as any))
+        .rejects.toMatchObject({ status: 403, body: { code } });
+      expect(tx.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('removeFeatureLink refuses a caller whose authority lacks pam.manage_policy or MFA, and a bare "checked" flag', async () => {
+    for (const [options, code] of [[NO_PAM, 'PAM_MANAGE_POLICY_REQUIRED'], [NO_MFA, 'MFA_REQUIRED'], [PLAIN_FLAG, 'PAM_MANAGE_POLICY_REQUIRED']] as const) {
+      const tx = existingLinkTx('pam');
+      await expect(removeFeatureLink('link-1', 'policy-1', options as any)).rejects.toMatchObject({ status: 403, body: { code } });
+      expect(tx.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a write of another feature type needs no such check', async () => {
+    const tx = insertTx({ id: 'link-2', featureType: 'device_lifecycle' });
+    await expect(addFeatureLink('policy-1', 'device_lifecycle', null, {})).resolves.toMatchObject({ id: 'link-2' });
+    expect(tx.insert).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -776,7 +925,12 @@ describe('updateConfigPolicy / deleteConfigPolicy — partner-wide administratio
   });
 
   it('deleteConfigPolicy proceeds for a partner-wide policy with orgAccess=all', async () => {
-    mockSelectExisting(PARTNER_WIDE_ROW);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectLimitRows([PARTNER_WIDE_ROW]) as never) // the policy
+      .mockReturnValueOnce(selectLimitRows([]) as never) // its children
+      .mockReturnValueOnce(selectLimitRows([]) as never) // no pam link of its own
+      .mockReturnValueOnce(selectLimitRows([{ parentPolicyId: null }]) as never) // and no parent
+      .mockReturnValueOnce(selectLimitRows([]) as never); // the code handoff check: not active, hands nothing over
     mockDeleteReturning(PARTNER_WIDE_ROW);
     const deleted = await deleteConfigPolicy('policy-1', partnerAuth('all'));
     expect(deleted?.id).toBe('policy-1');
@@ -921,6 +1075,12 @@ describe('assignPolicy — duplicate assignment returns null instead of throwing
   });
 
   it('returns null when onConflictDoNothing suppresses a duplicate (config_assignments_unique)', async () => {
+    // The policy carries no code, so the in-effect check reads nothing further;
+    // nor PAM settings (no link of its own, no parent).
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })) } as any)
+      .mockReturnValueOnce(selectLimitRows([]) as never)
+      .mockReturnValueOnce(selectLimitRows([{ parentPolicyId: null }]) as never);
     vi.mocked(db.insert).mockReturnValue({
       values: vi.fn(() => ({
         onConflictDoNothing: vi.fn(() => ({
@@ -1067,6 +1227,9 @@ describe('remote_access feature link — legacy capability JSONB (#2320)', () =>
     expect(normalizedRowValues.featureLinkId).toBe('link-ra');
     expect(normalizedRowValues.sessionPromptMode).toBe('consent');
     expect(normalizedRowValues.webrtcDesktop).toBeUndefined();
+    // Not given: a signed-in user who does not answer the consent prompt blocks
+    // the session by default; proceeding is an explicit choice.
+    expect(normalizedRowValues.consentUnavailableBehavior).toBe('block');
   });
 
   it('addFeatureLink rejects invalid capability values at the service layer (AI tool path)', async () => {
@@ -1184,6 +1347,126 @@ describe('remote_access updateFeatureLink — merge semantics (partial updates c
     // #10190 W06: an explicit OFF survives an unrelated update (merge semantics).
     expect(captured.normalizedRowValues.allowUserEndSession).toBe(false);
   });
+
+  it('an update that omits the no-answer behaviour keeps the stored value, even when only the settings row holds it', async () => {
+    // A link written before the default changed: its JSONB mirror carries no
+    // consent keys, and its settings row holds 'proceed' from the old default.
+    // An unrelated edit must not rewrite that stored choice to the new default.
+    const { tx, captured } = buildUpdateTx({ webrtcDesktop: true, vncRelay: true });
+    tx.select = vi.fn()
+      .mockReturnValueOnce(selectLimitRows([
+        { id: 'link-ra', configPolicyId: 'policy-1', featureType: 'remote_access', featurePolicyId: null, inlineSettings: { webrtcDesktop: true, vncRelay: true } },
+      ]))
+      .mockReturnValueOnce(selectLimitRows([
+        {
+          sessionPromptMode: 'consent',
+          consentUnavailableBehavior: 'proceed',
+          notifyOnSessionEnd: true,
+          showActiveIndicator: true,
+          technicianIdentityLevel: 'name',
+          allowUserEndSession: true,
+        },
+      ]))
+      .mockImplementation(() => selectLimitRows([]));
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+    await updateFeatureLink('link-ra', { inlineSettings: { vncRelay: false } }, 'policy-1');
+
+    expect(captured.normalizedRowValues.consentUnavailableBehavior).toBe('proceed');
+    expect(captured.normalizedRowValues.sessionPromptMode).toBe('consent');
+    expect(captured.normalizedRowValues.technicianIdentityLevel).toBe('name');
+    expect(captured.setValues.inlineSettings.vncRelay).toBe(false);
+  });
+
+  it('an edit that leaves the no-answer behaviour alone keeps it out of the mirror when the mirror never carried it', async () => {
+    // The settings row holds a value no request named; the mirror keeps saying
+    // so, and the row keeps the value.
+    const { tx, captured } = buildUpdateTx({ webrtcDesktop: true });
+    tx.select = vi.fn()
+      .mockReturnValueOnce(selectLimitRows([
+        { id: 'link-ra', configPolicyId: 'policy-1', featureType: 'remote_access', featurePolicyId: null, inlineSettings: { webrtcDesktop: true } },
+      ]))
+      .mockReturnValueOnce(selectLimitRows([
+        {
+          sessionPromptMode: 'consent',
+          consentUnavailableBehavior: 'proceed',
+          notifyOnSessionEnd: true,
+          showActiveIndicator: true,
+          technicianIdentityLevel: 'name',
+          allowUserEndSession: true,
+        },
+      ]))
+      .mockImplementation(() => selectLimitRows([]));
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+    await updateFeatureLink('link-ra', { inlineSettings: { vncRelay: false } }, 'policy-1');
+
+    expect(captured.setValues.inlineSettings).not.toHaveProperty('consentUnavailableBehavior');
+    expect(captured.setValues.inlineSettings).toMatchObject({ vncRelay: false, sessionPromptMode: 'consent' });
+    expect(captured.normalizedRowValues.consentUnavailableBehavior).toBe('proceed');
+  });
+
+  it('an edit that leaves the no-answer behaviour alone keeps it in the mirror when the mirror carried it', async () => {
+    const { tx, captured } = buildUpdateTx({ webrtcDesktop: true, consentUnavailableBehavior: 'proceed' });
+    tx.select = vi.fn()
+      .mockReturnValueOnce(selectLimitRows([
+        {
+          id: 'link-ra', configPolicyId: 'policy-1', featureType: 'remote_access', featurePolicyId: null,
+          inlineSettings: { webrtcDesktop: true, consentUnavailableBehavior: 'proceed' },
+        },
+      ]))
+      .mockReturnValueOnce(selectLimitRows([
+        {
+          sessionPromptMode: 'consent',
+          consentUnavailableBehavior: 'proceed',
+          notifyOnSessionEnd: true,
+          showActiveIndicator: true,
+          technicianIdentityLevel: 'name',
+          allowUserEndSession: true,
+        },
+      ]))
+      .mockImplementation(() => selectLimitRows([]));
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+    await updateFeatureLink('link-ra', { inlineSettings: { vncRelay: false } }, 'policy-1');
+
+    expect(captured.setValues.inlineSettings.consentUnavailableBehavior).toBe('proceed');
+    expect(captured.normalizedRowValues.consentUnavailableBehavior).toBe('proceed');
+  });
+
+  for (const [stored, incoming] of [['proceed', 'block'], ['block', 'proceed']] as const) {
+    it(`an edit that sets the no-answer behaviour to '${incoming}' wins over a stored '${stored}' in the settings row`, async () => {
+      const { tx, captured } = buildUpdateTx({ webrtcDesktop: true });
+      tx.select = vi.fn()
+        .mockReturnValueOnce(selectLimitRows([
+          { id: 'link-ra', configPolicyId: 'policy-1', featureType: 'remote_access', featurePolicyId: null, inlineSettings: { webrtcDesktop: true } },
+        ]))
+        .mockReturnValueOnce(selectLimitRows([
+          {
+            sessionPromptMode: 'notify',
+            consentUnavailableBehavior: stored,
+            notifyOnSessionEnd: true,
+            showActiveIndicator: true,
+            technicianIdentityLevel: 'name',
+            allowUserEndSession: true,
+          },
+        ]))
+        .mockImplementation(() => selectLimitRows([]));
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+      await updateFeatureLink(
+        'link-ra',
+        { inlineSettings: { sessionPromptMode: 'consent', consentUnavailableBehavior: incoming } },
+        'policy-1'
+      );
+
+      expect(captured.normalizedRowValues.consentUnavailableBehavior).toBe(incoming);
+      expect(captured.normalizedRowValues.sessionPromptMode).toBe('consent');
+      expect(captured.setValues.inlineSettings.consentUnavailableBehavior).toBe(incoming);
+      // A field the edit does not name keeps the row's value.
+      expect(captured.normalizedRowValues.technicianIdentityLevel).toBe('name');
+    });
+  }
 
   it('a consent-only update preserves the stored capability settings (no fail-open re-enable)', async () => {
     const { tx, captured } = buildUpdateTx({ ...STORED_MIXED, webrtcDesktop: false, enableProxy: false });

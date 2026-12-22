@@ -51,8 +51,11 @@ const { rateMock, slotMock, releaseMock } = vi.hoisted(() => {
   };
 });
 vi.mock('../services/tunnelHttpBudget', () => ({ checkTunnelHttpRate: rateMock, acquireTunnelHttpSlot: slotMock }));
-const { metricMock } = vi.hoisted(() => ({ metricMock: vi.fn() }));
-vi.mock('../services/tunnelHttpMetrics', () => ({ recordTunnelHttpOutcome: metricMock }));
+const { metricMock, oversizeMetricMock } = vi.hoisted(() => ({ metricMock: vi.fn(), oversizeMetricMock: vi.fn() }));
+vi.mock('../services/tunnelHttpMetrics', () => ({
+  recordTunnelHttpOutcome: metricMock,
+  recordTunnelRewriteOversize: oversizeMetricMock,
+}));
 
 import { TUNNEL_COOKIE_BLOCKED_MESSAGE_TYPE, tunnelHostRoutes } from './tunnelHost';
 import { __resetTunnelOriginConfigForTests } from '../config/tunnelOrigin';
@@ -111,6 +114,7 @@ beforeEach(() => {
   slotMock.mockResolvedValue({ ok: true, release: releaseMock });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.TUNNEL_ORIGIN_TEMPLATE;
   delete process.env.TUNNEL_FRAME_ANCESTOR;
   __resetTunnelOriginConfigForTests();
@@ -179,6 +183,17 @@ describe('/__bz/enter', () => {
     expect(metricMock).toHaveBeenCalledWith('host', 'auth_failed');
   });
 
+  it('answers 503, never 401, when the owner of the ticket cannot prove itself yet; a wrong owner stays 401', async () => {
+    consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason: 'owner_unavailable' });
+    expect((await req('/__bz/enter?t=TKT')).status).toBe(503);
+    expect(metricMock).toHaveBeenCalledWith('host', 'owner_unavailable');
+    expect(metricMock).not.toHaveBeenCalledWith('host', 'auth_failed');
+    for (const reason of ['owner_mismatch', 'generation_mismatch', 'not_sole_instance']) {
+      consumeWsTicketMock.mockResolvedValueOnce({ ok: false, reason });
+      expect((await req('/__bz/enter?t=TKT')).status, reason).toBe(401);
+    }
+  });
+
   it('does not reopen a closed session (exchange after or racing Close)', async () => {
     joinRow = row('disconnected');
     ticketOk();
@@ -238,6 +253,32 @@ describe('/__bz/enter', () => {
     expect((await req('/__bz/enter?t=TKT', { headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'image' } })).status).toBe(403);
     expect((await req('/__bz/enter?t=TKT', { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
     expect(consumeWsTicketMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('a tunnel host with a slot (#13656 W3a2)', () => {
+  const SLOT_HOST = HOST.replace(TUNNEL_ID, `${TUNNEL_ID}--api-2`);
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  const ping = (headers: Record<string, string>) => req('/__bz/ping', { host: SLOT_HOST, headers });
+
+  it('is this tunnel, at its own origin: the plain host is foreign to it', async () => {
+    const cookie = await enter();
+    expect((await ping({ cookie, origin: `https://${SLOT_HOST}` })).status).toBe(204);
+    expect((await ping({ cookie, origin: `https://${HOST}` })).status).toBe(403);
+  });
+
+  it('is refused when the proxy sent it to another slot, with the ticket unspent', async () => {
+    const enterThere = { host: SLOT_HOST, headers: { 'x-breeze-api-slot': 'api-1' } };
+    expect((await req('/__bz/enter?t=TKT', enterThere)).status).toBe(409);
+    expect(consumeWsTicketMock).not.toHaveBeenCalled();
+  });
+
+  it('is not a tunnel host when no slot is configured', async () => {
+    vi.stubEnv('BREEZE_API_SLOTS', '');
+    expect((await ping({})).status).toBe(404);
   });
 });
 
@@ -461,6 +502,50 @@ describe('proxied requests', () => {
     expect(html).toContain('href="/a"');
     expect(html).toContain('href="b"');
     expect(html).not.toContain('<base');
+  });
+
+  it('passes an oversized HTML body through unrewritten with a status header', async () => {
+    vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', String(64 * 1024));
+    const cookie = await enter();
+    const page = '<html><head></head><body><a href="http://192.168.1.50/a">x</a></body></html>' + ' '.repeat(70 * 1024);
+    sendCommandMock.mockResolvedValueOnce(agentOk({
+      headers: { 'content-type': ['text/html'], 'x-breeze-tunnel-rewrite': ['device'] }, body: page,
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await req('/', sameOrigin(cookie));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(page);
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBe('skipped; reason=size');
+    expect(oversizeMetricMock).toHaveBeenCalledWith('host', 'passthrough');
+    expect(metricMock).toHaveBeenCalledWith('host', 'proxied');
+    expectBaseHeaders(res);
+    warn.mockRestore();
+  });
+
+  it('refuses an oversized HTML body with 502 when configured to', async () => {
+    vi.stubEnv('TUNNEL_REWRITE_MAX_BYTES', String(64 * 1024));
+    vi.stubEnv('TUNNEL_REWRITE_OVERSIZE', 'refuse');
+    const cookie = await enter();
+    sendCommandMock.mockResolvedValueOnce(agentOk({
+      headers: { 'content-type': ['text/html'] }, body: '<html></html>' + ' '.repeat(70 * 1024),
+    }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await req('/', sameOrigin(cookie));
+    expect(res.status).toBe(502);
+    expect(await res.text()).toMatch(/too large for the network proxy to rewrite/);
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBe('refused; reason=size');
+    expect(oversizeMetricMock).toHaveBeenCalledWith('host', 'refuse');
+    expect(metricMock).toHaveBeenCalledWith('host', 'dispatch_failed');
+    warn.mockRestore();
+  });
+
+  it('drops a device-sent rewrite status header when the body is rewritten', async () => {
+    const cookie = await enter();
+    sendCommandMock.mockResolvedValueOnce(agentOk({
+      headers: { 'content-type': ['text/html'], 'x-breeze-tunnel-rewrite': ['device'] }, body: '<html></html>',
+    }));
+    const res = await req('/', sameOrigin(cookie));
+    expect(res.headers.get('x-breeze-tunnel-rewrite')).toBeNull();
   });
 
   it('passes a bodiless device status (204/304) through without a body', async () => {

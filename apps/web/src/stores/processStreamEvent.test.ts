@@ -32,6 +32,13 @@ describe('W05 events', () => {
     processStreamEvent({ type: 'done' }, h.set, h.get, null);
     expect(h.state.thinking).toBe(false);
   });
+  it('approval_mode_changed: a resumed chat that asks at every step is not shown as paused (#11990)', () => {
+    const h = harness();
+    processStreamEvent({ type: 'approval_mode_changed', mode: 'per_step', paused: true }, h.set, h.get, null);
+    expect(h.state.isPaused).toBe(true);
+    processStreamEvent({ type: 'approval_mode_changed', mode: 'per_step', paused: false }, h.set, h.get, null);
+    expect(h.state).toMatchObject({ approvalMode: 'per_step', isPaused: false });
+  });
   it('turn_model records what ran', () => {
     const h = harness();
     const turnModel = { requestedModel: 'a', requestedDisplayName: 'A', servedModel: 'b', servedDisplayName: 'B', fallbackUsed: true, appliedOptions: {}, fastDowngraded: false };
@@ -213,6 +220,44 @@ describe('approval_required — ticketContext passthrough (#11674)', () => {
       null,
     );
     expect(patch.pendingApproval?.ticketContext).toEqual(ticketContext);
+  });
+});
+
+describe('approval_required: askReason passthrough (#11990)', () => {
+  it.each([[{ code: 'many_devices' as const, count: 12 }], [undefined]])('carries %j into pendingApproval', (askReason) => {
+    const state = makeState();
+    let patch: Partial<StreamableState> = {};
+    processStreamEvent(
+      { type: 'approval_required', executionId: 'e1', toolName: 'run_script', input: {}, description: 'Run', askReason },
+      (fn) => { patch = { ...patch, ...fn({ ...state, ...patch }) }; },
+      () => ({ ...state, ...patch }),
+      null,
+    );
+    expect(patch.pendingApproval).toMatchObject({ executionId: 'e1' });
+    expect(patch.pendingApproval?.askReason).toEqual(askReason);
+  });
+});
+
+describe('approval_required — deviceList passthrough (#14795)', () => {
+  it('carries the named removal devices into pendingApproval so the card can list them', () => {
+    const state = makeState();
+    let patch: Partial<StreamableState> = {};
+    const deviceList = {
+      orgName: 'Acme Dental', total: 2, notViewable: 1, notFound: 0,
+      devices: [{ id: 'd1', displayName: 'Front desk', hostname: 'fd-01' }],
+    };
+    processStreamEvent(
+      {
+        type: 'approval_required', executionId: 'e1', toolName: 'manage_software_inventory',
+        input: { action: 'remove', softwareName: 'Zoom', deviceIds: ['d1', 'd2'] },
+        description: 'Manage software inventory: remove',
+        deviceList,
+      },
+      (fn) => { patch = { ...patch, ...fn({ ...state, ...patch }) }; },
+      () => ({ ...state, ...patch }),
+      null,
+    );
+    expect(patch.pendingApproval?.deviceList).toEqual(deviceList);
   });
 });
 
@@ -411,6 +456,44 @@ describe('plan-mode step sequencing under approval-gated ordering', () => {
       set, get, null,
     );
     expect(patch.activePlan?.currentStepIndex).toBe(0);
+  });
+
+  it('a plan approved elsewhere (Approvals page, mobile) turns its review card into the progress bar on plan_step_start', () => {
+    const steps = makeActivePlan().steps;
+    let state: StreamableState = { ...makeState(), pendingPlan: { planId: 'plan-1', steps } };
+    const set: Parameters<typeof processStreamEvent>[1] = (fn) => { state = { ...state, ...fn(state) }; };
+
+    processStreamEvent(
+      { type: 'plan_step_start', planId: 'plan-1', stepIndex: 0, toolName: 'file_operations' },
+      set, () => state, null,
+    );
+
+    expect(state.pendingPlan).toBeNull();
+    expect(state.activePlan).toMatchObject({ planId: 'plan-1', currentStepIndex: 0, status: 'executing' });
+  });
+
+  it('plan_complete for a plan that never started removes its review card', () => {
+    const steps = makeActivePlan().steps;
+    let state: StreamableState = { ...makeState(), pendingPlan: { planId: 'plan-1', steps } };
+    const set: Parameters<typeof processStreamEvent>[1] = (fn) => { state = { ...state, ...fn(state) }; };
+
+    processStreamEvent({ type: 'plan_complete', planId: 'plan-1', status: 'aborted' }, set, () => state, null);
+
+    expect(state.pendingPlan).toBeNull();
+  });
+
+  it('plan_step_start for another plan leaves a pending review card alone', () => {
+    const steps = makeActivePlan().steps;
+    let state: StreamableState = { ...makeState(), pendingPlan: { planId: 'plan-2', steps } };
+    const set: Parameters<typeof processStreamEvent>[1] = (fn) => { state = { ...state, ...fn(state) }; };
+
+    processStreamEvent(
+      { type: 'plan_step_start', planId: 'plan-1', stepIndex: 0, toolName: 'file_operations' },
+      set, () => state, null,
+    );
+
+    expect(state.pendingPlan?.planId).toBe('plan-2');
+    expect(state.activePlan).toBeNull();
   });
 
   it('plan_step_complete sets step status and advances currentStepIndex to stepIndex + 1', () => {

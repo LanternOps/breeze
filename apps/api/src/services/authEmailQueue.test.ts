@@ -7,7 +7,7 @@ vi.mock('./bullmqQueue', () => ({
   }),
 }));
 
-import { enqueuePasswordResetRequest, AUTH_EMAIL_QUEUE } from './authEmailQueue';
+import { enqueuePasswordResetRequest, enqueueRegistrationVerification, AUTH_EMAIL_QUEUE } from './authEmailQueue';
 
 describe('authEmailQueue', () => {
   it('enqueues an opaque password-reset job carrying only the submitted address', async () => {
@@ -32,5 +32,15 @@ describe('authEmailQueue', () => {
         removeOnFail: { count: 100 },
       },
     });
+  });
+
+  it('a sign-up job carries only the token hash, so its retained copy holds nothing that opens the link', async () => {
+    added.length = 0;
+    const tokenHash = 'b'.repeat(64);
+    await enqueueRegistrationVerification(tokenHash);
+    expect(added).toHaveLength(1);
+    const { name, data } = added[0] as { name: string; data: Record<string, unknown> };
+    expect(name).toBe('registration');
+    expect(data).toEqual({ kind: 'registration', tokenHash });
   });
 });

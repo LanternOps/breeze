@@ -8,7 +8,7 @@ import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { deviceScriptsHref } from '@/lib/deviceScriptsLink';
 import { RunContextSelect, RunContextChip, type RunContextChoice, type RunContextValue } from '../common/RunContext';
-import { fetchLiveSessions, type LiveSession } from '@/services/deviceActions';
+import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '@/services/deviceActions';
 import { usePermissions } from '@/lib/permissions';
 import { OutputSection, CustomFieldWriteSummarySection } from './ExecutionDetails';
 import type { ScriptCustomFieldWriteResult } from './ExecutionHistory';
@@ -265,9 +265,10 @@ export default function ScriptTestRunner({
   // Runtime parameters only (#3409 PR3/PR4c-2). A BOUND parameter is resolved
   // per target device by the server, so a `required` one with no default is not
   // missing anything the author can supply here — and a `tenantSecret` row is
-  // forced `required: true` with a `defaultValue` the shared schema REJECTS, so
-  // gating on the whole list disabled Test Run forever and asked the author for
-  // something the schema forbids.
+  // `required` by default (#12613 made it optional, not unneeded) with a
+  // `defaultValue` the shared schema REJECTS, so gating on the whole list
+  // disabled Test Run forever and asked the author for something the schema
+  // forbids.
   const missingRequiredParams = useMemo(
     () => runtimeParameters(parameters).filter(p => p.required && !p.defaultValue).map(p => p.name),
     [parameters]
@@ -310,7 +311,7 @@ export default function ScriptTestRunner({
     (async () => {
       try {
         const sessions = await fetchLiveSessions(selectedDeviceId);
-        if (!cancelled) setLiveSessions(sessions);
+        if (!cancelled) setLiveSessions(scriptTargetSessions(sessions));
       } catch {
         // A probe failure is not a run failure — offering only "any active
         // session" is a working degrade, and the run itself will report the

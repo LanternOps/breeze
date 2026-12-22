@@ -42,16 +42,19 @@ function project(columns: Record<string, unknown>): Array<Record<string, unknown
   return [out];
 }
 
-vi.mock('../../db', () => ({
-  db: {
-    select: (columns: Record<string, unknown>) => ({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve(project(columns)) }) }),
-    }),
-  },
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  runOutsideDbContext: <T,>(fn: () => T) => fn(),
-}));
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      select: (columns: Record<string, unknown>) => ({
+        from: () => ({ where: () => ({ limit: () => Promise.resolve(project(columns)) }) }),
+      }),
+    },
+    withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    runOutsideDbContext: <T,>(fn: () => T) => fn(),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: [] },
   portalUsers: {

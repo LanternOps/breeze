@@ -259,6 +259,49 @@ describe('auditChainVerify worker', () => {
       expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     });
 
+    it('verifies the chain of rows with no organization after the org chains', async () => {
+      mockOrgs(['org-1']);
+      dbExecuteMock.mockResolvedValueOnce([]); // org-1 clean
+      dbExecuteMock.mockResolvedValueOnce([]); // no-org chain clean
+
+      const stats = await verifyAuditChains();
+
+      expect(dbExecuteMock).toHaveBeenCalledTimes(3);
+      const last = dbExecuteMock.mock.calls[2]![0] as { queryChunks: unknown[] };
+      // The first bound parameter of the verify call is the org id: null
+      // selects the chain of rows with no organization.
+      const params = last.queryChunks.filter(
+        (c) => !(c && typeof c === 'object' && Array.isArray((c as { value?: unknown }).value)),
+      );
+      expect(params[0]).toBeNull();
+      expect(stats.systemChainChecked).toBe(true);
+      expect(stats.systemChainBroken).toBe(false);
+      expect(stats.orgsChecked).toBe(1);
+    });
+
+    it('reports a break in the no-organization chain to Sentry without an org incident', async () => {
+      mockOrgs([]);
+      dbExecuteMock.mockResolvedValueOnce([{ broken_id: 'row-sys', expected: 'e', actual: 'a' }]);
+
+      const stats = await verifyAuditChains();
+
+      expect(stats.systemChainBroken).toBe(true);
+      expect(dbInsertMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+      expect(String((captureExceptionMock.mock.calls[0]![0] as Error).message)).toContain('SYSTEM');
+    });
+
+    it('counts an unreadable verify result as an error, never as an intact chain', async () => {
+      mockOrgs(['org-1']);
+      dbExecuteMock.mockResolvedValueOnce({ rows: [{ broken_id: 'x' }] }); // not a row list
+
+      const stats = await verifyAuditChains();
+
+      expect(stats.orgsChecked).toBe(0);
+      expect(stats.errors).toBe(1);
+      expect(captureExceptionMock).toHaveBeenCalled();
+    });
+
     it('runs the per-org verify outside the long-held enumeration txn', async () => {
       mockOrgs(['org-1']);
       dbExecuteMock.mockResolvedValueOnce([]);

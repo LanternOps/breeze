@@ -198,9 +198,13 @@ describe('software_remediation_requests — RLS + device-move + consume (#3553)'
     // Request carries the device's org (org axis) AND the policy's partner (partner axis).
     const requestId = await seedRequest({ orgId: orgA.id, partnerId: partnerA.id, policyId: policyRow!.id, deviceId: deviceD });
 
-    // Partner A with NO accessible orgs: a successful read can only come through
-    // the breeze_has_partner_access branch, proving the partner axis (not org).
-    const visibleToA = await withDbAccessContext(partnerContext(partnerA.id, []), () =>
+    // The request names org A, so partner A reads it with access to org A...
+    const visibleToA = await withDbAccessContext(partnerContext(partnerA.id, [orgA.id]), () =>
+      db.select({ id: softwareRemediationRequests.id }).from(softwareRemediationRequests).where(eq(softwareRemediationRequests.id, requestId)),
+    );
+    // ...and not through the partner axis alone (a member without org A's
+    // access, or an OAuth client org A has blocked).
+    const visibleToAWithoutOrg = await withDbAccessContext(partnerContext(partnerA.id, []), () =>
       db.select({ id: softwareRemediationRequests.id }).from(softwareRemediationRequests).where(eq(softwareRemediationRequests.id, requestId)),
     );
     // Partner B has no accessible orgs here, so only the PARTNER axis could leak it.
@@ -212,6 +216,7 @@ describe('software_remediation_requests — RLS + device-move + consume (#3553)'
     );
 
     expect(visibleToA.map((r) => r.id)).toContain(requestId);
+    expect(visibleToAWithoutOrg).toHaveLength(0);
     expect(visibleToB).toHaveLength(0);
     expect(consumed.authorized).toBe(true); // device still under partner A
   });

@@ -32,7 +32,7 @@ import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { siteScopeCondition } from './aiToolsSiteScope';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
 import { normalizeSiteAllowlist } from './siteAllowlist';
-import { isHoldingOrg } from './unassignedPool/protectedOrg';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from './unassignedPool/orgType';
 import { describePamRuleTierDrift } from './pamRuleTierDrift';
 import { cleanupPamRuleActuations, pamRuleInsertValues, pamRuleUpdateSet, tierDriftResponse, type PamTx } from './pamPolicyAdmin';
@@ -128,7 +128,10 @@ async function signerGroupInOrg(tx: PamTx | typeof db, groupId: string, orgId: s
 async function writeOrg(auth: AuthContext, orgId: string | undefined, forRead = false): Promise<string | { orgId: string }> {
   const resolved = resolveWritableToolOrgId(auth, orgId, { useWriteDefault: !forRead });
   if (!resolved.orgId) return jsonError(resolved.error ?? 'orgId is required', 'VALIDATION_ERROR');
-  if (await isHoldingOrg(resolved.orgId)) return jsonError(PROTECTED_ORG_ERROR.error, PROTECTED_ORG_ERROR.code);
+  // Neither Breeze-managed org takes a rule write. Reads refuse only the
+  // holding org, as before: the Quick Support org's rules stay readable.
+  const managedOrg = await managedOrgRefusal(resolved.orgId);
+  if (managedOrg && (!forRead || managedOrg === PROTECTED_ORG_ERROR)) return jsonError(managedOrg.error, managedOrg.code);
   return { orgId: resolved.orgId };
 }
 
@@ -276,6 +279,12 @@ async function writes(action: Action, input: Record<string, unknown>, auth: Auth
         const [existing] = await tx.select().from(pamRules).where(eq(pamRules.id, ruleId)).limit(1).for('update');
         if (!existing || !auth.canAccessOrg(existing.orgId)) throw new Refusal(notFound('PAM rule'));
         if (ruleSiteDenied(auth, existing.siteId)) throw new Refusal(notFound('PAM rule'));
+        // Neither Breeze-managed org takes a rule change (route parity). A
+        // delete only removes configuration, so it is not refused.
+        if (action === 'update_rule') {
+          const managedOrg = await managedOrgRefusal(existing.orgId);
+          if (managedOrg) throw new Refusal(jsonError(managedOrg.error, managedOrg.code));
+        }
         const otherAutoApprove = await otherAutoApproveRule(tx, existing.orgId, existing.id);
         const allowed = pamRuleChangeAllowed({
           action, existing, otherAutoApprove, changed, enabledValue: (payload as { enabled?: unknown }).enabled,
@@ -369,6 +378,9 @@ async function writes(action: Action, input: Record<string, unknown>, auth: Auth
       const result = await db.transaction(async (tx) => {
         const [existing] = await tx.select().from(pamSignerGroups).where(eq(pamSignerGroups.id, groupId)).limit(1).for('update');
         if (!existing || !auth.canAccessOrg(existing.orgId)) throw new Refusal(notFound('Signer group'));
+        // Neither Breeze-managed org takes a signer group change (route parity).
+        const managedOrg = await managedOrgRefusal(existing.orgId);
+        if (managedOrg) throw new Refusal(jsonError(managedOrg.error, managedOrg.code));
         // A membership change re-scopes every rule that references the group (W11-D3 b).
         if (patch.signers !== undefined && (await otherAutoApproveRule(tx, existing.orgId))) {
           throw new Refusal(jsonError(EDIT_IN_SETTINGS, 'PAM_AUTO_APPROVE_GUARD'));

@@ -39,8 +39,17 @@
  *  - the agent itself is still resolved server-side from (org, kind) — never
  *    named by the model — and `manage_ai_agents` is denied to the `ai_agent`
  *    principal outright, so a model cannot reach this tool at all.
+ *
+ * `lane` (#12956 W03a) is validated (aiToolSchemas.ts) but NOT advertised here
+ * or in the SDK declaration: a Wisp promotion is filed only by the promote
+ * route (`routes/aiAgents.ts`), whose intent the release re-validates, and
+ * createActionIntent refuses a Wisp lane from any tool call
+ * (`wisp_promotion_route_only`). The handler still serves that route's
+ * released intent: the executor reads the lane from the intent's own stored
+ * arguments.
  */
 
+import { runVerdictSql } from './aiAgents/runVerdict';
 import { AI_AGENT_ACTING_KINDS, AI_AGENT_RUN_STATUSES, type AiAgentKind, type AiAgentRunStatus } from '@breeze/shared';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -250,7 +259,7 @@ export function registerAiAgentGovernanceTools(aiTools: Map<string, AiTool>): vo
         status: aiAgentRuns.status, profile: aiAgentRuns.profile,
         startedAt: aiAgentRuns.startedAt, finishedAt: aiAgentRuns.finishedAt,
         resolvedModel: aiAgentRuns.resolvedModel, costCents: aiAgentRuns.costCents,
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
       }).from(aiAgentRuns).where(and(...conditions)).orderBy(desc(aiAgentRuns.startedAt)).limit(limit);
       return JSON.stringify({ runs, showing: runs.length });
     },
@@ -410,6 +419,15 @@ export function registerAiAgentGovernanceTools(aiTools: Map<string, AiTool>): vo
           intentId,
           actorUserId: auth.user.id,
         });
+        // #12956 W03a: the Wisp lane (carried in the approved intent's own
+        // arguments, read by the executor) records a promotion and changes no
+        // key list.
+        if ('promotionId' in result) {
+          return JSON.stringify({
+            success: true,
+            data: { lane: result.lane, promotionId: result.promotionId, agentId: result.agentId },
+          });
+        }
         return JSON.stringify({
           success: true,
           data: {

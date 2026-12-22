@@ -130,6 +130,17 @@ describe('renderInvoicePdf online-payment availability (#9454)', () => {
     expect(getOrMintInvoiceLink).not.toHaveBeenCalled();
   });
 
+  it('a refunded invoice reads no availability, mints no link and prints the Refunded stamp with no pay-online line (#3792)', async () => {
+    state.rows.invoices = [{ ...invoice, status: 'refunded', amountPaid: '0.00', balance: '0.00' }];
+    const { pdf } = await renderInvoicePdf(invoice.id);
+
+    expect(state.selects.map((s) => s.table)).not.toContain('stripe_connect_accounts');
+    expect(getOrMintInvoiceLink).not.toHaveBeenCalled();
+    expect(pdfText(pdf)).toContain('REFUNDED');
+    expect(pdfText(pdf)).toContain('refunded in full');
+    expect(pdfText(pdf)).not.toContain('pay.example.test');
+  });
+
   it('falls back to the system-context read when the partner row is not visible (org-scoped caller)', async () => {
     // Partner-axis RLS hides both the partner row and the stripe_connect row from an
     // org-scoped caller, so only a system-context read can answer — unchanged path.

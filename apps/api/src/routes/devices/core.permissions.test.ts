@@ -12,6 +12,15 @@ import { Hono } from 'hono';
 
 // PATCH /devices/:id requests a dynamic-group re-evaluation after commit (#8832);
 // the db mock has no runAfterDbContextCommit, so stub the producer.
+// Group admissions (#13824) are deleted and audited against real Postgres in
+// deviceGroupAdmissionsLifecycle.integration.test.ts; stubbed here.
+vi.mock('../../services/deviceGroupAdmissionEnd', () => ({
+  deleteDeviceAdmissions: vi.fn(async () => []),
+  deleteDeviceAdmissionsOutsideSite: vi.fn(async () => []),
+  deleteGroupAdmissionsOutsideSite: vi.fn(async () => []),
+  auditEndedAdmissions: vi.fn(),
+}));
+
 vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluationAfterCommit: vi.fn() }));
 
 vi.mock('../../db', () => ({
@@ -300,6 +309,7 @@ describe('Device routes — permission / site / MFA gates (security-launch-fixes
       `/devices/${ACCESSIBLE_DEVICE.id}/network`,
       `/devices/${ACCESSIBLE_DEVICE.id}/ip-history`,
       `/devices/${ACCESSIBLE_DEVICE.id}/disks`,
+      `/devices/${ACCESSIBLE_DEVICE.id}/disks/history`,
       `/devices/${ACCESSIBLE_DEVICE.id}/connections`,
       // Section A.2: session sub-endpoints newly site- and permission-gated.
       `/devices/${ACCESSIBLE_DEVICE.id}/sessions/history`,

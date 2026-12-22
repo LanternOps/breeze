@@ -39,7 +39,9 @@ export const MFA_GATED_TOOL_ACTIONS: Readonly<Record<string, '*' | readonly stri
   manage_software_deployments: Object.freeze(['create', 'cancel', 'retry']),
   manage_device_software: '*',
   bootstrap_homebrew: '*',
-  manage_software_inventory: Object.freeze(['approve', 'deny', 'clear']),
+  // #8959 W7, #14640: POST /software-inventory/remove, /removals/stop and /stop-removing carry requireMfa(); the
+  // preview does not.
+  manage_software_inventory: Object.freeze(['approve', 'deny', 'clear', 'keep_removing_off', 'remove', 'stop_removal']),
   manage_fleet_findings: '*',
   manage_custom_fields: '*',
   // Full-control W13 (#6783, W13-D6): every PR A write's REST twin carries requireMfa().
@@ -115,8 +117,6 @@ export const MFA_GATED_TOOL_ACTIONS: Readonly<Record<string, '*' | readonly stri
   manage_deployments: Object.freeze(['pause', 'resume']),
   // PATCH /devices/:id (the tags field).
   manage_tags: Object.freeze(['add', 'remove']),
-  // POST /filters and DELETE /filters/:id.
-  manage_saved_filters: Object.freeze(['create', 'delete']),
   // POST /monitor-definitions/:id/devices/:deviceId/reset.
   reset_monitor_escalation: '*',
   // POST /flows/runs/:runId/cancel.

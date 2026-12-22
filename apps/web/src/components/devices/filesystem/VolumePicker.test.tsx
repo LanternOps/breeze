@@ -12,6 +12,37 @@ const volume = (overrides: Partial<FilesystemVolume> & { scanPath: string }): Fi
 });
 
 describe('VolumePicker', () => {
+  // Disk space over time (#13090): a link to the Storage card (contract C6).
+  it('links to the Storage card next to the volume list, outside every chip', () => {
+    render(
+      <VolumePicker
+        volumes={[volume({ scanPath: 'C:\\', isOsRoot: true }), volume({ scanPath: 'D:\\' })]}
+        selectedScanPath={"C:\\"}
+        onSelect={vi.fn()}
+        loading={false}
+      />,
+    );
+
+    const link = screen.getByTestId('volume-picker-storage-link');
+    expect(link).toHaveAttribute('href', '#performance/storage');
+    expect(link).toHaveTextContent('Storage history');
+    for (const chip of screen.getAllByTestId('volume-chip')) expect(chip.contains(link)).toBe(false);
+  });
+
+  it('shows no storage link while loading, on error or with no volumes', () => {
+    const { rerender } = render(
+      <VolumePicker volumes={[]} selectedScanPath="" onSelect={vi.fn()} loading />,
+    );
+    expect(screen.getByTestId('volume-picker-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('volume-picker-storage-link')).toBeNull();
+    rerender(<VolumePicker volumes={[]} selectedScanPath="" onSelect={vi.fn()} loading={false} error="boom" />);
+    expect(screen.getByTestId('volume-picker-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('volume-picker-storage-link')).toBeNull();
+    rerender(<VolumePicker volumes={[]} selectedScanPath="" onSelect={vi.fn()} loading={false} />);
+    expect(screen.getByTestId('volume-picker-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('volume-picker-storage-link')).toBeNull();
+  });
+
   it('renders one chip per volume, keyed on the scan path', () => {
     render(
       <VolumePicker

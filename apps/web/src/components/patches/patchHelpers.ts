@@ -109,6 +109,7 @@ export function normalizePatch(raw: Record<string, unknown>, index: number): Pat
     cveIds,
     packageId: typeof raw.packageId === 'string' && raw.packageId.trim() ? raw.packageId : null,
     firstSeenAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : undefined,
+    category: typeof raw.category === 'string' && raw.category.trim() ? raw.category : null,
     installFailure: readInstallFailure(raw.installFailure),
     // #8728: only GET /patches supplies it; the ring list leaves it undefined.
     outstandingDeviceCount: typeof raw.outstandingDeviceCount === 'number' ? raw.outstandingDeviceCount : undefined,
@@ -242,6 +243,9 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
     // malformed row) loads as no rules rather than reaching the form.
     appRules: Array.isArray(raw.appRules) ? raw.appRules as UpdateRingItem['appRules'] : [],
     featureUpdates: normalizeRingFeatureUpdates(raw.featureUpdates),
+    // #14129: both switches default on, so only an explicit false reads as off.
+    holdFailingVersions: raw.holdFailingVersions !== false,
+    restorePreviousOnMissing: raw.restorePreviousOnMissing !== false,
     deviceCount: raw.deviceCount != null ? Number(raw.deviceCount) : undefined,
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
   };

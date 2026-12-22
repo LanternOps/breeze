@@ -199,6 +199,29 @@ depends on the later body (#3205 W07 / PR #4838).
 `apps/api/src/__tests__/integration/replayMigration.ts` re-applies every
 later definer automatically; see its header comment.
 
+## Column changes and prepared statements
+
+A running API or worker keeps prepared statements on its pooled connections:
+the explicitly named ones, and, with `DB_AUTO_PREPARE=on` (#13913), every hot
+query it has admitted. A prepared statement keeps the result shape it was
+planned with, so DDL that runs while those processes are up affects them:
+
+- **Adding a column is safe** for statements with an explicit projection.
+  drizzle builders always send one (`db.select().from(t)` and an
+  argument-less `.returning()` list the schema's columns). Raw SQL must not
+  end in `RETURNING *` or `SELECT * FROM <table>` in code that runs often: a
+  prepared `*` statement's result type changes when a column is added, and it
+  then fails the same way as below.
+- **Changing a column's type, or dropping a column, that a prepared statement
+  reads** fails one transaction per warm connection, in every running process,
+  with SQLSTATE `0A000` (`cached plan must not change result type`). The
+  transaction rolls back cleanly and the connection re-prepares, so the next
+  one succeeds. Nothing retries the failed transaction automatically.
+- So **incompatible DDL needs the API and worker restarted** (or drained)
+  around the migration, the same way a rename of a column the old code still
+  reads does. Prefer an expand/contract sequence: add the new column, ship code
+  that uses it, and drop the old one in a later release.
+
 ## Checklist for a new migration
 
 1. Write `apps/api/migrations/YYYY-MM-DD-<slug>.sql` (add `-a-`/`-b-` only if

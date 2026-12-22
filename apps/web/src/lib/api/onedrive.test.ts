@@ -8,7 +8,6 @@ import {
   fetchM365ConnectionStatus,
   fetchOneDriveLibraries,
   fetchDeviceOneDriveState,
-  fetchOneDriveFleetState,
 } from './onedrive';
 
 beforeEach(() => {
@@ -125,43 +124,6 @@ describe('onedrive api client', () => {
     it('throws on a non-ok response', async () => {
       fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'Device not found' }), { status: 404 }));
       await expect(fetchDeviceOneDriveState('dev-1')).rejects.toThrow('Device not found');
-    });
-  });
-
-  describe('fetchOneDriveFleetState', () => {
-    it('hits /onedrive/state with no query when orgId omitted', async () => {
-      fetchWithAuth.mockResolvedValue(
-        new Response(JSON.stringify({ devices: [], stats: { total: 0, signedIn: 0, kfmProtected: 0, withDrift: 0 } })),
-      );
-      await fetchOneDriveFleetState();
-      expect(fetchWithAuth).toHaveBeenCalledWith('/onedrive/state');
-    });
-
-    it('appends orgId when provided', async () => {
-      fetchWithAuth.mockResolvedValue(
-        new Response(JSON.stringify({ devices: [], stats: { total: 0, signedIn: 0, kfmProtected: 0, withDrift: 0 } })),
-      );
-      await fetchOneDriveFleetState('org-1');
-      expect(fetchWithAuth).toHaveBeenCalledWith('/onedrive/state?orgId=org-1');
-    });
-
-    it('returns devices and stats on success', async () => {
-      const devices = [
-        {
-          deviceId: 'dev-1', hostname: 'host-1', signedIn: true, oneDriveVersion: '1.0', filesOnDemandOn: true,
-          kfmFolderStates: {}, mountedLibraries: [], entitledLibraries: [], driftEntries: [],
-          lastReportedAt: '2026-07-01T00:00:00Z',
-        },
-      ];
-      const stats = { total: 1, signedIn: 1, kfmProtected: 0, withDrift: 0 };
-      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ devices, stats })));
-      const result = await fetchOneDriveFleetState('org-1');
-      expect(result).toEqual({ devices, stats });
-    });
-
-    it('throws on a non-ok response', async () => {
-      fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'orgId is required for this scope' }), { status: 400 }));
-      await expect(fetchOneDriveFleetState()).rejects.toThrow('orgId is required for this scope');
     });
   });
 });

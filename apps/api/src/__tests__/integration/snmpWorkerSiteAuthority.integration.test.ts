@@ -30,11 +30,13 @@ vi.mock('../../services/agentCommandRelay', () => ({
 
 vi.mock('../../services/snmpSecrets', () => ({ decryptSnmpSecret: decryptMock }));
 vi.mock('../../services/redis', () => ({
+  // No Redis: the dispatch-time tenant re-read goes to the database.
+  getRedis: vi.fn(() => null),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
 }));
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
-import { devices, discoveredAssets, snmpDevices, snmpTemplates } from '../../db/schema';
+import { deviceNetwork, devices, discoveredAssets, snmpDevices, snmpTemplates } from '../../db/schema';
 import { __testables, shutdownSnmpWorker } from '../../jobs/snmpWorker';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -155,5 +157,55 @@ describe('SNMP worker current-site executor authority as breeze_app', () => {
       .from(snmpDevices)
       .where(eq(snmpDevices.id, fixture.snmp.id));
     expect(attempted?.lastPollAttemptedAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('SNMP worker agent preference within the site (#8950) as breeze_app', () => {
+  it('prefers an agent on the private target /24, and never one from another site or org', async () => {
+    const { adminDb, org, currentSite, originalSite } = fixture;
+    const otherOrg = await createOrganization({ partnerId: org.partnerId });
+    const otherOrgSite = await createSite({ orgId: otherOrg.id });
+    const target = '10.86.40.25';
+    const base = {
+      orgId: org.id,
+      osType: 'linux' as const,
+      osVersion: 'test',
+      architecture: 'amd64',
+      agentVersion: 'test',
+      status: 'online' as const,
+      isEphemeral: false,
+    };
+    const offLanServerAgent = `snmp-offlan-server-${randomUUID()}`;
+    const lanWorkstationAgent = `snmp-lan-ws-${randomUUID()}`;
+    const otherSiteServerAgent = `snmp-other-site-${randomUUID()}`;
+    const otherOrgServerAgent = `snmp-other-org-${randomUUID()}`;
+    const inserted = await adminDb.insert(devices).values([
+      // Oldest enrolment and server-class, but on a different /24: without the
+      // subnet step it would win on both remaining keys.
+      { ...base, siteId: currentSite.id, agentId: offLanServerAgent, hostname: 'dmz-server', deviceRole: 'server', enrolledAt: new Date('2020-01-01T00:00:00Z') },
+      { ...base, siteId: currentSite.id, agentId: lanWorkstationAgent, hostname: 'lan-workstation', deviceRole: 'workstation', enrolledAt: new Date('2026-01-01T00:00:00Z') },
+      // Same /24 as the target and server-class, but outside the asset's site.
+      { ...base, siteId: originalSite.id, agentId: otherSiteServerAgent, hostname: 'other-site-server', deviceRole: 'server', enrolledAt: new Date('2019-01-01T00:00:00Z') },
+      // Same again, in another org of the same partner.
+      { ...base, orgId: otherOrg.id, siteId: otherOrgSite.id, agentId: otherOrgServerAgent, hostname: 'other-org-server', deviceRole: 'server', enrolledAt: new Date('2018-01-01T00:00:00Z') },
+    ]).returning({ id: devices.id, agentId: devices.agentId });
+    const idOf = (agentId: string) => inserted.find((d: { agentId: string | null }) => d.agentId === agentId)!.id;
+    await adminDb.insert(deviceNetwork).values([
+      { deviceId: idOf(offLanServerAgent), orgId: org.id, interfaceName: 'eth0', ipAddress: '10.86.41.10' },
+      { deviceId: idOf(lanWorkstationAgent), orgId: org.id, interfaceName: 'eth0', ipAddress: '10.86.40.77' },
+      { deviceId: idOf(otherSiteServerAgent), orgId: org.id, interfaceName: 'eth0', ipAddress: '10.86.40.5' },
+      { deviceId: idOf(otherOrgServerAgent), orgId: otherOrg.id, interfaceName: 'eth0', ipAddress: '10.86.40.6' },
+    ]);
+    await adminDb.update(snmpDevices).set({ ipAddress: target }).where(eq(snmpDevices.id, fixture.snmp.id));
+
+    const result = await processPollDevice({ type: 'poll-device', deviceId: fixture.snmp.id, orgId: org.id });
+
+    expect(result).toEqual({ dispatched: true, agentId: lanWorkstationAgent });
+
+    // A public target has no /24 preference: the oldest server in the site wins.
+    await adminDb.update(snmpDevices).set({ ipAddress: '192.0.2.114' }).where(eq(snmpDevices.id, fixture.snmp.id));
+    const publicResult = await processPollDevice({ type: 'poll-device', deviceId: fixture.snmp.id, orgId: org.id });
+
+    expect(publicResult).toEqual({ dispatched: true, agentId: offLanServerAgent });
   });
 });

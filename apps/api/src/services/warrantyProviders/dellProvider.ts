@@ -5,7 +5,8 @@ function toDateOnly(value: string | undefined | null): string | null {
   if (!value) return null;
   if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
   const parsed = new Date(value);
-  return isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+  // A non-ISO date parses as local midnight; read it back in local time, not UTC (#12124).
+  return isNaN(parsed.getTime()) ? null : [parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 // Module-level OAuth token cache with promise coalescing to prevent concurrent token fetches

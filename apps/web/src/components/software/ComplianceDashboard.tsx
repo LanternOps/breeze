@@ -8,6 +8,10 @@ import {
   Trash2,
   Wrench,
   X,} from "lucide-react";
+import {
+  SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS,
+  SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
+} from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
@@ -20,6 +24,7 @@ import PolicyForm, {
 import { useHashState } from "@/lib/useHashState";
 import { asList } from "@/lib/asList";
 import { runAction, ActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -39,6 +44,9 @@ import {
   type CoverageState,
   type CoverageVendorSummary,
 } from "../../lib/securityAgentCoverage";
+import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { hintLabel, removalHint } from "./removal/removalColumn";
 type Policy = {
   id: string;
   name: string;
@@ -59,6 +67,9 @@ type Policy = {
       maxVersion?: string;
       reason?: string;
       catalogId?: string;
+      permittedOnly?: boolean;
+      literalName?: boolean;
+      autoRemove?: boolean;
     }>;
     allowUnknown?: boolean;
   };
@@ -68,6 +79,8 @@ type Policy = {
     autoUninstall?: boolean;
     autoInstall?: boolean;
     gracePeriod?: number;
+    // Not shown in the editor; a save sends it back as stored.
+    cooldownMinutes?: number;
   } | null;
   createdAt?: string;
   updatedAt?: string;
@@ -82,6 +95,7 @@ type ViolationRow = {
   device: {
     id: string;
     hostname: string;
+    displayName?: string | null;
   };
   compliance: {
     policyId: string;
@@ -98,6 +112,8 @@ type ViolationRow = {
       };
     }>;
     remediationStatus?: string;
+    // #14794: the newest stored reason (redacted agent message), projected by GET /violations.
+    lastRemediationError?: string | null;
     // Desired-state install remediation, projected by GET /violations (#5509).
     // Absent on a policy that was never armed.
     installRemediationStatus?: string;
@@ -115,6 +131,62 @@ const installStatusLabelKeys: Record<string, string> = {
   gave_up: "policies:software.complianceDashboard.installStatusGaveUp",
   skipped: "policies:software.complianceDashboard.installStatusSkipped",
 };
+
+// #14640: the automatic uninstall's status (`remediation_status`), which
+// ends at 'gave_up' after 5 consecutive attempts. An unknown value shows as stored.
+function uninstallStatusLabel(status: string | undefined): string {
+  switch (status) {
+    case undefined:
+    case "none":
+      return i18n.t("policies:software.complianceDashboard.none");
+    case "pending":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusPending");
+    case "in_progress":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusInProgress");
+    case "completed":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusCompleted");
+    case "failed":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusFailed");
+    case "gave_up":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusGaveUp");
+    default:
+      return status;
+  }
+}
+
+// #14794: the reason beside a failed or given-up automatic uninstall. A reason
+// the drawer's Removal column recognizes gets its translated hint (the same
+// mapping and keys); any other shows as stored. The full message is the title.
+function uninstallReason(
+  status: string | undefined,
+  message: string | null | undefined,
+): { text: string; full: string } | null {
+  if (status !== "failed" && status !== "gave_up") return null;
+  const full = message?.trim();
+  if (!full) return null;
+  const hint = removalHint("failed", full);
+  return { text: hint ? hintLabel(hint) : full, full };
+}
+
+/** One line, truncated; the full message on hover, and on keyboard focus the line unwraps. */
+function UninstallReason(props: {
+  deviceId: string;
+  status: string | undefined;
+  message: string | null | undefined;
+}) {
+  const reason = uninstallReason(props.status, props.message);
+  if (!reason) return null;
+  return (
+    <span
+      data-testid={`remediation-reason-${props.deviceId}`}
+      title={reason.full}
+      tabIndex={0}
+      className="block truncate rounded-sm focus-visible:whitespace-normal focus-visible:break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {reason.text}
+    </span>
+  );
+}
 
 const installStatusBadgeStyles: Record<string, string> = {
   pending: "bg-blue-100 text-blue-700",
@@ -279,6 +351,7 @@ export default function ComplianceDashboard({
   // creators may own a policy partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  const { can } = usePermissions();
   // Security agent coverage (read-only). Own fetch: a failure only omits the strip.
   const [coverageSummary, setCoverageSummary] = useState<
     CoverageVendorSummary[]
@@ -447,9 +520,11 @@ export default function ComplianceDashboard({
     }
     setModalMode("edit");
   };
-  // Both arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
+  // Arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
   // DEVICES_EXECUTE_REQUIRED from the server's assertMayArmInstall permission
-  // check. Neither may be swallowed (CLAUDE.md runAction contract, #5509).
+  // check, plus ARM_REMOVE_EXECUTE_DENIED (Uninstall when found needs
+  // devices.execute) and the 409 SOFTWARE_POLICY_CHANGED (raced edit). None may
+  // be swallowed (CLAUDE.md runAction contract, #5509).
   const armInstallFriendly = (code: string) => {
     if (code === "MFA_REQUIRED") {
       return i18n.t(
@@ -461,12 +536,27 @@ export default function ComplianceDashboard({
         "policies:software.complianceDashboard.armInstallRequiresPermission",
       );
     }
+    if (code === "ARM_REMOVE_EXECUTE_DENIED") {
+      return i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED");
+    }
+    if (code === "SOFTWARE_POLICY_CHANGED") {
+      return i18n.t("errors:SOFTWARE_POLICY_CHANGED");
+    }
     return undefined;
   };
 
   const handleFormSubmit = async (values: PolicyFormValues) => {
     setSubmitting(true);
     const isEdit = modalMode === "edit" && selectedPolicy;
+    const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
+    // An edit of an enforced policy with no grace period writes one only when
+    // the person changed what the field showed (#14840). A new policy, and one
+    // whose enforcement is turned on here, gets it explicitly.
+    const graceStaysUnset =
+      isEdit &&
+      selectedPolicy.enforceMode &&
+      storedOptions?.gracePeriod == null &&
+      values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     const body = {
       name: values.name,
       description: values.description || undefined,
@@ -482,13 +572,23 @@ export default function ComplianceDashboard({
           maxVersion: s.maxVersion || undefined,
           reason: s.reason || undefined,
           catalogId: s.catalogId || undefined,
+          // Only meaningful (and only accepted) on an allowlist policy.
+          permittedOnly:
+            values.mode === "allowlist" && s.permittedOnly ? true : undefined,
+          literalName: s.literalName ? true : undefined,
+          // Blocklist only; the server refuses it on allowlist and audit.
+          autoRemove:
+            values.mode === "blocklist" && s.autoRemove ? true : undefined,
         })),
         allowUnknown:
           values.mode === "allowlist" ? values.allowUnknown : undefined,
       },
       enforceMode: values.enforceMode,
+      // The API replaces the stored object with this one, so the options the
+      // editor does not show (cooldownMinutes) go back as they were (#14840).
       remediationOptions: values.enforceMode
         ? {
+            ...storedOptions,
             autoUninstall: values.autoUninstall,
             // Arming is meaningless outside allowlist mode — only allowlist
             // rules ever produce a 'missing' violation. The checkbox unmounts
@@ -496,9 +596,12 @@ export default function ComplianceDashboard({
             // its last value, so guard here (same shape as allowUnknown).
             autoInstall:
               values.mode === "allowlist" ? values.autoInstall : undefined,
-            gracePeriod: values.gracePeriod,
+            gracePeriod: graceStaysUnset ? undefined : values.gracePeriod,
           }
-        : undefined,
+        : isEdit
+          ? undefined
+          : // Kept for when enforcement is turned on: unset would be no wait at all.
+            { gracePeriod: values.gracePeriod },
     };
     const url = isEdit
       ? `/software-policies/${selectedPolicy.id}`
@@ -630,6 +733,9 @@ export default function ComplianceDashboard({
       maxVersion: s.maxVersion ?? "",
       reason: s.reason ?? "",
       catalogId: s.catalogId ?? "",
+      ...(s.permittedOnly ? { permittedOnly: true } : {}),
+      ...(s.literalName ? { literalName: true } : {}),
+      ...(s.autoRemove ? { autoRemove: true } : {}),
     })) ?? [
       {
         name: "",
@@ -644,7 +750,6 @@ export default function ComplianceDashboard({
     enforceMode: policy.enforceMode,
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
     autoInstall: policy.remediationOptions?.autoInstall ?? false,
-    gracePeriod: policy.remediationOptions?.gracePeriod ?? 24,
   });
   if (loading) {
     return (
@@ -776,8 +881,15 @@ export default function ComplianceDashboard({
                       data-testid="coverage-row"
                     >
                       <td className="px-4 py-2">
-                        {row.deviceName ??
-                          i18n.t("policies:software.complianceDashboard.vendorOnlyAgent")}
+                        {row.deviceId && row.deviceName ? (
+                          <DeviceCell
+                            device={{ id: row.deviceId, name: row.deviceName, hostname: row.deviceHostname }}
+                            showOrg={false}
+                          />
+                        ) : (
+                          row.deviceName ??
+                          i18n.t("policies:software.complianceDashboard.vendorOnlyAgent")
+                        )}
                       </td>
                       <td className="px-4 py-2">{vendorLabel(row.vendor)}</td>
                       <td className="px-4 py-2">
@@ -976,7 +1088,10 @@ export default function ComplianceDashboard({
               className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
-                <p className="font-medium">{row.device.hostname}</p>
+                <DeviceCell
+                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname), hostname: row.device.hostname }}
+                  showOrg={false}
+                />
                 <p className="text-xs text-muted-foreground">
                   {i18n.t("policies:software.complianceDashboard.violationCount", {
                     count: Array.isArray(row.compliance.violations)
@@ -1018,12 +1133,15 @@ export default function ComplianceDashboard({
                   </div>
                 )}
               </div>
-              <div className="text-xs text-muted-foreground">
+              <div className="min-w-0 max-w-full text-xs text-muted-foreground sm:max-w-[16rem] xl:max-w-xs">
                 {i18n.t("policies:software.complianceDashboard.remediation", {
-                  value:
-                    row.compliance.remediationStatus ??
-                    i18n.t("policies:software.complianceDashboard.none"),
+                  value: uninstallStatusLabel(row.compliance.remediationStatus),
                 })}
+                <UninstallReason
+                  deviceId={row.device.id}
+                  status={row.compliance.remediationStatus}
+                  message={row.compliance.lastRemediationError}
+                />
               </div>
               {row.compliance.installRemediationStatus &&
                 row.compliance.installRemediationStatus !== "none" && (
@@ -1109,6 +1227,7 @@ export default function ComplianceDashboard({
             </div>
             <div className="overflow-y-auto px-6 py-4">
               <PolicyForm
+                canArmRemoval={can("devices", "execute")}
                 key={
                   modalMode === "create"
                     ? `create-${prefillNonce}`
@@ -1118,7 +1237,16 @@ export default function ComplianceDashboard({
                 onCancel={closeModal}
                 defaultValues={
                   modalMode === "edit" && selectedPolicy
-                    ? policyToFormDefaults(selectedPolicy)
+                    ? {
+                        ...policyToFormDefaults(selectedPolicy),
+                        // What the compliance worker applies, unset included;
+                        // before enforcement, a new policy's default (#14840).
+                        gracePeriod:
+                          selectedPolicy.remediationOptions?.gracePeriod ??
+                          (selectedPolicy.enforceMode
+                            ? SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS
+                            : SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS),
+                      }
                     : modalMode === "create" && selectedPolicy
                       ? {
                           ...policyToFormDefaults(selectedPolicy),

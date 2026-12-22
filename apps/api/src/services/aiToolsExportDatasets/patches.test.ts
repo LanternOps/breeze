@@ -47,6 +47,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -208,7 +209,7 @@ describe('patch_state', () => {
   it('second page starts after (device_id, patch_id)', async () => {
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([stateRow(), stateRow({ id: id(201), patchId: P2 })]).mockResolvedValueOnce([]);
-    const pager = await patchStateAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await patchStateAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.nextCursor).not.toBeNull();
     await pager(first.nextCursor);
@@ -264,6 +265,14 @@ describe('patch_attempts', () => {
     expect(params).toContainEqual([D1]);
   });
 
+  it('patchTitle is the curated title or this device\'s own reported title, never another tenant\'s first report', async () => {
+    const { sql, params } = await firstQuery(patchAttemptsAdapter, req({}));
+    expect(sql).toMatch(/left join "device_patches" on \("device_patches"\."device_id" = "patch_job_results"\."device_id" and "device_patches"\."patch_id" = "patch_job_results"\."patch_id" and "device_patches"\."org_id" = \$\d+\)/i);
+    expect(sql).toContain('"device_patches"."reported_title"');
+    expect(sql).toContain('"patches"."curated_catalog_id"');
+    expect(params.filter((p) => p === 'org-1').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('order, default window and keyset on created_at', async () => {
     const { sql, params } = await firstQuery(patchAttemptsAdapter, req({}));
     expect(sql).toMatch(/order by "patch_job_results"\."created_at" desc, "patch_job_results"\."id" desc/i);
@@ -272,7 +281,7 @@ describe('patch_attempts', () => {
     runExportQuery.mockReset();
     exportDeviceSet.mockResolvedValue(scope([D1]));
     runExportQuery.mockResolvedValueOnce([attemptRow(1), attemptRow(2)]).mockResolvedValueOnce([]);
-    const pager = await patchAttemptsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await patchAttemptsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     await pager(first.nextCursor);
     const second = compiled(1);

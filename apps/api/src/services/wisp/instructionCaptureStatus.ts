@@ -15,6 +15,7 @@ import {
   type WispInstructionCaptureTerminalStatus,
 } from '@breeze/shared';
 import { getRedis } from '../redis';
+import { warnRedisStoreError } from '../redisStoreWarning';
 
 export const INSTRUCTION_CAPTURE_STATUS_TTL_SECONDS = 3600;
 
@@ -74,5 +75,9 @@ export async function finishInstructionCapture(captureId: string, status: WispIn
 export async function readInstructionCapture(captureId: string): Promise<InstructionCaptureRecord | null> {
   const redis = getRedis();
   if (!redis) return null;
-  return decode(await redis.get(instructionCaptureStatusKey(captureId)));
+  const raw = await redis.get(instructionCaptureStatusKey(captureId)).catch((error: unknown) => {
+    warnRedisStoreError('[wisp] Instruction capture status lookup failed', error);
+    return null;
+  });
+  return decode(raw);
 }

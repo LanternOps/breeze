@@ -39,8 +39,20 @@ describe('CisComplianceTab device naming (#9606)', () => {
     render(<CisComplianceTab refreshKey={0} />);
     expect(await screen.findByText('Front Desk')).toBeInTheDocument();
     expect(screen.getByText('plain-host')).toBeInTheDocument();
-    // The FQDN is not the primary label.
-    expect(screen.queryByText('frontdesk01.corp.example.internal')).not.toBeInTheDocument();
+    // The FQDN is the second line, not the primary label.
+    expect(screen.queryByRole('link', { name: 'frontdesk01.corp.example.internal' })).not.toBeInTheDocument();
+    expect(screen.getByText('frontdesk01.corp.example.internal')).toHaveAttribute('title', 'frontdesk01.corp.example.internal');
+  });
+
+  it('links the device name to the device record without expanding the row', async () => {
+    mockRows();
+    render(<CisComplianceTab refreshKey={0} />);
+    const link = await screen.findByRole('link', { name: 'Front Desk' });
+    expect(link).toHaveAttribute('href', '/devices/dev-r1');
+    fireEvent.click(link, { ctrlKey: true });
+    expect(screen.queryByText('No failed findings.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cis-compliance-row-r1').nextElementSibling)
+      .toBe(screen.getByTestId('cis-compliance-row-r2'));
   });
 
   it('search matches the display name and the hostname', async () => {

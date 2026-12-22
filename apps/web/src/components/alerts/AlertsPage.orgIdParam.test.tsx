@@ -18,7 +18,10 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 
 const applyOrgSwitchMock = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: applyOrgSwitchMock }));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: applyOrgSwitchMock,
+}));
 
 const ORGS = [
   { id: 'org-1', name: 'Acme Dental' },
@@ -44,7 +47,7 @@ const json = (payload: unknown) =>
   ({ ok: true, status: 200, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
 const alertListRequests = () =>
-  fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/alerts?status='));
+  fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/alerts?'));
 
 function setUrl(url: string) {
   window.history.replaceState(null, '', url);

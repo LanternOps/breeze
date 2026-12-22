@@ -4,6 +4,8 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
 import { fetchWithAuth } from "../../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -36,12 +38,12 @@ export default function PeripheralControlTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(
     effectiveLink?.featurePolicyId ?? null,
@@ -108,18 +110,6 @@ export default function PeripheralControlTab({
       setLinkedPolicySummary(null);
     }
   };
-  const handleOverride = async () => {
-    if (!parentLink?.featurePolicyId) return;
-    clearError();
-    const result = await save(null, {
-      featureType: "peripheral_control",
-      featurePolicyId: parentLink.featurePolicyId,
-    });
-    if (result) {
-      onLinkChanged(result, "peripheral_control");
-      setSelectedPolicyId(parentLink.featurePolicyId);
-    }
-  };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
     const ok = await remove(existingLink.id);
@@ -130,6 +120,7 @@ export default function PeripheralControlTab({
   };
   return (
     <FeatureTabShell
+      featureType="peripheral_control"
       title={meta.label}
       description={meta.description}
       icon={<Usb className="h-5 w-5" />}
@@ -137,10 +128,9 @@ export default function PeripheralControlTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      onRemove={existingLink ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={existingLink && parentLink ? handleRevert : undefined}
+      {...change.shellProps}
     >
       <div className="space-y-4">
         <div>

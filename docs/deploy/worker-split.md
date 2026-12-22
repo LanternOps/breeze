@@ -74,7 +74,7 @@ deletion no longer imports a route, and moves parked-device expiry onto the
 eviction above. It makes 3 more entries `global`: `parkedDeviceExpiry`,
 `parkedDevicePurge` and `quickSupportReaper`.
 
-End state: no entry is pinned to `api` by its import closure. 3 entries stay
+End state: no entry is pinned to `api` by its import closure. 4 entries stay
 `socket-owner` for a process-local reason, each recorded in `KEEP_SOCKET_OWNER`:
 
 - `aiTranscriptSweeper` (#9050): it sweeps transcript files on the `api`
@@ -87,6 +87,10 @@ End state: no entry is pinned to `api` by its import closure. 3 entries stay
   shared storage. Known gap: `helperScreenshotRetentionWorker` (the expiry and
   orphan sweep over the same directory) is `global`, so on a split deployment
   it sweeps the `worker` container's `/tmp`, not the `api` one's.
+- `softwareUploadSessionCleanup`: it removes the temp files of expired upload
+  sessions and sweeps orphan temp files under `/tmp/breeze-uploads`, where the
+  `api` container that received the upload wrote them. From the `worker`
+  container it would see its own, empty `/tmp`.
 
 The relay consumer (`agentCommandRelayWorker`) is not a registry entry. It
 starts only in the `api`/`all` roles, because its job is the local send.

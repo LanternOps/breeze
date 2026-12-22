@@ -6,6 +6,12 @@
  * regardless of `IS_HOSTED`.
  *
  * Safety rails:
+ *   0. The caller must be a partner-scoped API key, or a person signed in
+ *      with full partner access (partner scope, every org). An org-scoped
+ *      caller, an MCP sign-in or a member limited to selected orgs cannot
+ *      delete the partner. The rule is the tool's `PARTNER_WIDE_ONLY_TOOLS`
+ *      entry, which MCP listing reads too. The second approver must hold full
+ *      partner access (`partnerWideEffect.ts`).
  *   1. `tenant_id` MUST equal the API key's partnerId → cross-tenant deletion
  *      is physically impossible through this tool.
  *   2. `confirmation_phrase` MUST exactly equal (case-insensitive, trimmed)
@@ -24,7 +30,8 @@ import { db } from '../db';
 import { partners } from '../db/schema';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import type { AuthContext } from '../middleware/auth';
-import type { AiTool, AiToolTier } from './aiTools';
+import type { AiTool, AiToolTier, PreFilingVerdict } from './aiTools';
+import { partnerWideGateRefusesTool } from './partnerWideAccess';
 import { revokePartnerTenantAccess } from './tenantLifecycle';
 
 interface DeleteTenantInput {
@@ -42,10 +49,25 @@ function codedError(code: string, message: string): string {
   return JSON.stringify({ error: message, code });
 }
 
+const PARTNER_WIDE_ACCESS_REQUIRED_MESSAGE =
+  'Deleting the tenant affects every organization under the partner, so it requires a partner-scoped API key '
+  + 'or a partner-level sign-in with access to all organizations.';
+
+/** The caller check, shared by the handler and the pre-filing check. */
+function deleteTenantAccessVerdict(auth: AuthContext): PreFilingVerdict {
+  return partnerWideGateRefusesTool('delete_tenant', auth)
+    ? { ok: false, error: PARTNER_WIDE_ACCESS_REQUIRED_MESSAGE }
+    : { ok: true };
+}
+
 export async function runDeleteTenant(
   input: DeleteTenantInput,
   auth: AuthContext,
 ): Promise<string> {
+  if (!deleteTenantAccessVerdict(auth).ok) {
+    return codedError('PARTNER_WIDE_ACCESS_REQUIRED', PARTNER_WIDE_ACCESS_REQUIRED_MESSAGE);
+  }
+
   if (!auth.partnerId) {
     return codedError(
       'PARTNER_SCOPE_REQUIRED',
@@ -86,13 +108,17 @@ export async function runDeleteTenant(
     );
   }
 
+  // Credentials are cut before the soft-delete is written, in the
+  // revocation's own transaction: a revocation that fails throws before
+  // anything is written, whatever the caller's transaction does with the
+  // error.
+  await revokePartnerTenantAccess(input.tenant_id);
+
   const now = new Date();
   await db
     .update(partners)
     .set({ status: 'churned', deletedAt: now, updatedAt: now })
     .where(eq(partners.id, input.tenant_id));
-
-  await revokePartnerTenantAccess(input.tenant_id);
 
   try {
     writeAuditEvent(requestLikeFromSnapshot({}), {
@@ -133,7 +159,7 @@ export function registerDeleteTenantTool(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'delete_tenant',
       description:
-        "Soft-delete only the tenant this API key belongs to; cross-tenant deletion is blocked. Data is restorable via support for 30 days, then permanently removed. confirmation_phrase must equal \"delete <tenant_name> permanently\" (lowercase, trimmed).",
+        "Soft-delete only the tenant this API key belongs to (needs a partner-scoped key or full partner access); cross-tenant deletion is blocked. Data is restorable via support for 30 days, then permanently removed. confirmation_phrase must equal \"delete <tenant_name> permanently\" (lowercase, trimmed).",
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -152,6 +178,9 @@ export function registerDeleteTenantTool(aiTools: Map<string, AiTool>): void {
         required: ['tenant_id', 'confirmation_phrase'],
       },
     },
+    // Refused before an approval is filed, so nobody is asked to approve a
+    // deletion the handler would refuse; the handler keeps the same check.
+    validateBeforeFiling: (_input, auth) => deleteTenantAccessVerdict(auth),
     handler: async (input: Record<string, unknown>, auth: AuthContext) => {
       try {
         return await runDeleteTenant(input as unknown as DeleteTenantInput, auth);

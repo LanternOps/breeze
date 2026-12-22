@@ -195,7 +195,7 @@ When a device is quarantined:
 curl -H "Authorization: Bearer $TOKEN" \
   https://breeze.yourdomain.com/api/v1/agents/quarantined
 
-# Approve a quarantined device (issues new cert)
+# Approve a quarantined device (the device renews its own certificate)
 curl -X POST -H "Authorization: Bearer $TOKEN" \
   https://breeze.yourdomain.com/api/v1/agents/:id/approve
 
@@ -203,6 +203,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 curl -X POST -H "Authorization: Bearer $TOKEN" \
   https://breeze.yourdomain.com/api/v1/agents/:id/deny
 ```
+
+Approving returns no certificate or key. It sets the device back to `online`
+and asks the device to replace its expired certificate: the agent renews on its
+next heartbeat through `/renew-cert`, proving possession of its current key,
+and that renewal is not quarantined again.
 
 ## Organization Settings
 

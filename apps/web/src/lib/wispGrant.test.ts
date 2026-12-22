@@ -50,6 +50,11 @@ describe('wispStateFromThread W06 fields (A32 spend, A29 pause reason)', () => {
   it('#10973: reads the effective unattended-reads switch, false unless literally true', () => {
     expect(wispStateFromThread(body({ unattendedReads: true }))!.unattendedReads).toBe(true);
     expect(wispStateFromThread(body({ unattendedReads: 'true' }))!.unattendedReads).toBe(false);
+    // Unknown (an older server) is not "off": the panel then shows no notice about it.
+    expect(wispStateFromThread(body({ unattendedReads: true }))!.unattendedEventLogs).toBeUndefined();
+    expect(wispStateFromThread(body({ unattendedReads: true, unattendedEventLogs: false }))!.unattendedEventLogs).toBe(false);
+    expect(wispStateFromThread(body({ unattendedReads: true, unattendedEventLogs: true }))!.unattendedEventLogs).toBe(true);
+    expect(wispStateFromThread(body({ unattendedReads: true, unattendedEventLogs: 'true' }))!.unattendedEventLogs).toBe(false);
     expect(wispStateFromThread(body({}))!.unattendedReads).toBe(false);
   });
 
@@ -125,5 +130,19 @@ describe('wispStateFromThread lastSessionId (#11672)', () => {
 
   it.each([[null], [undefined], [''], [7]])('anything else (%s) is no last session', (value) => {
     expect(wispStateFromThread(withLast(value))?.lastSessionId).toBeNull();
+  });
+});
+
+describe('wispStateFromThread assessmentAutonomy (#12956)', () => {
+  it.each(['record_only', 'ask', 'act_within_policy', 'full_auto'])('keeps the live level %s as the server sent it', (level) => {
+    expect(wispStateFromThread(body({ assessmentAutonomy: level }))!.assessmentAutonomy).toBe(level);
+  });
+
+  it('an older payload without the field reads as Ask first, the column default', () => {
+    expect(wispStateFromThread(body({}))!.assessmentAutonomy).toBe('ask');
+  });
+
+  it.each([['warp'], [null], [1], ['ASK']])('a present but unknown value (%s) reads as the lowest level, never higher', (value) => {
+    expect(wispStateFromThread(body({ assessmentAutonomy: value }))!.assessmentAutonomy).toBe('record_only');
   });
 });

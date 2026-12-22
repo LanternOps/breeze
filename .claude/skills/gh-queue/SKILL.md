@@ -93,14 +93,12 @@ An unlabeled issue is invisible to all three, so **label on sight** — that's w
 - **Issues:** last comment author + date. A reporter who replied after my last comment is waiting on me.
 - **Advisories:** last comment author + date on the advisory page — see §1a. A reporter who replied after me is waiting on me, and the advisory's `updated_at` will NOT tell you.
 
-**Issues: the staleness sweep is a FULL pass, never an activity window.** Iterate every open issue whose author is not me, regardless of `updatedAt`, and compare the last comment's author+date against my last comment. A round that only looks at items updated "since the last round" misses everything that landed during a gap between rounds — that is exactly how #2987 (08-18), #3876 (08-25), #4000 (08-25) and #3386 (08-27) went unanswered for 18 days after a two-week outage in rounds, while the log claimed "every community issue last-comment = Todd." Two corollaries: (1) **a community issue with ZERO comments is waiting on me** — a last-comment check returns nothing and silently drops it, which is what hid the p1 #4000; (2) **never age a prior round's "not waiting on me" verdict** — re-run the comparison on every item every round, because a reporter can nudge after a sign-off (#3386). The one-liner:
+**Issues: the staleness sweep is a FULL pass, never an activity window.** Iterate every open issue, **including the ones filed under my own account**, regardless of `updatedAt`, and compare the last comment's author+date against my last comment. A round that only looks at items updated "since the last round" misses everything that landed during a gap between rounds — that is exactly how #2987 (08-18), #3876 (08-25), #4000 (08-25) and #3386 (08-27) went unanswered for 18 days after a two-week outage in rounds, while the log claimed "every community issue last-comment = Todd." Two corollaries: (1) **a community issue with ZERO comments is waiting on me** — a last-comment check returns nothing and silently drops it, which is what hid the p1 #4000; (2) **never age a prior round's "not waiting on me" verdict** — re-run the comparison on every item every round, because a reporter can nudge after a sign-off (#3386); (3) **an issue I filed is not exempt** — Discord-triage issues are filed under my account and the people they were filed for reply on them. The earlier one-liner skipped every issue I authored, which hid outside replies on 24 threads, the oldest from 08-12, until a contributor asked on 12-02 why #12321 had gone a week without an answer. The sweep:
 
 ```bash
-gh issue list --repo LanternOps/breeze --state open --limit 400 --json number,author --jq '.[] | select(.author.login != "ToddHebebrand") | .number' \
-  | while read n; do gh issue view $n --repo LanternOps/breeze --json number,author,comments \
-      --jq '"#\(.number) by \(.author.login) last=\(if (.comments|length)>0 then "\(.comments[-1].author.login)@\(.comments[-1].createdAt[:10])" else "NONE (waiting on me)" end)"'; done \
-  | grep -v 'last=ToddHebebrand'
+.claude/skills/gh-queue/scripts/issue-staleness-sweep.sh   # from the repo root
 ```
+It prints an issue when its last comment by a person is not mine (whoever filed it), or when it has no such comment and someone else filed it. Bot comments are skipped when picking the last comment.
 Anything that prints is 🔴 until the thread is opened and read.
 
 ### 1a. Security advisories (private — every round, full pass)
@@ -149,7 +147,7 @@ About 1 s per advisory. Do the whole list every round; never only the triage one
 
 **Drafts — not reviewed (Todd, 2026-10-29).** A PR with `isDraft=true` gets no review of any kind: no code review, no design-level COMMENT review, no step-0 screen, no subagents, even when its body asks for early feedback. It enters the queue when the author marks it ready for review. In the report, list open drafts on one line ("Drafts, not reviewed: #A, #B") and do not bucket them. One exception to watch for: if a draft's last comment hands the merge or review decision to me (as on #859, which sat 18 days as a draft after the author had addressed every blocker), flag that draft on the same line so I can decide whether to ask the author to mark it ready. Do not review it.
 
-**Dependabot — "will auto-rebase" is a recurring queue.md lie.** Dependabot only auto-rebases trivial conflicts, NOT lockfile conflicts. For any "auto-rebase pending" PR, check `commits.last.committedDate` vs the note date; if stale, post `@dependabot rebase` explicitly, then merge **sequentially** (10-15s between admin-merges) so GH's mergeability recompute keeps up.
+**Dependabot — "will auto-rebase" is a recurring queue.md lie.** Dependabot only auto-rebases trivial conflicts, NOT lockfile conflicts. For any "auto-rebase pending" PR, check `commits.last.committedDate` vs the note date; if stale, post `@dependabot rebase` explicitly, then wait for the new head to pass review and CI. Enqueue each green PR with `gh pr merge <N>`.
 
 ### 2. Triage round
 
@@ -247,7 +245,7 @@ gh api graphql -f query='mutation($id:ID!,$body:String!){addDiscussionComment(in
 
 ### 5. Closing — rules differ by type
 
-- **PRs:** `main` is behind the merge queue (since 2026-09-07) — a bare `gh pr merge <N> --repo LanternOps/breeze` enqueues; the queue squashes and lands it serially after the full `CI Success` gate. Never `--admin` (bypasses the queue and rebuilds every entry behind it), per CLAUDE.md "PR Merge Process".
+- **PRs:** `main` is behind the merge queue (since 2026-09-07) — a bare `gh pr merge <N> --repo LanternOps/breeze` enqueues; the queue squashes and lands it serially after `CI Success` and the pinned `CI Gate` pass. Never `--admin` (bypasses the queue and rebuilds every entry behind it), per CLAUDE.md "PR Merge Process".
 - **Discussions:** I *can* close my own. Comment first, then close with a reason:
   ```bash
   gh api graphql -f query='mutation($id:ID!){closeDiscussion(input:{discussionId:$id,reason:RESOLVED}){discussion{number closed}}}' -f id="$DID"

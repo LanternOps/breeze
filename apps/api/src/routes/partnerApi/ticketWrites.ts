@@ -312,7 +312,7 @@ partnerTicketWriteRoutes.post(
               'Alert and ticket must belong to the same organization.', 422, 'partner_ticket_alert_org_mismatch',
             );
           }
-          const ticket = await createTicket({ ...input, source: 'api' }, actorFrom(principal));
+          const ticket = await createTicket({ ...input, source: 'api', deviceLinkSource: 'api' }, actorFrom(principal));
           if (alertId) await linkAlertToTicket(ticket.id, alertId, actorFrom(principal), 'created_from');
           // Same transaction as the create: a 409 on the external id rolls
           // the ticket back too, so a conflict never leaves a duplicate.
@@ -357,7 +357,7 @@ partnerTicketWriteRoutes.patch(
         const found = await getPartnerTicketOr404(principal, id);
         if (!found) return 'not_found';
         const row = hasFields
-          ? ticketRowFromRecord(requireRow(await updateTicketFields(id, fields, actorFrom(principal))))
+          ? ticketRowFromRecord(requireRow(await updateTicketFields(id, fields, actorFrom(principal), undefined, { deviceLinkSource: 'api' })))
           : found;
         const existing = await refFor(principal, id);
         if (externalTicketId === null) {

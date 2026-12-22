@@ -1,4 +1,8 @@
-import type { AiApprovalScope } from '@breeze/shared';
+import {
+  APPROVAL_TARGET_REMOVED_REASON,
+  type AiApprovalScope,
+  type ApprovalBatchScope,
+} from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import {
   AssertionChallengeError,
@@ -32,7 +36,7 @@ function isRefusedDecision(data: DecideResponse): boolean {
 export interface BatchRowResult {
   id: string;
   httpStatus: number;
-  body?: { error?: unknown } | null;
+  body?: { error?: unknown; code?: unknown } | null;
 }
 
 /**
@@ -44,7 +48,15 @@ export type IntentBatchOutcome =
   | { outcome: 'needs_device' }
   | { outcome: 'batch_step_up' }
   | { outcome: 'batch_not_homogeneous'; offending: string[] }
-  | { outcome: 'batch_too_large' };
+  | { outcome: 'batch_too_large' }
+  /** 403 `batch_scope_not_permitted`: a `cross_org` set from a session that
+   *  is not a partner session. Nothing was decided; the cards are still
+   *  decidable per organization. */
+  | { outcome: 'batch_scope_not_permitted' }
+  /** 403 `code: MFA_REQUIRED`: approving the set needs a session signed in
+   *  with multi-factor authentication. A batch takes no authenticator code;
+   *  each card can still be approved on its own with one. */
+  | { outcome: 'batch_mfa_required' };
 
 /**
  * Wraps any failure of the WebAuthn (Touch ID / Windows Hello) ceremony.
@@ -87,6 +99,17 @@ function errorToken(err: unknown): string | undefined {
   if (!(err instanceof ActionError)) return undefined;
   const body = err.body as { error?: unknown } | null | undefined;
   return typeof body?.error === 'string' ? body.error : undefined;
+}
+
+/**
+ * A decide refusal body (a single decide's ActionError body, or one batch
+ * row's body) for a request that closed because what it was for was removed:
+ * the 410 "Expired" answer naming `reason: 'target_removed'`, or a 409
+ * (`finalStatus: 'expired'`) naming it once the expiry reaper has closed the row.
+ * An ordinary expiry names no reason.
+ */
+export function isTargetRemovedRefusal(body: unknown): boolean {
+  return (body as { reason?: unknown } | null | undefined)?.reason === APPROVAL_TARGET_REMOVED_REASON;
 }
 
 /** The server's L3 self-approve rejection (approvals.ts, 403). Same remedy as
@@ -138,6 +161,76 @@ export function isSiteCeiling(err: unknown): boolean {
 }
 
 /**
+ * The decide route's 403 `{ error: 'MFA required', code: 'MFA_REQUIRED' }`: an
+ * approve of a high-or-above action from a session that never completed
+ * multi-factor authentication. Terminal for the session: only signing out and
+ * back in with the second factor clears it, so retrying can never succeed.
+ * Keyed on `code` (the `error` field is prose here), unlike the bare-token
+ * helpers above.
+ */
+export function isSessionMfaRequired(err: unknown): boolean {
+  if (!(err instanceof ActionError) || err.status !== 403) return false;
+  const body = err.body as { code?: unknown } | null | undefined;
+  return body?.code === 'MFA_REQUIRED' || err.code === 'MFA_REQUIRED';
+}
+
+/**
+ * Whether the server takes an authenticator-app code from this account, so an
+ * approve that needs a second factor can offer a code field. The server's
+ * answer is `totpEnrolled` from `GET /users/me`: an authenticator app held as
+ * the primary factor or as the backup beside a primary passkey. Before that
+ * answer arrives, a TOTP primary is usable and an SMS primary or an account
+ * with no MFA is not; anything else (a passkey primary, an enrolled account
+ * with no recorded primary) is `undefined` until the server says.
+ */
+export function authenticatorCodeUsable(
+  user: { mfaEnabled?: boolean; mfaMethod?: string | null; totpEnrolled?: boolean } | null | undefined,
+): boolean | undefined {
+  if (!user) return undefined;
+  if (typeof user.totpEnrolled === 'boolean') return user.totpEnrolled;
+  if (user.mfaEnabled === false || user.mfaMethod === 'sms') return false;
+  if (user.mfaMethod === 'totp') return true;
+  return undefined;
+}
+
+/** What a refused authenticator code sent with an approve means to the approver. */
+export type DecisionCodeErrorKind = 'codeRejected' | 'codeThrottled' | 'codeUnavailable' | 'codeNotPermitted';
+
+/**
+ * Maps the approve route's refusals of an authenticator code sent with the
+ * approve (routes/auth/helpers.ts `requireFreshMfaStepUp`), or null for any
+ * other failure. Keyed on the machine `code` each of those refusals carries,
+ * never on the status alone: the same approve can answer other 403/429/503s
+ * (a decide refusal, the global rate limit, a saturated pool) after the code
+ * was checked. Read only for an approve that carried a code:
+ *   - 401 `invalid_credentials`: the code is wrong or was already used (each
+ *     code is accepted once);
+ *   - 429 `mfa_check_throttled`: too many codes tried in a short time;
+ *   - 503 `mfa_check_unavailable`: codes cannot be checked right now;
+ *   - 403 `mfa_method_not_permitted`: the MFA policy does not permit codes.
+ */
+export function decisionCodeErrorKind(err: unknown): DecisionCodeErrorKind | null {
+  if (!(err instanceof ActionError)) return null;
+  const body = err.body as { code?: unknown } | null | undefined;
+  const code = body?.code ?? err.code;
+  if (err.status === 401 && code === 'invalid_credentials') return 'codeRejected';
+  if (err.status === 429 && code === 'mfa_check_throttled') return 'codeThrottled';
+  if (err.status === 503 && code === 'mfa_check_unavailable') return 'codeUnavailable';
+  if (err.status === 403 && code === 'mfa_method_not_permitted') return 'codeNotPermitted';
+  return null;
+}
+
+/** A PAM decide refusal: the decider's access does not include the request's site. */
+export function isSiteAccessDenied(err: unknown): boolean {
+  return err instanceof ActionError && err.status === 403 && errorToken(err) === 'site_access_denied';
+}
+
+/** A decide refusal: the approver raised the request and cannot approve it. */
+export function isSelfApprovalForbidden(err: unknown): boolean {
+  return err instanceof ActionError && err.status === 403 && errorToken(err) === 'self_approval_forbidden';
+}
+
+/**
  * A 403 answered when a partner-wide intent is decided by someone without full partner
  * access. Terminal like `site_ceiling`: only a partner-level approver can decide the card.
  */
@@ -153,6 +246,22 @@ export function decideErrorCopy(token: string): string | undefined {
   if (token === 'not_sole_approver') return i18n.t('ai:aiApprovalDialog.notSoleApprover');
   if (token === 'site_ceiling') return i18n.t('ai:aiApprovalDialog.siteCeiling');
   if (token === 'approver_scope_required') return i18n.t('ai:aiApprovalDialog.approverScopeRequired');
+  // runAction hands `friendly` the body `code` when present, so the MFA
+  // refusal (prose `error`, machine `code`) arrives as its code.
+  if (token === 'MFA_REQUIRED') return i18n.t('ai:aiApprovalDialog.mfaRequired');
+  // The approve carried an authenticator code and the server did not accept
+  // it (wrong, or already used: each code is accepted once).
+  if (token === 'invalid_credentials') return i18n.t('ai:aiApprovalDialog.codeRejected');
+  if (token === 'mfa_check_throttled') return i18n.t('approvals:errors.codeThrottled');
+  if (token === 'mfa_check_unavailable') return i18n.t('approvals:errors.codeUnavailable');
+  if (token === 'mfa_method_not_permitted') return i18n.t('approvals:errors.codeNotPermitted');
+  // #13133: a critical approve that came without a fresh account re-auth.
+  // The default for a caller that cannot collect one names where to go; every
+  // surface with a re-auth field (the inbox, and #13279's chat approval card
+  // and run card) passes `reauthRequiredMessage` with its own copy instead.
+  if (token === 'reauth_required') return i18n.t('approvals:errors.reauthElsewhere');
+  if (token === 'site_access_denied') return i18n.t('approvals:errors.siteAccessDenied');
+  if (token === 'self_approval_forbidden') return i18n.t('approvals:errors.selfApprovalForbidden');
   // W03 (#5612): the decide route's 422 refusals of a submitted
   // acknowledgedPatterns set — the server re-derives (submitted ∩
   // strict_hits) and refuses either when the viewer may not acknowledge at
@@ -180,6 +289,14 @@ export function isBatchNotHomogeneous(err: unknown): boolean {
  *  server — this is that defense-in-depth path, not the primary one. */
 export function isBatchTooLarge(err: unknown): boolean {
   return errorToken(err) === 'batch_too_large';
+}
+
+/** The server's 403 `batch_scope_not_permitted`: a `cross_org` batch from a
+ *  session that is not a partner session (`crossOrgBatchPermitted` in
+ *  services/approvals/batchDecide.ts). Not a missing device and not a step-up:
+ *  the remedy is to decide each organization's cards on their own. */
+export function isBatchScopeNotPermitted(err: unknown): boolean {
+  return errorToken(err) === 'batch_scope_not_permitted';
 }
 
 /**
@@ -211,6 +328,10 @@ export function batchDecideErrorCopy(token: string): string | undefined {
   }
   if (token === 'batch_not_homogeneous') return i18n.t('approvals:errors.batchNotHomogeneous');
   if (token === 'batch_too_large') return i18n.t('approvals:errors.batchTooLarge');
+  if (token === 'batch_scope_not_permitted') {
+    return i18n.t('approvals:errors.batchScopeNotPermitted');
+  }
+  if (token === 'MFA_REQUIRED') return i18n.t('approvals:errors.batchMfaRequired');
   return decideErrorCopy(token);
 }
 
@@ -348,6 +469,30 @@ export async function decideIntentApproval(
      * toast are unaffected.
      */
     silentSuccess?: boolean;
+    /**
+     * A code from the approver's authenticator app, sent with an APPROVE only
+     * (never a deny). The server verifies it once and counts it as the
+     * decision's second factor. Never stored or logged here.
+     */
+    mfaCode?: string;
+    /**
+     * #13133: the approver's account password, sent with an APPROVE only. A
+     * critical (L4) approve needs a fresh account re-authentication on top of
+     * the approver-device proof; the server verifies this once
+     * (`reauthPassword`, routes/approvals.ts) and otherwise answers 401
+     * `reauth_required`. A code in `mfaCode` satisfies the same re-auth.
+     * Never stored or logged here.
+     */
+    reauthPassword?: string;
+    /** Called as the POST carrying `mfaCode` or `reauthPassword` is sent. Not called when the
+     *  approve stops before any POST (a cancelled ceremony, no device). */
+    onCodeSent?: () => void;
+    /** The caller's own copy for a 403 MFA_REQUIRED, for a surface that
+     *  offers its own remedy (the approvals inbox's code field). */
+    mfaRequiredMessage?: string;
+    /** The caller's own copy for a 401 `reauth_required`, for a surface that
+     *  collects the re-auth itself (`ApprovalReauthEntry`). */
+    reauthRequiredMessage?: string;
   },
 ): Promise<IntentDecisionOutcome> {
   const body: Record<string, unknown> = {};
@@ -358,11 +503,21 @@ export async function decideIntentApproval(
   // a proof anyway, and an unknown scope must fall back to the strict path.
   const freshFactor = opts?.freshFactor === true;
   const supervisedApprove = decision === 'approve' && approvalScope === 'supervised' && !freshFactor;
+  const mfaCode = decision === 'approve' ? opts?.mfaCode?.trim() || undefined : undefined;
+  // Not trimmed for sending: a password may legitimately start or end with a
+  // space. Only an all-blank value counts as absent.
+  const reauthPassword =
+    decision === 'approve' && opts?.reauthPassword?.trim() ? opts.reauthPassword : undefined;
+  // The server spends a code when it checks it, and counts each password
+  // check against a per-user attempt limit, so an approve that carries either
+  // is sent exactly once: no optimistic attempt to retry, and no grant.
+  const carriesSecret = Boolean(mfaCode || reauthPassword);
+  const optimisticApprove = supervisedApprove && !carriesSecret;
   // #5601: ONLY a supervised approve may spend a live step-up grant — it rides
   // the optimistic attempt in place of the proofless body, which is what lets
   // an enforcing partner's floor be met without a second passkey scan. Read
   // ONCE here so the retry below can never pick up a second grant and loop.
-  const firstAttemptGrantId = supervisedApprove ? cachedStepUpGrantId() : undefined;
+  const firstAttemptGrantId = optimisticApprove ? cachedStepUpGrantId() : undefined;
 
   /** Runs the ceremony into `body.proof`. Returns a terminal outcome when the
    *  viewer has no approver device; throws CeremonyError on a real failure. */
@@ -375,6 +530,16 @@ export async function decideIntentApproval(
       // POSTing. Unlike PamRespondModal, we do NOT submit without a proof:
       // the four_eyes self-approve gate requires L3.
       if (isNoApproverDeviceError(err)) return 'needs_device';
+      // #13572: the challenge route answers a request whose target was
+      // removed with the decide route's own 410. That is not a failed
+      // verification: report it exactly as the decide refusal is reported
+      // (the toast runAction would show, then the same ActionError), so every
+      // caller's removed-target handling applies. Nothing was POSTed.
+      if (err instanceof AssertionChallengeError && isTargetRemovedRefusal(err.body)) {
+        const message = i18n.t('approvals:errors.targetRemoved');
+        showToast({ type: 'error', message });
+        throw new ActionError(message, err.status, undefined, err.body);
+      }
       throw new CeremonyError(err);
     }
   };
@@ -383,6 +548,12 @@ export async function decideIntentApproval(
     // four_eyes / unknown scope: always a fresh ceremony, never a grant.
     const noDevice = await collectProof();
     if (noDevice) return noDevice;
+  } else if (supervisedApprove && carriesSecret) {
+    // Supervised with a code or password: the one POST carries a proof when the viewer
+    // has an approver device (an enforcing policy needs one, and the code
+    // cannot be resent after a step-up refusal), and goes proofless otherwise.
+    // A 'needs_device' result here only means the POST goes without a proof.
+    await collectProof();
   } else if (firstAttemptGrantId) {
     // #5601: supervised with a live grant — present it instead of going
     // proofless, so an enforcing partner's floor is met without a scan.
@@ -398,8 +569,11 @@ export async function decideIntentApproval(
   // handed to runAction untouched (the token is read off a clone, so the body
   // is still unconsumed) — success toast, error toast and outcome mapping all
   // stay in exactly one place.
+  if (mfaCode) body.reauthMfaCode = mfaCode;
+  if (reauthPassword) body.reauthPassword = reauthPassword;
+
   let settledResponse: Response | undefined;
-  if (supervisedApprove) {
+  if (optimisticApprove) {
     let firstAttempt: Response;
     try {
       // runaction-exempt: the optimistic proofless attempt (#5600). runAction
@@ -461,14 +635,15 @@ export async function decideIntentApproval(
       // parents for an enclosing runAction call, so a hoisted thunk reads as an
       // unwrapped mutation even when passed straight in. `settledResponse` is
       // the optimistic attempt above, already made and still unread.
-      request: () =>
-        settledResponse
-          ? Promise.resolve(settledResponse)
-          : fetchWithAuth(`/mobile/approvals/${approvalRequestId}/${decision}`, {
-              method: 'POST',
-              body: JSON.stringify(body),
-              skipUnauthorizedRetry: true,
-            }),
+      request: () => {
+        if (settledResponse) return Promise.resolve(settledResponse);
+        if (carriesSecret) opts?.onCodeSent?.();
+        return fetchWithAuth(`/mobile/approvals/${approvalRequestId}/${decision}`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+          skipUnauthorizedRetry: true,
+        });
+      },
       errorFallback: i18n.t('ai:aiApprovalDialog.decideFailed'),
       // NO onUnauthorized here, deliberately. `treatUnauthorizedAsError` makes
       // runAction skip its 401 branch entirely, so the callback would be dead
@@ -478,9 +653,18 @@ export async function decideIntentApproval(
       // because their fingerprint scan failed.
       treatUnauthorizedAsError: true,
       // A fresh-factor refusal is a retryable scan, not "register a device".
-      friendly: freshFactor
-        ? (token: string) => token === 'step_up_required' ? i18n.t('ai:aiApprovalDialog.freshFactorRequired') : decideErrorCopy(token)
-        : decideErrorCopy,
+      friendly: (token: string, _message: string, body?: unknown) => {
+        if (isTargetRemovedRefusal(body)) return i18n.t('approvals:errors.targetRemoved');
+        if (token === 'MFA_REQUIRED' && opts?.mfaRequiredMessage) return opts.mfaRequiredMessage;
+        if (token === 'reauth_required' && opts?.reauthRequiredMessage) return opts.reauthRequiredMessage;
+        // A refused password shares the code's `invalid_credentials` token, but
+        // "each code works once" would be the wrong remedy for it.
+        if (token === 'invalid_credentials' && reauthPassword && !mfaCode) {
+          return i18n.t('approvals:errors.passwordRejected');
+        }
+        if (freshFactor && token === 'step_up_required') return i18n.t('ai:aiApprovalDialog.freshFactorRequired');
+        return decideErrorCopy(token);
+      },
       // No success toast for a refused approve: it is reported as an error
       // below, never as "approved".
       successMessage: (result) =>
@@ -541,7 +725,7 @@ export async function decideIntentApproval(
  * and answers 422 for the whole set rather than partially deciding one the
  * approver may have misread.
  *
- * Returns per-row outcomes on a 200; the four refusal variants mean NOTHING
+ * Returns per-row outcomes on a 200; the five refusal variants mean NOTHING
  * was decided:
  *   - `needs_device`      — no registered approver device (no POST happened)
  *   - `batch_step_up`     — 403 `step_up_required` OR 401 `reauth_required`:
@@ -557,6 +741,9 @@ export async function decideIntentApproval(
  *                           (#4460) and refuses before calling in, so this
  *                           only fires on a stale bundle or a drifted group —
  *                           the cards remain individually decidable
+ *   - `batch_scope_not_permitted` — 403: a `cross_org` set from a session
+ *                           that is not a partner session; the cards remain
+ *                           decidable per organization
  *
  * Deny skips the ceremony (no proof required) and carries the ONE reason the
  * group collected. Throws CeremonyError on a cancelled/failed ceremony (nothing
@@ -566,22 +753,32 @@ export async function decideIntentApprovalBatch(
   approvalRequestIds: string[],
   decision: 'approve' | 'deny',
   reason?: string,
+  /** `cross_org` (one ceremony across a partner's orgs, allowlisted actions
+   *  only) must reach BOTH the challenge and the decide: the server folds it
+   *  into the challenge key. Omitted or `same_org` sends exactly the
+   *  pre-scope request bodies. */
+  scope?: ApprovalBatchScope,
 ): Promise<IntentBatchOutcome> {
   // The server's spelling: the decision is part of what the batch challenge is
   // cryptographically bound to, not a UI label.
   const serverDecision = decision === 'approve' ? 'approved' : 'denied';
+  const crossOrg = scope === 'cross_org';
   const body: Record<string, unknown> = {
     approvalRequestIds,
     decision: serverDecision,
   };
+  if (crossOrg) body.scope = 'cross_org';
 
   if (decision === 'approve') {
     try {
-      body.proof = await getBatchApprovalAssertion(
-        '/mobile/approvals',
-        approvalRequestIds,
-        serverDecision,
-      );
+      body.proof = crossOrg
+        ? await getBatchApprovalAssertion(
+            '/mobile/approvals',
+            approvalRequestIds,
+            serverDecision,
+            'cross_org',
+          )
+        : await getBatchApprovalAssertion('/mobile/approvals', approvalRequestIds, serverDecision);
     } catch (err) {
       // Same CTA signal as the single-card path — the self-approve gate
       // requires an L3 proof, so we never POST a proofless approve.
@@ -604,6 +801,14 @@ export async function decideIntentApprovalBatch(
         // falling through to CeremonyError below, which would tell the
         // approver their fingerprint scan failed when no ceremony ran at all.
         if (err.token === 'batch_too_large') return { outcome: 'batch_too_large' };
+        // Refused before minting for a non-partner session: no ceremony ran,
+        // and no device is missing — its own outcome, never CeremonyError.
+        if (err.token === 'batch_scope_not_permitted') {
+          return { outcome: 'batch_scope_not_permitted' };
+        }
+        // Refused before minting: the session has no second factor. No
+        // ceremony ran, so it is never reported as a failed verification.
+        if (err.status === 403 && err.code === 'MFA_REQUIRED') return { outcome: 'batch_mfa_required' };
       }
       throw new CeremonyError(err);
     }
@@ -667,6 +872,10 @@ export async function decideIntentApprovalBatch(
     if (isBatchTooLarge(err)) {
       return { outcome: 'batch_too_large' };
     }
+    if (isBatchScopeNotPermitted(err)) {
+      return { outcome: 'batch_scope_not_permitted' };
+    }
+    if (isSessionMfaRequired(err)) return { outcome: 'batch_mfa_required' };
     throw err;
   }
 }

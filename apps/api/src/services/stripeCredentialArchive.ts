@@ -10,6 +10,7 @@ import {
 } from '../db/schema/stripePayments';
 import { decryptSecret } from './secretCrypto';
 import { requestLikeFromSnapshot, writeAuditEventAsync } from './auditEvents';
+import { restrictToReplacedCredentialMethods } from './replacedStripeCredential';
 
 /**
  * Superseded Stripe credential archive.
@@ -207,8 +208,9 @@ export async function getSupersededStripeCredential(
     });
   }
 
+  // A replaced key reads and stops what is open; it never charges, refunds or attaches.
   return {
-    stripe: new Stripe(key, { apiVersion: API_VERSION }),
+    stripe: restrictToReplacedCredentialMethods(new Stripe(key, { apiVersion: API_VERSION })),
     stripeAccountId: row.stripeAccountId,
     partnerId: row.partnerId,
   };

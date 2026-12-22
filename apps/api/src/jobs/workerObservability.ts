@@ -161,6 +161,11 @@ export interface WorkerObservabilityOptions {
     job: Job | undefined,
     err: Error,
   ) => WorkerFailureClassification | null;
+  /**
+   * The consumer's own supervisor started it again (#14533): replace its
+   * readiness attachment, a terminal initialization failure included.
+   */
+  replaceReadinessAttachment?: boolean;
 }
 
 /**
@@ -221,7 +226,8 @@ export function attachWorkerObservability(
   options?: WorkerObservabilityOptions,
 ): void {
   tagJobExecution(worker, name);
-  workerReadinessRegistry.attach(name, worker);
+  if (options?.replaceReadinessAttachment) workerReadinessRegistry.attach(name, worker, { replace: true });
+  else workerReadinessRegistry.attach(name, worker);
 
   worker.on('error', (e) => {
     console.error(`[${name}] worker error:`, e);

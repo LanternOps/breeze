@@ -41,9 +41,6 @@
           "severity": "Gravité",
           "title": "Statistiques d’alerte"
         },
-        "capacity": {
-          "title": "Prévisions de capacité du disque"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} politiques évaluées",
           "title": "Conformité aux politiques"
@@ -67,17 +64,9 @@
           "title": "Disponibilité"
         }
       },
-      "dateRangeSelectLabel": "Plage de dates"
-    },
-    "capacityForecast": {
-      "actual": "Réel",
-      "critical": "Critique",
-      "criticalValue": "Critique {{value}}{{unit}}",
-      "current": "Actuel",
-      "description": "Projection de capacité basée sur l’utilisation récente",
-      "trend": "Tendance",
-      "warnValue": "Avertir {{value}}{{unit}}",
-      "warning": "Avertissement"
+      "dateRangeSelectLabel": "Plage de dates",
+      "valueNotLoaded": "Ce chiffre n'a pas pu être chargé",
+      "nothingToMeasure": "Aucun appareil inscrit à mesurer"
     },
     "chartWidget": {
       "noData": "Aucune donnée disponible"
@@ -101,12 +90,14 @@
       "operationalHealth": "Santé opérationnelle",
       "totalDevices": "Nombre total d’appareils",
       "uptime": "Disponibilité",
-      "warnings": "Avertissements",
       "weeklyTrend": "Tendance hebdomadaire"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critique en dessous de {{value}}",
       "criticalValue": "Critique {{value}}",
+      "loadFailed": "Le taux de conformité n'a pas pu être chargé",
       "noData": "Aucun contrôle de conformité à évaluer",
+      "warnBelow": "Avertissement en dessous de {{value}}",
       "warnValue": "Avertir {{value}}"
     },
     "queryBuilder": {
@@ -118,6 +109,7 @@
         "sum": "Somme"
       },
       "coverageNote": "Les requêtes ne couvrent que les {{count}} premiers appareils en ligne. Les appareils hors ligne et le reste d’un parc plus important ne sont pas inclus.",
+      "customRangeIncomplete": "Choisissez une date de début et une date de fin, le début d'abord, pour lancer la requête.",
       "description": "Choisissez une métrique et une agrégation pour interroger vos appareils en ligne",
       "errors": {
         "failedToExecuteQuery": "Impossible d’exécuter une requête",
@@ -150,6 +142,12 @@
         "last7Days": "Les 7 derniers jours"
       },
       "title": "Constructeur de requêtes"
+    },
+    "slaAgreements": {
+      "label": "Accord",
+      "loadFailed": "Le chiffre de cet accord n'a pas pu être chargé",
+      "shown": "1 accord affiché sur {{total}}",
+      "shownCut": "1 accord affiché sur {{total}}. La liste propose les {{shown}} modifiés en dernier."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "30 derniers jours",
@@ -199,6 +197,36 @@
       },
       "noPermission": "Demandez à un administrateur disposant de l'accès à la gestion des organisations de créer une définition de SLA.",
       "title": "Aucune définition de SLA pour le moment"
+    },
+    "storageRunway": {
+      "title": "Autonomie de stockage",
+      "description": "Volumes qui devraient se remplir, les plus proches en premier",
+      "windowLabel": "Plein d’ici",
+      "windowDays_one": "{{count}} jour",
+      "windowDays_other": "{{count}} jours",
+      "windowAll": "Tous ceux en croissance",
+      "columns": {
+        "device": "Appareil",
+        "organization": "Organisation",
+        "volume": "Volume",
+        "used": "Utilisé",
+        "pace": "Rythme",
+        "projected": "Plein prévu"
+      },
+      "pacePerMonth": "{{pace}}/mois",
+      "dueNow": "{{date}} (échu)",
+      "inDays_one": "{{date}} (dans {{count}} jour)",
+      "inDays_other": "{{date}} (dans {{count}} jours)",
+      "asOf": "au {{date}}",
+      "estimated": "Estimé",
+      "estimatedTitle": "Cette prévision repose en partie sur un historique estimé : utilisation antérieure au début de l’enregistrement du disque",
+      "empty": "Aucun volume ne devrait se remplir dans cette période",
+      "gathering_one": "{{count}} volume collecte encore son historique",
+      "gathering_other": "{{count}} volumes collectent encore leur historique",
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "loadError": "Impossible de charger l’autonomie de stockage."
     },
     "tableWidget": {
       "filterPlaceholder": "Filtre",
@@ -295,6 +323,13 @@
         "run": "Générer l'aperçu",
         "title": "Aperçu"
       },
+      "lifecyclePreview": {
+        "title": "Aperçu",
+        "description": "Génère le rapport de cycle de vie actuel, avec la section Stockage, selon les options ci-dessus. Il ne s’exécute que sur demande.",
+        "run": "Générer l’aperçu",
+        "error": "Impossible de générer l’aperçu.",
+        "empty": "Aucun ordinateur ni autre équipement ne correspond à ce rapport."
+      },
       "description": "Mettre à jour la configuration pour « {{name}} ».",
       "errors": {
         "fetchReport": "Impossible de récupérer le rapport",
@@ -341,6 +376,23 @@
         "otherEquipment": "Autres équipements",
         "recommendations": "Ce que nous recommandons",
         "replaceNow": "À remplacer maintenant",
+        "storage": {
+          "asOf": "Projections au {{date}}.",
+          "drive": "Lecteur {{drive}}",
+          "estimated": "Estimé",
+          "estimatedNote": "Estimé : repose en partie sur des mesures du lecteur système antérieures au début de l’historique quotidien du disque.",
+          "full": "Plein {{when}}",
+          "gathering": "Historique en cours de collecte",
+          "growth": "Croissance {{pace}}",
+          "inUse": "{{used}} sur {{total}} utilisés",
+          "more_one": "et {{count}} autre.",
+          "more_other": "et {{count}} autres.",
+          "notAvailable": "Les prévisions de stockage ne sont pas encore disponibles. Chaque lecteur a besoin d’environ trois semaines d’historique quotidien.",
+          "nothingProjected": "Aucun lecteur ne devrait se remplir d’ici 180 jours.",
+          "title": "Stockage",
+          "within180": "Plein prévu dans 91 à 180 jours",
+          "within90": "Plein prévu d’ici 90 jours"
+        },
         "unknownAge": "Âge inconnu"
       },
       "backupStatus": {
@@ -444,7 +496,11 @@
         "adminsWithoutMfa": "Administrateurs sans MFA",
         "mfaUnknown": "État MFA inconnu",
         "dormant": "Comptes dormants"
-      }
+      },
+      "deviceGroup": "Groupe d'appareils : {{name}}",
+      "deviceGroupEvaluated": "Membres évalués le {{date}}",
+      "deviceGroupPending": "Évaluation en attente",
+      "deviceGroupStatic": "Groupe statique"
     },
     "reportsList": {
       "actions": {
@@ -470,9 +526,13 @@
         "deleteReport": "Impossible de supprimer le rapport",
         "downloadFailed": "Téléchargement échoué",
         "fetchReports": "Impossible de récupérer des rapports",
+        "fetchRuns": "Les exécutions récentes n'ont pas pu être chargées",
         "generateReport": "Impossible de générer un rapport",
         "generic": "Une erreur s’est produite",
         "noCompletedRun": "Aucune exécution terminée à ouvrir pour l’instant"
+      },
+      "notes": {
+        "pdfTooLarge": "Le rapport a été enregistré au format CSV : il est trop volumineux pour un PDF."
       },
       "formats": {
         "csv": "CSV",
@@ -483,11 +543,12 @@
       "never": "Jamais",
       "notGeneratedYet": "Pas encore généré",
       "success": {
-        "generated": "Rapport « {{name}} » généré."
+        "generated": "Rapport « {{name}} » généré.",
+        "deleted": "Rapport « {{name}} » supprimé."
       },
       "visibleInPortal": "Visible dans le portail client",
       "newReport": "Nouveau rapport",
-      "nextOccurrence": "Suite : {{next}}",
+      "nextOccurrence": "Prochaine exécution : {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Conception de flotte",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
@@ -562,8 +623,15 @@
         "noRecipients": "Aucun destinataire",
         "noRecipientsHint": "La dernière exécution planifiée n’avait aucun destinataire. Ajoutez des destinataires pour livrer ce rapport.",
         "partial": "Partiellement livré",
-        "failed": "E-mail non envoyé"
-      }
+        "failed": "E-mail non envoyé",
+        "partialHint": "L'e-mail de la dernière exécution planifiée n'a atteint qu'une partie de ses destinataires.",
+        "failedHint": "L'e-mail de la dernière exécution planifiée n'a pas été envoyé."
+      },
+      "nextZoneUnknown": "La prochaine exécution n'est pas affichée : son fuseau horaire ne vous est pas accessible.",
+      "shownOfTotal": "{{shown}} affichés sur {{total}}.",
+      "loadMore": "Charger plus",
+      "filterOnShown": "Le filtre ne porte que sur les rapports affichés.",
+      "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut."
     },
     "reportBuilder": {
       "actions": {
@@ -676,14 +744,6 @@
               "iso27001": "ISO 27001"
             }
           },
-          "scope": {
-            "label": "Portée de couverture",
-            "options": {
-              "all_devices": "Tous les appareils",
-              "by_group": "Par groupe d’appareils",
-              "by_site": "Par site"
-            }
-          },
           "scoring": {
             "label": "Méthode de notation",
             "options": {
@@ -769,10 +829,10 @@
       "dataSourceSummary": "{{label}} : {{value}}",
       "dayOfMonth": "Jour du mois",
       "dayOfWeek": "Jour de la semaine",
-      "deviceFilterDescription": "Étendez ce rapport aux appareils correspondant au filtre ci-dessous.",
       "emailDistributionList": "Liste de distribution par e-mail",
       "errors": {
         "generatePreview": "Impossible de générer une prévisualisation",
+        "generateReport": "Impossible de générer le rapport",
         "generic": "Une erreur s’est produite",
         "loadLivePreview": "Impossible de charger l’aperçu en direct",
         "reportNameRequired": "Le nom du rapport est requis.",
@@ -858,10 +918,6 @@
         "reportName": "Nom du rapport",
         "saveAsTemplate": "Enregistrer comme modèle",
         "templateName": "Nom du modèle"
-      },
-      "filterModes": {
-        "deviceFilter": "Filtre de dispositif",
-        "recordFilters": "Filtres d’enregistrement"
       },
       "filterOperators": {
         "contains": "Contient",
@@ -1019,6 +1075,11 @@
         "logic": "Logique de filtre",
         "field": "Champ de filtre",
         "operator": "Opérateur de filtre"
+      },
+      "deviceScope": {
+        "description": "Limitez ce rapport aux membres d'un ou plusieurs groupes d'appareils. Il se combine avec tout autre filtre de ce rapport.",
+        "seriesDescription": "Groupes d'appareils à l'échelle du partenaire uniquement. Le rapport de chaque organisation couvre les membres du groupe dans cette organisation.",
+        "title": "Groupe d'appareils"
       }
     },
     "reportTemplates": {

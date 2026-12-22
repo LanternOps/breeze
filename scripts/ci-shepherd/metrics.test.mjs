@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -174,6 +174,7 @@ const EXPECTED_TABLE = `**CI throughput, week 2026-W45** (Mon 2026-11-02 00:00Z 
 | Linux jobs waiting > 5 min for a runner | 40.0% (2 of 5 jobs) | 22.9% | < 5% | exact |
 | Real interactions caught (must not drop) | 1 PR: PR 503 (unadjudicated) | 5 PRs / 8 days | same catches, all in thin selection | exact |
 | Re-enqueues needing a human | 2 (PR 503; 1 resume label) | not measured | ~0 | exact |
+| Queue latency by merge_group run count p50 / p90 | 1 run — 0 PRs, 2+ runs — 0 PRs, 1 unknown | not measured | none set | partial |
 `;
 
 test('percentile uses nearest rank', () => {
@@ -244,12 +245,56 @@ test('an unreadable or capped run listing makes its rows unavailable, never part
   const rows = await weekMetrics(fakeGh({ ...syntheticWeek(), runsStatus: 502 }), { repo: REPO, week: WEEK, decisionsLog: syntheticWeek().log, onError: (e) => errors.push(e) });
   for (const i of [0, 2, 4, 5]) assert.deepEqual([rows[i].value, rows[i].coverage], ['—', 'unavailable'], rows[i].name);
   assert.equal(rows[3].coverage, 'exact');
+  assert.equal(rows[1].value, '60.0 / 60.0 min (1 merged PR)');
+  assert.match(rows[8].value, /1 unknown$/);
   assert.ok(errors.some((e) => /merge_group run listing: 502/.test(e)));
 
   const many = Array.from({ length: 1001 }, (_, i) => run(20000 + i, 'merge_group', 'success', iso(ms('2026-11-03T00:00:00Z') + i * 1000), 5));
   const capped = await weekMetrics(fakeGh({ runs: many }), { repo: REPO, week: WEEK, onError: (e) => errors.push(e) });
   assert.equal(capped[0].coverage, 'unavailable');
   assert.ok(errors.some((e) => /over the 1,000-result cap/.test(e)));
+});
+
+test('queue latency uses distinct workflow runs between final head entry and merge, without extra reads', async () => {
+  const at = (min) => iso(ms('2026-11-02T00:00:00Z') + min * 60_000);
+  const pr = (n, first, done) => ({ pr: n, head: `a${n}`, mergedAt: at(done), events: [['added', 'old', at(-5)], ['added', 'first', at(first)]] });
+  const prs = [pr(1, 5, 15), pr(2, 20, 80), pr(3, -1, 4), pr(4, 90, 120), pr(5, 130, 170)];
+  const pushes = Object.fromEntries(prs.map((p) => [p.head, at(-2)]));
+  const group = (id, n, min, status = 'success') => ({
+    ...run(id, 'merge_group', status, at(min), 2), head_branch: `gh-readonly-queue/main/pr-${n}-abc123`,
+  });
+  const runs = [
+    group(1, 1, 4), { ...group(2, 1, 5), run_attempt: 3 }, group(2, 1, 5), group(3, 1, 16), group(4, 10, 6),
+    group(5, 2, 22, 'cancelled'), group(6, 2, 50), group(7, 3, 0),
+    // PR 3 crosses weeks, PR 4 has no run, and the unlabeled run could belong to PR 5.
+    group(8, 5, 135), run(9, 'merge_group', 'success', at(140), 2),
+  ];
+  const gh = fakeGh({ prs, pushes, runs });
+  const rows = await weekMetrics(gh, { repo: REPO, week: WEEK });
+  assert.equal(rows[1].value, '30.0 / 60.0 min (5 merged PRs)');
+  assert.equal(rows[8].value, '1 run — 10.0 / 10.0 min (1 PR), 2+ runs — 60.0 / 60.0 min (1 PR), 3 unknown');
+  assert.equal(rows[8].coverage, 'partial');
+  assert.equal(gh.calls, 15 + prs.length + 9); // two listings, one scan, head arrival per PR and jobs per distinct run
+});
+
+const enqueue = (enqueuedAt, approval, green) => ({ action: 'enqueued', enqueuedAt, approvalToEnqueueMs: approval * 60_000, greenToEnqueueMs: green * 60_000 });
+
+test('weekly pilot metrics compare matched confirmations by GitHub enqueue time and skip invalid or missing records', async () => {
+  const start = '2026-11-02T00:00:00Z';
+  const end = '2026-11-09T00:00:00Z';
+  const reviewedLog = [
+    enqueue(start, 3, 45), { ...enqueue('2026-11-08T23:59:59Z', 15, 0), at: end },
+    enqueue(end, 300, 500), enqueue(start, -1, 300), enqueue(start, 300, undefined),
+    { ...enqueue(start, 300, 500), action: 'attempt' }, null,
+  ];
+  const gh = fakeGh();
+  const rows = await weekMetrics(gh, { repo: REPO, week: WEEK, reviewedLog });
+  assert.deepEqual(rows.slice(9).map((r) => [r.name, r.value, r.coverage]), [
+    ['Approval to enqueue p50 / p90', '3.0 / 15.0 min (2 enqueues)', 'local pilot'],
+    ['Green to enqueue p50 / p90', '0.0 / 45.0 min (2 enqueues)', 'local pilot'],
+  ]);
+  assert.equal(gh.calls, 15);
+  assert.equal((await weekMetrics(fakeGh(), { repo: REPO, week: WEEK, reviewedLog: reviewedLog.slice(2) })).length, 9);
 });
 
 // `n` add/manual-removal pairs, ten minutes apart, from `from`.
@@ -520,10 +565,13 @@ test('the tick posts once, on the first act-mode tick after Monday 13:00Z', asyn
   assert.equal(shadow.gh.calls, 0);
 
   const env = tickEnv({ now: '2026-11-09T13:05:00Z', log: syntheticWeek().log });
+  mkdirSync(join(env.t.stateDir, 'reviewed'));
+  writeFileSync(join(env.t.stateDir, 'reviewed', 'events.jsonl'), JSON.stringify(enqueue('2026-11-05T12:00:00Z', 3, 14)));
   const res = await weeklyMetrics(env.t);
   assert.deepEqual(res, { status: 'posted', week: WEEK });
   assert.deepEqual(env.writer.writes.map((x) => x.op), ['ensure_label', 'create_issue', 'comment']);
   assert.ok(env.writer.writes[2].body.includes('| Re-enqueues needing a human | 2 (PR 503; 1 resume label) |'));
+  assert.ok(env.writer.writes[2].body.includes('| Approval to enqueue p50 / p90 | 3.0 / 3.0 min (1 enqueue) |'));
   assert.equal(env.t.state.metrics.postedWeek, WEEK);
   assert.equal(env.t.state.metrics.issue, 900);
   assert.equal(env.records.length, 1);
@@ -654,9 +702,12 @@ test('CLI: metrics only prints, and needs --dry-run and a real ISO week', async 
 
   const stateDir = mkdtempSync(join(tmpdir(), 'ci-shepherd-metrics-cli-'));
   writeFileSync(join(stateDir, 'decisions.jsonl'), syntheticWeek().log.map((x) => `${JSON.stringify(x)}\n`).join(''));
+  mkdirSync(join(stateDir, 'reviewed'));
+  writeFileSync(join(stateDir, 'reviewed', 'events.jsonl'), JSON.stringify(enqueue('2026-11-04T09:00:00Z', 5, 10)));
   const gh = fakeGh(syntheticWeek());
   const res = await quiet(() => main(['metrics', '--week', WEEK, '--dry-run', '--state-dir', stateDir], { makeGitHub: () => gh }));
   assert.equal(res.code, 0);
   assert.ok(res.out.includes(EXPECTED_TABLE), res.out);
+  assert.ok(res.out.includes('| Green to enqueue p50 / p90 | 10.0 / 10.0 min (1 enqueue) |'));
   assert.ok(gh.requests.every((r) => r.startsWith('GET ') || r === 'POST graphql'));
 });

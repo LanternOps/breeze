@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { FLOW_LIMITS, FLOW_STEP_ID_RE, FLOW_PAUSED_REASONS } from './flows';
-import type { FlowDetailDto, FlowDocumentV1, FlowPausedReason, FlowToolSource } from './flows';
+import type { FlowDetailDto, FlowDocument, FlowPausedReason, FlowToolSource } from './flows';
 
 /**
  * Flow run contracts (tool catalog W4, #5219). Browser safe.
@@ -169,7 +169,7 @@ export interface FlowRunDetailDto extends FlowRunSummaryDto {
   aiTokensUsed: number;
   /** W5: the agent run that started this run (`triggeredVia = 'ai_agent'`), else null. */
   parentAgentRunId: string | null;
-  definition: FlowDocumentV1;
+  definition: FlowDocument;
   steps: FlowRunStepSummaryDto[]; // bodies via GET /runs/:runId/steps/:stepRowId
 }
 

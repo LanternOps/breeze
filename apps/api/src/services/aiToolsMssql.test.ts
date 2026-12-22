@@ -400,6 +400,18 @@ describe('aiToolsMssql handlers', () => {
     expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
   });
 
+  it('refuses a seed checkpoint before MSSQL restore', async () => {
+    mockSelectSequence([
+      [{ id: DEVICE_ID }],
+      [{ id: SNAPSHOT_ID, orgId: ORG_ID, coverageKind: 'seed_checkpoint' }],
+    ]);
+    const result = await toolMap.get('restore_mssql_database')!.handler(
+      { deviceId: DEVICE_ID, snapshotId: SNAPSHOT_ID, targetDatabase: 'RestoredDb' }, makeAuth(),
+    );
+    expect(JSON.parse(result)).toMatchObject({ code: 'checkpoint_selective_only' });
+    expect(aiQueueCommandForExecution).not.toHaveBeenCalled();
+  });
+
   it('queues MSSQL restore from snapshot metadata instead of a local backup path', async () => {
     prepareHandlerMocks('restore_mssql_database');
 

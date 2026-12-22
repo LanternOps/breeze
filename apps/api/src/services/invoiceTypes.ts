@@ -6,6 +6,7 @@ export type {
   InvoiceLineSourceType,
   PaymentMethod,
 } from '@breeze/shared';
+import type { ReportRecipientAuthority } from './contacts/reportRecipientAddress';
 
 export interface InvoiceActor {
   /** The user who initiated the action, or null for system/background actors (e.g. contract worker). */
@@ -22,6 +23,11 @@ export interface InvoiceActor {
    * which denies a restricted caller for a null/undefined siteId).
    */
   allowedSiteIds?: string[];
+  /**
+   * The person behind a billing-settings write, for the scheduled-report
+   * recipient rule on a billing contact it creates (contacts/compat.ts).
+   */
+  reportRecipientAuthority?: ReportRecipientAuthority;
 }
 
 export type InvoiceServiceErrorCode =
@@ -48,6 +54,9 @@ export type InvoiceServiceErrorCode =
   // money stays recorded — so the payments come off first, through the
   // audited voidPayment path, and the void is retried after.
   | 'INVOICE_HAS_PAYMENTS'
+  // #3792: the invoice was fully refunded, a terminal state. It cannot be
+  // paid, voided or sent again; re-billing is a new invoice.
+  | 'INVOICE_REFUNDED'
   | 'INVALID_CURSOR'
   | 'CURRENCY_MISMATCH'
   | 'STRIPE_PAYMENT_MANAGED_EXTERNALLY'
@@ -127,7 +136,10 @@ export type InvoiceServiceErrorCode =
   // #3205 W07: the draft-guarded device-appendix override in
   // routes/invoices/lifecycle.ts matched 0 rows — the invoice was not (or no
   // longer) a draft when POST /:id/send tried to persist includeDeviceAppendix.
-  | 'INVOICE_ALREADY_ISSUED';
+  | 'INVOICE_ALREADY_ISSUED'
+  // The public link a pay request presented was reset after it was checked.
+  // The public route answers it as a dead link (401, generic body).
+  | 'INVOICE_LINK_RESET';
 
 export class InvoiceServiceError extends Error {
   constructor(

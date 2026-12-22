@@ -29,7 +29,8 @@ vi.mock('../db', () => {
   const where = vi.fn(() => {
     if (state.selectError) return Promise.reject(state.selectError);
     const rows = state.selectRows;
-    return Object.assign(Promise.resolve(rows), { limit: vi.fn(() => Promise.resolve(rows)) });
+    const limit = vi.fn(() => Promise.resolve(rows));
+    return Object.assign(Promise.resolve(rows), { limit, orderBy: vi.fn(() => ({ limit })) });
   });
   const from = vi.fn(() => ({ where }));
   const select = vi.fn(() => ({ from }));

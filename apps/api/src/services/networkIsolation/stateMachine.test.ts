@@ -114,9 +114,28 @@ describe('spec §3.2 arrows', () => {
     expect(released).toMatchObject({ state: 'released', releasedAt: AT, releaseConfirmedAt: AT, releaseKind: 'console', generation: 2 });
   });
 
-  it('verified → expired (agent, offline-safe)', () => {
-    expect(next(snap({ state: 'verified' }), ev('agent_expired', { journalSeq: 4 })))
+  it('verified → expired (agent, offline-safe) once the server expiry has passed', () => {
+    expect(next(snap({ state: 'verified', expiresAt: T0 }), ev('agent_expired', { journalSeq: 4 })))
       .toMatchObject({ state: 'expired', releaseKind: 'expired', desiredState: 'released', releasedAt: AT, releaseConfirmedAt: AT });
+  });
+
+  it('an agent_expired within a minute of the server expiry still ends the episode as expired (clock skew)', () => {
+    const expiresAt = new Date(AT.getTime() + 30_000);
+    expect(next(snap({ state: 'verified', expiresAt }), ev('agent_expired', { journalSeq: 4 })))
+      .toMatchObject({ state: 'expired', releaseKind: 'expired' });
+  });
+
+  it.each(ISOLATED_ACTIVE)('an early agent_expired from %s is recorded as an unresolved self-release', (state) => {
+    const n = next(snap({ state, expiresAt: EXPIRES }), ev('agent_expired', { journalSeq: 4 }));
+    expect(n).toMatchObject({ state: 'self_released', releaseKind: 'expired', desiredState: 'released', releasedAt: AT, releaseConfirmedAt: AT });
+    expect(UNRESOLVED_TERMINAL_STATES).toContain(n.state);
+    expect(RESOLVED_TERMINAL_STATES).not.toContain(n.state);
+  });
+
+  it('an agent_expired just past the skew allowance before the server expiry is still early', () => {
+    const expiresAt = new Date(AT.getTime() + 61_000);
+    expect(next(snap({ state: 'verified', expiresAt }), ev('agent_expired', { journalSeq: 4 })))
+      .toMatchObject({ state: 'self_released', releaseKind: 'expired' });
   });
 
   it.each(['local_code', 'local_forced'] as const)('verified → released_locally (%s)', (kind) => {
@@ -279,7 +298,9 @@ describe('ordering and precedence', () => {
     const tombstone = snap({ state: 'release_requested', desiredState: 'released', generation: 2, releaseKind: 'console' });
     expect(next(tombstone, ev('agent_released_locally', { kind: 'local_code', generation: 2 }))).toMatchObject({ state: 'released', releaseKind: 'console' });
     expect(next(tombstone, ev('agent_self_released', { generation: 2 }))).toMatchObject({ state: 'released', releaseKind: 'console' });
-    expect(next(tombstone, ev('agent_expired', { generation: 2 }))).toMatchObject({ state: 'expired', releaseKind: 'expired' });
+    // An early expiry report while a release is pending satisfies that release; a late one ends it as expired.
+    expect(next(tombstone, ev('agent_expired', { generation: 2 }))).toMatchObject({ state: 'released', releaseKind: 'console' });
+    expect(next({ ...tombstone, expiresAt: T0 }, ev('agent_expired', { generation: 2 }))).toMatchObject({ state: 'expired', releaseKind: 'expired' });
   });
 
   it('agent_released or agent_absent while isolation is still desired is invalid (reconcile classifies it as local)', () => {

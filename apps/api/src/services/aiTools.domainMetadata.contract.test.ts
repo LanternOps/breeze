@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { AI_TOOL_DOMAINS, AI_TOOL_SEARCH_HINT_MAX_CHARS, isAiToolDomain } from '@breeze/shared';
 import { aiTools } from './aiToolNames';
 import {
-  getAllRegisteredToolNames, getToolAlwaysLoad, getToolDomain, getToolSearchHint,
+  getAllRegisteredToolNamesIncludingHidden, getToolAlwaysLoad, getToolDomain, getToolSearchHint,
 } from './aiTools';
 import { m365ToolSearchHints, m365ToolTiers } from './aiToolsM365';
 import { googleToolSearchHints, googleToolTiers } from './aiToolsGoogle';
@@ -30,7 +30,7 @@ const ALWAYS_LOAD = [...CORE_DOMAIN_TOOLS, ...HOT_ALWAYS_LOAD].sort();
 const ALWAYS_LOAD_SESSION_TOOLS = ['propose_action_plan'];
 
 describe('AI tool domain metadata (A-W02)', () => {
-  const names = getAllRegisteredToolNames();
+  const names = getAllRegisteredToolNamesIncludingHidden();
 
   it('registers enough tools for these assertions to mean something', () => {
     expect(names.length).toBeGreaterThan(150);

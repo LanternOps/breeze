@@ -10,6 +10,7 @@ import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
 import { WORKSPACE_CHAT_TOOLS } from '../lib/workspaceChatTools';
 import { processSSELines, useChatStore } from './chatStore';
 import { useWorkspaceStore } from './workspaceStore';
+import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 
 const helperRequestMock = vi.mocked(helperRequest);
 const AGENT_CONFIG = { api_url: 'http://localhost:3001', agent_id: 'agent-1' };
@@ -40,7 +41,7 @@ beforeEach(() => {
     isStreaming: false,
     error: null,
     username: null,
-    pendingApproval: null,
+    approvalNeeded: false,
   });
   useWorkspaceStore.setState({ available: null });
 });
@@ -65,6 +66,17 @@ describe('processSSELines — SSE baseline (regression)', () => {
     });
     await run([sse({ type: 'content_delta', delta: ' world' })], { value: 'a1' });
     expect(useChatStore.getState().messages[0].content).toBe('Hello world');
+  });
+
+  it('approval_required records that a step waits for approval', async () => {
+    await run([sse({ type: 'approval_required', executionId: 'e1', toolName: 'run_script', input: {}, description: 'x' })]);
+    expect(useChatStore.getState().approvalNeeded).toBe(true);
+  });
+
+  it('chatStore has no approveExecution', () => {
+    const state = useChatStore.getState() as unknown as Record<string, unknown>;
+    expect('approveExecution' in state).toBe(false);
+    expect('pendingApproval' in state).toBe(false);
   });
 
   it('clears isStreaming on the done event', async () => {
@@ -355,6 +367,29 @@ describe('initialize — helper token availability', () => {
     expect(useChatStore.getState().connectionState).toBe('connected');
   });
 
+  it('Assist no longer asks for a name: the username is the OS account and a typed one is deleted', async () => {
+    const getItem = vi.fn(() => 'Typed Name');
+    const removeItem = vi.fn();
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'read_agent_config') return TAURI_CONFIG;
+      if (cmd === 'helper_token_ready') return true;
+      if (cmd === 'restart_ipc_if_stopped') return false;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    vi.stubGlobal('localStorage', { getItem, setItem: vi.fn(), removeItem });
+    vi.mocked(getTauriInvoke).mockResolvedValue(invoke as never);
+    useChatStore.setState({ connectionState: 'disconnected', connectionError: null, username: null });
+    try {
+      await useChatStore.getState().initialize();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(useChatStore.getState().username).toBe('alice');
+    expect(getItem).not.toHaveBeenCalledWith('breeze-helper-username');
+    expect(removeItem).toHaveBeenCalledWith('breeze-helper-username');
+    expect('setUsername' in useChatStore.getState()).toBe(false);
+  });
+
   // Retry re-runs initialize. If the IPC client stopped after a permanent
   // reject (e.g. on Windows, it started outside the console session), Retry
   // must restart it or it could never receive a token.
@@ -419,5 +454,190 @@ describe('initialize — helper token availability', () => {
     expect(state.connectionError).not.toMatch(/console session/);
     // It kept polling for the whole window rather than giving up at once.
     expect(invoke.mock.calls.filter(([cmd]) => cmd === 'helper_token_ready').length).toBeGreaterThan(1);
+  });
+});
+
+describe('sendMessage — assistant turned off by policy (403 assistant_off)', () => {
+  const OFF = { error: 'The assistant is turned off for this device.', code: 'assistant_off' };
+
+  beforeEach(() => {
+    useChatStore.setState({ assistantOff: false });
+    useWorkspaceStore.setState({ available: false, contentEnabled: false });
+  });
+
+  it('on create session: marks the assistant off instead of showing a chat error', async () => {
+    helperRequestMock.mockResolvedValue({ ok: false, status: 403, body: JSON.stringify(OFF) });
+    await useChatStore.getState().sendMessage('hi');
+    const s = useChatStore.getState();
+    expect(s.assistantOff).toBe(true);
+    expect(s.error).toBeNull();
+    expect(s.isStreaming).toBe(false);
+    expect(s.messages).toEqual([]);
+  });
+
+  it('on send message: marks the assistant off instead of showing a chat error', async () => {
+    useChatStore.setState({ sessionId: 'sess-1' });
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 403,
+      headers: { forEach: () => {} },
+      text: async () => JSON.stringify(OFF),
+    })) as unknown as typeof fetch;
+    await useChatStore.getState().sendMessage('hi');
+    const s = useChatStore.getState();
+    expect(s.assistantOff).toBe(true);
+    expect(s.error).toBeNull();
+    expect(s.messages).toEqual([]);
+  });
+
+  it('any other 403 is still the chat error', async () => {
+    helperRequestMock.mockResolvedValue({ ok: false, status: 403, body: JSON.stringify({ error: 'Forbidden' }) });
+    await useChatStore.getState().sendMessage('hi');
+    expect(useChatStore.getState().assistantOff).toBe(false);
+    expect(useChatStore.getState().error).toBe('Forbidden');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #13240 W04: the per-person credential. A personal route that cannot carry it
+// puts the assistant in its reconnecting state (no error banner), and the
+// failed step runs again by itself once the credential is back.
+// ---------------------------------------------------------------------------
+
+describe('per-person credential — reconnecting', () => {
+  beforeEach(() => {
+    useChatStore.setState({ principalBlocked: false, principalStatus: 'not_supported', pendingRetry: null });
+  });
+
+  it('principal_unavailable from helper_fetch blocks instead of showing an error', async () => {
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().loadSessions();
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(useChatStore.getState().error).toBeNull();
+  });
+
+  it('401 principal_required blocks', async () => {
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: JSON.stringify({ code: 'principal_required' }) });
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(useChatStore.getState().error).toBeNull();
+  });
+
+  it('a refused per-person credential blocks; a 401 with no credential in play stays an error', async () => {
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: JSON.stringify({ error: 'Invalid agent credentials' }) });
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+    expect(useChatStore.getState().error).toBe('Invalid agent credentials');
+
+    useChatStore.setState({ error: null, principalStatus: 'ready' });
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: JSON.stringify({ error: 'Invalid agent credentials' }) });
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(useChatStore.getState().error).toBeNull();
+  });
+
+  it('the failed step runs again once, when the credential is ready', async () => {
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+
+    helperRequestMock.mockResolvedValue(ok([]));
+    useChatStore.getState().principalChanged('unavailable');
+    expect(helperRequestMock).toHaveBeenCalledTimes(1);
+
+    useChatStore.getState().principalChanged('ready');
+    await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
+    expect(helperRequestMock.mock.calls[1][1]).toBe('http://localhost:3001/api/v1/helper/chat/sessions/s1/messages');
+    await vi.waitFor(() => expect(useChatStore.getState().sessionId).toBe('s1'));
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+
+    useChatStore.getState().principalChanged('ready');
+    await Promise.resolve();
+    expect(helperRequestMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a message that could not be sent is sent once the credential is back', async () => {
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().sendMessage('my printer is offline');
+    const state = useChatStore.getState();
+    expect(state.principalBlocked).toBe(true);
+    expect(state.error).toBeNull();
+    expect(state.isStreaming).toBe(false);
+    expect(state.messages.map((m) => m.content)).toEqual(['my printer is offline']);
+
+    helperRequestMock.mockResolvedValueOnce(ok({ id: 'sess-2' }));
+    useChatStore.getState().principalChanged('ready');
+    await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
+    expect(helperRequestMock.mock.calls[1][1]).toBe('http://localhost:3001/api/v1/helper/chat/sessions');
+    // Sent once: the optimistic copy is replaced, not duplicated.
+    await vi.waitFor(() => expect(useChatStore.getState().sessionId).toBe('sess-2'));
+    expect(useChatStore.getState().messages.filter((m) => m.content === 'my printer is offline')).toHaveLength(1);
+  });
+
+  it('retryPersonal runs the waiting step while the credential stays ready (a refused one)', async () => {
+    useChatStore.setState({ principalStatus: 'ready' });
+    helperRequestMock.mockResolvedValueOnce({ ok: false, status: 401, body: '{"error":"Invalid agent credentials"}' });
+    await useChatStore.getState().loadSessions();
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    // Already ready: no transition, so principalChanged alone does not retry.
+    useChatStore.getState().principalChanged('ready');
+    expect(helperRequestMock).toHaveBeenCalledTimes(1);
+    helperRequestMock.mockResolvedValueOnce(ok([]));
+    useChatStore.getState().retryPersonal();
+    await vi.waitFor(() => expect(helperRequestMock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(useChatStore.getState().sessionsLoading).toBe(false));
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+  });
+
+  it('not_supported keeps today’s behaviour: other errors still show', async () => {
+    helperRequestMock.mockRejectedValueOnce(new Error('network down'));
+    await useChatStore.getState().loadSession('s1');
+    expect(useChatStore.getState().principalBlocked).toBe(false);
+    expect(useChatStore.getState().error).toBe('network down');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #13240 W07: each chat turn declares the cards this window can show.
+// ---------------------------------------------------------------------------
+
+describe('sendMessage — turn capabilities', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, headers: { forEach: () => {} }, body: null });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    useChatStore.setState({ sessionId: 's1', principalBlocked: false, principalStatus: 'not_supported', pendingRetry: null });
+  });
+  const requestsOn = (on: boolean) =>
+    useCapabilitiesStore.setState({ server: { assistant: 'on', requests: on ? 'on' : 'off', firstTab: 'home' } });
+  const turnBodies = () =>
+    fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/messages'))
+      .map(([, init]) => JSON.parse((init as { body: string }).body) as Record<string, unknown>);
+
+  it('declares request_proposal while requests are on', async () => {
+    requestsOn(true);
+    await useChatStore.getState().sendMessage('my printer is offline');
+    expect(turnBodies()).toEqual([{ content: 'my printer is offline', capabilities: ['request_proposal'] }]);
+  });
+
+  it('omits capabilities while requests are off', async () => {
+    requestsOn(false);
+    await useChatStore.getState().sendMessage('my printer is offline');
+    expect(turnBodies()).toEqual([{ content: 'my printer is offline' }]);
+  });
+
+  it('a retried turn declares it too', async () => {
+    requestsOn(true);
+    useChatStore.setState({ sessionId: null });
+    helperRequestMock.mockRejectedValueOnce('principal_unavailable');
+    await useChatStore.getState().sendMessage('my printer is offline');
+    expect(useChatStore.getState().principalBlocked).toBe(true);
+    expect(turnBodies()).toEqual([]);
+
+    helperRequestMock.mockResolvedValueOnce(ok({ id: 'sess-2' }));
+    useChatStore.getState().principalChanged('ready');
+    await vi.waitFor(() => expect(turnBodies()).toHaveLength(1));
+    expect(turnBodies()[0]).toEqual({ content: 'my printer is offline', capabilities: ['request_proposal'] });
   });
 });

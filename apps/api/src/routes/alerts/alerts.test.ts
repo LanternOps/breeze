@@ -39,6 +39,8 @@ const { authRef, dbState, latestVerdictsForAlertsMock, projectAlertAiVerdictSumm
     // the query param and doing nothing with it.
     whereCalls: [] as unknown[],
     selectCalls: [] as (Record<string, unknown> | undefined)[],
+    // #14520 — every `.leftJoin(table, on)` ON clause, in call order.
+    joinCalls: [] as unknown[],
   };
   return {
     authRef: {
@@ -63,13 +65,17 @@ const { authRef, dbState, latestVerdictsForAlertsMock, projectAlertAiVerdictSumm
 function selectBuilder() {
   const builder: Record<string, unknown> = {
     from: vi.fn(() => builder),
-    leftJoin: vi.fn(() => builder),
+    leftJoin: vi.fn((_table: unknown, on: unknown) => {
+      dbState.joinCalls.push(on);
+      return builder;
+    }),
     innerJoin: vi.fn(() => builder),
     where: vi.fn((predicate: unknown) => {
       dbState.whereCalls.push(predicate);
       return builder;
     }),
     orderBy: vi.fn(() => builder),
+    groupBy: vi.fn(() => builder),
     limit: vi.fn(() => builder),
     offset: vi.fn(() => builder),
     then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
@@ -99,7 +105,10 @@ vi.mock('../../middleware/auth', () => ({
     c.set('auth', authRef.current);
     await next();
   },
-  requirePermission: () => async (c: any, next: () => Promise<void>) => { c.set('permissions', {}); return next(); },
+  requirePermission: () => async (c: any, next: () => Promise<void>) => {
+    c.set('permissions', { allowedSiteIds: authRef.current?.allowedSiteIds });
+    return next();
+  },
   requireMfa: () => async (_c: unknown, next: () => Promise<void>) => next(),
   siteAccessCheck: (allowedSiteIds?: string[]) => (siteId: string | null | undefined) => {
     if (!allowedSiteIds) return true;
@@ -122,6 +131,7 @@ vi.mock('../../db/schema', () => ({
     ownerKind: 'alerts.ownerKind', ownerRef: 'alerts.ownerRef', topologySiteId: 'alerts.topologySiteId',
   }, notificationChannels: {},
   alertNotifications: {}, devices: {}, organizations: {}, tickets: {}, ticketAlertLinks: {},
+  sites: { id: 'sites.id', orgId: 'sites.orgId' },
   // #4445 — actorNames.ts (real implementation, not mocked here) selects
   // `users.id`/`users.name`; without this the feedbackByName lookup throws
   // on an undefined `users` and silently degrades via withAlertActorNames'
@@ -149,9 +159,13 @@ vi.mock('./helpers', () => ({
   getPagination: vi.fn(() => ({ page: 1, limit: 50, offset: 0 })),
   ensureOrgAccess: vi.fn(() => true),
   getAlertWithOrgCheck: getAlertWithOrgCheckMock,
+  alertSiteScopeCondition: (allowed: string[] | undefined) => (allowed === undefined ? undefined : { op: 'siteScope', allowed }),
+  alertOwnedBySiteCondition: (site: { id: string; orgId: string }) => ({ op: 'ownedBySite', site }),
+  alertDevicesJoinOn: () => ({ op: 'devicesJoinOn' }),
 }));
 
 import { alertsRoutes } from './alerts';
+import { ensureOrgAccess } from './helpers';
 
 function makeApp() {
   const app = new Hono();
@@ -254,6 +268,7 @@ beforeEach(() => {
   dbState.selectQueue = [];
   dbState.whereCalls = [];
   dbState.selectCalls = [];
+  dbState.joinCalls = [];
   authRef.current = {
     scope: 'organization',
     user: { id: 'u-1', name: 'Reed Only', email: 'reed@org.example' },
@@ -553,5 +568,116 @@ describe('org-subject alert read payloads (W2)', () => {
     const res = await makeApp().request(`/alerts/${ALERT_1}`);
     expect(res.status).toBe(404);
     expect(enrichAlertSubjectsMock).not.toHaveBeenCalled();
+  });
+});
+
+/** True when the mocked predicate tree carries an `ownedBySite` node for `site`. */
+function containsOwnedBySite(predicate: unknown, site: { id: string; orgId: string }): boolean {
+  if (!predicate || typeof predicate !== 'object') return false;
+  const node = predicate as { op?: string; args?: unknown[]; site?: { id: string; orgId: string } };
+  if (node.op === 'ownedBySite') return node.site?.id === site.id && node.site?.orgId === site.orgId;
+  if ((node.op === 'and' || node.op === 'or') && Array.isArray(node.args)) {
+    return node.args.some((arg) => containsOwnedBySite(arg, site));
+  }
+  return false;
+}
+
+function devicesJoins(): number {
+  return dbState.joinCalls.filter((on) => (on as { op?: string } | null)?.op === 'devicesJoinOn').length;
+}
+
+describe('GET /alerts and /alerts/summary — siteId (#14520)', () => {
+  beforeEach(() => {
+    vi.mocked(ensureOrgAccess).mockImplementation(() => true);
+  });
+
+  const SITE_A = '33333333-3333-4333-8333-333333333333';
+  const SITE_B = '44444444-4444-4444-8444-444444444444';
+  const site = { id: SITE_A, orgId: ORG_1 };
+
+  it.each(['/alerts', '/alerts/summary'])('rejects a non-uuid siteId with 400 (%s)', async (path) => {
+    const res = await makeApp().request(`${path}?siteId=not-a-uuid`);
+    expect(res.status).toBe(400);
+    expect(dbState.selectCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ['/alerts', [SITE_B]], ['/alerts', []],
+    ['/alerts/summary', [SITE_B]], ['/alerts/summary', []],
+  ] as const)('403 for a site outside allowedSiteIds (%s, allowlist %j)', async (path, allowed) => {
+    authRef.current = { ...authRef.current, allowedSiteIds: [...allowed] };
+    const res = await makeApp().request(`${path}?siteId=${SITE_A}`);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+    expect(dbState.selectCalls).toHaveLength(0);
+  });
+
+  it.each(['/alerts', '/alerts/summary'])('404 when the site is not visible in the request context (%s)', async (path) => {
+    dbState.selectQueue.push([]); // site lookup: no row under RLS
+    const res = await makeApp().request(`${path}?siteId=${SITE_A}`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Site not found' });
+  });
+
+  it.each(['/alerts', '/alerts/summary'])('404 for a site outside the caller\'s organization (%s)', async (path) => {
+    dbState.selectQueue.push([{ id: SITE_A, orgId: 'org-other' }]);
+    vi.mocked(ensureOrgAccess).mockImplementation((orgId: string) => orgId === ORG_1);
+    const res = await makeApp().request(`${path}?siteId=${SITE_A}`);
+    expect(res.status).toBe(404);
+  });
+
+  it('filters the list by owning site, in rows and total alike', async () => {
+    authRef.current = { ...authRef.current, allowedSiteIds: [SITE_A] };
+    dbState.selectQueue.push([site]); // site lookup
+    dbState.selectQueue.push([{ count: 1 }]); // count
+    dbState.selectQueue.push([baseAlertRow(ALERT_1, { topologySiteId: SITE_A })]); // rows
+
+    const res = await makeApp().request(`/alerts?siteId=${SITE_A}&status=active,acknowledged`);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{ id: string }>; pagination: { total: number } };
+    expect(body.data.map((a) => a.id)).toEqual([ALERT_1]);
+    expect(body.pagination.total).toBe(1);
+    // count and rows both carry the owning-site predicate and the organization-qualified devices join
+    const [, countWhere, rowsWhere] = dbState.whereCalls;
+    expect(containsOwnedBySite(countWhere, site)).toBe(true);
+    expect(containsOwnedBySite(rowsWhere, site)).toBe(true);
+    expect(devicesJoins()).toBe(2); // count + rows
+  });
+
+  it('the total uses the organization-qualified join for an unrestricted caller naming a site', async () => {
+    dbState.selectQueue.push([site]);
+    dbState.selectQueue.push([{ count: 0 }]);
+    dbState.selectQueue.push([]);
+    const res = await makeApp().request(`/alerts?siteId=${SITE_A}`);
+    expect(res.status).toBe(200);
+    expect(containsOwnedBySite(dbState.whereCalls[1], site)).toBe(true);
+    expect(devicesJoins()).toBe(2); // count + rows
+  });
+
+  it('summary honours siteId in every breakdown', async () => {
+    dbState.selectQueue.push([site]); // site lookup
+    dbState.selectQueue.push([{ severity: 'critical', count: 2 }]); // active by severity
+    dbState.selectQueue.push([{ status: 'active', count: 2 }, { status: 'acknowledged', count: 1 }]); // by status
+    dbState.selectQueue.push([{ count: 3 }]); // total
+    dbState.selectQueue.push([{ severity: 'critical', count: 2 }, { severity: 'high', count: 1 }]); // open by severity
+
+    const res = await makeApp().request(`/alerts/summary?siteId=${SITE_A}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ total: 3, byStatus: { active: 2, acknowledged: 1 } });
+    const summaryWheres = dbState.whereCalls.slice(1);
+    expect(summaryWheres).toHaveLength(4);
+    for (const where of summaryWheres) expect(containsOwnedBySite(where, site)).toBe(true);
+    expect(dbState.joinCalls).toEqual(Array(4).fill({ op: 'devicesJoinOn' }));
+  });
+
+  it('without siteId the list and summary read no site and add no site predicate', async () => {
+    dbState.selectQueue.push([{ count: 0 }]);
+    dbState.selectQueue.push([]);
+    expect((await makeApp().request('/alerts')).status).toBe(200);
+    dbState.selectQueue.push([], [], [{ count: 0 }], []);
+    expect((await makeApp().request('/alerts/summary')).status).toBe(200);
+    for (const where of dbState.whereCalls) expect(containsOwnedBySite(where, site)).toBe(false);
+    // only the list rows join devices this way; the unrestricted count and the summary are unchanged
+    expect(devicesJoins()).toBe(1);
   });
 });

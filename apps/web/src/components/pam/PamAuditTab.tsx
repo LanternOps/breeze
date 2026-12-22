@@ -36,6 +36,8 @@ import {
   rowClass,
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -83,6 +85,8 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
     // positions are unchanged for consumers of earlier exports).
     'withdrawnAt',
     'withdrawnReason',
+    // #14760: the name the console shows ('device' stays the hostname).
+    'deviceName',
   ];
   const lines = [csvRow(header)];
   for (const r of rows) {
@@ -115,6 +119,7 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
         r.pamRuleName ?? '',
         r.withdrawnAt ?? '',
         r.withdrawnReason ?? '',
+        deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId),
       ]),
     );
   }
@@ -365,7 +370,9 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
                   <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
                     {formatDateTime(r.requestedAt)}
                   </td>
-                  <td className={`${tdClass} font-medium`}>{r.deviceHostname ?? r.deviceId}</td>
+                  <td className={`${tdClass} font-medium`}>
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
+                  </td>
                   <td className={tdClass}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[280px]`}>
                     <div className="flex items-center gap-1.5">

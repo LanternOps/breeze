@@ -1,3 +1,4 @@
+import AlertResolutionInfo from './AlertResolutionInfo';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
@@ -305,6 +306,11 @@ export default function AlertDetails({
                       </span>
                     )}
                   </p>
+                  <AlertResolutionInfo
+                    resolvedBy={alert.resolvedBy}
+                    resolutionReason={alert.resolutionReason}
+                    resolutionNote={alert.resolutionNote}
+                  />
                 </div>
               )}
             </div>

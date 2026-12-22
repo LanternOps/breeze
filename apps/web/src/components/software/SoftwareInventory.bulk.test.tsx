@@ -1,0 +1,144 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import { useOrgStore } from '@/stores/orgStore';
+
+// Software Inventory selection and bulk (#7947 W3): the page wires the status
+// filter, row selection, "all matching" and the bulk bar onto the shared list.
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: fetchMock,
+}));
+const showToastMock = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
+vi.mock('./DeviceDrawer', () => ({ default: () => null }));
+
+import SoftwareInventory from './SoftwareInventory';
+import { titleRowId } from './titles/types';
+
+const ORG_A = '11111111-2222-4333-8444-555566667777';
+const ORG_B = '99999999-2222-4333-8444-555566667777';
+
+const title = (name: string, policyStatus: string) => ({
+  name,
+  vendor: 'Vendor',
+  deviceCount: 2,
+  versions: [],
+  firstSeen: null,
+  lastSeen: null,
+  policyStatus,
+  allowedRequired: false,
+});
+const ROWS = [title('Zoom', 'allowed'), title('Slack', 'no_policy'), title('Teams', 'blocked')];
+
+function json(body: unknown, status = 200): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+}
+
+function route(total = 3) {
+  fetchMock.mockImplementation((url: string, init?: { body?: string }) => {
+    if (url === '/software-inventory/bulk') {
+      const titles = JSON.parse(init?.body ?? '{}').titles ?? [];
+      return Promise.resolve(
+        json({ batchId: 'b', total: titles.length, succeeded: titles.length, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [] }),
+      );
+    }
+    if (url.startsWith('/software-inventory/query/targets')) {
+      return Promise.resolve(
+        json({ eligibleIds: [], eligibleCount: 3, maxTargets: 1000, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] }),
+      );
+    }
+    if (url.startsWith('/software-inventory')) return Promise.resolve(json({ data: ROWS, pagination: { total } }));
+    return Promise.resolve(json({}));
+  });
+}
+
+const idOf = (name: string) => titleRowId({ name, vendor: 'Vendor' });
+
+async function tick(name: string) {
+  const table = await screen.findByTestId('software-titles-table');
+  fireEvent.click(await within(table).findByTestId(`software-titles-table-select-${idOf(name)}`));
+}
+
+describe('SoftwareInventory selection and bulk (#7947 W3)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToastMock.mockReset();
+    window.localStorage.clear();
+    useOrgStore.setState({
+      currentOrgId: ORG_A,
+      allOrgs: false,
+      organizations: [
+        { id: ORG_A, name: 'Org One' },
+        { id: ORG_B, name: 'Org Two' },
+      ] as never,
+      organizationsLoaded: true,
+      error: null,
+    });
+    window.history.replaceState(null, '', '/software-inventory#inventory');
+    route();
+  });
+
+  it('the status filter is on the toolbar', async () => {
+    render(<SoftwareInventory />);
+    expect(await screen.findByTestId('software-titles-status-filter')).toBeInTheDocument();
+  });
+
+  it('the request carries only eligible titles', async () => {
+    render(<SoftwareInventory />);
+    await tick('Zoom');
+    await tick('Slack');
+    await tick('Teams');
+    const bar = await screen.findByTestId('software-titles-bulk');
+    // Slack has no status to clear: the bar counts it as skipped and the request leaves it out.
+    fireEvent.click(within(bar).getByTestId('software-titles-bulk-action-clear'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/software-inventory/bulk')).toBe(true));
+    const call = fetchMock.mock.calls.find(([url]) => url === '/software-inventory/bulk')!;
+    expect(JSON.parse(call[1].body)).toEqual({
+      action: 'clear',
+      titles: [
+        { name: 'Zoom', vendor: 'Vendor' },
+        { name: 'Teams', vendor: 'Vendor' },
+      ],
+    });
+    expect(call[1]).toMatchObject({ orgIdOverride: ORG_A });
+  });
+
+  it('"all matching" asks the server for each action\'s count', async () => {
+    // More titles match than the page shows, so the list offers "select all matching".
+    route(120);
+    render(<SoftwareInventory />);
+    const table = await screen.findByTestId('software-titles-table');
+    await within(table).findByTestId(`software-titles-table-select-${idOf('Zoom')}`);
+    fireEvent.click(within(table).getByTestId('software-titles-table-select-page'));
+    fireEvent.click(await screen.findByTestId('software-titles-select-all-matching'));
+    await waitFor(() => {
+      const actions = fetchMock.mock.calls
+        .filter(([url]) => url === '/software-inventory/query/targets')
+        .map(([, init]) => JSON.parse(init.body).action);
+      expect(actions.sort()).toEqual(['approve', 'clear', 'deny']);
+    });
+  });
+
+  it('a switch clears the selection', async () => {
+    render(<SoftwareInventory />);
+    await tick('Zoom');
+    expect(await screen.findByTestId('software-titles-bulk')).toBeInTheDocument();
+    act(() => useOrgStore.setState({ currentOrgId: ORG_B }));
+    await waitFor(() => expect(screen.queryByTestId('software-titles-bulk')).toBeNull());
+  });
+
+  it('in all organizations the bar is drawn with every action disabled', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    render(<SoftwareInventory />);
+    await tick('Zoom');
+    const bar = await screen.findByTestId('software-titles-bulk');
+    for (const id of ['approve', 'deny', 'clear']) {
+      const button = within(bar).getByTestId(`software-titles-bulk-action-${id}`);
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAttribute('title', 'Choose an organization to change its software lists');
+    }
+  });
+});

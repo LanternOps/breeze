@@ -7,6 +7,7 @@ import {
   useAuthStore
 } from '../../stores/auth';
 import { getPartnersMe } from '../../lib/api/partnersMe';
+import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { useOrgStore } from '../../stores/orgStore';
 import { getJwtClaims } from '../../lib/authScope';
 import { SESSION_TIMEOUT_MAX_MINUTES } from '../../lib/sessionTimeout';
@@ -31,6 +32,37 @@ const REFRESH_INTERVAL_MS = Math.max(1, REFRESH_INTERVAL_MINUTES) * 60 * 1000;
 const HEARTBEAT_INTERVAL_MS = 30 * 1000;
 const IDLE_WARNING_LEAD_MS = 2 * 60 * 1000;
 const COUNTDOWN_TICK_MS = 1000;
+
+// Every tab of the browser records its activity here, so an untouched tab
+// cannot idle-log-out the tab being used (#13022). mousemove and scroll fire
+// constantly, and a clock measured in minutes needs at most one write a second.
+const SHARED_ACTIVITY_KEY = 'breeze.session.lastActivityAt';
+const SHARED_ACTIVITY_WRITE_INTERVAL_MS = 1000;
+const SHARED_ACTIVITY_MAX_AHEAD_MS = 5000;
+
+// NaN or Infinity would stop idle logout for good, and a value written while
+// the system clock ran fast would stop it in every tab until real time caught
+// up. A few seconds ahead is allowed: browsers that fuzz timer precision
+// (Firefox) can make another tab's fresh write read a few ms in the future.
+function parseSharedActivityAt(raw: string | null): number {
+  const at = Number(raw);
+  return Number.isFinite(at) && at <= Date.now() + SHARED_ACTIVITY_MAX_AHEAD_MS ? at : 0;
+}
+
+// Never warn for more than half the budget: a 2-minute org policy would
+// otherwise raise the modal the moment the session starts.
+function idleWarningLeadMs(idleTimeoutMs: number): number {
+  return Math.min(IDLE_WARNING_LEAD_MS, idleTimeoutMs / 2);
+}
+
+function lastActivityAcrossTabs(localAt: number): number {
+  try {
+    return Math.max(localAt, parseSharedActivityAt(localStorage.getItem(SHARED_ACTIVITY_KEY)));
+  } catch {
+    // Storage can be blocked (privacy settings): fall back to this tab's clock.
+    return localAt;
+  }
+}
 
 // Passive signals keep an unattended session alive during normal use, but once
 // the warning is up they must not answer it on the user's behalf: a drifting
@@ -60,6 +92,7 @@ export default function AdminSessionManager() {
   // clamp when a later lookup fails — see settleTimeout.
   const lastKnownBudgetMsRef = useRef<number | null>(null);
   const lastActivityAtRef = useRef<number>(Date.now());
+  const lastSharedWriteAtRef = useRef<number>(0);
   const lastRefreshAtRef = useRef<number>(0);
   const refreshInFlightRef = useRef(false);
   const idleLogoutInFlightRef = useRef(false);
@@ -70,6 +103,11 @@ export default function AdminSessionManager() {
   // registered once per authenticated session and would otherwise close over a
   // stale value.
   const warningVisibleRef = useRef(false);
+  // Same reason as warningVisibleRef: the passive-input handler needs the budget.
+  const idleTimeoutMsRef = useRef(idleTimeoutMs);
+  useEffect(() => {
+    idleTimeoutMsRef.current = idleTimeoutMs;
+  }, [idleTimeoutMs]);
 
   /** Keepalive refresh. Shared by the heartbeat and the "Stay signed in" path. */
   const refreshAccessToken = useCallback(async () => {
@@ -77,9 +115,12 @@ export default function AdminSessionManager() {
     refreshInFlightRef.current = true;
     try {
       const outcome = await restoreAccessTokenFromCookieDetailed();
-      if (outcome === 'restored') {
+      // The same classification as foreground requests and the boot guards
+      // (#13507), so the three paths cannot drift apart.
+      const verdict = verdictOfRefreshOutcome(outcome);
+      if (verdict === 'refreshed') {
         lastRefreshAtRef.current = Date.now();
-      } else if (outcome === 'auth-failed' || outcome === 'origin-rejected') {
+      } else if (verdict === 'refused') {
         // The refresh endpoint reached a verdict: the session is
         // unrecoverable. Stand the heartbeat down before evicting so no
         // later tick fires a redundant refresh against a dead cookie.
@@ -91,9 +132,9 @@ export default function AdminSessionManager() {
         idleLogoutInFlightRef.current = true;
         handleSessionExpired(outcome === 'origin-rejected' ? 'origin-rejected' : 'session-expired');
       }
-      // 'transient': no verdict on the cookie (network/5xx blip) — do
-      // nothing. lastRefreshAtRef stays stale so the next 30s heartbeat
-      // retries; an offline user (e.g. on a plane) must NOT be logged out.
+      // 'no_verdict' (a 503, a rate limit, a network failure): do nothing.
+      // lastRefreshAtRef stays stale so the next 30s heartbeat retries; an
+      // offline user (e.g. on a plane) must NOT be logged out.
     } finally {
       refreshInFlightRef.current = false;
     }
@@ -110,18 +151,30 @@ export default function AdminSessionManager() {
     handleSessionExpired('idle');
   }, []);
 
+  const markActivity = useCallback(() => {
+    const now = Date.now();
+    lastActivityAtRef.current = now;
+    if (now - lastSharedWriteAtRef.current < SHARED_ACTIVITY_WRITE_INTERVAL_MS) return;
+    lastSharedWriteAtRef.current = now;
+    try {
+      localStorage.setItem(SHARED_ACTIVITY_KEY, String(now));
+    } catch {
+      // Blocked or full storage: this tab keeps its own clock.
+    }
+  }, []);
+
   const dismissWarning = useCallback(() => {
     if (!warningVisibleRef.current || idleLogoutInFlightRef.current) return;
     warningVisibleRef.current = false;
     setWarningVisible(false);
-    lastActivityAtRef.current = Date.now();
+    markActivity();
     // Belt-and-braces freshness on an explicit continue. The token has NOT
     // necessarily gone stale — the 5-minute keepalive is visibility-gated, not
     // activity-gated, so a visible-but-idle tab has been refreshing it all
     // along; a backgrounded tab has not. Refresh unconditionally rather than
     // reason about which case we're in.
     void refreshAccessToken();
-  }, [refreshAccessToken]);
+  }, [markActivity, refreshAccessToken]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -139,12 +192,13 @@ export default function AdminSessionManager() {
       return;
     }
 
-    const markActivity = () => {
-      lastActivityAtRef.current = Date.now();
-    };
-
+    // Checks the warning window, not just this tab's dialog: heartbeats in
+    // different tabs run up to 30s apart, so another tab may already be warning,
+    // and a write here would dismiss its warning.
     const handlePassiveActivity = () => {
-      if (warningVisibleRef.current) return;
+      const budgetMs = idleTimeoutMsRef.current;
+      const idleMs = Date.now() - lastActivityAcrossTabs(lastActivityAtRef.current);
+      if (warningVisibleRef.current || idleMs >= budgetMs - idleWarningLeadMs(budgetMs)) return;
       markActivity();
     };
 
@@ -156,6 +210,16 @@ export default function AdminSessionManager() {
       markActivity();
     };
 
+    // Another tab only writes on its own activity, so a newer value means the
+    // person is using this browser and answers this tab's warning too. No token
+    // refresh here: the tab in use runs the keepalive.
+    const handleOtherTabActivity = (event: StorageEvent) => {
+      if (event.key !== SHARED_ACTIVITY_KEY || !warningVisibleRef.current || idleLogoutInFlightRef.current) return;
+      if (parseSharedActivityAt(event.newValue) <= lastActivityAtRef.current) return;
+      warningVisibleRef.current = false;
+      setWarningVisible(false);
+    };
+
     for (const eventName of PASSIVE_ACTIVITY_EVENTS) {
       window.addEventListener(eventName, handlePassiveActivity, { passive: true });
     }
@@ -163,6 +227,7 @@ export default function AdminSessionManager() {
       window.addEventListener(eventName, handleDeliberateActivity, { passive: true });
     }
     document.addEventListener('visibilitychange', handlePassiveActivity);
+    window.addEventListener('storage', handleOtherTabActivity);
 
     return () => {
       for (const eventName of PASSIVE_ACTIVITY_EVENTS) {
@@ -172,8 +237,9 @@ export default function AdminSessionManager() {
         window.removeEventListener(eventName, handleDeliberateActivity);
       }
       document.removeEventListener('visibilitychange', handlePassiveActivity);
+      window.removeEventListener('storage', handleOtherTabActivity);
     };
-  }, [isAuthenticated, dismissWarning]);
+  }, [isAuthenticated, dismissWarning, markActivity]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -303,17 +369,14 @@ export default function AdminSessionManager() {
       if (cancelled || idleLogoutInFlightRef.current) return;
 
       const now = Date.now();
-      const idleMs = now - lastActivityAtRef.current;
+      const idleMs = now - lastActivityAcrossTabs(lastActivityAtRef.current);
 
       if (idleMs >= idleTimeoutMs) {
         await runIdleLogout();
         return;
       }
 
-      // Never warn for more than half the budget: a 2-minute org policy would
-      // otherwise raise the modal the moment the session starts.
-      const leadMs = Math.min(IDLE_WARNING_LEAD_MS, idleTimeoutMs / 2);
-      if (idleMs >= idleTimeoutMs - leadMs) {
+      if (idleMs >= idleTimeoutMs - idleWarningLeadMs(idleTimeoutMs)) {
         warningVisibleRef.current = true;
         setWarningVisible(true);
         setWarningRemainingMs(idleTimeoutMs - idleMs);
@@ -349,7 +412,7 @@ export default function AdminSessionManager() {
 
     const tick = () => {
       if (idleLogoutInFlightRef.current) return;
-      const remainingMs = idleTimeoutMs - (Date.now() - lastActivityAtRef.current);
+      const remainingMs = idleTimeoutMs - (Date.now() - lastActivityAcrossTabs(lastActivityAtRef.current));
       setWarningRemainingMs(Math.max(0, remainingMs));
       if (remainingMs <= 0) {
         void runIdleLogout();

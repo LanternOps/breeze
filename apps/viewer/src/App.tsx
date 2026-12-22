@@ -2,10 +2,11 @@ import { useEffect, useState, useCallback } from 'react';
 import { Monitor, AlertTriangle } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import DesktopViewer from './components/DesktopViewer';
 import UpdateIndicator from './components/UpdateIndicator';
 import { QuitConfirm } from './components/QuitConfirm';
-import { parseDeepLink, type ConnectionParams } from './lib/protocol';
+import { DesktopViewer, type ConnectionParams } from '@breeze/remote-desktop-ui';
+import { createTauriHost } from './host/tauriHost';
+import { parseDeepLink } from './lib/deepLink';
 import { createDeepLinkGate, deepLinkKey } from './lib/deepLinkGate';
 
 /**
@@ -21,6 +22,8 @@ export default function App() {
   // Which deep link is current, so re-deliveries of it never restart the
   // connect flow (#8947). Released on error/disconnect.
   const [deepLinkGate] = useState(createDeepLinkGate);
+  // One host for the life of the window; a new one would restart the session.
+  const [host] = useState(() => createTauriHost());
 
   // Detect window role on mount
   useEffect(() => {
@@ -156,6 +159,7 @@ export default function App() {
         <QuitConfirm />
         <DesktopViewer
           params={params}
+          host={host}
           onDisconnect={handleDisconnect}
           onError={handleError}
         />

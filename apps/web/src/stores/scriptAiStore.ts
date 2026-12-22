@@ -9,14 +9,17 @@
 import { create } from 'zustand';
 import { fetchWithAuth } from './auth';
 import { extractApiError } from '@/lib/apiError';
+import { decideChatToolExecution, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { i18n } from '@/lib/i18n';
 import type {
+  AiApprovalAskReason,
   AiStreamEvent,
   ScriptBuilderContext,
   ScriptLanguage,
   OSType,
   ScriptRunAs,
 } from '@breeze/shared';
+import { randomUuid } from '@/lib/randomUuid';
 
 // ============================================
 // Types
@@ -88,6 +91,10 @@ interface PendingApproval {
   toolName: string;
   input: Record<string, unknown>;
   description: string;
+  /** #11990: why the card asks, as the server's code; the card words it. */
+  askReason?: AiApprovalAskReason;
+  /** The approval-security policy refused an approve; the card links the still-pending request to Approvals. */
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 interface ScriptAiState {
@@ -280,7 +287,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
       if (!currentSessionId) return;
 
       // Add user message optimistically
-      const userMsgId = crypto.randomUUID();
+      const userMsgId = randomUuid();
       const userMsg: ScriptAiMessage = {
         id: userMsgId,
         role: 'user',
@@ -397,24 +404,28 @@ export const useScriptAiStore = create<ScriptAiState>()(
       const { sessionId } = get();
       if (!sessionId) return;
 
-      try {
-        const res = await fetchWithAuth(
-          `/ai/script-builder/sessions/${sessionId}/approve/${executionId}`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ approved }),
-          }
-        );
-        if (!res.ok) {
-          const data = await res.json().catch(() => null);
-          set({ error: extractApiError(data, 'Failed to process approval. It may have timed out.') });
-          return;
-        }
+      const result = await decideChatToolExecution(
+        `/ai/script-builder/sessions/${sessionId}/approve/${executionId}`,
+        approved,
+        'Failed to process approval. It may have timed out.',
+      );
+      if (result.kind === 'decided') {
         set({ pendingApproval: null });
-      } catch (err) {
-        console.error('[ScriptAI] Approval failed:', err);
-        set({ error: 'Failed to process approval' });
+        return;
       }
+      if (result.kind === 'policy_refused') {
+        // Still pending: the card links it to the Approvals page.
+        const refusal = result.refusal;
+        set((s) => (s.pendingApproval?.executionId === executionId
+          ? { pendingApproval: { ...s.pendingApproval, policyRefusal: refusal } }
+          : {}));
+        return;
+      }
+      if (result.kind === 'already_decided') {
+        // Decided elsewhere first: nothing left to decide on this card.
+        set((s) => (s.pendingApproval?.executionId === executionId ? { pendingApproval: null } : {}));
+      }
+      // Any other failure was already toasted.
     },
 
     interruptResponse: async () => {
@@ -628,6 +639,7 @@ export function processScriptStreamEvent(
           toolName: event.toolName,
           input: event.input,
           description: event.description,
+          askReason: event.askReason,
         },
       }));
       return { currentAssistantId, snapshotTaken: snapshotTakenThisTurn };

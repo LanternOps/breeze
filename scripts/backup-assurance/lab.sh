@@ -14,10 +14,12 @@
 #   lab.sh assign <policy-id> <device-id>
 #   lab.sh run <device-id>                    # prints job ids (one per selection)
 #   lab.sh wait-job <job-id> [timeout-s]      # polls to a terminal status, prints the job JSON
+#   lab.sh wait-job-ok <job-id> [timeout-s]   # as wait-job, but exits non-zero unless status is "completed"
 #   lab.sh job <job-id> | jobs <device-id>
 #   lab.sh snapshots <device-id> | snapshot <id> | browse <snapshot-id>
 #   lab.sh restore <snapshot-id> ['<extra-json>']   # extra: {"targetPath":..,"deviceId":..,"restoreType":"selective","selectedPaths":[..]}
 #   lab.sh wait-restore <restore-id> [timeout-s]
+#   lab.sh wait-restore-ok <restore-id> [timeout-s]   # as wait-restore, but exits non-zero unless "completed"
 #   lab.sh verify <device-id> <snapshot-id> <integrity|test_restore>
 #   lab.sh wait-verify <verification-id> [timeout-s]
 #   lab.sh cancel-job <job-id> | cancel-restore <restore-id>
@@ -59,7 +61,7 @@ org() { local o; o=$(state_get orgId); [ -n "$o" ] || { login >&2; o=$(state_get
 api() {
   local m=$1 p=$2 body=${3:-}
   local sep='?'; [[ "$p" == *\?* ]] && sep='&'
-  local url="$LAB_API$p${sep}orgId=$(org)"
+  local url; url="$LAB_API$p${sep}orgId=$(org)"
   local out code
   if [ -n "$body" ]; then
     out=$(curl -sS -w '\n%{http_code}' -X "$m" "$url" -H "authorization: Bearer $(tok)" -H 'content-type: application/json' -d "$body")
@@ -112,7 +114,23 @@ wait_job() {
     sleep 5
   done
 }
-snapshots() { api GET "/backup/snapshots?deviceId=$1" | jq -c '(.data // .)[] | {id, label, jobId, backupType, sizeBytes, fileCount, createdAt, expiresAt, location}'; }
+# wait_job_ok / wait_restore_ok: like wait_job / wait_restore (prints the final JSON) but return non-zero
+# unless the final status is exactly "completed" (failed, cancelled, partial and timeouts all fail).
+wait_job_ok() {
+  local out st
+  out=$(wait_job "$@") || { echo "$out"; return 1; }
+  echo "$out"
+  st=$(echo "$out" | jq -r '.status // empty')
+  [ "$st" = completed ] || { echo "job $1 finished with status '$st', expected 'completed'" >&2; return 1; }
+}
+wait_restore_ok() {
+  local out st
+  out=$(wait_restore "$@") || { echo "$out"; return 1; }
+  echo "$out"
+  st=$(echo "$out" | jq -r '.status // empty')
+  [ "$st" = completed ] || { echo "restore $1 finished with status '$st', expected 'completed'" >&2; return 1; }
+}
+snapshots() { api GET "/backup/snapshots?deviceId=$1" | jq -c '(.data // .)[] | {id, label, jobId, backupType, backupKind, vmName, vmId, sizeBytes, fileCount, createdAt, expiresAt, location}'; }
 snapshot() { api GET "/backup/snapshots/$1"; }
 browse() { api GET "/backup/snapshots/$1/browse"; }
 restore() { api POST /backup/restore "$(jq -cn --arg s "$1" --argjson x "${2:-{\}}" '{snapshotId:$s,restoreType:"full"} + $x')" | jq -r '.data.id // .id'; }
@@ -152,7 +170,7 @@ bmr_media_wait() {
 }
 bmr_media_download() { curl -sS -L -o "$2" "$LAB_API/backup/bmr/media/$1/download?orgId=$(org)" -H "authorization: Bearer $(tok)"; ls -la "$2"; }
 gc() {
-  local c=${LAB_REDIS_CONTAINER:?set LAB_REDIS_CONTAINER}
+  : "${LAB_REDIS_CONTAINER:?set LAB_REDIS_CONTAINER}"
   # BullMQ job on queue "backup", name "cleanup-expired-snapshots" (backupWorker.ts). Use the API's own
   # Node runtime so the payload shape is exactly what the worker validates.
   local rp; rp=$(grep -h '^REDIS_PASSWORD=' .env.stack .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
@@ -180,12 +198,14 @@ case "$cmd" in
   job) job "$@" ;;
   jobs) jobs "$@" ;;
   wait-job) wait_job "$@" ;;
+  wait-job-ok) wait_job_ok "$@" ;;
   snapshots) snapshots "$@" ;;
   snapshot) snapshot "$@" ;;
   browse) browse "$@" ;;
   restore) restore "$@" ;;
   restore-get) restore_get "$@" ;;
   wait-restore) wait_restore "$@" ;;
+  wait-restore-ok) wait_restore_ok "$@" ;;
   verify) verify "$@" ;;
   verify-get) verify_get "$@" ;;
   wait-verify) wait_verify "$@" ;;

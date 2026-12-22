@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
+import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 type ComplianceRow = {
   id: string;
   configItemName: string | null;
@@ -14,6 +16,7 @@ type ComplianceRow = {
   lastCheckedAt: string | null;
   updatedAt: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
 };
 type ComplianceOverall = {
   total: number;
@@ -33,6 +36,11 @@ type ComplianceResponse = {
 type ComplianceStatusTabProps = {
   policyId: string;
   timezone?: string;
+  /**
+   * The policy belongs to the MSP, not to one organization. The API has no
+   * compliance status for such a policy, so the tab says so and asks nothing.
+   */
+  mspManaged?: boolean;
 };
 const STATUS_STYLES: Record<string, string> = {
   compliant: "bg-success/15 text-success border-success/30",
@@ -53,6 +61,7 @@ function formatTimestamp(value: string | null, timezone?: string): string {
 export default function ComplianceStatusTab({
   policyId,
   timezone,
+  mspManaged = false,
 }: ComplianceStatusTabProps) {
   useTranslation("policies");
   const [rows, setRows] = useState<ComplianceRow[]>([]);
@@ -87,8 +96,30 @@ export default function ComplianceStatusTab({
     }
   }, [policyId]);
   useEffect(() => {
-    fetchCompliance();
-  }, [fetchCompliance]);
+    if (!mspManaged) fetchCompliance();
+  }, [fetchCompliance, mspManaged]);
+  if (mspManaged) {
+    return (
+      <div
+        data-testid="compliance-status-unavailable"
+        className="rounded-lg border bg-card p-6 shadow-xs"
+      >
+        <div className="flex items-center gap-2">
+          <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
+          <h3 className="text-lg font-semibold">
+            {i18n.t(
+              "policies:configurationPolicies.complianceStatusTab.complianceStatus",
+            )}
+          </h3>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {i18n.t(
+            "policies:configurationPolicies.complianceStatusTab.notAvailableForMspManagedPolicy",
+          )}
+        </p>
+      </div>
+    );
+  }
   if (loading) {
     return (
       <div
@@ -248,7 +279,10 @@ export default function ComplianceStatusTab({
                     className="text-sm hover:bg-muted/30"
                   >
                     <td className="px-4 py-3 font-medium">
-                      {row.deviceHostname ?? row.deviceId}
+                      <DeviceCell
+                        device={{ id: row.deviceId, name: deviceDisplayLabel(row.deviceDisplayName, row.deviceHostname, row.deviceId), hostname: row.deviceHostname }}
+                        showOrg={false}
+                      />
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {row.configItemName ?? "—"}

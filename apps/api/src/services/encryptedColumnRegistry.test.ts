@@ -11,8 +11,10 @@ import {
   encryptColumnValueForWrite,
   reencryptRegisteredSecrets,
   transformEncryptedColumnValue,
+  UNIFI_KEY_COLUMN_SPEC,
 } from './encryptedColumnRegistry';
 import { decryptForColumn, decryptSecret, encryptSecret } from './secretCrypto';
+import { countPlaintextSecretValues } from './encryptedColumnTransform';
 import { decryptNotificationChannelConfig } from './notificationChannelSecrets';
 
 const ENV_KEYS = [
@@ -30,6 +32,24 @@ function setEncryptionEnv(env: Partial<Record<(typeof ENV_KEYS)[number], string>
     delete process.env[key];
   }
   Object.assign(process.env, env);
+}
+
+/**
+ * One table with one row, answering by SQL text: the walker's key proof reads
+ * the table before the walk reads it again. `onUpdate` answers the UPDATE.
+ */
+async function oneRowExecutor(row: { id: string; value: unknown }, onUpdate: (query: any) => unknown[] = () => [{ updated: 1 }]) {
+  const { PgDialect } = await import('drizzle-orm/pg-core');
+  const dialect = new PgDialect();
+  const executor = {
+    execute: vi.fn(async (query: any) => {
+      const compiled = dialect.sqlToQuery(query);
+      if (compiled.sql.includes('to_regclass')) return [{ present: true }];
+      if (/^\s*UPDATE/i.test(compiled.sql)) return onUpdate(query);
+      return compiled.params.includes('00000000-0000-0000-0000-000000000000') ? [row] : [];
+    }),
+  };
+  return executor;
 }
 
 describe('encryptedColumnRegistry', () => {
@@ -227,26 +247,24 @@ describe('encryptedColumnRegistry', () => {
       APP_ENCRYPTION_KEY: 'current-key-material',
       APP_ENCRYPTION_KEY_ID: 'current',
     });
-    const executor = {
-      execute: vi.fn(async () => {
-        const call = executor.execute.mock.calls.length;
-        if (call === 1) return [{ present: true }];
-        if (call === 2) return [{ id: '11111111-1111-1111-1111-111111111111', value: 'plaintext-secret' }];
-        return [];
-      }),
-    };
+    const executor = await oneRowExecutor({ id: '11111111-1111-1111-1111-111111111111', value: 'plaintext-secret' });
 
     const stats = await reencryptRegisteredSecrets({
       dryRun: true,
       executor,
       registry: [{ table: 'webhooks', column: 'secret', kind: 'text', description: 'test' }],
       logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      allowUnprovenActiveKey: true,
     });
 
     expect(stats.scanned).toBe(1);
     expect(stats.changed).toBe(1);
     expect(stats.updated).toBe(0);
-    expect(executor.execute).toHaveBeenCalledTimes(3);
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    const statements = executor.execute.mock.calls.map(([q]) => dialect.sqlToQuery(q as any).sql);
+    expect(statements.some((text) => /^\s*SELECT/i.test(text))).toBe(true);
+    expect(statements.filter((text) => /^\s*UPDATE/i.test(text))).toHaveLength(0);
   });
 
   it('never overwrites a value that changed after it was read (compare-and-set), counting it as contended', async () => {
@@ -255,24 +273,17 @@ describe('encryptedColumnRegistry', () => {
     const { PgDialect } = await import('drizzle-orm/pg-core');
     const dialect = new PgDialect();
     const updates: Array<{ sql: string; params: unknown[] }> = [];
-    const executor = {
-      execute: vi.fn(async (query: any) => {
-        const call = executor.execute.mock.calls.length;
-        if (call === 1) return [{ present: true }];
-        if (call === 2) return [{ id: rowId, value: { bucket: 'b', password: 'plaintext-secret' } }];
-        if (call === 3) {
-          updates.push(dialect.sqlToQuery(query));
-          return []; // a concurrent save changed the row: the compare matched nothing
-        }
-        return [];
-      }),
-    };
+    const executor = await oneRowExecutor({ id: rowId, value: { bucket: 'b', password: 'plaintext-secret' } }, (query) => {
+      updates.push(dialect.sqlToQuery(query));
+      return []; // a concurrent save changed the row: the compare matched nothing
+    });
 
     const stats = await reencryptRegisteredSecrets({
       dryRun: false,
       executor,
       registry: [{ table: 'backup_configs', column: 'provider_config', kind: 'json', description: 'test' }],
       logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      allowUnprovenActiveKey: true,
     });
 
     expect(updates).toHaveLength(1);
@@ -282,6 +293,72 @@ describe('encryptedColumnRegistry', () => {
     expect(stats.updated).toBe(0);
     expect(stats.contended).toBe(1);
     expect(stats.errors).toEqual([]);
+  });
+
+  it('a failed update puts no sealed value into the run\'s errors or log lines', async () => {
+    setEncryptionEnv({
+      APP_ENCRYPTION_KEY: 'current-key-material',
+      APP_ENCRYPTION_KEY_ID: 'current',
+      APP_ENCRYPTION_KEYRING: JSON.stringify({ old: 'old-key-material', current: 'current-key-material' }),
+    });
+    const sealedNow = encryptSecret('already-current')!;
+    setEncryptionEnv({ APP_ENCRYPTION_KEY: 'old-key-material', APP_ENCRYPTION_KEY_ID: 'old' });
+    const sealedOld = encryptSecret('rotate-me')!;
+    setEncryptionEnv({
+      APP_ENCRYPTION_KEY: 'current-key-material',
+      APP_ENCRYPTION_KEY_ID: 'current',
+      APP_ENCRYPTION_KEYRING: JSON.stringify({ old: 'old-key-material', current: 'current-key-material' }),
+    });
+    const { DrizzleQueryError } = await import('drizzle-orm/errors');
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    const rows = [
+      { id: '77777777-7777-4777-8777-777777777771', value: sealedNow },
+      { id: '77777777-7777-4777-8777-777777777772', value: sealedOld },
+    ];
+    const executor = {
+      execute: vi.fn(async (query: any) => {
+        const compiled = dialect.sqlToQuery(query);
+        if (compiled.sql.includes('to_regclass')) return [{ present: true }];
+        if (/^\s*UPDATE/i.test(compiled.sql)) {
+          // The driver's error message carries the statement and every parameter.
+          const cause = Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+          throw new DrizzleQueryError(compiled.sql, compiled.params, cause);
+        }
+        return compiled.params.includes('00000000-0000-0000-0000-000000000000') ? rows : [];
+      }),
+    };
+    const logged: string[] = [];
+    const record = (line: string) => { logged.push(line); };
+
+    const stats = await reencryptRegisteredSecrets({
+      dryRun: false,
+      executor,
+      registry: [{ table: 'webhooks', column: 'secret', kind: 'text', readersPassBinding: true, description: 'test' }],
+      logger: { log: record, warn: record, error: record },
+    });
+
+    expect(stats.errors).toHaveLength(1);
+    expect(stats.errors[0]!.error).toMatch(/database error \(SQLSTATE 55P03\)/);
+    const output = JSON.stringify(stats) + logged.join('\n');
+    expect(output).not.toMatch(/enc:v\d:[A-Za-z0-9._-]+:[A-Za-z0-9_-]{8}/);
+    expect(output).not.toContain(sealedOld.slice(-16));
+  });
+
+  describe('webhook header values', () => {
+    const spec = () => encryptedColumnRegistry.find((s) => s.table === 'webhooks' && s.column === 'headers')!;
+
+    it('counts a plain header value in either stored shape, never the header names', () => {
+      expect(countPlaintextSecretValues(spec(), [{ key: 'Authorization', value: 'Bearer plain-value' }])).toBe(1);
+      expect(countPlaintextSecretValues(spec(), { Authorization: 'Bearer plain-value', 'X-Api': 'plain-2' })).toBe(2);
+      expect(countPlaintextSecretValues(spec(), [{ key: 'Authorization', value: '' }])).toBe(0);
+    });
+
+    it('does not count a sealed header value', () => {
+      setEncryptionEnv({ APP_ENCRYPTION_KEY: 'k'.repeat(32) });
+      const sealed = encryptSecret('Bearer x', { aad: columnAad(spec()) })!;
+      expect(countPlaintextSecretValues(spec(), [{ key: 'Authorization', value: sealed }])).toBe(0);
+    });
   });
 
   describe('moved column keeps its AAD tag (#6379)', () => {
@@ -320,6 +397,37 @@ describe('encryptedColumnRegistry', () => {
     });
   });
 
+  describe('unifi_integration_keys keeps the legacy unifi_integrations AAD tag (#11808)', () => {
+    it('is registered column-bound under the legacy tag', () => {
+      expect(columnAad(UNIFI_KEY_COLUMN_SPEC)).toBe('unifi_integrations.api_key_encrypted');
+      expect('aadBinding' in UNIFI_KEY_COLUMN_SPEC).toBe(false);
+      expect(encryptedColumnRegistry).toContain(UNIFI_KEY_COLUMN_SPEC);
+    });
+
+    it('a key sealed the way upsertConnection seals it survives the rotation transform and still decrypts', () => {
+      setEncryptionEnv({ APP_ENCRYPTION_KEY: 'old-key-material', APP_ENCRYPTION_KEY_ID: 'old' });
+      // unifiConnectionService.upsertConnection seals with this exact AAD.
+      const sealed = encryptSecret('unifi-site-manager-key', { aad: 'unifi_integrations.api_key_encrypted' })!;
+      setEncryptionEnv({
+        APP_ENCRYPTION_KEY: 'current-key-material',
+        APP_ENCRYPTION_KEY_ID: 'current',
+        APP_ENCRYPTION_KEYRING: JSON.stringify({ old: 'old-key-material', current: 'current-key-material' }),
+      });
+      const previous = process.env.ENABLE_AAD_V3;
+      process.env.ENABLE_AAD_V3 = 'true';
+      try {
+        const rotated = transformEncryptedColumnValue(UNIFI_KEY_COLUMN_SPEC, sealed) as string;
+        expect(rotated).toMatch(/^enc:v3:current:/);
+        expect(decryptSecret(rotated, { aad: columnAad(UNIFI_KEY_COLUMN_SPEC) })).toBe('unifi-site-manager-key');
+        // The new table's own name is NOT the AAD: deriving it from there fails.
+        expect(() => decryptForColumn('unifi_integration_keys', 'api_key_encrypted', rotated)).toThrow();
+      } finally {
+        if (previous === undefined) delete process.env.ENABLE_AAD_V3;
+        else process.env.ENABLE_AAD_V3 = previous;
+      }
+    });
+  });
+
   describe('partner AI connections keep the legacy partner_llm_configs AAD tag (#7600 W02)', () => {
     const connectionSpec = () => encryptedColumnRegistry.find((s) => s.table === 'partner_ai_connections' && s.column === 'api_key_encrypted')!;
     const rowId = '22222222-2222-4222-8222-222222222222';
@@ -344,20 +452,13 @@ describe('encryptedColumnRegistry', () => {
         APP_ENCRYPTION_KEY_ID: 'current',
         APP_ENCRYPTION_KEYRING: JSON.stringify({ old: 'old-key-material', current: 'current-key-material' }),
       });
-      const executor = {
-        execute: vi.fn(async () => {
-          const call = executor.execute.mock.calls.length;
-          if (call === 1) return [{ present: true }];
-          if (call === 2) return [{ id: rowId, value: sealedOld }];
-          if (call === 3) return [{ updated: 1 }];
-          return [];
-        }),
-      };
+      const executor = await oneRowExecutor({ id: rowId, value: sealedOld });
       const stats = await reencryptRegisteredSecrets({
         dryRun: false,
         executor,
         registry: [connectionSpec()],
         logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        allowUnprovenActiveKey: true,
       });
       expect(stats.errors).toEqual([]);
       expect(stats.updated).toBe(1);
@@ -438,24 +539,17 @@ describe('encryptedColumnRegistry', () => {
       });
 
       const updates: unknown[] = [];
-      const executor = {
-        execute: vi.fn(async (query: unknown) => {
-          const call = executor.execute.mock.calls.length;
-          if (call === 1) return [{ present: true }];
-          if (call === 2) return [{ id: rowId, value: sealedUnderOldKey }];
-          if (call === 3) {
-            updates.push(query);
-            return [{ updated: 1 }];
-          }
-          return [];
-        }),
-      };
+      const executor = await oneRowExecutor({ id: rowId, value: sealedUnderOldKey }, (query) => {
+        updates.push(query);
+        return [{ updated: 1 }];
+      });
 
       const stats = await reencryptRegisteredSecrets({
         dryRun: false,
         executor,
         registry: [rowSpec],
         logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        allowUnprovenActiveKey: true,
       });
 
       expect(stats.errors).toEqual([]);

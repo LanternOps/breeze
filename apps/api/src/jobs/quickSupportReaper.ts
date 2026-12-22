@@ -2,8 +2,7 @@ import { Job, Queue, Worker } from 'bullmq';
 import { and, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { devices, supportSessions } from '../db/schema';
-import { deleteDeviceCascade, type DeviceDeletionTx } from '../services/deviceDeletion';
-import { hasProtectedBackupSnapshots } from '../services/deviceLifecycle';
+import { purgeEphemeralDevice } from '../services/deviceLifecycle';
 import { endSupportSession } from '../services/quickSupportEnd';
 import { getBullMQConnection } from '../services/redis';
 import { attachWorkerObservability } from './workerObservability';
@@ -170,22 +169,27 @@ export async function reapOnce(): Promise<void> {
         }
 
         // Shared cascade, wrapped in a transaction so a device is never left
-        // half-deleted with orphaned children behind an FK.
+        // half-deleted with orphaned children behind an FK. The purge takes
+        // the devices row lock first and reads the ephemeral flag and the
+        // backup holds under it, as the button/bulk-purge path does
+        // (services/deviceLifecycle.ts): an ephemeral Quick Support device is
+        // not expected to carry a held backup snapshot, but this reaper is an
+        // unattended background purge, so it must not be the one place that
+        // skips the check, or reads it before the row is locked.
         await db.transaction(async (tx) => {
-          // Same guard as the button/bulk-purge path (services/deviceLifecycle.ts
-          // purgeRemovedDevice): an ephemeral Quick Support device is not
-          // expected to carry a held backup snapshot, but this reaper is an
-          // unattended background purge, so it must not be the one place that
-          // skips the check if one somehow does.
-          if (await hasProtectedBackupSnapshots(tx, session.deviceId!)) {
+          const outcome = await purgeEphemeralDevice(tx, session.deviceId!);
+          if (outcome === 'backup_protected') {
             console.error(
               `[QuickSupportReaper] REFUSING to purge device ${session.deviceId} ` +
               `(session ${session.id}) — it has backups under legal hold (snapshot, ` +
               `backup policy or configuration policy) or a snapshot inside its immutability window`,
             );
-            return;
+          } else if (outcome === 'not_ephemeral') {
+            console.error(
+              `[QuickSupportReaper] REFUSING to purge non-ephemeral device ${session.deviceId} ` +
+              `referenced by support session ${session.id} — investigate this row`,
+            );
           }
-          await deleteDeviceCascade(tx as unknown as DeviceDeletionTx, session.deviceId!);
         });
       } catch (err) {
         console.error(`[QuickSupportReaper] Purge failed for session ${session.id}:`, err);

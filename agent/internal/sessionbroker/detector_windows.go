@@ -27,16 +27,8 @@ var (
 	procGetActiveConsoleSessionId = modKernel32ForWts.NewProc("WTSGetActiveConsoleSessionId")
 )
 
-const (
-	wtsCurrentServerHandle = 0
-	wtsConnectState        = 4 // WTSInfoClass: WTSConnectState
-	wtsUserName            = 5
-	wtsDomainName          = 7
-	wtsClientProtocolType  = 16
-	wtsSessionInfoEx       = 25 // WTSInfoClass: WTSSessionInfoEx
-
-	wtsDisconnected = 4 // WTS_CONNECTSTATE_CLASS: WTSDisconnected
-)
+// The WTS_INFO_CLASS and WTS_CONNECTSTATE_CLASS values are in wts_info_class.go.
+const wtsCurrentServerHandle = 0
 
 type wtsSessionInfo struct {
 	SessionID      uint32
@@ -325,6 +317,18 @@ func GetConsoleSessionID() string {
 	return fmt.Sprintf("%d", ret)
 }
 
+// SignInConsoleSessionID is the console session id for BuildSessionInfoItems:
+// the session that may be listed as the sign-in screen when nobody is signed
+// in to it. "" when it is unknown ("0" is both the failure sentinel and the
+// services session, never a console).
+func SignInConsoleSessionID() string {
+	id := GetConsoleSessionID()
+	if id == "0" {
+		return ""
+	}
+	return id
+}
+
 func wtsStateString(state uint32) string {
 	switch state {
 	case 0:
@@ -341,6 +345,9 @@ func wtsStateString(state uint32) string {
 // IsSessionDisconnected returns true if the Windows session with the given ID
 // is in a disconnected state (no active display). A helper in a disconnected
 // session cannot capture the screen or inject input.
+//
+// It queries isSessionDisconnectedInfoClass, which is WTSSessionId rather than
+// WTSConnectState; see that constant for why it is kept for remote desktop.
 func IsSessionDisconnected(winSessionID string) bool {
 	id, err := parseWindowsSessionID(winSessionID)
 	if err != nil {
@@ -354,7 +361,7 @@ func IsSessionDisconnected(winSessionID string) bool {
 	r1, _, callErr := procWTSQuerySessionInfo.Call(
 		wtsCurrentServerHandle,
 		uintptr(id),
-		wtsConnectState,
+		isSessionDisconnectedInfoClass,
 		uintptr(unsafe.Pointer(&buf)),
 		uintptr(unsafe.Pointer(&bytesReturned)),
 	)

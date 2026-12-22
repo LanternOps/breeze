@@ -1,15 +1,22 @@
-import { useState, useEffect, useCallback } from "react";
-import { PackageCheck, Loader2, Plus, Pencil } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { PackageCheck, Loader2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
+import { useFeatureReadOnly } from "./featureEditing";
+import FeatureDirtyBridge from "./FeatureDirtyBridge";
 import RebootPromptPreview from "./RebootPromptPreview";
 import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { Dialog } from "../../shared/Dialog";
+import { Switch } from "../../shared/Switch";
+import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import UpdateRingForm, {
+  DiscardRingChangesDialog,
   type UpdateRingFormValues,
 } from "../../patches/UpdateRingForm";
 import type { UpdateRingItem as UpdateRing } from "../../patches/UpdateRingList";
@@ -51,7 +58,11 @@ type PatchDeploymentSettings = {
   rebootPromptBody: string | null;
   rebootPromptButton: string | null;
   exclusiveWindowsUpdate: boolean;
+  // #13204: suspend BitLocker on the system drive just before each restart
+  // Breeze sends. Turning it on needs devices.execute + MFA (server-enforced).
+  rebootSuspendBitLocker: boolean;
 };
+const BITLOCKER_EXECUTE_REQUIRED = "patch_bitlocker_execute_required";
 const defaults: PatchDeploymentSettings = {
   sources: ["os"],
   scheduleFrequency: "weekly",
@@ -68,6 +79,7 @@ const defaults: PatchDeploymentSettings = {
   rebootPromptBody: null,
   rebootPromptButton: null,
   exclusiveWindowsUpdate: false,
+  rebootSuspendBitLocker: false,
 };
 /**
  * Keys a link stored before the Update Ring owned approval (#8187). The #8188
@@ -232,7 +244,6 @@ export default function PatchTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   useTranslation("policies");
@@ -240,8 +251,13 @@ export default function PatchTab({
   const rebootOptions = createRebootOptions();
   const offlineBehaviorOptions = createOfflineBehaviorOptions();
   const dayOfWeekOptions = createDayOfWeekOptions();
-  const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const { save, remove, saving, error, errorDetail, clearError } =
+    useFeatureLink(policyId);
+  const readOnly = useFeatureReadOnly();
+  // The shell's markDirty, reached through a child bridge (see FeatureDirtyBridge).
+  const markDirtyRef = useRef<() => void>(() => {});
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [selectedRingId, setSelectedRingId] = useState<string>(
     () => effectiveLink?.featurePolicyId ?? "",
@@ -250,7 +266,7 @@ export default function PatchTab({
   const [ringsLoading, setRingsLoading] = useState(false);
   // Only a successful load can say a linked ring is missing from the list.
   const [ringsLoaded, setRingsLoaded] = useState(false);
-  const [ringsError, setRingsError] = useState<string>();
+  const [ringsFailed, setRingsFailed] = useState(false);
   const [settings, setSettings] = useState<PatchDeploymentSettings>(() => ({
     ...defaults,
     ...settingsFromInline(effectiveLink?.inlineSettings),
@@ -265,9 +281,18 @@ export default function PatchTab({
   );
   const [ringSubmitting, setRingSubmitting] = useState(false);
   const [ringEditorError, setRingEditorError] = useState<string>();
+  // #12305: the form holds unsaved input, so a stray click outside the dialog
+  // is ignored and every other way out asks first.
+  const [ringEditorDirty, setRingEditorDirty] = useState(false);
+  const [confirmDiscardRing, setConfirmDiscardRing] = useState(false);
+  useRegisterDirtyForm(ringEditorOpen && ringEditorDirty);
+  const requestCloseRingEditor = () => {
+    if (ringEditorDirty) setConfirmDiscardRing(true);
+    else setRingEditorOpen(false);
+  };
   const fetchRings = useCallback(async () => {
     setRingsLoading(true);
-    setRingsError(undefined);
+    setRingsFailed(false);
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
     try {
@@ -275,12 +300,7 @@ export default function PatchTab({
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
       // silently show an empty list (indistinguishable from "no rings") and a
       // linked ring would blank out.
-      if (!response.ok)
-        throw new Error(
-          i18n.t(
-            "policies:configurationPolicies.featureTabs.patchTab.failedToLoadUpdateRings",
-          ),
-        );
+      if (!response.ok) throw new Error(`/update-rings answered ${response.status}`);
       const payload = await response.json();
       const raw = Array.isArray(payload.data)
         ? payload.data
@@ -293,9 +313,8 @@ export default function PatchTab({
       setRings(raw.map((r: Record<string, unknown>) => normalizeRing(r)));
       setRingsLoaded(true);
     } catch (err) {
-      setRingsError(
-        err instanceof Error ? err.message : "Failed to load update rings",
-      );
+      console.error("[PatchTab] update rings could not be read:", err);
+      setRingsFailed(true);
     } finally {
       setRingsLoading(false);
     }
@@ -352,6 +371,10 @@ export default function PatchTab({
     if (promptMessage) return promptFieldsVisible ? "" : promptMessage;
     return null;
   };
+  const errorCode = errorDetail?.code;
+  // Only this code is BitLocker-specific. MFA_REQUIRED is raised by the route's
+  // requireMfa() before the BitLocker gate, so it keeps the generic banner.
+  const bitLockerRefused = errorCode === BITLOCKER_EXECUTE_REQUIRED;
   const handleSave = async () => {
     clearError();
     const validation = validateBeforeSave();
@@ -385,26 +408,6 @@ export default function PatchTab({
         type: "success",
       });
       onLinkChanged(null, "patch");
-    }
-  };
-  const handleOverride = async () => {
-    clearError();
-    const validation = validateBeforeSave();
-    setValidationError(validation ?? undefined);
-    if (validation !== null) return;
-    const result = await save(null, {
-      featureType: "patch",
-      featurePolicyId: selectedRingId || null,
-      inlineSettings: settings,
-    }, { successMessage: null });
-    if (result) {
-      showToast({
-        message: i18n.t(
-          "policies:configurationPolicies.featureTabs.patchTab.patchSettingsOverridden",
-        ),
-        type: "success",
-      });
-      onLinkChanged(result, "patch");
     }
   };
   const handleRevert = async () => {
@@ -480,7 +483,12 @@ export default function PatchTab({
         // response body is optional for our purposes
       }
       await fetchRings();
-      if (!editing && createdId) setSelectedRingId(createdId);
+      if (!editing && createdId) {
+        setSelectedRingId(createdId);
+        // Choosing the new ring changes this feature's form; no click or input
+        // event in the page body says so (the editor is a portaled dialog).
+        markDirtyRef.current();
+      }
       setRingEditorOpen(false);
     } catch (err) {
       setRingEditorError(
@@ -497,17 +505,13 @@ export default function PatchTab({
       icon={<PackageCheck className="h-5 w-5" />}
       isConfigured={!!existingLink || isInherited}
       saving={saving}
-      error={validationError ?? error}
+      error={validationError ?? (bitLockerRefused ? undefined : error)}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
+      <FeatureDirtyBridge markDirtyRef={markDirtyRef} />
       {/* Approval Ring */}
       <div>
         <h3 className="text-sm font-semibold">
@@ -526,6 +530,36 @@ export default function PatchTab({
             {i18n.t(
               "policies:configurationPolicies.featureTabs.patchTab.loadingRings",
             )}
+          </div>
+        ) : ringsFailed ? (
+          // Without the list the picker would read "No ring" for a linked one.
+          <div
+            role="alert"
+            data-testid="patch-rings-error"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            <div>
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.failedToLoadUpdateRings",
+                )}
+              </p>
+              {selectedRingId && (
+                <p>
+                  {i18n.t(
+                    "policies:configurationPolicies.featureTabs.patchTab.linkedRingKept",
+                  )}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              data-feature-dirty-ignore
+              onClick={() => void fetchRings()}
+              className="rounded-md border border-destructive/40 bg-background px-2 py-1 font-medium"
+            >
+              {i18n.t("common:actions.retry")}
+            </button>
           </div>
         ) : (
           <div className="mt-2 flex items-center gap-2">
@@ -558,10 +592,11 @@ export default function PatchTab({
                 </option>
               ))}
             </select>
-            {selectedRing && (
+            {selectedRing && !readOnly && (
               <button
                 type="button"
                 onClick={openEditRing}
+                aria-haspopup="dialog"
                 data-testid="patch-edit-ring"
                 className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
               >
@@ -569,9 +604,11 @@ export default function PatchTab({
                 {i18n.t("common:actions.edit")}
               </button>
             )}
+            {!readOnly && (
             <button
               type="button"
               onClick={openCreateRing}
+              aria-haspopup="dialog"
               data-testid="patch-new-ring"
               className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
             >
@@ -580,6 +617,7 @@ export default function PatchTab({
                 "policies:configurationPolicies.featureTabs.patchTab.newRing",
               )}
             </button>
+            )}
           </div>
         )}
         {selectedRing && (
@@ -597,9 +635,6 @@ export default function PatchTab({
                   { order: selectedRing.ringOrder },
                 )}
           </p>
-        )}
-        {ringsError && (
-          <p className="mt-2 text-xs text-destructive">{ringsError}</p>
         )}
         {ringInvalid ? (
           <div
@@ -1144,6 +1179,58 @@ export default function PatchTab({
             <RebootPromptPreview settings={settings} />
           </div>
         )}
+        {/* #13204: stays visible under "never" — it also covers technician
+            and maintenance-window restarts. */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="pr-4">
+              <p className="text-sm font-medium">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerDescription",
+                )}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerPermissionNote",
+                )}
+              </p>
+            </div>
+            <Switch
+              checked={settings.rebootSuspendBitLocker}
+              onToggle={() => {
+                clearError();
+                update(
+                  "rebootSuspendBitLocker",
+                  !settings.rebootSuspendBitLocker,
+                );
+              }}
+              testId="patch-reboot-suspend-bitlocker-toggle"
+              ariaLabel={i18n.t(
+                "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLocker",
+              )}
+            />
+          </div>
+          {bitLockerRefused && (
+            <div
+              role="alert"
+              data-testid="patch-bitlocker-execute-required"
+              data-field-error=""
+              className="mt-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.rebootSuspendBitLockerExecuteRequired",
+                )}
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Windows Update source enforcement (#1872) */}
@@ -1196,7 +1283,8 @@ export default function PatchTab({
       {/* Inline ring editor */}
       <Dialog
         open={ringEditorOpen}
-        onClose={() => setRingEditorOpen(false)}
+        onClose={requestCloseRingEditor}
+        dismissOnBackdrop={!ringEditorDirty}
         title={
           ringEditorMode === "edit"
             ? i18n.t(
@@ -1223,7 +1311,7 @@ export default function PatchTab({
           <button
             type="button"
             aria-label={i18n.t("common:actions.close")}
-            onClick={() => setRingEditorOpen(false)}
+            onClick={requestCloseRingEditor}
             className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             {i18n.t(
@@ -1243,7 +1331,8 @@ export default function PatchTab({
             }
             onSubmit={handleRingEditorSubmit}
             existingRingOrders={rings.map((ring) => ring.ringOrder)}
-            onCancel={() => setRingEditorOpen(false)}
+            onCancel={requestCloseRingEditor}
+            onDirtyChange={setRingEditorDirty}
             loading={ringSubmitting}
             submitLabel={
               ringEditorMode === "edit"
@@ -1282,6 +1371,14 @@ export default function PatchTab({
           />
         </div>
       </Dialog>
+      <DiscardRingChangesDialog
+        open={confirmDiscardRing}
+        onClose={() => setConfirmDiscardRing(false)}
+        onConfirm={() => {
+          setConfirmDiscardRing(false);
+          setRingEditorOpen(false);
+        }}
+      />
     </FeatureTabShell>
   );
 }

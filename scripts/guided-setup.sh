@@ -1314,7 +1314,7 @@ location = /oauth/consent {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$http_connection;
@@ -1325,7 +1325,7 @@ location /oauth/consent/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$http_connection;
@@ -1336,7 +1336,7 @@ location = /activate/complete {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$http_connection;
@@ -1347,7 +1347,7 @@ location /activate/complete/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$http_connection;
@@ -1358,7 +1358,7 @@ location = /api {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$http_connection;
@@ -1369,7 +1369,7 @@ location /api/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header Upgrade \$http_upgrade;
     proxy_set_header Connection \$http_connection;
@@ -1380,7 +1380,7 @@ location = /oauth {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1389,7 +1389,7 @@ location /oauth/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1398,7 +1398,7 @@ location = /.well-known/oauth-authorization-server {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1407,7 +1407,7 @@ location = /.well-known/oauth-protected-resource {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1416,7 +1416,7 @@ location = /.well-known/jwks.json {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1425,7 +1425,7 @@ location = /s {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1434,7 +1434,7 @@ location /s/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1443,7 +1443,7 @@ location = /i {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1452,7 +1452,7 @@ location /i/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1461,7 +1461,7 @@ location = /health {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1470,7 +1470,7 @@ location /health/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1479,7 +1479,7 @@ location = /ready {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1488,7 +1488,7 @@ location = /metrics {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1497,7 +1497,7 @@ location /metrics/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1506,7 +1506,7 @@ location = /activate {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 
@@ -1515,7 +1515,7 @@ location /activate/ {
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
 }
 EOF
@@ -1617,6 +1617,15 @@ Disable buffering and use long read/send timeouts for streaming paths:
 - \`/api/v1/ai/sessions/*/stream\`
 
 Enable WebSocket upgrades for all proxied paths.
+
+Client address headers:
+
+- Set \`X-Forwarded-For\` and \`X-Real-IP\` to the address of the connection your
+  proxy accepted. Replace any value the client sent; do not append to it. The
+  API reads the first address in \`X-Forwarded-For\`.
+- If another proxy or CDN sits in front of this one, configure this proxy to take
+  the client address only from that hop (nginx: \`set_real_ip_from\` and
+  \`real_ip_header\`), then set the headers from the result.
 EOF
 
   if [[ -f "${PROXY_GUIDE_FILE}" ]]; then
@@ -3367,6 +3376,21 @@ ensure_app_encryption_key_id() {
   printf '%s' "${current}"
 }
 
+# REDIS_METRICS_PASSWORD is the password of the read-only `breeze-metrics`
+# Redis user the monitoring overlay's exporter reads metrics with. Compose
+# passes it to Redis with an empty default, so an .env without it still starts
+# (the user is then not created). Generated on install and filled in by
+# --upgrade; a value that is already set is never replaced.
+ensure_redis_metrics_password() {
+  local current
+  current="$(get_env_value "REDIS_METRICS_PASSWORD")"
+  if ! looks_like_placeholder "${current}"; then
+    return
+  fi
+  set_env_value "REDIS_METRICS_PASSWORD" "$(generate_secret hex32)"
+  log "Generated REDIS_METRICS_PASSWORD (read-only Redis user for metrics)."
+}
+
 prompt_secret() {
   local key="$1"
   local label="$2"
@@ -4536,6 +4560,7 @@ configure_core_env() {
   redis_password_url="$(urlencode "${redis_password}")"
   set_env_value "REDIS_URL" "redis://:${redis_password_url}@localhost:6379"
   set_env_value "REDIS_PORT" "6379"
+  ensure_redis_metrics_password
 
   section "Application Secrets"
   subsection "Required Runtime Secrets"
@@ -5087,6 +5112,8 @@ stage_upgraded_env() {
   configure_release_manifest_trust_root
   set_env_value "BREEZE_VERSION" "${target}"
   configure_signed_release_image_refs
+  # Settings a newer release generates on install; an older .env gets them here.
+  ensure_redis_metrics_password
   ENV_FILE="${real_env}"
 
   backup_file "${ENV_FILE}"

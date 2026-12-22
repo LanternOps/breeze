@@ -14,6 +14,13 @@ import type { ConfigFeatureType } from '@breeze/shared/constants';
  * names only — this file is public.
  */
 export const INLINE_SETTINGS_EXAMPLES: Readonly<Partial<Record<ConfigFeatureType, unknown>>> = {
+  helper: {
+    enabled: true,
+    assistantEnabled: false,
+    firstTab: 'requests',
+    firstRunNotice: true,
+    customLinks: [{ label: 'Service status', url: 'https://status.example.com' }],
+  },
   compliance: {
     items: [
       {

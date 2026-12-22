@@ -10,19 +10,17 @@
 //
 // Definitions come from the shared custom field definitions store: consumers
 // share one GET /custom-fields (re-attempted on the next mount after an error).
-import { useEffect, useMemo } from 'react';
+//
+// `orgId` reads one organization's definitions instead of the switcher's: a
+// form that writes to an organization other than the switcher's (#14310).
+import { useMemo } from 'react';
 import type { FilterFieldDefinition } from '@breeze/shared';
 import { FILTER_FIELDS } from './filterFields';
 import { customFieldToFilterField } from '../devices/filterFields';
-import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
+import { useCustomFieldDefinitionsFor } from '../devices/useListCustomFieldDefinitions';
 
-export function useDeviceFilterFields(): FilterFieldDefinition[] {
-  const definitions = useCustomFieldDefinitionsStore((s) => s.definitions);
-  const fetchCustomFieldDefinitions = useCustomFieldDefinitionsStore((s) => s.fetchCustomFieldDefinitions);
-
-  useEffect(() => {
-    void fetchCustomFieldDefinitions();
-  }, [fetchCustomFieldDefinitions]);
+export function useDeviceFilterFields(orgId: string | null = null): FilterFieldDefinition[] {
+  const definitions = useCustomFieldDefinitionsFor(orgId);
 
   return useMemo(
     () =>

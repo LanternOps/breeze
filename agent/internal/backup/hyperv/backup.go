@@ -3,6 +3,7 @@
 package hyperv
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -25,14 +26,25 @@ func validateBackupPath(path string) error {
 
 // ExportVM performs a full export of a Hyper-V VM.
 //
-// consistencyType controls how the export handles a running VM:
-//   - "application": Uses Hyper-V VSS integration for application-consistent backup.
-//     This is the default Export-VM behavior for running VMs.
+// consistencyType controls how the export handles the VM:
+//   - "application" (and any value other than "crash"): a guest-quiesced
+//     disk image without memory. A Running VM is exported with
+//     -CaptureLiveState CaptureDataConsistentState, which uses a production
+//     checkpoint: the guest's backup integration service quiesces it (VSS in
+//     Windows, a file-system freeze by hv_vss_daemon in Linux). An Off VM is
+//     exported as-is. A Saved or Paused VM is refused, and so is a guest that
+//     cannot be quiesced: the backup fails with the reason and never falls
+//     back to a saved-state export. A finished export that still holds the
+//     VM's memory fails too (checkExportHasNoMemoryState). See
+//     planApplicationExport and export_consistency.go (#13218).
 //   - "crash": Saves a Running VM before exporting (and restarts it after),
 //     ensuring a crash-consistent point. An Off or Saved VM is already
 //     consistent and is exported as-is; a Paused VM is saved and left Saved.
 //     See planCrashExport.
-func ExportVM(vmName, exportPath, consistencyType string) (*BackupResult, error) {
+//
+// Cancelling ctx stops the export (the VMMS job too, see exportVMWith); the
+// returned error then wraps ctx's cause.
+func ExportVM(ctx context.Context, vmName, exportPath, consistencyType string) (*BackupResult, error) {
 	start := time.Now()
 
 	if vmName == "" {
@@ -53,12 +65,20 @@ func ExportVM(vmName, exportPath, consistencyType string) (*BackupResult, error)
 	// Resolve the VM by exact name once (refusing ambiguous names) and run
 	// every step against that VM's ID.
 	slog.Info("hyperv: exporting VM", "vm", vmName, "path", exportPath, "consistency", consistencyType)
-	vmID, warnings, err := exportVMWith(runPS, vmName, exportPath, consistencyType)
+	vmID, left, err := exportVMWith(ctx, runPSContext, vmName, exportPath, consistencyType)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrExportFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrExportFailed, err)
 	}
+	warnings := left.Warnings()
 	for _, w := range warnings {
 		slog.Warn("hyperv: " + w)
+	}
+
+	// Hyper-V must not have captured memory behind our back: an export
+	// with saved state is not application-consistent. The caller removes
+	// the staged export on this failure.
+	if err := verifyExportConsistency(consistencyType, vmName, exportPath); err != nil {
+		return nil, err
 	}
 
 	// Calculate export size.
@@ -78,6 +98,7 @@ func ExportVM(vmName, exportPath, consistencyType string) (*BackupResult, error)
 		VHDCount:        vhdCount,
 		DurationMs:      duration,
 		Warnings:        warnings,
+		LeftBehind:      left,
 	}, nil
 }
 

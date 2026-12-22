@@ -20,6 +20,7 @@ import {
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
 import { scheduleDnsEventSync, schedulePolicySync } from '../jobs/dnsSyncJob';
+import { pendingRemovalsAfterEdit } from '../services/dnsPolicyPendingRemovals';
 import { DNS_INTEGRATION_DELETING_STATUS, enqueueDnsIntegrationDelete } from '../jobs/dnsSecurityRetention';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
@@ -41,8 +42,7 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { checkSsrfSafe, type SsrfMode } from '../services/ssrfGuard';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
-import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 // Per-provider URL guard mode.
 //
 // - umbrella / cloudflare / dnsfilter accept apiEndpoint mostly as a no-op
@@ -225,6 +225,11 @@ async function loadAllowedTrafficCoverage(
   return allowedTrafficCoverage(rows.map((row) => row.config));
 }
 
+// #12699 — DNSFilter's organization and policy ids are integers in its API.
+const DNSFILTER_ID_PATTERN = /^[1-9]\d{0,17}$/;
+const dnsFilterIdSchema = (field: string) =>
+  z.string().regex(DNSFILTER_ID_PATTERN, `${field} must be a whole number (the DNSFilter ID)`);
+
 const integrationConfigSchema = z.object({
   organizationId: z.string().min(1).optional(),
   accountId: z.string().min(1).optional(),
@@ -234,6 +239,8 @@ const integrationConfigSchema = z.object({
   categories: z.array(z.string().min(1).max(100)).max(100).optional(),
   blocklistId: z.string().min(1).optional(),
   allowlistId: z.string().min(1).optional(),
+  // DNSFilter only (#12699): the policy whose block and allow lists Breeze edits.
+  policyId: dnsFilterIdSchema('policyId').optional(),
   // Pi-hole admin API version (v6 uses the session-based REST API). Defaults to
   // v5 when unset. Ignored by non-Pi-hole providers.
   piholeVersion: z.enum(['v5', 'v6']).optional(),
@@ -278,6 +285,41 @@ const createIntegrationSchema = z.object({
       code: z.ZodIssueCode.custom,
       path: ['config', 'accountId'],
       message: 'accountId is required for Cloudflare Gateway'
+    });
+  }
+
+  if (data.provider === 'dnsfilter') {
+    // #12699 — DNSFilter's API takes an integer organization_id and keeps block
+    // and allow domains on a policy. It has no account ids or list objects, so
+    // those keys would be stored and never work.
+    if (data.config?.organizationId !== undefined && !DNSFILTER_ID_PATTERN.test(data.config.organizationId)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['config', 'organizationId'],
+        message: 'organizationId must be a whole number (the DNSFilter organization ID)'
+      });
+    }
+    if (data.config?.accountId !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['config', 'accountId'],
+        message: 'DNSFilter takes organizationId (the numeric DNSFilter organization ID), not accountId'
+      });
+    }
+    for (const key of ['blocklistId', 'allowlistId'] as const) {
+      if (data.config?.[key] !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['config', key],
+          message: `DNSFilter keeps blocked and allowed domains on a policy: set policyId, not ${key}`
+        });
+      }
+    }
+  } else if (data.config?.policyId !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['config', 'policyId'],
+      message: 'policyId applies to DNSFilter integrations only'
     });
   }
 
@@ -458,9 +500,11 @@ dnsSecurityRoutes.post(
     if ('error' in orgResult) {
       return c.json({ error: orgResult.error }, orgResult.status);
     }
-    // canAccessOrg is true for system scope: the holding org is never a target.
-    if (await isHoldingOrg(orgResult.orgId)) return c.json(PROTECTED_ORG_ERROR, 409);
-
+    // Neither Breeze-managed org is a target: canAccessOrg is true for the
+    // holding org under system scope, and the Quick Support org is in every
+    // partner member's accessible set.
+    const managedOrg = await managedOrgRefusal(orgResult.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     const [integration] = await db
       .insert(dnsFilterIntegrations)
       .values({
@@ -608,16 +652,30 @@ const updateIntegrationSchema = z.object({
   // #10054 — store allowed DNS queries too (default: blocked + redirected
   // only). false removes the key, so the default applies. Future syncs only:
   // turning it off does not delete allowed rows already stored.
-  storeAllowedTraffic: z.boolean().optional()
+  storeAllowedTraffic: z.boolean().optional(),
+  // #12507 — Pi-hole API generation (v6 = session-based REST API). Pi-hole
+  // integrations only; the handler refuses it for any other provider.
+  piholeVersion: integrationConfigSchema.shape.piholeVersion,
+  // #12699 — DNSFilter organization and policy ids (DNSFilter integrations
+  // only). null clears. Editable so an integration saved by the first DNSFilter
+  // provider (an "Account ID", list ids) can be repaired in place.
+  organizationId: dnsFilterIdSchema('organizationId').nullable().optional(),
+  policyId: dnsFilterIdSchema('policyId').nullable().optional()
 }).strict().refine(
-  (body) => body.retentionDays !== undefined || body.storeAllowedTraffic !== undefined,
-  { message: 'Provide retentionDays or storeAllowedTraffic' }
+  (body) => body.retentionDays !== undefined
+    || body.storeAllowedTraffic !== undefined
+    || body.piholeVersion !== undefined
+    || body.organizationId !== undefined
+    || body.policyId !== undefined,
+  { message: 'Provide retentionDays, storeAllowedTraffic, piholeVersion, organizationId or policyId' }
 );
 
 // #10020 / #10054 — the integration fields editable after create are what
 // Breeze stores for it: the retention window and the allowed-traffic opt-in.
-// Strict schema: credentials and provider config are not editable here
-// (re-create the integration to change them).
+// Strict schema: credentials and other provider config are not editable here
+// (re-create the integration to change them). The provider-config exceptions
+// are piholeVersion (#12507, Pi-hole only) and the DNSFilter organization and
+// policy ids (#12699, DNSFilter only).
 dnsSecurityRoutes.patch(
   '/integrations/:id',
   requireScope('organization', 'partner', 'system'),
@@ -638,6 +696,7 @@ dnsSecurityRoutes.patch(
         id: dnsFilterIntegrations.id,
         orgId: dnsFilterIntegrations.orgId,
         name: dnsFilterIntegrations.name,
+        provider: dnsFilterIntegrations.provider,
         config: dnsFilterIntegrations.config,
         isActive: dnsFilterIntegrations.isActive,
         lastSyncStatus: dnsFilterIntegrations.lastSyncStatus
@@ -649,8 +708,16 @@ dnsSecurityRoutes.patch(
     if (!integration) {
       return c.json({ error: 'Integration not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(integration.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
     if (!integration.isActive && integration.lastSyncStatus === DNS_INTEGRATION_DELETING_STATUS) {
       return c.json({ error: 'Integration is being deleted' }, 409);
+    }
+    if (body.piholeVersion !== undefined && integration.provider !== 'pihole') {
+      return c.json({ error: 'piholeVersion can only be set on a Pi-hole integration' }, 400);
+    }
+    if ((body.organizationId !== undefined || body.policyId !== undefined) && integration.provider !== 'dnsfilter') {
+      return c.json({ error: 'organizationId and policyId can only be set on a DNSFilter integration' }, 400);
     }
 
     const previous = (integration.config ?? {}) as DnsIntegrationConfig;
@@ -667,6 +734,25 @@ dnsSecurityRoutes.patch(
       if (body.storeAllowedTraffic) config.storeAllowedTraffic = true;
       else delete config.storeAllowedTraffic;
       details.storeAllowedTraffic = { from: storesAllowedTraffic(previous), to: body.storeAllowedTraffic };
+    }
+
+    if (body.piholeVersion !== undefined) {
+      config.piholeVersion = body.piholeVersion;
+      details.piholeVersion = { from: previous.piholeVersion ?? 'v5', to: body.piholeVersion };
+    }
+
+    if (body.organizationId !== undefined) {
+      // The legacy DNSFilter "Account ID" was read as the organization id; the
+      // new value replaces it, so it goes too (audited as the `from`).
+      delete config.accountId;
+      if (body.organizationId === null) delete config.organizationId;
+      else config.organizationId = body.organizationId;
+      details.organizationId = { from: previous.organizationId ?? previous.accountId ?? null, to: body.organizationId };
+    }
+    if (body.policyId !== undefined) {
+      if (body.policyId === null) delete config.policyId;
+      else config.policyId = body.policyId;
+      details.policyId = { from: previous.policyId ?? null, to: body.policyId };
     }
 
     await db
@@ -1271,6 +1357,8 @@ dnsSecurityRoutes.post(
     if (!integration || !auth.canAccessOrg(integration.orgId)) {
       return c.json({ error: 'Integration not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(integration.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     if (body.orgId && body.orgId !== integration.orgId) {
       return c.json({
@@ -1316,8 +1404,7 @@ dnsSecurityRoutes.post(
 
     try {
       await schedulePolicySync(policy.id, {
-        add: normalizedDomains.map((entry) => entry.domain),
-        remove: []
+        add: normalizedDomains.map((entry) => entry.domain)
       });
       syncScheduled = true;
     } catch (error) {
@@ -1370,6 +1457,8 @@ dnsSecurityRoutes.patch(
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
+    const managedOrg = await managedOrgRefusal(policy.orgId);
+    if (managedOrg) return c.json(managedOrg, 409);
 
     const existingDomains = Array.isArray(policy.domains) ? policy.domains : [];
     const byDomain = new Map<string, DnsPolicyDomain>();
@@ -1413,6 +1502,8 @@ dnsSecurityRoutes.patch(
       .update(dnsPolicies)
       .set({
         domains: updatedDomains,
+        // The sync removes from the provider only what this record lists.
+        pendingRemovals: pendingRemovalsAfterEdit({ removed: removedDomains, added: addedDomains }),
         syncStatus: 'pending',
         syncError: null,
         updatedAt: new Date()
@@ -1424,10 +1515,7 @@ dnsSecurityRoutes.patch(
 
     if (addedDomains.length > 0 || removedDomains.length > 0) {
       try {
-        await schedulePolicySync(policy.id, {
-          add: addedDomains,
-          remove: removedDomains
-        });
+        await schedulePolicySync(policy.id, { add: addedDomains });
         syncScheduled = true;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

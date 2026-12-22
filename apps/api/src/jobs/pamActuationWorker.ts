@@ -16,6 +16,9 @@ import {
   PARKED_DEVICE_CANCEL_REASON,
 } from '../services/unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
+import { deviceTenantAcceptsCommand } from '../services/tenantWorkEligibility';
+
+const TENANT_INACTIVE_FAILURE_CODE = 'tenant_inactive';
 
 const PAM_QUEUE_NAME = 'pam-actuation';
 
@@ -178,6 +181,18 @@ export async function processPamActuationEvent(input: PamActuationJobData): Prom
         return 'blocked';
       }
 
+      // A device of a tenant that is not active receives removal and teardown
+      // only (an elevation cleanup still goes out; a new elevation does not).
+      // Fails terminally like the parked branch: no retry, no command row.
+      if (!(await deviceTenantAcceptsCommand({ deviceId: actuation.device_id, commandType: built.commandType }))) {
+        await tx.execute(sql`
+          UPDATE pam_actuations SET observed_state = 'failed',
+            failure_code = ${TENANT_INACTIVE_FAILURE_CODE}, updated_at = now()
+          WHERE id = ${actuation.id} AND generation = ${actuation.generation}
+        `);
+        return 'blocked';
+      }
+
       try {
         await assertDeviceExecuteAllowed(actuation.device_id, built.commandType, null);
       } catch (error) {
@@ -232,7 +247,7 @@ async function pushCommittedPamCommand(agentId: string | null, command: AgentCom
     // #8318 §6.4: to the agent_id read IN the claim, not `agentId` read with the
     // actuation row before it (a reattach or re-enroll may have committed
     // since); `agentId` above only decides whether a claim is worth taking.
-    const outcome = await dispatchCommandToAgent(claim.agentId, command);
+    const outcome = await dispatchCommandToAgent(claim.agentId, command, { recordUnder: claim.recordUnder });
     if (outcome.status === 'sent' || outcome.status === 'indeterminate') return;
     await releaseClaimedCommandDelivery(command.id, claim.executedAt);
   } catch (error) {

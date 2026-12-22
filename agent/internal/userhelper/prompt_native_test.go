@@ -155,9 +155,10 @@ func TestNativeLinuxNeutralThirdActionDropped(t *testing.T) {
 
 // fakeNativeShow records dialogs and lets a test decide their outcome.
 type fakeNativeShow struct {
-	mu      sync.Mutex
-	models  []nativePromptModel
-	outcome chan nativeOutcome
+	mu        sync.Mutex
+	models    []nativePromptModel
+	outcome   chan nativeOutcome
+	cancelled []string // prompt ids whose dialog the renderer took down
 }
 
 func (f *fakeNativeShow) show(ctx context.Context, m nativePromptModel, presented func()) nativeOutcome {
@@ -169,6 +170,9 @@ func (f *fakeNativeShow) show(ctx context.Context, m nativePromptModel, presente
 	case o := <-f.outcome:
 		return o
 	case <-ctx.Done():
+		f.mu.Lock()
+		f.cancelled = append(f.cancelled, m.PromptID)
+		f.mu.Unlock()
 		return nativeOutcome{Hidden: true}
 	}
 }
@@ -276,6 +280,30 @@ func TestNativeRendererPresentsAndReportsTheAction(t *testing.T) {
 	a := sink.waitFor(t, ipc.TypePromptAction).(ipc.PromptActionRequest)
 	if a.ActionID != "restart_now" || a.Lease != show.Lease || a.Rev != show.Rev {
 		t.Fatalf("action = %+v", a)
+	}
+}
+
+// #12829: Esc on the native dialog was logged by the agent as via=click.
+func TestNativeRendererReportsHowTheActionWasTaken(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		out  nativeOutcome
+		want ipc.PromptActionVia
+	}{
+		{"button", nativeOutcome{ActionID: "restart_now"}, ipc.PromptViaClick},
+		{"Esc", nativeOutcome{ActionID: "postpone", Escaped: true}, ipc.PromptViaKeyboard},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeNativeShow{outcome: make(chan nativeOutcome, 1)}
+			sink := &promptSink{}
+			r := newNativePromptRenderer([]string{"restart.prompt@1"}, fake.show, sink.send, func() time.Time { return nativeNow })
+			r.handle(envelopeFor(t, ipc.TypePromptShow, nativeFixture(t, "show.restart.json")))
+			sink.waitFor(t, ipc.TypePromptPresented)
+			fake.outcome <- tc.out
+			if a := sink.waitFor(t, ipc.TypePromptAction).(ipc.PromptActionRequest); a.Via != tc.want {
+				t.Fatalf("action = %+v, want via=%s", a, tc.want)
+			}
+		})
 	}
 }
 

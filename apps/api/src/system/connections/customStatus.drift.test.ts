@@ -36,6 +36,7 @@ const EMAIL_VARS = [
   'SMTP_PASS',
   'SMTP_PORT',
   'SMTP_SECURE',
+  'SMTP_REQUIRE_TLS',
   'SMTP_TIMEOUT_MS',
   'MAILGUN_API_KEY',
   'MAILGUN_DOMAIN',
@@ -84,6 +85,9 @@ const redisFixtures: Array<[string, EnvSnapshot]> = [
   ['prod, url with password', { NODE_ENV: 'production', REDIS_URL: 'redis://:pw@redis:6379' }],
   ['prod, url without password, opt-out', { NODE_ENV: 'production', REDIS_URL: 'redis://redis:6379', BREEZE_ALLOW_UNAUTH_REDIS: 'TRUE' }],
   ['hosted prod, url with password', { NODE_ENV: 'production', IS_HOSTED: 'true', REDIS_URL: 'redis://:pw@redis:6379' }],
+  ['hosted, NODE_ENV unset, url without password', { IS_HOSTED: 'true', REDIS_URL: 'redis://redis:6379' }],
+  ['hosted (IS_HOSTED=1), dev, host, no password, opt-out', { NODE_ENV: 'development', IS_HOSTED: '1', REDIS_HOST: 'redis', BREEZE_ALLOW_UNAUTH_REDIS: 'true' }],
+  ['hosted, NODE_ENV unset, url with password', { IS_HOSTED: 'true', REDIS_URL: 'redis://:pw@redis:6379' }],
 ];
 
 describe('redisStatus agrees with resolveRedisUrl', () => {
@@ -121,6 +125,8 @@ const emailFixtures: Array<[string, EnvSnapshot]> = [
   ['smtp port with suffix (parseInt accepts)', { ...smtp, SMTP_PORT: '587abc' }],
   ['smtp bad secure', { ...smtp, SMTP_SECURE: 'maybe' }],
   ['smtp good secure', { ...smtp, SMTP_SECURE: 'On' }],
+  ['smtp bad require-tls', { ...smtp, SMTP_REQUIRE_TLS: 'sometimes' }],
+  ['smtp good require-tls', { ...smtp, SMTP_REQUIRE_TLS: 'yes' }],
   ['smtp bad timeout', { ...smtp, SMTP_TIMEOUT_MS: '30s' }],
   ['smtp good timeout', { ...smtp, SMTP_TIMEOUT_MS: '30000' }],
   ['explicit smtp, no host', { EMAIL_PROVIDER: 'smtp', EMAIL_FROM: 'a@b.c' }],

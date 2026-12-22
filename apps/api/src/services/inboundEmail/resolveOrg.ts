@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { contacts, customerEmailDomains, partners } from '../../db/schema';
-import { readTicketingInboundSettings } from '@breeze/shared';
+import { isRequesterTrustedContact, readTicketingInboundSettings } from '@breeze/shared';
 import { createContact, matchContactByEmail, normalizeContactEmail } from '../contacts/crud';
 
 /** Lowercased domain part of an email address, or null if malformed. */
@@ -66,7 +66,13 @@ export async function resolveOrgBySenderDomain(
  * submitter name/email — it just does not claim to know WHICH person wrote it.
  */
 export type EmailRequesterResolution =
-  | { kind: 'contact'; contactId: string }
+  /**
+   * W03 (#4176, W00 C5): `created` is true only when this message created the
+   * contact (then `trustedOrigin` is false). On a single match,
+   * `trustedOrigin` is `isRequesterTrustedContact` of the matched row: staff,
+   * import or portal origin, or confirmed once by staff.
+   */
+  | { kind: 'contact'; contactId: string; created: boolean; trustedOrigin: boolean }
   | { kind: 'none'; reason: 'unusable-address' | 'shared-mailbox' | 'vanished' };
 
 /**
@@ -131,10 +137,19 @@ export async function resolveEmailRequester(
     // roles: [] — an emailing customer has demonstrated nothing except that
     // they email. 'portal' is claimed by the invite path, which is where
     // someone deliberately grants portal access.
-    const created = await createContact(db, { orgId, email: normalized, name, roles: [] }, { userId: null, destinationSource: 'inbound_email' });
-    return { kind: 'contact', contactId: created.id };
+    const created = await createContact(db, { orgId, email: normalized, name, roles: [], createdVia: 'email' }, { userId: null, destinationSource: 'inbound_email' });
+    return { kind: 'contact', contactId: created.id, created: true, trustedOrigin: false };
   }
-  return found;
+  if (found.kind !== 'contact') return found;
+  // The row is already pinned FOR KEY SHARE by matchContactByEmail in this
+  // transaction; read how it was created and whether staff confirmed it.
+  const [origin] = await db
+    .select({ createdVia: contacts.createdVia, requesterConfirmedBy: contacts.requesterConfirmedBy })
+    .from(contacts)
+    .where(and(eq(contacts.id, found.contactId), eq(contacts.orgId, orgId)))
+    .limit(1);
+  if (!origin) return { kind: 'none', reason: 'vanished' };
+  return { kind: 'contact', contactId: found.contactId, created: false, trustedOrigin: isRequesterTrustedContact(origin) };
 }
 
 /**

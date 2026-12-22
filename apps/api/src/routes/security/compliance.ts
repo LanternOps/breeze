@@ -16,6 +16,7 @@ import {
 } from './schemas';
 import {
   getPagination,
+  deviceNameMatches,
   paginate,
   resolveScopedOrgIds,
   listStatusRows,
@@ -24,7 +25,8 @@ import {
   parsePasswordPolicySummary,
   parseLocalAdminSummary,
   parseEncryptionVolumes,
-  deriveEncryptionMethod
+  deriveEncryptionMethod,
+  commonPasswordPolicyFailures
 } from './helpers';
 import { requireSecurityReadAccess } from './readAuthorization';
 
@@ -251,6 +253,7 @@ complianceRoutes.get(
           bitlocker: devicesData.filter((device) => device.encryptionMethod === 'bitlocker').length,
           filevault: devicesData.filter((device) => device.encryptionMethod === 'filevault').length,
           luks: devicesData.filter((device) => device.encryptionMethod === 'luks').length,
+          zfs: devicesData.filter((device) => device.encryptionMethod === 'zfs').length,
           none: devicesData.filter((device) => device.encryptionMethod === 'none').length,
           unknown: devicesData.filter((device) => device.encryptionMethod === 'unknown').length
         }
@@ -302,18 +305,7 @@ complianceRoutes.get(
     const compliantCount = devicesData.filter((device) => device.compliant).length;
     const total = devicesData.length;
 
-    const failureCounts: Record<string, number> = {};
-    for (const device of devicesData) {
-      for (const check of device.checks) {
-        if (!check.pass) {
-          failureCounts[check.rule] = (failureCounts[check.rule] ?? 0) + 1;
-        }
-      }
-    }
-
-    const commonFailures = Object.entries(failureCounts)
-      .sort((a, b) => b[1] - a[1])
-      .map(([rule, count]) => ({ rule, count }));
+    const commonFailures = commonPasswordPolicyFailures(devicesData, statusRows);
 
     return c.json({
       ...paginate(devicesData, page, limit),
@@ -344,6 +336,7 @@ complianceRoutes.get(
       return {
         deviceId: row.deviceId,
         deviceName: row.deviceName,
+        deviceDisplayName: row.deviceDisplayName,
         os: row.os,
         adminAccounts: parsed.accounts,
         totalAdmins: parsed.totalAdmins,
@@ -369,7 +362,7 @@ complianceRoutes.get(
     if (query.search) {
       const term = query.search.toLowerCase();
       rows = rows.filter((row) => {
-        return row.deviceName.toLowerCase().includes(term) || row.adminAccounts.some((account) => account.username.toLowerCase().includes(term));
+        return deviceNameMatches(row, term) || row.adminAccounts.some((account) => account.username.toLowerCase().includes(term));
       });
     }
 
@@ -384,6 +377,7 @@ complianceRoutes.get(
         rows.map((row) => ({
           deviceId: row.deviceId,
           deviceName: row.deviceName,
+          deviceDisplayName: row.deviceDisplayName,
           os: row.os,
           adminAccounts: row.adminAccounts,
           totalAdmins: row.totalAdmins,

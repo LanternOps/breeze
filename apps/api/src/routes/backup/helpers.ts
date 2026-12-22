@@ -1,7 +1,47 @@
-import { and, eq, inArray, isNotNull, max } from 'drizzle-orm';
+import { reportedBackupPhase } from '../../services/backupWriterPhase';
+import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
-import { backupStorageSessions } from '../../db/schema';
+import { backupJobs, backupStorageSessions } from '../../db/schema';
+import {
+  STORAGE_DELETE_SETTLE_MS,
+  STORAGE_WRITE_TRANSFER_MARGIN_MS,
+  computeWriterWaits,
+} from '../../services/backupWriterWait';
+import { parseTime, parseWindowTime, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
 import type { BackupPolicySchedule } from './types';
+
+export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
+
+export function backupRestartColumn() {
+  return sql<boolean>`coalesce(${backupJobs.seedResult}->'agentRestarted' = 'true'::jsonb, false)`;
+}
+
+export function backupWarningColumn() {
+  return sql<string | null>`${backupJobs.seedResult}->>'warning'`;
+}
+
+export function backupJobColumns() {
+  const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
+    THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
+  const uploadCountReported = sql<boolean>`coalesce(${backupJobs.seedResult}->'uploadCountReported' = 'true'::jsonb, false)`;
+  const bytesProcessed = sql<number | null>`(${backupJobs.seedResult}->>'bytesProcessed')::double precision`;
+  const phaseFiles = sql<number | null>`CASE WHEN ${phase} IN ('scanning', 'checking')
+    THEN (${backupJobs.seedResult}->>'phaseFiles')::double precision END`;
+  const writerWaitUntil = sql<string | null>`CASE WHEN ${phase} = 'waiting_for_previous_writer'
+    THEN ${backupJobs.seedResult}->>'writerWaitUntil' END`;
+  const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
+    AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
+    THEN 'waiting_for_previous_writer' END`;
+  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
+}
+
+// Return only the redacted diagnostic, never the job's internal dispatch fields.
+export function backupJobWarning(job: { status: string; warning?: string | null; seedResult?: unknown }): string | undefined {
+  if (job.status !== 'completed' && job.status !== 'checkpointed') return undefined;
+  const warning = job.warning ?? (job.seedResult as { warning?: unknown } | null)?.warning;
+  return typeof warning === 'string' ? warning : undefined;
+}
 
 /**
  * When each job's write session last resumed an interrupted snapshot (#11027).
@@ -30,6 +70,43 @@ export async function loadJobResumedAt(jobIds: string[]): Promise<Map<string, Da
   return resumedByJob;
 }
 
+/**
+ * When each running job may start uploading, for jobs held back by an
+ * interrupted writer of the same snapshot (#12693). Jobs that are not waiting
+ * have no entry. Two reads, both inside the request's RLS scope; nothing is
+ * stored.
+ */
+export async function loadJobWriterWaits(jobIds: string[], now: Date = new Date()): Promise<Map<string, Date>> {
+  if (jobIds.length === 0) return new Map();
+
+  const columns = {
+    id: backupStorageSessions.id,
+    jobId: backupStorageSessions.jobId,
+    reservationSnapshotId: backupStorageSessions.reservationSnapshotId,
+    revokedAt: backupStorageSessions.revokedAt,
+    createdAt: backupStorageSessions.createdAt,
+    urlHorizonAt: backupStorageSessions.urlHorizonAt,
+    deletingSince: backupStorageSessions.deletingSince,
+    readOnly: backupStorageSessions.readOnly,
+    resumedAt: backupStorageSessions.resumedAt,
+  };
+  const own = await db
+    .select(columns)
+    .from(backupStorageSessions)
+    .where(and(inArray(backupStorageSessions.jobId, jobIds), eq(backupStorageSessions.scope, 'snapshot_write')));
+  const reservations = [...new Set(own.map((s) => s.reservationSnapshotId).filter((r): r is string => !!r))];
+  if (reservations.length === 0) return new Map();
+
+  const sessions = await db
+    .select(columns)
+    .from(backupStorageSessions)
+    .where(inArray(backupStorageSessions.reservationSnapshotId, reservations));
+  return computeWriterWaits(sessions, jobIds, now, {
+    transferMarginMs: STORAGE_WRITE_TRANSFER_MARGIN_MS,
+    deleteSettleMs: STORAGE_DELETE_SETTLE_MS,
+  });
+}
+
 export function toDateOrNull(value?: string) {
   if (!value) return null;
   const date = new Date(value);
@@ -46,20 +123,6 @@ type LocalTimeParts = {
   second: number;
   weekday: number;
 };
-
-function parseTime(time: string | undefined, fallback = '02:00'): [number, number] {
-  const [hourRaw, minuteRaw] = (time || fallback).split(':');
-  return [
-    Number.parseInt(hourRaw ?? '2', 10) || 0,
-    Number.parseInt(minuteRaw ?? '0', 10) || 0,
-  ];
-}
-
-function parseWindowTime(value?: string): number | null {
-  if (!value) return null;
-  const [hour, minute] = parseTime(value, '00:00');
-  return (hour * 60) + minute;
-}
 
 function parseWeekday(value: string): number {
   switch (value.toLowerCase()) {
@@ -79,16 +142,6 @@ function parseWeekday(value: string): number {
       return 6;
     default:
       return 0;
-  }
-}
-
-export function resolveScheduleTimeZone(value?: string, fallbackTimezone?: string): string {
-  const candidate = value?.trim() || fallbackTimezone?.trim() || 'UTC';
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
-    return candidate;
-  } catch {
-    return 'UTC';
   }
 }
 
@@ -207,26 +260,6 @@ function isScheduledTimeWithinWindow(schedule: BackupPolicySchedule): boolean {
     return scheduledMinutes >= windowStart && scheduledMinutes < windowEnd;
   }
   return scheduledMinutes >= windowStart || scheduledMinutes < windowEnd;
-}
-
-export function isWithinBackupWindow(
-  schedule: BackupPolicySchedule,
-  now: Date,
-  fallbackTimezone?: string,
-): boolean {
-  const windowStart = parseWindowTime(schedule.windowStart);
-  const windowEnd = parseWindowTime(schedule.windowEnd);
-  if (windowStart === null || windowEnd === null) return true;
-  if (windowStart === windowEnd) return true;
-
-  const timezone = resolveScheduleTimeZone(schedule.timezone, fallbackTimezone);
-  const local = getLocalTimeParts(now, timezone);
-  const currentMinutes = (local.hour * 60) + local.minute;
-
-  if (windowStart < windowEnd) {
-    return currentMinutes >= windowStart && currentMinutes < windowEnd;
-  }
-  return currentMinutes >= windowStart || currentMinutes < windowEnd;
 }
 
 export function getDueOccurrenceKey(

@@ -1,4 +1,6 @@
 import TopologyEntry from '../topology/TopologyEntry';
+import MaturityBadge from '../shared/MaturityBadge';
+import type { FeatureKey } from '@breeze/shared';
 import { useCallback, useMemo, useState, useEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -20,14 +22,22 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { asList } from '@/lib/asList';
+import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
+import SiteScopeChip from '../shared/SiteScopeChip';
+import { DISCOVERY_TABS, formatDiscoveryHash, parseDiscoveryHash, type DiscoveryTab } from './discoveryHash';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
-const DISCOVERY_TABS = ['assets', 'profiles', 'jobs', 'topology', 'changes', 'baselines'] as const;
-type DiscoveryTab = (typeof DISCOVERY_TABS)[number];
+// The site key in `#<tab>/site/<id>` (network map, assets, changes), resolved
+// before any read and before the organization gate (#14519).
+const SITE_FROM_HASH: SiteFromHashOptions = {
+  parse: (hash) => parseDiscoveryHash(hash).siteId,
+  withoutSite: (hash) => parseDiscoveryHash(hash).tab,
+  keepAcrossOrgSwitch: (hash) => formatDiscoveryHash(parseDiscoveryHash(hash)),
+};
 
 type ApiDiscoverySchedule = {
   type: 'manual' | 'cron' | 'interval';
@@ -290,11 +300,7 @@ function mapProfileToDisplay(profile: ApiDiscoveryProfile, t: TFunction): Discov
 
 function getTabFromHash(): DiscoveryTab {
   if (typeof window === 'undefined') return 'assets';
-  const hash = window.location.hash.replace('#', '').split('/')[0];
-  if (hash && (DISCOVERY_TABS as readonly string[]).includes(hash)) {
-    return hash as DiscoveryTab;
-  }
-  return 'assets';
+  return parseDiscoveryHash(window.location.hash).tab;
 }
 
 export default function DiscoveryPage() {
@@ -326,6 +332,23 @@ export default function DiscoveryPage() {
   // (empty → org-required prompt), instead of collapsing all three into a
   // permanently blank page.
   const scope = useOrgScope();
+  // A site in the hash holds every read, and the organization prompt, until it
+  // resolves under its own organization (spec 2026-12-19 §4.4).
+  const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
+  const readsAllowed = siteFromHash.canRead;
+  const siteStatus = siteFromHash.scope.status;
+  const siteBlocksPage = siteStatus === 'forbidden' || siteStatus === 'notFound' || siteStatus === 'error' || siteStatus === 'mismatch';
+  const siteResolving = siteStatus === 'reading' || siteStatus === 'pending';
+  // The organization whose data this page last showed. A site picked inside the
+  // page (the map's or the changes tab's own site select) resolves while that
+  // view stays mounted with its reads held, so the map keeps its focus and
+  // expanded state; a site that arrives from outside mounts nothing until it
+  // has resolved.
+  const [shownOrgId, setShownOrgId] = useState<string | null>(null);
+  useEffect(() => {
+    if (readsAllowed && currentOrgId) setShownOrgId(currentOrgId);
+  }, [readsAllowed, currentOrgId]);
+  const keepViewWhileResolving = siteStatus === 'pending' && shownOrgId !== null && shownOrgId === currentOrgId;
 
   const [activeTab, setActiveTab] = useState<DiscoveryTab>('assets');
 
@@ -361,7 +384,7 @@ export default function DiscoveryPage() {
   // deep link above). Skip in All-Orgs mode: this asset-detail endpoint is
   // org-scoped too, so an unscoped fetch would 400 just like the list requests.
   useEffect(() => {
-    if (!topologyAssetId || allOrgsMode) {
+    if (!topologyAssetId || allOrgsMode || !readsAllowed) {
       setTopologyAsset(null);
       return;
     }
@@ -388,7 +411,7 @@ export default function DiscoveryPage() {
         if (!cancelled) setTopologyAssetLoading(false);
       });
     return () => { cancelled = true; };
-  }, [topologyAssetId, allOrgsMode]);
+  }, [topologyAssetId, allOrgsMode, readsAllowed]);
 
   const tabLabels: Record<DiscoveryTab, string> = {
     profiles: t('discoveryPage.tabs.profiles'),
@@ -398,9 +421,19 @@ export default function DiscoveryPage() {
     changes: t('discoveryPage.tabs.changes'),
     baselines: t('discoveryPage.tabs.baselines')
   };
-  const tabButtons = DISCOVERY_TABS.map((id) => ({ id, label: tabLabels[id] }));
+  const tabButtons: { id: DiscoveryTab; label: string; feature?: FeatureKey }[] =
+    DISCOVERY_TABS.map((id) => ({
+      id,
+      label: tabLabels[id],
+      feature: id === 'topology' ? 'topology_map' : undefined,
+    }));
 
   const fetchProfiles = useCallback(async () => {
+    // Held while a site in the hash resolves: the selection may be about to change.
+    if (!readsAllowed) {
+      setProfilesLoading(true);
+      return;
+    }
     // No concrete org → don't fire the unscoped request (it would 400). This
     // covers two null-org cases: explicit All-Orgs scope (the page shows the
     // prompt; clear to an empty list) and the transient pre-hydration null
@@ -431,7 +464,7 @@ export default function DiscoveryPage() {
     } finally {
       setProfilesLoading(false);
     }
-  }, [currentOrgId, allOrgsMode, stableT]);
+  }, [currentOrgId, allOrgsMode, readsAllowed, stableT]);
 
   useEffect(() => {
     fetchProfiles();
@@ -450,8 +483,8 @@ export default function DiscoveryPage() {
   // Sites are fetched lazily now that the org switcher no longer preloads
   // them; the profile form and changes-panel site filter need the list.
   useEffect(() => {
-    if (currentOrgId && sites.length === 0) void fetchSites();
-  }, [currentOrgId, sites.length, fetchSites]);
+    if (readsAllowed && currentOrgId && sites.length === 0) void fetchSites();
+  }, [readsAllowed, currentOrgId, sites.length, fetchSites]);
 
   const siteOptions = useMemo(() => sites.map(s => ({ id: s.id, name: s.name })), [sites]);
 
@@ -728,6 +761,11 @@ export default function DiscoveryPage() {
     navigateToTab(tab);
   }, [navigateToTab]);
 
+  // The changes dropdown writes its site into the hash (a new entry, so Back restores it).
+  const handleChangesSite = useCallback((siteId: string | null) => {
+    window.location.hash = formatDiscoveryHash({ tab: 'changes', siteId });
+  }, []);
+
   const handleCloseProfileModal = useCallback(() => {
     if (savingProfile) return;
     setIsProfileModalOpen(false);
@@ -760,7 +798,9 @@ export default function DiscoveryPage() {
         )}
       </div>
 
-      {scope.status === 'error' ? (
+      <SiteScopeChip scope={siteFromHash.scope} onRemove={siteFromHash.remove} onRetry={siteFromHash.retry} />
+
+      {siteBlocksPage ? null : siteResolving && (allOrgsMode || scope.status !== 'resolved') ? null : scope.status === 'error' ? (
         <OrgLoadFailedState error={scope.error} />
       ) : scope.status === 'loading' ? null : (allOrgsMode || scope.status === 'empty') ? (
         <OrgRequiredState description={t('discoveryPage.allOrgs.description')} />
@@ -772,11 +812,17 @@ export default function DiscoveryPage() {
             key={tab.id}
             type="button"
             onClick={() => handleTabClick(tab.id)}
-            className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
+            className={`${tab.feature ? 'inline-flex items-center gap-1 ' : ''}rounded-full border px-4 py-2 text-sm font-medium transition ${
               activeTab === tab.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             {tab.label}
+            {tab.feature && (
+              <>
+                {' '}
+                <MaturityBadge feature={tab.feature} variant="tag" />
+              </>
+            )}
           </button>
         ))}
       </div>
@@ -805,11 +851,21 @@ export default function DiscoveryPage() {
         />
       )}
 
-      {activeTab === 'assets' && <DiscoveredAssetList />}
+      {activeTab === 'assets' && readsAllowed && <DiscoveredAssetList siteId={siteFromHash.siteId} />}
 
-      {activeTab === 'topology' && (
+      {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
         <>
-          <TopologyEntry sites={sites} organization={{ currentOrgId, selectOrganization }} legacy={<NetworkTopologyMap onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />} />
+          {/* The fallback map (explorer off for the site) draws the page's site, or the whole
+              organization when the hash names none (#14564). A site picked in the entry's own
+              select is pending here while the entry stays mounted: the map waits for it rather
+              than read and draw the organization under that site's chip. */}
+          <TopologyEntry
+            sites={sites}
+            organization={{ currentOrgId, selectOrganization }}
+            legacy={readsAllowed
+              ? <NetworkTopologyMap siteId={siteFromHash.siteId} onNodeClick={(nodeId) => setTopologyAssetId(nodeId)} />
+              : <p role="status" className="text-sm text-muted-foreground">{t('networkTopologyMap.loading')}</p>}
+          />
           {topologyAssetId && (
             <AssetDetailModal
               open={!!topologyAssetId}
@@ -821,25 +877,28 @@ export default function DiscoveryPage() {
         </>
       )}
 
-      {activeTab === 'changes' && (
+      {activeTab === 'changes' && (readsAllowed || keepViewWhileResolving) && (
         <NetworkChangesPanel
           currentOrgId={currentOrgId}
           siteOptions={siteOptions}
+          siteId={siteFromHash.scope.status === 'pending' ? siteFromHash.scope.siteId : siteFromHash.siteId}
+          onSiteChange={handleChangesSite}
+          readsHeld={!readsAllowed}
         />
       )}
 
-      {activeTab === 'baselines' && (
-        // No page-level "current site" concept exists anymore (orgStore.ts
-        // dropped it — see its partialize comment); the panel's own site
-        // dropdown lets a user pick one when creating a baseline. "View
-        // changes" on a baseline hands off to the existing Changes tab —
-        // filtering that tab down to just this baseline's events is left to
-        // a follow-up, matching #5433's ask to wire the panel in as a tab.
+      {activeTab === 'baselines' && readsAllowed && (
+        // `#baselines/site/<id>` opens the tab on one site (#14522); the panel's
+        // own site dropdown still lets a user pick one when creating a baseline.
+        // "View changes" hands off to the Changes tab, on the same site when one is set.
         <NetworkBaselinesPanel
           currentOrgId={currentOrgId}
-          currentSiteId={null}
+          currentSiteId={siteFromHash.siteId ?? null}
           siteOptions={siteOptions}
-          onViewChanges={() => navigateToTab('changes')}
+          onViewChanges={() => {
+            if (siteFromHash.siteId) window.location.hash = formatDiscoveryHash({ tab: 'changes', siteId: siteFromHash.siteId });
+            else navigateToTab('changes');
+          }}
         />
       )}
         </>

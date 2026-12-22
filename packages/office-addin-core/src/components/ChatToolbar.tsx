@@ -4,8 +4,8 @@ import type { WriteApproval } from '../api/types';
  * Thin governance toolbar above the thread.
  *  - Auto/Ask toggle (Feature 1): only rendered when the ORG policy is
  *    writeApproval='allow_auto'. When the org is 'ask', the toggle is hidden
- *    entirely and auto-apply is impossible (the server is the real gate; the
- *    controller also refuses setAutoApply(true) under 'ask').
+ *    entirely and the controller refuses setAutoApply(true). The approval is a
+ *    control in this pane; the server tells the pane the policy.
  *  - "Flag this conversation" (Feature 2): hands the session to the MSP admin
  *    review queue. Disabled until a conversation exists; reads "Flagged" once done.
  *

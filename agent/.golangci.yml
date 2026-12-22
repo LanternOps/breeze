@@ -12,7 +12,15 @@ linters:
   default: standard
   # Runs new-issues-only like the rest; the existing backlog is burned down separately.
   enable:
+    - depguard
     - modernize
+  settings:
+    depguard:
+      rules:
+        no-stdlib-log:
+          deny:
+            - pkg: "log$"
+              desc: "log at INFO bypasses log levels and shipping; use logging.L(component) or log/slog"
 
 formatters:
   # gofmt is reported (new code only via --new-from-rev); does not rewrite.

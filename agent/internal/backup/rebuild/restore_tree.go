@@ -113,7 +113,12 @@ func restoreTree(ctx context.Context, r *run) error {
 	if err := os.MkdirAll(workRoot, 0o700); err != nil {
 		return fmt.Errorf("create restore work root: %w", err)
 	}
-	res, err := restoreSnapshotFiles(ctx, r.opts.Provider, backup.RestoreConfig{SnapshotID: r.opts.SnapshotID, TargetPath: r.staging, WorkRoot: workRoot, Integrity: r.opts.Integrity}, func(phase string, cur, total int64, msg string) {
+	res, err := restoreSnapshotFiles(ctx, r.opts.Provider, backup.RestoreConfig{
+		SnapshotID: r.opts.SnapshotID, TargetPath: r.staging, WorkRoot: workRoot, Integrity: r.opts.Integrity,
+		// A whole-machine rebuild restores every entry onto the volume it
+		// is rebuilding; that is the point, not an overwrite (#12638).
+		AllowOverwriteOriginals: true,
+	}, func(phase string, cur, total int64, msg string) {
 		r.progress(PhaseRestore, msg, cur, total)
 	})
 	if err != nil {
@@ -167,6 +172,13 @@ func restoreTree(ctx context.Context, r *run) error {
 // ends afterwards (during its staging cleanup) did not cut anything short.
 // Shared by restoreTree and winRestoreTree.
 func restoreInterrupted(ctx context.Context, res *backup.RestoreResult) error {
+	if res != nil && res.Status != "completed" && res.Code == backup.ResultCodeStorageSessionLost {
+		// The restore stopped because its storage session ended. It reports
+		// the files it never reached as not attempted rather than failed, so
+		// recordRestoreFailures sees nothing wrong; the phase must still fail.
+		return fmt.Errorf("restore files stopped after %d files: the storage session ended (%d not attempted)",
+			res.FilesRestored, res.FilesNotAttempted)
+	}
 	if ctx.Err() == nil || (res != nil && res.Status == "completed") {
 		return nil
 	}

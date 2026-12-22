@@ -248,3 +248,46 @@ func TestPatchManagerInstallReturnsProviderError(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// A degraded scan (apt with an index it could not refresh, #13263) reports the
+// updates it found, is NOT counted as coverage, and carries its error, so the
+// server neither sweeps the provider's rows nor sees a clean result.
+func TestPatchManagerScanWithCoverageDegradedProvider(t *testing.T) {
+	apt := &fakeProvider{
+		id:      "apt",
+		scan:    []AvailablePatch{{ID: "openssl", Title: "openssl"}},
+		scanErr: &ScanDegradedError{Err: errors.New("apt-get update failed")},
+	}
+	yum := &fakeProvider{id: "yum", scan: []AvailablePatch{{ID: "kernel"}}}
+	mgr := NewPatchManager(apt, yum)
+
+	patches, covered, err := mgr.ScanWithCoverage()
+	var degraded *ScanDegradedError
+	if !errors.As(err, &degraded) {
+		t.Fatalf("err = %v, want it to carry *ScanDegradedError", err)
+	}
+	if !strings.Contains(err.Error(), "apt") {
+		t.Errorf("err %q does not name the provider", err)
+	}
+	if len(covered) != 1 || covered[0] != "yum" {
+		t.Fatalf("covered = %v, want [yum]", covered)
+	}
+	ids := []string{}
+	for _, p := range patches {
+		ids = append(ids, p.ID)
+	}
+	if len(ids) != 2 || ids[0] != "apt:openssl" || ids[1] != "yum:kernel" {
+		t.Fatalf("patch IDs = %v, want [apt:openssl yum:kernel]", ids)
+	}
+}
+
+func TestPatchManagerScanWithCoverageDegradedOnlyProviderEmpty(t *testing.T) {
+	mgr := NewPatchManager(&fakeProvider{id: "apt", scanErr: &ScanDegradedError{Err: errors.New("stale")}})
+	patches, covered, err := mgr.ScanWithCoverage()
+	if err == nil {
+		t.Fatal("err = nil: a degraded empty scan must not read as up to date")
+	}
+	if len(patches) != 0 || len(covered) != 0 {
+		t.Fatalf("patches = %v, covered = %v", patches, covered)
+	}
+}

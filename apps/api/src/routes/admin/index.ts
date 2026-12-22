@@ -22,7 +22,10 @@ import { systemConnectionHealthAdminRoutes } from './systemConnectionHealth';
 import { systemHealthAdminRoutes } from './systemHealth';
 import { adminAutopayRolloutRoutes } from './autopayRollout';
 import { entitlementsAdminRoutes } from './entitlements';
+import { previewFeaturesAdminRoutes } from './previewFeatures';
+import { partnersAdminRoutes } from './partners';
 import { wispAdminRoutes } from './wisp';
+import { patchAdvisoryAdminRoutes } from './patchAdvisories';
 
 export const adminRoutes = new Hono();
 
@@ -89,9 +92,19 @@ adminRoutes.route('/monitor-conversion', adminMonitorConversionRoutes);
 // fact, so a partner can never self-grant — platform-admin only (gate above),
 // with requireMfa() on the mutating verbs inside the router.
 adminRoutes.route('/', entitlementsAdminRoutes);
+// Preview features per partner (#13604): only a platform administrator switches a
+// preview on or off for a partner (platform-admin check above, requireMfa() on writes).
+adminRoutes.route('/', previewFeaturesAdminRoutes);
+// Partner search for admin pickers (#13604): read-only, platform-admin check above.
+adminRoutes.route('/', partnersAdminRoutes);
 
 // Wisp W07 Task 9 (#10141): read-only cross-partner Wisp overview (grants per
 // partner, today's assessments / specialists / spend, paused reasons).
 // Platform-admin only via the gate above; GET only; 404 `wisp_disabled` while
 // BREEZE_WISP_ENABLED is off.
 adminRoutes.route('/wisp', wispAdminRoutes);
+
+// Instance advisories for third-party patch versions (#14135, spec §9): cross-partner review of
+// candidates computed from several partners' install outcomes. `patch_advisories` is instance-level,
+// so platform-admin only (gate above); activate and withdraw add requireMfa() and are audited.
+adminRoutes.route('/patch-advisories', patchAdvisoryAdminRoutes);

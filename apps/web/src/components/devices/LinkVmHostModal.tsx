@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Server } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { OSIcon } from './osIcons';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 /**
  * Host picker for creating a vm_host link group (#2308).

@@ -464,6 +464,40 @@ describe('psa routes', () => {
     expect(data.settings).toEqual({ defaultQueue: 'OPS' });
   });
 
+  describe('a connection on a Breeze-managed org (the partner\'s Quick Support org)', () => {
+    const managed = () => {
+      selectMock
+        .mockReturnValueOnce(makeChain([connectionRow()]) as never) // the connection
+        .mockReturnValueOnce(makeChain([{ type: 'quick_support' }]) as never); // its org's type
+    };
+
+    it('can still be paused (switched off)', async () => {
+      managed();
+      updateMock.mockReturnValueOnce(makeChain([]) as never);
+      const res = await app.request('/psa/connections/conn-1/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'paused' }),
+      });
+      expect(res.status).toBe(200);
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      // A pause reads no org type; drain the queued one so it cannot leak.
+      selectMock();
+    });
+
+    it('cannot be switched back on', async () => {
+      managed();
+      const res = await app.request('/psa/connections/conn-1/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'active' }),
+      });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('ORG_PROTECTED');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('derives paused status from settings.status', async () => {
     selectMock.mockReturnValueOnce(
       makeChain([connectionRow({ settings: { status: 'paused' } })]) as never
@@ -820,6 +854,23 @@ describe('psa routes', () => {
 
     const setArg = setSpy.mock.calls[0]![0] as { syncSettings: Record<string, unknown> };
     expect(setArg.syncSettings.status).toBe('failed');
+  });
+
+  it('names a refused connection by kind only when testConnection throws a transport error', async () => {
+    selectMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
+    updateMock.mockReturnValueOnce({ set: vi.fn(() => ({ where: vi.fn(async () => []) })) } as any);
+    createPSAProviderMock.mockReturnValueOnce({
+      testConnection: vi.fn(async () => {
+        throw Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+      })
+    });
+
+    const res = await app.request('/psa/connections/conn-1/test', { method: 'POST' });
+
+    const body = await res.json();
+    expect(body.success).toBe(false);
+    expect(body.error).toContain('the connection was refused');
+    expect(body.error).not.toContain('203.0.113.9');
   });
 
   it('maps PsaConfigError to a 400 instead of a deep TypeError', async () => {

@@ -139,6 +139,53 @@ describe('resolveProxyTarget — path mode', () => {
   });
 });
 
+describe('resolveProxyTarget: slot forms', () => {
+  it('accepts /i/<slot> in front of the path-mode URL', () => {
+    expect(resolve(`/i/api-2/api/v1/tunnel-http/${ID}/?__bzt=T`)).toEqual({
+      mode: 'path',
+      src: `https://us.breeze-app.test/i/api-2/api/v1/tunnel-http/${ID}/?__bzt=T`,
+    });
+  });
+
+  it.each([
+    ['another tunnel with a slot', `/i/api-2/api/v1/tunnel-http/${OTHER_ID}/?__bzt=T`],
+    ['an empty slot', `/i//api/v1/tunnel-http/${ID}/?__bzt=T`],
+    ['an uppercase slot', `/i/API/api/v1/tunnel-http/${ID}/?__bzt=T`],
+    ['a nested slot', `/i/a/b/api/v1/tunnel-http/${ID}/?__bzt=T`],
+    ['a dot-dot slot', `/i/../api/v1/tunnel-http/${ID}/?__bzt=T`],
+    ['an extra path after the slot', `/i/api-2/x/api/v1/tunnel-http/${ID}/?__bzt=T`],
+    ['a deeper path with a slot', `/i/api-2/api/v1/tunnel-http/${ID}/admin?__bzt=T`],
+    ['a slot on a protocol-relative URL', `//i/api-2/api/v1/tunnel-http/${ID}/?__bzt=T`],
+  ])('rejects %s', (_label, url) => {
+    expect(resolve(url)).toBeNull();
+  });
+
+  it('accepts <tunnelId>--<slot> as the leftmost host label', () => {
+    const host = `https://${ID}--api-2.us.breezetunnel.test`;
+    expect(resolve(`${host}/__bz/enter?t=TKT`)).toEqual({
+      mode: 'host',
+      src: `${host}/__bz/enter?t=TKT`,
+      origin: host,
+    });
+  });
+
+  it.each([
+    ['an empty slot', `https://${ID}--.us.breezetunnel.test/__bz/enter?t=T`],
+    ['a slot with a leading hyphen', `https://${ID}---a.us.breezetunnel.test/__bz/enter?t=T`],
+    ['a slot with a trailing hyphen', `https://${ID}--a-.us.breezetunnel.test/__bz/enter?t=T`],
+    ['a slot over 25 characters', `https://${ID}--${'a'.repeat(26)}.us.breezetunnel.test/__bz/enter?t=T`],
+    ['another tunnel id with a slot', `https://${OTHER_ID}--api-2.us.breezetunnel.test/__bz/enter?t=T`],
+    ['any other suffix after the id', `https://${ID}-x.us.breezetunnel.test/__bz/enter?t=T`],
+    ['a slot host under the app host', `https://${ID}--api-2.us.breeze-app.test/__bz/enter?t=T`],
+  ])('rejects %s', (_label, url) => {
+    expect(resolve(url)).toBeNull();
+  });
+
+  it('accepts a 25-character slot', () => {
+    expect(resolve(`https://${ID}--${'a'.repeat(25)}.us.breezetunnel.test/__bz/enter?t=T`)?.mode).toBe('host');
+  });
+});
+
 describe('sandbox tokens', () => {
   it('grants allow-same-origin only in host mode', () => {
     expect(HOST_MODE_SANDBOX).toBe(

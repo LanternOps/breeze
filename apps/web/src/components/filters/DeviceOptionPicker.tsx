@@ -1,15 +1,22 @@
 import { useEffect, useMemo } from 'react';
 import { Search } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { formatOsLabel } from '../devices/formatOsLabel';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 
 export type DeviceOptionPickerProps = {
   result: UseDeviceOptionsResult;
   selectedIds: string[];
   onSelectedIdsChange: (ids: string[]) => void;
+  /** Select all, when the caller tells it from a single tick (it drops the ticks of `outsideIds`). Default: `onSelectedIdsChange`. */
+  onSelectAll?: (ids: string[]) => void;
   search: string;
   onSearchChange: (search: string) => void;
   selectionMode?: 'single' | 'multiple';
   showSelectAll?: boolean;
+  /** Selected devices shown beside the offered list, not part of it: marked with `outsideLabel`, and left out of Select all. */
+  outsideIds?: ReadonlySet<string>;
+  outsideLabel?: string;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   disabled?: boolean;
   className?: string;
@@ -19,14 +26,18 @@ export function DeviceOptionPicker({
   result,
   selectedIds,
   onSelectedIdsChange,
+  onSelectAll = onSelectedIdsChange,
   search,
   onSearchChange,
   selectionMode = 'multiple',
   showSelectAll = false,
+  outsideIds,
+  outsideLabel,
   onCanSubmitChange,
   disabled = false,
   className = '',
 }: DeviceOptionPickerProps) {
+  const { t } = useTranslation('devices');
   const optionIds = useMemo(
     () => new Set(result.options.map((option) => option.id)),
     [result.options],
@@ -54,6 +65,7 @@ export function DeviceOptionPicker({
     || result.state === 'stale'
     || result.state === 'error';
   const complete = !!result.page && !result.page.hasMore;
+  const selectAllIds = result.options.map((option) => option.id).filter((id) => !outsideIds?.has(id));
 
   return (
     <div className={`space-y-3 ${className}`}>
@@ -128,14 +140,18 @@ export function DeviceOptionPicker({
                   {label !== device.hostname && (
                     <span className="block truncate text-xs text-muted-foreground">{device.hostname}</span>
                   )}
-                  <span className="text-xs text-muted-foreground">{device.osType}</span>
+                  {/* OS and status read as the Devices list reads them (#14388). */}
+                  <span className="text-xs text-muted-foreground">{formatOsLabel(device.osType, null)}</span>
                 </div>
+                {outsideIds?.has(device.id) && (
+                  <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning-ink">{outsideLabel}</span>
+                )}
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                   device.status === 'online'
                     ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
                     : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400'
                 }`}>
-                  {device.status}
+                  {t(/* i18n-dynamic */ `deviceList.statuses.full.${device.status}`, { defaultValue: device.status })}
                 </span>
               </label>
             );
@@ -154,10 +170,10 @@ export function DeviceOptionPicker({
             Load more
           </button>
         )}
-        {showSelectAll && complete && canSubmit && result.options.length > 0 && selectionMode === 'multiple' && (
+        {showSelectAll && complete && canSubmit && selectAllIds.length > 0 && selectionMode === 'multiple' && (
           <button
             type="button"
-            onClick={() => onSelectedIdsChange(result.options.map((option) => option.id))}
+            onClick={() => onSelectAll(selectAllIds)}
             className="ml-auto text-sm font-medium text-primary hover:underline"
           >
             Select all

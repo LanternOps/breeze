@@ -166,6 +166,13 @@ type avTally struct {
 	collected          bool
 	failed             bool
 	errs               []error
+
+	// wscUnknown: Windows Security Center applies on this host but its query
+	// failed or listed no product. activeDefender is Microsoft Defender's
+	// real-time protection reading, set only when Defender is the active
+	// antivirus. See avTally.realTimeProtection (#14481).
+	wscUnknown     bool
+	activeDefender *bool
 }
 
 // applyMacAVSources merges the macOS AV probes into status, in attribution

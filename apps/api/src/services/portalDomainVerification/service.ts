@@ -21,6 +21,7 @@ import { getEmailService } from '../email';
 import { generateOwnershipToken } from '../emailDomains/dnsOwnershipProof';
 import { listActivePartnerAdmins } from '../partnerAdminRecipients';
 import { captureException } from '../sentry';
+import { notInHiddenOrgCondition } from '../unassignedPool/visibility';
 import { dnsTxtChecker, portalDomainTxtRecord } from './checkers/dnsTxt';
 import { googleConnectionBinding } from './checkers/googleBinding';
 import {
@@ -903,7 +904,12 @@ async function currentOnly(rows: CustomerDomainRow[]): Promise<CustomerDomainRow
   return rows.filter((row) => isVerificationCurrent(row, facts.get(row.orgId)));
 }
 
-/** The org a domain is CURRENTLY verified for, or null. Exact, case-insensitive; never a subdomain match. */
+/**
+ * The org a domain is CURRENTLY verified for, or null. Exact, case-insensitive;
+ * never a subdomain match. A domain on a Breeze-managed org (the holding org,
+ * a partner's Quick Support org) is never a fact: those orgs get no portal
+ * users, so self-registration and access requests never resolve to them.
+ */
 export async function findOrgByVerifiedDomain(domain: string): Promise<VerifiedDomainFact | null> {
   const d = normalizeDomain(domain);
   if (!d) return null;
@@ -915,6 +921,7 @@ export async function findOrgByVerifiedDomain(domain: string): Promise<VerifiedD
         sql`lower(${customerEmailDomains.domain}) = ${d}`,
         isNotNull(customerEmailDomains.verifiedAt),
         eq(customerEmailDomains.isActive, true),
+        notInHiddenOrgCondition(customerEmailDomains.orgId),
       ))
       .limit(1);
     const [row] = await currentOnly(rows as CustomerDomainRow[]);

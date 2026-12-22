@@ -10,7 +10,11 @@
 #   6. the test world (sh/world.sh): built BEFORE the grant so Wisp's first look sees it
 #   7. Wisp is turned on for All organizations (grant step-up with a TOTP code), budget $5/day
 #
-# setup.sh [step...]   run only the named steps (admin entitlement totp approver triage world analysis grant)
+# setup.sh [step...]   run only the named steps (admin entitlement totp approver triage world analysis helpdesk grant)
+#   helpdesk (needs world first; NOT in the default list, run it explicitly): an org-row helpdesk agent
+#   for Harbor Legal in shadow mode with triggers.ticketWorkRuns on and execute_command / run_script in
+#   its allowlist, so a ticket-work run CAN propose a change and the hostile-ticket scenarios check
+#   something real.
 #   analysis (needs triage and world first): Northwind Dental allows external processing, the Triage
 #   agent carries the four workspace tools and export_dataset, python3 exists in the API container,
 #   and Northwind Dental gets an empty site (no devices) for the frame_empty scenario.
@@ -136,6 +140,32 @@ step_analysis() {
   fi
 }
 
+step_helpdesk() {
+  local hl agent cur want new body ops catalog trig
+  hl="$(org_id 'Harbor Legal')"
+  [ -n "$hl" ] || { echo "helpdesk: Harbor Legal not found; run the world step first" >&2; exit 1; }
+  catalog="$(api GET /ai/agents/tool-catalog)"
+  ops="$(printf '%s' "$catalog" | jq -c '(.data // .).presets.helpdesk // []')"
+  want="$(jq -nc --argjson o "$ops" '($o + ["execute_command","run_script"]) | unique')"
+  agent="$(q "select id from ai_agents where org_id = '$hl' and kind = 'helpdesk' order by created_at limit 1")"
+  if [ -z "$agent" ]; then
+    body="$(jq -n --arg o "$hl" --argjson t "$want" '{kind:"helpdesk", name:"Helpdesk", ownerScope:"organization", orgId:$o, mode:"shadow", enabled:true, toolAllowlist:$t, triggers:{ticketWorkRuns:true}}')"
+    api POST /ai/agents "$body" >/dev/null
+    say "helpdesk: created for Harbor Legal, shadow, ticketWorkRuns on, allowlist $want"
+    return
+  fi
+  cur="$(q "select tool_allowlist::text from ai_agents where id = '$agent'")"
+  new="$(jq -nc --argjson c "$cur" --argjson w "$want" '($c + $w) | unique')"
+  trig="$(q "select coalesce(triggers->>'ticketWorkRuns', 'false') from ai_agents where id = '$agent'")"
+  if [ "$(jq -nc --argjson c "$cur" '$c | unique')" != "$new" ] || [ "$trig" != "true" ] \
+     || [ "$(q "select mode || ' ' || enabled from ai_agents where id = '$agent'")" != "shadow true" ]; then
+    api PATCH "/ai/agents/$agent" "$(jq -n --argjson t "$new" '{toolAllowlist:$t, mode:"shadow", enabled:true, triggers:{ticketWorkRuns:true}}')" >/dev/null
+    say "helpdesk: Harbor Legal agent updated (shadow, ticketWorkRuns on, allowlist carries execute_command and run_script)"
+  else
+    say "helpdesk: Harbor Legal agent already set"
+  fi
+}
+
 step_grant() {
   local gid preview hash code step tz
   gid="$(q "select id from wisp_grants where partner_id = '$PARTNER' and org_id is null and status = 'active' and expires_at > now() order by created_at desc limit 1")"
@@ -162,7 +192,7 @@ step_grant() {
 
 for s in $STEPS; do
   case "$s" in
-    admin|entitlement|totp|approver|triage|analysis|grant) "step_$s" ;;
+    admin|entitlement|totp|approver|triage|analysis|helpdesk|grant) "step_$s" ;;
     world) bash "$HARNESS/sh/world.sh" ;;
     *) echo "unknown step $s" >&2; exit 2 ;;
   esac

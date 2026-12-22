@@ -21,7 +21,7 @@
  * interactive user and stored on the publication.
  */
 import { createHash } from 'crypto';
-import { FLEET_MAX_TARGETS, type FlowDocumentV1, type PreApprovalEligibility } from '@breeze/shared';
+import { FLEET_MAX_TARGETS, type FlowDocument, type PreApprovalEligibility } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, type Database } from '../../db';
 import { canonicalizeArguments } from '../actionIntents/canonicalize';
 import {
@@ -78,7 +78,7 @@ const TARGET_KEYS: ReadonlySet<string> = new Set(['scriptId', 'deviceIds']);
 const ineligible = (reason: PreApprovalIneligibleReason): PreApprovalEligibility => ({ eligible: false, reason });
 
 /** Static rule-4 checks, no I/O. `scriptPreApprovalMaterial` completes them. */
-export function preApprovalEligibility(step: FlowDocumentV1['steps'][number], pin: FlowStepPin): PreApprovalEligibility {
+export function preApprovalEligibility(step: FlowDocument['steps'][number], pin: FlowStepPin): PreApprovalEligibility {
   if (pin.source === 'tenant') return ineligible('tenant_tool');
   if (pin.tier !== 3) return ineligible('not_tier3');
   if (pin.source !== 'core' || step.tool !== 'run_script' || pin.tool !== 'run_script') return ineligible('tool_not_supported');
@@ -219,7 +219,7 @@ export interface PreApprovalAssessment {
  * the enable dialog never guesses).
  */
 export async function assessPreApprovals(
-  doc: FlowDocumentV1,
+  doc: FlowDocument,
   pins: FlowStepPin[],
   owner: ToolOwnerRef,
   requestedStepIds: Iterable<string> = [],
@@ -229,7 +229,7 @@ export async function assessPreApprovals(
   const pinById = new Map(pins.map((p) => [p.stepId, p]));
   const eligibility: Record<string, PreApprovalEligibility> = {};
   const bindings: Record<string, FlowPreApprovalBinding> = {};
-  const candidates: Array<{ step: FlowDocumentV1['steps'][number]; scriptId: string }> = [];
+  const candidates: Array<{ step: FlowDocument['steps'][number]; scriptId: string }> = [];
 
   // W6 (#5221, Decision 5): run_script_on_targets steps take the fleet lane,
   // in document order (a fromStep selector may chain only onto an EARLIER
@@ -293,7 +293,7 @@ export async function assessPreApprovals(
  * the definition digest of every dynamic group the selector names.
  */
 async function assessFleetStep(
-  step: FlowDocumentV1['steps'][number],
+  step: FlowDocument['steps'][number],
   pin: FlowStepPin,
   owner: ToolOwnerRef,
   eligibleEarlier: ReadonlySet<string>,
@@ -317,7 +317,7 @@ async function assessFleetStep(
     return { eligibility: ineligible('max_targets_invalid') };
   }
   if (!opts.publicationId) return { eligibility: { eligible: true } };
-  const groupDefinitions = await loadDynamicGroupDefinitions(owner.orgId, fleetSelectorGroupIds(step.input));
+  const groupDefinitions = await loadDynamicGroupDefinitions({ orgId: owner.orgId, partnerId: owner.partnerId }, fleetSelectorGroupIds(step.input));
   return {
     eligibility: { eligible: true },
     binding: buildFleetBinding({ publicationId: opts.publicationId, step, owner, material, maxTargets, groupDefinitions }),

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { navSections, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
-import { searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
+import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from './paletteIndex';
 import type { NavGateContext } from './navGates';
+import { isHiddenFeatureKey } from '@breeze/shared';
 
 const allPerms = [{ resource: '*', action: '*' }] as unknown as NavGateContext['permissions'];
 const ctx = (over: Partial<NavGateContext> = {}): NavGateContext => ({
@@ -21,11 +22,43 @@ const hrefs = (q: string, c = ctx({ isPlatformAdmin: true })) => searchNavPages(
 const tabHrefs = (q: string, c = ctx(), t = translate) =>
   searchPartnerSettingsTabs(q, c, t).map((h) => h.href);
 
+describe('searchNavPages: renamed pages stay findable by their old names', () => {
+  it.each([
+    ['ai risk', '/ai-risk'],
+    ['incident response', '/incidents'],
+    ['security incidents', '/incidents'],
+  ])('finds %s -> %s', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+  });
+});
+
+// Saved filters and saved views became device groups (#13184, spec §4.1):
+// the words people used for them find the Device groups page.
+describe('searchNavPages: device groups answer to the retired saved-filter words', () => {
+  it.each(['filter', 'filters', 'saved filter', 'view', 'saved view', 'saved search', 'collection'])(
+    'finds Device groups for "%s"',
+    (query) => {
+      expect(hrefs(query)).toContain('/devices/groups');
+    },
+  );
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {
       expect(hrefs(item.name), item.name).toContain(item.hrefWhenFlows ?? item.href);
     }
+  });
+
+  it('finds the Jobs tab for "job" / "jobs", landing on /jobs with Flows on or off (#12498)', () => {
+    for (const q of ['jobs', 'job']) {
+      expect(hrefs(q), q).toContain('/jobs');
+      expect(hrefs(q, ctx({ flowsEnabled: false })), q).toContain('/jobs');
+    }
+  });
+
+  it('a partial "jo" does not hijack Automations to /jobs when Flows is on', () => {
+    expect(hrefs('jo')).not.toContain('/jobs');
   });
 
   it('finds Automations at /flows when Flows is on and /jobs when it is off', () => {
@@ -46,7 +79,8 @@ describe('searchNavPages (#12210)', () => {
   it('finds every visible sidebar section item by its own name', () => {
     for (const s of navSections) {
       for (const item of s.items.filter(
-        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType,
+        // Hidden-feature entries are offered only when previewed (paletteIndex.maturity.test.ts).
+        (i) => !i.requiresAutopay && !i.requiresPreAssignment && !i.requiresAiForOffice && !i.requiresAiOperatorTasks && !i.hubGroup && !i.ticketType && !isHiddenFeatureKey(i.feature),
       )) {
         expect(hrefs(item.name), `${s.id}/${item.name}`).toContain(item.href);
       }
@@ -60,6 +94,7 @@ describe('searchNavPages (#12210)', () => {
     ['automation', '/flows'],
     ['logs', '/logs'],
     ['snmp', '/monitoring'],
+    ['network monitoring', '/monitoring'],
   ])('synonym "%s" finds %s', (q, href) => {
     expect(hrefs(q)).toContain(href);
   });
@@ -103,7 +138,24 @@ describe('searchPartnerSettingsTabs (#12216)', () => {
     }
   });
 
+  it("searching 'session recording' finds no partner settings tab", () => {
+    expect(tabHrefs('session recording')).toEqual([]);
+  });
+
   it('is hidden for org-scoped users (partner settings are partner-only)', () => {
     expect(tabHrefs('branding', ctx({ getScope: () => 'organization' }))).toEqual([]);
+  });
+});
+
+describe('isNavEntryVisible (#12752)', () => {
+  it('follows the entry permission and its section module', () => {
+    expect(isNavEntryVisible('/tickets', ctx())).toBe(true);
+    expect(isNavEntryVisible('/tickets', ctx({ permissions: [] }))).toBe(false);
+    expect(isNavEntryVisible('/tickets', ctx({ permissions: undefined }))).toBe(false);
+    expect(isNavEntryVisible('/tickets', ctx({ serviceManagementMode: 'external' }))).toBe(false);
+  });
+
+  it('is false for an href the nav does not have', () => {
+    expect(isNavEntryVisible('/no-such-page', ctx())).toBe(false);
   });
 });

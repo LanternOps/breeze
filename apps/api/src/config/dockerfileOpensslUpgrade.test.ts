@@ -13,9 +13,10 @@ import { describe, expect, it } from 'vitest';
  * freezes the Alpine package set at whatever shipped that day, so when upstream
  * publishes a fix for a libcrypto3/libssl3 CVE the image keeps the vulnerable
  * version until someone bumps the digest. The established mitigation is to
- * refresh just those two packages in the runtime stage:
+ * refresh just those packages, and busybox since CVE-2026-124747 (#14472), in the
+ * runtime stage:
  *
- *   RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+ *   RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
  *       rm -rf ...
  *
  * `docker/Dockerfile.api`, `docker/Dockerfile.web` and `apps/portal/Dockerfile`
@@ -62,7 +63,7 @@ import { describe, expect, it } from 'vitest';
  *    would ship an earlier stage and quietly defeat the whole check. Nothing in
  *    the repo does that at present.
  *  - The supply-chain contract below proves the hardening *rule text* still
- *    admits only the exact two-package CVE repair; it cannot prove the
+ *    admits only the exact five-package CVE repair; it cannot prove the
  *    hardening *script* is still wired into CI. If that script were dropped
  *    from its workflow the control would stop running while this suite stayed
  *    green.
@@ -71,13 +72,13 @@ import { describe, expect, it } from 'vitest';
 // apps/api/src/config -> repo root is 4 levels up.
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-/** The packages CVE-2026-14456 is fixed in. */
-const REQUIRED_PACKAGES = ['libcrypto3', 'libssl3'] as const;
+/** The packages CVE-2026-14456 (OpenSSL) and CVE-2026-124747 (busybox) are fixed in. */
+const REQUIRED_PACKAGES = ['libcrypto3', 'libssl3', 'busybox', 'busybox-binsh', 'ssl_client'] as const;
 
 /**
- * True when `bodies` collectively `apk upgrade` both OpenSSL packages.
+ * True when `bodies` collectively `apk upgrade` every required package.
  *
- * Deliberately order-independent, and tolerant of the two being split across
+ * Deliberately order-independent, and tolerant of them being split across
  * separate `apk upgrade` commands: `apk` does not care about argument order, so
  * a guard that did would reject a Dockerfile that is genuinely patched and send
  * the next author hunting for a bug that is not there. What it still requires is
@@ -255,16 +256,16 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     expect(IN_SCOPE.length).toBeGreaterThanOrEqual(6);
   });
 
-  it.each(COVERED)('%s upgrades libcrypto3/libssl3 in its shipped stage', (dockerfile) => {
+  it.each(COVERED)('%s upgrades OpenSSL and busybox in its shipped stage', (dockerfile) => {
     const chain = inheritanceChain(STAGES.get(dockerfile)!);
     const upgraded = upgradesOpenssl(chain.map((stage) => stage.body));
 
     expect(
       upgraded,
       `${dockerfile} pins its base by digest but never runs ` +
-        '`apk upgrade --no-cache libcrypto3 libssl3` in the stage it ships from. ' +
+        '`apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client` in the stage it ships from. ' +
         'The pinned digest freezes the vulnerable package version, so Trivy will ' +
-        'flag the image (issue #4246, CVE-2026-14456). Add the upgrade to the ' +
+        'flag the image (#4246, #14472). Add the upgrade to the ' +
         'final stage — matching docker/Dockerfile.api — not to a build stage, ' +
         'which is discarded.',
     ).toBe(true);
@@ -277,7 +278,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     const discarded = parseStages(
       [
         'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS build',
-        'RUN apk upgrade --no-cache libcrypto3 libssl3',
+        'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
         'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
         'COPY --from=build /app /app',
       ].join('\n'),
@@ -289,7 +290,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     const inherited = parseStages(
       [
         'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS base',
-        'RUN apk upgrade --no-cache libcrypto3 libssl3',
+        'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
         'FROM base AS runner',
         'CMD ["node", "index.js"]',
       ].join('\n'),
@@ -298,7 +299,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
   });
 
   it.each(CREDENTIAL_BOUNDARY_DOCKERFILES)(
-    '%s permits only the exact audited OpenSSL upgrade at the credential boundary',
+    '%s permits only the exact audited upgrade at the credential boundary',
     (dockerfile) => {
       const script = readFileSync(path.join(REPO_ROOT, HARDENING_SCRIPT), 'utf8');
       const source = SOURCES.get(dockerfile)!;
@@ -309,23 +310,23 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
         .filter((line) => !line.startsWith('#') && /\bapk\s+(?:add|upgrade)\b/.test(line));
 
       expect(apkMutationLines).toEqual([
-        'RUN apk upgrade --no-cache libcrypto3 libssl3 && \\',
+        'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \\',
       ]);
       expect(script).toContain(`require_audited_openssl_upgrade "$${variable}"`);
     },
   );
 
-  it('rejects every apk mutation except the exact two-package repair', () => {
+  it('rejects every apk mutation except the exact five-package repair', () => {
     const accepted = [
-      'RUN apk upgrade --no-cache libcrypto3 libssl3 && \\\n    rm -rf /usr/local/lib/node_modules/npm',
+      'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \\\n    rm -rf /usr/local/lib/node_modules/npm',
       '# historical note: never use apk add here',
     ];
     const rejected = [
       'RUN apk add --no-cache curl',
       'RUN apk upgrade',
-      'RUN apk upgrade --no-cache libssl3 libcrypto3',
-      'RUN apk upgrade --no-cache libcrypto3 libssl3 curl',
-      'RUN apk -U upgrade libcrypto3 libssl3',
+      'RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client',
+      'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client curl',
+      'RUN apk -U upgrade libcrypto3 libssl3 busybox busybox-binsh ssl_client',
       'RUN true && \\\n    apk add --no-cache curl',
       'RUN /sbin/apk add --no-cache curl',
       // An intra-line '#' is ordinary shell text, not a comment start. Stripping
@@ -366,7 +367,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     // pass the full hardening script undetected.
     const good = [
       'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
-      'RUN apk upgrade --no-cache libcrypto3 libssl3 && \\',
+      'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \\',
       '    rm -rf /tmp',
     ].join('\n');
     const result = checkOpensslUpgradePolicy(good);
@@ -380,17 +381,17 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     const missingResult = checkOpensslUpgradePolicy(missing);
     expect(missingResult.error, 'harness failed to run the policy').toBeUndefined();
     expect(missingResult.status, 'no upgrade line: unexpectedly accepted').toBe(1);
-    expect(missingResult.stderr).toMatch(/must contain exactly: apk upgrade --no-cache libcrypto3 libssl3/);
+    expect(missingResult.stderr).toMatch(/must contain exactly: apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client/);
 
     const commentedOut = [
       'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
-      '# RUN apk upgrade --no-cache libcrypto3 libssl3',
+      '# RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
       'CMD ["node", "index.js"]',
     ].join('\n');
     const commentedResult = checkOpensslUpgradePolicy(commentedOut);
     expect(commentedResult.error, 'harness failed to run the policy').toBeUndefined();
     expect(commentedResult.status, 'commented-out upgrade: unexpectedly accepted').toBe(1);
-    expect(commentedResult.stderr).toMatch(/must contain exactly: apk upgrade --no-cache libcrypto3 libssl3/);
+    expect(commentedResult.stderr).toMatch(/must contain exactly: apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client/);
 
     const halfPresent = [
       'FROM node:24-alpine@sha256:' + 'a'.repeat(64) + ' AS runner',
@@ -402,32 +403,33 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     expect(halfResult.stderr).toMatch(/contains an unaudited apk invocation/);
   });
 
-  it('accepts the two packages in either order, and rejects a non-upgrade mention', () => {
+  it('accepts the packages in any order, and rejects a non-upgrade mention', () => {
     // `apk` ignores argument order, so the guard must too — otherwise it fails a
     // Dockerfile that is genuinely patched, which is worse than useless.
-    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libssl3 libcrypto3'])).toBe(true);
-    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 libssl3'])).toBe(true);
+    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client'])).toBe(true);
+    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client'])).toBe(true);
     expect(
-      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3', 'RUN apk upgrade --no-cache libssl3']),
+      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 busybox busybox-binsh ssl_client', 'RUN apk upgrade --no-cache libssl3']),
     ).toBe(true);
 
     // Still strict where it matters: one package alone is not enough, and
     // naming them outside an `apk upgrade` does not count.
-    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3'])).toBe(false);
-    expect(upgradesOpenssl(['RUN apk add --no-cache libcrypto3 libssl3'])).toBe(false);
+    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 busybox busybox-binsh ssl_client'])).toBe(false);
+    expect(upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 libssl3'])).toBe(false);
+    expect(upgradesOpenssl(['RUN apk add --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client'])).toBe(false);
 
     // A package must be a standalone argument of the `apk upgrade` command
     // itself. `libssl3-dev` is a different, still-vulnerable package; a package
     // upgraded by a *different* command in the same &&-chain is not credited to
     // the upgrade; and a bare mention in an echo does not count.
     expect(
-      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 libssl3-dev']),
+      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 libssl3-dev busybox busybox-binsh ssl_client']),
     ).toBe(false);
     expect(
-      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 && apk add --no-cache libssl3-dev']),
+      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 busybox busybox-binsh ssl_client && apk add --no-cache libssl3-dev']),
     ).toBe(false);
     expect(
-      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 && echo "TODO: also libssl3"']),
+      upgradesOpenssl(['RUN apk upgrade --no-cache libcrypto3 busybox busybox-binsh ssl_client && echo "TODO: also libssl3"']),
     ).toBe(false);
   });
 
@@ -441,7 +443,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
         `FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:${digest} AS build`,
         'RUN pnpm build',
         `FROM --platform=$TARGETPLATFORM node:24-alpine@sha256:${digest} AS runner`,
-        'RUN apk upgrade --no-cache libcrypto3 libssl3',
+        'RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client',
       ].join('\n'),
     );
 

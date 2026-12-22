@@ -10,14 +10,15 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// The group picker reads the signed-in user's partner-wide access; none here.
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
-// The advanced-filter panel is closed on open, so `useFilterPreview` is disabled
-// and never fetches — no transport stub is needed for these cases.
+// The advanced-filter panel is closed on open, so its filtered read never runs
+// here (ScriptExecutionModal.advancedFilter.test.tsx covers it).
 
 const devices: Device[] = [
   { id: 'd-1', hostname: 'ws-01', os: 'windows', status: 'online', siteId: 's-1', siteName: 'HQ' },
@@ -431,6 +432,38 @@ describe('ScriptExecutionModal secret parameters (#3409 PR4c-2)', () => {
   });
 });
 
+// #13076 — this dialog is the reference behaviour the device script picker was
+// brought in line with: Run as starts from the script's saved context, via the
+// shared `launchRunContextFor`.
+describe('ScriptExecutionModal starts from the saved Run as (#13076)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['user', 'user'],
+    ['system', 'system'],
+    ['elevated', 'system'],
+    [undefined, 'system'],
+  ] as const)('submits a script saved as %s as %s when Run as is untouched', async (saved, expected) => {
+    const onExecute = vi.fn().mockResolvedValue(admittedResult);
+    render(
+      <ScriptExecutionModal
+        script={{ ...baseScript, runAs: saved }}
+        devices={devices}
+        isOpen
+        onClose={vi.fn()}
+        onExecute={onExecute}
+      />
+    );
+
+    await execute();
+
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0][3]).toBe(expected);
+  });
+});
+
 // Paper cut (2026-08-28 pre-release sweep): statusFilter defaults to 'online',
 // so a fleet of OS-compatible-but-offline devices renders the OS-mismatch
 // empty state, sending the tech to check OS compatibility for no reason.
@@ -754,5 +787,32 @@ describe('ScriptExecutionModal device-org pinning (#7479)', () => {
     const reason = await screen.findByTestId('script-execute-blocked-reason');
     expect(reason).toHaveTextContent(/cannot run/i);
     expect(screen.getByText('Execute').closest('button')).toBeDisabled();
+  });
+});
+
+describe('ScriptExecutionModal device limit (#14910)', () => {
+  const many: Device[] = Array.from({ length: 501 }, (_, i) => ({ ...devices[0]!, id: `d-${i}`, hostname: `ws-${i}` }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('says that more than 500 devices cannot run at once and sends nothing, and runs once one is unticked', async () => {
+    const { onExecute } = renderModal([], undefined, undefined, many);
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    const alert = screen.getByTestId('device-over-cap');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('501 devices are selected');
+    expect(alert).toHaveTextContent('limit of 500');
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(onExecute).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    expect(screen.queryByTestId('device-over-cap')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0]![1]).toHaveLength(500);
   });
 });

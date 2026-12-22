@@ -130,6 +130,7 @@ A site-restricted technician is gated on every path that acts on a device:
 - **Configuration-policy patch jobs** — target devices outside the caller's sites are rejected.
 - **AI tools** — read/enumeration tools that lack an explicit device filter narrow their results to the caller's in-scope devices; a technician with no in-scope devices gets empty results.
 - **Security threat actions** — quarantine/remove/restore verify the threat's device site before queueing.
+- **Sensitive data** — manual scans (including an idempotent repeat) verify each device's site, and the requester is checked again when the scan command is created; a site-restricted user can update or delete only a sensitive-data policy limited to their own sites (or an unscheduled one they created).
 
 A device outside the technician's site allowlist is unreachable even though it belongs to the same organization.
 

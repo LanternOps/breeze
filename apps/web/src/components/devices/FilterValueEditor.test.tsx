@@ -74,3 +74,21 @@ describe('summarizeCondition — device groups', () => {
     expect(summarizeCondition(groupField, condition, { groups })).toBe('Device Group is unknown-id');
   });
 });
+
+describe('summarizeCondition — software sets', () => {
+  const installed: FilterFieldDefinition = {
+    key: 'software.installed',
+    label: 'Software installed',
+    category: 'software',
+    type: 'string',
+    operators: ['contains', 'hasAny', 'hasAll'],
+  };
+  it('reads "Software installed: any of 7-Zip"', () => {
+    expect(summarizeCondition(installed, { field: 'software.installed', operator: 'hasAny', value: ['7-Zip'] })).toBe(
+      'Software installed: any of 7-Zip',
+    );
+    expect(summarizeCondition(installed, { field: 'software.installed', operator: 'hasAll', value: ['7-Zip', 'Git'] })).toBe(
+      'Software installed: all of 7-Zip, Git',
+    );
+  });
+});

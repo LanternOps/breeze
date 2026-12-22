@@ -8,6 +8,7 @@ import { FALLBACK_STATUS_CLASS, statusColors } from '@/lib/orgStatus';
 const { mockStoreRef } = vi.hoisted(() => ({ mockStoreRef: { current: null as unknown } }));
 
 vi.mock('@/stores/auth', () => ({ waitForPendingRefresh: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn().mockResolvedValue('soft') }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/permissions', async (importOriginal) => ({

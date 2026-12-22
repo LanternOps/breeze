@@ -56,6 +56,39 @@ describe('WorkTypeSelect', () => {
     expect([...select.options].map((o) => o.textContent)).toContain('Legacy Bench Work (archived)');
   });
 
+  // #13584: a technician with time_entries:write but no billing_profiles:read
+  // gets the narrow { id, name } list (active only). The picker must accept it.
+  it('renders the id + name list a time-logging role without billing access receives', async () => {
+    fetchWithAuth.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ workTypes: [{ id: 'wt-1', name: 'Remote' }, { id: 'wt-2', name: 'On-site' }] }),
+    });
+    const onChange = vi.fn();
+    render(<WorkTypeSelect value={null} onChange={onChange} testId="wt" />);
+    await waitFor(() => expect(screen.getByTestId('wt')).toHaveTextContent('Remote'));
+    const select = screen.getByTestId('wt') as HTMLSelectElement;
+    expect(select).not.toBeDisabled();
+    expect(select).not.toHaveTextContent('Work types unavailable');
+    expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
+      ['', 'No work type'], ['wt-1', 'Remote'], ['wt-2', 'On-site'],
+    ]);
+    expect(fetchWithAuth).toHaveBeenCalledWith('/billing-profiles/work-types');
+    await userEvent.selectOptions(select, 'wt-2');
+    expect(onChange).toHaveBeenCalledWith('wt-2');
+  });
+
+  it('still rejects a row whose isActive is present but not a boolean', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuth.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ workTypes: [{ id: 'wt-1', name: 'Remote', isActive: 'yes' }] }),
+    });
+    render(<WorkTypeSelect value={null} onChange={() => {}} testId="wt" />);
+    await waitFor(() => expect(screen.getByTestId('wt')).toHaveTextContent('Work types unavailable'));
+    expect(screen.getByTestId('wt')).toBeDisabled();
+    error.mockRestore();
+  });
+
   it('fetches ONCE across two mounted instances', async () => {
     render(<><WorkTypeSelect value={null} onChange={() => {}} testId="wt-a" /><WorkTypeSelect value={null} onChange={() => {}} testId="wt-b" /></>);
     await waitFor(() => expect(screen.getByTestId('wt-a')).toHaveTextContent('Remote'));

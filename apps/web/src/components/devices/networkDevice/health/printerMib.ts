@@ -5,37 +5,25 @@
 // The OIDs and names match the shipped built-in "Generic Printer (RFC 3805)"
 // template seed (apps/api/migrations/2026-05-22-snmp-multi-vendor-templates.sql).
 
+import {
+  PRINTER_OIDS,
+  HR_PRINTER_STATUS,
+  HR_DEVICE_STATUS,
+  PRINTER_ERROR_BITS,
+  decodeErrorState,
+  supplyLevelState,
+  supplyPercent,
+  type SupplyLevelState,
+} from '@breeze/shared';
 import type { Collection, CollectionOid, CollectionOidInstance, CollectionOidState } from '../types';
 
-export const PRINTER_OIDS = {
-  deviceStatus: '1.3.6.1.2.1.25.3.2.1.5',
-  printerStatus: '1.3.6.1.2.1.25.3.5.1.1',
-  detectedErrorState: '1.3.6.1.2.1.25.3.5.1.2',
-  lifeCount: '1.3.6.1.2.1.43.10.2.1.4',
-  suppliesType: '1.3.6.1.2.1.43.11.1.1.5',
-  suppliesDescription: '1.3.6.1.2.1.43.11.1.1.6',
-  suppliesMaxCapacity: '1.3.6.1.2.1.43.11.1.1.8',
-  suppliesLevel: '1.3.6.1.2.1.43.11.1.1.9',
-  colorantValue: '1.3.6.1.2.1.43.12.1.1.4',
-} as const;
-
-// hrPrinterStatus (1.3.6.1.2.1.25.3.5.1.1), RFC 2790.
-export const HR_PRINTER_STATUS: Record<number, string> = {
-  1: 'other', 2: 'unknown', 3: 'idle', 4: 'printing', 5: 'warmup',
+export {
+  PRINTER_OIDS,
+  HR_PRINTER_STATUS,
+  HR_DEVICE_STATUS,
+  PRINTER_ERROR_BITS,
+  decodeErrorState,
 };
-
-// hrDeviceStatus (1.3.6.1.2.1.25.3.2.1.5), RFC 2790.
-export const HR_DEVICE_STATUS: Record<number, string> = {
-  1: 'unknown', 2: 'running', 3: 'warning', 4: 'testing', 5: 'down',
-};
-
-// hrPrinterDetectedErrorState (1.3.6.1.2.1.25.3.5.1.2) is an OCTET STRING of
-// BITS: bit 0 is the MOST significant bit of the first byte.
-export const PRINTER_ERROR_BITS = [
-  'lowPaper', 'noPaper', 'lowToner', 'noToner', 'doorOpen', 'jammed', 'offline', 'serviceRequested',
-  'inputTrayMissing', 'outputTrayMissing', 'markerSupplyMissing', 'outputNearFull', 'outputFull',
-  'inputTrayEmpty', 'overduePreventMaint',
-] as const;
 
 function oidRows(collection: Collection | null, baseOid: string): CollectionOidInstance[] {
   if (!collection) return [];
@@ -68,6 +56,8 @@ export type SupplyReading = ReadingFreshness & {
   maxCapacity: number | null;
   percent: number | null;
   unknown: boolean;
+  /** 'ok' is RFC 3805's "some remaining" (-3): a real statement with no number. */
+  levelState: SupplyLevelState;
 };
 
 /**
@@ -86,10 +76,9 @@ export function groupSupplies(collection: Collection | null): SupplyReading[] {
   return levels.map((row) => {
     const level = toInt(row.value);
     const maxCapacity = toInt(capacities.get(row.instance) ?? null);
-    // RFC 3805 encodes "other"/"unknown"/"some remaining" as -1/-2/-3 on the
-    // level and -1/-2 on the capacity. All of them mean "there is no number to
-    // draw" — a negative meter or a bar past 100% is worse than saying unknown.
-    const unknown = level === null || level < 0 || maxCapacity === null || maxCapacity <= 0;
+    // Negative sentinels and non-positive capacities mean "no number to draw".
+    const levelState = supplyLevelState(level, maxCapacity);
+    const unknown = levelState !== 'numeric';
     // A percentage depends on both the level and capacity; a stale input
     // makes the combined reading stale even if the other walk is current.
     const sources = [PRINTER_OIDS.suppliesLevel, PRINTER_OIDS.suppliesMaxCapacity,
@@ -107,8 +96,9 @@ export function groupSupplies(collection: Collection | null): SupplyReading[] {
       colorant: colorants.get(row.instance) ?? null,
       level,
       maxCapacity,
-      percent: unknown ? null : Math.max(0, Math.min(100, Math.round((level! / maxCapacity!) * 100))),
+      percent: supplyPercent(level, maxCapacity),
       unknown,
+      levelState,
     };
   });
 }
@@ -126,33 +116,6 @@ export function readPageCount(collection: Collection | null): { instanceOid: str
     if (value !== null && value >= 0) return { instanceOid: row.oid, value };
   }
   return null;
-}
-
-/** Decodes the BITS octet string; tolerates hex ("0x0C", "0c 00") and a decimal byte. */
-export function decodeErrorState(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  const trimmed = raw.trim();
-  if (trimmed === '') return [];
-
-  let bytes: number[] | null = null;
-  const hex = trimmed.replace(/^0x/i, '').replace(/\s+/g, '');
-  if (/^[0-9a-f]+$/i.test(hex) && (/^0x/i.test(trimmed) || /\s/.test(trimmed) || /[a-f]/i.test(hex))) {
-    const padded = hex.length % 2 === 1 ? `0${hex}` : hex;
-    bytes = [];
-    for (let i = 0; i < padded.length; i += 2) bytes.push(Number.parseInt(padded.slice(i, i + 2), 16));
-  } else if (/^\d+$/.test(trimmed)) {
-    // A plain decimal is a single byte from a legacy agent's integer parse.
-    const n = Number.parseInt(trimmed, 10);
-    bytes = n <= 0xff ? [n] : [(n >> 8) & 0xff, n & 0xff];
-  }
-  if (bytes === null) return [];
-
-  const set: string[] = [];
-  PRINTER_ERROR_BITS.forEach((name, bit) => {
-    const byte = bytes![bit >> 3];
-    if (byte !== undefined && (byte & (0x80 >> (bit & 7))) !== 0) set.push(name);
-  });
-  return set;
 }
 
 export function readStatusWords(collection: Collection | null): {

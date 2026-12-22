@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { senderAuthNamesSender } from '../inboundEmail/requesterVerification';
 import { normalizeGmailMessage, isAddressedToMailbox } from './normalizeGmailMessage';
 import { withInboundAttachmentNote } from '../inboundEmail/inboundAttachments';
 import { MAX_HTML_DERIVED_TEXT_LENGTH } from '../inboundEmail/htmlToText';
@@ -169,7 +170,9 @@ describe('normalizeGmailMessage', () => {
       { name: 'Authentication-Results', value: GOOGLE_AR },
     ]);
     const n = normalizeGmailMessage(msg, 'p', MAILBOX, SUB);
-    expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'x.com' });
+    expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'provider-stamp', authenticatedDomain: 'x.com' });
+    // lane (#12388): Google's own receipt stamp names the sender.
+    expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(true);
   });
 
   it('records no authenticated domain when Google\'s DMARC pass names another header.from', () => {

@@ -210,3 +210,23 @@ describe('contact import — organization reach bound (system-context writes)', 
     expect(await readLinks(orgB.id)).toHaveLength(1);
   });
 });
+
+describe('contact import — Breeze-managed organizations', () => {
+  runDb('refuses rows naming the partner\'s Quick Support org, even when it is in reach', async () => {
+    const { partner, qs } = await withSystemDbAccessContext(async () => {
+      const partner = await createPartner();
+      const qs = await createOrganization({ partnerId: partner.id, name: `Quick Support ${Date.now()}`, type: 'quick_support' });
+      return { partner, qs };
+    });
+    const summary = await commitContactImport(
+      [
+        { organizationId: qs.id, name: 'By Id', email: 'qs-byid@example.test' },
+        { organization: qs.name, name: 'By Name', email: 'qs-byname@example.test' },
+      ],
+      { partnerId: partner.id, accessibleOrgIds: [qs.id] },
+      ACTOR,
+    );
+    expect(summary.errors.map((e) => e.code)).toEqual(['org-not-found', 'org-not-found']);
+    expect(await readContacts([qs.id])).toEqual([]);
+  });
+});

@@ -31,6 +31,21 @@ export function readMobileDeviceId(c: Context): string | null {
 }
 
 /**
+ * The installation id a mobile-device write should key its row on: the SIGNED
+ * `mdid` claim first, the header only for tokens minted before binding. This
+ * is the same precedence `mobileDeviceBlockedMiddleware` uses for its lookup,
+ * so a row written here is the row the block check reads. Returns null when
+ * the caller carries neither.
+ */
+export function resolveMobileInstallationId(
+  c: Context,
+  token: { mdid?: unknown } | null | undefined
+): string | null {
+  const signed = typeof token?.mdid === 'string' ? normalizeDeviceId(token.mdid) : null;
+  return signed ?? readMobileDeviceId(c);
+}
+
+/**
  * The `mdid` value to carry into a re-minted token on refresh. It is ALWAYS
  * derived from the previously-signed token, never the request header — so a
  * bound mobile session cannot be silently un-bound by omitting the header on

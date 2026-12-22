@@ -128,7 +128,7 @@ scansRoutes.get(
     if (orgCondition) conditions.push(orgCondition);
 
     const [device] = await db
-      .select({ id: devices.id, hostname: devices.hostname, orgId: devices.orgId, siteId: devices.siteId })
+      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName, orgId: devices.orgId, siteId: devices.siteId })
       .from(devices)
       .where(and(...conditions))
       .limit(1);
@@ -162,6 +162,7 @@ scansRoutes.get(
       id: scan.id,
       deviceId: device.id,
       deviceName: device.hostname,
+      deviceDisplayName: device.displayName ?? null,
       orgId: device.orgId,
       scanType: scan.scanType,
       status: scan.status,

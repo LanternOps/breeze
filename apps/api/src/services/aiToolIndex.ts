@@ -26,7 +26,7 @@ export const DOMAIN_NOTES: Readonly<Partial<Record<AiToolDomain, string>>> = {
  */
 export const DOMAIN_VOCABULARY: Readonly<Record<AiToolDomain, string>> = {
   core: 'organizations, find or resolve a device, device context, Breeze docs',
-  devices: 'device details and health, metrics, disks and cleanup, boot, services, startup, files, screenshots, remote control, users, groups, tags, custom fields',
+  devices: 'device details and health, metrics, disks and cleanup, boot, services, startup, files, screenshots, remote control, users, groups, saved filters, tags, custom fields',
   scripts: 'scripts and commands, script library and proposals, executions, playbooks, automations',
   patching: 'patches and KBs, CVEs and vulnerabilities, deployments, software policies and compliance, update rings, maintenance windows',
   monitoring: 'alerts and alert rules, monitors, incidents, logs, fixes and remediation, alert delivery and escalation, SLA and capacity',
@@ -36,8 +36,8 @@ export const DOMAIN_VOCABULARY: Readonly<Record<AiToolDomain, string>> = {
   tickets: 'tickets, checklists, routing rules, time entries and timers, timesheets, business calendars, end-user messages',
   billing: 'invoices, quotes, contracts, catalog items, distributor products, Pax8 orders',
   accounts: 'organizations and sites, contacts, documents, deliverables, key dates, portal',
-  integrations: 'EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, cloud-to-cloud backup, PSA, webhooks, notification channels',
-  admin: 'reports, data export, agent versions and logs, saved filters, invites, tenant deletion, users and roles',
+  integrations: 'EDR (SentinelOne, Huntress), Microsoft 365, Google Workspace, PSA, webhooks, notification channels',
+  admin: 'reports, data export, agent versions and logs, invites, tenant deletion, users and roles',
   ai: 'AI agents and their runs, stored result artifacts, workspace runs',
 };
 
@@ -106,7 +106,7 @@ function renderDomainLine(domain: AiToolDomain, inDomain: readonly ToolIndexEntr
 }
 
 /** The domain's note minus any sentence naming a tool outside `available`; '' when none is left. */
-function renderDomainNote(domain: AiToolDomain, available: ReadonlySet<string>): string {
+export function renderDomainNote(domain: AiToolDomain, available: ReadonlySet<string>): string {
   const note = DOMAIN_NOTES[domain]?.split(/(?<=[.!?])\s+/)
     .filter((sentence) => {
       const tokens = sentence.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [];
@@ -162,6 +162,25 @@ export function renderAlwaysOnIndex(names: Iterable<string>): string {
     if (!present.has(domain)) continue;
     lines.push(`- **${AI_TOOL_DOMAIN_LABELS[domain]}**: ${DOMAIN_VOCABULARY[domain]}`);
     const note = renderDomainNote(domain, available);
+    if (note) lines.push(note);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * #12427: the external MCP server's progressive-mode domain index — one line
+ * per domain in `domains` (label + static vocabulary, so a tool joining a
+ * domain the caller already has changes it by 0 bytes) and that domain's note,
+ * minus any sentence naming a tool outside `listableNames`. No tool lists, no
+ * heading, no ToolSearch guidance: an MCP client has no ToolSearch.
+ */
+export function renderMcpDomainIndex(domains: readonly AiToolDomain[], listableNames: ReadonlySet<string>): string {
+  const wanted = new Set(domains);
+  const lines: string[] = [];
+  for (const domain of AI_TOOL_DOMAINS) {
+    if (!wanted.has(domain)) continue;
+    lines.push(`- **${AI_TOOL_DOMAIN_LABELS[domain]}**: ${DOMAIN_VOCABULARY[domain]}`);
+    const note = renderDomainNote(domain, listableNames);
     if (note) lines.push(note);
   }
   return lines.join('\n');

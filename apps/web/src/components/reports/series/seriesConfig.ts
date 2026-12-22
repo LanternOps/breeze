@@ -63,13 +63,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export interface SeriesGroupOptions {
+  /** Ids of the partner-wide groups the picker lists; only these may stay in a series. */
+  partnerGroupIds?: ReadonlySet<string>;
+}
+
+function partnerGroupIdsOf(raw: unknown, opts: SeriesGroupOptions | undefined): string[] {
+  if (!Array.isArray(raw) || !opts?.partnerGroupIds) return [];
+  return raw.filter((id): id is string => typeof id === 'string' && opts.partnerGroupIds!.has(id));
+}
+
 /**
  * The config a series may store (spec §3.2 "No org-specific references"; the
  * server answers 400 `series_config_org_specific` otherwise). Also drops
  * `emailRecipients`: a series carries its internal CC as `internalCc`, and
  * W02 writes it into each child's `config.emailRecipients`.
  */
-export function stripSeriesConfig(config: Record<string, unknown> | undefined): Record<string, unknown> {
+export function stripSeriesConfig(
+  config: Record<string, unknown> | undefined,
+  opts?: SeriesGroupOptions,
+): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(config ?? {}) };
   for (const key of ORG_SPECIFIC_TOP_LEVEL_KEYS) delete out[key];
   delete out.emailRecipients;
@@ -78,6 +91,12 @@ export function stripSeriesConfig(config: Record<string, unknown> | undefined): 
     if (!isRecord(nested)) continue;
     const kept = { ...nested };
     for (const key of ORG_SPECIFIC_FILTER_KEYS) delete kept[key];
+    // A partner-wide group resolves inside each organization (#13138): only
+    // the ids listed as partner groups survive; organization groups never do.
+    if (nestedKey === 'filters') {
+      const partnerIds = partnerGroupIdsOf(nested.groupIds, opts);
+      if (partnerIds.length > 0) kept.groupIds = partnerIds;
+    }
     if (Object.keys(kept).length === 0) delete out[nestedKey];
     else out[nestedKey] = kept;
   }
@@ -93,13 +112,22 @@ function nonEmptyArray(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
-/** True when the config names at least one site/device/group/org. */
-export function configNamesOrgEntities(config: Record<string, unknown> | undefined): boolean {
+/** True when the config names at least one site/device/group/org. A partner
+ *  group listed in `opts.partnerGroupIds` under `filters.groupIds` does not count. */
+export function configNamesOrgEntities(config: Record<string, unknown> | undefined, opts?: SeriesGroupOptions): boolean {
   if (!config) return false;
   if (ORG_SPECIFIC_TOP_LEVEL_KEYS.some((k) => nonEmptyArray(config[k]) || (k === 'orgId' && typeof config[k] === 'string'))) return true;
   for (const nestedKey of NESTED_FILTER_OBJECTS) {
     const nested = config[nestedKey];
-    if (isRecord(nested) && ORG_SPECIFIC_FILTER_KEYS.some((k) => nonEmptyArray(nested[k]))) return true;
+    if (!isRecord(nested)) continue;
+    for (const k of ORG_SPECIFIC_FILTER_KEYS) {
+      if (!nonEmptyArray(nested[k])) continue;
+      if (nestedKey === 'filters' && k === 'groupIds') {
+        const ids = nested[k] as unknown[];
+        if (partnerGroupIdsOf(ids, opts).length === ids.length) continue;
+      }
+      return true;
+    }
   }
   return Array.isArray(config.filterConditions)
     && config.filterConditions.some((c) => isRecord(c) && typeof c.field === 'string' && ORG_SPECIFIC_CONDITION_FIELDS.has(c.field));

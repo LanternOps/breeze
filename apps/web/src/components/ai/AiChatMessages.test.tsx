@@ -1,8 +1,9 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AiChatMessages from './AiChatMessages';
+import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 // The streamed-content children are irrelevant to scroll-anchoring behavior.
 vi.mock('react-markdown', () => ({
@@ -106,6 +107,23 @@ function stampGeometry(el: HTMLElement, opts: { scrollHeight: number; clientHeig
 }
 
 const container = (root: HTMLElement) => root.querySelector('.overflow-y-auto') as HTMLElement;
+
+describe('AiChatMessages: a paused chat (#11990)', () => {
+  const show = (over: Record<string, unknown>) =>
+    render(<AiChatMessages {...baseProps} messages={[{ id: '1', role: 'user', content: 'hi' }] as never} {...over} />);
+
+  it.each(['per_step', 'auto_approve'])('says so and offers Resume, whatever the approval mode (%s)', (approvalMode) => {
+    const onPauseAi = vi.fn();
+    const { getByTestId } = show({ approvalMode, isPaused: true, onPauseAi });
+    expect(getByTestId('ai-chat-paused').textContent).toContain('This chat is paused');
+    fireEvent.click(getByTestId('ai-chat-resume'));
+    expect(onPauseAi).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('shows nothing in a chat that is not paused', () => {
+    expect(show({ approvalMode: 'per_step', isPaused: false, onPauseAi: vi.fn() }).queryByTestId('ai-chat-paused')).toBeNull();
+  });
+});
 
 describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
   let rafCallbacks: FrameRequestCallback[];
@@ -298,6 +316,43 @@ describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
     expect(approvalDialog.props.at(-1)!.ticketContext).toEqual(ticketContext);
   });
 
+  it('forwards the removal device list to the approval card (#14795)', () => {
+    approvalDialog.props.length = 0;
+    const deviceList = {
+      orgName: 'Acme Dental', total: 1, notViewable: 0, notFound: 0,
+      devices: [{ id: 'd1', displayName: null, hostname: 'fd-01' }],
+    };
+
+    render(
+      <AiChatMessages
+        {...baseProps}
+        messages={[{ id: '1', role: 'user', content: 'remove Zoom' }] as never}
+        pendingApproval={{
+          executionId: 'e1',
+          toolName: 'manage_software_inventory',
+          input: { action: 'remove', softwareName: 'Zoom', deviceIds: ['d1'] },
+          description: 'Manage software inventory: remove',
+          deviceList,
+        }}
+      />,
+    );
+
+    expect(approvalDialog.props.at(-1)!.deviceList).toEqual(deviceList);
+  });
+
+  it('forwards why the card asks to the approval card (#11990)', () => {
+    approvalDialog.props.length = 0;
+    const askReason = { code: 'many_devices' as const, count: 12 };
+    render(
+      <AiChatMessages
+        {...baseProps}
+        messages={[{ id: '1', role: 'user', content: 'run it' }] as never}
+        pendingApproval={{ executionId: 'e1', toolName: 'run_script', input: {}, description: 'Run', askReason }}
+      />,
+    );
+    expect(approvalDialog.props.at(-1)!.askReason).toEqual(askReason);
+  });
+
   it('remounts the approval card for each new execution so decide state cannot leak', () => {
     // pendingApproval is REPLACED in place by every approval_required event.
     // Without key={executionId} React reconciles the same instance and the
@@ -467,6 +522,30 @@ describe('script proposal link after a run (#7918)', () => {
       { id: 'r1', role: 'tool_result', content: '', toolName: 'propose_script', toolUseId: 't1', toolOutput: { proposalId: PROPOSAL, status: 'reviewed' } },
     ] as never);
     expect(getByTestId('ai-script-proposal-link').getAttribute('href')).toBe(`/approvals#proposal-${PROPOSAL}`);
+  });
+
+  // #12476: on /approvals the router's fragment-only shortcut pushStates
+  // without hashchange, so ApprovalsInbox kept the old proposal on screen.
+  it('fires hashchange when clicked while already on /approvals', async () => {
+    const OTHER = '11111111-2222-4333-8444-555555555555';
+    window.history.pushState({}, '', `/approvals#proposal-${OTHER}`);
+    const standIn = installAstroClientRouterStandIn();
+    const onHashChange = vi.fn();
+    window.addEventListener('hashchange', onHashChange);
+    try {
+      const { getByTestId } = renderWithMessages([
+        { id: 'u1', role: 'tool_use', content: '', toolName: 'propose_script', toolUseId: 't1', toolInput: {} },
+        { id: 'r1', role: 'tool_result', content: '', toolName: 'propose_script', toolUseId: 't1', toolOutput: { proposalId: PROPOSAL, status: 'reviewed' } },
+      ] as never);
+      fireEvent.click(getByTestId('ai-script-proposal-link'));
+      expect(window.location.hash).toBe(`#proposal-${PROPOSAL}`);
+      // jsdom dispatches hashchange asynchronously.
+      await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
+      standIn.uninstall();
+      window.history.pushState({}, '', '/');
+    }
   });
 
   it('renders no link for a library run_script { scriptId }', () => {

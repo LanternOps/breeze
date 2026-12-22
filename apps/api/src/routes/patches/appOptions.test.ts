@@ -26,6 +26,7 @@ vi.mock('drizzle-orm', () => {
 
   return {
     and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
+    eq: (left: unknown, right: unknown) => ({ op: 'eq', left, right }),
     inArray: (left: unknown, right: unknown) => ({ op: 'inArray', left, right }),
     sql,
   };
@@ -45,13 +46,19 @@ vi.mock('../../db/schema', () => ({
     packageId: 'patches.packageId',
     vendor: 'patches.vendor',
     title: 'patches.title',
+    curatedCatalogId: 'patches.curatedCatalogId',
   },
   devices: {
     id: 'devices.id',
     orgId: 'devices.orgId',
+    siteId: 'devices.siteId',
   },
   devicePatches: {
     patchId: 'devicePatches.patchId',
+    deviceId: 'devicePatches.deviceId',
+    reportedPackageId: 'devicePatches.reportedPackageId',
+    reportedVendor: 'devicePatches.reportedVendor',
+    reportedTitle: 'devicePatches.reportedTitle',
   },
   organizations: {
     id: 'organizations.id',
@@ -90,17 +97,17 @@ function selectRows(rows: unknown[]) {
   };
 }
 
+/** The observed query reads device rows: device_patches ⨝ devices ⨝ patches. */
 function selectDistinctRows(rows: unknown[]) {
-  return {
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockResolvedValue(rows),
-    }),
-  };
+  const where = vi.fn().mockResolvedValue(rows);
+  const joined = { innerJoin: vi.fn(), where };
+  joined.innerJoin.mockReturnValue(joined);
+  return { from: vi.fn().mockReturnValue(joined), where };
 }
 
 /** Conditions object the observed (selectDistinct) query was filtered with. */
 function observedWhereMock() {
-  return selectDistinctMock.mock.results[0]?.value.from.mock.results[0]?.value.where;
+  return selectDistinctMock.mock.results[0]?.value.where;
 }
 
 describe('GET /app-options', () => {
@@ -118,9 +125,9 @@ describe('GET /app-options', () => {
     const res = await appOptionsRoutes.request('/app-options');
     expect(res.status).toBe(200);
     const clauses = JSON.stringify(observedWhereMock().mock.calls[0][0]);
-    expect(clauses).toContain('d.org_id');
+    expect(clauses).toContain('devices.orgId');
     if (allowedSiteIds.length) {
-      expect(clauses).toContain('d.site_id');
+      expect(clauses).toContain('devices.siteId');
       expect(clauses).toContain('site-a');
     } else {
       expect(clauses).toContain('false');
@@ -135,7 +142,7 @@ describe('GET /app-options', () => {
     selectDistinctMock.mockReturnValue(selectDistinctRows([]));
     const res = await appOptionsRoutes.request('/app-options');
     expect(res.status).toBe(200);
-    expect(JSON.stringify(observedWhereMock().mock.calls[0][0])).not.toContain('d.site_id');
+    expect(JSON.stringify(observedWhereMock().mock.calls[0][0])).not.toContain('devices.siteId');
   });
 
   it('rejects a caller without devices:read', async () => {
@@ -270,8 +277,7 @@ describe('GET /app-options', () => {
       op: 'and',
       conditions: expect.arrayContaining([
         expect.objectContaining({
-          strings: expect.arrayContaining([expect.stringContaining('EXISTS')]),
-          values: expect.arrayContaining(['11111111-1111-1111-1111-111111111111']),
+          values: expect.arrayContaining(['devices.orgId', '11111111-1111-1111-1111-111111111111']),
         }),
       ]),
     }));
@@ -296,8 +302,7 @@ describe('GET /app-options', () => {
       op: 'and',
       conditions: expect.arrayContaining([
         expect.objectContaining({
-          strings: expect.arrayContaining([expect.stringContaining('EXISTS')]),
-          values: expect.arrayContaining([CALLER_ORG_ID]),
+          values: expect.arrayContaining(['devices.orgId', CALLER_ORG_ID]),
         }),
       ]),
     }));
@@ -336,11 +341,7 @@ describe('GET /app-options', () => {
       op: 'and',
       conditions: expect.arrayContaining([
         expect.objectContaining({
-          strings: expect.arrayContaining([
-            expect.stringContaining('EXISTS'),
-            expect.stringContaining('partner_id'),
-          ]),
-          values: expect.arrayContaining([CALLER_PARTNER_ID]),
+          values: expect.arrayContaining(['devices.orgId', 'organizations.partnerId', CALLER_PARTNER_ID]),
         }),
       ]),
     }));
@@ -374,12 +375,9 @@ describe('GET /app-options', () => {
     expect(whereMock).toHaveBeenCalledTimes(1);
     const whereArg = whereMock.mock.calls[0][0];
     expect(whereArg.op).toBe('and');
-    // Only the source + packageId conditions — no tenant EXISTS clause.
+    // Only the package-id + source conditions — no tenant condition.
     expect(whereArg.conditions).toHaveLength(2);
-    for (const condition of whereArg.conditions) {
-      const strings: string[] = condition.strings ?? [];
-      expect(strings.some((s) => s.includes('EXISTS'))).toBe(false);
-    }
+    expect(JSON.stringify(whereArg.conditions)).not.toContain('devices.orgId');
   });
 
   it('returns 403 for an unknown scope instead of running unscoped', async () => {

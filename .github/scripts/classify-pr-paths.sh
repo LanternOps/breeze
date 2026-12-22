@@ -27,7 +27,7 @@
 #
 # `app=false` gates the "tooling-only" class: a PR that touches only CI
 # plumbing (workflow YAML other than ci.yml, `.github/scripts/**` other than
-# this classifier and prepare-ci-apt-sources.mjs, `scripts/release/**`,
+# the explicit app inputs listed below, `scripts/release/**`,
 # `scripts/security/**` other than check-agent-binary-signatures.sh, and
 # `.github/release-provenance/**`) skips the whole app suite (typecheck,
 # test-api, test-web, builds, integration, ...). `app` starts false and only
@@ -92,7 +92,8 @@
 # else, so the merge queue (the real gate) and every other event run the full
 # suite for any code change. Without the flag it is simply `code`. With the flag
 # it fails OPEN: it is false only for the paths the suite provably cannot read —
-# agent/**, the web/portal/viewer/helper/mobile apps, the four Office add-ins,
+# agent/**, the web/portal/viewer/helper/mobile apps (less the web fixtures the
+# suite reads, named before the exclusion), the four Office add-ins,
 # the three M365 executors, and the root Cargo.* / rust-toolchain* manifests —
 # and true for everything else (apps/api/** incl. migrations and scripts,
 # packages/**, ee/**, root manifests/lockfile/patches/tsconfig, docker*,
@@ -256,9 +257,9 @@ while IFS= read -r path; do
     # in ci-area-gating.test.mjs (which walks agent/**/*.go too) proves the other
     # five areas read nothing under agent/.
     # The Go files the helper's Rust tests read (envelope.rs -> message.go,
-    # chat.rs -> chat.go) and its vitest identity-pin test (installIdentityPin.test.ts
+    # chat.rs -> chat.go, client.rs -> helperlog.go) and its vitest identity-pin test (installIdentityPin.test.ts
     # -> install_windows.go, broker.go); ci-area-gating re-derives this list. They also set rust.
-    agent/internal/ipc/chat.go|agent/internal/ipc/message.go|\
+    agent/internal/ipc/chat.go|agent/internal/ipc/message.go|agent/internal/ipc/helperlog.go|\
     agent/internal/helper/install_windows.go|agent/internal/sessionbroker/broker.go) api=true; agent_code=true; rust=true ;;
     agent/*) api=true; agent_code=true ;;
     *) all_areas; agent_code=true ;;
@@ -277,17 +278,23 @@ while IFS= read -r path; do
     apps/api/src/services/monitors/*) web=true ;;
     # executionRefusedFields.test.ts reads filterEngine.ts to catch drift in its refused-field list.
     apps/api/src/services/filterEngine.ts) web=true ;;
+    # filters/filterFields.apiParity.test.ts reads the API field catalog to keep the web copy in step.
+    apps/api/src/services/filterFieldCatalog.ts) web=true ;;
+    # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
+    apps/api/src/routes/security/schemas.ts) web=true ;;
   esac
   case "${path}" in
     .github/workflows/ci.yml|.github/scripts/classify-pr-paths.sh|.github/scripts/qemu-gate-paths.txt) agent=true ;;
     agent/*) qemu_gate_hit "${path}" && agent=true ;;
   esac
-  # Go readers: wire/limits_test.go, websocket/server_error_frame_test.go,
-  # macosuninstall/script_test.go and tools/agentsim/sim/budget_contract_test.go.
+  # Go readers: wire/limits_test.go, wire/critical_result_limits_test.go,
+  # websocket/server_error_frame_test.go, macosuninstall/script_test.go and
+  # tools/agentsim/sim/budget_contract_test.go.
   # Kept separate from the app-area cases: uninstall.sh must still set both web
   # and api as well as the agent area.
   case "${path}" in
     apps/api/src/routes/agents/schemas.ts|\
+    apps/api/src/services/agentCommandResultValidation.ts|\
     apps/api/src/routes/agentWs.ts|\
     apps/web/public/scripts/uninstall.sh|\
     apps/api/src/__tests__/integration/agentHotPathQueryBudget.integration.test.ts) agent_code=true ;;
@@ -304,6 +311,8 @@ while IFS= read -r path; do
     # and its types are checked by typecheck through that config (W07a).
     .github/scripts/shard-partition.mjs) app=true ;;
     .github/scripts/shard-partition.d.mts) app=true ;;
+    .github/scripts/prepare-integration.sh) app=true ;;
+    .github/scripts/run-integration-pair.py) app=true ;;
     .github/scripts/*) : ;;
     scripts/security/check-agent-binary-signatures.sh) app=true ;;
     scripts/security/*) : ;;
@@ -314,10 +323,16 @@ while IFS= read -r path; do
   esac
   # Topology production-browser gate (#6117): the topology UI, the web
   # build/CSP config that governs the layout module worker, the shared topology
-  # contracts, the Chromium specs/fixtures and this workflow. Reached only on a
+  # contracts, the Discovery page and the site-key gate the Discovery entry point
+  # mounts behind (#14634), the Chromium specs/fixtures and this workflow. Reached only on a
   # non-docs path (the docs branch above `continue`s), so it implies code=true.
   case "${path}" in
     apps/web/src/components/topology/*|\
+    apps/web/src/components/discovery/DiscoveryPage.tsx|\
+    apps/web/src/components/discovery/discoveryHash.ts|\
+    apps/web/src/hooks/useSiteFromHash.ts|\
+    apps/web/src/components/shared/SiteScopeChip.tsx|\
+    apps/web/src/pages/discovery/*|\
     apps/web/src/middleware.*|\
     apps/web/astro.config.*|\
     apps/web/vite.config.*|\
@@ -338,6 +353,10 @@ while IFS= read -r path; do
   else
     case "${path}" in
       apps/*/package.json|packages/*/package.json|ee/*/package.json|package.json|pnpm-workspace.yaml|pnpm-lock.yaml|.npmrc|*/.npmrc|.nvmrc|*/.nvmrc|.node-version|*/.node-version|patches/*) integration=true ;;
+      # #12956 W02: the Wisp trust integration tests compare live route bodies with these committed web fixtures.
+      apps/web/src/lib/__fixtures__/wispTrust/*) integration=true ;;
+      # #13096 W06: storageRunway.integration.test.ts compares a real storage runway read with this committed web fixture.
+      apps/web/src/components/analytics/__fixtures__/storageRunwayResponse.json) integration=true ;;
       agent/*|\
       apps/web/*|apps/portal/*|apps/viewer/*|apps/helper/*|apps/mobile/*|\
       apps/excel-addin/*|apps/word-addin/*|apps/powerpoint-addin/*|apps/outlook-addin/*|\

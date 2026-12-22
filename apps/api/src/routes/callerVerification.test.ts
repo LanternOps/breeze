@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
-const m = vi.hoisted(() => ({ limit: vi.fn(), auth: null as any, read: true, write: true, mfa: true, get: vi.fn(), start: vi.fn(), directoryUsers: vi.fn(), syncDirectory: vi.fn(), createAdmin: vi.fn() }));
+const m = vi.hoisted(() => ({ limit: vi.fn(), auth: null as any, read: true, write: true, mfa: true, get: vi.fn(), start: vi.fn(), directoryUsers: vi.fn(), syncDirectory: vi.fn(), createAdmin: vi.fn(), permissions: { marker: 'caller permissions' } as unknown }));
 vi.mock('../middleware/auth', () => ({
   authMiddleware: async (c: any, n: any) => { if (!m.auth) return c.json({ error: 'unauthorized' }, 401); c.set('auth', m.auth); return n(); },
   requireScope: (...s: string[]) => async (c: any, n: any) => (s.includes(c.get('auth').scope) ? n() : c.json({}, 403)),
-  requirePermission: (_r: string, a: string) => async (c: any, n: any) => ((a === 'write' && !m.write) || (a === 'read' && !m.read) ? c.json({}, 403) : n()),
+  requirePermission: (_r: string, a: string) => async (c: any, n: any) => {
+    if ((a === 'write' && !m.write) || (a === 'read' && !m.read)) return c.json({}, 403);
+    c.set('permissions', m.permissions);
+    return n();
+  },
   requireMfa: () => async (c: any, n: any) => (m.mfa ? n() : c.json({}, 403)),
   withAuthDbAccessContext: (_a: unknown, f: () => unknown) => f(),
 }));
@@ -119,6 +123,16 @@ it('directory search validates the term and forwards the auth context', async ()
   const sync = await app.request(`/orgs/${org}/caller-verification-directory-sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mappings: [{ contactId: id, entraOid: 'nope' }] }) });
   expect(sync.status).toBe(400);
   expect(m.syncDirectory).not.toHaveBeenCalled();
+});
+
+it('directory sync hands the caller and their permissions to the address refresh', async () => {
+  m.syncDirectory.mockResolvedValue({ imported: 1, revoked: 0, complete: true });
+  const mappings = [{ contactId: id, entraOid: '33333333-3333-4333-8333-333333333333' }];
+  const sync = await app.request(`/orgs/${org}/caller-verification-directory-sync`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mappings }),
+  });
+  expect(sync.status).toBe(200);
+  expect(m.syncDirectory).toHaveBeenCalledWith(m.auth, org, mappings, m.permissions);
 });
 
 // --- W05 administrative step-up route ----------------------------------------

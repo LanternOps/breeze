@@ -14,7 +14,12 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { attachWorkerObservability } from './workerObservability';
 import { cronFromEnv } from './scheduleRegistry';
-import { warnOnRetentionBacklog } from './retentionBatch';
+import {
+  jobBatchBound,
+  jobRetentionDays,
+  REPRESENTABLE_RETENTION_DAYS,
+  warnOnRetentionBacklog,
+} from './retentionBatch';
 
 const { db } = dbModule;
 
@@ -22,6 +27,11 @@ const QUEUE_NAME = 'ml-output-retention';
 const JOB_NAME = 'ml-output-retention';
 const REPEAT_JOB_ID = 'ml-output-retention';
 const DEFAULT_RETENTION_DAYS = Math.max(30, parsePositiveIntEnv('ML_OUTPUT_RETENTION_DAYS', 365));
+/**
+ * The longest window a queued job may ask for: whatever it asks, up to a
+ * bound past any row's age (REPRESENTABLE_RETENTION_DAYS); never shorter.
+ */
+const MAX_JOB_RETENTION_DAYS = Math.max(DEFAULT_RETENTION_DAYS, REPRESENTABLE_RETENTION_DAYS);
 const BATCH_SIZE = parsePositiveIntEnv('ML_OUTPUT_RETENTION_BATCH_SIZE', 5000);
 const MAX_BATCHES = parsePositiveIntEnv('ML_OUTPUT_RETENTION_MAX_BATCHES', 50);
 // Daily cron slot, not an interval: `every: 24h` is epoch-anchored and piles
@@ -193,8 +203,8 @@ export async function pruneMlOutputs(options: {
   maxBatches?: number;
 }) {
   const retentionDays = Math.max(30, options.retentionDays);
-  const batchSize = Math.max(1, options.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, options.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(options.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(options.maxBatches, MAX_BATCHES);
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
   const startedAt = Date.now();
 
@@ -233,9 +243,9 @@ export function createMlOutputRetentionWorker(): Worker<RetentionJobData> {
     async (job: Job<RetentionJobData>) => {
       return runWithSystemDbAccess(async () => {
         const result = await pruneMlOutputs({
-          retentionDays: job.data.retentionDays ?? DEFAULT_RETENTION_DAYS,
-          batchSize: job.data.batchSize,
-          maxBatches: job.data.maxBatches,
+          retentionDays: jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_JOB_RETENTION_DAYS),
+          batchSize: jobBatchBound(job.data.batchSize, BATCH_SIZE),
+          maxBatches: jobBatchBound(job.data.maxBatches, MAX_BATCHES),
         });
         const detail = result.tables
           .map((table) => `${table.table}=${table.deleted}/${table.batches}${table.hasMore ? '+' : ''}`)

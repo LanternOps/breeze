@@ -215,6 +215,33 @@ describe('GET /devices/options', () => {
     expect(rendered).toContain(ORG_A);
   });
 
+  it('leaves out devices in the excluded status, from the count and the page (#14388)', async () => {
+    const occurrences = (text: string) => text.split('"quarantined"').length - 1;
+    const plain = rigQueries({ total: 1, page: [row(1)] });
+    expect((await app.request('/devices/options')).status).toBe(200);
+    const excluded = rigQueries({ total: 1, page: [row(1)] });
+    expect((await app.request('/devices/options?excludeStatus=quarantined')).status).toBe(200);
+    for (const i of [0, 1]) {
+      // One more `status <> 'quarantined'` condition than the same request without it.
+      expect(occurrences(sqlTree(excluded[i]?.where))).toBe(occurrences(sqlTree(plain[i]?.where)) + 1);
+    }
+  });
+
+  it('rejects an excludeStatus that is not a device status', async () => {
+    const response = await app.request('/devices/options?excludeStatus=nonsense');
+    expect(response.status).toBe(400);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('binds a cursor to the excluded status', () => {
+    const base = {
+      search: undefined, status: undefined, siteId: undefined, osType: undefined, orgId: undefined,
+      scope: 'organization' as const, accessibleOrgIds: [ORG_A], allowedSiteIds: undefined,
+    };
+    expect(buildDeviceOptionsFingerprint({ ...base, excludeStatus: 'quarantined' }))
+      .not.toBe(buildDeviceOptionsFingerprint(base));
+  });
+
   it('rejects malformed and query-mismatched cursors instead of restarting', async () => {
     let response = await app.request('/devices/options?cursor=malformed');
     expect(response.status).toBe(400);

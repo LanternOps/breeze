@@ -99,7 +99,7 @@ jobs:
           CADDY_IMAGE_REF=caddy:2-alpine
           POSTGRES_IMAGE_REF=pgvector/pgvector:pg16
           REDIS_IMAGE_REF=redis:8-alpine
-          COTURN_IMAGE_REF=coturn/coturn:latest
+          COTURN_IMAGE_REF=coturn/coturn:4-alpine
           ENVEOF
 
       - name: Install e2e-tests dependencies

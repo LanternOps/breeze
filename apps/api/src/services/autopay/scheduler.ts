@@ -167,7 +167,7 @@ export async function closeSettledAutopaySchedules(): Promise<void> {
     UPDATE invoice_autopay_schedules s SET state='not_needed', next_attempt_at=NULL,
       state_reason=CASE WHEN i.status='void' THEN 'invoice_voided' ELSE 'invoice_settled' END
     FROM invoices i WHERE i.id=s.invoice_id AND i.org_id=s.org_id
-      AND i.status IN ('paid','void')
+      AND i.status IN ('paid','void','refunded')
       AND s.state IN ('awaiting_notice','scheduled','collecting','retry_scheduled','action_required')
   `), 'autopay.closeSettled');
 }

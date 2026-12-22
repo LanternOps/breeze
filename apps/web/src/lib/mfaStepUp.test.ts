@@ -8,7 +8,7 @@ const { fetchWithAuthMock, startAuthenticationMock } = vi.hoisted(() => ({
 vi.mock('../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock }));
 vi.mock('@simplewebauthn/browser', () => ({ startAuthentication: startAuthenticationMock }));
 
-import { mintStepUpGrant } from './mfaStepUp';
+import { mintStepUpGrant, sendStepUpSmsCode } from './mfaStepUp';
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
 
@@ -105,5 +105,30 @@ describe('mintStepUpGrant (RMM-QA-176 D10)', () => {
     await expect(
       mintStepUpGrant({ operation: 'device_maintenance', reauth: { method: 'totp', code: '123456' } }),
     ).rejects.toMatchObject({ name: 'StepUpMintError', message: 'Unexpected server response.' });
+  });
+});
+
+describe('text-message step-up', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('sends a code to the account\'s own phone through the authenticated step-up sender', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(ok({ success: true }));
+    await sendStepUpSmsCode();
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/auth/mfa/step-up/sms/send', { method: 'POST' });
+  });
+
+  it('surfaces a send failure as a StepUpMintError', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({ error: 'Too many SMS requests. Try again later.' }) });
+    await expect(sendStepUpSmsCode()).rejects.toMatchObject({ name: 'StepUpMintError', message: 'Too many SMS requests. Try again later.' });
+  });
+
+  it('mints with an SMS code, carrying the operation and its resource', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(ok({ stepUpGrantId: 'grant-sms' }));
+    const resource = { kind: 'bmr_recovery_code', recoveryId: 'r1' };
+    const grant = await mintStepUpGrant({ operation: 'recovery_credential_mint', resource, reauth: { method: 'sms', code: '123456' } });
+    expect(grant).toBe('grant-sms');
+    const [path, init] = fetchWithAuthMock.mock.calls[0]!;
+    expect(path).toBe('/auth/mfa/step-up');
+    expect(JSON.parse(init.body)).toEqual({ method: 'sms', code: '123456', operation: 'recovery_credential_mint', resource });
   });
 });

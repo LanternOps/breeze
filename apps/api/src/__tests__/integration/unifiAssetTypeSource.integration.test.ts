@@ -53,7 +53,7 @@ async function seedFixture() {
 
   const [integration] = await db
     .insert(unifiIntegrations)
-    .values({ partnerId: partner.id, apiKeyEncrypted: 'test-cloud-key' })
+    .values({ partnerId: partner.id })
     .returning({ id: unifiIntegrations.id });
 
   const [mapping] = await db
@@ -95,6 +95,10 @@ function collectedFor(mappingId: string, devices: unknown[]): CollectedSync {
   return {
     hostsSeen: 1,
     byMapping: new Map([[mappingId, { mappingId, devices: devices as any, metrics: null }]]),
+    keyResults: [],
+    uncertainHostIds: new Set(),
+    protectedDeviceIds: new Set(),
+    allKeysSucceeded: true,
   };
 }
 

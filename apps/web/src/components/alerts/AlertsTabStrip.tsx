@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const TABS = [
   { href: '/alerts', labelKey: 'alerts' },
@@ -56,18 +57,19 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
   // clipping.
   return (
     <nav
-      className="flex gap-1 overflow-x-auto border-b text-sm"
+      className="relative flex gap-1 overflow-x-auto border-b text-sm"
       aria-label={t('alertsTabStrip.alertsSections')}
     >
       {TABS.map((tab) => {
         const isActive = tab.href === activeHref;
-        const isDisabled = tab.href === '/alerts/correlations' && alertCorrelationDisabled;
+        const isCorrelations = tab.href === '/alerts/correlations';
+        const isDisabled = isCorrelations && alertCorrelationDisabled;
         if (isDisabled) {
           return (
             <span
               key={tab.href}
               className={
-                'inline-flex h-10 shrink-0 cursor-not-allowed items-center whitespace-nowrap px-4 -mb-px border-b-2 text-muted-foreground opacity-70 ' +
+                'inline-flex h-10 shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap px-4 -mb-px border-b-2 text-muted-foreground opacity-70 ' +
                 (isActive ? 'border-muted-foreground/40 font-semibold' : 'border-transparent')
               }
               aria-current={isActive ? 'page' : undefined}
@@ -75,6 +77,8 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
               title={t('alertsTabStrip.alertCorrelationIsDisabledForThisOrganization')}
             >
               {t('alertsTabStrip.correlationsDisabled')}
+              {' '}
+              <MaturityBadge feature="alert_correlations" variant="tag" />
             </span>
           );
         }
@@ -84,7 +88,7 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
             href={tab.href}
             data-testid={`alerts-tab-${tab.labelKey}`}
             className={
-              'inline-flex h-10 shrink-0 items-center whitespace-nowrap px-4 -mb-px border-b-2 transition ' +
+              'inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap px-4 -mb-px border-b-2 transition ' +
               (isActive
                 ? 'border-primary font-semibold text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/40')
@@ -92,6 +96,12 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
             aria-current={isActive ? 'page' : undefined}
           >
             {t(/* i18n-dynamic */ `alertsTabStrip.tabs.${tab.labelKey}`)}
+            {isCorrelations && (
+              <>
+                {' '}
+                <MaturityBadge feature="alert_correlations" variant="tag" />
+              </>
+            )}
           </a>
         );
       })}

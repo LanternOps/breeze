@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -225,16 +226,20 @@ func TestWriteProviderRateLimitBacksOffExponentially(t *testing.T) {
 }
 
 func TestWriteProviderLongThrottleEndsTheSession(t *testing.T) {
-	noSleep(t)
+	// The budget is wall-clock time, so each backoff must move the clock.
+	clock := &fakeClock{now: time.Now()}
+	orig := retrySleep
+	retrySleep = func(ctx context.Context, d time.Duration) error { clock.Advance(d); return ctx.Err() }
+	t.Cleanup(func() { retrySleep = orig })
 	b := newFakeWriteBackend(t)
 	b.set(func(b *fakeWriteBackend) { b.controlHook = rateLimited(-1, "60") })
-	p := newTestWriteProvider(t, b, Options{})
+	p := newTestWriteProvider(t, b, Options{Now: clock.Now})
 	src := writeTempData(t, []byte("x"))
 	var err error
 	for i := 0; i < 10 && !errors.Is(err, ErrSessionUnavailable); i++ {
 		_, err = p.UploadWithDigest(context.Background(), src, objKey("files/a"))
 	}
-	if !errors.Is(err, ErrSessionUnavailable) {
+	if !errors.Is(err, ErrSessionUnavailable) || !strings.Contains(err.Error(), "kept rate limiting this session") {
 		t.Fatalf("a throttle that never ends did not end the session: %v", err)
 	}
 	before := len(b.callsFor("objects:resolve"))

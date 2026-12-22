@@ -42,6 +42,7 @@ const LEAVES = {
     complexity: true,
     expirationDays: true,
     requireMfa: true,
+    allowIdpStepUp: true,
     allowedMethods: { totp: true, sms: true },
     sessionTimeout: true,
     maxSessions: true,
@@ -87,6 +88,7 @@ const LEAVES = {
   } satisfies LeafMap<Omit<InheritableDefaultSettings, 'deviceGroup'>>,
   branding: {
     logoUrl: true,
+    trayIconUrl: true,
     primaryColor: true,
     secondaryColor: true,
     theme: true,
@@ -118,6 +120,12 @@ const LEAVES = {
   networkProxy: {
     dedicatedTunnelOrigin: true,
   } satisfies LeafMap<PartnerNetworkProxySettings>,
+  // Only the contact fields a device shows are catalogued (the company's own
+  // name, phone, email and website are not settings that resolve anywhere).
+  contact: {
+    supportPhone: true,
+    supportEmail: true,
+  } satisfies LeafMap<Pick<NonNullable<PartnerSettings['contact']>, 'supportPhone' | 'supportEmail'>>,
   // Regional fields sit on PartnerSettings itself, so their paths have no prefix.
   regional: {
     timezone: true,
@@ -149,6 +157,18 @@ describe('partner settings catalog', () => {
     expect([...covered].sort()).toEqual([...ALL_LEAF_PATHS].sort());
   });
 
+  it('places device support contact on the Company tab', () => {
+    for (const id of ['contact.supportPhone', 'contact.supportEmail']) {
+      expect(CATALOG_BY_ID[id]).toMatchObject({ tab: 'company', kind: 'partnerOnly' });
+    }
+  });
+
+  it('places the Assist tray icon in partner Branding', () => {
+    expect(CATALOG_BY_ID['branding.trayIconUrl']).toMatchObject({
+      tab: 'branding', kind: 'partnerOnly', projection: { kind: 'presence' }, orgSettingsHash: null,
+    });
+  });
+
   it('ids are unique and stable', () => {
     const ids = PARTNER_SETTINGS_CATALOG.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -159,10 +179,13 @@ describe('partner settings catalog', () => {
         "regional.timeFormat",
         "regional.language",
         "regional.businessHours",
+        "contact.supportPhone",
+        "contact.supportEmail",
         "security.minLength",
         "security.complexity",
         "security.expirationDays",
         "security.requireMfa",
+        "security.allowIdpStepUp",
         "security.allowedMethods",
         "security.sessionTimeout",
         "security.maxSessions",
@@ -194,6 +217,7 @@ describe('partner settings catalog', () => {
         "defaults.defaultEnrollmentDeviceCount",
         "defaults.maxEnrollmentLinkTtlMinutes",
         "branding.logoUrl",
+        "branding.trayIconUrl",
         "branding.primaryColor",
         "branding.secondaryColor",
         "branding.theme",

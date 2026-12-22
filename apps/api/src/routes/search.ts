@@ -4,13 +4,19 @@ import { z } from 'zod';
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
-import { alerts, devices, organizations, scripts } from '../db/schema';
+import { alerts, devices, organizations, scripts, sites, tickets, ticketStatuses } from '../db/schema';
 import { authMiddleware, type AuthContext } from '../middleware/auth';
 import { alertSiteScopeCondition } from './alerts/helpers';
+import { ticketNumberTerm, ticketSearchCondition, ticketSourceNumberMatch } from '../services/ticketSearch';
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { buildScopeConditions, SCOPE_MISSING, ticketListReachConditions } from './tickets/siteScope';
+import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 
 const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
+  // Caps the record categories (devices, sites, scripts, alerts) together.
+  // Organizations (#14527) and tickets (#12752) are added beside them, each at
+  // most one category's share.
   limit: z.coerce.number().int().min(1).max(50).optional(),
   // Hard narrowing to one org: the palette's "This customer only" toggle.
   // It can never widen past the caller's access (#9612).
@@ -36,9 +42,13 @@ function preferFirst(preferOrgId: string | undefined, matches: (orgId: string) =
  * than LIKE so `%` / `_` in the query are not wildcards here.
  */
 function matchRank(q: string, columns: PgColumn[]): SQL {
-  const needle = sql`lower(${q})`;
-  const exact = sql.join(columns.map((col) => sql`lower(${col}) = ${needle}`), sql` OR `);
-  const prefix = sql.join(columns.map((col) => sql`starts_with(lower(${col}), ${needle})`), sql` OR `);
+  return rankMatches(columns.map((column) => ({ column, q })));
+}
+
+/** {@link matchRank} with a term per column, and other conditions that count as exact. */
+function rankMatches(terms: Array<{ column: PgColumn; q: string }>, alsoExact: SQL[] = []): SQL {
+  const exact = sql.join([...terms.map(({ column, q }) => sql`lower(${column}) = lower(${q})`), ...alsoExact], sql` OR `);
+  const prefix = sql.join(terms.map(({ column, q }) => sql`starts_with(lower(${column}), lower(${q}))`), sql` OR `);
   return sql`CASE WHEN ${exact} THEN 0 WHEN ${prefix} THEN 1 ELSE 2 END`;
 }
 
@@ -73,6 +83,73 @@ function deviceSearchResult(row: DeviceSearchRow): Record<string, unknown> {
   };
 }
 
+type TicketSearchRow = {
+  id: string;
+  orgId: string;
+  internalNumber: string | null;
+  ticketNumber: string;
+  subject: string;
+  status: string;
+  statusName: string | null;
+};
+
+function ticketSearchResult(row: TicketSearchRow) {
+  return {
+    id: row.id,
+    type: 'tickets',
+    orgId: row.orgId,
+    // The number the ticket list shows; a ticket without one has only the older code.
+    title: `${row.internalNumber ?? row.ticketNumber} · ${row.subject}`,
+    description: row.statusName ?? row.status,
+    href: `/tickets/${row.id}`
+  };
+}
+
+/**
+ * WHERE and rank for ticket results (#12752). The WHERE is what GET /tickets
+ * returns the caller without filters (every status); null when that list refuses
+ * the caller's context.
+ * `buildScopeConditions` is the list's own tenant condition and also pins the
+ * partner; `ticketListReachConditions` adds the deleted, organization, site and
+ * device limits. Both are shared, so search and the list cannot drift.
+ *
+ * The rank follows the match: the two numbers ignore one leading `#`, the
+ * subject keeps it, and a whole imported source number is an exact match.
+ */
+function ticketMatch(
+  auth: AuthContext,
+  q: string,
+  selectedOrgId: string | undefined,
+  selectedOrgCondition: SQL | undefined,
+): { where: SQL; rank: SQL } | null {
+  if (auth.scope === 'organization' && !auth.orgId) return null;
+  const tenant = buildScopeConditions(auth);
+  if (tenant === SCOPE_MISSING) return null;
+  const listOrgIds = auth.scope === 'organization'
+    ? [auth.orgId as string]
+    : auth.scope === 'partner' ? (auth.accessibleOrgIds ?? []) : null;
+  // The selected organization already passed canAccessOrg.
+  const visibleOrgIds = selectedOrgId ? [selectedOrgId] : listOrgIds;
+  const where = and(
+    ...tenant,
+    ...ticketListReachConditions(auth),
+    selectedOrgCondition,
+    isNull(tickets.mergedIntoTicketId),
+    ticketSearchCondition(q, visibleOrgIds),
+  )!;
+  // A lone `#` stays literal, or it would be a prefix of every number.
+  const number = ticketNumberTerm(q) || q;
+  const rank = rankMatches(
+    [
+      { column: tickets.internalNumber, q: number },
+      { column: tickets.ticketNumber, q: number },
+      { column: tickets.subject, q },
+    ],
+    [ticketSourceNumberMatch(q, visibleOrgIds)],
+  );
+  return { where, rank };
+}
+
 export const searchRoutes = new Hono();
 
 searchRoutes.use('*', authMiddleware);
@@ -89,6 +166,11 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       return c.json({ error: 'Access denied to this organization' }, 403);
     }
   }
+  // One category's share of `limit`, split over the four record categories.
+  // Organizations (#14527) and tickets (#12752) each get the same share outside
+  // `limit`, so the four return exactly what they did before (five each on the
+  // palette's default request) and a full page of records never crowds out the
+  // organization or the ticket.
   const perCategoryLimit = Math.max(1, Math.min(8, Math.ceil(limit / 4)));
   const searchTerm = `%${q}%`;
   // Pass the token scope, as requirePermission does (#5733): the resolver's
@@ -108,6 +190,21 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   );
   const canReadAlerts = Boolean(
     userPerms && hasPermission(userPerms, PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action),
+  );
+  // The Sites list's own permission (#14526): without it, no site results.
+  const canReadSites = Boolean(
+    userPerms && hasPermission(userPerms, PERMISSIONS.SITES_READ.resource, PERMISSIONS.SITES_READ.action),
+  );
+  // Organizations (#14527) only for callers who can open the organization
+  // record: GET /orgs/organizations/:id is partner or system scope with
+  // organizations:read. An organization-scope caller gets none, and no error.
+  const searchOrganizations = (auth.scope === 'partner' || auth.scope === 'system') && Boolean(
+    userPerms && hasPermission(userPerms, PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
+  );
+
+  // The ticket list's own permission (#12752): without it, no ticket results.
+  const canReadTickets = Boolean(
+    userPerms && hasPermission(userPerms, PERMISSIONS.TICKETS_READ.resource, PERMISSIONS.TICKETS_READ.action),
   );
 
   // The caller's access condition, AND-ed with the selected org when one is
@@ -156,6 +253,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       ? inArray(devices.siteId, allowedSiteIds)
       : sql`false`
     : undefined;
+  // A site-restricted caller finds only the sites on their list; an empty list
+  // finds none, so the query is not run at all (searchSites below).
+  const searchSites = canReadSites && !(allowedSiteIds && allowedSiteIds.length === 0);
+  const siteAllowCondition = allowedSiteIds && allowedSiteIds.length > 0
+    ? inArray(sites.id, allowedSiteIds)
+    : undefined;
   // Alerts follow their OWNING site (a topology policy alert's topology site,
   // M3-D6), never only the origin device's — the shared alert predicate.
   const alertSiteCondition = alertSiteScopeCondition(allowedSiteIds);
@@ -196,6 +299,18 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     asc(sql`lower(${scripts.name})`),
     asc(scripts.id),
   ];
+  const siteOrder = [
+    ...preferFirst(preferOrgId, (orgId) => sql`${sites.orgId} = ${orgId}`),
+    asc(matchRank(q, [sites.name])),
+    asc(sql`lower(${sites.name})`),
+    asc(sites.id),
+  ];
+  const organizationOrder = [
+    ...preferFirst(preferOrgId, (orgId) => sql`${organizations.id} = ${orgId}`),
+    asc(matchRank(q, [organizations.name])),
+    asc(sql`lower(${organizations.name})`),
+    asc(organizations.id),
+  ];
   // Alerts are events: newest first is the useful order.
   const alertOrder = [
     ...preferFirst(preferOrgId, (orgId) => sql`${alerts.orgId} = ${orgId}`),
@@ -209,7 +324,31 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     deviceQuery,
   );
 
-  const [deviceRows, scriptRows, alertRows] = await Promise.all([
+  // Sites: the caller's organization condition (RLS on `sites` is org-axis
+  // only), the site allowlist (app-layer only, never enforced by RLS), and the
+  // hidden organizations' sites left out, as the Sites list does.
+  const siteWhereCondition = and(
+    orgConditionFor(sites.orgId),
+    siteAllowCondition,
+    notInHiddenOrgCondition(sites.orgId),
+    ilike(sites.name, searchTerm),
+  );
+
+  // Organizations: the caller's organization condition (a partner user limited
+  // to some organizations finds only those), without the hidden organizations
+  // or deleted ones, as the Organizations list.
+  const organizationWhereCondition = and(
+    orgConditionFor(organizations.id),
+    notHiddenOrgType(),
+    isNull(organizations.deletedAt),
+    ilike(organizations.name, searchTerm),
+  );
+
+  const ticketQuery = canReadTickets
+    ? ticketMatch(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
+    : null;
+
+  const [deviceRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
     canReadDevices
       ? db
           .select({
@@ -223,6 +362,14 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
+          .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    searchSites
+      ? db
+          .select({ id: sites.id, orgId: sites.orgId, title: sites.name })
+          .from(sites)
+          .where(siteWhereCondition)
+          .orderBy(...siteOrder)
           .limit(perCategoryLimit)
       : Promise.resolve([]),
     canReadScripts
@@ -265,11 +412,49 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .where(orgConditionFor(alerts.orgId) ? and(orgConditionFor(alerts.orgId) as never, alertQuery as never) : alertQuery)
           .orderBy(...alertOrder)
           .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    searchOrganizations
+      ? db
+          .select({ id: organizations.id, title: organizations.name })
+          .from(organizations)
+          .where(organizationWhereCondition)
+          .orderBy(...organizationOrder)
+          .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    ticketQuery
+      ? db
+          .select({
+            id: tickets.id,
+            orgId: tickets.orgId,
+            internalNumber: tickets.internalNumber,
+            ticketNumber: tickets.ticketNumber,
+            subject: tickets.subject,
+            status: tickets.status,
+            statusName: ticketStatuses.name
+          })
+          .from(tickets)
+          .leftJoin(ticketStatuses, eq(tickets.statusId, ticketStatuses.id))
+          .where(ticketQuery.where)
+          // Among equals the most recently updated ticket is the useful one.
+          .orderBy(
+            ...preferFirst(preferOrgId, (orgId) => sql`${tickets.orgId} = ${orgId}`),
+            asc(ticketQuery.rank),
+            desc(tickets.updatedAt),
+            asc(tickets.id),
+          )
+          .limit(perCategoryLimit)
       : Promise.resolve([])
   ]);
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
     ...deviceRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
+    ...siteRows.map((row) => ({
+      id: row.id,
+      type: 'sites',
+      orgId: row.orgId,
+      title: row.title,
+      href: `/settings/sites/${row.id}`
+    })),
     ...scriptRows.map((row) => ({
       id: row.id,
       type: 'scripts',
@@ -287,10 +472,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     }))
   ].slice(0, limit);
 
+  const ticketResults = ticketRows.map(ticketSearchResult);
+
   // Label every result with its customer (#11803). One lookup for the few ids
   // on this page, in the caller's own context, so RLS decides which names it
   // may read; a name it cannot read stays null rather than failing the search.
-  const orgIds = [...new Set(results.map((r) => r.orgId).filter((id): id is string => typeof id === 'string'))];
+  const orgIds = [...new Set([...results, ...ticketResults].map((r) => r.orgId).filter((id): id is string => typeof id === 'string'))];
   const orgNames = new Map<string, string>();
   if (orgIds.length > 0) {
     const orgRows = await db
@@ -300,7 +487,20 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     for (const row of orgRows) orgNames.set(row.id, row.name);
   }
 
+  const withOrgName = <T extends { orgId: string | null }>(r: T) =>
+    ({ ...r, orgName: r.orgId ? orgNames.get(r.orgId) ?? null : null });
+
   return c.json({
-    results: results.map((r) => ({ ...r, orgName: r.orgId ? orgNames.get(r.orgId) ?? null : null })),
+    results: [
+      ...results.map(withOrgName),
+      // The organization is its own label: no orgId, no orgName.
+      ...organizationRows.map((row) => ({
+        id: row.id,
+        type: 'organizations',
+        title: row.title,
+        href: `/organizations/${row.id}`
+      })),
+      ...ticketResults.map(withOrgName),
+    ],
   });
 });

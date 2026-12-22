@@ -100,6 +100,10 @@ describe('scheduleAbuseSignalsJobs', () => {
 });
 
 describe('abuse signals worker processor', () => {
+  beforeEach(() => {
+    process.env.ABUSE_SIGNALS_ENABLED = 'true';
+  });
+
   it('records a success metric scoped to the sweep job', async () => {
     vi.mocked(runAbuseSweep).mockResolvedValueOnce({ fired: 3, notified: 1 });
     const processor = getProcessor();
@@ -140,6 +144,44 @@ describe('abuse signals worker processor', () => {
     expect(recordAbuseSweepRun).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('some-other-job'));
     warnSpy.mockRestore();
+  });
+});
+
+describe('abuse signals worker processor when abuse signals are off', () => {
+  // The worker also runs for partner-trust jobs, so a sweep or digest job can
+  // reach it on a deployment where abuse signals are switched off.
+  it.each(['abuse-sweep', 'abuse-digest'])('does not run %s while abuse signals are off', async (name) => {
+    process.env.ABUSE_SIGNALS_ENABLED = 'false';
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const processor = getProcessor();
+
+    await expect(processor({ name })).resolves.toEqual({ skipped: 'abuse_signals_disabled' });
+    expect(runAbuseSweep).not.toHaveBeenCalled();
+    expect(runAbuseDigest).not.toHaveBeenCalled();
+    expect(recordAbuseSweepRun).not.toHaveBeenCalled();
+  });
+
+  it('leaves the shared repeat keys to the boot path and says how to remove them when off only by default', async () => {
+    delete process.env.ABUSE_SIGNALS_ENABLED;
+    delete process.env.IS_HOSTED;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const processor = getProcessor();
+
+    await expect(processor({ name: 'abuse-sweep' })).resolves.toEqual({ skipped: 'abuse_signals_disabled' });
+    // A processor cannot tell a key a previous boot left from one a healthy
+    // sibling replica just scheduled, so it never removes repeat keys.
+    expect(removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(getRepeatableJobs).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ABUSE_SIGNALS_ENABLED=false'));
+  });
+
+  it('still runs the sweep when abuse signals are on', async () => {
+    process.env.ABUSE_SIGNALS_ENABLED = 'true';
+    vi.mocked(runAbuseSweep).mockResolvedValueOnce({ fired: 0, notified: 0 });
+    const processor = getProcessor();
+
+    await expect(processor({ name: 'abuse-sweep' })).resolves.toEqual({ fired: 0, notified: 0 });
+    expect(runAbuseSweep).toHaveBeenCalledOnce();
   });
 });
 

@@ -187,7 +187,7 @@ describe('readOnly never leaks outside the allowlists (#3130)', () => {
   });
 
   it('Tier-3 execute_command types do not carry readOnly even when nominally reads', () => {
-    for (const commandType of ['event_logs_query', 'list_services', 'file_read']) {
+    for (const commandType of ['event_logs_query', 'file_read']) {
       const check = checkGuardrails('execute_command', { commandType });
       expect(check.tier, commandType).toBe(3);
       expect(check.readOnly, commandType).toBeUndefined();

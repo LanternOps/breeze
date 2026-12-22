@@ -136,6 +136,7 @@ export function buildAgentPreview(
       alertSeverities: input.triggers.alertSeverities,
       respectMaintenanceWindows: input.triggers.respectMaintenanceWindows,
       ticketAutonomousWrites: input.triggers.ticketAutonomousWrites,
+      ticketReplyMode: input.triggers.ticketReplyMode === 'review' ? 'review' : 'draft',
     },
     protectedResources: input.protectedResources,
     limits: input.limits,

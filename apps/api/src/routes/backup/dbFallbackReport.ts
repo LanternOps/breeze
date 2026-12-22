@@ -6,9 +6,14 @@ import { captureException } from '../../services/sentry';
  * the answer. Reports the SQLSTATE or error name, never the error itself: a Drizzle
  * query error serializes its bound parameters into the message.
  */
-export function reportBackupDbFallback(message: string, error: unknown): void {
+export function reportBackupDbFallback(message: string, error: unknown, jobId?: string): void {
   const { cause, code, name } = (error ?? {}) as { cause?: { code?: unknown }; code?: unknown; name?: unknown };
   const reason = String(cause?.code ?? code ?? name ?? 'unknown');
+  if (jobId) {
+    console.warn(`${message} (${reason}) Backup job ${jobId}.`);
+    captureException(new Error(`${message} (${reason})`), undefined, {backup_job_id: jobId});
+    return;
+  }
   console.warn(`${message} (${reason})`);
   captureException(new Error(`${message} (${reason})`));
 }

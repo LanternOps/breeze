@@ -28,6 +28,7 @@ import { invoiceAutopaySchedules, billingNoticeOutbox, invoices, invoiceLineDevi
 import { isPartnerOnlinePaymentAvailable, isPartnerOnlinePaymentAvailableOnCallerConnection } from './partnerStripe';
 import { getOrMintInvoiceLink, buildPublicInvoiceUrl } from './invoiceLinkToken';
 import { getEmailService, buildInvoiceTemplate } from './email';
+import { isEmailSendHeldError } from './emailDomains/heldSend';
 import { partnerEmailCustomFromSettings } from './emailTemplates/renderPartnerEmail';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { portalBase } from './portalUrl';
@@ -262,6 +263,14 @@ export function drawInvoicePdf(dto: CustomerInvoiceDocument, extras: InvoicePdfE
         doc.fillColor('#6b7280').fontSize(9).font(fonts.body.regular).text(model.terms.full.text, left, y, { width: contentWidth });
         y = doc.y + 8;
       }
+      // A refunded invoice is terminal: say so plainly (the PDF draws no status pill), no pay link.
+      if (dto.invoice.status === 'refunded') {
+        y = room(y + 10, 30);
+        doc.fillColor('#111827').fontSize(11).font(fonts.body.bold).text(labels.status.refunded.toUpperCase(), left, y);
+        y = doc.y + 2;
+        doc.fillColor('#4b5563').fontSize(10).font(fonts.body.regular).text(labels.pdf.refundedNotice, left, y, { width: contentWidth });
+        y = doc.y + 8;
+      }
       // Public view-and-pay link — the paper copy's route back to the online
       // invoice (the emailed CTA is the same url).
       if (extras.payOnlineUrl) {
@@ -476,7 +485,7 @@ export async function loadInvoiceForRender(invoiceId: string, partnerContext?: R
   // can see one sees the other; an org-scoped caller cannot, and keeps the system read.
   // Issued only: a draft never prints the pay-online line.
   // #9585: a caller that preloaded the partner context already holds the answer.
-  const onlinePaymentAvailable = invoice.status === 'draft'
+  const onlinePaymentAvailable = invoice.status === 'draft' || invoice.status === 'refunded'
     ? undefined
     : partnerContext
       ? partnerContext.onlinePaymentAvailable
@@ -559,7 +568,8 @@ export async function renderInvoicePdf(
   // transient fault must fail the render (retryable), not bake in a line-less copy.
   // #9454: the loader's caller-connection answer when it has one; the system-context
   // read (a second connection) only for a caller that could not see the partner row.
-  const payOnline = loaded.invoice.status !== 'draft'
+  // A refunded invoice is terminal and never payable again: no pay-online line either.
+  const payOnline = loaded.invoice.status !== 'draft' && loaded.invoice.status !== 'refunded'
     && (loaded.onlinePaymentAvailable ?? await isPartnerOnlinePaymentAvailable(loaded.invoice.partnerId));
   if (payOnline) {
     try {
@@ -833,6 +843,7 @@ async function deliverInvoiceEmail(
       // platform address (SPF/DKIM stays aligned), replies routed to the MSP's
       // billing inbox. Both values come from rows read above (spec §8.1).
       purpose: 'invoice.sent',
+      trigger: 'internal',
       partnerId: invoice.partnerId,
       partnerName: partner?.name ?? null,
       replyTo: partner?.billingEmail?.trim() || undefined,
@@ -842,7 +853,10 @@ async function deliverInvoiceEmail(
       attachments: pdf ? [{ filename: `${invoice.invoiceNumber ?? 'invoice'}.pdf`, content: pdf, contentType: 'application/pdf' }] : undefined,
     });
   } catch (err) {
-    if (!swallowThrow) throw err;
+    // A held send (#12249) definitely did not go out: rethrow it even on the
+    // re-send path, so the route answers with a 4xx and a retry time instead
+    // of the ambiguous send_failed.
+    if (!swallowThrow || isEmailSendHeldError(err)) throw err;
     console.error(`[invoicePdf] re-send email failed for invoice ${invoiceId}:`, err);
     return { emailed: false, reason: 'send_failed', recipients };
   }
@@ -882,6 +896,9 @@ export async function sendInvoiceEmail(
   // a paid copy for the customer's records goes through /resend instead.
   if (invoice.status === 'void') {
     throw new InvoiceServiceError('Cannot send a void invoice', 409, 'INVALID_STATE');
+  }
+  if (invoice.status === 'refunded') {
+    throw new InvoiceServiceError('Cannot send a refunded invoice', 409, 'INVALID_STATE');
   }
   if (invoice.status === 'paid') {
     throw new InvoiceServiceError('This invoice is already paid — use re-send to email a copy', 409, 'INVALID_STATE');
@@ -964,6 +981,9 @@ export async function resendInvoiceEmail(
   }
   if (invoice.status === 'void') {
     throw new InvoiceServiceError('Cannot re-send a void invoice', 409, 'INVALID_STATE');
+  }
+  if (invoice.status === 'refunded') {
+    throw new InvoiceServiceError('Cannot re-send a refunded invoice', 409, 'INVALID_STATE');
   }
   if (!invoice.invoiceNumber) {
     // An issued invoice always has a number (issueInvoice allocates one on the

@@ -108,7 +108,7 @@ function reportMintFailure(invoiceId: string, err: unknown): void {
 export async function resolveAcceptCheckoutUrl(
   res: { invoiceId: string; invoiceIssued: boolean; quote: { partnerId: string; orgId: string } },
   invoiceUrl: string | null,
-  client: { ip: string | null; userAgent: string | null },
+  client: { ip: string | null; userAgent: string | null; returnBindingHash?: string | null },
 ): Promise<string | null> {
   if (!res.invoiceIssued || invoiceUrl == null) return null;
   try {
@@ -125,7 +125,8 @@ export async function resolveAcceptCheckoutUrl(
       res.invoiceId,
       { userId: null, partnerId: null, accessibleOrgIds: [res.quote.orgId] },
       { ...publicInvoiceCheckoutUrls(), ip: client.ip, userAgent: client.userAgent },
-      { billingGate: false },
+      // The signing browser's return cookie: only it is handed the invoice link on return.
+      { billingGate: false, returnBindingHash: client.returnBindingHash ?? null },
     ))
     .then((link) => ({ url: link.url }), (err: unknown) => ({ err }));
 
