@@ -37,7 +37,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 | GET | `/backup/jobs/:id` | Get job details |
 | POST | `/backup/jobs/run/:deviceId` | Trigger manual backup. A `409` carries a `code`: `offline`, `already_running` or `seed_not_due` |
 | POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |
-| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices |
+| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices, and in `leftOut` every device that would not start, with its `reason` |
 | POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy. `notStarted` lists the devices that got no backup, or not all of theirs, each with a `reason` |
 
 ---
@@ -143,7 +143,7 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |
-| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `readFailed: true` means the list could not be read in full |
+| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `currentFailures=true` returns only failed and partial checks that no later passed check of the same device and type has replaced, with their number in `total`. `readFailed: true` means the list could not be read in full |
 | GET | `/backup/health` | Organization backup health summary (query: `refresh`) |
 | GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`). `readFailed: true` means the scores could not be read in full |
 
