@@ -122,8 +122,8 @@ describe('hang-up ends the session as the operator (#11931)', () => {
     // A page close listener makes Tauri hold every close until the page
     // destroys the window, which a hung page never does. The host member of
     // the same name only listens (host/tauriHost.test.ts guards that).
-    const listeners = [...source.matchAll(/(\w+)\.onCloseRequested\(/g)].map((m) => m[1]);
-    expect(listeners).toEqual(['host']);
+    expect(source.match(/\.onCloseRequested(\?\.)?\(/g)).toHaveLength(1);
+    expect(source).toContain('return host.onCloseRequested(');
   });
 
   it('every auth the viewer adopts is reported to the native close hook', () => {
