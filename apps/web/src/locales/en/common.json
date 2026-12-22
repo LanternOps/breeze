@@ -312,14 +312,15 @@
     "refresh": "Refresh dashboard",
     "stats": {
       "totalDevices": "Total Devices",
-      "warnings": "Warnings",
       "critical": "Critical",
       "openTickets": "Open tickets",
       "unassignedCount": "{{count}} unassigned",
       "unassignedCount_one": "{{count}} unassigned",
       "unassignedCount_other": "{{count}} unassigned",
       "patchCompliance": "Patch compliance",
-      "loadFailed": "Couldn't load"
+      "loadFailed": "Couldn't load",
+      "high": "High",
+      "medium": "Medium"
     },
     "emptyDevices": {
       "title": "No devices enrolled yet",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "No devices reporting yet",
       "noDevicesHint": "Alerts will appear once a device is enrolled.",
       "noActiveAlerts": "No active alerts",
-      "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed."
+      "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed.",
+      "shownOfTotal": "{{shown}} of {{total}}"
     },
     "customizer": {
       "title": "Dashboard Customizer",
@@ -3236,5 +3238,18 @@
       "unknown": "Unknown",
       "none": "None"
     }
+  },
+  "recordPage": {
+    "moreActions": "More actions",
+    "tabsLabel": "Sections of this record",
+    "scopeLine": "The header shows {{currentOrg}}; this page shows {{orgName}}",
+    "scopeLineAll": "The header shows all organizations; this page shows {{orgName}}",
+    "refreshFailed": "This page could not be refreshed. It shows what was loaded before.",
+    "confirm": {
+      "message": "{{name}}: this cannot be undone.",
+      "gone": "{{action}} is no longer available for {{name}}.",
+      "blocked": "{{action}} did not run: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

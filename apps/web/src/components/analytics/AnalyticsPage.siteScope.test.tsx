@@ -71,7 +71,7 @@ const routeFetch = (trendsResponse: () => Response) => {
       return jsonResponse({ data: [{ name: 'Windows 11', value: 7 }] });
     }
     if (url.startsWith('/alerts/summary')) {
-      return jsonResponse({ data: { bySeverity: { critical: 1, high: 2, medium: 0, low: 0 } } });
+      return jsonResponse({ data: { openBySeverity: { critical: 1, high: 2, medium: 0, low: 0 } } });
     }
     return jsonResponse({});
   });

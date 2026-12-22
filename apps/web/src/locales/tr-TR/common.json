@@ -312,14 +312,15 @@
     "refresh": "Kontrol panelini yenile",
     "stats": {
       "totalDevices": "Toplam Cihaz Sayısı",
-      "warnings": "Uyarılar",
       "critical": "Kritik",
       "openTickets": "Açık biletler",
       "unassignedCount": "{{count}} atanmamış",
       "unassignedCount_one": "{{count}} atanmamış",
       "unassignedCount_other": "{{count}} atanmamış",
       "patchCompliance": "Yama uyumluluğu",
-      "loadFailed": "Yüklenemedi"
+      "loadFailed": "Yüklenemedi",
+      "high": "Yüksek",
+      "medium": "Orta"
     },
     "emptyDevices": {
       "title": "Henüz kayıtlı cihaz yok",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Henüz veri gönderen cihaz yok",
       "noDevicesHint": "Bir cihaz kaydedildiğinde uyarılar burada görünecek.",
       "noActiveAlerts": "Etkin uyarı yok",
-      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor."
+      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor.",
+      "shownOfTotal": "{{shown}} / {{total}}"
     },
     "customizer": {
       "title": "Kontrol Paneli Özelleştirici",
@@ -3236,5 +3238,18 @@
       "unknown": "Bilinmiyor",
       "none": "Yok"
     }
+  },
+  "recordPage": {
+    "moreActions": "Diğer işlemler",
+    "tabsLabel": "Bu kaydın bölümleri",
+    "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
+    "confirm": {
+      "message": "{{name}}: Bu işlem geri alınamaz.",
+      "gone": "{{action}} artık {{name}} için kullanılamıyor.",
+      "blocked": "{{action}} çalıştırılmadı: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

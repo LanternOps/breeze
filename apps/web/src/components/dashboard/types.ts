@@ -17,7 +17,10 @@ export interface DeviceStats {
 
 /** GET /alerts/summary — apps/api/src/routes/alerts/alerts.ts */
 export interface AlertsSummary {
+  /** Active alerts only. The dashboard counts `openBySeverity`. */
   bySeverity: { critical: number; high: number; medium: number; low: number; info: number };
+  /** Active and acknowledged alerts. */
+  openBySeverity: { critical: number; high: number; medium: number; low: number; info: number };
   byStatus: { active: number; acknowledged: number; resolved: number; suppressed: number; dismissed: number };
   total: number;
 }
@@ -35,6 +38,12 @@ export interface AlertRow extends AlertSubjectFields {
   orgName?: string | null;
   createdAt: string;
   triggeredAt?: string | null;
+}
+
+/** The newest open alerts, and how many there are in all (`pagination.total`; null when not sent). */
+export interface AlertsFeedData {
+  rows: AlertRow[];
+  total: number | null;
 }
 
 /** GET /tickets/stats — apps/api/src/routes/tickets/tickets.ts */
