@@ -150,11 +150,11 @@ describe('createTauriHost (#12355)', () => {
   });
 });
 
-describe('onCloseRequested', () => {
+describe('onWindowClosing', () => {
   it('subscribes to session-window-closing and the unsubscribe stops it', async () => {
     const { host, listeners, unlisten } = setup();
     const handler = vi.fn(async () => {});
-    const stop = host.onCloseRequested(handler);
+    const stop = host.onWindowClosing(handler);
     expect(listeners.map((l) => l.event)).toEqual(['session-window-closing']);
     await flush();
     listeners[0].cb();
@@ -166,7 +166,7 @@ describe('onCloseRequested', () => {
 
   it('an unsubscribe before the subscription is ready still stops it', async () => {
     const { host, unlisten } = setup();
-    host.onCloseRequested(async () => {})();
+    host.onWindowClosing(async () => {})();
     expect(unlisten).not.toHaveBeenCalled();
     await flush();
     expect(unlisten).toHaveBeenCalledTimes(1);
@@ -176,7 +176,7 @@ describe('onCloseRequested', () => {
     const { host, listen } = setup();
     const err = new Error('no ipc');
     listen.mockRejectedValue(err);
-    const stop = host.onCloseRequested(async () => {});
+    const stop = host.onWindowClosing(async () => {});
     await flush();
     expect(warn.mock.calls).toEqual([['Could not listen for the window closing:', err]]);
     expect(stop).not.toThrow();

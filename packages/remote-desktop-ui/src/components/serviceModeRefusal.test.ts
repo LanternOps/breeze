@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { isServiceModeRefusal, serviceModeRefusalMessage } from '@breeze/remote-desktop-ui';
+import { isServiceModeRefusal, serviceModeRefusalMessage } from '../serviceModeRefusal';
 // apps/viewer has no React harness (see DesktopViewer.capsLock.test.ts), so the
 // wiring is guarded over the source text.
-import source from '../components/DesktopViewer.tsx?raw';
+import source from './DesktopViewer.tsx?raw';
 
 describe('DesktopViewer wiring', () => {
   it('maps the WebSocket transport error through the service-mode refusal helpers', () => {

@@ -1242,6 +1242,35 @@ describe('ObjectList: arranged rows (#14460)', () => {
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
   });
 
+  it('with hiddenMatchingNote, the "all matching" offer and the bar name the rows left out; "select page" still takes only the drawn (#14316)', async () => {
+    const { source, calls } = serverSource();
+    const note = (count: number) => `${count} out of view`;
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']), hiddenMatchingNote: note });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('49 selected');
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+    expect(screen.getByTestId('fruit-list-page-selected')).toHaveTextContent('All 49 on this page are selected.');
+    expect(screen.getByTestId('fruit-list-matching-note')).toHaveTextContent('1 out of view');
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+    expect(screen.getByTestId('fruit-list-bulk-note')).toHaveTextContent('1 out of view');
+    // Drawn again, the row is in the set and in view: nothing to name.
+    rerender(<ObjectList {...props} arrangeRows={nest()} />);
+    expect(screen.getByTestId('fruit-list-table-select-f1')).toBeChecked();
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+  });
+
+  it('without hiddenMatchingNote, the offer and the bar say nothing of the rows left out', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.queryByTestId('fruit-list-matching-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+  });
+
   it('an "all matching" selection keeps the rows the page stops drawing', async () => {
     const { source, calls } = serverSource();
     const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });
