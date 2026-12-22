@@ -12,8 +12,8 @@ import '../../lib/i18n';
  * #6382: the execute route answers a refusal as a bare machine token
  * (`{ error: 'no_restorable_snapshot' }`). Executing a recovery plan is the
  * highest-stakes button on this page, so every refusal it can raise gets a
- * sentence naming the missing prerequisite instead of the token. Unmapped
- * codes fall through to runAction's own message.
+ * sentence naming the missing prerequisite instead of the token. A token
+ * without one follows the general message; a written message is shown as it is.
  */
 const EXECUTE_ERROR_KEYS: Record<string, string> = {
   no_restorable_snapshot: 'dRDashboard.executeErrorNoRestorableSnapshot',
@@ -24,6 +24,10 @@ const EXECUTE_ERROR_KEYS: Record<string, string> = {
   resource_not_found: 'dRDashboard.executeErrorResourceNotFound',
   backup_write_required: 'dRDashboard.executeErrorBackupWriteRequired',
   step_type_unavailable: 'dRDashboard.executeErrorStepTypeUnavailable',
+  dr_plan_execution_in_progress: 'dRDashboard.executeErrorInProgress',
+  plan_archived: 'dRDashboard.archivedCannotExecute',
+  plan_not_found: 'dRDashboard.executeErrorPlanNotFound',
+  site_access_denied: 'dRDashboard.executeErrorSiteAccess',
 };
 
 const EXECUTION_TYPES = [
@@ -69,7 +73,8 @@ export function DRExecuteDialog({ plan, deviceCount, onClose, onStarted }: DRExe
         errorFallback: t('dRDashboard.executeErrorFallback'),
         friendly: (code) => {
           const key = EXECUTE_ERROR_KEYS[code];
-          return key ? t(/* i18n-dynamic */ key) : undefined;
+          if (key) return t(/* i18n-dynamic */ key);
+          return /^[a-z]+(_[a-z]+)+$/.test(code) ? `${t('dRDashboard.executeErrorFallback')} (${code})` : undefined;
         },
       });
       onStarted(payload?.data?.id ?? payload?.id ?? null);

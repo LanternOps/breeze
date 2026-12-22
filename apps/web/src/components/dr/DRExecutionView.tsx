@@ -17,13 +17,13 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, StateRegion, type LoadError } from '../shared/states';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { navigateTo } from '@/lib/navigation';
 import { useTranslation } from 'react-i18next';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
-import { LoadFailed } from './LoadFailed';
 import { executionProgress, isActiveExecution, type ExecutionGroup, type ProgressStatus } from './drExecutionProgress';
 import '../../lib/i18n';
 
@@ -146,9 +146,9 @@ export default function DRExecutionView({
   // Only ever the execution that was asked for: one read earlier is not shown
   // in its place while the next one is still being read.
   const execution = loaded && loaded.id === executionId ? loaded : null;
-  // The execution whose last read failed.
-  const [failedReadId, setFailedReadId] = useState<string | null>(null);
-  const readFailed = !!executionId && failedReadId === executionId;
+  // Why the last read failed, with the execution it was for.
+  const [failedRead, setFailedRead] = useState<{ executionId: string; error: LoadError } | null>(null);
+  const readError = failedRead && failedRead.executionId === executionId ? failedRead.error : null;
   const [aborting, setAborting] = useState(false);
   const [confirmAbort, setConfirmAbort] = useState(false);
   // The recovery the operator was asked about, with the device it belongs to.
@@ -190,28 +190,29 @@ export default function DRExecutionView({
     const isCurrent = () => wantedId.current === executionId && read > reads.current.applied;
     try {
       const response = await fetchWithAuth(`/dr/executions/${executionId}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const payload = await response.json();
       const record = (payload?.data ?? payload) as ExecutionRecord;
       if (!isCurrent()) return;
       reads.current.applied = read;
       setLoaded(record);
-      setFailedReadId(null);
-    } catch {
+      setFailedRead(null);
+    } catch (err) {
       if (!isCurrent()) return;
       reads.current.applied = read;
-      setFailedReadId(executionId);
+      const reason = loadErrorFromThrown(err);
+      setFailedRead(reason && { executionId, error: reason });
     }
   }, [executionId]);
 
   const retryRead = () => {
-    if (!execution) setFailedReadId(null); // back to the spinner
+    if (!execution) setFailedRead(null); // back to the spinner
     void fetchExecution();
   };
 
   useEffect(() => {
     if (!open || !executionId) return;
-    setFailedReadId(null);
+    setFailedRead(null);
     setActionError(undefined);
     setConfirmCancel(null);
     void fetchExecution();
@@ -270,6 +271,7 @@ export default function DRExecutionView({
 
   const handleReissueCode = useCallback(
     async (recoveryId: string) => {
+      setActionError(undefined);
       setRecoveryBusy((current) => ({ ...current, [recoveryId]: 'reissue' }));
       try {
         const outcome = await runWithSecondFactor((secondFactorGrant) => runAction<string>({
@@ -307,6 +309,7 @@ export default function DRExecutionView({
 
   const handleCancelRecovery = useCallback(
     async (recoveryId: string) => {
+      setActionError(undefined);
       setRecoveryBusy((current) => ({ ...current, [recoveryId]: 'cancel' }));
       try {
         await runAction({
@@ -379,7 +382,7 @@ export default function DRExecutionView({
           </button>
         </div>
 
-        <div className="space-y-5 overflow-y-auto p-6">
+        <StateRegion label={t('dRExecutionView.executionTracker')} className="space-y-5 overflow-y-auto p-6">
           {error && (
             <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
@@ -392,19 +395,19 @@ export default function DRExecutionView({
             </div>
           ) : null}
 
-          {!execution && !readFailed && executionId ? (
+          {!execution && !readError && executionId ? (
             <div className="py-12 text-center">
               <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
               <p className="mt-3 text-sm text-muted-foreground">{t('dRExecutionView.loadingExecutionData')}</p>
             </div>
           ) : execution ? (
             <>
-              {readFailed ? (
-                <LoadFailed
-                  variant="notice"
+              {readError ? (
+                <ErrorState
                   testId="dr-execution-stale"
-                  message={t('dRExecutionView.refreshFailed')}
-                  onRetry={retryRead}
+                  title={t('dRExecutionView.refreshFailed')}
+                  message={readError.message}
+                  onRetry={readError.retryable ? retryRead : undefined}
                 />
               ) : null}
               <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -628,10 +631,15 @@ export default function DRExecutionView({
                 })}
               </section>
             </>
-          ) : (
-            <LoadFailed testId="dr-execution-load-failed" message={t('dRExecutionView.loadFailed')} onRetry={retryRead} />
-          )}
-        </div>
+          ) : readError ? (
+            <ErrorState
+              testId="dr-execution-load-failed"
+              title={t('dRExecutionView.loadFailed')}
+              message={readError.message}
+              onRetry={readError.retryable ? retryRead : undefined}
+            />
+          ) : null}
+        </StateRegion>
       </Dialog>
 
       <ConfirmDialog

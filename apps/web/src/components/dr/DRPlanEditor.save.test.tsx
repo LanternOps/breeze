@@ -192,6 +192,44 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
     expect(removed).toEqual(['group-3', 'group-2', 'group-2']);
   });
 
+  it('counts a group that is already gone as removed', async () => {
+    serve({
+      '/dr/plans/plan-1': () => json({ data: plan([group(1), group(2)]) }),
+      '/dr/plans/plan-1/groups/group-1': () => json({ data: group(1) }),
+      '/dr/plans/plan-1/groups/group-2': () => json({ error: 'Group not found' }, 404),
+    });
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} />);
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2));
+    fireEvent.click(within(screen.getAllByRole('article')[1]!).getByRole('button', { name: /remove/i }));
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('cannot be closed while it is being saved', async () => {
+    let answer!: (response: Response) => void;
+    serve({
+      '/dr/plans/plan-1': (method) =>
+        (method === 'GET' ? json({ data: plan() }) : new Promise<Response>((resolve) => { answer = resolve; })),
+      '/dr/plans/plan-1/groups/group-1': () => json({ data: group(1) }),
+    });
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId="plan-1" onClose={onClose} onSaved={onSaved} />);
+    await screen.findByDisplayValue('Plan A');
+    await save();
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    answer(json({ data: plan() }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('clears an emptied description, target, dependency and duration', async () => {
     const writes = serve({
       '/dr/plans/plan-1': () => json({ data: plan([group(1), group(2, { dependsOnGroupId: 'group-1' })]) }),

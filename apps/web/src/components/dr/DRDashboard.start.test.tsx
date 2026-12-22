@@ -123,6 +123,17 @@ describe('a refused start (#14917 F18)', () => {
     fireEvent.click(row('Head office p-1').getByRole('button', { name: 'Execute' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it.each([
+    ['dr_plan_execution_in_progress', /already has an execution under way/],
+    ['site_access_denied', /cannot reach every device/],
+    ['some_new_code', /Failed to start execution\. \(some_new_code\)/],
+  ])('is a sentence, not a bare code (%s)', async (code, sentence) => {
+    answerExecute = () => json({ error: code }, 409);
+    await openLaunch();
+    fireEvent.click(screen.getByRole('button', { name: 'Start execution' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+  });
 });
 
 describe('an archived plan (#14917 F10)', () => {

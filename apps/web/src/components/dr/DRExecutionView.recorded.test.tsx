@@ -6,6 +6,7 @@ import DRExecutionView from './DRExecutionView';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: {}, phoneConfigured: false } })),
 }));
@@ -59,7 +60,7 @@ describe('an execution shows what was recorded for it (#14917 F3)', () => {
       '/dr/executions/e-1': () => json({
         data: execution('e-1', {
           groups: [group('one'), group('two', 1)],
-          results: { groupResults: [{ groupId: 'one', status: 'completed', devices: [] }] },
+          results: { groupResults: [{ groupId: 'one', status: 'completed', devices: [{ id: 'd-1', status: 'on hold' }] }] },
         }),
       }),
     });

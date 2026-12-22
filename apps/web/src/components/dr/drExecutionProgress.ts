@@ -37,7 +37,8 @@ function storedStatus(value: unknown): StoredStatus | null {
   if (status.includes('complete') || status === 'passed') return 'completed';
   if (status.includes('fail') || status === 'aborted' || status === 'cancelled') return 'failed';
   if (status.includes('run') || status.includes('progress')) return 'running';
-  return 'pending';
+  // A status this page does not know is no result, not one that never began.
+  return status === 'pending' ? 'pending' : null;
 }
 
 function shownStatus(stored: StoredStatus | null, active: boolean): ProgressStatus {

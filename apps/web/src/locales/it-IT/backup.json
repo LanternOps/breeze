@@ -988,7 +988,11 @@
     "confirmStartAllDevices": "Il piano \"{{name}}\" comprende tutti i dispositivi dei suoi gruppi.",
     "confirmStartEffect": "Il passaggio di ripristino di ogni gruppo viene eseguito su questi dispositivi in uso e può sostituirne sistemi e dati. L'interruzione non annulla ciò che un dispositivo ha già ricevuto.",
     "typeNameToConfirm": "Digita \"{{name}}\" per confermare",
-    "archivedCannotExecute": "I piani archiviati non possono essere eseguiti."
+    "archivedCannotExecute": "I piani archiviati non possono essere eseguiti.",
+    "someGroupsUnread": "Impossibile leggere i gruppi di alcuni piani.",
+    "executeErrorInProgress": "Avvio non riuscito: per questo piano è già in corso una esecuzione. Attendi che termini oppure interrompila, poi riavvia.",
+    "executeErrorPlanNotFound": "Avvio non riuscito: questo piano non esiste più. Aggiorna la pagina.",
+    "executeErrorSiteAccess": "Avvio non riuscito: il tuo account non ha accesso a tutti i dispositivi di questo piano."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",

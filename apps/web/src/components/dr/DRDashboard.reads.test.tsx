@@ -76,14 +76,29 @@ describe('a read that failed is not an empty list (#14917 F7)', () => {
 });
 
 describe('the group count (#14917 F8)', () => {
-  it('is a number only for a plan whose groups were read', async () => {
+  it('is a number only for a plan whose groups were read, and can be read again', async () => {
     answers['/dr/plans'] = () => json({ data: [plan('p-1'), plan('p-2')] });
     render(<DRDashboard />);
-    await screen.findByText('Plan p-1');
     const count = (name: string) => within(screen.getByText(name).closest('tr')!).getByTestId('dr-plan-group-count');
+    const failed = await screen.findByTestId('dr-plan-groups-failed');
+    expect(failed).toHaveTextContent('The groups of some plans could not be read.');
     expect(count('Plan p-1')).toHaveTextContent('2');
     expect(count('Plan p-2')).toHaveTextContent('—');
-    expect(count('Plan p-2')).toHaveAttribute('title', 'The groups of this plan could not be read.');
+    expect(count('Plan p-2')).not.toHaveTextContent('0');
+
+    answers['/dr/plans/p-2'] = () => json({ data: { groups: [] } });
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(count('Plan p-2')).toHaveTextContent('0'));
+    expect(screen.queryByTestId('dr-plan-groups-failed')).toBeNull();
+  });
+
+  it('is not called unreadable while it is still being read', async () => {
+    answers['/dr/plans/p-1'] = () => new Promise<Response>(() => {});
+    answers['/dr/plans'] = () => json({ data: [plan('p-1')] });
+    render(<DRDashboard />);
+    await screen.findByText('Plan p-1');
+    expect(screen.queryByTestId('dr-plan-groups-failed')).toBeNull();
+    expect(screen.getByTestId('dr-plan-group-count')).not.toHaveTextContent('0');
   });
 });
 

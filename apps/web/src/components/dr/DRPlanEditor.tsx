@@ -22,8 +22,8 @@ import DRPlanGroupCard, {
   normalizeDRStepType,
   type DRGroupForm,
 } from './DRPlanGroupCard';
-import { LoadFailed } from './LoadFailed';
 import { useTranslation } from 'react-i18next';
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, StateRegion, type LoadError } from '../shared/states';
 import '../../lib/i18n';
 
 type DRPlanDetails = {
@@ -175,7 +175,7 @@ export default function DRPlanEditor({
   // Which plan the form holds. The form and Save exist only while it is the plan
   // being edited, so one plan's values are never shown or saved under another.
   const [formFor, setFormFor] = useState<string | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   // A fresh object per failure, so useScrollToError re-scrolls when the same
@@ -196,7 +196,7 @@ export default function DRPlanEditor({
 
   useEffect(() => {
     setFormFor(null);
-    setLoadFailed(false);
+    setLoadError(null);
     setError(undefined);
     if (!open) return;
     let cancelled = false;
@@ -216,7 +216,7 @@ export default function DRPlanEditor({
     const load = async () => {
       try {
         const planResponse = await fetchWithAuth(`/dr/plans/${planId}`);
-        if (!planResponse.ok) throw new Error(`Plan read failed with status ${planResponse.status}`);
+        if (!planResponse.ok) throw loadErrorFromStatus(planResponse.status, await planResponse.json().catch(() => null));
         const planPayload = await planResponse.json();
         const plan = (planPayload?.data ?? planPayload) as DRPlanDetails;
         // Without its groups the form would offer to save the plan without them.
@@ -232,8 +232,7 @@ export default function DRPlanEditor({
         setOriginalGroups(nextGroups);
         setFormFor(planId);
       } catch (err) {
-        console.error('[DRPlanEditor] could not load the recovery plan', err);
-        if (!cancelled) setLoadFailed(true);
+        if (!cancelled) setLoadError(loadErrorFromThrown(err));
       }
     };
 
@@ -453,10 +452,11 @@ export default function DRPlanEditor({
       for (const group of removedGroups.reverse()) {
         try {
           await runAction({
-            request: () =>
-              fetchWithAuth(`/dr/plans/${planId}/groups/${group.id}`, {
-                method: 'DELETE',
-              }),
+            request: async () => {
+              const response = await fetchWithAuth(`/dr/plans/${planId}/groups/${group.id}`, { method: 'DELETE' });
+              // Already gone, for one because the answer to an earlier try was lost.
+              return response.status === 404 ? new Response('{}', { status: 200 }) : response;
+            },
             errorFallback: `Failed to remove group "${group.name}"`,
           });
           removedIds.add(group.id!);
@@ -503,10 +503,16 @@ export default function DRPlanEditor({
     t,
   ]);
 
+  // A save goes on after the dialog is gone, and its outcome would then land on
+  // whichever plan is opened next.
+  const close = () => {
+    if (!saving) onClose();
+  };
+
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop
@@ -520,12 +526,18 @@ export default function DRPlanEditor({
           <p className="text-sm text-muted-foreground">
             {t('dRPlanEditor.defineRecoveryObjectivesSequenceGroupsAndAssignDevices')} </p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
+        <button
+          type="button"
+          onClick={close}
+          disabled={saving}
+          aria-label={t('common:actions.close')}
+          className="rounded-md p-1 hover:bg-muted disabled:opacity-50"
+        >
           <X className="h-4 w-4 text-muted-foreground" />
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
+      <StateRegion label={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'} className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
         {error && (
           <div
             ref={errorRef}
@@ -535,11 +547,12 @@ export default function DRPlanEditor({
           </div>
         )}
 
-        {loadFailed ? (
-          <LoadFailed
+        {loadError ? (
+          <ErrorState
             testId="dr-plan-load-failed"
-            message={t('dRPlanEditor.loadFailed')}
-            onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+            title={t('dRPlanEditor.loadFailed')}
+            message={loadError.message}
+            onRetry={loadError.retryable ? () => setLoadAttempt((attempt) => attempt + 1) : undefined}
           />
         ) : !formReady ? (
           <div className="py-12 text-center">
@@ -670,7 +683,7 @@ export default function DRPlanEditor({
             </section>
           </>
         )}
-      </div>
+      </StateRegion>
 
       <div className="flex shrink-0 items-center justify-between border-t px-6 py-4">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -684,7 +697,7 @@ export default function DRPlanEditor({
         <div className="flex gap-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={saving}
             className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >

@@ -988,7 +988,11 @@
     "confirmStartAllDevices": "\"{{name}}\" planı, gruplarındaki tüm cihazları kapsıyor.",
     "confirmStartEffect": "Her grubun geri yükleme adımı bu canlı cihazlarda çalışır ve sistemleriyle verilerini değiştirebilir. İptal etmek, bir cihazın önceden aldığı işlemleri geri almaz.",
     "typeNameToConfirm": "Onaylamak için \"{{name}}\" yazın",
-    "archivedCannotExecute": "Arşivlenmiş planlar yürütülemez."
+    "archivedCannotExecute": "Arşivlenmiş planlar yürütülemez.",
+    "someGroupsUnread": "Bazı planların grupları okunamadı.",
+    "executeErrorInProgress": "Başlatılamıyor: bu planın zaten devam eden bir çalıştırması var. Bitmesini bekleyin veya iptal edin, ardından yeniden başlatın.",
+    "executeErrorPlanNotFound": "Başlatılamıyor: bu plan artık yok. Sayfayı yenileyin.",
+    "executeErrorSiteAccess": "Başlatılamıyor: hesabınız bu plandaki tüm cihazlara erişemiyor."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",

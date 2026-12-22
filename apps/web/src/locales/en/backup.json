@@ -988,7 +988,11 @@
     "confirmStartAllDevices": "The plan \"{{name}}\" covers every device in its groups.",
     "confirmStartEffect": "The restore step of every group runs on these live devices and may replace their systems and data. Aborting does not undo what a device has already received.",
     "typeNameToConfirm": "Type \"{{name}}\" to confirm",
-    "archivedCannotExecute": "Archived plans cannot be executed."
+    "archivedCannotExecute": "Archived plans cannot be executed.",
+    "someGroupsUnread": "The groups of some plans could not be read.",
+    "executeErrorInProgress": "Cannot start: this plan already has an execution under way. Wait for it to finish, or abort it, then start again.",
+    "executeErrorPlanNotFound": "Cannot start: this plan no longer exists. Refresh the page.",
+    "executeErrorSiteAccess": "Cannot start: your account cannot reach every device in this plan."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",

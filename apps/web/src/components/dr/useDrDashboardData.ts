@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { asList } from '@/lib/asList';
 import { fetchWithAuth } from '../../stores/auth';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import {
   appendExecutions, EXECUTION_PAGE_SIZE, mergeRefreshed, refreshLimit, type ExecutionList,
 } from './drExecutionList';
@@ -30,13 +31,13 @@ export type DRExecution = {
 
 export type DRPlanSize = { groups: number; devices: number };
 
-/** `data` is null until a read succeeded; `failed` tells about the last read. */
-type ReadState<T> = { data: T | null; failed: boolean; readAt: string | null };
-const UNREAD = { data: null, failed: false, readAt: null };
+/** `data` is null until a read succeeded; `error` tells about the last read. */
+type ReadState<T> = { data: T | null; error: LoadError | null; readAt: string | null };
+const UNREAD = { data: null, error: null, readAt: null };
 
 async function readJson(url: string): Promise<any> {
   const response = await fetchWithAuth(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
   return response.json();
 }
 
@@ -56,8 +57,8 @@ function readExecutionList(payload: any): ExecutionList<DRExecution> {
 /** The reads of the Disaster Recovery page. None of them throws: each keeps its last data and says when it failed. */
 export function useDrDashboardData() {
   const [plans, setPlans] = useState<ReadState<DRPlan[]>>(UNREAD);
-  /** Only the plans whose groups could be read. */
-  const [planSizes, setPlanSizes] = useState<Record<string, DRPlanSize>>({});
+  /** Null for a plan whose groups could not be read, absent while they are read. */
+  const [planSizes, setPlanSizes] = useState<Record<string, DRPlanSize | null>>({});
   const [executions, setExecutions] = useState<ReadState<ExecutionList<DRExecution>>>(UNREAD);
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
@@ -74,21 +75,24 @@ export function useDrDashboardData() {
     let rows: DRPlan[];
     try {
       rows = asList(await readJson('/dr/plans')) as DRPlan[];
-    } catch {
+    } catch (err) {
       if (!supersedes()) return;
       planReads.current.applied = read;
-      setPlans((held) => ({ ...held, failed: true }));
+      const error = loadErrorFromThrown(err);
+      setPlans((held) => ({ ...held, error }));
       return;
     }
     if (!supersedes()) return;
     planReads.current.applied = read;
-    setPlans({ data: rows, failed: false, readAt: new Date().toISOString() });
+    setPlans({ data: rows, error: null, readAt: new Date().toISOString() });
 
-    const sizes = await Promise.allSettled(rows.map((plan) => readPlanSize(plan.id)));
-    if (planReads.current.applied !== read) return;
-    setPlanSizes(Object.fromEntries(
-      sizes.flatMap((size, index) => (size.status === 'fulfilled' ? [[rows[index]!.id, size.value]] : []))
-    ));
+    // Not awaited: the plans are shown while their groups are counted.
+    void Promise.allSettled(rows.map((plan) => readPlanSize(plan.id))).then((sizes) => {
+      if (planReads.current.applied !== read) return;
+      setPlanSizes(Object.fromEntries(
+        sizes.map((size, index) => [rows[index]!.id, size.status === 'fulfilled' ? size.value : null])
+      ));
+    });
   }, []);
 
   const fetchExecutions = useCallback(async () => {
@@ -98,11 +102,12 @@ export function useDrDashboardData() {
       const fresh = readExecutionList(await readJson(`/dr/executions?limit=${refreshLimit(heldRows.current)}`));
       if (!supersedes()) return;
       executionReads.current.applied = read;
-      setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh), failed: false, readAt: new Date().toISOString() }));
-    } catch {
+      setExecutions((held) => ({ data: mergeRefreshed(held.data, fresh), error: null, readAt: new Date().toISOString() }));
+    } catch (err) {
       if (!supersedes()) return;
       executionReads.current.applied = read;
-      setExecutions((held) => ({ ...held, failed: true }));
+      const error = loadErrorFromThrown(err);
+      setExecutions((held) => ({ ...held, error }));
     }
   }, []);
 

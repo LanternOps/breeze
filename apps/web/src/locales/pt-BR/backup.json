@@ -988,7 +988,11 @@
     "confirmStartAllDevices": "O plano \"{{name}}\" abrange todos os dispositivos dos seus grupos.",
     "confirmStartEffect": "A etapa de restauração de cada grupo é executada nesses dispositivos em uso e pode substituir seus sistemas e dados. Abortar não desfaz o que um dispositivo já recebeu.",
     "typeNameToConfirm": "Digite \"{{name}}\" para confirmar",
-    "archivedCannotExecute": "Planos arquivados não podem ser executados."
+    "archivedCannotExecute": "Planos arquivados não podem ser executados.",
+    "someGroupsUnread": "Não foi possível ler os grupos de alguns planos.",
+    "executeErrorInProgress": "Não é possível iniciar: este plano já tem uma execução em andamento. Aguarde o término ou aborte-a e inicie novamente.",
+    "executeErrorPlanNotFound": "Não é possível iniciar: este plano não existe mais. Atualize a página.",
+    "executeErrorSiteAccess": "Não é possível iniciar: sua conta não tem acesso a todos os dispositivos deste plano."
   },
   "dRExecutionView": {
     "executionDetails": "Detalhes da execução",
