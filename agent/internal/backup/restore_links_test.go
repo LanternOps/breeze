@@ -1,0 +1,128 @@
+package backup
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
+)
+
+const linkSnapshotID = "test-snap-links"
+
+// linkEntry is one manifest entry: content for a file, link for a symlink,
+// neither for a folder.
+type linkEntry struct{ path, content, link string }
+
+// writeLinkSnapshot stores a snapshot whose manifest lists entries in the
+// given order. Entry i keeps its content in the object files/<i>.gz.
+func writeLinkSnapshot(t *testing.T, entries []linkEntry, junctions []SnapshotJunction) *providers.LocalProvider {
+	t.Helper()
+	provider := privateTestLocalProvider(t, t.TempDir())
+	prefix := path.Join("snapshots", linkSnapshotID)
+	local := filepath.Join(t.TempDir(), "object")
+	snap := Snapshot{ID: linkSnapshotID, Timestamp: time.Now().UTC(), FormatVersion: manifestFormatFidelity, Junctions: junctions}
+	for i, e := range entries {
+		f := SnapshotFile{SourcePath: e.path, ModTime: time.Now().UTC(), LinkTarget: e.link}
+		switch {
+		case e.link != "":
+			f.Kind = KindSymlink
+		case e.content == "":
+			f.Kind, f.ModeBits = KindDir, uint32(os.ModeDir|0o755)
+		default:
+			f.BackupPath, f.Size = path.Join(prefix, "files", fmt.Sprintf("%d.gz", i)), int64(len(e.content))
+			if err := os.WriteFile(local, []byte(e.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := provider.Upload(local, f.BackupPath); err != nil {
+				t.Fatal(err)
+			}
+		}
+		snap.Files = append(snap.Files, f)
+	}
+	data, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.Upload(local, path.Join(prefix, "manifest.json")); err != nil {
+		t.Fatal(err)
+	}
+	return provider
+}
+
+// wantLinkNote checks the one note about links left out: its count, and
+// every given text.
+func wantLinkNote(t *testing.T, res *RestoreResult, count int, texts ...string) {
+	t.Helper()
+	var notes []string
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "link(s) not recreated: the backup also holds") {
+			notes = append(notes, w)
+		}
+	}
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], fmt.Sprintf("%d link(s)", count)) {
+		t.Fatalf("notes = %q, want one about %d link(s)", notes, count)
+	}
+	for _, text := range texts {
+		if !strings.Contains(notes[0], text) {
+			t.Fatalf("note %q does not contain %s", notes[0], text)
+		}
+	}
+}
+
+// Junctions live in their own manifest array and follow the same rule.
+func TestRestoreLinks_JunctionWithContentIsLeftOut(t *testing.T) {
+	provider := writeLinkSnapshot(t, []linkEntry{
+		{path: "/data/cur/a.txt", content: "a"},
+		{path: "/data/empty/dir"},
+	}, []SnapshotJunction{
+		{SourcePath: "/data/cur", Target: `C:\data\v1`},
+		{SourcePath: "/data/empty", Target: `C:\data\v1`},
+		{SourcePath: "/data/plain", Target: `C:\data\v1`},
+	})
+	calls := stubJunctionInstall(t, nil, nil)
+	target := t.TempDir()
+	res, err := RestoreFromSnapshot(provider, RestoreConfig{SnapshotID: linkSnapshotID, TargetPath: target, JunctionTargetsAsCaptured: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "completed" || res.FilesRestored != 3 || res.FilesFailed != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(*calls) != 1 || (*calls)[0].relative != filepath.Join("data", "plain") {
+		t.Fatalf("junctions installed = %+v", *calls)
+	}
+	wantLinkNote(t, res, 2, "/data/cur", "/data/empty")
+}
+
+// A restore without links builds no index, whatever its size.
+func TestRestoreLinks_NoIndexWithoutLinks(t *testing.T) {
+	scratch := t.TempDir()
+	spool := func(kind string, n int) *entrySpool {
+		s := &entrySpool{dir: scratch}
+		t.Cleanup(s.close)
+		for i := range n {
+			s.add(&SnapshotFile{SourcePath: fmt.Sprintf("/d/%d", i), Kind: kind})
+		}
+		return s
+	}
+	files, dirs := spool("", 3000), spool(KindDir, 10)
+	found, err := findLinksWithContent(context.Background(), scratch, files, spool(KindSymlink, 0), dirs, nil, nil)
+	if err != nil || found != nil {
+		t.Fatalf("index built without links: %v %v", found, err)
+	}
+	found, err = findLinksWithContent(context.Background(), scratch, files, spool(KindSymlink, 1), dirs, nil, nil)
+	if err != nil || found == nil {
+		t.Fatalf("no index with a link: %v %v", found, err)
+	}
+	found.close()
+}

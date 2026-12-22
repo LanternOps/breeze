@@ -455,6 +455,16 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		manifest.release() // nothing below reads it again
 	}
 
+	// A link whose content is restored too gives way to it (restore_links.go).
+	replacedLinks, err := findLinksWithContent(ctx, scratch, &contentFiles, &links, &dirs, junctions, activity)
+	if err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
+	}
+	defer replacedLinks.close()
+
 	// NTFS security descriptors (W06a): Windows only — see restore_sd.go.
 	// The restore privilege scope (SeRestore/SeTakeOwnership/SeSecurity) is
 	// held for this run only and released when it returns.
@@ -729,6 +739,16 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 					progressFn("restoring", int64(result.FilesRestored+result.FilesFailed), total, "Restoring links and directories")
 				}
 				displayPath := restoreSourcePath(entry)
+				if entry.Kind == KindSymlink {
+					left, err := replacedLinks.leftOut(targetBase, displayPath)
+					if err != nil {
+						return err
+					}
+					if left {
+						total--
+						continue
+					}
+				}
 				relativeEntry, relErr := restoreRelativePath(displayPath)
 				if relErr != nil {
 					if errors.Is(relErr, securefs.ErrInvalidWindowsName) {
@@ -844,6 +864,19 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		return result, nil
 	}
 	trimDetails()
+	kept := make([]SnapshotJunction, 0, len(junctions))
+	for _, j := range junctions {
+		left, err := replacedLinks.leftOut(targetBase, j.restorePath())
+		if err != nil {
+			return result, err
+		}
+		if left {
+			total--
+			continue
+		}
+		kept = append(kept, j)
+	}
+	junctions = kept
 	priorWarnings := len(result.Warnings)
 	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
 	// restoreJunctions puts its unsupported-junction summary last.
@@ -853,6 +886,10 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		summary := result.Warnings[last]
 		copy(result.Warnings[1:], result.Warnings[:last])
 		result.Warnings[0] = summary
+		warnings.protected++
+	}
+	if note := replacedLinks.note(); note != "" {
+		result.Warnings = append([]string{note}, result.Warnings...)
 		warnings.protected++
 	}
 	trimDetails()
