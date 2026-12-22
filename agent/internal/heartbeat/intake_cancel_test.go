@@ -1,6 +1,7 @@
 package heartbeat
 
 import (
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -158,4 +159,84 @@ func TestCancelClaimsNoOtherStop(t *testing.T) {
 			t.Errorf("%s: outcome %q", what, outcome)
 		}
 	}
+}
+
+// The agent gave the script up before. That is over with its re-send.
+func TestCancelStopsAReSendThatWaitsForItsRecord(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	p.executor = executor.New(nil)
+	script, runs := scriptThatLeavesATrace(t, "")
+	req := newRequest(script.Type, script.ID)
+	wantStates(t, api.ask(t, req), neverAccepted)
+
+	p.commandJournal.store.wait, p.commandJournal.store.recordWait = 100*time.Millisecond, 10*time.Minute
+	release := p.stall(t)
+	script.RedeliveryOf = req.RequestID
+	result := make(chan websocket.CommandResult, 1)
+	go func() { result <- p.deliver(script) }()
+	awaitCond(t, "the re-send to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
+	_, outcome := p.cancelScript(t, script.ID)
+	release()
+	res := <-result
+	if outcome != "terminated" || runs() != 0 {
+		t.Fatalf("cancel of a re-send that waits for its record: %q; the script then ran %d times, result %q cancelled=%v",
+			outcome, runs(), res.Status, res.Cancelled)
+	}
+}
+
+// A script whose result is stored has run, whatever still waits for a record.
+func TestCancelOfASecondDeliveryDoesNotDenyTheRun(t *testing.T) {
+	p, _ := startConnected(t)
+	p.executor = executor.New(nil)
+	script, _ := scriptThatLeavesATrace(t, "")
+	mustPut(t, p.resultOutbox, testResult(script.ID)) // it ran in an earlier process
+	p.commandJournal.store.patient()
+	release := p.stall(t)
+	result := make(chan websocket.CommandResult, 1)
+	go func() { result <- p.HandleCommand(script) }()
+	awaitCond(t, "the second delivery to wait", func() bool { return p.handled.waitingFor(script.ID) == 1 })
+	_, outcome := p.cancelScript(t, script.ID)
+	release()
+	res := <-result
+	if outcome == "terminated" {
+		t.Fatalf("cancel says %q, but the script had run: its result is %q, cancelled=%v", outcome, res.Status, res.Cancelled)
+	}
+}
+
+// A script is given up for a reconcile request, and cancelled, while its delivery
+// is on its way in. Whichever comes first, it does not run, and if the cancel says
+// that it was stopped, its result says so too.
+func TestCancelMeetsAScriptThatIsGivenUp(t *testing.T) {
+	p, _ := startConnected(t)
+	p.executor = executor.New(nil)
+	stopped := 0
+	for range 200 {
+		script, runs := scriptThatLeavesATrace(t, p.commandJournal.Session())
+		waits, goOn := make(chan struct{}), make(chan struct{})
+		p.store.hook(func(call, id string) error {
+			if call == "Intake" && id == script.ID {
+				close(waits)
+				<-goOn
+			}
+			return nil
+		}, nil)
+		result := make(chan websocket.CommandResult, 1)
+		go func() { result <- p.HandleCommand(script) }()
+		<-waits
+		if _, err := p.store.Disown(script.ID, uuid.NewString()); err != nil {
+			t.Fatal(err)
+		}
+		close(goOn)
+		by := uuid.NewString()
+		time.Sleep(rand.N(50 * time.Microsecond))
+		claimed := p.handled.cancel(script.ID, by)
+		if res := <-result; claimed {
+			stopped++
+			wantCancelled(t, res, by)
+		}
+		if runs() != 0 {
+			t.Fatal("it ran")
+		}
+	}
+	t.Logf("stopped by the cancel: %d of 200", stopped)
 }

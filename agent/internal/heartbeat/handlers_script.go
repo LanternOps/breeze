@@ -471,8 +471,9 @@ func handleScriptCancel(h *Heartbeat, cmd Command) tools.CommandResult {
 	grace := cancelGraceSeconds(cmd.Payload)
 
 	// #14985: it may still wait to be recorded, or in the pool. The executor
-	// knows neither, and could only say that there is no such script.
-	if h.handled.cancel(executionID, cmd.ID) {
+	// knows neither, and could only say that there is no such script. One with a
+	// stored result has run: what waits is a second delivery.
+	if !h.hasStoredResult(executionID) && h.handled.cancel(executionID, cmd.ID) {
 		return h.cancelOutcome(cmd, executionID, executor.CancelTerminated, start)
 	}
 

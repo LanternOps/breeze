@@ -126,6 +126,10 @@ func (h *Heartbeat) reconcileState(id, typ, requestID, storeID string, deadline 
 		// result says which.
 		return websocket.ReconcileIndeterminate
 	}
+	if isLifecycleCommand(typ) {
+		// Such a command does not need a record to run, so none proves nothing.
+		return websocket.ReconcileIndeterminate
+	}
 	switch err := h.reconciles.disown(guard, id, requestID, storeID, deadline); {
 	case errors.Is(err, cmdstore.ErrAlreadyRecorded):
 		// It arrived just now, or was given up for an earlier request.

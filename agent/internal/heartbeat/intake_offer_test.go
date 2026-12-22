@@ -79,20 +79,21 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 		"the server offers reconcile": {func(t *testing.T, api *slowWelcome) {
 			api.welcome(t, websocket.CommandReconcileCapability)
 		}, time.Minute, 0},
-		"the server offers none":  {func(t *testing.T, api *slowWelcome) { api.welcome(t) }, time.Minute, 1},
-		"the server says nothing": {func(*testing.T, *slowWelcome) {}, 500 * time.Millisecond, 1},
+		"the server offers none": {func(t *testing.T, api *slowWelcome) { api.welcome(t) }, time.Minute, 1},
+		// It may offer reconcile yet, and ask about this delivery then.
+		"the server says nothing": {func(*testing.T, *slowWelcome) {}, 500 * time.Millisecond, 0},
 	} {
 		for _, fault := range []string{"full", "hanging"} {
 			t.Run(name+", "+fault, func(t *testing.T) {
 				api := newSlowWelcome(t)
 				p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-				p.commandJournal.store.wait = tc.waits
+				p.commandJournal.store.setWait(tc.waits)
 				if fault == "full" {
 					p.store.hook(storeFull, nil)
 				} else {
 					// Only a welcome that offers reconcile has to come in time.
 					p.commandJournal.store.setWait(500 * time.Millisecond)
-					if tc.runs == 0 {
+					if tc.runs == 0 && tc.waits > time.Second {
 						p.commandJournal.store.setWait(4 * time.Second)
 					}
 					p.stall(t)

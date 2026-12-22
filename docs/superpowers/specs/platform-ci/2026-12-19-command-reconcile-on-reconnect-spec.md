@@ -221,7 +221,8 @@ stored never runs either, and is listed as `finished` at the next start if the s
 
 The in-flight journal file (§2.2) is still written while a command runs, beside the `accepted` line. A
 start that cannot open the store reports interrupted commands from it, and so does an older release after
-a downgrade.
+a downgrade. The three types that do not wait for the disk (below) have no such file: a worker that hangs in one
+would hold them up.
 
 No step waits for the disk without a bound. The store counts as stuck when it has completed no call for 10
 seconds while some are waiting; commands that only wait for each other's writes do not make it so.
@@ -233,19 +234,21 @@ seconds while some are waiting; commands that only wait for each other's writes 
 | Any other | Up to 10 seconds, and not at all while the store is stuck | It runs without a record. |
 
 The server hands commands to a connection, and records those deliveries, before it writes the welcome that
-offers reconcile. So a command that arrives before the welcome and cannot be recorded waits up to 10 seconds
-for it. A connection that ends without a welcome counts as one that offered reconcile. A server that has
-said nothing after 10 seconds counts as one that does not offer it.
+offers reconcile. So a command that arrives before the welcome and cannot be recorded waits up to 60 seconds
+for it, and is refused if it does not come. A connection that ends without a welcome counts as one that offered
+reconcile too: the delivery can be on record.
 
 Commands go to work in the order they arrived, on whatever path. One that has its record, or needs none, waits
 until every earlier one is in its pool or will not run: a `cancel_reboot` must not overtake its
 `schedule_reboot`. All of them wait for the disk at the same time, so a command is held back for at most 60
-seconds after it arrived. With a disk that works, that is the time the flushes take. The three types in the
+seconds after it arrived. With a disk that works, that is the time the flushes take. A command keeps the place of
+its first delivery, whichever of them the store records. The three types in the
 second row wait for nobody. Two commands that arrive on a websocket at the same moment have no order, as before.
 
 A `script_cancel` also stops a script that has not started, whether it waits for its record, for its turn or in
 its pool. The script never runs. The cancel answers `terminated`, and the script's own result says that it was
-cancelled, and by which command.
+cancelled, and by which command. While nothing can be written this lasts as long as the process: a restart forgets
+it. The server does not send a script again (§6.3), so nothing follows from that.
 
 A record that completes late is still taken over. The commands of one heartbeat wait side by side and are
 queued in order, so none is held back by the ones before it for more than those 60 seconds. The heartbeat
@@ -417,7 +420,7 @@ The agent answers from its store alone, without running anything:
 
 The process also counts what the store cannot know. An id whose result is stored is `finished`. One that ran
 without a record, was refused, or has arrived and is not decided on yet is `indeterminate`, and is never
-disowned. An original that arrives while its id is being disowned either runs, and the answer is
+disowned. So is a missing command of the three types that run without waiting for a record (§4.2). An original that arrives while its id is being disowned either runs, and the answer is
 `indeterminate`, or is ignored, and the answer is `never_accepted`: one step in memory decides which. The store
 must still have the `storeId` of this connection's hello when the `disowned` line is written.
 

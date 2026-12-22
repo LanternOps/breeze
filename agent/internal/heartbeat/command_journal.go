@@ -197,8 +197,15 @@ func (j *commandJournal) guard() *storeGuard {
 // Begin records cmd as executing. Best effort: a journal that cannot be
 // written only means a later crash falls back to the server's reaper, which
 // is exactly the behaviour before the journal existed.
+//
+// It waits for the disk. A lifecycle command must not: it stops other work. With
+// a command store it has no file, only the store's record.
 func (j *commandJournal) Begin(cmd Command) {
 	if j == nil || !journalable(cmd) {
+		return
+	}
+	if j.store != nil && isLifecycleCommand(cmd.Type) {
+		j.begin(cmd, false)
 		return
 	}
 	j.disk.Lock()
@@ -210,6 +217,10 @@ func (j *commandJournal) Begin(cmd Command) {
 	if !written && j.store == nil {
 		return
 	}
+	j.begin(cmd, written)
+}
+
+func (j *commandJournal) begin(cmd Command, written bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.active[cmd.ID] = execution{file: written}

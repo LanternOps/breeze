@@ -165,3 +165,77 @@ func TestNoCommandBlocksTheOnesBehindIt(t *testing.T) {
 		t.Fatal("somebody never left")
 	}
 }
+
+// A duplicate whose record is made after all has to close it, which can take as
+// long as a record.
+func TestDuplicateLetsGoBeforeItClosesItsRecord(t *testing.T) {
+	p, _ := startConnected(t)
+	guard := p.commandJournal.store
+	guard.wait, guard.recordWait = 3*time.Second, 3*time.Second // 3 s stand for 60 s, and for the 10 s of Finish
+	session := p.commandJournal.Session()
+	dup, later := uuid.NewString(), uuid.NewString()
+	p.handled.add(dup) // ran in this process; the store dropped it in a rotation
+	p.handled.end(dup, "")
+	hang := make(chan struct{})
+	t.Cleanup(func() { close(hang) })
+	p.store.hook(func(call, id string) error {
+		switch {
+		case call == "Intake" && id == dup:
+			time.Sleep(2700 * time.Millisecond) // just in time
+		case call == "Finish" && id == dup:
+			<-hang
+		}
+		return nil
+	}, nil)
+	go p.HandleCommand(websocket.Command{ID: dup, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)})
+	awaitCond(t, "the duplicate to arrive", func() bool { return p.handled.waitingFor(dup) == 1 })
+	start := time.Now()
+	p.HandleCommand(websocket.Command{ID: later, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)})
+	if held := time.Since(start); held > guard.recordWait+500*time.Millisecond {
+		t.Fatalf("a command was held back for %v; the bound is %v", held.Round(100*time.Millisecond), guard.recordWait)
+	}
+}
+
+// A command keeps the place of its first delivery, also when the store records it
+// for a later one: schedule_reboot, cancel_reboot, and the first once more.
+func TestSecondDeliveryKeepsTheCommandInItsPlace(t *testing.T) {
+	var mu sync.Mutex
+	var order []string
+	p := startIntakeProcess(t, newRestAPI(t, 403).URL, t.TempDir(), func(cmd Command) tools.CommandResult {
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, cmd.ID)
+		return completed()
+	})
+	p.commandJournal.store.patient()
+	session := p.commandJournal.Session()
+	schedule, cancel := testUUID(1), testUUID(2)
+	hang, hit := make(chan struct{}), false
+	p.store.hook(func(call, id string) error {
+		mu.Lock()
+		first := call == "Intake" && id == schedule && !hit
+		hit = hit || first
+		mu.Unlock()
+		if first {
+			<-hang
+		}
+		return nil
+	}, nil)
+	var wg sync.WaitGroup
+	send := func(id string, n int) {
+		wg.Go(func() {
+			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
+		})
+		awaitCond(t, "it to arrive", func() bool { return p.handled.waitingFor(id) == n })
+		time.Sleep(20 * time.Millisecond)
+	}
+	send(schedule, 1)
+	send(cancel, 1)
+	send(schedule, 2)
+	awaitCond(t, "the second copy to be recorded", func() bool { _, ok := p.store.Lookup(schedule); return ok })
+	close(hang)
+	wg.Wait()
+	if want := []string{schedule, cancel}; !slices.Equal(order, want) {
+		t.Fatalf("went to work: %v, want %v", order, want)
+	}
+}

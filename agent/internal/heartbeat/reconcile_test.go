@@ -165,14 +165,18 @@ func TestNothingThisProcessKnowsIsGivenUp(t *testing.T) {
 	p.handled.add(ranUnrecorded)
 	p.handled.end(ranUnrecorded, "")
 	p.handled.take(Command{ID: refused}, handledCommand{over: true, refusal: acceptanceNotRecordedError})
-	p.handled.arrive(Command{ID: cancelled, Type: "run_script"})
+	p.handled.arrive(Command{ID: cancelled, Type: "run_script"}, false)
 	if !p.handled.cancel(cancelled, id()) {
 		t.Fatal("setup")
 	}
 	p.handled.depart(cancelled)
 	mustPut(t, p.resultOutbox, testResult(stored)) // which the store does not list
-	p.handled.arrive(Command{ID: waiting, Type: deliveryTestType})
+	p.handled.arrive(Command{ID: waiting, Type: deliveryTestType}, false)
 	defer p.handled.depart(waiting)
+
+	lifecycle := newRequest("script_cancel", id()) // it would not have needed a record
+	wantStates(t, api.ask(t, lifecycle), indeterminate)
+	p.wantUnlisted(t, lifecycle.Commands[0].ID)
 
 	ids := []string{ranUnrecorded, refused, cancelled, stored, waiting}
 	wantStates(t, api.ask(t, newRequest(deliveryTestType, ids...)), indeterminate, indeterminate, indeterminate, finished, indeterminate)
