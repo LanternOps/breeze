@@ -23,6 +23,7 @@ import {
   BackupVerificationDispatchError,
   BackupVerificationTenantInactiveError,
   getBackupHealthSummary,
+  countBackupVerifications,
   listBackupVerifications,
   listRecoveryReadiness,
   recalculateReadinessScores,
@@ -205,9 +206,10 @@ backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP
 
   const query = c.req.valid('query');
   const siteIds = allowedSiteIds(auth, c);
-  if (siteIds?.length === 0) return c.json({ data: [] });
+  const currentFailures = query.currentFailures === true;
+  if (siteIds?.length === 0) return c.json({ data: [], ...(currentFailures ? { total: 0 } : {}) });
   let readFailed = false;
-  const rows = await listBackupVerifications(orgId, {
+  const filters = {
     onDbReadFailure: () => { readFailed = true; },
     deviceId: query.deviceId,
     backupJobId: query.backupJobId,
@@ -216,13 +218,20 @@ backupVerificationRoutes.get('/verifications', requireOrgReadOrOwnOrgRead(BACKUP
     from: toDateOrNull(query.from),
     to: toDateOrNull(query.to),
     limit: query.limit ?? 100,
+    currentFailures,
     allowedSiteIds: siteIds,
-  });
+  };
+  const rows = await listBackupVerifications(orgId, filters);
+  // Only a full page can be cut.
+  const total = currentFailures && rows.length >= filters.limit
+    ? Math.max(rows.length, await countBackupVerifications(orgId, filters))
+    : rows.length;
 
   return c.json({
     // Keep the HTTP serialization boundary explicit even though the shared
     // list service also projects for its internal callers.
     data: await attachDeviceNames(orgId, rows.map(toVerificationListItem)),
+    ...(currentFailures && !readFailed ? { total } : {}),
     // The list is then incomplete or empty for another reason than "none".
     ...(readFailed ? { readFailed } : {}),
   });

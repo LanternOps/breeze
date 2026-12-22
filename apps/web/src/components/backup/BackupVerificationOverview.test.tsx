@@ -111,7 +111,7 @@ describe('BackupVerificationOverview', () => {
     expect(screen.getAllByText('Low Device').length).toBeGreaterThan(0);
     expect(screen.getByText('Devices scoring below the 70-point readiness threshold.')).toBeTruthy();
     expect(screen.queryByText('High Device')).toBeNull();
-    expect(screen.getByText('Failed verification checks across all devices.')).toBeTruthy();
+    expect(screen.getByText('Failed checks that no later passed check of the same device and kind has replaced.')).toBeTruthy();
   });
 
   it('shows why a verification failed (#7213)', async () => {
@@ -177,13 +177,13 @@ describe('BackupVerificationOverview verification state (F5)', () => {
 
   const failed = { id: 'v-1', deviceId: 'device-low', deviceName: 'Low Device', verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} };
   const passed = { ...failed, id: 'v-2', status: 'passed' };
-  const serve = (health: { verification: { total: number } } & Record<string, unknown>, failures: unknown[] = []) =>
+  const serve = (health: { verification: { total: number } } & Record<string, unknown>, failures: unknown[] = [], total = failures.length) =>
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/backup/health')) return makeJsonResponse({ data: health });
       if (url.includes('/backup/recovery-readiness')) return makeJsonResponse({ data: { devices: [] } });
-      // The API filters: a page of all results can hold no failure while older ones exist.
-      if (url.includes('status=failed')) return makeJsonResponse({ data: failures });
+      // The API decides which failures are current, and counts them.
+      if (url.includes('currentFailures=true')) return makeJsonResponse({ data: failures, total });
       return makeJsonResponse({ data: url.includes('status=passed') && health.verification.total > 0 ? [passed] : [] });
     });
 
@@ -201,11 +201,7 @@ describe('BackupVerificationOverview verification state (F5)', () => {
   });
 
   it('lists a partial check: files that could not be verified are not a pass', async () => {
-    serve({ status: 'healthy', verification: { total: 2 }, escalations: { verificationFailures: 0 } });
-    const base = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation(async (input, init) => String(input).includes('status=partial')
-      ? makeJsonResponse({ data: [{ ...failed, status: 'partial' }] })
-      : base(input, init));
+    serve({ status: 'healthy', verification: { total: 2 }, escalations: { verificationFailures: 0 } }, [{ ...failed, status: 'partial' }]);
     render(<BackupVerificationOverview />);
     expect(await screen.findByText('Low Device')).toBeTruthy();
     expect(screen.queryByText(/All checks passing/)).toBeNull();
@@ -218,19 +214,28 @@ describe('BackupVerificationOverview verification state (F5)', () => {
     expect(screen.queryByText(/All checks passing/)).toBeNull();
   });
 
-  it('does not say passing when failures are counted but none is listed', async () => {
+  it('says all passing, with 0 in the tile, when a later pass replaced yesterday\'s failure', async () => {
+    // The 24-hour figure still counts it; the tile, the list and the sentence go by what is current.
     serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 2 } });
     render(<BackupVerificationOverview />);
-    expect(await screen.findByTestId('verification-failing')).toHaveTextContent('2 verification checks failed');
-    expect(screen.queryByText(/All checks passing/)).toBeNull();
+    expect(await screen.findByTestId('verification-passing')).toHaveTextContent('All checks passing');
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent(/^0$/);
   });
 
-  it.each(['status=passed', 'status=failed', '/backup/recovery-readiness'])('claims nothing about what could not be read: %s', async (part) => {
+  it('counts every current failure in the tile and says that the list is cut', async () => {
+    serve({ status: 'healthy', verification: { total: 80 }, escalations: { verificationFailures: 0 } }, [failed], 130);
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent(/^130$/);
+    expect(screen.getByTestId('verification-failures-shown')).toHaveTextContent('Showing 1 of 130 failed checks');
+  });
+
+  it.each(['status=passed', 'currentFailures=true', '/backup/recovery-readiness'])('claims nothing about what could not be read: %s', async (part) => {
     serve({ status: 'healthy', verification: { total: 5 }, readiness: { averageScore: 0, lowReadinessCount: 0 }, escalations: { verificationFailures: 0 } });
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
       if (!String(input).includes(part)) return base(input, init);
-      return makeJsonResponse(part.startsWith('status') ? { data: [], readFailed: true } : { data: { devices: [], readFailed: true } });
+      return makeJsonResponse(!part.startsWith('/') ? { data: [], readFailed: true } : { data: { devices: [], readFailed: true } });
     });
     render(<BackupVerificationOverview />);
     expect(await screen.findByTestId('verification-unknown')).toBeTruthy();
