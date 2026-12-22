@@ -95,24 +95,9 @@ func (h *Heartbeat) handleDarwinSessionEvent(event sessionbroker.SessionEvent) {
 				ipc.ConsoleUserChangedPayload{Username: newConsoleUser})
 		}
 	}
-	if event.Type == sessionbroker.SessionLogout {
-		// Tear down stale user_session helpers so they don't linger, but only
-		// after their viewers were told and could move to VNC (#15058).
-		var leaving []leavingHelper
-		for _, session := range h.sessionBroker.SessionsByDesktopContext(ipc.DesktopContextUserSession) {
-			leaving = append(leaving, leavingHelper{id: session.SessionID, close: func() {
-				if err := session.Close(); err != nil {
-					log.Debug("failed to close helper after logout",
-						"sessionId", session.SessionID, "error", err.Error())
-				}
-			}})
-		}
-		h.desktopLogout.begin(leaving, announce, h.ownsAnyDesktop, h.stopChan)
-	} else {
-		announce()
-	}
-
-	go func() {
+	// Brings up the helper for the new console user. It may restart a helper
+	// that is running, so at a logout it waits until the old ones are closed.
+	settle := func() {
 		select {
 		case <-time.After(darwinDesktopHandoffDelay):
 		case <-h.stopChan:
@@ -125,7 +110,32 @@ func (h *Heartbeat) handleDarwinSessionEvent(event sessionbroker.SessionEvent) {
 		// Broadcast the new desktop state over any active WebRTC control
 		// channels so the viewer can auto-handoff between WebRTC and VNC.
 		h.broadcastDarwinDesktopState(newConsoleUser)
-	}()
+	}
+
+	if event.Type == sessionbroker.SessionLogout {
+		// Tear down stale user_session helpers so they don't linger, but only
+		// after their viewers were told and could move to VNC (#15058).
+		var leaving []leavingHelper
+		for _, session := range h.sessionBroker.SessionsByDesktopContext(ipc.DesktopContextUserSession) {
+			leaving = append(leaving, leavingHelper{id: session.SessionID, close: func() {
+				if err := session.Close(); err != nil {
+					log.Debug("failed to close helper after logout",
+						"sessionId", session.SessionID, "error", err.Error())
+				}
+			}})
+		}
+		h.desktopLogout.begin(desktopLogout{
+			helpers:  leaving,
+			nextUser: event.NextUsername,
+			announce: announce,
+			inUse:    h.ownsAnyDesktop,
+			closed:   settle,
+			stop:     h.stopChan,
+		})
+		return
+	}
+	announce()
+	go settle()
 }
 
 func (h *Heartbeat) reconcileDarwinDesktopOwners(reason string) {

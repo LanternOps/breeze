@@ -33,11 +33,36 @@ type desktopLogoutHandoff struct {
 	grace, poll time.Duration
 }
 
+// desktopLogout is one logout, and what to do about it.
+type desktopLogout struct {
+	helpers []leavingHelper
+	// nextUser took over the console at once, so it never was at the login
+	// window: nothing to announce or to wait for, and the login that follows
+	// does the rest.
+	nextUser string
+	announce func()
+	// inUse reports whether a helper still hosts a desktop session.
+	inUse func(helperID string) bool
+	// closed runs once the helpers are closed, unless a user logged in before
+	// that. Whatever restarts helpers belongs here: with fast user switching
+	// the helper of the leaving user is the one that would be restarted.
+	closed func()
+	// A closed stop abandons the grace: the agent is going down and its
+	// connections with it.
+	stop <-chan struct{}
+}
+
 // begin tells the helpers about the logout and then, in the background, closes
-// them when their grace ends. inUse reports whether a helper still hosts a
-// desktop session. A closed stop abandons the grace: the agent is going down
-// and its connections with it.
-func (d *desktopLogoutHandoff) begin(helpers []leavingHelper, announce func(), inUse func(helperID string) bool, stop <-chan struct{}) {
+// them when their grace ends.
+func (d *desktopLogoutHandoff) begin(l desktopLogout) {
+	helpers := l.helpers
+	if l.nextUser != "" {
+		for _, helper := range helpers {
+			helper.close()
+		}
+		return
+	}
+
 	d.mu.Lock()
 	if d.leaving == nil {
 		d.leaving = make(map[string]struct{})
@@ -58,23 +83,22 @@ func (d *desktopLogoutHandoff) begin(helpers []leavingHelper, announce func(), i
 		poll = desktopLogoutGracePoll
 	}
 
-	announce()
-	if len(helpers) == 0 {
-		return
-	}
+	l.announce()
 
 	go func() {
+		cutShort := false
 		limit := time.NewTimer(grace)
 		defer limit.Stop()
 		ticker := time.NewTicker(poll)
 		defer ticker.Stop()
-		for anyInUse(helpers, inUse) {
+		for anyInUse(helpers, l.inUse) {
 			select {
 			case <-ticker.C:
 				continue
 			case <-limit.C:
 			case <-cut:
-			case <-stop:
+				cutShort = true
+			case <-l.stop:
 				return
 			}
 			break
@@ -89,7 +113,12 @@ func (d *desktopLogoutHandoff) begin(helpers []leavingHelper, announce func(), i
 		for _, helper := range helpers {
 			helper.close()
 		}
-		log.Info("closed stale user_session helpers after logout", "count", len(helpers))
+		if len(helpers) > 0 {
+			log.Info("closed stale user_session helpers after logout", "count", len(helpers))
+		}
+		if !cutShort {
+			l.closed()
+		}
 	}()
 }
 

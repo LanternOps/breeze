@@ -342,6 +342,24 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('the peer fails while VNC is being refused at the limit: no reconnect behind the card', async () => {
+    const s = await desktop('macos');
+    let refuse!: (r: Reply) => void;
+    serve({ 'downgrade-to-vnc': new Promise<Reply>((r) => { refuse = r; }), 'ice-servers': {} });
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await wait(33_000);
+    expect(requests('downgrade')).toHaveLength(1);
+    await act(async () => { s.peers[1].callbacks.onFailed(); });
+    await act(async () => { refuse({ status: 500, body: { error: 'not now' } }); await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByText('Connection Error')).toBeTruthy();
+    const offers = s.peers.length;
+    await wait(40_000);
+    expect(s.peers).toHaveLength(offers);
+    expect(requests('downgrade')).toHaveLength(1);
+    expect(screen.getByText('Connection Error')).toBeTruthy();
+  });
+
   it('the old session connects again while VNC is being refused: it stays', async () => {
     const s = await desktop('macos');
     const grant = pending();
@@ -653,6 +671,26 @@ describe('a refused macOS name or password (#15022)', () => {
 });
 
 describe('one outage has one limit (#15056)', () => {
+  it('a consent prompt of the first connection does not hold up a later outage', async () => {
+    mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'desktop-token', hostname: 'PC-1', osType: 'windows' });
+    // Asked, never answered: the viewer falls back to the WebSocket.
+    mocks.connectWebRTC.mockImplementation(async (_auth: unknown, hooks: { onAwaitingUserApproval: () => void }) => {
+      hooks.onAwaitingUserApproval();
+      return null;
+    });
+    let ws!: { onConnected: (i: object) => void; onDisconnected: () => void };
+    mocks.connectWebSocket.mockImplementation(async (_auth: unknown, deps: typeof ws) => { ws = deps; return { close: vi.fn() }; });
+    serve({});
+    await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost(NATIVE).host });
+    await act(async () => { ws.onConnected({ hostname: 'PC-1', osType: 'windows' }); });
+    mocks.connectWebSocket.mockRejectedValue(new Error('offline'));
+    vi.useFakeTimers();
+    await act(async () => { ws.onDisconnected(); });
+    await wait(40_000);
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
+    expect(screen.getByText(/could not be restored within 30 seconds/)).toBeTruthy();
+  });
+
   const drop = (peer: FakePeer) => act(async () => { peer.callbacks.onDisconnected(); });
   /** Every offer is answered; its peer fails 19 s later. */
   async function blockedNetwork(peers: FakePeer[], seconds: number) {

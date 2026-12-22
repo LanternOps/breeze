@@ -917,6 +917,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       console.warn(`Switch to ${label} refused; keeping the current session:`, err);
       // A changed run means that the old session connected again meanwhile.
       if (gaveUp && reconnectRunRef.current === outageRun) {
+        // The peer may have failed during the request and begun a new outage.
+        stopReconnect();
         webrtcAttemptsRef.current.invalidate();
         reconnectInFlightRef.current = false;
         mediaGate.detach();
@@ -1418,7 +1420,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     }
     oldRtc?.close();
     if (isOver()) {
-      reconnectInFlightRef.current = false;
+      // A newer outage may have an attempt of its own in flight by now.
+      if (reconnectRunRef.current === run || !reconnectTimerRef.current) reconnectInFlightRef.current = false;
       return;
     }
     // Without a session id there is only a tunnel to come back to.
@@ -1545,6 +1548,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     }
 
     setStatus('reconnecting');
+    // Only a prompt of this outage's own attempts counts.
+    approvalSinceRef.current = null;
     const deadline = Date.now() + RECONNECT_TIMEOUT_MS;
     reconnectDeadlineRef.current = deadline;
     setReconnectSecondsLeft(Math.ceil(RECONNECT_TIMEOUT_MS / 1000));
