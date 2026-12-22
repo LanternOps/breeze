@@ -111,8 +111,10 @@ describe('ObjectList: loading, states and paging', () => {
   it('loads the first page, then draws the table with its columns and the pager', async () => {
     const { source, last } = serverSource();
     renderList({ source });
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(last().query).toMatchObject({ page: 1, pageSize: 50, includeTotal: true, preset: 'ripe', columns: ['name', 'kind'] });
+    // A page that answers within 300 ms never shows the skeleton.
+    expect(screen.queryByTestId('fruit-list-state-loading')).toBeNull();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(last(), { rows: fruits(50), total: 3214 });
     expect(table()).toHaveAttribute('aria-rowcount', '3215');
     expect(within(table()).getAllByRole('columnheader').map((th) => th.textContent?.trim())).toEqual(['', 'Name', 'Kind']);
@@ -317,6 +319,16 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('a 400 shows the server message without Retry: the same request fails again', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await act(async () => {
+      calls[0]!.reject({ kind: 'invalid', message: 'Unknown filter field' } satisfies ListLoadError);
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+
   it('a timeout asks to narrow the filter and makes bulk actions unavailable', async () => {
     const { source, calls } = serverSource();
     renderList({ source, actions: [action({ id: 'Peel' })] });
@@ -467,10 +479,10 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     switchTo('ring-b');
     expect(calls).toHaveLength(2);
     expect(calls[1]!.query.preset).toBe('ring-b');
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(screen.queryByText('Fruit 0')).toBeNull();
     expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
     expect(screen.queryByTestId('fruit-list-pager-range')).toBeNull();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
 
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
@@ -537,7 +549,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(slow.signal.aborted).toBe(true);
     await settle(slow, { rows: fruits(2, 40), total: 2 });
     expect(screen.queryByText('Fruit 40')).toBeNull();
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(calls[calls.length - 1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
     expect(screen.queryByText('Fruit 40')).toBeNull();
@@ -575,7 +587,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const view = render(<ObjectList key="ring-a" {...props('ring-a')} />);
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     view.rerender(<ObjectList key="ring-b" {...props('ring-b')} />);
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(calls).toHaveLength(2);
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
@@ -593,8 +605,8 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     });
     expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
     switchTo('ring-b');
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(onForbiddenChange).toHaveBeenLastCalledWith(false);
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
   });
@@ -1124,9 +1136,9 @@ describe('ObjectList: a static source the page loads', () => {
   const row = (id: string) => screen.queryByTestId(`fruit-list-table-row-${id}`);
   const bulkAssign = () => action({ id: 'peel', surfaces: ['bulk'] });
 
-  it('shows the loading state until the first rows arrive, then the empty state when there are none', () => {
+  it('shows the loading state until the first rows arrive, then the empty state when there are none', async () => {
     const { rerender, props } = renderList({ source: { kind: 'static', rows: [], loading: true } });
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
     rerender(<ObjectList {...props} source={{ kind: 'static', rows: [], loading: false }} />);
     expect(screen.getByTestId('fruit-list-state-empty')).toBeInTheDocument();

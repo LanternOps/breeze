@@ -3200,5 +3200,31 @@
       "unchanged_one": "{{formatted}} già impostato così",
       "unchanged_other": "{{formatted}} già impostati così"
     }
+  },
+  "stateParts": {
+    "loading": "Caricamento…",
+    "error": {
+      "title": "Impossibile caricare questo contenuto",
+      "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
+      "timeoutHint": "Riprova tra un momento.",
+      "retry": "Riprova"
+    },
+    "noMatch": {
+      "title": "Nessun risultato corrisponde",
+      "titleFor": "Nessuna corrispondenza: {{object}}",
+      "description": "Prova a rimuovere un filtro o a modificare la ricerca.",
+      "clearFilters": "Cancella filtri"
+    },
+    "notFound": {
+      "title": "Elemento non trovato: {{object}}",
+      "description": "Potrebbe essere stato eliminato, oppure il link non è più aggiornato.",
+      "home": "Vai all'elenco"
+    },
+    "missing": {
+      "notReported": "Non segnalato",
+      "notApplicable": "Non applicabile",
+      "unknown": "Sconosciuto",
+      "none": "Nessuno"
+    }
   }
 }

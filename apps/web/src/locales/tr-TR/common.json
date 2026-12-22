@@ -3200,5 +3200,31 @@
       "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
       "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
     }
+  },
+  "stateParts": {
+    "loading": "Yükleniyor…",
+    "error": {
+      "title": "Bu içerik yüklenemedi",
+      "timeoutTitle": "Yükleme çok uzun sürdü",
+      "timeoutHint": "Birazdan yeniden deneyin.",
+      "retry": "Yeniden dene"
+    },
+    "noMatch": {
+      "title": "Eşleşen sonuç yok",
+      "titleFor": "Eşleşme yok: {{object}}",
+      "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
+      "clearFilters": "Filtreleri temizle"
+    },
+    "notFound": {
+      "title": "Bulunamadı: {{object}}",
+      "description": "Silinmiş olabilir veya bağlantı güncel olmayabilir.",
+      "home": "Listeye git"
+    },
+    "missing": {
+      "notReported": "Bildirilmedi",
+      "notApplicable": "Geçerli değil",
+      "unknown": "Bilinmiyor",
+      "none": "Yok"
+    }
   }
 }

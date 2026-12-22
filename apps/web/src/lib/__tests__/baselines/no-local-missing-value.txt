@@ -1,0 +1,13 @@
+components/aiAgents/ImpactHelpdeskBand.tsx
+components/devices/AssetCircuitCard.tsx
+components/devices/PhysicalPlacementCard.tsx
+components/devices/ReattachDeviceForm.tsx
+components/devices/deviceAttentionCounts.tsx
+components/devices/fleetPostureList.tsx
+components/fleet/findingMembers.tsx
+components/integrations/unifi/TelemetryViewerCard.tsx
+components/monitoring/printers/PrinterSuppliesTable.tsx
+components/monitoring/printers/PrinterUsageTable.tsx
+components/patches/patchDeviceList.tsx
+components/patches/vendorUpdatesList.tsx
+components/settings/aiModels/AiQualityTable.tsx

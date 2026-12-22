@@ -15,6 +15,7 @@ import type {
 } from '@breeze/shared';
 
 import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
+import { MissingValue } from '@/components/shared/states/MissingValue';
 import { formatLastSeen } from '@/lib/formatTime';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatDateOnly } from '@/lib/dateOnly';
@@ -59,21 +60,12 @@ const VPN_CHIP_CAP = 2;
 
 export const isAgent = (row: DeviceRow) => row.class === 'agent';
 
-/** "Not applicable": a dash for sighted users, words for assistive tech. */
-export function dash(t: TFunction): ReactNode {
-  return (
-    <>
-      <span className="text-muted-foreground" aria-hidden="true">
-        {t('devices:deviceList.text')}
-      </span>
-      <span className="sr-only">{t('devices:deviceList.notApplicable')}</span>
-    </>
-  );
-}
+/** The placeholder of a cell with no value. */
+const NOT_APPLICABLE = <MissingValue reason="notApplicable" />;
 
 /** Agent-only columns show the placeholder on network and manual rows. */
-const agentOnly = (env: CellEnv, row: DeviceRow, node: ReactNode): ReactNode =>
-  isAgent(row) ? node : dash(env.t);
+const agentOnly = (row: DeviceRow, node: ReactNode): ReactNode =>
+  isAgent(row) ? node : NOT_APPLICABLE;
 
 const MUTED = 'text-sm text-muted-foreground';
 
@@ -180,7 +172,7 @@ export function classCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 /** Type is the asset type of a non-agent row, which the summary does not carry yet. */
 export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (row.class === 'agent' || !row.assetType) return <span className="whitespace-nowrap">{dash(env.t)}</span>;
+  if (row.class === 'agent' || !row.assetType) return <span className="whitespace-nowrap">{NOT_APPLICABLE}</span>;
   return <span className="whitespace-nowrap text-muted-foreground">{deviceRoleLabel(row.assetType)}</span>;
 }
 
@@ -193,7 +185,7 @@ export function organizationCell(row: DeviceRow): ReactNode {
 }
 
 export function siteCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.siteId || !row.siteName) return dash(env.t);
+  if (!row.siteId || !row.siteName) return NOT_APPLICABLE;
   return (
     <span className="block max-w-[160px] truncate text-muted-foreground" title={row.siteName}>
       <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" tabIndex={-1} />
@@ -203,7 +195,6 @@ export function siteCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 export function osCell(env: CellEnv, row: DeviceRow): ReactNode {
   return agentOnly(
-    env,
     row,
     <OSIcon os={(row.os ?? '') as 'windows' | 'macos' | 'linux'} className="h-4 w-4 text-muted-foreground" />,
   );
@@ -211,11 +202,11 @@ export function osCell(env: CellEnv, row: DeviceRow): ReactNode {
 
 export function osVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   const v = formatDeviceOsVersion(row.os, row.osVersion);
-  return v ? <span className={`${MUTED} whitespace-nowrap`}>{v}</span> : dash(env.t);
+  return v ? <span className={`${MUTED} whitespace-nowrap`}>{v}</span> : NOT_APPLICABLE;
 }
 
 export function plainTextCell(env: CellEnv, value: string | null | undefined): ReactNode {
-  return value ? <span className={MUTED}>{value}</span> : dash(env.t);
+  return value ? <span className={MUTED}>{value}</span> : NOT_APPLICABLE;
 }
 
 export function roleCell(env: CellEnv, row: DeviceRow): ReactNode {
@@ -226,7 +217,6 @@ export function roleCell(env: CellEnv, row: DeviceRow): ReactNode {
   return (
     <span data-testid={`device-${row.id}-role`}>
       {agentOnly(
-        env,
         row,
         <span
           className="inline-flex items-center justify-center rounded-full border bg-muted/50 p-1.5"
@@ -241,7 +231,7 @@ export function roleCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 export function headlessCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (typeof row.isHeadless !== 'boolean') return dash(env.t);
+  if (typeof row.isHeadless !== 'boolean') return NOT_APPLICABLE;
   return <span className={MUTED}>{row.isHeadless ? env.t('devices:deviceList.yes') : env.t('devices:deviceList.no')}</span>;
 }
 
@@ -275,12 +265,12 @@ export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 export function attentionCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!isAgent(row) || !env.attention) return dash(env.t);
+  if (!isAgent(row) || !env.attention) return NOT_APPLICABLE;
   return <DeviceAttentionPills deviceId={row.id} entry={env.attention(row.id)} />;
 }
 
 export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.pendingReboot) return dash(env.t);
+  if (!row.pendingReboot) return NOT_APPLICABLE;
   return (
     <span className="inline-flex items-center whitespace-nowrap rounded-full border border-warning/30 bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
       {env.t('devices:deviceList.rebootPending')}
@@ -294,7 +284,7 @@ export function pendingRebootCell(env: CellEnv, row: DeviceRow): ReactNode {
  * the CSV: 0% would claim a measurement that does not exist (#14306).
  */
 export function metricCell(env: CellEnv, row: DeviceRow, raw: number | null): ReactNode {
-  if (!isAgent(row)) return dash(env.t);
+  if (!isAgent(row)) return NOT_APPLICABLE;
   if (row.status !== 'online' || raw === null || raw === undefined) {
     return <span className="text-muted-foreground">{env.t('devices:deviceList.text')}</span>;
   }
@@ -343,7 +333,7 @@ export function powerCell(env: CellEnv, row: DeviceRow): ReactNode {
   const b = row.batteryStatus as BatteryStatus | null;
   // No battery data, or a real no-battery desktop: the placeholder.
   if (!isAgent(row) || !b || !b.present) {
-    return <span data-testid={`device-${row.id}-power`}>{dash(env.t)}</span>;
+    return <span data-testid={`device-${row.id}-power`}>{NOT_APPLICABLE}</span>;
   }
   const pct = typeof b.percent === 'number' ? Math.round(b.percent) : null;
   const charging = b.chargingState === 'charging';
@@ -367,13 +357,13 @@ export function powerCell(env: CellEnv, row: DeviceRow): ReactNode {
 export function truncatedCell(env: CellEnv, value: string | null | undefined, testId?: string): ReactNode {
   return (
     <span className={`block max-w-[220px] truncate ${MUTED}`} title={value ?? ''} data-testid={testId}>
-      {value || dash(env.t)}
+      {value || NOT_APPLICABLE}
     </span>
   );
 }
 
 export function numberCell(env: CellEnv, value: number | null | undefined, format: (n: number) => string): ReactNode {
-  return typeof value === 'number' ? <span className="tabular-nums">{format(value)}</span> : dash(env.t);
+  return typeof value === 'number' ? <span className="tabular-nums">{format(value)}</span> : NOT_APPLICABLE;
 }
 
 export const formatRamGb = (mb: number) =>
@@ -386,16 +376,20 @@ export function diskUsageCell(env: CellEnv, row: DeviceRow): ReactNode {
   const shown = displayedDisks(disks, env.diskUsageScope, row.os as 'windows' | 'macos' | 'linux');
   const osVolumeUnknown =
     env.diskUsageScope === 'os' && row.os === 'windows' && disks.length > 0 && !disks.some((d) => d?.isOsVolume === true);
-  const missing = osVolumeUnknown ? <span title={env.t('devices:deviceList.osDiskUsageUnavailable')}>{dash(env.t)}</span> : dash(env.t);
+  const missing = osVolumeUnknown ? (
+    <MissingValue reason="notReported" hint={env.t('devices:deviceList.osDiskUsageUnavailable')} />
+  ) : (
+    NOT_APPLICABLE
+  );
   return (
     <div data-testid={`device-${row.id}-disk-usage`}>
-      {agentOnly(env, row, shown.length > 0 ? <DiskUsageBars disks={shown} /> : missing)}
+      {agentOnly(row, shown.length > 0 ? <DiskUsageBars disks={shown} /> : missing)}
     </div>
   );
 }
 
 export function lastSeenCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.lastSeenAt) return dash(env.t);
+  if (!row.lastSeenAt) return NOT_APPLICABLE;
   return <span className={`${MUTED} whitespace-nowrap`}>{formatLastSeen(row.lastSeenAt, env.timezone)}</span>;
 }
 
@@ -412,7 +406,7 @@ export function agentVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   if (relation === 'unknown') {
     return (
       <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
-        {row.agentVersion || dash(env.t)}
+        {row.agentVersion || NOT_APPLICABLE}
         <AgentVersionBadges t={env.t} row={row} />
       </span>
     );
@@ -442,7 +436,7 @@ export function optionalVersionCell(env: CellEnv, row: DeviceRow, raw: string | 
   const version = raw?.trim();
   return (
     <span data-testid={testId} className={`${MUTED} whitespace-nowrap`}>
-      {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+      {agentOnly(row, version ? version : env.t('devices:deviceList.nA'))}
     </span>
   );
 }
@@ -452,7 +446,7 @@ export function helperVersionCell(env: CellEnv, row: DeviceRow): ReactNode {
   const version = row.helperVersion?.trim();
   return (
     <span data-testid={`device-${row.id}-helper-version`} className={`${MUTED} whitespace-nowrap`}>
-      {agentOnly(env, row, version ? version : env.t('devices:deviceList.nA'))}
+      {agentOnly(row, version ? version : env.t('devices:deviceList.nA'))}
       <HelperVersionBadge t={env.t} row={row} />
     </span>
   );
@@ -465,26 +459,26 @@ export function serverUrlCell(env: CellEnv, row: DeviceRow): ReactNode {
       title={row.agentServerUrl ?? undefined}
       data-testid={`device-${row.id}-server-url`}
     >
-      {serverHost(row.agentServerUrl) || dash(env.t)}
+      {serverHost(row.agentServerUrl) || NOT_APPLICABLE}
     </span>
   );
 }
 
 export function ipCell(env: CellEnv, row: DeviceRow, value: string | null, testId: string, agentOnlyValue: boolean): ReactNode {
-  const node = value || dash(env.t);
+  const node = value || NOT_APPLICABLE;
   return (
     <span
       className={`${MUTED} whitespace-nowrap font-mono`}
       title={value ?? undefined}
       data-testid={`device-${row.id}-${testId}`}
     >
-      {agentOnlyValue ? agentOnly(env, row, node) : node}
+      {agentOnlyValue ? agentOnly(row, node) : node}
     </span>
   );
 }
 
 export function tagsCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.tags || row.tags.length === 0) return dash(env.t);
+  if (!row.tags || row.tags.length === 0) return NOT_APPLICABLE;
   return (
     <div className="flex max-w-[220px] flex-wrap items-center gap-1" title={row.tags.join(', ')}>
       {row.tags.slice(0, TAG_CHIP_CAP).map((tag) => (
@@ -506,19 +500,19 @@ export function tagsCell(env: CellEnv, row: DeviceRow): ReactNode {
 }
 
 export function uptimeCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (row.status !== 'online' || row.uptimeSeconds == null) return dash(env.t);
+  if (row.status !== 'online' || row.uptimeSeconds == null) return NOT_APPLICABLE;
   return <span className={`${MUTED} whitespace-nowrap`}>{formatUptime(row.uptimeSeconds)}</span>;
 }
 
 export function enrolledCell(env: CellEnv, row: DeviceRow): ReactNode {
-  if (!row.enrolledAt) return dash(env.t);
+  if (!row.enrolledAt) return NOT_APPLICABLE;
   const text = formatDate(row.enrolledAt, { timeZone: env.timezone, fallback: row.enrolledAt });
   return <span className={`${MUTED} whitespace-nowrap`}>{text}</span>;
 }
 
 export function desktopAccessCell(env: CellEnv, row: DeviceRow): ReactNode {
   const da = row.desktopAccess as DesktopAccessState | null;
-  if (!da) return dash(env.t);
+  if (!da) return NOT_APPLICABLE;
   return (
     <span
       className="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium text-muted-foreground"
@@ -539,7 +533,7 @@ function reliabilityBand(score: number): string {
 
 export function reliabilityCell(env: CellEnv, row: DeviceRow): ReactNode {
   const score = row.reliabilityScore;
-  if (typeof score !== 'number') return <span data-testid={`device-${row.id}-reliability`}>{dash(env.t)}</span>;
+  if (typeof score !== 'number') return <span data-testid={`device-${row.id}-reliability`}>{NOT_APPLICABLE}</span>;
   const { provisional, title, trend } = reliabilityPresentation(env.t, row, score);
   return (
     <span data-testid={`device-${row.id}-reliability`}>
@@ -564,9 +558,8 @@ export function hardwareHealthCell(env: CellEnv, row: DeviceRow): ReactNode {
   return (
     <span data-testid={`device-${row.id}-hardware-health`}>
       {agentOnly(
-        env,
         row,
-        row.hardwareHealth ? <ComponentStatePill health={row.hardwareHealth as HardwareHealth} /> : dash(env.t),
+        row.hardwareHealth ? <ComponentStatePill health={row.hardwareHealth as HardwareHealth} /> : NOT_APPLICABLE,
       )}
     </span>
   );
@@ -579,7 +572,7 @@ export function activeVpnsOf(row: DeviceRow): VpnPresence[] {
 export function vpnCell(env: CellEnv, row: DeviceRow): ReactNode {
   const { t } = env;
   const active = activeVpnsOf(row);
-  if (active.length === 0) return <span data-testid={`device-${row.id}-vpn`}>{dash(t)}</span>;
+  if (active.length === 0) return <span data-testid={`device-${row.id}-vpn`}>{NOT_APPLICABLE}</span>;
   const shown = active.slice(0, VPN_CHIP_CAP);
   const overflow = active.length - shown.length;
   const stateLabel = (vpn: VpnPresence) =>
@@ -621,7 +614,6 @@ export function warrantyCell(env: CellEnv, row: DeviceRow): ReactNode {
   return (
     <span className="whitespace-nowrap" data-testid={`device-${row.id}-warranty`}>
       {agentOnly(
-        env,
         row,
         row.warrantyEndDate || badge ? (
           <span className="inline-flex items-center gap-2">
@@ -636,7 +628,7 @@ export function warrantyCell(env: CellEnv, row: DeviceRow): ReactNode {
             )}
           </span>
         ) : (
-          dash(env.t)
+          NOT_APPLICABLE
         ),
       )}
     </span>
@@ -647,7 +639,7 @@ export function warrantyCell(env: CellEnv, row: DeviceRow): ReactNode {
 export function inventoryCell(env: CellEnv, row: DeviceRow, value: string | null, testId: string): ReactNode {
   return (
     <span className={`block max-w-[200px] ${MUTED}`} data-testid={`device-${row.id}-${testId}`}>
-      {value ? <span className="block truncate" title={value}>{value}</span> : dash(env.t)}
+      {value ? <span className="block truncate" title={value}>{value}</span> : NOT_APPLICABLE}
     </span>
   );
 }
@@ -666,7 +658,7 @@ export function customFieldCell(env: CellEnv, row: DeviceRow, def: CustomFieldDe
   const text = customFieldText(env.t, def, value);
   return (
     <span className={`block max-w-[200px] truncate ${MUTED}`} data-testid={`device-${row.id}-custom-${def.fieldKey}`}>
-      {text ?? dash(env.t)}
+      {text ?? NOT_APPLICABLE}
     </span>
   );
 }

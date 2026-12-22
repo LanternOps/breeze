@@ -466,7 +466,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   if (orgRequired) view = { kind: 'orgRequired' };
   else if (data.error?.kind === 'forbidden') view = { kind: 'forbidden', message: data.error.message || undefined };
   else if (data.error?.kind === 'timeout') view = { kind: 'timeout', message: data.error.message };
-  else if (data.error) view = { kind: 'error', message: data.error.message };
+  else if (data.error) view = { kind: 'error', message: data.error.message, retryable: data.error.kind !== 'invalid' };
   else if (!data.loaded) view = { kind: 'loading' };
   else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
     view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };

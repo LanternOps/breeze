@@ -1,0 +1,37 @@
+import type { JSX } from 'react';
+import { useTranslation } from 'react-i18next';
+import { EmptyState } from '../EmptyState';
+import { STATE_BUTTON } from './stateButton';
+
+export interface NoMatchStateProps {
+  onClearFilters?(): void;
+  /** What the list holds, in the plural and already translated ("scripts"). */
+  object?: string;
+  testId?: string;
+  /** Defaults to `<testId>-clear-filters`. */
+  clearTestId?: string;
+}
+
+/** The filter or search excludes everything. It never offers to create something: that is the empty state. */
+export function NoMatchState({
+  onClearFilters,
+  object,
+  testId = 'no-match-state',
+  clearTestId = `${testId}-clear-filters`,
+}: NoMatchStateProps): JSX.Element {
+  const { t } = useTranslation('common');
+  return (
+    <EmptyState
+      title={object ? t('stateParts.noMatch.titleFor', { object }) : t('stateParts.noMatch.title')}
+      description={t('stateParts.noMatch.description')}
+      testId={testId}
+      action={
+        onClearFilters ? (
+          <button type="button" className={STATE_BUTTON} onClick={() => onClearFilters()} data-testid={clearTestId}>
+            {t('stateParts.noMatch.clearFilters')}
+          </button>
+        ) : undefined
+      }
+    />
+  );
+}
