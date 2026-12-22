@@ -454,6 +454,16 @@ describe('groups routes', () => {
       expect(res.status).toBe(404);
     });
 
+    it('answers 400 on the retired /unconverted-saved-filters path, without a read (#13195)', async () => {
+      const res = await app.request('/groups/unconverted-saved-filters', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(res.status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
     it('should reject invalid UUID param', async () => {
       const res = await app.request('/groups/not-a-uuid', {
         method: 'GET',

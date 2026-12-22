@@ -28,13 +28,6 @@ export interface MenuGroup {
   updatedAt: string | null;
 }
 
-/** A saved filter the conversion to device groups left unconverted. */
-export interface LegacySavedFilter {
-  id: string;
-  name: string;
-  conditions: FilterConditionGroup;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -84,17 +77,6 @@ export function parseMenuGroup(row: unknown): MenuGroup | null {
 
 export function parseMenuGroups(body: unknown): MenuGroup[] {
   return dataRows(body).map(parseMenuGroup).filter((group): group is MenuGroup => group !== null);
-}
-
-/** `GET /filters` items with `converted: false` (the /filters shim, contract C8). */
-export function parseLegacySavedFilters(body: unknown): LegacySavedFilter[] {
-  const filters: LegacySavedFilter[] = [];
-  for (const row of dataRows(body)) {
-    if (!isRecord(row) || row.converted !== false) continue;
-    if (typeof row.id !== 'string' || typeof row.name !== 'string' || !isFilterGroup(row.conditions)) continue;
-    filters.push({ id: row.id, name: row.name, conditions: row.conditions });
-  }
-  return filters;
 }
 
 /** The list filter that shows a group's stored members: `groupId equals <id>`. */

@@ -26,7 +26,7 @@ const changedRule: FilterConditionGroup = {
   operator: 'AND',
   conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }, { field: 'status', operator: 'equals', value: 'online' }],
 };
-const legacyRule: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'macos' }] };
+const otherRule: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'macos' }] };
 const LOADED_AT = '2026-12-01T09:00:00.123Z';
 const orgGroup = { id: 'g-org', orgId: 'org-1', ownerScope: 'organization', name: 'Windows desktops', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: true, updatedAt: LOADED_AT };
 const partnerGroup = { id: 'g-partner', orgId: null, partnerId: 'p-1', ownerScope: 'partner', name: 'Every Windows desktop', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: false };
@@ -91,7 +91,6 @@ beforeEach(() => {
     if (init?.method === 'PATCH') return patchResponse;
     if (path === '/device-groups/g-org' && !init?.method) return rereadResponse;
     if (path.startsWith('/device-groups')) return response({ data: groups, total: groups.length });
-    if (path === '/filters') return response({ data: [{ id: 'f-legacy', name: 'Old laptops', conditions: legacyRule, converted: false }] });
     return response({ data: [] });
   });
   signIn();
@@ -122,7 +121,7 @@ describe('changing an opened group\'s rule', () => {
 
   describe('a rule changed by someone else since Edit rule', () => {
     it('re-reads the group and warns that updating replaces the other change', async () => {
-      rereadResponse = response({ data: { ...orgGroup, filterConditions: legacyRule } });
+      rereadResponse = response({ data: { ...orgGroup, filterConditions: otherRule } });
       await editRuleThenChange('g-org');
       const dialog = await openUpdateConfirm();
       expect(mockFetch).toHaveBeenCalledWith('/device-groups/g-org');
@@ -179,7 +178,7 @@ describe('changing an opened group\'s rule', () => {
     const rereads = () => mockFetch.mock.calls.filter(([url, init]) => url === '/device-groups/g-org' && !init?.method);
 
     it('sends the updatedAt of the group the confirmation read', async () => {
-      rereadResponse = response({ data: { ...orgGroup, filterConditions: legacyRule, updatedAt: '2026-12-02T08:00:00.000Z' } });
+      rereadResponse = response({ data: { ...orgGroup, filterConditions: otherRule, updatedAt: '2026-12-02T08:00:00.000Z' } });
       await editRuleThenChange('g-org');
       await openUpdateConfirm();
       fireEvent.click(screen.getByTestId('update-group-confirm-button'));
@@ -210,7 +209,7 @@ describe('changing an opened group\'s rule', () => {
       expect(button).toHaveTextContent(i18n.t('devices:deviceGroupMenu.reload'));
 
       // Someone else changed the rule; the reload shows it and the next update is sent against it.
-      rereadResponse = response({ data: { ...orgGroup, filterConditions: legacyRule, updatedAt: '2026-12-03T07:00:00.000Z' } });
+      rereadResponse = response({ data: { ...orgGroup, filterConditions: otherRule, updatedAt: '2026-12-03T07:00:00.000Z' } });
       patchResponse = response({ data: { ...orgGroup, filterConditions: changedRule } });
       const readsBefore = rereads().length;
       fireEvent.click(button);
@@ -273,16 +272,6 @@ describe('changing an opened group\'s rule', () => {
     expect(screen.getByTestId('device-group-menu-editing')).toBeInTheDocument();
     expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
     expect(screen.queryByTestId('device-group-menu-save-as-new-group')).not.toBeInTheDocument();
-  });
-
-  it('stops naming the group once a saved filter replaces the rule, so Update group cannot write the saved filter into it', async () => {
-    await editRuleThenChange('g-org');
-    fireEvent.click(await screen.findByTestId('device-group-menu-saved-filter-f-legacy'));
-    expect(onApply).toHaveBeenLastCalledWith(legacyRule);
-    fireEvent.click(screen.getByTestId('device-group-menu-button'));
-    await screen.findByTestId('device-group-menu');
-    expect(screen.queryByTestId('device-group-menu-editing')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('device-group-menu-update-group')).not.toBeInTheDocument();
   });
 
   it('stops naming the group once the list shows a group by reference', async () => {

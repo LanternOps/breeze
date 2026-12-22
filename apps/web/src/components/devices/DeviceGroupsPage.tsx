@@ -13,7 +13,6 @@ import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
 import { DeviceGroupReportUsage } from "./DeviceGroupReportUsage";
-import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Dialog } from "../shared/Dialog";
@@ -1197,8 +1196,6 @@ export default function DeviceGroupsPage() {
           </div>
         </div>
       )}
-
-      <UnconvertedSavedFilters />
 
       {modalMode === "monitor" && selectedGroup && (
         <DeployMonitorDialog

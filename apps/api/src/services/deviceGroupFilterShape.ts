@@ -79,14 +79,6 @@ export function storedRuleTooDeep(value: unknown, maxDepth: number = MAX_STORED_
 }
 
 /**
- * A stored rule as a response returns it: as stored, or null when it nests
- * deeper than `MAX_STORED_RULE_DEPTH`, which the response could not serialize.
- */
-export function storedRuleForResponse(value: unknown): unknown {
-  return storedRuleTooDeep(value) ? null : value;
-}
-
-/**
  * A value as the store would hold it, for comparison: a Date as the ISO text
  * JSON gives it, keys holding undefined dropped (JSON drops them), every
  * other value as it is. `NOT_COMPARABLE` when it holds a Date that is not a

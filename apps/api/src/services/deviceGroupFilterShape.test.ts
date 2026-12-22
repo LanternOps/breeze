@@ -7,7 +7,6 @@ import {
   isFilterConditionGroup,
   isUnchangedStoredRule,
   parseGroupFilterShape,
-  storedRuleForResponse,
   storedRuleTooDeep,
 } from './deviceGroupFilterShape';
 
@@ -92,17 +91,6 @@ describe('storedRuleTooDeep (#13435)', () => {
   });
 });
 
-describe('storedRuleForResponse (#13435)', () => {
-  it('returns a rule within the bound as it is, and a deeper one as null', () => {
-    const rule = { operator: 'AND', conditions: [{ field: 'a', operator: 'equals', value: 'b' }] };
-    expect(storedRuleForResponse(rule)).toBe(rule);
-    expect(storedRuleForResponse('{"operator":"AND"}')).toBe('{"operator":"AND"}');
-    let deep: unknown = rule;
-    for (let i = 0; i < MAX_STORED_RULE_DEPTH; i++) deep = { operator: 'AND', conditions: [deep] };
-    expect(storedRuleForResponse(deep)).toBeNull();
-  });
-});
-
 describe('stored rules and the filter request limits', () => {
   it('reads back the deepest rule a request may send', () => {
     // Each nested group takes two levels and the leaf one more; this is the deepest checkFilterBounds accepts.
@@ -111,7 +99,6 @@ describe('stored rules and the filter request limits', () => {
     for (let i = 1; i < groups; i++) rule = { operator: 'OR', conditions: [rule] };
     expect(checkFilterBounds(rule)).toBeNull();
     expect(storedRuleTooDeep(rule)).toBe(false);
-    expect(storedRuleForResponse(rule)).toBe(rule);
     expect(parseGroupFilterShape(rule).ok).toBe(true);
   });
 

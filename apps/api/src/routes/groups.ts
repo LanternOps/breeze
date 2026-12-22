@@ -38,7 +38,6 @@ import { previewPartnerGroup } from '../services/partnerGroupPreview';
 import { groupEvaluationState, type GroupEvaluation } from '../services/deviceGroupEvaluationState';
 import { queueGroupRefresh } from '../services/groupEvaluationRequests';
 import { getRedis } from '../services/redis';
-import { unconvertedSavedFiltersHandler, unconvertedSavedFiltersQuerySchema } from './groupsUnconverted';
 import { canReadGroup, ensureOrgAccess, memberOrgCondition, redactsPartnerGroup } from '../services/deviceGroupReadAccess';
 import { groupsExecutionRoutes } from './groupsExecution';
 import { groupsAdmissionsRoutes } from './groupsAdmissions';
@@ -583,16 +582,6 @@ groupRoutes.get(
 
     return c.json({ data, total: data.length });
   }
-);
-
-// GET /unconverted-saved-filters - saved filters the conversion leaves
-// unconverted, with the reason (#13184 C10). Before `/:id`, which would take it.
-groupRoutes.get(
-  '/unconverted-saved-filters',
-  requireScope('organization', 'partner', 'system'),
-  requireGroupRead,
-  zValidator('query', unconvertedSavedFiltersQuerySchema),
-  unconvertedSavedFiltersHandler,
 );
 
 // POST /execution-verdicts - what an execution feature does with each chosen

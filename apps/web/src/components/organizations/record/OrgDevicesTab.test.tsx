@@ -116,13 +116,13 @@ describe('OrgDevicesTab', () => {
     expect(screen.queryByTestId('org-devices-list-v2-table-sort-organization')).toBeNull();
   });
 
-  it('reads the filter options (custom fields, device groups, saved filters) for the record org, not the switcher org (#14214)', async () => {
+  it('reads the filter options (custom fields, device groups) for the record org, not the switcher org (#14214)', async () => {
     useOrgStore.setState({ currentOrgId: OTHER_ORG, allOrgs: false } as never);
     useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle', byOrg: {} } as never);
     serveQuery([summaryRow()]);
     render(<OrgDevicesTab orgId={RECORD_ORG} orgName="Acme" />);
     await screen.findAllByText('acme-laptop-01');
-    const optionPaths = ['/custom-fields', '/device-groups?ownerScope=all', '/filters'];
+    const optionPaths = ['/custom-fields', '/device-groups?ownerScope=all'];
     const optionCalls = () => listFetch.mock.calls.filter(([url]) => optionPaths.includes(String(url)));
     await waitFor(() => {
       for (const path of optionPaths) expect(optionCalls().map(([url]) => url)).toContain(path);

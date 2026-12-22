@@ -1,6 +1,6 @@
 ---
 title: Filters & Search
-description: Saved device filters with nested AND/OR conditions across dozens of fields, plus global search over devices, scripts, alerts, and settings.
+description: Device filters with nested AND/OR conditions across dozens of fields, plus global search over devices, scripts, alerts, and settings.
 sidebar:
   order: 7
   label: Filters & Search
@@ -12,71 +12,27 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Breeze RMM provides two complementary systems for locating and segmenting devices:
 
-- **Saved Filters** -- Persistent, reusable rule sets that match devices based on field conditions. Filters are scoped to an organization and support nested AND/OR logic across dozens of device fields (core attributes, hardware, network, metrics, software, hierarchy, custom fields, and computed values). Deployments and dynamic device groups copy a saved filter's conditions when they use it. Later edits to the saved filter do not change those copies.
+- **Filters** -- Rule sets that match devices based on field conditions, with nested AND/OR logic across dozens of device fields (core attributes, hardware, network, metrics, software, hierarchy, custom fields, and computed values). To keep a filter for reuse, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group).
 - **Global Search** -- A fast, multi-category search endpoint that queries devices, scripts, alerts, and settings pages simultaneously using case-insensitive substring matching.
 
 Both systems enforce multi-tenant access control. Organization-scoped users see only their own resources; partner-scoped users see resources across their accessible organizations.
 
 ---
 
-## Saved Filters
+## Filters
 
-Saved filters let you define a set of conditions that dynamically match devices in your fleet. Users in the same organization can share filters and preview matching devices.
+A filter is a set of conditions that matches devices in your fleet. You build one in the Devices list filter bar or on a target picker's **Advanced Filter** tab, or send one to the API. To keep it, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group).
 
-From v0.132.0, the web app no longer creates, edits or deletes saved filters; save a filter as a [device group](/features/device-groups/#saving-a-filter-as-a-group) instead. Where unconverted saved filters appear in the web app is described under [Saved filters](/features/device-groups/#saved-filters). The API endpoints below remain until they are removed.
-
-### Conversion to Device Groups
-
-A background job can convert saved filters to dynamic device groups in the same organization. Each group keeps the filter's ID, name, description, creator and rule. If the organization already has a group with that name, the job appends ` (2)`, ` (3)`, and so on until the name is unique. See [Device Groups](/features/device-groups/).
-
-`SAVED_FILTER_CONVERSION_MODE` controls the job. The default, `enforce`, converts (from v0.133.0; before it, the default was `report`). `report` only logs counts and `off` disables the job. Operators can also run `pnpm --filter @breeze/api saved-filter-conversion:report`, which only counts, whatever the mode. See [Saved filters become device groups](/deploy/upgrades/#v01330-saved-filters-become-device-groups) for what happens at upgrade.
-
-Filters with conversion blockers or evaluation failures remain saved filters. `GET /api/v1/groups/unconverted-saved-filters` lists them with the reason and details. In `enforce`, a filter that cannot convert as it stands does not use up its organization's hourly allowance, so valid filters still convert. Each run reads up to 5,000 unconverted filters per organization, in pages of 500, until it finds that organization's 25 filters to convert; filters beyond 5,000 wait for a later run, and the job logs the organization and how many it skipped. In `enforce`, the next run starts just after the last filter the previous run read, so filters behind more than 5,000 that cannot convert are still reached; this position is kept in Redis, and without Redis every run starts at the beginning. A rule nested more than 200 levels deep (about 100 nested condition groups) is reported as `invalid_filter`, and the list and `GET /api/v1/filters` return its rule as `null`. A filter that failed evaluation is retried after a backoff of about 1, 2, 4 hours, up to 24 hours. See the [API reference](/reference/api/#device-groups).
-
-### Creating a Saved Filter
-
-<Steps>
-
-1. **Choose a name and optional description.** The name can be up to 200 characters; the description up to 1,000 characters.
-
-2. **Define filter conditions.** Build a condition group using the `AND`/`OR` operator and one or more individual conditions or nested groups. See [Filter Rule Syntax](#filter-rule-syntax) below for the full specification.
-
-3. **POST the filter to the API.**
-
-   ```bash
-   curl -X POST https://breeze.yourdomain.com/api/v1/filters \
-     -H "Authorization: Bearer $TOKEN" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "name": "Stale Windows Devices",
-       "description": "Windows devices not seen in 7+ days",
-       "conditions": {
-         "operator": "AND",
-         "conditions": [
-           { "field": "osType", "operator": "equals", "value": "windows" },
-           { "field": "daysSinceLastSeen", "operator": "greaterThan", "value": 7 }
-         ]
-       }
-     }'
-   ```
-
-4. **Receive the saved filter response.** The API returns the full saved filter object, including the generated `id`, `createdBy`, and timestamps.
-
-</Steps>
+<a id="saved-filters"></a>
+<a id="conversion-to-device-groups"></a>
 
 <Aside type="note">
-  Organization-scoped users do not need to supply `orgId` -- it is inferred from authentication context. Partner-scoped and system-scoped users must include `orgId` in the request body.
+  Saved filters, the older way to keep a filter, became device groups and are removed after v0.133.0, together with their API endpoints. If your server has not run v0.133.0 yet, read [Saved filters removed](/deploy/upgrades/#unreleased-saved-filters-removed) before you upgrade.
 </Aside>
-
-### Sharing Filters
-
-Saved filters are scoped to the organization they belong to. Users with access to that organization and `devices:read` can list, view, and preview unconverted filters. Unconverted filters have no separate sharing or visibility toggle.
-
-Partner-scoped users can list filters across all of their accessible organizations in a single request. The `GET /filters` endpoint sorts visible filters by creation date (newest first). Converted filters follow device group visibility rules. Site-restricted users cannot see organization-wide groups.
 
 ### Filter Rules
 
-Each saved filter stores its conditions as a JSON structure in the `conditions` column. The top-level object must be a **condition group** with an `operator` (`AND` or `OR`) and an array of `conditions`. Each element in the array is either:
+A filter is a JSON structure. The top-level object must be a **condition group** with an `operator` (`AND` or `OR`) and an array of `conditions`. Each element in the array is either:
 
 - A **single condition** -- an object with `field`, `operator`, and optionally `value`.
 - A **nested condition group** -- another group with its own `operator` and `conditions`, allowing arbitrarily deep nesting.
@@ -101,9 +57,7 @@ Example: devices that are Windows **and** either have high CPU **or** are low on
 
 ### Previewing Filter Results
 
-You can preview which devices currently match a filter -- either an ad-hoc set of conditions or a saved filter.
-
-**Ad-hoc preview** (no saved filter required):
+You can preview which devices currently match a set of conditions:
 
 ```bash
 curl -X POST https://breeze.yourdomain.com/api/v1/filters/preview \
@@ -120,14 +74,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/filters/preview \
   }'
 ```
 
-**Saved filter preview**:
-
-```bash
-curl -X POST https://breeze.yourdomain.com/api/v1/filters/<filter-id>/preview?limit=10 \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-Both return the same response shape:
+Response:
 
 ```json
 {
@@ -234,7 +181,7 @@ The Devices list keeps its own `/` (focus the filter bar) and `?` (filter syntax
 
 For device filtering beyond substring search, build a filter: structured conditions with typed operators, nested AND/OR logic, and field-specific matching across hardware specs, metrics, software inventory, network details, and more (see [Filter Rule Syntax](#filter-rule-syntax)). You build one in the Devices list filter bar or on a target picker's **Advanced Filter** tab.
 
-From v0.132.0, to keep a filter, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group). The web app no longer creates saved filters. Deployments, automations and flows target the group, so they all act on the same set of devices, and a change to the group's rule reaches every one of them.
+From v0.132.0, to keep a filter, save it as a dynamic [device group](/features/device-groups/#saving-a-filter-as-a-group). Deployments, automations and flows target the group, so they all act on the same set of devices, and a change to the group's rule reaches every one of them.
 
 The two systems complement each other:
 
@@ -270,7 +217,7 @@ The root of every filter must be a condition group:
 }
 ```
 
-Groups can be nested, allowing expressions like `(A AND B) OR (C AND D)`. A filter sent in a request holds at most 500 conditions, counting every entry of every `conditions` list (nested groups included), and nests at most 200 JSON levels (objects and arrays; each nested group takes two, so about 100 nested groups). A larger filter is refused with `400` and `code: "FILTER_TOO_LARGE"`. The limits apply to the filter preview, saved filters, device group rules, the Alerts device filter, and automation and deployment targets.
+Groups can be nested, allowing expressions like `(A AND B) OR (C AND D)`. A filter sent in a request holds at most 500 conditions, counting every entry of every `conditions` list (nested groups included), and nests at most 200 JSON levels (objects and arrays; each nested group takes two, so about 100 nested groups). A larger filter is refused with `400` and `code: "FILTER_TOO_LARGE"`. The limits apply to the filter preview, device group rules, the Alerts device filter, and automation and deployment targets.
 
 ### Single Condition
 
@@ -466,79 +413,11 @@ All endpoints require authentication via JWT bearer token or API key. Routes are
 
 ### Filters
 
-The saved filter CRUD endpoints and saved filter preview are deprecated and retained for one release. Each returns `Deprecation: true` and `Sunset: Sun, 31 Jan 2027 23:59:59 GMT`. Ad-hoc preview remains unchanged.
-
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/filters` | List saved filters for accessible organizations |
-| `POST` | `/filters` | Create a new saved filter |
-| `GET` | `/filters/:id` | Get a single saved filter by ID |
-| `PATCH` | `/filters/:id` | Update an unconverted saved filter (name, description, conditions) |
-| `DELETE` | `/filters/:id` | Delete an unconverted saved filter |
 | `POST` | `/filters/preview` | Preview matching devices for ad-hoc conditions |
-| `POST` | `/filters/:id/preview` | Preview matching devices for a saved filter |
 
-#### `GET /filters`
-
-**Query parameters:**
-
-| Parameter | Type | Description |
-|---|---|---|
-| `search` | `string` (optional) | Filter the list by name or description substring match (case-insensitive, applied in-memory) |
-
-**Response:**
-
-```json
-{
-  "data": [
-    {
-      "id": "uuid",
-      "orgId": "uuid",
-      "name": "My Filter",
-      "description": "Optional description",
-      "conditions": { "operator": "AND", "conditions": [...] },
-      "converted": false,
-      "createdBy": "user-uuid",
-      "createdAt": "2026-02-18T12:00:00.000Z",
-      "updatedAt": "2026-02-18T12:00:00.000Z"
-    }
-  ],
-  "total": 1
-}
-```
-
-Both `GET /filters` and `GET /filters/:id` include the boolean `converted`. For a converted filter, `name`, `description` and `conditions` come from the current group. If the group was deleted or the caller cannot see it, the list omits the filter and the single-filter request returns `404`.
-
-#### `POST /filters`
-
-**Request body:**
-
-| Field | Type | Required | Constraints |
-|---|---|---|---|
-| `name` | `string` | Yes | 1-200 characters |
-| `description` | `string` | No | Up to 1,000 characters |
-| `conditions` | `ConditionGroup` | Yes | Must contain at least one condition |
-| `orgId` | `string` (UUID) | Conditional | Required for partner and system scope; ignored for organization scope |
-
-**Response:** `201 Created` with the saved filter object. An invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`.
-
-#### `PATCH /filters/:id`
-
-**Request body** (all fields optional):
-
-| Field | Type | Constraints |
-|---|---|---|
-| `name` | `string` | 1-200 characters |
-| `description` | `string \| null` | Up to 1,000 characters, or `null` to clear |
-| `conditions` | `ConditionGroup` | Must contain at least one condition |
-
-**Response:** `200 OK` with the updated saved filter object. When `conditions` is sent, an invalid rule returns `400` with `error` set to `Invalid filter conditions` and validation errors in `details`, as `POST` does.
-
-#### `DELETE /filters/:id`
-
-**Response:** `200 OK` with the deleted saved filter object.
-
-For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set to `SAVED_FILTER_CONVERTED` and the group's ID in `groupId`. Update or delete the group under `/groups`. If the group was deleted or the caller cannot see it, they return `404`, as `GET /filters/:id` does.
+The saved filter endpoints are removed after v0.133.0 and return `404`; use [device groups](/reference/api/#device-groups) instead. See [Saved filters removed](/deploy/upgrades/#unreleased-saved-filters-removed).
 
 #### `POST /filters/preview`
 
@@ -550,16 +429,6 @@ For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set t
 | `limit` | `number` | No | 1-100 (default 10) |
 
 **Response:** `200 OK` with preview result (see [Previewing Filter Results](#previewing-filter-results)).
-
-#### `POST /filters/:id/preview`
-
-**Query parameters:**
-
-| Parameter | Type | Constraints |
-|---|---|---|
-| `limit` | `number` (optional) | 1-100 |
-
-**Response:** `200 OK` with preview result. For a converted filter, the preview uses the group's current rule.
 
 ### Search
 
@@ -594,25 +463,21 @@ For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set t
 
 ### Authorization Scopes
 
-Both the filter and search endpoints require authentication. Filter endpoints additionally enforce scope-based access:
+Both the filter preview and search endpoints require authentication. The filter preview additionally enforces scope-based access:
 
 | Scope | Behavior |
 |---|---|
-| `organization` | Sees filters and devices within their own organization only. `orgId` is inferred from auth context. |
-| `partner` | Sees filters and devices across all organizations they manage. Must provide `orgId` when creating filters. |
-| `system` | Full access to all filters and devices across the platform. Must provide `orgId` when creating filters. |
+| `organization` | Sees devices within their own organization only. |
+| `partner` | Sees devices across all organizations they manage. |
+| `system` | Full access to all devices across the platform. |
 
 ### Audit Events
 
-All mutating filter operations generate audit log entries with the following action names:
-
 | Action | Trigger |
 |---|---|
-| `filter.create` | A new saved filter is created |
-| `filter.update` | A saved filter is updated (logged fields: changed field names) |
-| `filter.delete` | A saved filter is deleted |
 | `filter.preview` | An ad-hoc filter preview is executed |
-| `filter.saved.preview` | A saved filter preview is executed |
+
+Audit entries written for saved filters before they were removed (`filter.create`, `filter.update`, `filter.delete`, `filter.saved.preview`) stay in the audit log.
 
 ---
 
@@ -623,7 +488,7 @@ All mutating filter operations generate audit log entries with the following act
 - **Check the field key.** Field keys are case-sensitive. Use `osType`, not `ostype` or `OsType`. Refer to the [Filterable Fields](#filterable-fields) tables for exact keys.
 - **Check the operator.** Each field type only supports specific operators. For example, `enum` fields (like `status`) do not support `contains` -- use `equals` or `in` instead.
 - **Check the value type.** The `in` and `notIn` operators require an array value, not a single string. The `between` operator requires an object with `from` and `to` keys.
-- **Preview first.** Use `POST /filters/preview` with your conditions before saving. This lets you iterate on the rule set without creating saved filters.
+- **Preview first.** Use `POST /filters/preview` with your conditions before you save them as a device group.
 
 ### "Unknown field" error
 

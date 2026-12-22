@@ -9,13 +9,11 @@ import {
 import {
   automationTargetConfigSchema,
   createDeploymentSchema,
-  createSavedFilterSchema,
   deploymentTargetConfigSchema,
   filterConditionGroupSchema,
   filterConditionGroupShapeSchema,
   filterPreviewSchema,
   filterRootSchema,
-  updateSavedFilterSchema,
 } from './filters';
 
 const leaf = { field: 'hostname', operator: 'equals', value: 'a' };
@@ -93,8 +91,6 @@ describe('request schemas apply the filter limits', () => {
     ['filterConditionGroupSchema', (v: unknown) => filterConditionGroupSchema.safeParse(v)],
     ['filterRootSchema', (v: unknown) => filterRootSchema.safeParse(v)],
     ['filterPreviewSchema', (v: unknown) => filterPreviewSchema.safeParse({ conditions: v })],
-    ['createSavedFilterSchema', (v: unknown) => createSavedFilterSchema.safeParse({ name: 'n', conditions: v })],
-    ['updateSavedFilterSchema', (v: unknown) => updateSavedFilterSchema.safeParse({ conditions: v })],
     ['automationTargetConfigSchema', (v: unknown) => automationTargetConfigSchema.safeParse({ type: 'filter', filter: v })],
   ])('%s refuses too many conditions and too deep a filter with FILTER_TOO_LARGE', (_name, parse) => {
     for (const value of [tooMany, tooDeep]) {

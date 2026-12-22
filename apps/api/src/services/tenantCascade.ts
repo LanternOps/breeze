@@ -1014,7 +1014,6 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // It still carries org_id, so it must remain in the cascade list until dropped.
   's1_site_mappings',
   's1_threats',
-  'saved_filters',
   'saved_queries',
   'script_categories',
   'script_execution_batches',

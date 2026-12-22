@@ -12,10 +12,8 @@
 //   change it.
 // - The per-browser default (key `breeze.devices.defaultView`) holds a group
 //   id. It applies once, only while no filter is active. A stored id that is
-//   not a visible group is ignored and left in place: before the conversion
-//   runs it can be a saved filter id that becomes a group with the same id.
-// - "Saved filters" lists the saved filters the conversion left unconverted,
-//   and applies their conditions. Nothing here creates or changes them.
+//   not a visible group is ignored and left in place: it can be a group of
+//   another organization.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ExternalLink, FolderTree, Globe, LayoutDashboard, Loader2, Pencil, Plus, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -108,14 +106,14 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
   const saveAsGroup = canWriteDevices ? onSaveAsGroup : undefined;
   const orgScope = useOrgScope();
   // The organization of the list the menu is in, when the list is scoped to one
-  // (#14214): a list pinned to an organization lists that organization's groups
-  // and saved filters, whatever the switcher points at.
+  // (#14214): a list pinned to an organization lists that organization's groups,
+  // whatever the switcher points at.
   const listOrgId = useListOptionsOrgId();
   const [confirmation, setConfirmation] = useState<GroupMenuConfirmation | null>(null);
   // Keyed on the list's organization scope, as the list's rows are: the menu
   // re-reads its groups when the list does.
   const scopeKey = listOrgId ? `org:${listOrgId}` : orgScopeKey(orgScope);
-  const { groups, status, legacyFilters, reload } = useMenuGroups(reloadKey, scopeKey, listOrgId);
+  const { groups, status, reload } = useMenuGroups(reloadKey, scopeKey, listOrgId);
   const { refresh, refreshingIds, retryAfterSeconds } = useGroupRefresh(() => void reload(true));
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -176,9 +174,6 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
   );
   const mine = visible.filter((group) => group.createdByMe);
   const others = visible.filter((group) => !group.createdByMe);
-  const legacyVisible = needle
-    ? legacyFilters.filter((filter) => filter.name.toLocaleLowerCase().includes(needle))
-    : legacyFilters;
 
   // The Device Groups page's rule for who may change a group: anyone who sees
   // an organization group's rule, and partner-group writers for a partner group.
@@ -411,7 +406,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
               </div>
             ) : groups.length === 0 ? (
               <p data-testid="device-group-menu-empty" className="px-2 py-3 text-sm text-muted-foreground">{t('deviceGroupMenu.empty')}</p>
-            ) : visible.length === 0 && legacyVisible.length === 0 ? (
+            ) : visible.length === 0 ? (
               <p data-testid="device-group-menu-no-matches" className="px-2 py-3 text-sm text-muted-foreground">{t('deviceGroupMenu.noMatches')}</p>
             ) : (
               <>
@@ -428,35 +423,6 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
                   </section>
                 )}
               </>
-            )}
-            {status !== 'loading' && legacyVisible.length > 0 && (
-              <section data-testid="device-group-menu-section-saved-filters" aria-label={t('deviceGroupMenu.savedFilters')}>
-                <p className={sectionTitle}>{t('deviceGroupMenu.savedFilters')}</p>
-                <ul>
-                  {legacyVisible.map((filter) => {
-                    const isActive = sameFilter(filter.conditions, value);
-                    return (
-                      <li key={filter.id}>
-                        <button
-                          type="button"
-                          data-testid={`device-group-menu-saved-filter-${filter.id}`}
-                          onClick={() => {
-                            onApply(filter.conditions);
-                            // The list no longer shows the edited group's rule.
-                            setEditing(null);
-                            close();
-                          }}
-                          title={t('deviceGroupMenu.applySavedFilterTitle', { name: filter.name })}
-                          className={`flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted ${isActive ? 'bg-muted' : ''}`}
-                        >
-                          {isActive ? <Check className="h-3.5 w-3.5 shrink-0 text-primary" /> : <span className="h-3.5 w-3.5 shrink-0" />}
-                          <span className="truncate">{filter.name}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
             )}
           </div>
 
