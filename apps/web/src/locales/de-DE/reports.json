@@ -519,6 +519,9 @@
         "generic": "Es ist ein Fehler aufgetreten",
         "noCompletedRun": "Noch kein abgeschlossener Bericht zum Öffnen vorhanden"
       },
+      "notes": {
+        "pdfTooLarge": "Der Bericht wurde als CSV gespeichert: Für ein PDF ist er zu groß."
+      },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",

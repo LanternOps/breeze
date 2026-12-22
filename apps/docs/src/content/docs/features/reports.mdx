@@ -73,7 +73,7 @@ The `config.filters` object narrows the data:
 
 | Filter | Applies to | Accepts |
 |--------|-----------|---------|
-| `siteIds` | device_inventory, compliance | Array of site UUIDs |
+| `siteIds` | device_inventory, software_inventory, compliance | Array of site UUIDs |
 | `deviceIds` | software_inventory | Array of device UUIDs |
 | `osTypes` | device_inventory | `windows`, `macos`, `linux` |
 | `status` | alert_summary | Array of status strings |
@@ -99,6 +99,13 @@ If a group is deleted, or the account that runs the report can no longer read it
 | `csv` | Comma-separated values (default) |
 | `pdf` | Formatted PDF document |
 | `excel` | Excel spreadsheet (.xlsx) |
+
+#### Size limits of the software report
+
+A `software_inventory` report has one row per title, version and device, so it can be large:
+
+- **PDF: up to 4,000 rows.** Above that the run is stored as usual, and a PDF download gives you the CSV file instead, with a note on the page. The scheduled email holds a link and says that the report is too large for a PDF. Excel and CSV are not affected.
+- **300,000 rows in total.** Above that the run fails with "too many rows: narrow it with a device group" before any row is read. The reason is on the run and in the email, and the schedule goes on. Limit the report to [device groups](#scope-a-report-to-a-device-group) or sites.
 
 #### PDF page size, dates and letterhead
 
@@ -242,7 +249,7 @@ A newly saved recurring report first runs at its first scheduled occurrence **af
 
 Add addresses to the **Email distribution list** (or `config.emailRecipients`) to have each scheduled run emailed automatically, in addition to appearing in the reports list:
 
-- **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment.
+- **PDF-format** reports attach the same branded PDF you'd download from the run. If it's larger than 5 MB or fails to render, the email falls back to a link into Breeze instead of an attachment. A software report of more than 4,000 rows is never attached as a PDF (see [size limits](#size-limits-of-the-software-report)).
 - **CSV and Excel-format** reports attach the data as a CSV file.
 - The email leads with a one-line trend summary when a prior run exists to compare against, for example "Posture score 79 -- up from 74 last run."
 
@@ -777,7 +784,7 @@ All data endpoints accept these common query parameters:
 |--------|----------|-------------|
 | `GET` | `/reports/runs` | List runs. Filter by `orgId` (one organization), `reportId`, `status`. Paginated. |
 | `GET` | `/reports/runs/:id` | Get a single run with parent report metadata and download URL. |
-| `GET` | `/reports/runs/:id/download` | Download the run's stored snapshot. Requires `?format=csv\|pdf\|excel`. Returns `409` if the run is not `completed`. |
+| `GET` | `/reports/runs/:id/download` | Download the run's stored snapshot. Accepts `?format=csv\|pdf\|excel`; the report's own format is the default. A software report of more than 4,000 rows answers a PDF request with CSV and the header `X-Breeze-Report-Note: pdf_too_large`. Returns `409` if the run is not `completed`. |
 
 ### Report Data
 

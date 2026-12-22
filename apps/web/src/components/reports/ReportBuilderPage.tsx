@@ -6,6 +6,7 @@ import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone } from './reportExport';
 import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 
 type ReportData = {
   type: ReportType;
@@ -69,7 +70,10 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
 
     try {
       const rows = (previewData.data as { rows?: unknown[] })?.rows ?? [];
-      await exportReport(rows, { format, reportType: previewData.type, timezone: effectiveTimezone });
+      const saved = await exportReport(rows, { format, reportType: previewData.type, timezone: effectiveTimezone });
+      if (format === 'pdf' && saved === 'csv') {
+        showToast({ type: 'info', message: t('reports.reportsList.notes.pdfTooLarge') });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.exportFailed'));
     }

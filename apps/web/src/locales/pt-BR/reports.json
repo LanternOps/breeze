@@ -519,6 +519,9 @@
         "generic": "Ocorreu um erro",
         "noCompletedRun": "Ainda não há execução concluída para abrir"
       },
+      "notes": {
+        "pdfTooLarge": "O relatório foi salvo como CSV: ele é grande demais para um PDF."
+      },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",

@@ -59,6 +59,8 @@ import {
   type MrrRenewalsSummary,
   type QuoteWinRateSummary,
   type ClientProfitabilitySummary,
+  REPORT_NOTE_HEADER,
+  REPORT_NOTE_PDF_TOO_LARGE,
   type ReportType as SharedReportType
 } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
@@ -366,6 +368,8 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
       setTimeout(fetchRecentRuns, 1500);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      // A refused report is stored as a failed run with its reason.
+      void fetchRecentRuns();
       if (!(err instanceof ActionError)) {
         setError(err instanceof Error ? err.message : t('reports.reportsList.errors.generateReport'));
       }
@@ -416,6 +420,8 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   };
 
   const [downloadingRunId, setDownloadingRunId] = useState<string | null>(null);
+  // The last download was saved as CSV because the run is too large for a PDF.
+  const [pdfTooLarge, setPdfTooLarge] = useState(false);
   const [openingReportId, setOpeningReportId] = useState<string | null>(null);
 
   const getReportTypeLabel = (type: ReportType) => t(/* i18n-dynamic */ `reports.reportsList.reportTypes.${type}`);
@@ -425,6 +431,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
 
   const handleDownload = async (run: ReportRun) => {
     setDownloadingRunId(run.id);
+    setPdfTooLarge(false);
     try {
       const res = await fetchWithAuth(`/reports/runs/${run.id}/download`);
       if (!res.ok) {
@@ -447,7 +454,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           previous?: { generatedAt?: string | null; summary?: unknown };
         } | undefined;
         const rows = data?.rows ?? [];
-        await exportReport(rows, {
+        const saved = await exportReport(rows, {
           format: 'pdf',
           reportType: payload.type ?? run.reportType ?? 'report',
           timezone: effectiveTimezone,
@@ -492,6 +499,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           // when the stored run snapshot captured a prior baseline.
           previous: data?.previous,
         });
+        setPdfTooLarge(saved === 'csv');
         return;
       }
 
@@ -501,6 +509,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
         parseContentDispositionFilename(res.headers.get('content-disposition')) ??
         `${run.reportType ?? 'report'}-report.csv`;
       downloadBlob(blob, filename);
+      setPdfTooLarge(res.headers.get(REPORT_NOTE_HEADER) === REPORT_NOTE_PDF_TOO_LARGE);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('reports.reportsList.errors.downloadFailed'));
     } finally {
@@ -798,6 +807,16 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {pdfTooLarge && (
+        <div
+          role="status"
+          data-testid="report-download-note"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+        >
+          {t('reports.reportsList.notes.pdfTooLarge')}
         </div>
       )}
 

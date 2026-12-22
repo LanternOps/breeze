@@ -13,7 +13,7 @@ import {
   softwareInventory
 } from '../db/schema';
 import type { ExecutiveSummary, ReportType as SharedReportType } from '@breeze/shared';
-import { emptyVulnerabilityManagementSummary } from '@breeze/shared';
+import { emptyVulnerabilityManagementSummary, SOFTWARE_REPORT_MAX_ROWS } from '@breeze/shared';
 import {
   ENDPOINT_MANAGEMENT_NO_SITES_GAP,
   emptyEndpointManagementSummary,
@@ -52,6 +52,7 @@ import {
   StoredArtifactOnlyReportError,
   UnexecutableReportScopeError,
   UnsupportedReportScopeError,
+  ReportTooManyRowsError,
 } from './reportErrors';
 import { groupScopeCondition } from './deviceListQuery/groups';
 import { reportGroupIds, resolveReportDeviceGroups, type ReportDeviceGroupRef } from './reportDeviceGroups';
@@ -61,6 +62,7 @@ import { managedDeviceConditions } from './managedDeviceScope';
 import { reportRange, sampleSummaryByDevice } from './metricsStore';
 export {
   ReportDeviceGroupUnavailableError,
+  ReportTooManyRowsError,
   StoredArtifactOnlyReportError,
   UnexecutableReportScopeError,
   UnsupportedReportScopeError,
@@ -556,9 +558,9 @@ export async function generateDeviceInventoryReport(
  * Shared row query; the org/non-ephemeral predicates are mandatory. One row
  * per installed title, version and device (`installedSoftwareRows.ts`).
  */
-export async function readSoftwareInventoryRows(orgId: string, conditions: SQL[]) {
+export async function readSoftwareInventoryRows(orgId: string, conditions: SQL[], rowLimit?: number) {
   const title = installedTitleColumns();
-  return db
+  const query = db
     .select({
       softwareName: title.name,
       version: softwareInventory.version,
@@ -571,12 +573,32 @@ export async function readSoftwareInventoryRows(orgId: string, conditions: SQL[]
     .where(and(...managedDeviceConditions(orgId), ...conditions))
     .groupBy(...installedTitleGroup())
     .orderBy(title.name, devices.hostname, softwareInventory.version, devices.id, title.publisher);
+  return rowLimit === undefined ? query : query.limit(rowLimit);
 }
 
+/** How many rows {@link readSoftwareInventoryRows} would return, counted by the database. */
+async function countSoftwareInventoryRows(orgId: string, conditions: SQL[]): Promise<number> {
+  const rows = db
+    .select({ deviceId: devices.id })
+    .from(softwareInventory)
+    .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
+    .where(and(...managedDeviceConditions(orgId), ...conditions))
+    .groupBy(...installedTitleGroup())
+    .as('installed_titles');
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(rows);
+  return Number(counted?.total ?? 0);
+}
+
+/**
+ * The whole report, refused above `SOFTWARE_REPORT_MAX_ROWS` before a row is
+ * read. With `options.rowLimit` only the first rows are read, `rowCount` is
+ * still the total, and the ceiling does not apply: what is read is bounded.
+ */
 export async function generateSoftwareInventoryReport(
   orgId: string,
   config: Record<string, unknown>,
   authority: OrgReportExecutionAuthority,
+  options?: Pick<ReportRunOptions, 'rowLimit'>,
 ) {
   assertReportExecutionPreflight(orgId, config, authority, 'software_inventory');
   const conditions: SQL[] = managedDeviceConditions(orgId);
@@ -584,6 +606,9 @@ export async function generateSoftwareInventoryReport(
   const filters = config.filters as Record<string, unknown> | undefined;
   if (filters?.deviceIds && Array.isArray(filters.deviceIds) && filters.deviceIds.length > 0) {
     conditions.push(inArray(devices.id, filters.deviceIds));
+  }
+  if (filters?.siteIds && Array.isArray(filters.siteIds) && filters.siteIds.length > 0) {
+    conditions.push(inArray(devices.siteId, filters.siteIds));
   }
   // #13138: see generateDeviceInventoryReport.
   const groupCondition = groupScopeCondition(reportGroupIds(config));
@@ -593,7 +618,20 @@ export async function generateSoftwareInventoryReport(
     return emptyRowsReport();
   }
 
-  const data = await readSoftwareInventoryRows(orgId, conditions);
+  const rowLimit = options?.rowLimit;
+  if (rowLimit !== undefined) {
+    const first = await readSoftwareInventoryRows(orgId, conditions, rowLimit);
+    // A read that did not fill the limit is the whole report.
+    const rowCount = first.length < rowLimit ? first.length : await countSoftwareInventoryRows(orgId, conditions);
+    return { rows: first, rowCount };
+  }
+
+  if (await countSoftwareInventoryRows(orgId, conditions) > SOFTWARE_REPORT_MAX_ROWS) {
+    throw new ReportTooManyRowsError(SOFTWARE_REPORT_MAX_ROWS);
+  }
+  // One row past the ceiling: the inventory may have grown since the count.
+  const data = await readSoftwareInventoryRows(orgId, conditions, SOFTWARE_REPORT_MAX_ROWS + 1);
+  if (data.length > SOFTWARE_REPORT_MAX_ROWS) throw new ReportTooManyRowsError(SOFTWARE_REPORT_MAX_ROWS);
 
   return { rows: data, rowCount: data.length };
 }
@@ -1033,7 +1071,12 @@ export type EvidenceRunContext = {
  * window they always had.
  */
 export type ReportRunOrigin = 'on_demand' | 'scheduled';
-export type ReportRunOptions = { origin?: ReportRunOrigin };
+export type ReportRunOptions = {
+  origin?: ReportRunOrigin;
+  /** Read at most this many rows, in the query; `rowCount` stays the total.
+   *  Only `software_inventory` applies it, every other type returns all rows. */
+  rowLimit?: number;
+};
 
 /**
  * ONE dispatcher for both execution paths. The 14-arm switch this replaced is
