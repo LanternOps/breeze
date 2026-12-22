@@ -253,7 +253,13 @@ describe('CIS hardening — site-scope enforcement', () => {
         // latest per-device scores (shared averageCisScore helper)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ score: 79 }, { score: 80 }, { score: 79 }]),
+            where: vi.fn().mockResolvedValue([
+              { score: 79, passedChecks: 79, totalChecks: 100 },
+              { score: 80, passedChecks: 80, totalChecks: 100 },
+              { score: 79, passedChecks: 79, totalChecks: 100 },
+              // Evaluated nothing: stored as 100, but it is not a score.
+              { score: 100, passedChecks: 0, totalChecks: 0 },
+            ]),
           }),
         } as never)
         .mockReturnValueOnce({

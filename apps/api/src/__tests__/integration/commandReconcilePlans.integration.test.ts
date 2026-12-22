@@ -37,7 +37,9 @@ vi.mock('postgres', async (importOriginal) => {
 import { getProcessAutoPrepareAdmission, startAutoPrepareCounting, stopAutoPrepareLog } from '../../db/autoPrepare';
 import { deviceCommands } from '../../db/schema';
 import { sweepReconcileConnections } from '../../routes/agentWsReconcile';
-import { COMMAND_RECONCILE_POLICY_REGISTRY, typesSupersedingRedelivery } from '../../services/commandReconcilePolicy';
+import { COMMAND_RECONCILE_POLICY_REGISTRY, typesDeliveredInOrder, typesSupersedingRedelivery } from '../../services/commandReconcilePolicy';
+import { hasOlderPendingCommand } from '../../services/commandDispatch';
+import { queueCommand } from '../../services/commandQueue';
 import { connectAgent, lostCommand, rowOf, seedDevice, type AgentSocket, type Seeded } from './commandReconcileFixtures';
 import { getTestDb } from './setup';
 
@@ -115,6 +117,9 @@ const DEVICE_SCOPED = [
   'idx_device_commands_set_log_level_device_completed',
 ];
 
+/** Partial indexes that lead with the device and hold no finished command. */
+const DEVICE_WAITING = ['idx_device_commands_target_role', 'idx_device_commands_device_open'];
+
 describe('the look for a newer command before a re-send', () => {
   it.each(Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY).filter((type) => typesSupersedingRedelivery(type).length > 0))(
     '%s: reads only the device\'s own commands', async (type) => {
@@ -135,6 +140,39 @@ describe('the look for a newer command before a re-send', () => {
       expect(isPrepared(take)).toBe(false);
     },
   );
+});
+
+describe('the look for an older command that still waits, before a push', () => {
+  const ORDERED = Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY).filter((type) => typesDeliveredInOrder(type).length > 0);
+
+  it.each(ORDERED)('%s: reads the device\'s own waiting commands, and is never prepared', async (type) => {
+    await finishedElsewhere(type, new Date(Date.now() - 30 * 24 * 3_600_000));
+    // The device's own past, which may be long too.
+    await getTestDb().execute(sql`
+      INSERT INTO device_commands (device_id, type, payload, status, created_at, executed_at, completed_at)
+      SELECT ${device.deviceId}::uuid, ${type}, '{}', 'completed', t, t, t
+        FROM (SELECT now() - i * interval '1 minute' AS t FROM generate_series(1, 5000) i) AS times`);
+    // And what waits for the rest of the fleet.
+    await getTestDb().execute(sql`
+      WITH fleet AS (
+        INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+        SELECT org_id, site_id, 'fleet-' || i, 'fleet-' || i, os_type, os_version, architecture, agent_version
+          FROM devices, generate_series(1, 500) i WHERE id = ${device.deviceId}::uuid
+        RETURNING id
+      )
+      INSERT INTO device_commands (device_id, type, payload, status, created_at)
+      SELECT id, ${type}, '{}', 'pending', now() - i * interval '1 minute' FROM fleet, generate_series(1, 3) i`);
+    await getTestDb().execute(sql`ANALYZE device_commands`);
+    const queued = await queueCommand(device.deviceId, type, {});
+
+    const look = await sentBy('select count(*)::int from "device_commands" "own"',
+      () => hasOlderPendingCommand(queued.id, typesDeliveredInOrder(type)));
+    const reads = await readsOf(look);
+    expect(reads).toHaveLength(2);
+    expect(reads).toContain('device_commands_pkey');
+    expect(DEVICE_WAITING.filter((index) => reads.includes(index)), reads.join()).toHaveLength(1);
+    expect(isPrepared(look)).toBe(false);
+  });
 });
 
 describe('the read of the open commands', () => {

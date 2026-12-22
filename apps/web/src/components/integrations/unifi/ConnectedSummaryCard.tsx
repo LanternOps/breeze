@@ -4,9 +4,11 @@
 
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { KeyRound, Loader2, RefreshCw, Unplug } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import type { UnifiStatus } from "./unifiTypes";
 
 interface ConnectedSummaryCardProps {
@@ -31,6 +33,7 @@ export default function ConnectedSummaryCard({
   onDisconnect,
 }: ConnectedSummaryCardProps) {
   const { t } = useTranslation("integrations");
+  const [confirming, setConfirming] = useState(false);
   return (
     <div
       className="space-y-5 rounded-lg border bg-card p-5"
@@ -128,7 +131,7 @@ export default function ConnectedSummaryCard({
         )}
         <button
           type="button"
-          onClick={() => void onDisconnect()}
+          onClick={() => setConfirming(true)}
           disabled={disconnecting}
           className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
           data-testid="unifi-disconnect"
@@ -141,6 +144,18 @@ export default function ConnectedSummaryCard({
           {t("unifiIntegration.disconnect")}
         </button>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          onDisconnect();
+        }}
+        title={t("unifiIntegration.disconnectConfirm.title")}
+        message={t("unifiIntegration.disconnectConfirm.message")}
+        confirmLabel={t("unifiIntegration.disconnect")}
+        confirmTestId="unifi-disconnect-confirm"
+      />
     </div>
   );
 }

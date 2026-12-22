@@ -139,6 +139,9 @@ describe('isSelfManagedDbContextRoute', () => {
     // #9796 bulk site move — one short transaction per device via runBulkIsolated.
     ['POST', '/api/v1/devices/bulk/site'],
     ['POST', '/api/v1/devices/bulk/site/'],
+    // #12444 bulk flow conversion — one short transaction per Job.
+    ['POST', '/api/v1/flows/conversions/bulk'],
+    ['POST', '/api/v1/flows/conversions/bulk/'],
     ['POST', '/api/v1/sso/providers'],
     ['POST', '/api/v1/sso/providers/'],
     ['PATCH', '/api/v1/sso/providers/abc-123'],

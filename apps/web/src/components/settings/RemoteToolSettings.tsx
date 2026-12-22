@@ -63,9 +63,10 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
     setSuccess(undefined);
     try {
       setIsSaving(true);
-      // Empty string clears the preference back to the tenant default.
+      // The empty string is sent as such: `undefined` is dropped from the body,
+      // and the stored tool would stay in use. The server reads '' as "none".
       const saved = await saveUserPreferences(
-        { remoteAccessProviderId: value === USE_DEFAULT ? undefined : value },
+        { remoteAccessProviderId: value },
         'Failed to save your preferred remote tool',
       );
       onSaved?.(saved);

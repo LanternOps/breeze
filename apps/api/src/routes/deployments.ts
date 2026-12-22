@@ -78,6 +78,10 @@ type DeploymentDeviceResponse = {
 const listDeploymentsQuerySchema = z.object({
   status: z.enum(['draft', 'pending', 'downloading', 'installing', 'completed', 'failed', 'cancelled', 'rollback']).optional(),
   type: z.string().optional(),
+  // One organization of those the caller may read (the switcher in the header).
+  orgId: z.string().guid().optional(),
+  // `status` adds `byStatus`: how many of the whole filtered set have each status.
+  counts: z.enum(['status']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0)
 });
@@ -300,15 +304,22 @@ deploymentRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
+    const withCounts = (byStatus: Record<string, number>) => (query.counts ? { byStatus } : {});
 
     const orgIds = await getOrgIdsForAuth(auth);
     if (auth.scope !== 'system' && (!orgIds || orgIds.length === 0)) {
-      return c.json({ data: [], total: 0, limit: query.limit, offset: query.offset });
+      return c.json({ data: [], total: 0, limit: query.limit, offset: query.offset, ...withCounts({}) });
+    }
+    if (query.orgId && !(await ensureOrgAccess(query.orgId, auth))) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
     }
 
     const conditions = [] as ReturnType<typeof eq>[];
     if (orgIds) {
       conditions.push(inArray(deployments.orgId, orgIds));
+    }
+    if (query.orgId) {
+      conditions.push(eq(deployments.orgId, query.orgId));
     }
     if (query.status) {
       conditions.push(eq(deployments.status, query.status));
@@ -329,7 +340,7 @@ deploymentRoutes.get(
     const listPerms = c.get('permissions') as UserPermissions | undefined;
     if (listPerms?.allowedSiteIds) {
       if (listPerms.allowedSiteIds.length === 0) {
-        return c.json({ data: [], total: 0, limit: query.limit, offset: query.offset });
+        return c.json({ data: [], total: 0, limit: query.limit, offset: query.offset, ...withCounts({}) });
       }
       const allRows = await db
         .select()
@@ -338,11 +349,14 @@ deploymentRoutes.get(
         .orderBy(desc(deployments.createdAt), desc(deployments.id));
       const denied = await deniedDeploymentIdsForSiteScope(allRows.map((row) => row.id), listPerms);
       const visible = allRows.filter((row) => !denied.has(row.id));
+      const byStatus: Record<string, number> = {};
+      for (const row of visible) byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
       return c.json({
         data: visible.slice(query.offset, query.offset + query.limit).map(mapDeploymentRow),
         total: visible.length,
         limit: query.limit,
-        offset: query.offset
+        offset: query.offset,
+        ...withCounts(byStatus)
       });
     }
 
@@ -364,8 +378,16 @@ deploymentRoutes.get(
       .offset(query.offset);
 
     const data = results.map(mapDeploymentRow);
+    const statusRows = query.counts
+      ? await db
+          .select({ status: deployments.status, count: sql<number>`count(*)` })
+          .from(deployments)
+          .where(whereCondition)
+          .groupBy(deployments.status)
+      : [];
+    const byStatus = Object.fromEntries(statusRows.map((row) => [row.status, Number(row.count)]));
 
-    return c.json({ data, total, limit: query.limit, offset: query.offset });
+    return c.json({ data, total, limit: query.limit, offset: query.offset, ...withCounts(byStatus) });
   }
 );
 

@@ -158,6 +158,14 @@ describe('catalog routes', () => {
     expect(body.data).toHaveLength(1);
   });
 
+  it('GET /catalog gives a cursor in id order, and none in relevance order', async () => {
+    (svc.listCatalogItems as any).mockResolvedValue([{ id: 'c1' }]);
+    expect(await (await app().request('/?limit=1&search=x')).json()).toMatchObject({ nextCursor: 'c1', hasMore: true });
+    expect(await (await app().request('/?limit=1&search=x&order=relevance')).json()).toMatchObject({ nextCursor: null, hasMore: true });
+    expect(await (await app().request('/?limit=2&search=x&order=relevance')).json()).toMatchObject({ hasMore: false });
+    expect((await app().request('/?order=relevance&cursor=11111111-1111-4111-8111-111111111111')).status).toBe(400);
+  });
+
   it('maps CatalogServiceError to its status code', async () => {
     (svc.createCatalogItem as any).mockRejectedValue(new (svc as any).CatalogServiceError('dupe', 409, 'DUPLICATE_SKU'));
     const res = await app().request('/', {

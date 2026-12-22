@@ -60,6 +60,19 @@ describe('OrgAuditRetentionSettings', () => {
     expect(screen.queryByTestId('org-audit-retention-unconfigured')).toBeNull();
   });
 
+  it('keeps a number typed while the save runs', async () => {
+    mockApi({ orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null });
+    const onSaving = vi.fn();
+    render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSaving={onSaving} onSave={onSave} />);
+    const field = (await screen.findByTestId('org-audit-retention-days')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: '400' } });
+    fireEvent.click(screen.getByTestId('org-audit-retention-save'));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.change(field, { target: { value: '500' } });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(field.value).toBe('500');
+  });
+
   it('shows the enforced window in the field, with the pending one and its date beside it', async () => {
     mockApi({
       orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
