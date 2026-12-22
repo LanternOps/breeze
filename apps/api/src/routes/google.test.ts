@@ -10,6 +10,7 @@ let parseThrows = false;
 let dirGetThrows = false;
 let updateRows: unknown[] = [];
 const updateSets: Array<Record<string, unknown>> = [];
+const updateWheres: unknown[] = [];
 let decryptThrows = false;
 
 const { authOverrides } = vi.hoisted(() => ({ authOverrides: { current: null as Record<string, unknown> | null } }));
@@ -63,7 +64,7 @@ vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(async () => selectRows) })) })) })),
     insert: vi.fn(() => ({ values: vi.fn((v: unknown) => { insertCalls.push({ values: v }); return { onConflictDoUpdate: vi.fn((c: unknown) => { insertCalls.push({ conflict: c }); return { returning: vi.fn(async () => insertRows) }; }) }; }) })),
-    update: vi.fn(() => ({ set: vi.fn((v: Record<string, unknown>) => { updateSets.push(v); return { where: vi.fn(() => ({ returning: vi.fn(async () => updateRows) })) }; }) })),
+    update: vi.fn(() => ({ set: vi.fn((v: Record<string, unknown>) => { updateSets.push(v); return { where: vi.fn((condition: unknown) => { updateWheres.push(condition); return { returning: vi.fn(async () => updateRows) }; }) }; }) })),
     delete: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => deleteRows) })) })),
   },
 }));
@@ -95,7 +96,7 @@ beforeEach(() => {
   authOverrides.current = null;
   selectRows = []; insertRows = []; deleteRows = [];
   parseThrows = false; dirGetThrows = false;
-  updateRows = []; updateSets.length = 0; decryptThrows = false;
+  updateRows = []; updateSets.length = 0; updateWheres.length = 0; decryptThrows = false;
 });
 
 describe('google connection routes', () => {
@@ -220,6 +221,8 @@ describe('google connection routes', () => {
       updateRows = [];
       const res = await post(noKey);
       expect(res.status).toBe(409);
+      // Only the row that the check ran with, by its stored value.
+      expect(JSON.stringify(updateWheres)).toContain(JSON.stringify(storedRow.serviceAccountKey));
     });
   });
 

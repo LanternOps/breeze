@@ -11,6 +11,7 @@ let graphResult: { ok: boolean; orgDisplayName?: string; error?: string };
 let tokenThrows = false;
 let updateRows: unknown[] = [];
 const updateSets: Array<Record<string, unknown>> = [];
+const updateWheres: unknown[] = [];
 let decryptThrows = false;
 
 const { authOverrides } = vi.hoisted(() => ({ authOverrides: { current: null as Record<string, unknown> | null } }));
@@ -72,7 +73,7 @@ vi.mock('../db', () => ({
         return { onConflictDoUpdate: vi.fn(() => ({ returning: vi.fn(async () => insertRows) })) };
       }),
     })),
-    update: vi.fn(() => ({ set: vi.fn((v: Record<string, unknown>) => { updateSets.push(v); return { where: vi.fn(() => ({ returning: vi.fn(async () => updateRows) })) }; }) })),
+    update: vi.fn(() => ({ set: vi.fn((v: Record<string, unknown>) => { updateSets.push(v); return { where: vi.fn((condition: unknown) => { updateWheres.push(condition); return { returning: vi.fn(async () => updateRows) }; }) }; }) })),
     delete: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => deleteRows) })) })),
   },
 }));
@@ -108,7 +109,7 @@ beforeEach(() => {
   graphResult = { ok: true, orgDisplayName: 'Contoso' };
   tokenThrows = false;
   insertedValues = undefined;
-  updateRows = []; updateSets.length = 0; decryptThrows = false;
+  updateRows = []; updateSets.length = 0; updateWheres.length = 0; decryptThrows = false;
 });
 
 describe('m365 connection routes', () => {
@@ -266,6 +267,8 @@ describe('m365 connection routes', () => {
       selectRows = [storedRow];
       updateRows = [];
       expect((await post(noSecret)).status).toBe(409);
+      // Only the row that the check ran with, by its stored value.
+      expect(JSON.stringify(updateWheres)).toContain(JSON.stringify(storedRow.clientSecret));
     });
   });
 
