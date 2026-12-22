@@ -6219,8 +6219,7 @@
     "inheritedFromParentRole": "Üst rolden devralındı",
     "waitingForPermissionCatalog": "İzin kataloğunun yüklenmesi bekleniyor",
     "summary": "{{filtered}} / {{total}} rol",
-    "typeFilterLabel": "Rol türü",
-    "inheritedLoadFailed": "Üst rolün izinleri yüklenemedi"
+    "typeFilterLabel": "Rol türü"
   },
   "roleSelector": {
     "currentRole": "Mevcut görev",

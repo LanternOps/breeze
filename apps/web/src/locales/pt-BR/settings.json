@@ -6219,8 +6219,7 @@
     "inheritedFromParentRole": "Herdado da função pai",
     "waitingForPermissionCatalog": "Aguardando o carregamento do catálogo de permissões",
     "summary": "{{filtered}} de {{total}} funções",
-    "typeFilterLabel": "Tipo de função",
-    "inheritedLoadFailed": "Não foi possível carregar as permissões da função pai"
+    "typeFilterLabel": "Tipo de função"
   },
   "roleSelector": {
     "currentRole": "Função atual",
