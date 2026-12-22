@@ -202,4 +202,10 @@ describe('RecommendationsPage: devices with no data', () => {
     render(<RecommendationsPage />);
     expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
   });
+
+  it('a fleet with no posture reading at all shows a dash, never 0 devices with no data', async () => {
+    serve({ data: [], summary: { total: 0, open: 0, completed: 0, dismissed: 0, criticalAndHigh: 0, noDataDevices: null, noData: [] } });
+    render(<RecommendationsPage />);
+    expect(await screen.findByTestId('recommendations-stat-no-data')).toHaveTextContent('Devices with no data—');
+  });
 });

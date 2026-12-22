@@ -31,6 +31,14 @@ describe('factorReading', () => {
     expect(factorReading('encryption', scoreEncryption(input({ encryptionStatus: 'unencrypted' })), 90)).toBe('below');
   });
 
+  it('a device that cannot encrypt was measured: it is below, as the Encryption page shows it', () => {
+    expect(factorReading('encryption', scoreEncryption(input({ encryptionStatus: 'unsupported' })), 90)).toBe('below');
+    expect(factorReading('encryption', scoreEncryption(input({ encryptionStatus: ' ' })), 90)).toBe('no_data');
+    expect(factorReading('encryption', scoreEncryption(input({ encryptionStatus: null })), 90)).toBe('no_data');
+    // The score itself keeps its stand-in.
+    expect(scoreEncryption(input({ encryptionStatus: 'unsupported' })).score).toBe(50);
+  });
+
   it('an operating system version nobody sent is no data', () => {
     expect(factorReading('os_currency', { score: 45, evidence: { osVersion: ' ' } }, 70)).toBe('no_data');
     expect(factorReading('os_currency', { score: 45, evidence: { osVersion: 'unknown' } }, 70)).toBe('no_data');

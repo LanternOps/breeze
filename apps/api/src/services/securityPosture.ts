@@ -218,7 +218,8 @@ export function scoreEncryption(input: DeviceInput): FactorResult {
     score: 50,
     confidence: 0.3,
     dataGap: 'Encryption status was unavailable.',
-    evidence: { encryptionStatus: normalized }
+    // The agent's own word tells a device that cannot encrypt (`unsupported`) from one nobody read.
+    evidence: { encryptionStatus: normalized, reportedStatus: input.security.encryptionStatus?.trim() || null }
   };
 }
 

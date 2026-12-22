@@ -93,7 +93,8 @@ recommendationsRoutes.get(
         dismissed: all.filter((rec) => rec.status === 'dismissed').length,
         criticalAndHigh: all.filter((rec) => rec.priority === 'critical' || rec.priority === 'high').length,
         // Devices missing at least one reading, and the categories they miss it in.
-        noDataDevices: recommendationsResult.noData?.devices ?? 0,
+        // null: no device has a posture reading at all, so there is nothing to count from.
+        noDataDevices: recommendationsResult.noData?.devices ?? null,
         noData: recommendationsResult.noData?.categories ?? []
       }
     });

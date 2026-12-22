@@ -218,6 +218,67 @@ describe('PamRulesTab', () => {
     });
   });
 
+  describe('default verdict across organizations', () => {
+    const verdict = (value: string) => makeJsonResponse({ success: true, config: { defaultUnmatchedVerdict: value } });
+    const deferred = () => {
+      let resolve!: (r: Response) => void;
+      const promise = new Promise<Response>((r) => { resolve = r; });
+      return { promise, resolve };
+    };
+    const select = () => screen.findByTestId('pam-default-unmatched-verdict');
+    /** `reads` and `saves` answer in turn; the last one repeats. */
+    const serveInTurn = (reads: Array<Promise<Response>>, saves: Array<Promise<Response>> = []) => {
+      const next = (list: Array<Promise<Response>>) => (list.length > 1 ? list.shift()! : list[0]!);
+      fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === '/pam/config') return init?.method === 'PUT' ? next(saves) : next(reads);
+        return Promise.resolve(makeJsonResponse({ success: true, rules: [], data: [] }));
+      });
+    };
+    const go = (orgId: string) => act(async () => { useOrgStore.setState({ currentOrgId: orgId }); });
+    const settle = (d: { resolve: (r: Response) => void }, r: Response) => act(async () => { d.resolve(r); });
+
+    it('a late answer for the first organization is not shown for the second', async () => {
+      const first = deferred();
+      serveInTurn([first.promise, Promise.resolve(verdict('require_approval'))]);
+      render(<PamRulesTab />);
+      await go('org-2');
+      expect(await select()).toHaveValue('require_approval');
+      await settle(first, verdict('auto_deny'));
+      expect(await select()).toHaveValue('require_approval');
+    });
+
+    it('a save that fails after a switch does not write the first organization’s value over the second’s', async () => {
+      const save = deferred();
+      serveInTurn([Promise.resolve(verdict('require_approval')), Promise.resolve(verdict('auto_deny'))], [save.promise]);
+      render(<PamRulesTab />);
+      fireEvent.change(await select(), { target: { value: 'auto_deny' } });
+      await go('org-2');
+      expect(await select()).toHaveValue('auto_deny');
+      await settle(save, makeJsonResponse({ error: 'x' }, false, 500));
+      expect(await select()).toHaveValue('auto_deny');
+    });
+
+    it('a save that ends after switching away and back shows the saved value, not the one read meanwhile', async () => {
+      const save = deferred();
+      serveInTurn([Promise.resolve(verdict('require_approval'))], [save.promise]);
+      render(<PamRulesTab />);
+      fireEvent.change(await select(), { target: { value: 'auto_deny' } });
+      await go('org-2');
+      await go('org-1');
+      expect(await select()).toHaveValue('require_approval');
+      await settle(save, makeJsonResponse({ success: true, config: {} }));
+      expect(await select()).toHaveValue('auto_deny');
+    });
+
+    it('all organizations with only one in view reads that one', async () => {
+      useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [ORGS[0]] as never });
+      serveInTurn([Promise.resolve(verdict('auto_deny'))]);
+      render(<PamRulesTab />);
+      expect(await select()).toHaveValue('auto_deny');
+      expect(screen.queryByTestId('org-required-state')).toBeNull();
+    });
+  });
+
   it('re-fetches rules when the liveTick prop changes', async () => {
     installFetchRoutes({ rules: [signedRule] });
     const { rerender } = render(<PamRulesTab liveTick={0} />);

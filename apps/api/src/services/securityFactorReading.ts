@@ -35,7 +35,11 @@ export function factorReading(key: SecurityFactorKey, factor: FactorLike, limit:
     }
   }
 
-  if (factor.dataGap) return 'no_data';
+  // A state the scorer has no rule for (`unsupported`: no way to encrypt) was
+  // still reported, and is not encrypted, as on the Encryption page.
+  const encryptionReported = key === 'encryption' && typeof evidence.reportedStatus === 'string'
+    && evidence.reportedStatus.toLowerCase() !== 'unknown';
+  if (factor.dataGap && !encryptionReported) return 'no_data';
 
   // Every setting that was read passed, but not every setting was read.
   if (key === 'password_policy' && typeof evidence.checksEvaluated === 'number'

@@ -101,7 +101,7 @@ export function registerSecurityRecommendationTools(aiTools: Map<string, AiTool>
               completed: all.filter((r) => r.status === 'completed').length,
               dismissed: all.filter((r) => r.status === 'dismissed').length,
               criticalAndHigh: all.filter((r) => r.priority === 'critical' || r.priority === 'high').length,
-              noDataDevices: built.noData?.devices ?? 0,
+              noDataDevices: built.noData?.devices ?? null,
               noData: built.noData?.categories ?? [],
             },
             ...pageEnvelope({

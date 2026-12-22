@@ -47,7 +47,8 @@ type Summary = {
   completed: number;
   dismissed: number;
   criticalAndHigh: number;
-  noDataDevices?: number;
+  /** `null`: no device has a posture reading at all. */
+  noDataDevices?: number | null;
   /** Per category, also for one with nothing to recommend. */
   noData?: Array<{ category: string; devices: number }>;
 };
@@ -265,7 +266,7 @@ export default function RecommendationsPage() {
           icon={CircleDashed}
           label={t("securityRecommendationsPage.noDataDevices")}
           testId="recommendations-stat-no-data"
-          value={summary.noDataDevices === undefined ? "—" : stat(summary.noDataDevices)}
+          value={summary.noDataDevices == null ? "—" : stat(summary.noDataDevices)}
         />
       </div>
 

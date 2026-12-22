@@ -153,6 +153,8 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      // The organization may have been left and read again before the save landed.
+      if (verdictKeyRef.current === key) setDefaultVerdict(next);
     } catch (err) {
       // Roll back the optimistic change on failure, unless another organization's value is shown by now.
       if (verdictKeyRef.current === key) setDefaultVerdict(prev);
