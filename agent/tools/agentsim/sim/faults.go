@@ -8,12 +8,13 @@ type Faults struct {
 	// is never dropped: the server sends only one per command, by design.
 	DropCommand float64 `json:"dropCommand,omitempty"`
 	// DropResult loses a result after the agent sent it, on the socket and over
-	// REST. The stored result is sent again on the next connect or when the
-	// server asks, and each send is a new draw.
+	// REST. The stored result is sent again on the socket, on the next connect or
+	// when the server asks, and each of those is a new draw. Without a socket
+	// (--ws=false) nothing sends it again.
 	DropResult float64 `json:"dropResult,omitempty"`
 	// Kill restarts the agent between acceptance and result: its queue is gone
 	// and its socket drops. The command store survives, so the commands it held
-	// are reported interrupted.
+	// are reported interrupted on the next connect.
 	Kill float64 `json:"kill,omitempty"`
 	// Reinstall is Kill that also loses the command store.
 	Reinstall float64 `json:"reinstall,omitempty"`

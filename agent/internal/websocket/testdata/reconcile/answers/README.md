@@ -1,8 +1,8 @@
 # Reconcile answer cases
 
 One file per row of the answer table (command reconcile spec, §5.2) and per rule of §4.3, written
-from the spec. The agent's answerer and the simulator's store model
-(`agent/tools/agentsim/sim/cmdstore_model.go`) are held to the same files.
+from the spec. The simulator's store model (`agent/tools/agentsim/sim/cmdstore_model.go`)
+is held to them, and the agent's answerer will be when it lands (plan wave W3c).
 
 | Field | Meaning |
 |---|---|

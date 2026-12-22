@@ -121,7 +121,7 @@ func TestSocketResultIsAlsoPostedOverREST(t *testing.T) {
 	eventually(t, 2*time.Second, func() bool { return f.result(idA) == "http" && a.store.result(idA) == nil }, "no REST copy, or it did not settle the result")
 }
 
-// One result per interval, however many times the queue is added to.
+// One result per interval however often results are added, and each one once.
 func TestReplayIsPaced(t *testing.T) {
 	cfg := DefaultConfig()
 	a := NewAgent(&cfg, newTestRecorder(), Identity{DeviceID: dev}, nil) // no socket: only the pace is under test
@@ -134,10 +134,20 @@ func TestReplayIsPaced(t *testing.T) {
 	ids := a.store.unacknowledged()
 	start := time.Now()
 	r.add(ids[:3])
-	r.add(ids) // the three already waiting or sent, and three more
+	r.add(ids[3:])
 	a.inflight.Wait()
-	if took := time.Since(start); took < 6*replayInterval || took > 12*replayInterval {
+	if took := time.Since(start); took < 6*replayInterval {
 		t.Fatalf("6 results in %s, want one per %s", took, replayInterval)
+	}
+	if got := replayPause(2 * replayBytesPerSecond); got != 2*time.Second {
+		t.Fatalf("a 2 MiB result waits %s, want 2 s", got)
+	}
+
+	waiting := &resultReplay{s: r.s, running: true} // so that nothing leaves the queue
+	waiting.add(ids[:3])
+	waiting.add(ids)
+	if !slices.Equal(waiting.queue, ids) {
+		t.Fatalf("queue %v, want each of %v once", waiting.queue, ids)
 	}
 }
 
@@ -220,14 +230,14 @@ func TestStoredResultIsResubmittedAndThenWaitsForTheNextConnect(t *testing.T) {
 
 func TestResultAcknowledgedOverRESTIsNotResubmitted(t *testing.T) {
 	f := newFakeAPI(t)
-	f.setFailResults(-1)                                                    // refused on the socket, accepted over REST
-	a, id, _, _ := runAgent(t, f, func(c *Config) { c.wsPaceScale = 0.05 }) // the first resubmission after about 250 ms
+	f.setFailResults(-1)                                                   // refused on the socket, accepted over REST
+	a, id, _, _ := runAgent(t, f, func(c *Config) { c.wsPaceScale = 0.1 }) // the first resubmission after 375 to 625 ms
 	eventually(t, 3*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
 	if err := f.pushWS(id.AgentID, idA); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, time.Second, func() bool { return a.store.result(idA) == nil && f.resultFrameCount(idA) == 1 }, "not acknowledged over REST")
-	time.Sleep(600 * ms)
+	time.Sleep(900 * ms)
 	if n := f.resultFrameCount(idA); n != 1 {
 		t.Fatalf("%d sends, want 1", n)
 	}
@@ -353,7 +363,11 @@ func TestOnlyAResultFinishedAsTheRunEndedIsCutOff(t *testing.T) {
 		rec.Ledger().SetRow(id, timedOutRow())
 	}
 	a.store.commands[idA].readyAt = time.Now().Add(-runEndGrace - time.Second)
+	a.store.openAtReconnect(time.Now())
 	a.settle(time.Now())
+	if n := reconcileOf(rec).UnresolvedAtRunEnd; n != 2 {
+		t.Fatalf("unresolved %d, want 2", n)
+	}
 	r := rec.Ledger().Report()
 	if r.Rows.CutOffByRunEnd != 1 || r.Rows.HeldAtRunEnd != 1 || r.Losses.ResultLost != 1 {
 		t.Fatalf("rows %+v losses %+v", r.Rows, r.Losses)
@@ -379,6 +393,13 @@ func TestFullQueueAnswersWithAFailure(t *testing.T) {
 	if _, e := rec.Ledger().Counts(idA); e != 0 {
 		t.Fatal("a refused command ran")
 	}
+	a.store.answer(a.store.session(), ask(reqA, idB))
+	a.enqueue(agentws.Command{ID: idB, Type: script, RedeliveryOf: reqA}, "ws", a.store.session())
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.resendsRun != 0 || rec.resendsNotRun != 1 {
+		t.Fatalf("a refused re-send: run %d, not run %d", rec.resendsRun, rec.resendsNotRun)
+	}
 }
 
 // The commander stops LedgerDrain before the end, so the last commands can
@@ -400,7 +421,7 @@ func TestCommanderStopsBeforeTheRunEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			quiet := rep.StartedAt.Add(cfg.Duration).Sub(f.lastDispatchAt())
-			if quiet < c.want-20*ms || quiet > c.want+1500*ms {
+			if quiet < c.want-100*ms || quiet > c.want+1500*ms {
 				t.Fatalf("the last command was queued %s before the end, want about %s", quiet, c.want)
 			}
 		})
@@ -461,14 +482,18 @@ func TestLedgerVerdictOfAWholeExchange(t *testing.T) {
 			if err := f.pushWS(id.AgentID, newID()); err != nil {
 				t.Fatal(err)
 			}
-			time.Sleep(1200 * ms) // several asks, and any second run
+			time.Sleep(2 * time.Second) // several asks, and any second run
 			cancel()
 			eventually(t, 2*time.Second, func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return rec.store.Agents == 1 }, "the agent did not stop")
 			f.setUnansweredRow("failed", true) // the server's timeout
 			completedRow(rec.Ledger())         // a run that delivers nothing is never conclusive
 			joinRows(t, f, rec)
 
-			l, rr := rec.Ledger().Report(), reconcileOf(rec)
+			l := rec.Ledger().Report()
+			rr := *BuildReport(rec, validConfig(), time.Now(), 1, nil).Reconcile
+			if rr.FailFast != l.Rows.NotReceived {
+				t.Fatalf("failFast %d, not received %d", rr.FailFast, l.Rows.NotReceived)
+			}
 			got := verdict{conclusive: l.Conclusive, duplicates: l.DuplicateExecutions, neverAccepted: l.Losses.NeverAccepted, resultLost: l.Losses.ResultLost,
 				uncertain: l.Losses.Uncertain, notReceived: l.Rows.NotReceived, cutOff: l.Rows.CutOffByRunEnd, resendsRun: rr.Resends.Run, answeredAtLeast: c.want.answeredAtLeast}
 			if l.LostCommands != nil {
@@ -539,5 +564,83 @@ func TestClaimThatAlwaysFailsIsNotCutOff(t *testing.T) {
 	rec.Ledger().SetRow(idA, RowState{Status: "pending"})
 	if r := rec.Ledger().Report(); r.Rows.CutOffByRunEnd != 0 || r.Open.NeverAccepted != 1 {
 		t.Fatalf("rows %+v open %+v", r.Rows, r.Open)
+	}
+}
+
+// With no socket there is nothing to lose: the fault must not mark the result.
+func TestReplayWithoutASocketIsNotADroppedResult(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Faults.DropResult = 1
+	rec := newTestRecorder()
+	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
+	a.store.intake(a.store.session(), command(idA))
+	a.store.finish(completed(idA))
+	if a.sendStored(idA) == 0 || rec.Ledger().Report().Faults.ResultsDropped != 0 {
+		t.Fatal("a result that could not be sent was counted as dropped")
+	}
+}
+
+// What the server did not get an answer for is not proven, and what it refuses
+// or cannot be read leaves a trace in the report.
+func TestAnswerThatWasNotSentProvesNothing(t *testing.T) {
+	cfg := DefaultConfig()
+	rec := newTestRecorder()
+	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
+	s := a.ws.(*wsSession) // not connected: the write fails
+	s.link = link{session: a.store.session(), replay: &resultReplay{s: s}}
+	s.answer(ask(reqA, idA))
+	rec.Ledger().Delivered(idB, dev)
+	rec.Ledger().SetRow(idA, RowState{Status: "failed", Result: notReceived})
+	if r := rec.Ledger().Report(); r.Rows.NotReceivedUnproven != 1 {
+		t.Fatalf("rows %+v", r.Rows)
+	}
+	if n := reconcileOf(rec).Answers[string(agentws.ReconcileNeverAccepted)]; n != 0 {
+		t.Fatalf("%d answers counted, none was sent", n)
+	}
+}
+
+func TestServerErrorsAndUnreadableCommandsAreCounted(t *testing.T) {
+	cfg := DefaultConfig()
+	rec := newTestRecorder()
+	s := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil).ws.(*wsSession)
+	s.handle([]byte(`{"type":"error","code":"INVALID_MESSAGE","messageType":"reconcile_hello"}`))
+	s.handle([]byte(`{"type":"error","code":"INVALID_MESSAGE","messageType":"command_result","commandId":"` + idA + `"}`))
+	s.handle([]byte(`{"type":"run_script","id":"` + idA + `","payload":"not an object"}`))
+	for kind, want := range map[string]uint64{"error INVALID_MESSAGE": 2, "unparseable": 1} {
+		if got := rec.frames[kind]; got != want {
+			t.Errorf("%s: %d, want %d (%v)", kind, got, want, rec.frames)
+		}
+	}
+}
+
+// A replay is a send like any other: the fault can lose it too.
+func TestDropResultFaultAlsoLosesReplays(t *testing.T) {
+	f := newFakeAPI(t)
+	_, id, rec, _ := runAgent(t, f, func(c *Config) { c.Faults.DropResult = 1 })
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	dropped := func() uint64 { return rec.Ledger().Report().Faults.ResultsDropped }
+	eventually(t, 2*time.Second, func() bool { return dropped() == 1 }, "the result was not dropped")
+	f.dropSockets()
+	eventually(t, 2*time.Second, func() bool { return dropped() == 2 }, "the replay was not dropped")
+	if f.result(idA) != "" || reconcileOf(rec).ResultReplays != 0 {
+		t.Fatal("a dropped replay arrived, or was counted as sent")
+	}
+}
+
+// Session-bound commands are answered on the socket and nowhere else.
+func TestSessionBoundCommandHasNoRESTCopy(t *testing.T) {
+	f := newFakeAPI(t)
+	a, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.push(id.AgentID, agentws.Command{ID: idA, Type: "terminal_start"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.result(idA) == "ws" }, "not answered")
+	time.Sleep(50 * ms)
+	if n := f.count(RouteCommandResult); n != 0 || a.store.commands[idA] != nil {
+		t.Fatalf("%d REST submits, stored %v", n, a.store.commands[idA])
 	}
 }

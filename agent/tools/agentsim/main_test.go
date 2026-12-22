@@ -114,3 +114,36 @@ func TestParseFlagsCadenceProfile(t *testing.T) {
 		t.Fatal("an unknown profile must be rejected")
 	}
 }
+
+func TestParseFlagsSetsEveryFault(t *testing.T) {
+	cfg, err := parseFlags([]string{"--fault-drop-command", "0.1", "--fault-drop-result", "0.2", "--fault-kill", "0.3", "--fault-reinstall", "0.4"},
+		func(k string) string { return map[string]string{"AGENTSIM_SERVER": "http://localhost:9"}[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (sim.Faults{DropCommand: 0.1, DropResult: 0.2, Kill: 0.3, Reinstall: 0.4}); cfg.Faults != want {
+		t.Fatalf("faults %+v, want %+v", cfg.Faults, want)
+	}
+}
+
+// Whatever keeps a run from being a pass is named on the terminal.
+func TestSummaryNamesWhatIsWrong(t *testing.T) {
+	r := sim.Report{
+		Ledger:    &sim.LedgerReport{UnfoundDispatches: 11, Rows: sim.LedgerRows{HeldAtRunEnd: 12, CompletedUnproven: 13, NotReceivedUnproven: 14, OtherTerminal: 15}},
+		Reconcile: &sim.ReconcileReport{Hellos: 16, Requests: 17, Answered: 18},
+	}
+	r.WS.Connects = 19
+	r.WS.FramesReceived = map[string]uint64{"error INVALID_MESSAGE": 20, "ping": 21}
+	r.Commands.DispatchFailures = 22
+	var out bytes.Buffer
+	printSummary(&out, "p", r)
+	for _, want := range []string{"WARNING: 11 dispatch", "still held 12 result", "WARNING: 13 completed", "WARNING: 14 row", "WARNING: 15 row",
+		"16 hellos on 19 connects, 17 requests (18 answered)", "WARNING: 20 frame(s) from the server: error INVALID_MESSAGE", "WARNING: 22 dispatch"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "WARNING: 21") {
+		t.Error("an ordinary frame is not a warning")
+	}
+}

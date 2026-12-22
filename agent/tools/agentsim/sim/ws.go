@@ -322,10 +322,14 @@ func (s *wsSession) handle(data []byte) {
 	var probe struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
+		Code string `json:"code"`
 	}
 	if json.Unmarshal(data, &probe) != nil {
 		s.agent.rec.WSFrame("unparseable")
 		return
+	}
+	if probe.Type == "error" && probe.Code != "" { // a refused hello or result shows here
+		s.agent.rec.WSFrame("error " + probe.Code)
 	}
 	if s.handleReconcileFrame(probe.Type, data) {
 		s.agent.rec.WSFrame(probe.Type)
@@ -349,9 +353,11 @@ func (s *wsSession) handle(data []byte) {
 		}
 	case probe.ID != "":
 		var cmd agentws.Command
-		if json.Unmarshal(data, &cmd) == nil {
-			s.agent.enqueue(cmd, "ws", s.link.session)
+		if json.Unmarshal(data, &cmd) != nil {
+			s.agent.rec.WSFrame("unparseable")
+			return
 		}
+		s.agent.enqueue(cmd, "ws", s.link.session)
 	default:
 		kind := probe.Type
 		if kind == "" {

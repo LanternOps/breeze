@@ -46,14 +46,14 @@ func TestRecorderSeriesPerAnswerResendFailFastAndResolutionTime(t *testing.T) {
 	if got == nil {
 		t.Fatal("no reconcile section")
 	}
-	if got.Hellos != 2 || got.Requests != 3 || got.FailFast != 7 || got.ResultReplays != 2 || got.UnresolvedAtRunEnd != 5 {
+	if got.Hellos != 2 || got.Requests != 3 || got.Answered != 4 || got.FailFast != 7 || got.ResultReplays != 2 || got.UnresolvedAtRunEnd != 5 {
 		t.Fatalf("counts wrong: %+v", got)
 	}
 	want := map[string]uint64{"running": 1, "finished": 2, "never_accepted": 3, "indeterminate": 0}
 	if !maps.Equal(got.Answers, want) {
 		t.Fatalf("answers %v, want %v", got.Answers, want)
 	}
-	if got.Resends != (ResendReport{Received: 3, Run: 2, Ignored: 1}) {
+	if got.Resends != (ResendReport{Received: 3, Run: 2, NotRun: 1}) {
 		t.Fatalf("resends %+v", got.Resends)
 	}
 	lat := got.ReconnectToResolutionMs
@@ -70,8 +70,8 @@ func TestRecorderSeriesPerAnswerResendFailFastAndResolutionTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{
-		`"reconcile":{`, `"hellos":`, `"requests":`, `"answers":{`, `"never_accepted":`, `"indeterminate":0`,
-		`"resends":{"received":3,"run":2,"ignored":1}`, `"failFast":7`, `"resultReplays":2`,
+		`"reconcile":{`, `"hellos":`, `"requests":`, `"answered":4`, `"answers":{`, `"never_accepted":`, `"indeterminate":0`,
+		`"resends":{"received":3,"run":2,"notRun":1}`, `"failFast":7`, `"resultReplays":2`,
 		`"reconnectToResolutionMs":{`, `"unresolvedAtRunEnd":5`,
 		`"store":{"agents":2,"commands":6,"maxLogBytes":500,"maxResultBytes":90,"fsyncs":29,"openFsyncs":14,"fsyncsPerCommand":2.5}`,
 	} {

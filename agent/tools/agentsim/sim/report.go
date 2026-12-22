@@ -28,7 +28,7 @@ type Report struct {
 	Routes    []RouteReport `json:"routes"`
 	WS        WSReport      `json:"ws"`
 	Commands  CommandReport `json:"commands"`
-	// Ledger is omitted when the run saw no command.
+	// Ledger is omitted when the run saw no command and was to queue none.
 	Ledger *LedgerReport `json:"ledger,omitempty"`
 	// Reconcile is omitted when the run had no hello, replay or stored command.
 	Reconcile *ReconcileReport `json:"reconcile,omitempty"`
@@ -139,13 +139,15 @@ type CommandReport struct {
 type ReconcileReport struct {
 	Hellos        uint64            `json:"hellos"`
 	Requests      uint64            `json:"requests"`
-	Answers       map[string]uint64 `json:"answers"` // per command, always all four states, zero included
+	Answered      uint64            `json:"answered"` // requests an answer was sent for
+	Answers       map[string]uint64 `json:"answers"`  // per command, always all four states, zero included
 	Resends       ResendReport      `json:"resends"`
 	FailFast      uint64            `json:"failFast"` // rows the server ended as not_received; read after the run
 	ResultReplays uint64            `json:"resultReplays"`
 	// ReconnectToResolutionMs runs to the server's acknowledgement of the result.
 	// UnresolvedAtRunEnd is how many it leaves out because none came: still owed
-	// when the run ended, or ended by the server alone (failFast, a timeout).
+	// when the run ended, lost with the store, or ended by the server alone
+	// (failFast, a timeout).
 	ReconnectToResolutionMs LatencyReport `json:"reconnectToResolutionMs"`
 	UnresolvedAtRunEnd      uint64        `json:"unresolvedAtRunEnd"`
 	Store                   StoreReport   `json:"store"`
@@ -154,10 +156,11 @@ type ReconcileReport struct {
 type ResendReport struct {
 	Received uint64 `json:"received"`
 	Run      uint64 `json:"run"`
-	Ignored  uint64 `json:"ignored"`
+	NotRun   uint64 `json:"notRun"` // ignored, a duplicate, or refused by a full queue
 }
 
-// StoreReport is modelled: nothing is written to disk.
+// StoreReport is modelled: nothing is written to disk. The two maxima are of
+// any one agent.
 type StoreReport struct {
 	Agents           uint64  `json:"agents"`
 	Commands         uint64  `json:"commands"`
@@ -168,7 +171,7 @@ type StoreReport struct {
 	FsyncsPerCommand float64 `json:"fsyncsPerCommand"` // without openFsyncs; 0 when no command
 }
 
-// reconcileReport is nil for a run that never used reconcile.
+// reconcileReport is nil for a run with no hello, replay or stored command.
 func (r *Recorder) reconcileReport() *ReconcileReport {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -187,8 +190,8 @@ func (r *Recorder) reconcileReport() *ReconcileReport {
 		store.FsyncsPerCommand = float64(store.Fsyncs-store.OpenFsyncs) / float64(store.Commands)
 	}
 	return &ReconcileReport{
-		Hellos: hellos, Requests: r.recFrames["request"], Answers: answers,
-		Resends:  ResendReport{Received: r.resendsRun + r.resendsIgnored, Run: r.resendsRun, Ignored: r.resendsIgnored},
+		Hellos: hellos, Requests: r.recFrames["request"], Answered: r.recFrames["answer"], Answers: answers,
+		Resends:  ResendReport{Received: r.resendsRun + r.resendsNotRun, Run: r.resendsRun, NotRun: r.resendsNotRun},
 		FailFast: r.failFast, ResultReplays: r.resultReplays,
 		ReconnectToResolutionMs: latencyOf(r.reconnectResolution), UnresolvedAtRunEnd: r.unresolved,
 		Store: store,
@@ -342,7 +345,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		ResultsSent: copyCounts(rec.resVia),
 	}
 	rec.mu.Unlock()
-	if l := rec.Ledger().Report(); l.Commands > 0 || l.CommanderError != "" {
+	if l := rec.Ledger().Report(); l.Commands > 0 || cfg.Commander.PerMinute > 0 {
 		rep.Ledger = l
 		rec.setFailFast(l.Rows.NotReceived)
 	}

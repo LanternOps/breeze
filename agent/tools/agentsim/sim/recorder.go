@@ -37,13 +37,13 @@ type Recorder struct {
 	wsConnectLatency *Histogram
 
 	// Command reconcile; all but the histogram are under mu.
-	recFrames                  map[string]uint64
-	recAnswers                 map[agentws.ReconcileState]uint64
-	resendsRun, resendsIgnored uint64
-	resultReplays              uint64
-	unresolved, failFast       uint64
-	store                      StoreReport
-	reconnectResolution        *Histogram
+	recFrames                 map[string]uint64
+	recAnswers                map[agentws.ReconcileState]uint64
+	resendsRun, resendsNotRun uint64
+	resultReplays             uint64
+	unresolved, failFast      uint64
+	store                     StoreReport
+	reconnectResolution       *Histogram
 
 	ledger *Ledger
 
@@ -396,7 +396,8 @@ func (r *Recorder) ReconcileAnswered(state agentws.ReconcileState) {
 	r.mu.Unlock()
 }
 
-// ResendHandled counts one received re-send: run, or ignored.
+// ResendHandled counts one received re-send: run, or not (ignored, a duplicate,
+// or refused by a full queue).
 func (r *Recorder) ResendHandled(run bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -404,7 +405,7 @@ func (r *Recorder) ResendHandled(run bool) {
 		r.resendsRun++
 		return
 	}
-	r.resendsIgnored++
+	r.resendsNotRun++
 }
 
 // ResultReplayed counts one stored result sent again.

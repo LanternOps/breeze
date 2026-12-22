@@ -408,6 +408,33 @@ func TestResolutionIsMeasuredFromTheFirstReconnectThatFoundItOpen(t *testing.T) 
 	}
 }
 
+// The server refuses an answer that names an id twice, and the store keeps one
+// spelling of an id and of a request.
+func TestAnswerNamesEachCommandOnce(t *testing.T) {
+	s := newCommandStore()
+	answer, _ := s.answer(s.session(), ask(strings.ToUpper(reqA), idA, strings.ToUpper(idA), idB))
+	if len(answer.Answers) != 2 || answer.RequestID != strings.ToUpper(reqA) {
+		t.Fatalf("answer %+v", answer)
+	}
+	if s.intake(s.session(), agentws.Command{ID: idA, Type: script, RedeliveryOf: reqA}) != intakeRun {
+		t.Fatal("the re-send for that request did not run")
+	}
+}
+
+// A command that was open at a reconnect and went with the store never resolves.
+func TestACommandLostWithItsStoreStaysUnresolved(t *testing.T) {
+	s := newCommandStore()
+	s.intake(s.session(), command(idA))
+	s.intake(s.session(), command(idB))
+	s.finish(completed(idB))
+	s.openAtReconnect(time.Now())
+	s.ack(s.session(), idB)
+	s.reinstall()
+	if _, unresolved := s.close(); unresolved != 1 {
+		t.Fatalf("unresolved %d, want 1", unresolved)
+	}
+}
+
 // The session-bound types are a copy of the agent's unexported list.
 func TestSessionBoundTypesMatchTheAgent(t *testing.T) {
 	names := func(file, fn string) []string {

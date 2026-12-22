@@ -60,7 +60,7 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.Float64Var(&cfg.LegacyRetryFraction, "legacy-retry-fraction", 0, "fraction of agents that ignore Retry-After (agents older than v0.64.3)")
 	fs.Float64Var(&cfg.PreW09Fraction, "pre-w09-fraction", 0, "fraction of agents that pace reconnects like the #9145 agent (no start jitter, 1-5 s after a server close, drain hints ignored)")
 	fs.Float64Var(&cfg.Faults.DropCommand, "fault-drop-command", 0, "fraction of commands lost after the server wrote them (never a re-send)")
-	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of result sends lost after the agent wrote them (the stored result is sent again on the next connect, or when the server asks)")
+	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of result sends lost after the agent wrote them (the stored result is sent again on the socket: on the next connect, or when the server asks)")
 	fs.Float64Var(&cfg.Faults.Kill, "fault-kill", 0, "fraction of commands during which the agent is restarted, before its result; its command store survives")
 	fs.Float64Var(&cfg.Faults.Reinstall, "fault-reinstall", 0, "as --fault-kill, but the command store is lost too")
 	fs.DurationVar(&cfg.LedgerDrain, "ledger-drain", cfg.LedgerDrain, "stop queueing commands this long before the run ends (the default is capped at a tenth of the run); with a drop fault use 5m or more: the server asks about a lost command only after 45 s to 3 min")
@@ -216,7 +216,7 @@ func printLedger(w io.Writer, l *sim.LedgerReport) {
 		_, _ = fmt.Fprintf(w, "  WARNING: %d row(s) ended in a way nothing the agents did explains\n", r.OtherTerminal)
 	}
 	if l.UnfoundDispatches > 0 {
-		_, _ = fmt.Fprintf(w, "  WARNING: %d dispatch(es) got no answer and left no row; check them against the time the API was down\n", l.UnfoundDispatches)
+		_, _ = fmt.Fprintf(w, "  WARNING: %d dispatch(es) got no usable answer and left no row; check them against the time the API was down\n", l.UnfoundDispatches)
 	}
 	if r.FailedAfterFinish > 0 {
 		_, _ = fmt.Fprintf(w, "  WARNING: %d finished command(s) have a failed row\n", r.FailedAfterFinish)
@@ -226,9 +226,9 @@ func printLedger(w io.Writer, l *sim.LedgerReport) {
 	}
 }
 
-func printReconcile(w io.Writer, r *sim.ReconcileReport) {
-	_, _ = fmt.Fprintf(w, "  reconcile: %d hellos, %d requests, answers %v, resends %d (run %d, ignored %d), fail-fast %d, replays %d\n",
-		r.Hellos, r.Requests, r.Answers, r.Resends.Received, r.Resends.Run, r.Resends.Ignored, r.FailFast, r.ResultReplays)
+func printReconcile(w io.Writer, r *sim.ReconcileReport, ws sim.WSReport) {
+	_, _ = fmt.Fprintf(w, "  reconcile: %d hellos on %d connects, %d requests (%d answered), answers %v, resends %d (run %d, not run %d), fail-fast %d, replays %d\n",
+		r.Hellos, ws.Connects, r.Requests, r.Answered, r.Answers, r.Resends.Received, r.Resends.Run, r.Resends.NotRun, r.FailFast, r.ResultReplays)
 	_, _ = fmt.Fprintf(w, "  reconnect to resolution p95 %.0f ms over %d (%d unresolved); store (modelled) max log %d B, results %d B, %.1f fsyncs/command\n",
 		r.ReconnectToResolutionMs.P95, r.ReconnectToResolutionMs.Count, r.UnresolvedAtRunEnd,
 		r.Store.MaxLogBytes, r.Store.MaxResultBytes, r.Store.FsyncsPerCommand)
@@ -242,11 +242,19 @@ func printSummary(w io.Writer, path string, r sim.Report) {
 		r.Totals.Non2xx, r.Totals.TransportErrors)
 	_, _ = fmt.Fprintf(w, "  ws connects %d (reconnects %d, failures %d); commands dispatched %d, results %v\n",
 		r.WS.Connects, r.WS.Reconnects, r.WS.ConnectFailures, r.Commands.Dispatched, r.Commands.ResultsSent)
+	if r.Commands.DispatchFailures > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d dispatch(es) failed: the run carried less load than planned\n", r.Commands.DispatchFailures)
+	}
+	for kind, n := range r.WS.FramesReceived {
+		if kind == "unparseable" || strings.HasPrefix(kind, "error ") {
+			_, _ = fmt.Fprintf(w, "  WARNING: %d frame(s) from the server: %s\n", n, kind)
+		}
+	}
 	if r.Ledger != nil {
 		printLedger(w, r.Ledger)
 	}
 	if r.Reconcile != nil {
-		printReconcile(w, r.Reconcile)
+		printReconcile(w, r.Reconcile, r.WS)
 	}
 	if r.Storm != nil {
 		printStorm(w, r.Storm)

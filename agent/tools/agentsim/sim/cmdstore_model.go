@@ -16,8 +16,9 @@ import (
 
 // The command store of one simulated agent, in memory: what the agent's durable
 // store (command reconcile spec, §4) and its result files hold, and what it
-// answers from them. The answer rules are held to the same cases as the agent's
-// answerer: internal/websocket/testdata/reconcile/answers.
+// answers from them. The answer rules are held to the cases in
+// internal/websocket/testdata/reconcile/answers, as the agent's answerer (W3c)
+// will be.
 //
 // It survives a dropped socket and a restart, and is lost only by a reinstall.
 // It also counts the bytes and flushes the real files would have cost.
@@ -92,6 +93,7 @@ type commandStore struct {
 	maxLog, maxResults  int64
 	fsyncs, openFsyncs  uint64
 	acceptedCount       uint64
+	lostOpen            int // open at a reconnect, then lost with the store
 }
 
 func newCommandStore() *commandStore {
@@ -344,6 +346,9 @@ func (s *commandStore) reinstall() (lost []string) {
 		if c.state == stateAccepted || c.state == stateFinished {
 			lost = append(lost, id)
 		}
+		if !c.openSince.IsZero() {
+			s.lostOpen++
+		}
 	}
 	s.reset()
 	return lost
@@ -395,6 +400,7 @@ type heldResult struct {
 func (s *commandStore) close() (held []heldResult, unresolved int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unresolved = s.lostOpen
 	for id, c := range s.commands {
 		if c.result != nil {
 			held = append(held, heldResult{id, c.readyAt})

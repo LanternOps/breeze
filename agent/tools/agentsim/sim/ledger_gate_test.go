@@ -417,3 +417,19 @@ func TestCommandsAreQueuedOnlyForDevicesWithAnAgent(t *testing.T) {
 		})
 	}
 }
+
+// A run whose commander reached nobody still reports what it could not join.
+func TestLedgerIsReportedWhenNothingWasDispatched(t *testing.T) {
+	f := newFakeAPI(t)
+	bend(f, func(w http.ResponseWriter, r *http.Request) bool {
+		if !isDispatch(r) {
+			return false
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	})
+	l := mustRun(t, runnerConfig(f, t.TempDir())).Ledger
+	if l == nil || l.Conclusive || l.UnfoundDispatches == 0 {
+		t.Fatalf("ledger %s", show(l))
+	}
+}

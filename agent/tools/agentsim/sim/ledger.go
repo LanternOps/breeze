@@ -26,8 +26,9 @@ import (
 //     counts) or never accepted it. A row timed out after acceptance with no
 //     result is uncertain: neither lost nor a pass. Only a lost store explains
 //     one, so any other makes the run inconclusive.
-//   - After reinstall: losses of a command the agent held, or that was queued to
-//     it, when an injected reinstall destroyed its store. They stay in the totals.
+//   - After reinstall: losses an injected reinstall may explain: the agent held
+//     the command when its store was lost, or never accepted it and it was queued
+//     before that. They stay in the totals.
 //   - Cut off: work the run itself ended (the agents stopped holding it, or
 //     before anyone could claim it). Excluded from losses and counted.
 //   - Conclusive: the run delivered something, queued commands to the end, and
@@ -324,7 +325,7 @@ type CauseSplit struct {
 	NeverAccepted uint64 `json:"neverAccepted"`
 	ResultLost    uint64 `json:"resultLost"`
 	Uncertain     uint64 `json:"uncertain"`
-	// AfterReinstall is how many of the three an injected reinstall explains.
+	// AfterReinstall is how many of the three an injected reinstall may explain.
 	AfterReinstall uint64 `json:"afterReinstall"`
 }
 
@@ -386,9 +387,9 @@ type LedgerReport struct {
 	TransportDuplicates   uint64     `json:"transportDuplicates"`
 	Rows                  LedgerRows `json:"rows"`
 	UnknownDispatches     uint64     `json:"unknownDispatches"` // queued or not, id unknown
-	// UnfoundDispatches: the server did not answer, and its list has no such
-	// command. It was never created, or the server hides it: compare them with
-	// the time the API was down.
+	// UnfoundDispatches: no usable answer (none, a 5xx, a 2xx without an id), and
+	// the server's list has no such command. It was never created, or the server
+	// hides it: compare them with the time the API was down.
 	UnfoundDispatches uint64       `json:"unfoundDispatches"`
 	Conclusive        bool         `json:"conclusive"`
 	LostCommands      *uint64      `json:"lostCommands,omitempty"`

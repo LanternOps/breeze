@@ -598,7 +598,7 @@ func (a *Agent) enqueue(cmd agentws.Command, via, session string) {
 
 	if cmd.RedeliveryOf != "" && decision != intakeStale {
 		a.rec.ReconcileFrame("resend")
-		a.rec.ResendHandled(decision == intakeRun)
+		a.rec.ResendHandled(decision == intakeRun && refusal == nil)
 	}
 	switch {
 	case refusal != nil:
@@ -712,8 +712,10 @@ func (a *Agent) acknowledged(session, id string) {
 	}
 }
 
+func (a *Agent) connected() bool { return a.ws != nil && a.ws.Connected() }
+
 func (a *Agent) sendOnSocket(res agentws.CommandResult) bool {
-	if a.ws == nil || !a.ws.Connected() || a.ws.SendResult(res) != nil {
+	if !a.connected() || a.ws.SendResult(res) != nil {
 		return false
 	}
 	a.rec.CommandResultSent("ws")
@@ -727,7 +729,7 @@ func (a *Agent) sendStored(id string) int64 {
 	if res == nil {
 		return 0
 	}
-	if a.fault(a.cfg.Faults.DropResult) {
+	if a.connected() && a.fault(a.cfg.Faults.DropResult) {
 		a.rec.Ledger().resultDropped(id)
 	} else if a.sendOnSocket(*res) {
 		a.rec.ResultReplayed()

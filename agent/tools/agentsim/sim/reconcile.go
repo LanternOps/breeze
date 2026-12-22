@@ -35,7 +35,8 @@ func (s *wsSession) handleReconcileFrame(typ string, data []byte) bool {
 	return true
 }
 
-// welcomed is heartbeat.go's OnConnected.
+// welcomed offers reconcile if the server knows it, then sends again what it
+// has not acknowledged.
 func (s *wsSession) welcomed(reconcile bool) {
 	a, hello := s.agent, s.agent.store.hello()
 	if hello.SessionID != s.link.session {
@@ -57,19 +58,23 @@ func (s *wsSession) answer(req agentws.ReconcileRequest) {
 	if answer == nil {
 		return
 	}
+	sent := s.writeJSON(answer) == nil
+	if sent {
+		a.rec.ReconcileFrame("answer")
+	}
 	for _, item := range answer.Answers {
 		// Queued before the reconnect and unresolved after it: the only commands
 		// of the reconnect series that the store may never have listed.
 		if s.link.reconnect && a.rec.Ledger().dispatchedBefore(item.ID, s.link.since) {
 			a.store.openSince(item.ID, s.link.since)
 		}
+		if !sent {
+			continue
+		}
 		a.rec.ReconcileAnswered(item.State)
 		if item.State == agentws.ReconcileNeverAccepted {
 			a.rec.Ledger().Disowned(item.ID)
 		}
-	}
-	if s.writeJSON(answer) == nil {
-		a.rec.ReconcileFrame("answer")
 	}
 	s.link.replay.add(replays)
 }
@@ -80,6 +85,11 @@ const (
 	replayInterval       = 100 * time.Millisecond
 	replayBytesPerSecond = 1 << 20
 )
+
+// replayPause is how long to wait after a result of size bytes.
+func replayPause(size int64) time.Duration {
+	return max(replayInterval, time.Duration(float64(size)/replayBytesPerSecond*float64(time.Second)))
+}
 
 // resultReplay sends stored results again on one connection, oldest first.
 type resultReplay struct {
@@ -122,7 +132,7 @@ func (r *resultReplay) run() {
 		if size == 0 {
 			continue // acknowledged while it waited
 		}
-		pause := max(replayInterval, time.Duration(float64(size)/replayBytesPerSecond*float64(time.Second)))
+		pause := replayPause(size)
 		if scale := r.s.agent.cfg.wsPaceScale; scale > 0 {
 			pause = time.Duration(float64(pause) * scale)
 		}
