@@ -1830,7 +1830,6 @@
     "osDiskUsageUnavailable": "El agente aún no ha identificado el disco del sistema.",
     "agentOnlyBulkAction": "Solo aplica a dispositivos con agente",
     "eligibleOfSelected": "{{count}} de {{total}}",
-    "notApplicable": "No aplica",
     "tableColumns": {
       "class": "Clase",
       "type": "Tipo",
