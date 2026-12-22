@@ -69,7 +69,9 @@ type fakeAPI struct {
 	announced    map[string][]string
 	frames       map[string]int // frames received, by type
 	resultStatus map[string]string
-	refuseREST   int  // status answered to a REST result; 0 = accept
+	refuseREST   int    // status answered to a REST result; 0 = accept
+	refusal      string // and its error text
+	holdUpgrade  chan struct{}
 	swallow      int  // socket results that vanish: not recorded, not answered; -1 = all
 	ackOnly      bool // results are acknowledged and not recorded
 	reconcile    *reconciler
@@ -211,13 +213,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
-		refuse := f.refuseREST
+		refuse, text := f.refuseREST, f.refusal
 		if refuse == 0 && !f.ackOnly {
 			f.recordLocked(pathSegment(r.URL.Path, 5), "http", body.Status)
 		}
 		f.mu.Unlock()
 		if refuse != 0 {
-			writeJSON(w, refuse, map[string]any{"error": "refused by the test"})
+			writeJSON(w, refuse, map[string]any{"error": text})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -304,8 +306,11 @@ func (f *fakeAPI) upgrade(w http.ResponseWriter, r *http.Request) {
 	agentID := pathSegment(r.URL.Path, 3)
 	f.mu.Lock()
 	tok, ok := f.tokens[agentID]
-	reject, ping := f.rejectWS, f.pingEvery
+	reject, ping, hold := f.rejectWS, f.pingEvery, f.holdUpgrade
 	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if reject || !ok || r.Header.Get("Authorization") != "Bearer "+tok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -655,3 +660,5 @@ func (f *fakeAPI) setCapabilities(caps ...string) { f.mu.Lock(); f.capabilities 
 func (f *fakeAPI) setRefuseREST(status int)       { f.mu.Lock(); f.refuseREST = status; f.mu.Unlock() }
 func (f *fakeAPI) setSwallowResults(n int)        { f.mu.Lock(); f.swallow = n; f.mu.Unlock() }
 func (f *fakeAPI) setAckOnly(v bool)              { f.mu.Lock(); f.ackOnly = v; f.mu.Unlock() }
+func (f *fakeAPI) setRefusal(text string)         { f.mu.Lock(); f.refusal = text; f.mu.Unlock() }
+func (f *fakeAPI) setHoldUpgrade(c chan struct{}) { f.mu.Lock(); f.holdUpgrade = c; f.mu.Unlock() }

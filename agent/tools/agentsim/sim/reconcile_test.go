@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/httputil"
 	agentws "github.com/breeze-rmm/agent/internal/websocket"
 )
 
@@ -119,22 +120,172 @@ func TestSocketResultIsAlsoPostedOverREST(t *testing.T) {
 	eventually(t, 2*time.Second, func() bool { return f.result(idA) == "http" && a.store.result(idA) == nil }, "no REST copy, or it did not settle the result")
 }
 
+// One result per interval, however many times the queue is added to.
 func TestReplayIsPaced(t *testing.T) {
-	f := newFakeAPI(t)
-	a, _, rec, _ := runAgent(t, f, func(c *Config) { c.wsPaceScale = 0 }) // real time
-	a.intakeMu.Lock()
+	cfg := DefaultConfig()
+	a := NewAgent(&cfg, newTestRecorder(), Identity{DeviceID: dev}, nil) // no socket: only the pace is under test
 	for range 6 {
 		id := newID()
 		a.store.intake(a.store.session(), command(id))
 		a.store.finish(completed(id))
 	}
-	a.intakeMu.Unlock()
-	replayed := func() uint64 { return reconcileOf(rec).ResultReplays }
-	eventually(t, 15*time.Second, func() bool { return replayed() >= 1 }, "nothing replayed")
+	r := &resultReplay{s: a.ws.(*wsSession), stop: make(chan struct{})}
+	ids := a.store.unacknowledged()
 	start := time.Now()
-	eventually(t, 5*time.Second, func() bool { return replayed() == 6 }, "not every result was replayed")
-	if took := time.Since(start); took < 350*ms {
-		t.Fatalf("5 more replays in %s, want one per %s", took, replayInterval)
+	r.add(ids[:3])
+	r.add(ids) // the three already waiting or sent, and three more
+	a.inflight.Wait()
+	if took := time.Since(start); took < 6*replayInterval || took > 12*replayInterval {
+		t.Fatalf("6 results in %s, want one per %s", took, replayInterval)
+	}
+}
+
+// A second delivery of a command whose result is still owed is answered with
+// that result, at once.
+func TestDuplicateDeliveryIsAnsweredWithTheStoredResult(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRefuseREST(503)
+	f.setSwallowResults(1)
+	_, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	for frames := 1; frames <= 2; frames++ {
+		if err := f.pushWS(id.AgentID, idA); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, 2*time.Second, func() bool { return f.resultFrameCount(idA) == frames }, "not answered")
+	}
+	eventually(t, time.Second, func() bool { return f.result(idA) == "ws" }, "not recorded")
+}
+
+// The upgrade was asked for by a process that was then killed: the server must
+// not end up with a live connection for its session.
+func TestSocketDialledByAKilledProcessIsNotUsed(t *testing.T) {
+	f := newFakeAPI(t)
+	hold := make(chan struct{})
+	f.setHoldUpgrade(hold)
+	a, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.count(RouteWSUpgrade) == 1 }, "no upgrade")
+	a.restart(false)
+	f.setHoldUpgrade(nil)
+	close(hold)
+	eventually(t, 2*time.Second, func() bool {
+		ws := f.sessions(id.AgentID, "ws")
+		return len(ws) == 2 && ws[1] == a.store.session()
+	}, "the new process did not dial for itself")
+}
+
+// What a killed process was still sending dies with it: a result lost with its
+// store must not arrive afterwards and hide the loss.
+func TestResultOfAKilledProcessIsNotSentLater(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRefuseREST(503)
+	f.setSwallowResults(-1)
+	a, id, _, _ := runAgent(t, f, func(c *Config) {
+		c.Retry = httputil.RetryConfig{MaxRetries: 5, InitialDelay: 200 * ms, MaxDelay: 200 * ms, BackoffFactor: 1}
+	})
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.count(RouteCommandResult) == 1 }, "no REST submit")
+	a.restart(true)
+	f.setRefuseREST(0)
+	time.Sleep(600 * ms)
+	if f.result(idA) != "" {
+		t.Fatal("a process that no longer exists delivered a result")
+	}
+}
+
+// A stored result refused with RESULT_PROCESSING_FAILED: three resubmissions
+// per connection, then it waits for the next one.
+func TestStoredResultIsResubmittedAndThenWaitsForTheNextConnect(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRefuseREST(503)
+	f.setFailResults(-1)
+	_, id, _, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 3*time.Second, func() bool { return f.resultFrameCount(idA) == 4 }, "want the send and three resubmissions")
+	time.Sleep(200 * ms)
+	if n := f.resultFrameCount(idA); n != 4 {
+		t.Fatalf("%d sends on one connection, want 4", n)
+	}
+	f.setFailResults(0)
+	f.dropSockets()
+	eventually(t, 2*time.Second, func() bool { return f.resultFrameCount(idA) == 5 }, "not sent again on the next connect")
+}
+
+func TestResultAcknowledgedOverRESTIsNotResubmitted(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setFailResults(-1)                                                    // refused on the socket, accepted over REST
+	a, id, _, _ := runAgent(t, f, func(c *Config) { c.wsPaceScale = 0.05 }) // the first resubmission after about 250 ms
+	eventually(t, 3*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, time.Second, func() bool { return a.store.result(idA) == nil && f.resultFrameCount(idA) == 1 }, "not acknowledged over REST")
+	time.Sleep(600 * ms)
+	if n := f.resultFrameCount(idA); n != 1 {
+		t.Fatalf("%d sends, want 1", n)
+	}
+}
+
+// INVALID_MESSAGE: the server will never take these bytes. They are not sent
+// again, and the command is lost.
+func TestStoredResultRejectedAsInvalidIsNotReplayed(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRefuseREST(400)
+	f.setFailCode(invalidMessageCode)
+	f.setFailResults(-1)
+	a, id, rec, _ := runAgent(t, f, nil)
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	if err := f.pushWS(id.AgentID, idA); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 2*time.Second, func() bool { return f.resultFrameCount(idA) == 1 && a.store.result(idA) == nil }, "not rejected")
+	f.dropSockets()
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no reconnect")
+	time.Sleep(150 * ms)
+	if n := f.resultFrameCount(idA); n != 1 {
+		t.Fatalf("%d sends, want 1", n)
+	}
+	rec.Ledger().SetRow(idA, timedOutRow())
+	if got := rec.Ledger().Report().Losses.ResultLost; got != 1 {
+		t.Fatalf("result lost %d, want 1", got)
+	}
+}
+
+// Only the API's own 404, and only for a command from a heartbeat, says the
+// command is gone.
+func TestOnlyTheServersOwnNotFoundSettlesAResult(t *testing.T) {
+	for name, c := range map[string]struct {
+		via, body string
+		settled   bool
+	}{
+		"heartbeat, the API":   {"http", "Command not found", true},
+		"heartbeat, a proxy":   {"http", "no route", false},
+		"websocket, no row id": {"ws", "Command not found", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeAPI(t)
+			f.setRefuseREST(404)
+			f.setRefusal(c.body)
+			f.setSwallowResults(-1)
+			a, id, _, _ := runAgent(t, f, nil)
+			eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+			if c.via == "http" {
+				f.queueHeartbeatCommand(id.AgentID, idA)
+			} else if err := f.pushWS(id.AgentID, idA); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, 2*time.Second, func() bool { return f.count(RouteCommandResult) == 1 }, "no REST submit")
+			time.Sleep(100 * ms)
+			if settled := a.store.result(idA) == nil; settled != c.settled {
+				t.Fatalf("settled %v, want %v", settled, c.settled)
+			}
+		})
 	}
 }
 
@@ -265,6 +416,7 @@ func TestLedgerVerdictOfAWholeExchange(t *testing.T) {
 		resultLost      uint64
 		uncertain       uint64
 		notReceived     uint64
+		cutOff          uint64
 		resendsRun      uint64
 		answeredAtLeast agentws.ReconcileState
 	}
@@ -286,7 +438,7 @@ func TestLedgerVerdictOfAWholeExchange(t *testing.T) {
 			want: verdict{conclusive: true, lost: 1, neverAccepted: 1}},
 		// The agent disowns the id for a request whose answer cannot be believed
 		// yet, and may not say never_accepted to a later one.
-		"a server that asks too early": {faults: Faults{DropCommand: 1}, server: func(r *reconciler) { r.hasty = true },
+		"a server that asks too early": {faults: Faults{DropCommand: 1}, server: func(r *reconciler) { r.hasty, r.window = true, time.Minute },
 			want: verdict{conclusive: true, lost: 1, neverAccepted: 1, answeredAtLeast: agentws.ReconcileIndeterminate}},
 		"a server that believes a new store": {faults: Faults{Reinstall: 1}, server: func(r *reconciler) { r.credulous = true },
 			want: verdict{conclusive: true, duplicates: 1, uncertain: 1, resendsRun: 1, answeredAtLeast: agentws.ReconcileNeverAccepted}},
@@ -316,7 +468,7 @@ func TestLedgerVerdictOfAWholeExchange(t *testing.T) {
 
 			l, rr := rec.Ledger().Report(), reconcileOf(rec)
 			got := verdict{conclusive: l.Conclusive, duplicates: l.DuplicateExecutions, neverAccepted: l.Losses.NeverAccepted, resultLost: l.Losses.ResultLost,
-				uncertain: l.Losses.Uncertain, notReceived: l.Rows.NotReceived, resendsRun: rr.Resends.Run, answeredAtLeast: c.want.answeredAtLeast}
+				uncertain: l.Losses.Uncertain, notReceived: l.Rows.NotReceived, cutOff: l.Rows.CutOffByRunEnd, resendsRun: rr.Resends.Run, answeredAtLeast: c.want.answeredAtLeast}
 			if l.LostCommands != nil {
 				got.lost = *l.LostCommands
 			}

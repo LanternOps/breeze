@@ -35,8 +35,8 @@ func believes(deliveries []caseDelivery, hello agentws.ReconcileHello) bool {
 }
 
 // reconciler is the server half of the exchange, on the fake API: delivery
-// records, requests, fencing, belief and one re-send per command. Its in-flight
-// window is testWindow; anything older counts as a minute old.
+// records, requests, fencing, belief and one re-send per command. A delivery
+// older than window counts as a minute old.
 type reconciler struct {
 	f *fakeAPI
 	// Ways to be a broken server.
@@ -45,6 +45,7 @@ type reconciler struct {
 	hasty     bool // asks about a delivery that may still be in flight
 	// failFast ends a command proven never accepted instead of sending it again.
 	failFast bool
+	window   time.Duration
 
 	mu         sync.Mutex
 	deliveries map[string][]delivery
@@ -59,7 +60,7 @@ type delivery struct {
 const testWindow = 80 * ms
 
 func newReconciler(f *fakeAPI) *reconciler {
-	r := &reconciler{f: f, deliveries: map[string][]delivery{}, resent: map[string]bool{}}
+	r := &reconciler{f: f, window: testWindow, deliveries: map[string][]delivery{}, resent: map[string]bool{}}
 	f.reconcile = r
 	f.setCapabilities(agentws.CommandReconcileCapability)
 	return r
@@ -79,7 +80,7 @@ func (r *reconciler) askWhileOpen(sock *fakeSocket, hello agentws.ReconcileHello
 		r.f.mu.Lock()
 		closed := sock.closed
 		for id, sent := range r.deliveries {
-			settled := r.hasty || time.Since(sent[len(sent)-1].at) >= testWindow // §5.5
+			settled := r.hasty || time.Since(sent[len(sent)-1].at) >= r.window // §5.5
 			if sent[0].sock.agentID == sock.agentID && settled && r.f.results[id] == "" && !r.resent[id] && !r.f.notReceived[id] {
 				req.Commands = append(req.Commands, agentws.ReconcileRequestItem{ID: id, Type: "refresh_inventory"})
 			}
@@ -132,7 +133,7 @@ func (r *reconciler) record(id string) []caseDelivery {
 	var out []caseDelivery
 	for _, d := range r.deliveries[id] {
 		c := caseDelivery{Session: &d.sock.session, ConnectionEnded: d.sock.closed}
-		if time.Since(d.at) >= testWindow {
+		if time.Since(d.at) >= r.window {
 			c.SecondsAgo = 60
 		}
 		out = append(out, c)
