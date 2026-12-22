@@ -838,6 +838,15 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     expect(updateCalls.slice(initialUpdates).map(call => call.payload)).toContainEqual(expect.objectContaining({status: 'checkpointed'}));
   });
 
+  it('keeps the job of a promoted final part completed when it expires like any backup', async () => {
+    const row = checkpoint({coverageKind: 'selection_complete', seedOrdinal: 2, seedPromotedAt: new Date(),
+      jobStatus: 'completed', expiresAt: new Date(0)});
+    const initialUpdates = updateCalls.length;
+    selectQueue.push([row], groupWith(row), [row], RESTORABLE_READ);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({deleted: 1});
+    expect(updateCalls.slice(initialUpdates).map(call => call.payload)).not.toContainEqual(expect.objectContaining({status: 'checkpointed'}));
+  });
+
   it.each(['pending', 'mismatch', 'failed integrity', 'bad root', 'verified'])(
     'requires a restorable later snapshot (%s)', async (status) => {
       const row = checkpoint();
