@@ -19,7 +19,11 @@ export interface PrefsStore {
  */
 export interface RemoteDesktopHost {
   kind: 'tauri' | 'browser';
-  /** Which transports the host allows. Not read by the component yet. */
+  /**
+   * Which transports the host allows besides WebRTC. Without
+   * `websocketFallback` a WebRTC failure is shown and no WebSocket is opened;
+   * without `vncSwitch` nothing switches to VNC, by hand or automatically.
+   */
   transports: { websocketFallback: boolean; vncSwitch: boolean };
   clipboard: LocalClipboardIO;
   /** The text to paste as keystrokes; null when the clipboard cannot be read. */
@@ -31,7 +35,11 @@ export interface RemoteDesktopHost {
   unregisterSession(during?: 'unmount' | 'disconnect'): void;
   /** One window per device. `mode` only tells the failure log what was registered. */
   registerDevice(deviceId: string, mode?: 'desktop' | 'vnc'): void;
-  /** Ends the session when the window closes without the component's own hang-up. */
+  /**
+   * Ends the session when the window closes without the component's own hang-up.
+   * With `lifecycle` or `media` the component always sends End itself, so the
+   * host sends none.
+   */
   sessionEnd: {
     /** Called with every auth the component adopts; hands the same value back. */
     track<T extends AuthenticatedConnectionParams | null>(auth: T): T;
@@ -41,6 +49,11 @@ export interface RemoteDesktopHost {
   /**
    * Tells the component that the window is closing. It cannot hold the close.
    * Returns the unsubscribe, which is safe to call before the subscription is up.
+   *
+   * With `lifecycle` or `media` the handler ends the session, with a request
+   * that outlives the page. A page therefore reports `pagehide`, never
+   * `beforeunload`: there the operator can still choose "Stay", and the session
+   * would already be over.
    */
   onWindowClosing(handler: () => Promise<void>): () => void;
   /**
@@ -50,4 +63,46 @@ export interface RemoteDesktopHost {
   saveScreenshot(bytes: Uint8Array, suggestedName: string): Promise<string>;
   /** Opens a web page outside this window. Rejects when it could not. */
   openExternal(url: string): Promise<void>;
+  /**
+   * Events outside the component that end the session. A host that passes this
+   * leaves the whole teardown to the component, also on unmount and when the
+   * window closes: held input is released, media and clipboard stop, End is
+   * sent once, then `sessionEnd.disarm` is called. Absent on the native viewer.
+   */
+  lifecycle?: { subscribe(cb: (event: LifecycleEvent) => void): () => void };
+  /**
+   * Watches the remote video. `attach` is called for each new WebRTC video
+   * track and returns its detach; neither may throw. With it, no keyboard,
+   * pointer or paste input reaches the remote until `markFirstFrame()` was called for the current track, so it is only for a
+   * host without the other transports. Session controls are not input and work
+   * before any picture, "Block remote input" among them.
+   * It also gives the component the whole teardown, as `lifecycle` does.
+   * Absent on the native viewer: input opens as soon as the peer connects.
+   */
+  media?: { attach(ctx: PeerMediaContext): () => void };
+  /**
+   * Ignore keyboard, pointer, wheel, composition and click events that a script
+   * made (`isTrusted` false), in the picture and in the toolbar.
+   */
+  dropUntrustedInput?: boolean;
 }
+
+/** What went wrong with the video: never decoded, never shown, or stopped. */
+export type MediaFailure = 'decode' | 'present' | 'stall';
+
+/** One video track. Every call is ignored once the track was replaced. */
+export interface PeerMediaContext {
+  pc: RTCPeerConnection;
+  video: HTMLVideoElement;
+  requestKeyframe(): void;
+  /** The first frame of this track is on screen: opens input. */
+  markFirstFrame(): void;
+  /** The video cannot be used: ends the session, with no reconnect. */
+  failTerminal(kind: MediaFailure): void;
+}
+
+/** The same device was opened elsewhere, or the operator signed out. */
+export type LifecycleEvent = { kind: 'replaced' } | { kind: 'signed-out' };
+
+/** Why the component ended the session without the operator asking. */
+export type EndedReason = LifecycleEvent | { kind: 'media'; detail: MediaFailure };

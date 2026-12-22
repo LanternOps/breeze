@@ -52,7 +52,7 @@ import { validateFlowDocument } from '../../services/flowValidator';
 import { legacyPrefers, loadSwitchedConvertedAutomations } from '../../services/flows/conversion/claims';
 import { automationSourceDigest, generatedScriptPlaceholderId } from '../../services/flows/conversion/convertAutomation';
 import { createConversion } from '../../services/flows/conversion/service';
-import { getFlow, saveDraftFlow } from '../../services/flows/service';
+import { getFlow, lockFlowSlugsForPartner, saveDraftFlow } from '../../services/flows/service';
 import { flowDocumentDigest, resetShadowIfChanged } from '../../services/flows/conversion/ledger';
 import { switchConversion } from '../../services/flows/conversion/switch';
 import { revertConversion } from '../../services/flows/conversion/revert';
@@ -77,6 +77,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
+import { waitForLockWaiter } from './helpers/lockWaiters';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -597,6 +598,31 @@ describe('flow conversion switch (real Postgres, #5221 B3)', () => {
     expect(swResult.status === 'fulfilled' ? swResult.value : null).toEqual({ ok: false, error: 'source_changed' });
     expect(await generatedScripts(row)).toEqual([]);
     expect((await automationRow(row.id)).enabled).toBe(true);
+  });
+
+  // #12444: flow writes take the partner-export locks, as script writes do. A
+  // draft create takes the slug lock and then the export locks, so a switch must
+  // take the slug lock before its generated scripts take the export locks.
+  runDb('a draft create and a switch with generated scripts never deadlock', async () => {
+    const t = await tenant();
+    const row = await job(t, {});
+    const s = await converted(t, row, {});
+    let slugHeld!: () => void;
+    const held = new Promise<void>((resolve) => { slugHeld = resolve; });
+    const create = t.asOrg(async () => {
+      await lockFlowSlugsForPartner(t.partnerId);
+      slugHeld();
+      await waitForLockWaiter('the switch');
+      return saveDraftFlow(t.orgAuth(t.creator), {
+        document: { version: 1, name: 'Concurrent', trigger: { type: 'manual' }, inputs: [], steps: [{ id: 'a', tool: 'wait', input: { minutes: 1 } }] },
+      });
+    }, t.creator);
+    await held;
+    const sw = t.asOrg(() => switchConversion(t.orgAuth(), s.conversionId, req()));
+    const [created, switched] = await Promise.allSettled([create, sw]);
+    expect(created, JSON.stringify(created)).toMatchObject({ status: 'fulfilled', value: { saved: true } });
+    expect(switched, JSON.stringify(switched)).toMatchObject({ status: 'fulfilled', value: { ok: true } });
+    expect(await generatedScripts(row)).toHaveLength(1);
   });
 
   runDb('the switch refuses a conversion that is not shadow', async () => {

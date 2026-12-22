@@ -247,7 +247,18 @@
       "ai_write": "Strumenti MCP che modificano i dati.",
       "ai_execute": "Strumenti MCP che eseguono azioni sui dispositivi.",
       "ai_execute_admin": "Strumenti MCP che eseguono azioni amministrative. Concedi solo a un client di cui ti fidi completamente."
-    }
+    },
+    "enable": "Abilita",
+    "enabled": "Entità servizio abilitata",
+    "enableFailed": "Impossibile abilitare l’entità servizio",
+    "ownerOnlyEnableTooltip": "Solo {{owner}} può riabilitarla",
+    "disableTitle": "Disabilitare l’entità servizio?",
+    "disableConfirm": "Tutto ciò che usa \"{{name}}\" perde l’accesso finché il proprietario non la riabilita. Chiavi che smettono di funzionare: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" non ha chiavi attive. Non è possibile emettere chiavi finché il proprietario non la riabilita.",
+    "rotateTitle": "Ruotare la chiave?",
+    "rotateConfirm": "La chiave \"{{name}}\" di {{principal}} smette subito di funzionare. Tutto ciò che la usa ha bisogno della nuova chiave, mostrata una sola volta.",
+    "revokeTitle": "Revocare la chiave?",
+    "revokeConfirm": "La chiave \"{{name}}\" di {{principal}} smette subito di funzionare e tutto ciò che la usa perde l’accesso. L’operazione non può essere annullata."
   },
   "language": {
     "title": "Lingua",
@@ -1674,10 +1685,28 @@
     "deleting": "Eliminazione in corso...",
     "deleteKey": "Elimina chiave",
     "rotateTitle": "Ruota chiave di registrazione",
-    "rotateConfirm": "Ruotare \"{{name}}\" ora? Le registrazioni esistenti continueranno a funzionare, ma le nuove registrazioni dovranno usare la nuova chiave.",
+    "rotateConfirm": "Ruotare \"{{name}}\" ora? I dispositivi già registrati non sono interessati. Per tutto il resto:",
     "rotateKey": "Ruota chiave",
     "deleteExpiredTitle": "Elimina chiavi di registrazione scadute",
-    "deleteExpiredConfirm": "Eliminare tutte le chiavi di registrazione scadute? Le chiavi che alimentano ancora un link di download del programma di installazione attivo vengono conservate. Questa operazione non può essere annullata."
+    "validUntil": "Valida fino a {{date}}",
+    "rotateStopsKey": "La chiave attuale smette di funzionare per le nuove registrazioni.",
+    "rotateStopsInstallers": "I programmi di installazione creati con essa e non ancora usati smettono di funzionare. Scaricali di nuovo in seguito.",
+    "rotateStopsLink": "Il link breve riceve un nuovo indirizzo. Quello già condiviso smette di funzionare.",
+    "rotateResetsUses": "Il conteggio degli utilizzi torna a 0.",
+    "rotateExpired": "Questa chiave è scaduta. La nuova riceve una nuova data di scadenza, mostrata insieme alla chiave.",
+    "deleteExpiredKept": "Le chiavi da cui dipende ancora un link di installazione vengono conservate. L’operazione non può essere annullata.",
+    "deleteExpiredScope": "Di chi eliminare le chiavi scadute",
+    "deleteExpiredScopeOne": "Solo {{organization}}",
+    "deleteExpiredScopeAll": "Tutte le organizzazioni",
+    "deleteExpiredCounting": "Conteggio delle chiavi scadute…",
+    "deleteExpiredCountFailed": "Non è stato possibile contare le chiavi scadute, quindi per ora non si può eliminare nulla.",
+    "deleteExpiredNone": "Non ci sono chiavi di registrazione scadute da eliminare.",
+    "deleteExpiredCountOne": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
+    "deleteExpiredCountOne_one": "Eliminare {{count}} chiave di registrazione scaduta di {{organization}}?",
+    "deleteExpiredCountOne_other": "Eliminare {{count}} chiavi di registrazione scadute di {{organization}}?",
+    "deleteExpiredCountAll": "Eliminare {{count}} chiavi di registrazione scadute?",
+    "deleteExpiredCountAll_one": "Eliminare {{count}} chiave di registrazione scaduta?",
+    "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?"
   },
   "emailTemplates": {
     "title": "Modelli e-mail",
@@ -1778,13 +1807,15 @@
       "invoice_autopay": "Fattura con avviso di pagamento automatico",
       "payment_reminder": "Promemoria di pagamento",
       "payment_overdue": "Promemoria di pagamento scaduto"
-    }
+    },
+    "resetConfirm": "L’oggetto, l’intestazione, l’etichetta del pulsante e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata.",
+    "resetConfirmNoButton": "L’oggetto, l’intestazione e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata."
   },
   "inboundEmail": {
     "saveError": "Impossibile salvare le impostazioni email in ingresso: la sessione potrebbe richiedere una nuova verifica MFA. Riprova.",
     "orgNotAccessible": "Questa organizzazione non è disponibile sotto il tuo partner.",
     "saved": "Impostazioni email in ingresso salvate",
-    "changeAddressConfirm": "I clienti che usano il tuo indirizzo attuale continueranno a raggiungerti. Le nuove risposte verranno inviate dal nuovo indirizzo. Vuoi cambiarlo?",
+    "changeAddressConfirm": "I clienti che usano {{current}} continueranno a raggiungerti. Le nuove risposte verranno inviate da {{next}}.",
     "addressUpdated": "Indirizzo in ingresso aggiornato",
     "addressCopied": "Indirizzo in ingresso copiato",
     "loadFailed": "Impossibile caricare le impostazioni email in ingresso.",
@@ -1836,7 +1867,10 @@
       "ticketSubject": "email non sincronizzata",
       "requesterName": "Richiedente di esempio",
       "partnerName": "La tua azienda"
-    }
+    },
+    "changeAddressTitle": "Cambiare l’indirizzo di ricezione?",
+    "changeAddress": "Cambia indirizzo",
+    "changeAddressStops": "Le e-mail inviate a {{current}} non ti raggiungono più non appena cambi l’indirizzo. Avvisa prima i clienti che lo usano. {{permanent}} continua sempre a funzionare. Le nuove risposte verranno inviate da {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consenso non completato",
@@ -2022,7 +2056,6 @@
       "help": "Viene mostrato nel portale clienti di questa organizzazione e su preventivi, fatture e report. Lascia vuoto per usare il logo del partner.",
       "inheritedSource": "Logo del partner",
       "remove": "Rimuovi",
-      "loadError": "Impossibile caricare il logo salvato. Il caricamento è disabilitato finché non viene caricato.",
       "legacyNotice": "Questo logo è stato salvato in precedenza, ma non è mai stato mostrato ai clienti. Salva per iniziare a usarlo oppure rimuovilo."
     },
     "colors": {
@@ -2031,17 +2064,14 @@
       "primaryInheritedSource": "Colore del brand del partner",
       "primaryHelp": "Colore di accento su preventivi, fatture e altri documenti per i clienti di questa organizzazione. Lascia vuoto per usare il colore del brand del partner.",
       "primaryInvalid": "Inserisci un colore esadecimale, ad esempio #2563eb.",
-      "primaryLoadError": "Impossibile caricare il colore primario salvato. La modifica è disabilitata finché non viene caricato.",
       "secondaryInheritedSource": "Colore secondario del partner",
-      "secondaryHelp": "Colore dei titoli nei PDF dei preventivi di questa organizzazione, se abbastanza scuro da essere leggibile, e colore di accento nei PDF dei report. Lascia vuoto per usare il colore secondario del partner.",
-      "secondaryLoadError": "Impossibile caricare il colore secondario salvato. La modifica è disabilitata finché non viene caricato."
+      "secondaryHelp": "Colore dei titoli nei PDF dei preventivi di questa organizzazione, se abbastanza scuro da essere leggibile, e colore di accento nei PDF dei report. Lascia vuoto per usare il colore secondario del partner."
     },
     "customCss": {
       "title": "CSS personalizzato (avanzato)",
-      "description": "Usa stili personalizzati per rifinire spaziatura, tipografia o layout.",
-      "loadError": "Impossibile caricare il CSS personalizzato attualmente salvato. La modifica è disabilitata finché non viene caricato.",
-      "saveBlockedByLoadError": "Il CSS personalizzato non è stato salvato: impossibile verificare il valore attuale. Ricarica la pagina e riprova."
-    }
+      "description": "Usa stili personalizzati per rifinire spaziatura, tipografia o layout."
+    },
+    "loadError": "Impossibile caricare le impostazioni del marchio"
   },
   "orgDefaultsEditor": {
     "title": "Impostazioni predefinite",
@@ -2179,7 +2209,6 @@
       "smtpHost": "Host SMTP",
       "port": "Porta",
       "username": "Nome utente",
-      "password": "Password",
       "encryption": "Crittografia",
       "tls": "TLS",
       "ssl": "SSL",
@@ -5432,35 +5461,26 @@
       "split": "Speso oggi in {{org}}: {{total}} (verdetti sugli avvisi {{verdict}}, triage degli avvisi {{alertTriage}}, valutazioni di Wisp {{assessment}}, altre esecuzioni {{other}}).",
       "total": "Speso oggi in {{org}}: {{total}}.",
       "shareRule": "I verdetti sugli avvisi, il triage degli avvisi e le valutazioni di Wisp possono usare ciascuno fino al {{percent}}% del budget giornaliero. Quando uno raggiunge la propria quota, viene rifiutato solo quel tipo; le altre esecuzioni continuano finché il budget giornaliero non è esaurito."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Salva le modifiche a questo agente oppure scegli Annulla per eliminarle.",
+      "discardTitle": "Eliminare le modifiche a questo agente?",
+      "discardMessage": "Le modifiche non sono state salvate. Chiudendo l'editor andranno perse, insieme a qualsiasi pianificazione in corso di modifica.",
+      "discardConfirm": "Elimina modifiche",
+      "discardNewTitle": "Eliminare questo nuovo agente?",
+      "discardNewMessage": "L'agente non è ancora stato creato. Uscendo perderai tutto ciò che hai inserito.",
+      "leaveConfirm": "Questo agente contiene modifiche non salvate. Uscire dalla pagina e annullarle?"
     }
   },
   "apiKeyForm": {
     "devicesRead": "Dispositivi: lettura",
-    "viewDeviceInformationAndStatus": "Visualizza informazioni e stato dei dispositivi",
     "devicesWrite": "Dispositivi: scrittura",
-    "createUpdateAndDeleteDevices": "Crea, aggiorna ed elimina dispositivi",
-    "scriptsRead": "Script: lettura",
-    "viewScriptsAndExecutionHistory": "Visualizza script e cronologia esecuzioni",
-    "scriptsWrite": "Script: scrittura",
-    "createAndModifyScripts": "Crea e modifica script",
-    "scriptsExecute": "Script: esecuzione",
-    "runScriptsOnDevices": "Esegui script sui dispositivi",
-    "alertsRead": "Avvisi: lettura",
-    "viewAlertsAndNotifications": "Visualizza avvisi e notifiche",
-    "alertsWrite": "Avvisi: scrittura",
-    "createAndManageAlertRules": "Crea e gestisci regole di avviso",
-    "reportsRead": "Report: lettura",
-    "viewAndDownloadReports": "Visualizza e scarica report",
-    "reportsWrite": "Report: scrittura",
-    "createAndScheduleReports": "Crea e pianifica report",
     "aIRead": "AI: lettura",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Interroga dispositivi, avvisi e metriche tramite AI/MCP",
     "aIWrite": "AI: scrittura",
     "createAutomationsAndManageAlertsViaAIMCP": "Crea automazioni e gestisci avvisi tramite AI/MCP",
     "aIExecute": "AI: esecuzione",
     "executeCommandsAndScriptsViaAIMCP": "Esegui comandi e script tramite AI/MCP",
-    "usersRead": "Utenti: lettura",
-    "viewUserInformation": "Visualizza informazioni utente",
     "aPIKeyCreated": "Chiave API creata",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "La nuova chiave API è stata creata correttamente.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Questa chiave verrà mostrata una sola volta. Copiala e conservala in modo sicuro.",
@@ -5484,7 +5504,9 @@
     "createKey": "Crea chiave",
     "organization": "Organizzazione",
     "selectOrganization": "Seleziona un'organizzazione...",
-    "organizationRequired": "Scegli l'organizzazione a cui appartiene questa chiave"
+    "organizationRequired": "Scegli l'organizzazione a cui appartiene questa chiave",
+    "readCustomFieldValues": "Leggere i valori dei campi personalizzati dei dispositivi",
+    "writeCustomFieldValues": "Modificare i valori dei campi personalizzati dei dispositivi"
   },
   "apiKeyList": {
     "aPIKeys": "Chiavi API",
@@ -5508,13 +5530,13 @@
     "next": "Successivo",
     "allStatuses": "Tutti gli stati",
     "createYourFirstAPIKeyToGetStarted": "Crea la tua prima chiave API per iniziare.",
-    "tryAdjustingYourSearchOrFilters": "Prova a modificare la ricerca o i filtri.",
     "active": "Attiva",
     "revoked": "Revocata",
     "expired": "Scaduta",
     "statusFilterLabel": "Stato della chiave",
     "expires": "Scade",
-    "neverExpires": "Mai"
+    "neverExpires": "Mai",
+    "organizationUnknown": "Nome dell'organizzazione non disponibile"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "Caricamento chiavi API...",
@@ -5964,7 +5986,11 @@
     "removeTotpBackupDescription": "Continuerai ad accedere con la tua passkey. I tuoi codici di recupero restano invariati.",
     "removeTotpPrimaryDescription": "La tua passkey diventa il metodo di accesso principale. I tuoi codici di recupero restano invariati.",
     "removeTotpConfirmWithPasskey": "Confermerai con la tua passkey.",
-    "removing": "Rimozione..."
+    "removing": "Rimozione...",
+    "smsNoLongerAllowed": "La tua organizzazione non consente più i codici SMS, quindi non è possibile inviarne uno per disattivare questa opzione. Chiedi a un amministratore di reimpostare l'accesso a due fattori.",
+    "smsPasskeysFirst": "Rimuovi prima le tue passkey. Dopo potrai disattivare i codici SMS.",
+    "smsSentToVerifiedPhone": "I codici SMS vengono inviati al tuo telefono verificato.",
+    "smsWillBeSentToVerifiedPhone": "I codici SMS verranno inviati al tuo telefono verificato."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importa da Pax8",
@@ -6011,7 +6037,6 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reimposta il tour del prodotto per vedere di nuovo la procedura guidata di benvenuto.",
     "restartTour": "Riavvia tour",
-    "failedToFetchUserData": "Recupero dati utente non riuscito",
     "failedToLoadProfileData": "Caricamento dati profilo non riuscito",
     "profileUpdatedSuccessfully": "Profilo aggiornato correttamente",
     "avatarSavedButNameUpdateFailed": "La modifica dell'immagine è stata salvata, ma il nome non è stato aggiornato: {{error}}",
@@ -6180,7 +6205,8 @@
     "inheritedFromParentRole": "Ereditato dal ruolo padre",
     "waitingForPermissionCatalog": "In attesa del caricamento del catalogo autorizzazioni",
     "summary": "{{filtered}} di {{total}} ruoli",
-    "typeFilterLabel": "Tipo di ruolo"
+    "typeFilterLabel": "Tipo di ruolo",
+    "inheritedPermissionsNotLoaded": "Impossibile caricare le autorizzazioni ereditate"
   },
   "roleSelector": {
     "currentRole": "Ruolo attuale",
@@ -6205,7 +6231,9 @@
     "failedToCloneRole": "Impossibile clonare il ruolo",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Ruolo clonato, ma l'applicazione delle autorizzazioni modificate non è riuscita. Modifica il nuovo ruolo per riprovare.",
     "failedToDeleteRole": "Impossibile eliminare il ruolo",
-    "anErrorOccurred": "Si è verificato un errore"
+    "anErrorOccurred": "Si è verificato un errore",
+    "roleClonedWithoutParent": "Ruolo \"{{name}}\" clonato, ma non eredita dal ruolo padre dell'originale. Mancano: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Ruolo \"{{name}}\" clonato, ma non eredita dal ruolo padre dell'originale. Ha tutte le autorizzazioni che l'originale ha ora."
   },
   "settingsSectionNav": {
     "settingsSection": "Sezione impostazioni",
@@ -6368,7 +6396,8 @@
     "providerUpdated": "Provider aggiornato",
     "providerDeleted": "Provider eliminato",
     "providerEnabled": "Provider abilitato",
-    "providerDisabled": "Provider disabilitato"
+    "providerDisabled": "Provider disabilitato",
+    "loadDetailsFailed": "Impossibile caricare le impostazioni di {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI di reindirizzamento",
@@ -6649,7 +6678,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Questi sono gli SLA predefiniti a livello partner. Ogni ticket usa lo SLA più specifico applicabile — una sovrascrittura per-ticket, poi la sua categoria, poi una sovrascrittura dell'organizzazione — e altrimenti usa questi valori predefiniti. Lascia un campo vuoto per usare il valore predefinito integrato (solo Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Impossibile salvare priorità e SLA. Riprova.",
     "saving": "Salvataggio in corso…",
-    "save": "Salva"
+    "save": "Salva",
+    "slaTimeFormat": "Inserisci gli obiettivi in minuti o con le ore, ad esempio 4h o 1h 30m.",
+    "slaTimeInvalid": "Non è una durata. Inserisci i minuti, oppure ore e minuti come 4h o 1h 30m, al massimo un anno."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Stato aggiornato",

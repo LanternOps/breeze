@@ -335,7 +335,11 @@
       "ruleNameRequired": "Ogni regola DLP personalizzata richiede un nome",
       "invalidPattern": "La regola DLP \"{{ruleName}}\" contiene un pattern non valido — correggilo prima di salvare",
       "save": "Impossibile salvare il criterio",
-      "load": "Impossibile caricare il criterio dell'organizzazione."
+      "load": "Impossibile caricare il criterio dell'organizzazione.",
+      "loadUsers": "Impossibile caricare gli utenti di questa organizzazione.",
+      "limitRange": "Inserisci un numero intero da {{min}} a {{max}}.",
+      "wholeOrBlank": "Inserisci un numero intero da {{min}} a {{max}} oppure lascia vuoto il campo.",
+      "amountOrBlank": "Inserisci un importo da {{min}} a {{max}} con al massimo due decimali oppure lascia vuoto il campo per non avere limiti."
     },
     "messages": {
       "saved": "Criterio salvato"
@@ -408,7 +412,12 @@
     "matchCount_other": "{{count}} corrispondenze nel campione",
     "patternCompiles": "Il pattern viene compilato — aggiungi un campione di test sopra per vedere le corrispondenze",
     "patternError": "Errore pattern: {{error}}",
-    "savePolicy": "Salva criterio"
+    "savePolicy": "Salva criterio",
+    "titleFor": "Criteri per {{organization}}",
+    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?",
+    "discardTitle": "Eliminare le modifiche a questi criteri?",
+    "discardMessage": "Le modifiche non sono state salvate. Uscendo dai criteri andranno perse.",
+    "discardConfirm": "Elimina modifiche"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -537,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Impossibile generare automaticamente una bozza da questa conversazione — puoi compilare il ticket manualmente.",
-      "createTicket": "Impossibile creare il ticket."
+      "createTicket": "Impossibile creare il ticket.",
+      "restore": "Impossibile caricare questa conversazione.",
+      "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli."
     },
     "createTicket": "Crea ticket",
-    "dismiss": "Ignora"
+    "dismiss": "Ignora",
+    "conversation": "Conversazione"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

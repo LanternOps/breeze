@@ -1014,7 +1014,10 @@
         },
         "noResults": "Nessun articolo del catalogo corrispondente.",
         "placeholder": "Cerca nel catalogo per nome o SKU",
-        "noPriceInCurrency": "Nessun prezzo in {{currency}}"
+        "noPriceInCurrency": "Nessun prezzo in {{currency}}",
+        "searching": "Ricerca nel catalogo…",
+        "searchFailed": "Non è stato possibile cercare nel catalogo.",
+        "more": "Vengono mostrati i primi {{count}} risultati: continua a digitare per restringere la ricerca."
       },
       "PolishButton": {
         "actions": {
@@ -1395,7 +1398,8 @@
           "saveConnection": "Impossibile salvare la connessione",
           "startSync": "Impossibile avviare la sincronizzazione",
           "testFailed": "Prova fallita",
-          "updateStatus": "Impossibile aggiornare lo stato della connessione"
+          "updateStatus": "Impossibile aggiornare lo stato della connessione",
+          "loadDetails": "Impossibile caricare i dettagli di {{name}}, quindi non è possibile modificarla"
         },
         "loading": "Caricamento delle connessioni PSA...",
         "modal": {
@@ -3245,6 +3249,38 @@
       "notApplicable": "Non applicabile",
       "unknown": "Sconosciuto",
       "none": "Nessuno"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Aggiungi filtro",
+    "advanced": "Avanzate",
+    "clear": "Cancella filtri",
+    "filters": "Filtri",
+    "filtersActive_one": "Filtri ({{formatted}} attivo)",
+    "filtersActive_other": "Filtri ({{formatted}} attivi)",
+    "quickFilters": "Filtri rapidi",
+    "scrollLeft": "Scorri i filtri a sinistra",
+    "scrollRight": "Scorri i filtri a destra",
+    "remove": "Rimuovi filtro: {{filter}}",
+    "operator": "Come viene confrontato {{field}}",
+    "or": "o",
+    "values_one": "{{formatted}} valore",
+    "values_other": "{{formatted}} valori",
+    "nested_one": "Gruppo con {{formatted}} condizione",
+    "nested_other": "Gruppo con {{formatted}} condizioni",
+    "openInAdvanced": "Apri in Avanzate",
+    "notApplied": "{{field}}: ancora nessun valore",
+    "unknownField": "Campo sconosciuto: {{field}}",
+    "refused": "Non disponibile qui:",
+    "announce": {
+      "added": "Filtro aggiunto: {{filter}}",
+      "removed": "Filtro rimosso",
+      "cleared": "Filtri cancellati"
+    },
+    "unreadable": {
+      "title": "Il filtro di questo link non può essere applicato qui",
+      "description": "Non è stato caricato nulla, per non mostrare righe che il filtro esclude. Cancellalo per caricare l'elenco oppure imposta un nuovo filtro.",
+      "chip": "Filtro non leggibile"
     }
   },
   "recordPage": {

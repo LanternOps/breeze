@@ -29,6 +29,7 @@ import (
 // by pathname inside the workspace.
 type baseSpoolOptions struct {
 	scratch          string
+	ordinaryOrder    bool  // retain the last manifest ordinal for incremental comparisons
 	ordinaryFallback *bool // set only for the first slice without an open series
 	checkpoint       bool
 	dir              *extsort.Dir
@@ -211,7 +212,7 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 	}
 	budget = max(1, budget/2)
 	less := walkLess
-	if o.checkpoint {
+	if o.checkpoint && !o.ordinaryOrder {
 		less = checkpointLess
 	}
 	return &baseBuilder{baseSpool: baseSpool{checkpoint: o.checkpoint, entries: o.dir.New(budget, less)}, paths: newPathTaint(o.dir, budget, o.hash)}

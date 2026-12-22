@@ -61,7 +61,8 @@
         "actPrerequisitesNotMet": "Tasarımcı aracısının çalışabilmesi için bir alıcıya ihtiyacı var. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin.",
         "invalidRecipients": "Hesabınız tasarımcının alıcısı olarak ayarlanamadı. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin."
       }
-    }
+    },
+    "evidenceTruncated": "Kanıtlar kısaltıldı — bu tasarım tüm filoyu görmedi."
   },
   "sections": {
     "found": "Neler bulundu",
@@ -78,7 +79,10 @@
     "applied": "Uygulandı",
     "findingCount": "{{title}} — {{count}} cihaz",
     "functionMeta": "{{count}} cihaz · %{{pct}} güven",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Bu rolden emin değil: {{role}}",
+    "unreachableCount_one": "{{count}} cihaza ulaşılamadı",
+    "unreachableCount_other": "{{count}} cihaza ulaşılamadı"
   },
   "automation": {
     "showContent": "Betik içeriğini göster"

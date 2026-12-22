@@ -91,6 +91,9 @@ const GOVERNANCE_TABLE_NAMES = [
   'clientAiOrgPolicies',
   // AI for Office prompt templates are organization- or partner-scoped.
   'clientAiPromptTemplates',
+  // An audit baseline is evaluated on every device of the organization with
+  // its system; the table has no site axis.
+  'auditBaselines',
 ] as const;
 
 /**
@@ -98,6 +101,17 @@ const GOVERNANCE_TABLE_NAMES = [
  * site-ceiling gate. Every entry carries the reason it is exempt.
  */
 const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
+  // The assistant's `create` calls orgWideWriteDenied (which wraps
+  // canMutateOrgWideGovernance) before it reads or writes anything.
+  'services/aiToolsAuditBaselines.ts':
+    'its one auditBaselines write (create) runs orgWideWriteDenied, the assistant wrapper of canMutateOrgWideGovernance, first — verify that call when editing this file',
+  // Switches off the active baseline inside the transaction of the two callers
+  // above, POST /audit-baselines and the assistant's create.
+  'services/auditBaselineActivation.ts':
+    'runs only inside the transaction of routes/auditBaselines.ts POST / and services/aiToolsAuditBaselines.ts create, which gate first — verify both callers when editing this file',
+  // Seeds the built-in inactive templates for every organization at startup.
+  'services/auditBaselineService.ts':
+    'seeds the built-in inactive baseline templates for all organizations in system context — no caller-scoped auth object reaches this path',
   // #7947: the one write of an organization's Default Allowlist / Default
   // Blocklist. It takes no caller identity; every caller gates first: the row
   // routes and POST /software-inventory/bulk (routes/softwareInventory.ts,
@@ -413,6 +427,8 @@ describe('site-ceiling write coverage (contract-site-ceiling-gate)', () => {
       // Org-wide DNS allow/block policies (route + AI-tool twin).
       'routes/dnsSecurity.ts',
       'services/aiToolsDns.ts',
+      // Organization-wide audit baselines.
+      'routes/auditBaselines.ts',
     ];
 
     for (const rel of fixed) {

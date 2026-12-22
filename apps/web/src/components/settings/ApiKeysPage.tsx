@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import ApiKeyList, { type ApiKey } from './ApiKeyList';
+import ApiKeyList, { ApiKeyOrganization, type ApiKey, type ApiKeyStatusFilter } from './ApiKeyList';
 import ApiKeyForm, { CreatedKeyModal, type ApiKeyFormValues } from './ApiKeyForm';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -29,6 +29,16 @@ export default function ApiKeysPage() {
   const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState<number>();
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<ApiKeyStatusFilter>('all');
+  // What the rows on screen were asked for. A refetch after a change keeps it,
+  // and an answer to an older question is dropped.
+  const filterRef = useRef<{ query: string; status: ApiKeyStatusFilter }>({ query: '', status: 'all' });
+  const requestRef = useRef(0);
+  const requestedPageRef = useRef(1);
+  // Whether the rows on screen are the answer to a search or a status.
+  const [rowsFiltered, setRowsFiltered] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   // #12429: what a key with no mode of its own is shown; an API that does not
   // say is an older one, whose only behaviour is `full`.
@@ -43,11 +53,18 @@ export default function ApiKeysPage() {
   const organizations = useOrgStore((s) => s.organizations);
 
   const fetchApiKeys = useCallback(async (page = 1) => {
+    const request = ++requestRef.current;
+    requestedPageRef.current = page;
+    const params = new URLSearchParams({ page: String(page) });
+    const { query: search, status: onlyStatus } = filterRef.current;
+    if (search) params.set('search', search);
+    if (onlyStatus !== 'all') params.set('status', onlyStatus);
     try {
       if (hasLoadedRef.current) setRefreshing(true);
       else setLoading(true);
       setError(undefined);
-      const response = await fetchWithAuth(`/api-keys?page=${page}`);
+      const response = await fetchWithAuth(`/api-keys?${params.toString()}`);
+      if (request !== requestRef.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -56,22 +73,53 @@ export default function ApiKeysPage() {
         throw new Error(t('apiKeysPage.failedToFetchAPIKeys'));
       }
       const data = await response.json();
-      setApiKeys(data.data ?? data.apiKeys ?? []);
+      if (request !== requestRef.current) return;
+      const rows = data.data ?? data.apiKeys ?? [];
       const pagination = data.pagination;
+      // The page asked for is gone (its last key was revoked): show the last one there is.
+      if (rows.length === 0 && page > 1 && pagination?.total > 0) {
+        const lastPage = Math.ceil(pagination.total / pagination.limit);
+        if (lastPage < page) {
+          await fetchApiKeys(lastPage);
+          return;
+        }
+      }
+      setApiKeys(rows);
+      setRowsFiltered(search !== '' || onlyStatus !== 'all');
       if (pagination) {
         setTotalPages(Math.ceil(pagination.total / pagination.limit) || 1);
         setCurrentPage(pagination.page ?? page);
+        setTotal(pagination.total);
       }
       setIsAdmin(data.isAdmin ?? false);
       setMcpToolListDefault(data.mcpToolListDefault ?? 'full');
       hasLoadedRef.current = true;
     } catch (err) {
+      if (request !== requestRef.current) return;
       setError(err instanceof Error ? err.message : t('apiKeysPage.anErrorOccurred'));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === requestRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
+
+  // The search runs on the server, over every page, once typing pauses.
+  useEffect(() => {
+    const next = { query: query.trim(), status };
+    if (next.query === filterRef.current.query && next.status === filterRef.current.status) return;
+    const run = () => {
+      filterRef.current = next;
+      void fetchApiKeys(1);
+    };
+    if (next.query === filterRef.current.query) {
+      run();
+      return;
+    }
+    const timer = window.setTimeout(run, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, status, fetchApiKeys]);
 
   useEffect(() => {
     fetchApiKeys();
@@ -239,7 +287,7 @@ export default function ApiKeysPage() {
     );
   }
 
-  if (error && apiKeys.length === 0) {
+  if (error && !hasLoadedRef.current) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
         <p className="text-sm text-destructive">{error}</p>
@@ -282,11 +330,22 @@ export default function ApiKeysPage() {
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+          <button type="button" onClick={() => fetchApiKeys(requestedPageRef.current)} className="ml-2 font-medium underline" data-testid="api-keys-retry">
+            {t('apiKeysPage.tryAgain')}</button>
         </div>
       )}
 
       <ApiKeyList
         apiKeys={apiKeys}
+        total={total}
+        rowsFiltered={rowsFiltered}
+        unsettled={refreshing || !!error}
+        query={query}
+        onQueryChange={setQuery}
+        status={status}
+        onStatusChange={setStatus}
+        onClearFilters={() => { setQuery(''); setStatus('all'); }}
+        showOrganization={!currentOrgId}
         onView={handleView}
         onRotate={handleRotate}
         onRevoke={handleRevoke}
@@ -319,6 +378,10 @@ export default function ApiKeysPage() {
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.name')}</label>
                 <p className="mt-1 text-sm font-medium">{selectedKey.name}</p>
+              </div>
+              <div>
+                <label className="text-xs font-medium uppercase text-muted-foreground">{t('common:labels.organization')}</label>
+                <p className="mt-1 text-sm"><ApiKeyOrganization apiKey={selectedKey} /></p>
               </div>
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.keyPrefix')}</label>
@@ -426,6 +489,9 @@ export default function ApiKeysPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               {t('apiKeysPage.areYouSureYouWantToRotate')}{' '}
               <span className="font-medium">{selectedKey.name}</span>{t('apiKeysPage.thisWillGenerateANewKeyAndInvalidateTheCurrentOneImmedia')}</p>
+            <p className="mt-2 text-sm" data-testid="api-key-rotate-org">
+              {t('common:labels.organization')}: <ApiKeyOrganization apiKey={selectedKey} />
+            </p>
             <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
               <p className="text-xs text-amber-800">
                 {t('apiKeysPage.anyApplicationsUsingThisKeyWillNeedToBeUpdatedWithTheNew')}</p>
@@ -458,6 +524,9 @@ export default function ApiKeysPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               {t('apiKeysPage.areYouSureYouWantToRevoke')}{' '}
               <span className="font-medium">{selectedKey.name}</span>{t('apiKeysPage.thisActionCannotBeUndone')}</p>
+            <p className="mt-2 text-sm" data-testid="api-key-revoke-org">
+              {t('common:labels.organization')}: <ApiKeyOrganization apiKey={selectedKey} />
+            </p>
             <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3">
               <p className="text-xs text-destructive">
                 {t('apiKeysPage.anyApplicationsUsingThisKeyWillImmediatelyLoseAccess')}</p>

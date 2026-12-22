@@ -5,6 +5,7 @@ import { handleActionError, runAction } from '../../lib/runAction';
 import { fetchInboundConfig, saveInboundConfig, type InboundConfig } from './inboundEmailConfig';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { CustomerDomainsCard } from './CustomerDomainsCard';
 import { Trans, useTranslation } from 'react-i18next';
@@ -36,6 +37,7 @@ export default function InboundEmailCard() {
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localPartDraft, setLocalPartDraft] = useState('');
+  const [askAddress, setAskAddress] = useState(false);
 
   const loadConfig = useCallback(async () => {
     let nextCfg: InboundConfig;
@@ -118,12 +120,7 @@ export default function InboundEmailCard() {
   const saveLocalPart = useCallback(async () => {
     if (!cfg) return;
     const value = localPartDraft.trim().toLowerCase();
-    const current = cfg.inboundLocalPart ?? cfg.address.split('@')[0];
-    if (value === current) return;
-    const ok = window.confirm(
-      t('inboundEmail.changeAddressConfirm'),
-    );
-    if (!ok) return;
+    setAskAddress(false);
     setSaving(true);
     try {
       await runAction({
@@ -145,6 +142,27 @@ export default function InboundEmailCard() {
       setSaving(false);
     }
   }, [cfg, localPartDraft, saveError, t]);
+
+  const askSaveLocalPart = useCallback(() => {
+    if (!cfg) return;
+    const current = cfg.inboundLocalPart ?? cfg.address.split('@')[0];
+    if (localPartDraft.trim().toLowerCase() !== current) setAskAddress(true);
+  }, [cfg, localPartDraft]);
+
+  // The server keeps the original address (the slug) and one chosen address.
+  // A second choice replaces the first, so mail to that one is lost.
+  const addressQuestion = () => {
+    if (!cfg) return '';
+    const at = `@${cfg.address.split('@')[1] ?? ''}`;
+    const addresses = {
+      current: `${cfg.inboundLocalPart ?? cfg.slug}${at}`,
+      permanent: `${cfg.slug}${at}`,
+      next: `${localPartDraft.trim().toLowerCase()}${at}`,
+    };
+    return cfg.inboundLocalPart && cfg.inboundLocalPart !== cfg.slug
+      ? t('inboundEmail.changeAddressStops', addresses)
+      : t('inboundEmail.changeAddressConfirm', addresses);
+  };
 
   const copyAddress = useCallback(() => {
     if (cfg?.address) {
@@ -348,7 +366,7 @@ export default function InboundEmailCard() {
             <span className="text-sm text-muted-foreground">@{cfg.address.split('@')[1] ?? ''}</span>
             <button
               type="button"
-              onClick={saveLocalPart}
+              onClick={askSaveLocalPart}
               disabled={saving || localPartDraft === (cfg.inboundLocalPart ?? cfg.address.split('@')[0])}
               className="rounded-md border px-2.5 py-1.5 text-sm"
               data-testid="inbound-localpart-save"
@@ -397,6 +415,18 @@ export default function InboundEmailCard() {
           </p>
         )}
       </section>
+
+      <ConfirmDialog
+        open={askAddress}
+        onClose={() => setAskAddress(false)}
+        onConfirm={() => void saveLocalPart()}
+        title={t('inboundEmail.changeAddressTitle')}
+        message={addressQuestion()}
+        confirmLabel={t('inboundEmail.changeAddress')}
+        variant="warning"
+        confirmTestId="inbound-address-confirm"
+        dialogTestId="inbound-address-dialog"
+      />
 
       <CustomerDomainsCard />
     </div>

@@ -83,6 +83,10 @@
     "deleteHasHistory": "Dieser Ablauf wurde aktiviert oder aus einem Auftrag verschoben und kann daher nicht mehr gelöscht werden. Deaktivieren Sie ihn stattdessen.",
     "deleteHasHistoryLink": "Auftrag öffnen"
   },
+  "flowRecord": {
+    "object": "Ablauf",
+    "slug": "Kurzname"
+  },
   "step": {
     "tool": "Werkzeug",
     "tier": "Stufe {{tier}}",
@@ -816,6 +820,10 @@
       "convertAll": "Schattenlauf für alle umwandelbaren starten",
       "converting": "Wird gestartet …",
       "bulkSummary": "{{created}} gestartet, {{skipped}} übersprungen.",
+      "bulkFailedJobs_one": "{{count}} Auftrag ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkFailedJobs_other": "{{count}} Aufträge sind fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkNotAttempted_one": "{{count}} Auftrag wurde nicht versucht, weil die Daten gerade verwendet werden. Versuchen Sie es später erneut.",
+      "bulkNotAttempted_other": "{{count}} Aufträge wurden nicht versucht, weil die Daten gerade verwendet werden. Versuchen Sie es später erneut.",
       "newJobOpensFlows": "Neuer Ablauf"
     }
   },
