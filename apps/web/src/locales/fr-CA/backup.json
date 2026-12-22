@@ -212,17 +212,21 @@
         "dispatch_failed": "La tâche n'a pas pu être envoyée à l'appareil",
         "request_failed": "La requête a échoué",
         "seed_not_due": "La prochaine partie de la première sauvegarde n’est pas encore due"
-      }
+      },
+      "leftOutHeading": "Non inclus :",
+      "overdueNotStarted": "{{count}} appareils en retard n’ont pas été lancés.",
+      "overdueNotStarted_one": "{{count}} appareil en retard n’a pas été lancé.",
+      "overdueNotStarted_other": "{{count}} appareils en retard n’ont pas été lancés.",
+      "overdueNotListed": "{{count}} d’entre eux ne figurent pas dans la liste de cette page. Vous pouvez lancer leur sauvegarde depuis la page de l’appareil."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",
-    "tryAgain": "Réessayer",
     "avgReadiness": "Préparation moyenne",
     "highReadiness": "Haute préparation",
     "lowReadiness": "Faible préparation",
     "recentFailures": "Échecs récents",
-    "failedVerificationChecksAcrossAllDevices": "Échec des vérifications sur tous les appareils.",
+    "failedVerificationChecksAcrossAllDevices": "Contrôles en échec qu’aucun contrôle ultérieur réussi du même appareil et du même type n’a remplacés.",
     "noFailedVerificationsAllChecksPassing": "Aucune vérification en échec. Tous les contrôles sont réussis.",
     "device": "Appareil",
     "type": "Type",
@@ -239,14 +243,11 @@
     "reason": "Motif",
     "noDevicesScoredYet": "Aucun appareil n’a encore de score de préparation.",
     "neverVerified": "Aucune sauvegarde n'a encore été vérifiée : on ne sait donc pas si ces sauvegardes peuvent être restaurées.",
-    "failuresNotListed": "{{count}} vérifications ont échoué au cours des dernières 24 heures, mais leurs détails ne sont pas disponibles.",
-    "failuresNotListed_one": "{{count}} vérification a échoué au cours des dernières 24 heures, mais ses détails ne sont pas disponibles.",
-    "failuresNotListed_other": "{{count}} vérifications ont échoué au cours des dernières 24 heures, mais leurs détails ne sont pas disponibles.",
-    "healthUnknown": "Breeze n'a pas pu déterminer l'état de vérification. Les chiffres affichés peuvent être trop bas."
+    "healthUnknown": "Breeze n'a pas pu déterminer l'état de vérification. Les chiffres affichés peuvent être trop bas.",
+    "failuresShown": "{{shown}} contrôles en échec affichés sur {{total}}, les plus récents d’abord."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Chargement des données de vérification...",
-    "tryAgain": "Réessayer",
     "recoveryReadiness": "Préparation à la récupération",
     "score0100": "Score (0-100)",
     "estRtoMin": "RTO estimé (min)",
@@ -268,7 +269,9 @@
     "filesOk": "Dossiers OK",
     "filesFailed": "Échec des fichiers",
     "size": "Taille",
-    "simulated": "simulé"
+    "simulated": "simulé",
+    "historyNotRead": "L’historique des vérifications n’a pas pu être lu",
+    "readinessNotRead": "L’état de préparation à la récupération n’a pas pu être lu"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Chargement des données de sauvegarde...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Saisissez un nom de VM pour continuer.",
     "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration.",
     "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané.",
-    "snapshotsLoadFailed": "Impossible de charger les instantanés."
+    "snapshotsLoadFailed": "Impossible de charger les instantanés.",
+    "waitingForEstimate": "La restauration pourra démarrer une fois la taille de la machine sauvegardée lue."
   },
   "vaultConfigDialog": {
     "device": "Appareil",

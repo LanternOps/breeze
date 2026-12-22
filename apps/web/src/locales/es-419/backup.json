@@ -212,17 +212,21 @@
         "dispatch_failed": "No se pudo enviar el trabajo al dispositivo",
         "request_failed": "La solicitud falló",
         "seed_not_due": "La siguiente parte de la primera copia de seguridad aún no corresponde"
-      }
+      },
+      "leftOutHeading": "Quedan fuera:",
+      "overdueNotStarted": "{{count}} dispositivos atrasados no se iniciaron.",
+      "overdueNotStarted_one": "{{count}} dispositivo atrasado no se inició.",
+      "overdueNotStarted_other": "{{count}} dispositivos atrasados no se iniciaron.",
+      "overdueNotListed": "{{count}} de ellos no están en la lista de esta página. Puede iniciar su copia de seguridad desde la página del dispositivo."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Cargando descripción general de verificación...",
-    "tryAgain": "Intentar otra vez",
     "avgReadiness": "Preparación promedio",
     "highReadiness": "Alta preparación",
     "lowReadiness": "Baja preparación",
     "recentFailures": "Fallos recientes",
-    "failedVerificationChecksAcrossAllDevices": "Verificaciones de verificación fallidas en todos los dispositivos.",
+    "failedVerificationChecksAcrossAllDevices": "Comprobaciones fallidas que ninguna comprobación posterior superada del mismo dispositivo y tipo ha reemplazado.",
     "noFailedVerificationsAllChecksPassing": "No hay verificaciones fallidas. Todos los controles pasan.",
     "device": "Dispositivo",
     "type": "Tipo",
@@ -239,14 +243,11 @@
     "reason": "Motivo",
     "noDevicesScoredYet": "Aún ningún dispositivo tiene una puntuación de preparación.",
     "neverVerified": "Todavía no se ha verificado ninguna copia de seguridad, por lo que no se sabe si se pueden restaurar.",
-    "failuresNotListed": "Fallaron {{count}} verificaciones en las últimas 24 horas, pero sus detalles no están disponibles.",
-    "failuresNotListed_one": "Falló {{count}} verificación en las últimas 24 horas, pero sus detalles no están disponibles.",
-    "failuresNotListed_other": "Fallaron {{count}} verificaciones en las últimas 24 horas, pero sus detalles no están disponibles.",
-    "healthUnknown": "Breeze no pudo determinar el estado de verificación. Las cifras que se muestran pueden ser inferiores a las reales."
+    "healthUnknown": "Breeze no pudo determinar el estado de verificación. Las cifras que se muestran pueden ser inferiores a las reales.",
+    "failuresShown": "Se muestran {{shown}} de {{total}} comprobaciones fallidas, las más recientes primero."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Cargando datos de verificación...",
-    "tryAgain": "Intentar otra vez",
     "recoveryReadiness": "Preparación para la recuperación",
     "score0100": "Puntuación (0-100)",
     "estRtoMin": "RTO est. (min)",
@@ -268,7 +269,9 @@
     "filesOk": "Archivos OK",
     "filesFailed": "Archivos fallidos",
     "size": "Tamaño",
-    "simulated": "simulado"
+    "simulated": "simulado",
+    "historyNotRead": "No se pudo leer el historial de verificaciones",
+    "readinessNotRead": "No se pudo leer la preparación para la recuperación"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Cargando datos de copia de seguridad...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Ingrese un nombre de VM para continuar.",
     "enterAVmNameOnTheVmNameStep": "Ingrese un nombre de VM en el paso «Nombre de la VM» para iniciar la restauración.",
     "noRestoreModeAvailable": "Esta instantánea no se puede restaurar como VM. Solo está disponible el motor de reconstrucción, que necesita una instantánea de equipo completo marcada como restaurable en bare metal. Elija una de esas instantáneas.",
-    "snapshotsLoadFailed": "No se pudieron cargar las instantáneas."
+    "snapshotsLoadFailed": "No se pudieron cargar las instantáneas.",
+    "waitingForEstimate": "La restauración puede iniciarse cuando se haya leído el tamaño de la máquina respaldada."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

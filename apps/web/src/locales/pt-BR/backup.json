@@ -212,17 +212,21 @@
         "dispatch_failed": "A tarefa não pôde ser enviada ao dispositivo",
         "request_failed": "A solicitação falhou",
         "seed_not_due": "A próxima parte do primeiro backup ainda não está prevista"
-      }
+      },
+      "leftOutHeading": "Ficam de fora:",
+      "overdueNotStarted": "{{count}} dispositivos atrasados não foram iniciados.",
+      "overdueNotStarted_one": "{{count}} dispositivo atrasado não foi iniciado.",
+      "overdueNotStarted_other": "{{count}} dispositivos atrasados não foram iniciados.",
+      "overdueNotListed": "{{count}} deles não estão na lista desta página. Você pode iniciar o backup deles na página do dispositivo."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",
-    "tryAgain": "Tentar novamente",
     "avgReadiness": "Prontidão média",
     "highReadiness": "Alta prontidão",
     "lowReadiness": "Baixa prontidão",
     "recentFailures": "Falhas recentes",
-    "failedVerificationChecksAcrossAllDevices": "Verificações com falha em todos os dispositivos.",
+    "failedVerificationChecksAcrossAllDevices": "Verificações com falha que nenhuma verificação posterior aprovada do mesmo dispositivo e tipo substituiu.",
     "noFailedVerificationsAllChecksPassing": "Nenhuma verificação com falha. Todas as verificações passaram.",
     "device": "Dispositivo",
     "type": "Tipo",
@@ -239,14 +243,11 @@
     "reason": "Motivo",
     "noDevicesScoredYet": "Nenhum dispositivo tem uma pontuação de prontidão ainda.",
     "neverVerified": "Nenhum backup foi verificado ainda, então não se sabe se estes backups podem ser restaurados.",
-    "failuresNotListed": "{{count}} verificações falharam nas últimas 24 horas, mas os detalhes não estão disponíveis.",
-    "failuresNotListed_one": "{{count}} verificação falhou nas últimas 24 horas, mas os detalhes não estão disponíveis.",
-    "failuresNotListed_other": "{{count}} verificações falharam nas últimas 24 horas, mas os detalhes não estão disponíveis.",
-    "healthUnknown": "O Breeze não conseguiu determinar o estado da verificação. Os números aqui podem ser menores que os reais."
+    "healthUnknown": "O Breeze não conseguiu determinar o estado da verificação. Os números aqui podem ser menores que os reais.",
+    "failuresShown": "Mostrando {{shown}} de {{total}} verificações com falha, as mais recentes primeiro."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Carregando dados de verificação...",
-    "tryAgain": "Tentar novamente",
     "recoveryReadiness": "Prontidão para recuperação",
     "score0100": "Pontuação (0-100)",
     "estRtoMin": "RTO estimado (min)",
@@ -268,7 +269,9 @@
     "filesOk": "Arquivos OK",
     "filesFailed": "Arquivos com falha",
     "size": "Tamanho",
-    "simulated": "simulado"
+    "simulated": "simulado",
+    "historyNotRead": "Não foi possível ler o histórico de verificações",
+    "readinessNotRead": "Não foi possível ler a prontidão para recuperação"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Carregando dados de backup...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
     "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
     "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots.",
-    "snapshotsLoadFailed": "Não foi possível carregar os snapshots."
+    "snapshotsLoadFailed": "Não foi possível carregar os snapshots.",
+    "waitingForEstimate": "A restauração pode começar assim que o tamanho da máquina do backup for lido."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

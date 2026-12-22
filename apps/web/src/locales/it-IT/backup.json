@@ -212,17 +212,21 @@
         "dispatch_failed": "Impossibile inviare il processo al dispositivo",
         "request_failed": "La richiesta non è riuscita",
         "seed_not_due": "La prossima parte del primo backup non è ancora prevista"
-      }
+      },
+      "leftOutHeading": "Esclusi:",
+      "overdueNotStarted": "{{count}} dispositivi in ritardo non sono stati avviati.",
+      "overdueNotStarted_one": "{{count}} dispositivo in ritardo non è stato avviato.",
+      "overdueNotStarted_other": "{{count}} dispositivi in ritardo non sono stati avviati.",
+      "overdueNotListed": "{{count}} di questi non sono nell’elenco di questa pagina. Puoi avviarne il backup dalla pagina del dispositivo."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Caricamento panoramica verifica...",
-    "tryAgain": "Riprova",
     "avgReadiness": "Prontezza media",
     "highReadiness": "Prontezza elevata",
     "lowReadiness": "Prontezza bassa",
     "recentFailures": "Errori recenti",
-    "failedVerificationChecksAcrossAllDevices": "Controlli di verifica non riusciti su tutti i dispositivi.",
+    "failedVerificationChecksAcrossAllDevices": "Controlli non riusciti che nessun controllo successivo superato dello stesso dispositivo e tipo ha sostituito.",
     "noFailedVerificationsAllChecksPassing": "Nessuna verifica non riuscita. Tutti i controlli sono superati.",
     "device": "Dispositivo",
     "type": "Tipo",
@@ -239,14 +243,11 @@
     "reason": "Motivo",
     "noDevicesScoredYet": "Nessun dispositivo ha ancora un punteggio di prontezza.",
     "neverVerified": "Nessun backup è stato ancora verificato, quindi non si sa se questi backup possono essere ripristinati.",
-    "failuresNotListed": "{{count}} verifiche non riuscite nelle ultime 24 ore, ma i dettagli non sono disponibili.",
-    "failuresNotListed_one": "{{count}} verifica non riuscita nelle ultime 24 ore, ma i dettagli non sono disponibili.",
-    "failuresNotListed_other": "{{count}} verifiche non riuscite nelle ultime 24 ore, ma i dettagli non sono disponibili.",
-    "healthUnknown": "Breeze non ha potuto determinare lo stato di verifica. I valori qui possono essere inferiori a quelli reali."
+    "healthUnknown": "Breeze non ha potuto determinare lo stato di verifica. I valori qui possono essere inferiori a quelli reali.",
+    "failuresShown": "Mostrati {{shown}} controlli non riusciti su {{total}}, dal più recente."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Caricamento dati di verifica...",
-    "tryAgain": "Riprova",
     "recoveryReadiness": "Prontezza al ripristino",
     "score0100": "Punteggio (0-100)",
     "estRtoMin": "RTO stim. (min)",
@@ -268,7 +269,9 @@
     "filesOk": "File OK",
     "filesFailed": "File non riusciti",
     "size": "Dimensione",
-    "simulated": "simulato"
+    "simulated": "simulato",
+    "historyNotRead": "Impossibile leggere la cronologia delle verifiche",
+    "readinessNotRead": "Impossibile leggere la preparazione al ripristino"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Caricamento dati di backup...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Inserisci un nome per la VM per continuare.",
     "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino.",
     "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot.",
-    "snapshotsLoadFailed": "Impossibile caricare gli snapshot."
+    "snapshotsLoadFailed": "Impossibile caricare gli snapshot.",
+    "waitingForEstimate": "Il ripristino può iniziare dopo la lettura delle dimensioni della macchina sottoposta a backup."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",

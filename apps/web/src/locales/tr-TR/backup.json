@@ -212,17 +212,21 @@
         "dispatch_failed": "İş cihaza gönderilemedi",
         "request_failed": "İstek başarısız oldu",
         "seed_not_due": "İlk yedeklemenin sonraki bölümünün zamanı henüz gelmedi"
-      }
+      },
+      "leftOutHeading": "Dışarıda kalanlar:",
+      "overdueNotStarted": "{{count}} gecikmiş cihaz başlatılmadı.",
+      "overdueNotStarted_one": "{{count}} gecikmiş cihaz başlatılmadı.",
+      "overdueNotStarted_other": "{{count}} gecikmiş cihaz başlatılmadı.",
+      "overdueNotListed": "Bunların {{count}} tanesi bu sayfadaki listede yok. Yedeklemelerini cihaz sayfasından başlatabilirsiniz."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Doğrulamaya genel bakış yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "avgReadiness": "Ortalama Hazırlık",
     "highReadiness": "Yüksek Hazırlık",
     "lowReadiness": "Düşük Hazırlıklılık",
     "recentFailures": "Son Arızalar",
-    "failedVerificationChecksAcrossAllDevices": "Tüm cihazlarda doğrulama kontrolleri başarısız oldu.",
+    "failedVerificationChecksAcrossAllDevices": "Aynı cihazda ve aynı türde daha sonra başarılı olan bir denetimin yerini almadığı başarısız denetimler.",
     "noFailedVerificationsAllChecksPassing": "Başarısız doğrulama yok. Tüm kontroller geçiyor.",
     "device": "Cihaz",
     "type": "Tür",
@@ -239,14 +243,11 @@
     "reason": "Neden",
     "noDevicesScoredYet": "Henüz hiçbir cihazın hazırlık puanı yok.",
     "neverVerified": "Henüz hiçbir yedekleme doğrulanmadı; bu nedenle bu yedeklemelerin geri yüklenip yüklenemeyeceği bilinmiyor.",
-    "failuresNotListed": "Son 24 saatte {{count}} doğrulama başarısız oldu, ancak ayrıntıları kullanılamıyor.",
-    "failuresNotListed_one": "Son 24 saatte {{count}} doğrulama başarısız oldu, ancak ayrıntıları kullanılamıyor.",
-    "failuresNotListed_other": "Son 24 saatte {{count}} doğrulama başarısız oldu, ancak ayrıntıları kullanılamıyor.",
-    "healthUnknown": "Breeze doğrulama durumunu belirleyemedi. Buradaki değerler gerçekte olduğundan düşük olabilir."
+    "healthUnknown": "Breeze doğrulama durumunu belirleyemedi. Buradaki değerler gerçekte olduğundan düşük olabilir.",
+    "failuresShown": "{{total}} başarısız denetimden {{shown}} tanesi gösteriliyor, en yeniler önce."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Doğrulama verileri yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "recoveryReadiness": "Kurtarma Hazırlığı",
     "score0100": "Puan (0-100)",
     "estRtoMin": "Tah. RTO (dak)",
@@ -268,7 +269,9 @@
     "filesOk": "Dosyalar TAMAM",
     "filesFailed": "Dosyalar Başarısız",
     "size": "Boyut",
-    "simulated": "simüle edildi"
+    "simulated": "simüle edildi",
+    "historyNotRead": "Doğrulama geçmişi okunamadı",
+    "readinessNotRead": "Kurtarma hazırlığı okunamadı"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Yedekleme verileri yükleniyor...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
     "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
     "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin.",
-    "snapshotsLoadFailed": "Anlık görüntüler yüklenemedi."
+    "snapshotsLoadFailed": "Anlık görüntüler yüklenemedi.",
+    "waitingForEstimate": "Geri yükleme, yedeklenen makinenin boyutu okunduktan sonra başlayabilir."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",

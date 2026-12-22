@@ -212,17 +212,21 @@
         "dispatch_failed": "Der Job konnte nicht an das Gerät gesendet werden",
         "request_failed": "Die Anfrage ist fehlgeschlagen",
         "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
-      }
+      },
+      "leftOutHeading": "Ausgelassen:",
+      "overdueNotStarted": "{{count}} überfällige Geräte wurden nicht gestartet.",
+      "overdueNotStarted_one": "{{count}} überfälliges Gerät wurde nicht gestartet.",
+      "overdueNotStarted_other": "{{count}} überfällige Geräte wurden nicht gestartet.",
+      "overdueNotListed": "{{count}} davon stehen nicht in der Liste auf dieser Seite. Deren Backup können Sie auf der Geräteseite starten."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "avgReadiness": "Durchschnittliche Bereitschaft",
     "highReadiness": "Hohe Bereitschaft",
     "lowReadiness": "Geringe Bereitschaft",
     "recentFailures": "Aktuelle Fehler",
-    "failedVerificationChecksAcrossAllDevices": "Verifizierungsprüfungen auf allen Geräten fehlgeschlagen.",
+    "failedVerificationChecksAcrossAllDevices": "Fehlgeschlagene Prüfungen, die noch keine spätere bestandene Prüfung desselben Geräts und derselben Art ersetzt hat.",
     "noFailedVerificationsAllChecksPassing": "Keine fehlgeschlagenen Verifizierungen. Alle Prüfungen wurden bestanden.",
     "device": "Gerät",
     "type": "Typ",
@@ -239,14 +243,11 @@
     "reason": "Grund",
     "noDevicesScoredYet": "Für kein Gerät liegt bereits ein Bereitschaftswert vor.",
     "neverVerified": "Es wurde noch kein Backup geprüft. Daher ist nicht bekannt, ob sich diese Backups wiederherstellen lassen.",
-    "failuresNotListed": "{{count}} Prüfungen sind in den letzten 24 Stunden fehlgeschlagen, ihre Details sind aber nicht verfügbar.",
-    "failuresNotListed_one": "{{count}} Prüfung ist in den letzten 24 Stunden fehlgeschlagen, ihre Details sind aber nicht verfügbar.",
-    "failuresNotListed_other": "{{count}} Prüfungen sind in den letzten 24 Stunden fehlgeschlagen, ihre Details sind aber nicht verfügbar.",
-    "healthUnknown": "Breeze konnte den Prüfstatus nicht ermitteln. Die Werte hier können zu niedrig sein."
+    "healthUnknown": "Breeze konnte den Prüfstatus nicht ermitteln. Die Werte hier können zu niedrig sein.",
+    "failuresShown": "{{shown}} von {{total}} fehlgeschlagenen Prüfungen werden angezeigt, neueste zuerst."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Verifizierungsdaten werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "recoveryReadiness": "Wiederherstellungsbereitschaft",
     "score0100": "Punktzahl (0-100)",
     "estRtoMin": "Schätzung: RTO (Min.)",
@@ -268,7 +269,9 @@
     "filesOk": "Dateien OK",
     "filesFailed": "Dateien fehlgeschlagen",
     "size": "Größe",
-    "simulated": "simuliert"
+    "simulated": "simuliert",
+    "historyNotRead": "Der Prüfverlauf konnte nicht gelesen werden",
+    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Sicherungsdaten werden geladen...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
     "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
     "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot.",
-    "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden."
+    "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden.",
+    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde."
   },
   "vaultConfigDialog": {
     "device": "Gerät",

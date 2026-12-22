@@ -212,17 +212,21 @@
         "dispatch_failed": "The job could not be sent to the device",
         "request_failed": "The request failed",
         "seed_not_due": "The next part of the first backup is not due yet"
-      }
+      },
+      "leftOutHeading": "Left out:",
+      "overdueNotStarted": "{{count}} overdue devices were not started.",
+      "overdueNotStarted_one": "{{count}} overdue device was not started.",
+      "overdueNotStarted_other": "{{count}} overdue devices were not started.",
+      "overdueNotListed": "{{count}} of them are not in the list on this page. You can start their backup from the device page."
     }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",
-    "tryAgain": "Try again",
     "avgReadiness": "Avg Readiness",
     "highReadiness": "High Readiness",
     "lowReadiness": "Low Readiness",
     "recentFailures": "Recent Failures",
-    "failedVerificationChecksAcrossAllDevices": "Failed verification checks across all devices.",
+    "failedVerificationChecksAcrossAllDevices": "Failed checks that no later passed check of the same device and kind has replaced.",
     "noFailedVerificationsAllChecksPassing": "No failed verifications. All checks passing.",
     "device": "Device",
     "type": "Type",
@@ -239,14 +243,11 @@
     "reason": "Reason",
     "noDevicesScoredYet": "No devices have a readiness score yet.",
     "neverVerified": "No backup has been verified yet, so it is not known whether these backups can be restored.",
-    "failuresNotListed": "{{count}} verification checks failed in the last 24 hours, but their details are not available.",
-    "failuresNotListed_one": "{{count}} verification check failed in the last 24 hours, but its details are not available.",
-    "failuresNotListed_other": "{{count}} verification checks failed in the last 24 hours, but their details are not available.",
-    "healthUnknown": "Breeze could not work out the verification state. The figures here may be too low."
+    "healthUnknown": "Breeze could not work out the verification state. The figures here may be too low.",
+    "failuresShown": "Showing {{shown}} of {{total}} failed checks, newest first."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Loading verification data...",
-    "tryAgain": "Try again",
     "recoveryReadiness": "Recovery Readiness",
     "score0100": "Score (0-100)",
     "estRtoMin": "Est. RTO (min)",
@@ -268,7 +269,9 @@
     "filesOk": "Files OK",
     "filesFailed": "Files Failed",
     "size": "Size",
-    "simulated": "simulated"
+    "simulated": "simulated",
+    "historyNotRead": "The verification history could not be read",
+    "readinessNotRead": "The recovery readiness could not be read"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Loading backup data...",
@@ -937,7 +940,8 @@
     "enterAVmNameToContinue": "Enter a VM name to continue.",
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
     "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
-    "snapshotsLoadFailed": "The snapshots could not be loaded."
+    "snapshotsLoadFailed": "The snapshots could not be loaded.",
+    "waitingForEstimate": "The restore can start once the size of the backed-up machine was read."
   },
   "vaultConfigDialog": {
     "device": "Device",
