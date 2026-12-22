@@ -74,7 +74,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [scripts, setScripts] = useState<Script[]>([]);
-  const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>([]);
+  const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>(); // undefined until they are read
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
   // #13871: a save answered with warnings (a chosen group runs on no device)
   // stays on the page to show them instead of returning to the list.
@@ -141,6 +141,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         ? automation.actions.map(normalizeActionForForm)
         : [{ type: 'run_script' as const }];
 
+      // A stored schedule without a zone runs in UTC (`normalizeAutomationTrigger`).
+      const timezone = triggerType === 'schedule' ? asString(trigger.timezone) || 'UTC' : undefined;
+
       setDefaultValues({
         // orgId NULL = partner-wide (#2133). Only an explicit null counts: a
         // payload without the field is treated as org-owned.
@@ -149,6 +152,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         description: asString(automation.description),
         triggerType,
         cronExpression: asString(trigger.cronExpression) ?? asString(trigger.cron),
+        scheduleTimezone: timezone,
         eventType: asString(trigger.eventType) ?? asString(trigger.event),
         // #6367 W05c2: round-trip the stored filter untouched. Absent stays
         // absent so an automation with no filter never gains an empty `{}`.
@@ -163,9 +167,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       });
 
       setWebhookUrl(asString(trigger.webhookUrl));
-      // A stored schedule without a zone runs in UTC (`normalizeAutomationTrigger`).
       setStoredFailureTargets(notificationTargets);
-      setStoredTimezone(triggerType === 'schedule' ? asString(trigger.timezone) || 'UTC' : undefined);
+      setStoredTimezone(timezone);
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('automationEditPage.errors.generic'));
     } finally {
@@ -251,7 +254,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           ? {
               type: 'schedule',
               cronExpression: values.cronExpression,
-              timezone: scheduleTimezone
+              timezone: values.scheduleTimezone ?? scheduleTimezone
             }
           : values.triggerType === 'event'
             ? {
@@ -273,6 +276,13 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
                   type: 'manual'
                 };
 
+      // A job that did not notify before and still does not keeps what it has
+      // stored, unless a channel is gone: the server refuses a job naming one.
+      const keepsUnusedTargets = values.onFailure !== 'notify'
+        && defaultValues?.onFailure !== 'notify'
+        && failureChannelIds(storedFailureTargets)
+          .every((id) => !notificationChannels || notificationChannels.some((channel) => channel.id === id));
+
       const payload = {
         name: values.name,
         description: values.description,
@@ -280,9 +290,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         conditions: values.targetConfig ?? values.conditions,
         actions: values.actions.map(buildActionPayload),
         onFailure: values.onFailure,
+        // null clears what is stored; a key left out would keep it.
         notificationTargets: values.onFailure === 'notify'
-          ? buildFailureTargets(storedFailureTargets, values.notifyOnFailureChannelId, values.otherFailureChannelIds ?? [])
-          : undefined
+          ? buildFailureTargets(storedFailureTargets, values.notifyOnFailureChannelId, values.otherFailureChannelIds ?? []) ?? null
+          : keepsUnusedTargets ? undefined : null
       };
 
       if (isNew) {

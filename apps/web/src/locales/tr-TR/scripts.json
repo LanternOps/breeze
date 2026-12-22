@@ -63,7 +63,8 @@
     "validation": {
       "valueRequired": "Değer gerekli",
       "nameRequired": "Otomasyon adı gerekli",
-      "actionRequired": "En az bir işlem gerekli"
+      "actionRequired": "En az bir işlem gerekli",
+      "failureChannelRequired": "“Bildir ve Devam Et” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
     },
     "triggerTypes": {
       "schedule": {
@@ -170,6 +171,7 @@
       "command": "Komut",
       "whenOffline": "Cihaz çevrimdışıysa",
       "software": "Yazılım",
+      "scheduleTimezone": "Saat dilimi",
       "failureNotificationChannel": "Arıza Bildirim Kanalı",
       "actionType": "Eylem türü"
     },

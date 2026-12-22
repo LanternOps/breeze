@@ -21,7 +21,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { TriggerType } from './AutomationList';
-import { type DeploymentTargetConfig, MONITOR_KINDS } from '@breeze/shared';
+import { type DeploymentTargetConfig, isValidIanaTimezone, MONITOR_KINDS } from '@breeze/shared';
+import TimezoneSelect from '../shared/TimezoneSelect';
 import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
 import { targetFilterError } from '../filters/targetFilterCompleteness';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
@@ -121,6 +122,8 @@ const createAutomationSchema = (t: ScriptsT) => {
     description: z.string().optional(),
     triggerType: z.enum(['schedule', 'event', 'webhook', 'manual']),
     cronExpression: z.string().optional(),
+    // The zone of a stored schedule; absent when there is none.
+    scheduleTimezone: z.string().optional(),
     eventType: z.string().optional(),
     // #6367 W05c2: free-form, mirrors `AutomationTrigger.filter` server-side.
     // Must NOT default to `{}` — an absent value has to stay absent so a
@@ -134,6 +137,15 @@ const createAutomationSchema = (t: ScriptsT) => {
     notifyOnFailureChannelId: z.string().optional(),
     // The stored failure channels after the first, listed below the choice.
     otherFailureChannelIds: z.array(z.string()).optional()
+  }).superRefine((values, ctx) => {
+    // `TimezoneSelect` words this one beside the zone; here it holds the save back.
+    if (values.triggerType === 'schedule' && values.scheduleTimezone !== undefined && !isValidIanaTimezone(values.scheduleTimezone)) {
+      ctx.addIssue({ code: 'custom', path: ['scheduleTimezone'], message: 'unknown time zone' });
+    }
+    // Only the listed channels are told, so without one "notify" tells nobody.
+    if (values.onFailure === 'notify' && !values.notifyOnFailureChannelId && !values.otherFailureChannelIds?.length) {
+      ctx.addIssue({ code: 'custom', path: ['notifyOnFailureChannelId'], message: t('automationForm.validation.failureChannelRequired') });
+    }
   });
 };
 
@@ -335,6 +347,12 @@ export default function AutomationForm({
   const watchOnFailure = watch('onFailure');
   const watchFailureChannelId = watch('notifyOnFailureChannelId');
   const watchOtherChannelIds = watch('otherFailureChannelIds');
+  const firstChannelUnknown = Boolean(watchFailureChannelId)
+    && !notificationChannels.some((channel) => channel.id === watchFailureChannelId);
+  // A stored zone this browser does not know: it is asked for, not replaced.
+  const [asksForTimezone] = useState(
+    defaultValues?.scheduleTimezone !== undefined && !isValidIanaTimezone(defaultValues.scheduleTimezone)
+  );
   // A channel that was deleted keeps the server from saving the job, so one
   // without a name is listed too and can be taken off.
   const otherFailureChannels = (watchOtherChannelIds ?? [])
@@ -381,6 +399,9 @@ export default function AutomationForm({
           conditions: conditionMode === 'simple' ? (values.conditions ?? []) : values.conditions,
           targetConfig: conditionMode === 'advanced' ? automationTargetConfig : undefined
         });
+      }, (invalid) => {
+        // The zone picker is not a native field, so it is focused by hand.
+        if (invalid.scheduleTimezone) document.getElementById('automation-timezone')?.focus();
       })}
       className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
     >
@@ -492,7 +513,24 @@ export default function AutomationForm({
                 {cronDescription && (
                   <p className="text-sm text-muted-foreground">{cronDescription}</p>
                 )}
-                {scheduleTimezone && (
+                {asksForTimezone ? (
+                  <Controller
+                    name="scheduleTimezone"
+                    control={control}
+                    render={({ field }) => (
+                      <div className="space-y-1">
+                        <label htmlFor="automation-timezone" className="text-sm font-medium">{t('automationForm.fields.scheduleTimezone')}</label>
+                        <TimezoneSelect
+                          id="automation-timezone"
+                          testId="automation-timezone-select"
+                          label={t('automationForm.fields.scheduleTimezone')}
+                          value={field.value ?? ''}
+                          onChange={field.onChange}
+                        />
+                      </div>
+                    )}
+                  />
+                ) : scheduleTimezone && (
                   <p className="text-sm text-muted-foreground" data-testid="automation-schedule-timezone">
                     {t('automationForm.cron.timezone', { timezone: scheduleTimezone })}
                   </p>
@@ -853,19 +891,32 @@ export default function AutomationForm({
 
         {watchOnFailure === 'notify' && (
           <div className="mt-4 space-y-2">
-            <label className="text-sm font-medium">{t('automationForm.fields.failureNotificationChannel')}</label>
+            <label htmlFor="automation-failure-channel" className="text-sm font-medium">{t('automationForm.fields.failureNotificationChannel')}</label>
             <select
+              id="automation-failure-channel"
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               data-testid="automation-failure-channel"
+              aria-invalid={Boolean(errors.notifyOnFailureChannelId)}
+              aria-describedby={errors.notifyOnFailureChannelId ? 'automation-failure-channel-error' : undefined}
               {...register('notifyOnFailureChannelId')}
+              // Controlled: the channels arrive after the stored choice does.
+              value={watchFailureChannelId ?? ''}
             >
               <option value="">{t('automationForm.placeholders.selectChannel')}</option>
+              {firstChannelUnknown && (
+                <option value={watchFailureChannelId}>
+                  {t('automationForm.failure.notify.unknownChannel', { id: watchFailureChannelId })}
+                </option>
+              )}
               {notificationChannels.map(channel => (
                 <option key={channel.id} value={channel.id}>
                   {channel.name} ({channelTypeLabel(channel.type)})
                 </option>
               ))}
             </select>
+            {errors.notifyOnFailureChannelId && (
+              <p id="automation-failure-channel-error" className="text-sm text-destructive">{errors.notifyOnFailureChannelId.message}</p>
+            )}
             {otherFailureChannels.length > 0 && (
               <div className="space-y-1 text-sm" data-testid="automation-other-failure-channels">
                 <p className="text-xs text-muted-foreground">{t('automationForm.failure.notify.alsoNotified')}</p>

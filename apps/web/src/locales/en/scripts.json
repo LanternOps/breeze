@@ -63,7 +63,8 @@
     "validation": {
       "valueRequired": "Value is required",
       "nameRequired": "Automation name is required",
-      "actionRequired": "At least one action is required"
+      "actionRequired": "At least one action is required",
+      "failureChannelRequired": "“Notify & Continue” needs a channel. Choose one, or pick another option above."
     },
     "triggerTypes": {
       "schedule": {
@@ -171,6 +172,7 @@
       "command": "Command",
       "whenOffline": "If the device is offline",
       "software": "Software",
+      "scheduleTimezone": "Time zone",
       "failureNotificationChannel": "Failure Notification Channel"
     },
     "options": {

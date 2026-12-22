@@ -63,7 +63,8 @@
     "validation": {
       "valueRequired": "La valeur est obligatoire",
       "nameRequired": "Le nom de l’automatisation est obligatoire",
-      "actionRequired": "Au moins une action est obligatoire"
+      "actionRequired": "Au moins une action est obligatoire",
+      "failureChannelRequired": "« Notifier et continuer » nécessite un canal. Choisissez-en un ou sélectionnez une autre option ci-dessus."
     },
     "triggerTypes": {
       "schedule": {
@@ -170,6 +171,7 @@
       "command": "Commande",
       "whenOffline": "Si l'appareil est hors ligne",
       "software": "Logiciel",
+      "scheduleTimezone": "Fuseau horaire",
       "failureNotificationChannel": "Canal de notification d’échec",
       "actionType": "Type d'action"
     },
