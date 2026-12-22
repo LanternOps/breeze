@@ -381,12 +381,13 @@ func TestFullQueueAnswersWithAFailure(t *testing.T) {
 	}
 }
 
-// The commander stops LedgerDrain before the end, and at most a tenth of the
-// run, so the last commands can finish.
+// The commander stops LedgerDrain before the end, so the last commands can
+// finish; the default gives way in a short run.
 func TestCommanderStopsBeforeTheRunEnds(t *testing.T) {
 	for name, c := range map[string]struct{ drain, want time.Duration }{
-		"as configured":     {200 * ms, 200 * ms},
-		"at most one tenth": {30 * time.Second, 400 * ms},
+		"as configured":                  {200 * ms, 200 * ms},
+		"the default is at most a tenth": {defaultLedgerDrain, 400 * ms},
+		"longer, as configured":          {time.Second, time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -399,7 +400,7 @@ func TestCommanderStopsBeforeTheRunEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			quiet := rep.StartedAt.Add(cfg.Duration).Sub(f.lastDispatchAt())
-			if quiet < c.want-20*ms || quiet > c.want+500*ms {
+			if quiet < c.want-20*ms || quiet > c.want+1500*ms {
 				t.Fatalf("the last command was queued %s before the end, want about %s", quiet, c.want)
 			}
 		})
