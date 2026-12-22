@@ -93,6 +93,9 @@ export interface BackupHealthRow {
     stalled: boolean;
     overdue: boolean;
   } | null;
+  /** A later backup is being saved in parts. The verdict still follows the last
+   *  complete backup; this only explains why that one may be older. Absent otherwise. */
+  largeBackupInParts?: boolean;
   /** `'breeze:<device id>'` | `'provider:<row id>'` — stable across pages. */
   key: string;
   source: 'breeze' | 'provider';

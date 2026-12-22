@@ -135,6 +135,12 @@ describe('verified-bootable fields', () => {
   });
 });
 
+it('marks a later backup in parts without changing the verdict', () => {
+  const plain = toBreezeHealthRow(breezeLeg(), { now: NOW });
+  expect(plain.largeBackupInParts).toBeUndefined();
+  expect(toBreezeHealthRow(breezeLeg({ largeBackupInParts: true }), { now: NOW })).toEqual({ ...plain, largeBackupInParts: true });
+});
+
 it('shows a seed checkpoint without making a restore point', () => {
   const seed = {
     phase: 'seeding', hold: null, holdReason: null, filesCovered: 4, bytesCovered: 80,

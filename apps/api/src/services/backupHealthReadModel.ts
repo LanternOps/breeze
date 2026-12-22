@@ -246,6 +246,14 @@ export function openSeedSql(orgId: SQL, deviceId: SQL, now: Date) {
   )`;
 }
 
+// Starts from the device's open series, so a device without one costs an index probe.
+function largeBackupInPartsSql(orgId: SQL, deviceId: SQL) {
+  return sql<boolean>`exists (
+    select 1 from backup_seed_series
+    where org_id = ${orgId} and device_id = ${deviceId} and closed_at is null and ${laterSeriesSql()}
+  )`;
+}
+
 function buildBreezeLeg(
   scope: BackupHealthScope,
   opts: BackupHealthListOptions,
@@ -309,6 +317,7 @@ function buildBreezeLeg(
       deviceRole: devices.deviceRole,
       deviceStatus: devices.status,
       seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
+      largeBackupInParts: largeBackupInPartsSql(sql`${devices.orgId}`, sql`${devices.id}`).as('largeBackupInParts'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.

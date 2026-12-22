@@ -1115,6 +1115,7 @@ runDb.each([true, false])('protects the same base across two links and policy ch
       const {rows} = await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}});
       expect(rows[0]?.lastSuccessAt).toBe(f.time.toISOString());
       expect(rows[0]?.seed).toBeNull();
+      expect(rows[0]?.largeBackupInParts).toBe(true);
       expect(await listOpenSeedSeries({orgId}, f.selection.deviceId))
         .toMatchObject([{laterSeries: true, restorePointAt: f.time, baseSnapshotDbId: null}]);
     });

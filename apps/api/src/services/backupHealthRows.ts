@@ -60,6 +60,7 @@ export interface BreezeLegRow {
   deviceStatus: string;
   /** Status of the device's newest RUN (latestBackupRunOrderBy), null when it has none. */
   seed?: BackupHealthRow['seed'];
+  largeBackupInParts?: boolean;
   jobStatus: BackupJobStatus | null;
   lastSessionAt: Date | string | null;
   /** coalesce(completed_at, started_at) of the newest RESTORABLE run (D-06). */
@@ -246,6 +247,7 @@ export function toBreezeHealthRow(row: BreezeLegRow, opts: { now: Date }): Backu
   return {
     key: row.key,
     seed: row.seed ? { ...row.seed, lastCheckpointAt: toIso(row.seed.lastCheckpointAt) } : null,
+    ...(row.largeBackupInParts ? { largeBackupInParts: true } : {}),
     source: 'breeze',
     providerKey: null,
     providerLabel: null,
