@@ -419,8 +419,10 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // device_broken_installs / patch_install_outcomes (#14129): install-outcome history and the
   // broken-install records it opens. No json/jsonb/bytea. Reported package ids, versions and winget
   // codes are pattern-checked; agent_version, os_build and arch are the device's own facts copied
-  // from the devices row (included there too), length-bounded. Every column `included`.
-  "device_broken_installs": tablePolicy("org_id", {"included":["id","org_id","device_id","source","package_id","status","from_version","failed_version","opened_outcome_id","restore_result","alert_id","alert_deferred_until","last_verified_at","next_verify_at","opened_at","closed_at","closed_by"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  // from the devices row (included there too), length-bounded. display_name (#14618) is the app name
+  // read from the curated catalog or the device's own patch report when the record opened: plain text.
+  // Every column `included`.
+  "device_broken_installs": tablePolicy("org_id", {"included":["id","org_id","device_id","source","package_id","status","from_version","failed_version","display_name","opened_outcome_id","restore_result","alert_id","alert_deferred_until","last_verified_at","next_verify_at","opened_at","closed_at","closed_by"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "device_change_log": tablePolicy("org_id", {"included":["id","device_id","org_id","fingerprint","timestamp","change_type","change_action","subject","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["before_value","after_value","details"]}),
   "device_config_state": tablePolicy("org_id", {"included":["device_id","org_id","file_path","config_key","value_truncated","collected_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":["config_value"],"excludedOpen":[]}),
   "device_connections": tablePolicy("org_id", {"included":["id","device_id","org_id","protocol","local_addr","local_port","remote_addr","remote_port","state","pid","process_name","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),

@@ -109,7 +109,9 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
     <>
       <div className="space-y-3" data-testid="broken-install-banners">
         {records.map((record) => {
-          const name = record.packageId;
+          // The app's name when the record has one (#14618); the winget id then shows beneath it.
+          const displayName = record.displayName?.trim() || null;
+          const name = displayName ?? record.packageId;
           // Any request in flight disables every button: the server de-duplicates nothing.
           const rowBusy = busy !== null;
           const actionsDisabled = rowBusy || queued.has(record.id);
@@ -130,6 +132,11 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       ? t('brokenInstall.title', { name, failedVersion: record.failedVersion ?? '?', fromVersion: record.fromVersion })
                       : t('brokenInstall.titleNoPrevious', { name, failedVersion: record.failedVersion ?? '?' })}
                   </p>
+                  {displayName && (
+                    <p className="font-mono text-xs text-muted-foreground" data-testid={`broken-install-package-${record.id}`}>
+                      {record.packageId}
+                    </p>
+                  )}
                   {record.restoreResult === 'failed' && record.fromVersion && (
                     <p className="text-sm text-muted-foreground">
                       {t('brokenInstall.restoreFailed', { fromVersion: record.fromVersion })}
