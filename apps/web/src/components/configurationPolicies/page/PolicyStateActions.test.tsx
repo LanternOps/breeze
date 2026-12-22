@@ -212,6 +212,8 @@ describe('PolicyStateActions (plan W03c F3)', () => {
     choose('config-policy-restore');
     await waitFor(() => expect(second.onChanged).toHaveBeenCalledWith('inactive'));
     expect(patchBodies().at(-1)!.body).toEqual({ status: 'inactive' });
+    // The menu has no place for a hint: the result says which state it is in.
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'Policy restored as Inactive' });
   });
 
   it('renders no control for a read-only viewer', () => {

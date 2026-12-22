@@ -1704,7 +1704,6 @@
       "deactivateAction": "Disattiva",
       "archiveAction": "Archivia",
       "restoreAction": "Ripristina",
-      "restoreHint": "Ripristina il criterio come Inattivo.",
       "deactivateConfirmTitle": "Disattivare questo criterio?",
       "deactivateConfirmMessage": "Smette di applicare le sue impostazioni ai dispositivi che ha come destinazione diretta. Puoi riattivarlo in seguito.",
       "deactivateImpactDirect": "Ha come destinazione diretta {{devices}}: smettono di ricevere le sue impostazioni.",
@@ -2797,6 +2796,7 @@
   },
   "policyRecord": {
     "object": "criterio di configurazione",
-    "changingState": "È in corso la modifica dello stato del criterio."
+    "changingState": "È in corso la modifica dello stato del criterio.",
+    "unsavedKept": "Le modifiche non salvate vengono mantenute."
   }
 }

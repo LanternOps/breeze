@@ -1704,7 +1704,6 @@
       "deactivateAction": "Devre dışı bırak",
       "archiveAction": "Arşivle",
       "restoreAction": "Geri yükle",
-      "restoreHint": "Politikayı Etkin değil olarak geri yükler.",
       "deactivateConfirmTitle": "Bu politika devre dışı bırakılsın mı?",
       "deactivateConfirmMessage": "Doğrudan hedeflediği cihazlara ayarlarını uygulamayı durdurur. Daha sonra yeniden etkinleştirebilirsiniz.",
       "deactivateImpactDirect": "Doğrudan hedefi: {{devices}}. Bu cihazlar artık ayarlarını almaz.",
@@ -2797,6 +2796,7 @@
   },
   "policyRecord": {
     "object": "yapılandırma politikası",
-    "changingState": "Politika durumu değiştiriliyor."
+    "changingState": "Politika durumu değiştiriliyor.",
+    "unsavedKept": "Kaydedilmemiş değişiklikleriniz korunuyor."
   }
 }

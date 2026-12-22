@@ -12,7 +12,7 @@ import { showToast } from "../shared/Toast";
 import { Drawer } from "../shared/Drawer";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { RecordHeader, RecordState, type RecordStatus } from "../shared/record";
-import { StateRegion, loadErrorFromStatus, loadErrorFromThrown } from "../shared/states";
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import AppliesToStrip from "./AppliesToStrip";
 import { appliesToState, parseAppliesTo, type ConfigPolicyAppliesToSummary } from "./appliesToSummary";
@@ -33,6 +33,7 @@ import { FIRST_RAIL_FEATURE, featureState } from './page/featureState';
 import OutrankedLine from './page/OutrankedLine';
 import { usePolicyPrecedence } from './page/usePolicyPrecedence';
 import { POLICIES_HREF, policyBreadcrumbs, policyHeader } from './page/PolicyHeader';
+import PolicyRereadNotice from './page/PolicyRereadNotice';
 import PolicyDetailsForm, { type PolicyDetails } from './page/PolicyDetailsForm';
 import { usePolicyStateActions } from './page/PolicyStateActions';
 import type { PolicyStatus } from './page/PolicyHeader';
@@ -161,15 +162,26 @@ export default function ConfigPolicyDetailPage({
   const [firstSaveFailed, setFirstSaveFailed] = useState<FeatureType | null>(null);
   // The panel holds a staged draft; while it is dirty the drawer will not close
   // (Apply or Discard first).
-  const [appliesToDirty, setAppliesToDirty] = useState(false);
+  const [appliesToDirty, setAppliesToDirtyState] = useState(false);
+  const appliesToDirtyRef = useRef(false);
+  const setAppliesToDirty = useCallback((dirty: boolean) => {
+    appliesToDirtyRef.current = dirty;
+    setAppliesToDirtyState(dirty);
+  }, []);
   // The details form (name, description, status) under the header.
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Copy (#12309): null = closed; 'organization' starts the copy at one
   // organization (OneDrive Helper on an MSP-managed policy, plan D17).
   const [copyOpen, setCopyOpen] = useState<null | "source" | "organization">(null);
-  const [detailsDirty, setDetailsDirty] = useState(false);
+  const [detailsDirty, setDetailsDirtyState] = useState(false);
+  const detailsDirtyRef = useRef(false);
+  const setDetailsDirty = useCallback((dirty: boolean) => {
+    detailsDirtyRef.current = dirty;
+    setDetailsDirtyState(dirty);
+  }, []);
   // Unsaved changes on the open feature (plan D16): FeatureTabShell reports
-  // them. The ref is what the hash handler and the rail read synchronously.
+  // them. The ref is what the hash handler and the rail read synchronously;
+  // the other two dirty refs are for a re-read, which asks when it is answered.
   const [featureDirty, setFeatureDirtyState] = useState(false);
   const featureDirtyRef = useRef(false);
   const setFeatureDirty = useCallback((dirty: boolean) => {
@@ -258,6 +270,12 @@ export default function ConfigPolicyDetailPage({
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);
   // The policy's own read. A policy being created has nothing to read yet.
   const [status, setStatus] = useState<RecordStatus>(policyId ? "loading" : "ready");
+  // A re-read answered 403 or 404 while something was unsaved: the page stays
+  // and says so.
+  const [rereadRefusal, setRereadRefusal] = useState<LoadError | null>(null);
+  const [rereading, setRereading] = useState(false);
+  // Only the newest read of the policy may decide what the page shows.
+  const policyReq = useRef(0);
   // Feature links state (fetched on mount, not gated by the open feature)
   const [featureLinks, setFeatureLinks] = useState<FeatureLink[]>([]);
   // Before the create, the page renders the draft as an inactive policy that
@@ -371,7 +389,9 @@ export default function ConfigPolicyDetailPage({
   );
   const fetchPolicy = useCallback(async () => {
     if (!policyId) return;
+    policyReq.current++;
     setStatus("loading");
+    setRereadRefusal(null);
     try {
       const response = await fetchWithAuth(`/configuration-policies/${policyId}`);
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => undefined));
@@ -392,20 +412,32 @@ export default function ConfigPolicyDetailPage({
   const refreshPolicy = useCallback(async (forId?: string) => {
     const target = forId ?? id;
     if (!target) return;
+    const req = ++policyReq.current;
     try {
       const response = await fetchWithAuth(`/configuration-policies/${target}`);
       if (response.status === 403 || response.status === 404) {
-        // The server's answer about this policy, so it is shown. An edit of a
-        // policy that cannot be opened cannot be saved: leaving asks nothing.
-        setFeatureDirty(false);
-        setDetailsDirty(false);
-        setStatus(loadErrorFromStatus(response.status) ?? "loading");
+        const refusal = loadErrorFromStatus(response.status, await response.json().catch(() => undefined));
+        if (req !== policyReq.current || !refusal) return;
+        // Asked now, not when the read began. A refusal can pass (an address
+        // allowlist while a VPN is down), so it never costs unsaved work.
+        if (featureDirtyRef.current || detailsDirtyRef.current || appliesToDirtyRef.current) {
+          setRereadRefusal(refusal);
+          setPolicy((prev) => (prev ? { ...prev, appliesTo: undefined } : prev));
+        } else {
+          setRereadRefusal(null);
+          setStatus(refusal);
+        }
         return;
       }
       if (!response.ok) throw new Error(`${response.status}`);
       const data = await response.json();
+      if (req !== policyReq.current) return;
       setPolicy(data);
+      setRereadRefusal(null);
+      // An earlier re-read may have been refused.
+      setStatus("ready");
     } catch {
+      if (req !== policyReq.current) return;
       // Where the policy applies may have changed, so the summary on screen
       // can no longer be trusted: show it as unknown rather than keep a claim
       // (e.g. "Not applied") that may now be false, and say so.
@@ -417,13 +449,15 @@ export default function ConfigPolicyDetailPage({
         ),
       });
     }
-  }, [id, setFeatureDirty]);
+  }, [id]);
   const refreshPolicyRef = useRef(refreshPolicy);
   refreshPolicyRef.current = refreshPolicy;
   const closeAppliesTo = useCallback(() => {
     setAppliesToOpen(false);
+    // The drawer closes on a clean draft, or on Cancel of an activation.
+    setAppliesToDirty(false);
     void refreshPolicy();
-  }, [refreshPolicy]);
+  }, [refreshPolicy, setAppliesToDirty]);
   // Only the newest read may set the count: a slow first read must not land
   // over the one taken after an Apply.
   const reachReq = useRef(0);
@@ -504,7 +538,7 @@ export default function ConfigPolicyDetailPage({
       setDetailsDirty(false);
       void refreshPolicy();
     },
-    [refreshPolicy],
+    [refreshPolicy, setDetailsDirty],
   );
   // Activate / Deactivate / Archive / Restore committed (#12470). The PATCH
   // answers with a bare row, so show the new status now and re-read the rest.
@@ -641,6 +675,18 @@ export default function ConfigPolicyDetailPage({
     reloadPrecedence();
   };
 
+  const retryReread = async () => {
+    setRereading(true);
+    void loadReach();
+    reloadPrecedence();
+    await refreshPolicy();
+    setRereading(false);
+  };
+  const drawerOpen = appliesToOpen && !readOnly;
+  const rereadNotice = rereadRefusal && (
+    <PolicyRereadNotice refusal={rereadRefusal} busy={rereading} onRetry={() => void retryReread()} />
+  );
+
   // The page composes the shared record parts itself, where a record normally
   // mounts RecordPage: /new becomes the created policy's page in place, and the
   // open editor has to stay mounted across that change of header.
@@ -714,6 +760,8 @@ export default function ConfigPolicyDetailPage({
         />
       )}
       {stateActions.dialog}
+      {/* The open drawer covers the page, so the notice is drawn in it. */}
+      {!drawerOpen && rereadNotice}
 
       {createMode && draftParentFailed && (
         <p
@@ -844,7 +892,7 @@ export default function ConfigPolicyDetailPage({
           the draft is dirty the drawer will not close. A read-only viewer has
           no Edit, and `#assignments` does not open it for them. */}
       <Drawer
-        open={appliesToOpen && !readOnly}
+        open={drawerOpen}
         onClose={closeAppliesTo}
         title={
           appliesToMode.kind === "activate"
@@ -859,31 +907,37 @@ export default function ConfigPolicyDetailPage({
           "policies:configurationPolicies.configPolicyDetailPage.appliesToCloseBlocked",
         )}
       >
-        {!readOnly && appliesToMode.kind === "activate" && (
-          <AppliesToPanel
-            key="activate"
-            policyId={appliesToMode.policyId}
-            owner={appliesToOwner}
-            summary={parseAppliesTo(current.appliesTo)}
-            reach={reach}
-            onDirtyChange={setAppliesToDirty}
-            onApplied={handleApplied}
-            activation={activation}
-            suggestedOrg={suggestedOrg}
-          />
-        )}
-        {id && !readOnly && appliesToMode.kind === "edit" && (
-          <AppliesToPanel
-            key="edit"
-            policyId={id}
-            owner={appliesToOwner}
-            summary={parseAppliesTo(current.appliesTo)}
-            reach={reach}
-            onDirtyChange={setAppliesToDirty}
-            onApplied={handleApplied}
-            suggestedOrg={suggestedOrg}
-          />
-        )}
+        <StateRegion
+          label={i18n.t("policies:configurationPolicies.configPolicyDetailPage.appliesToDrawerTitle")}
+          className="space-y-4"
+        >
+          {rereadNotice}
+          {!readOnly && appliesToMode.kind === "activate" && (
+            <AppliesToPanel
+              key="activate"
+              policyId={appliesToMode.policyId}
+              owner={appliesToOwner}
+              summary={parseAppliesTo(current.appliesTo)}
+              reach={reach}
+              onDirtyChange={setAppliesToDirty}
+              onApplied={handleApplied}
+              activation={activation}
+              suggestedOrg={suggestedOrg}
+            />
+          )}
+          {id && !readOnly && appliesToMode.kind === "edit" && (
+            <AppliesToPanel
+              key="edit"
+              policyId={id}
+              owner={appliesToOwner}
+              summary={parseAppliesTo(current.appliesTo)}
+              reach={reach}
+              onDirtyChange={setAppliesToDirty}
+              onApplied={handleApplied}
+              suggestedOrg={suggestedOrg}
+            />
+          )}
+        </StateRegion>
       </Drawer>
     </StateRegion>
   );

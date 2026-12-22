@@ -1704,7 +1704,6 @@
       "deactivateAction": "Deaktivieren",
       "archiveAction": "Archivieren",
       "restoreAction": "Wiederherstellen",
-      "restoreHint": "Stellt die Richtlinie als Inaktiv wieder her.",
       "deactivateConfirmTitle": "Diese Richtlinie deaktivieren?",
       "deactivateConfirmMessage": "Sie wendet ihre Einstellungen nicht mehr auf die Geräte an, die sie direkt anvisiert. Sie können sie später wieder aktivieren.",
       "deactivateImpactDirect": "Sie gilt direkt für {{devices}}: Diese erhalten ihre Einstellungen nicht mehr.",
@@ -2797,6 +2796,7 @@
   },
   "policyRecord": {
     "object": "Konfigurationsrichtlinie",
-    "changingState": "Der Richtlinienstatus wird gerade geändert."
+    "changingState": "Der Richtlinienstatus wird gerade geändert.",
+    "unsavedKept": "Ihre nicht gespeicherten Änderungen bleiben erhalten."
   }
 }
