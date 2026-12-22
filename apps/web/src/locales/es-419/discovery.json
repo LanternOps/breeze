@@ -348,7 +348,8 @@
       "willBeRemoved": "Lo guardado se quitará al guardar.",
       "onePerLine": "Una por línea. Cada análisis las prueba en este orden.",
       "communitiesWithV3": "El análisis sigue probando estas comunidades después del inicio de sesión SNMPv3. Quítelas si solo debe usar SNMPv3.",
-      "empty": "Escriba un valor nuevo o elija «Conservar lo guardado»."
+      "empty": "Escriba un valor nuevo o elija «Conservar lo guardado».",
+      "keepAsWell": "Conservarlas también"
     },
     "kept": {
       "title": "Ajustes que este formulario no muestra",

@@ -227,6 +227,8 @@ export default function DiscoveryProfileForm({
   const [subnetsText, setSubnetsText] = useState((initialValues?.subnets ?? []).join('\n'));
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
   const [nameError, setNameError] = useState(false);
+  // From v1 or v2c to v3, the stored communities go unless the person keeps them.
+  const [keepsCommunities, setKeepsCommunities] = useState(false);
   const [secretErrors, setSecretErrors] = useState<Partial<Record<SecretField, string>>>({});
   const nameInput = useRef<HTMLInputElement>(null);
   // Site-move offer (edit mode). `movableAssetCount` is undefined until the
@@ -257,13 +259,16 @@ export default function DiscoveryProfileForm({
   const showsSecret = (field: SecretField) => showsSnmp && (field === 'community'
     ? !isV3 || (stored?.communities ?? 0) > 0
     : isV3 && !stored?.severalLogins);
+  const becomesV3 = isV3 && initialValues !== undefined && initialValues.snmp.version !== 'v3';
+  const removesCommunities = becomesV3 && !keepsCommunities && formValues.snmp.community === null && showsSecret('community');
+  const snmp: SnmpSettings = removesCommunities ? { ...formValues.snmp, community: false } : formValues.snmp;
   /** Opened with Replace, with nothing typed: neither a new secret nor a removal. */
   const isOpenedEmpty = (field: SecretField) => {
-    const value = formValues.snmp[field];
+    const value = snmp[field];
     return initialValues?.snmp[field] === null && typeof value === 'string' && value.trim() === '';
   };
   const needsSecretsAgain = scansNewAddresses && hadStoredSecret && (stored.otherSecrets
-    || secretFields.some(field => showsSecret(field) && (formValues.snmp[field] === null || isOpenedEmpty(field))));
+    || secretFields.some(field => showsSecret(field) && (snmp[field] === null || isOpenedEmpty(field))));
 
   useEffect(() => {
     if (!siteChanged || !loadMovableAssetCount || movableAssetCountRequested.current) return;
@@ -290,6 +295,7 @@ export default function DiscoveryProfileForm({
   useEffect(() => {
     setSubnetErrors([]);
     setSecretErrors({});
+    setKeepsCommunities(false);
     setMoveAssets(false);
     setMovableAssetCount(undefined);
     movableAssetCountRequested.current = false;
@@ -361,7 +367,7 @@ export default function DiscoveryProfileForm({
     onSubmit?.({
       ...formValues,
       // One that is out of sight again (SNMP switched off, another version) stays as it is stored.
-      snmp: { ...formValues.snmp, ...Object.fromEntries(emptySecrets.map(field => [field, null])) },
+      snmp: { ...snmp, ...Object.fromEntries(emptySecrets.map(field => [field, null])) },
       subnets,
       moveDiscoveredAssets: siteChanged && moveAssets
     });
@@ -773,8 +779,9 @@ export default function DiscoveryProfileForm({
                 <StoredSecretField
                   id={`${uid}-community`}
                   label={t('discoveryProfileForm.fields.community')}
-                  value={formValues.snmp.community}
-                  onChange={value => setSnmp({ community: value })}
+                  value={snmp.community}
+                  onChange={value => { setKeepsCommunities(value === null); setSnmp({ community: value }); }}
+                  keepLabel={becomesV3 ? t('discoveryProfileForm.secret.keepAsWell') : undefined}
                   stored={stored?.communities
                     ? t('discoveryProfileForm.secret.communitiesStored', { count: stored.communities })
                     : undefined}
@@ -784,7 +791,7 @@ export default function DiscoveryProfileForm({
                   error={secretErrors.community}
                   testId="discovery-profile-community"
                 />
-                {isV3 && formValues.snmp.community === null && (
+                {isV3 && snmp.community === null && (
                   <p className="mt-1 text-xs text-warning" data-testid="discovery-profile-communities-with-v3">
                     {t('discoveryProfileForm.secret.communitiesWithV3')}
                   </p>

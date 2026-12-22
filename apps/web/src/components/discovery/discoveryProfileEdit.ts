@@ -248,7 +248,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** The login to store: what is stored, with the fields the user changed. Undefined when none was changed. */
 function changedLogin(stored: Login | null, initial: SnmpSettings, next: SnmpSettings): Login | undefined {
   const fields = (Object.keys(next) as (keyof SnmpSettings)[]).filter((field) => field !== 'community');
-  const changed = fields.filter((field) => next[field] !== initial[field]);
+  // What was typed for v3 does not count once the version is another one again.
+  const changed = fields.filter((field) => next[field] !== initial[field] && (next.version === 'v3' || !V3_FIELDS.includes(field)));
   if (changed.length === 0) return undefined;
 
   const versionChanged = changed.includes('version');
@@ -257,7 +258,6 @@ function changedLogin(stored: Login | null, initial: SnmpSettings, next: SnmpSet
   // A new v3 login takes every field as the form shows it, not only the edited ones.
   const isNewV3 = versionChanged && next.version === 'v3';
   for (const field of isNewV3 ? fields : changed) {
-    if (V3_FIELDS.includes(field) && next.version !== 'v3') continue;
     const value = next[field];
     if (value === null || (value === '' && initial[field] === null)) continue;
     delete login[(ALIASES as Record<string, string>)[field] ?? field];

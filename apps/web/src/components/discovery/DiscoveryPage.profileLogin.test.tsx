@@ -268,3 +268,48 @@ describe('Discovery profile: the size of a subnet', () => {
     expect(screen.queryByText(/"core\.example\.test"/)).toBeNull();
   });
 });
+
+describe('Discovery profile: from v2c to v3', () => {
+  const WILL_GO = /removed when you save/;
+  const login = {
+    version: 'v3', port: 161, timeout: 2000, retries: 1, username: 'monitor', authProtocol: 'sha', authPassphrase: 'typed-auth',
+    privacyProtocol: 'aes', privacyPassphrase: 'typed-privacy',
+  };
+  async function toV3() {
+    await openEditor({ snmpCredentials: V2C });
+    type('SNMP version', 'v3');
+    type('Username', 'monitor');
+    type('Auth passphrase', 'typed-auth');
+    type('Privacy passphrase', 'typed-privacy');
+  }
+
+  it('says that the stored communities will be removed, and removes them', async () => {
+    await toV3();
+    expect(screen.getByTestId('discovery-profile-community-removed')).toHaveTextContent(WILL_GO);
+    expect(await save()).toEqual({ snmpCommunities: [], snmpCredentials: login });
+  });
+
+  it('keeps them when the person chooses to, and says that they are still tried', async () => {
+    await toV3();
+    const keep = screen.getByTestId('discovery-profile-community-keep');
+    expect(keep).toHaveTextContent('Keep them as well');
+    fireEvent.click(keep);
+    expect(screen.getByTestId('discovery-profile-communities-with-v3')).toBeInTheDocument();
+    expect(await save()).toEqual({ snmpCredentials: login });
+  });
+
+  it('keeps them when the version is set back to v2c', async () => {
+    await toV3();
+    type('SNMP version', 'v2c');
+    expect(screen.getByTestId('discovery-profile-community-stored')).toHaveTextContent('3');
+    type('Profile name', 'Renamed');
+    expect(await save()).toEqual({ name: 'Renamed' });
+  });
+
+  it('a profile that is v3 already keeps its communities without a question', async () => {
+    await openEditor({ snmpCredentials: V3 });
+    expect(screen.getByTestId('discovery-profile-community-stored')).toBeInTheDocument();
+    type('Port', '1161');
+    expect(await save()).toEqual({ snmpCredentials: { ...V3, port: 1161 } });
+  });
+});

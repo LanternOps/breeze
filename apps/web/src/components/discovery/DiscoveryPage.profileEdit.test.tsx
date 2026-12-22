@@ -230,10 +230,12 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
     expect(await save()).toEqual({ snmpCredentials: V3 });
   });
 
-  it('says that stored communities are still tried beside a v3 login', async () => {
+  it('says that stored communities that are kept are still tried beside a v3 login', async () => {
     await openEditor();
     expect(screen.queryByTestId('discovery-profile-communities-with-v3')).toBeNull();
     fireEvent.change(screen.getByLabelText('SNMP version'), { target: { value: 'v3' } });
+    expect(screen.queryByTestId('discovery-profile-communities-with-v3')).toBeNull();
+    fireEvent.click(screen.getByTestId('discovery-profile-community-keep'));
     expect(screen.getByTestId('discovery-profile-communities-with-v3')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('discovery-profile-community-remove'));
     expect(screen.queryByTestId('discovery-profile-communities-with-v3')).toBeNull();

@@ -348,7 +348,8 @@
       "willBeRemoved": "What is stored will be removed when you save.",
       "onePerLine": "One per line. Each scan tries them in this order.",
       "communitiesWithV3": "The scan still tries these communities after the SNMPv3 login. Remove them if it should use SNMPv3 only.",
-      "empty": "Enter a new value, or choose \"Keep what is stored\"."
+      "empty": "Enter a new value, or choose \"Keep what is stored\".",
+      "keepAsWell": "Keep them as well"
     },
     "kept": {
       "title": "Settings this form does not show",

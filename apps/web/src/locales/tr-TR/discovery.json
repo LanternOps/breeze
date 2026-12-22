@@ -348,7 +348,8 @@
       "willBeRemoved": "Kayıtlı olan, kaydettiğinizde kaldırılacak.",
       "onePerLine": "Her satıra bir tane. Her tarama bunları bu sırayla dener.",
       "communitiesWithV3": "Tarama, SNMPv3 oturumundan sonra bu toplulukları denemeye devam eder. Yalnızca SNMPv3 kullanılacaksa onları kaldırın.",
-      "empty": "Yeni bir değer girin ya da \"Kayıtlı olanı koru\" seçeneğini kullanın."
+      "empty": "Yeni bir değer girin ya da \"Kayıtlı olanı koru\" seçeneğini kullanın.",
+      "keepAsWell": "Onları da koru"
     },
     "kept": {
       "title": "Bu formun göstermediği ayarlar",

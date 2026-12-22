@@ -20,6 +20,8 @@ type StoredSecretFieldProps = {
   /** One secret per line, in place of a single hidden one. */
   multiline?: boolean;
   help?: string;
+  /** What the button that keeps the stored secret says, in place of "Keep what is stored". */
+  keepLabel?: string;
   /** Why the save is held at this field. */
   error?: string;
   testId: string;
@@ -27,7 +29,7 @@ type StoredSecretFieldProps = {
 
 /** A secret that is stored: said to be there, and replaced or removed only on purpose. */
 export default function StoredSecretField({
-  id, label, value, onChange, stored, removable = false, multiline = false, help, error, testId,
+  id, label, value, onChange, stored, removable = false, multiline = false, help, keepLabel, error, testId,
 }: StoredSecretFieldProps): JSX.Element {
   const { t } = useTranslation('discovery');
   // Each of these buttons goes away with its press: the keyboard goes on to what took its place.
@@ -46,7 +48,7 @@ export default function StoredSecretField({
   }, [mode, typing]);
   const keepButton = (
     <button type="button" className={BUTTON} onClick={() => press(null)} data-testid={`${testId}-keep`}>
-      {t('discoveryProfileForm.secret.keep')}
+      {keepLabel ?? t('discoveryProfileForm.secret.keep')}
     </button>
   );
   if (value === false) {
