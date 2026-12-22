@@ -140,6 +140,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: 'comma-separated org UUIDs allowed to seed backups when BACKUP_PROGRESSIVE_SEEDING=canary',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
+  BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND: 'storage session object refill ceiling',
   BACKUP_SNAPSHOT_CLEANUP_CRON: 'job schedule override',
   BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS: 'worker run budget knob',
   // BINARY_*

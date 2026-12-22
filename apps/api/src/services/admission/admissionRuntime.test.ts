@@ -486,3 +486,22 @@ describe('refusing level (#14773 review: only enforce mode refuses, so only it h
     expect(currentRefusingLevel()).toBe(3);
   });
 });
+
+it('dates uninterrupted healthy admission from the first good sample and resets on recovery', () => {
+  const { rt, tickWith, raiseTo } = make({ mode: 'observe', level1HoldMs: 1000 });
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  try {
+    expect(rt.healthySinceMs).toBeNull();
+    tickWith({});
+    clock.mockReturnValue(2000);
+    tickWith({});
+    expect(rt.healthySinceMs).toBe(1000);
+    raiseTo(1);
+    expect(rt.healthySinceMs).toBeNull();
+    tickWith({});
+    tickWith({});
+    expect(rt.healthySinceMs).toBe(2000);
+  } finally {
+    clock.mockRestore();
+  }
+});

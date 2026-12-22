@@ -293,7 +293,7 @@ describe('headWriteSessionObjects', () => {
       denied: [...rejected.map(k => ({ method: 'GET', key: k })), { method: 'PUT', key }],
     } });
     expect(load).toHaveBeenCalledWith({ orgId: 'tenant', storageIdentity: session.storageIdentity, originSnapshotIds: [OTHER] });
-    expect(presignGet).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tenant/' + key, expect.any(Number));
+    expect(presignGet).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tenant/' + key, expect.any(Number), expect.anything());
   });
 
   it('rechecks 100 objects in a third of the time of the old 13 waves and preserves actual sizes and digests', async () => {

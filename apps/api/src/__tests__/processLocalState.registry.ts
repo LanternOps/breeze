@@ -1058,6 +1058,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/backupSnapshotIndexEntries.ts#fromItems': { kind: 'constant', reason: 'lazily built SQL fragments from schema objects' },
   'apps/api/src/services/backupSnapshotStorage.ts#s3ClientFactoryForTests': TEST_SEAM,
   'apps/api/src/services/backupStorageCapabilityProbe.ts#inFlight': { kind: 'per-process-ok', reason: 'in-flight dedupe of the conditional-write probe per config on this process; with N processes at most N identical probes' },
+  'apps/api/src/services/backupStorageSessionBoost.ts#storageSessionBoost.grants': { kind: 'per-process-ok', reason: 'One rolling second of boost grants per API process, grouped by millisecond, at most 1000 × N entries across N processes.' },
+  'apps/api/src/services/backupStorageSessionBoost.ts#storageSessionBoost.spent': { kind: 'per-process-ok', reason: 'Each API process grants up to 1600 extra objects per second, at most 1600 × N across N processes. Session budgets remain in Postgres.' },
   'apps/api/src/services/backupStorageWriteSessions.ts#headOrganizations': { kind: 'per-process-ok', reason: 'Each replica allows 60 concurrent HEAD requests per organization, up to 60 × N across N replicas.' },
   'apps/api/src/services/backupStorageWriteSessions.ts#headSessions': { kind: 'per-process-ok', reason: 'Each replica keeps its own session rate limiter and client cache and allows 25 concurrent HEAD requests per session. The database call budget still bounds each session across all replicas.' },
   'apps/api/src/services/backupStorageWriteSessions.ts#headSlots.active': { kind: 'per-process-ok', reason: 'Each replica allows 200 concurrent HEAD requests, up to 200 × N across N replicas.' },

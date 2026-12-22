@@ -366,3 +366,16 @@ export function recordRestoreIntegrity(
 ): void {
   recorder.onRestoreIntegrity(commandType, status, reason, count);
 }
+
+const storageRateGrants = new Counter({
+  name: 'breeze_backup_storage_session_rate_grants_total',
+  help: 'Storage session budget grants by object refill rate class',
+  labelNames: ['rate'] as const,
+  registers: [metricsRegistry],
+});
+storageRateGrants.labels('floor').inc(0);
+storageRateGrants.labels('boosted').inc(0);
+
+export function recordStorageRateGrant(rate: 'floor' | 'boosted'): void {
+  storageRateGrants.labels(rate).inc();
+}
