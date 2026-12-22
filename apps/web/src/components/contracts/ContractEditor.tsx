@@ -419,7 +419,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
 
   const loadCatalog = useCallback(async () => {
     try {
-      const res = await listCatalog({ isActive: true, limit: 200 });
+      const res = await listCatalog({ isActive: true, isBundle: false, limit: 200 });
       if (res.status === 401) return UNAUTHORIZED();
       const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
       if (!Array.isArray(body?.data)) throw new Error('catalog read failed');

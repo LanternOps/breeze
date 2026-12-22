@@ -1065,9 +1065,8 @@
       "catalog": {
         "addSome": "Ürün Kataloğuna biraz ekleyin",
         "empty": "Katalog öğesi yok.",
-        "loadError": "Katalog yüklenemedi. Yeniden denemek için düzenleyiciyi yeniden açın; mevcut öğeleriniz güvende.",
-        "searchPlaceholder": "Kataloğu ada veya SKU'ya göre arayın",
-        "capNote": "İlk {{count}} katalog öğeleri gösteriliyor — geri kalanını bulmak için arama yapın."
+        "loadError": "Katalog okunamadı. Mevcut kalemleriniz güvende.",
+        "searchPlaceholder": "Kataloğu ada veya SKU'ya göre arayın"
       },
       "categories": {
         "hardware": "Donanım",

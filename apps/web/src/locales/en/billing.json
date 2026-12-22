@@ -1057,9 +1057,8 @@
       "catalog": {
         "addSome": "Add some in Product Catalog",
         "empty": "No catalog items.",
-        "loadError": "Couldn't load the catalog. Reopen the editor to retry — your existing items are safe.",
-        "searchPlaceholder": "Search catalog by name or SKU",
-        "capNote": "Showing the first {{count}} catalog items — search to find the rest."
+        "loadError": "The catalog could not be read. Your existing items are safe.",
+        "searchPlaceholder": "Search catalog by name or SKU"
       },
       "categories": {
         "hardware": "Hardware",

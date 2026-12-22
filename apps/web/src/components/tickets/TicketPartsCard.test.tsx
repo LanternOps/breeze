@@ -231,6 +231,23 @@ describe('TicketPartsCard', () => {
     });
   });
 
+  it('links a catalog item that only the search finds, beyond the loaded ones', async () => {
+    const catItem = (id: string, name: string) => ({
+      id, partnerId: 'p', itemType: 'hardware', name, sku: null, description: null, isBundle: false, isActive: true,
+      costBasis: null, costCurrency: null, prices: [{ currencyCode: 'USD', unitPrice: '80.00' }],
+    });
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/catalog')) return jsonRes(url.includes('search=') ? [catItem('cat-900', 'Zebra scanner')] : [catItem('cat-1', 'NVMe 1TB')]);
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" currencyCode="USD" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(await screen.findByTestId('ticket-parts-catalog-picker-input'), { target: { value: 'Zebra' } });
+    fireEvent.click(await screen.findByTestId('ticket-parts-catalog-picker-option-cat-900'));
+    expect(await screen.findByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner');
+    expect(screen.getByTestId('ticket-parts-form-unit-price')).toHaveValue(80);
+  });
+
   it('unlinks a catalog selection, keeping the prefilled fields free-text', async () => {
     const catItem = {
       id: 'cat-1', partnerId: 'p1', itemType: 'hardware', name: 'NVMe 1TB', sku: 'NV-1', description: null,

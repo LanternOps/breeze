@@ -9,6 +9,7 @@ import { ChevronRight, Loader2, Package, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
 import { fromCents, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, type QuoteLineForMath } from '@breeze/shared';
 import { quoteImageUrl } from '../../../lib/api/quotes';
+import { fetchWithAuth } from '../../../stores/auth';
 import { useDeviceSetOptions } from './useDeviceSetOptions';
 import ReadFailed from '../../shared/ReadFailed';
 import { type CatalogItem } from '../../../lib/api/catalog';
@@ -46,7 +47,7 @@ type DeviceSetForm = {
 
 // ── A single block, with an inline line builder when it is a pricing table ──
 export function BlockCard({
-  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogLoadFailed, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
+  block, quoteId, orgId, lines, currency, taxRate, catalog, catalogStatus, onRetryCatalog, isPending, canWrite, showInternal, mixedCadence, depositSelectMode, ecActive, pax8Active, defaultMarkupPct, onAddCatalog, onImportAddDistributor, onImportAddPax8, onAddManual, onEditLine, onEditBlock, onMoveLine, onRemoveLine, onLineDraft,
   moveTargets, onMoveLineToBlock, revealRequest, hasDirtyLines, onDropLine,
   selectionActive, isLineSelected, onToggleLineSelected, onSetBlockSelection, contractAutoValues,
 }: {
@@ -57,7 +58,9 @@ export function BlockCard({
   currency: string;
   taxRate: string | null;
   catalog: CatalogItem[];
-  catalogLoadFailed: boolean;
+  /** The items offered before a search. Only `ready` makes an empty list an answer. */
+  catalogStatus: 'loading' | 'ready' | 'error';
+  onRetryCatalog: () => void;
   isPending: (key: string) => boolean;
   canWrite: boolean;
   showInternal: boolean;
@@ -743,11 +746,9 @@ export function BlockCard({
                   onImportAdd={(product, term, sellPrice) => onImportAddPax8(block.id, product, term, sellPrice)}
                 />
               ) : mode === 'catalog' ? (
-                catalog.length === 0 ? (
-                  catalogLoadFailed ? (
-                    <p className="text-xs text-muted-foreground" data-testid={`quote-catalog-error-${block.id}`}>
-                      {t('quotes.editor.catalog.loadError')}
-                    </p>
+                catalog.length === 0 && catalogStatus !== 'loading' ? (
+                  catalogStatus === 'error' ? (
+                    <ReadFailed testId={`quote-catalog-error-${block.id}`} message={t('quotes.editor.catalog.loadError')} onRetry={onRetryCatalog} />
                   ) : (
                     <p className="text-xs text-muted-foreground" data-testid={`quote-catalog-empty-${block.id}`}>
                       {t('quotes.editor.catalog.empty')}{' '}
@@ -755,26 +756,15 @@ export function BlockCard({
                     </p>
                   )
                 ) : (
-                  <>
-                    <CatalogItemPicker
-                      items={catalog}
-                      currencyCode={currency}
-                      includeBundles={false}
-                      onSelect={(it) => onAddCatalog(block.id, it)}
-                      testId={`quote-catalog-picker-${block.id}`}
-                      placeholder={t('quotes.editor.catalog.searchPlaceholder')}
-                      disabled={addLineBusy}
-                    />
-                    {/* The editor loads the catalog with limit=200; hitting the
-                        cap means a bigger catalog is silently truncated — say
-                        so instead of letting search-misses read as "not in the
-                        catalog". */}
-                    {catalog.length >= 200 && (
-                      <p className="mt-1 text-xs text-muted-foreground" data-testid={`quote-catalog-cap-note-${block.id}`}>
-                        {t('quotes.editor.catalog.capNote', { count: 200 })}
-                      </p>
-                    )}
-                  </>
+                  <CatalogItemPicker
+                    items={catalog}
+                    currencyCode={currency}
+                    includeBundles={false}
+                    onSelect={(it) => onAddCatalog(block.id, it)}
+                    testId={`quote-catalog-picker-${block.id}`}
+                    placeholder={t('quotes.editor.catalog.searchPlaceholder')}
+                    disabled={addLineBusy}
+                  />
                 )
               ) : (
                 <div className="space-y-3">

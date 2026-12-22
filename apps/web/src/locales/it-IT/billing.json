@@ -1037,9 +1037,8 @@
       "catalog": {
         "addSome": "Aggiungine alcuni nel Catalogo prodotti",
         "empty": "Nessun elemento di catalogo.",
-        "loadError": "Impossibile caricare il catalogo. Riapri l'editor per riprovare: gli elementi esistenti sono al sicuro.",
-        "searchPlaceholder": "Cerca nel catalogo per nome o SKU",
-        "capNote": "Vengono mostrati i primi {{count}} articoli del catalogo — cerca per trovare gli altri."
+        "loadError": "Non è stato possibile leggere il catalogo. Gli articoli esistenti sono al sicuro.",
+        "searchPlaceholder": "Cerca nel catalogo per nome o SKU"
       },
       "categories": {
         "hardware": "Hardware",

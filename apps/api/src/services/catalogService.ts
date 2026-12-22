@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { tightenLockTimeout, tightenStatementTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
 import {
@@ -600,7 +600,12 @@ export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogAc
   if (query.itemType) conditions.push(eq(catalogItems.itemType, query.itemType));
   if (query.isActive !== undefined) conditions.push(eq(catalogItems.isActive, query.isActive));
   if (query.isBundle !== undefined) conditions.push(eq(catalogItems.isBundle, query.isBundle));
-  if (query.search) conditions.push(ilike(catalogItems.name, `%${escapeLikePattern(query.search)}%`));
+  if (query.search) {
+    // Name or SKU: the pickers promise both, and search here instead of in the
+    // page of items they happen to hold.
+    const pattern = `%${escapeLikePattern(query.search)}%`;
+    conditions.push(or(ilike(catalogItems.name, pattern), ilike(catalogItems.sku, pattern))!);
+  }
   if (query.cursor) conditions.push(gt(catalogItems.id, query.cursor));
   if (query.currencyCode) {
     conditions.push(sql`EXISTS (SELECT 1 FROM catalog_item_prices p

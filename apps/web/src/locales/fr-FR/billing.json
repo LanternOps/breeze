@@ -1057,9 +1057,8 @@
       "catalog": {
         "addSome": "Ajoutez-en dans Product Catalog",
         "empty": "Aucun article dans le catalogue.",
-        "loadError": "Impossible de charger le catalogue. Rouvrez l'éditeur pour réessayer : vos articles existants sont conservés.",
-        "searchPlaceholder": "Rechercher par nom ou SKU dans le catalogue",
-        "capNote": "Affichage des {{count}} premiers articles du catalogue — recherchez pour trouver les autres."
+        "loadError": "Le catalogue n'a pas pu être lu. Vos articles existants ne sont pas affectés.",
+        "searchPlaceholder": "Rechercher par nom ou SKU dans le catalogue"
       },
       "categories": {
         "hardware": "Matériel",

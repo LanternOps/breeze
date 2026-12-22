@@ -87,6 +87,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   // partner/system scope gate, so anyone who can edit parts can read the catalog.
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
+  // The picker searches the whole catalog, so a pick need not be in `catalog`.
+  const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
 
   const refresh = useCallback(async () => {
     // A mutation started on an earlier ticket asks for that ticket's list.
@@ -120,10 +122,13 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   // stops rendering; nothing on it could save.
   const showForm = formOpen && !readOnly;
 
-  const linkedItem = catalogItemId ? catalog.find((c) => c.id === catalogItemId) ?? null : null;
+  const linkedItem = catalogItemId
+    ? (pickedItem?.id === catalogItemId ? pickedItem : catalog.find((c) => c.id === catalogItemId) ?? null)
+    : null;
 
   const pickCatalogItem = (it: CatalogItem) => {
     setCatalogItemId(it.id);
+    setPickedItem(it);
     setDescription(it.name);
     // Price-book row in the org currency, or blank — never another currency's row.
     const price = priceFor(it, currencyCode);

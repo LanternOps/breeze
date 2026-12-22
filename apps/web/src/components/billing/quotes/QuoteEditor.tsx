@@ -336,7 +336,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   // Distinguishes "catalog genuinely empty" from "catalog failed to load" so the
   // picker's empty state never tells a tech to re-create items they already have.
-  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [ecActive, setEcActive] = useState(false);
   const [pax8Active, setPax8Active] = useState(false);
   // Drafts re-seed from the server during render and keep text typed while a
@@ -695,13 +695,16 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, revertDepositMirrors]);
 
   const loadCatalog = useCallback(async () => {
-    const res = await listCatalog({ isActive: true, limit: 200 });
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) { setCatalogLoadFailed(true); return; } // don't block the editor, but remember it failed
-    const body = (await res.json().catch(() => null)) as { data?: CatalogItem[] } | null;
-    if (!body) { setCatalogLoadFailed(true); return; }
-    setCatalogLoadFailed(false);
-    setCatalog((body.data ?? []).filter((i) => !i.isBundle));
+    try {
+      const res = await listCatalog({ isActive: true, isBundle: false, limit: 200 });
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
+      if (!Array.isArray(body?.data)) throw new Error('catalog read failed');
+      setCatalog(body.data.filter((i) => !i.isBundle));
+      setCatalogStatus('ready');
+    } catch {
+      setCatalogStatus('error'); // don't block the editor, but remember it failed
+    }
   }, []);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
@@ -2898,7 +2901,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 currency={currency}
                 taxRate={quote.taxRate}
                 catalog={catalog}
-                catalogLoadFailed={catalogLoadFailed}
+                catalogStatus={catalogStatus}
+                onRetryCatalog={() => void loadCatalog()}
                 isPending={isPending}
                 canWrite={canWrite}
                 showInternal={showInternal}

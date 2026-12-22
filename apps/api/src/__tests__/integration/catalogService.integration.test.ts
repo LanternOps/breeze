@@ -1032,6 +1032,27 @@ describe('catalogService (breeze_app, real DB)', () => {
     expect(all.find((r) => r.id === usdOnly.id)?.prices).toEqual([{ currencyCode: 'USD', unitPrice: '700.00' }]);
   });
 
+  runDb('listCatalogItems: search matches name or SKU, takes % _ and \\ literally, and stays inside the partner', async () => {
+    const fx = await seedFixture();
+    const seed = (partnerId: string, name: string, sku: string | null, isActive = true) =>
+      withSystemDbAccessContext(async () => (await db.insert(catalogItems)
+        .values({ partnerId, itemType: 'hardware', name, sku, billingType: 'one_time', isActive }).returning())[0]!.id);
+    const byName = await seed(fx.partnerA.id, 'Dock 50% off', null);
+    const bySku = await seed(fx.partnerA.id, 'Laptop', 'DOCK_50');
+    const plain = await seed(fx.partnerA.id, 'Dock 500', 'DOCKX50');
+    const slash = await seed(fx.partnerA.id, 'Share \\\\host', null);
+    const retired = await seed(fx.partnerA.id, 'Dock retired', null, false);
+    await seed(fx.partnerB.id, 'Dock of another partner', 'DOCK_50');
+
+    const find = async (search: string, isActive?: boolean) => (await withDbAccessContext(fx.ctxA, () =>
+      listCatalogItems({ search, isActive, limit: 50 }, fx.actorA))).map((r) => r.id).sort();
+    expect(await find('dock')).toEqual([byName, bySku, plain, retired].sort());
+    expect(await find('dock', true)).toEqual([byName, bySku, plain].sort());
+    expect(await find('50%')).toEqual([byName]);
+    expect(await find('dock_50')).toEqual([bySku]);
+    expect(await find('\\')).toEqual([slash]);
+  });
+
   // ---------------------------------------------------------------------------
   // (h) REGRESSION — duplicate SKU must 409 WITHOUT poisoning the RLS transaction
   //
