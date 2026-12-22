@@ -50,6 +50,7 @@ import {
   shouldForwardKeyRepeat,
   chordRouting,
   modifiersReleasedByKeyPress,
+  keysDownForRouting,
   viewerShortcut,
   isPasteChord,
   isCopyChord,
@@ -244,7 +245,11 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   const authRef = useRef<AuthenticatedConnectionParams | null>(null);
   const cancelledRef = useRef(false);
   const webrtcFallbackAttemptedRef = useRef(false);
+  // Keys sent as key_down whose key_up is still owed.
   const pressedKeysRef = useRef<Set<string>>(new Set());
+  // Those of them a key_press may have released on the remote. It matters only
+  // for routing the next chord; the key_up is still owed (#15001).
+  const maybeReleasedRef = useRef<Set<string>>(new Set());
   // Physical key (KeyboardEvent.code) → name sent on its key_down, so key_up
   // releases the same name even if e.key changed while held (#7809).
   const heldKeyNameByCodeRef = useRef<Map<string, string>>(new Map());
@@ -296,6 +301,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       reconcileHeld: () => {
         const held = pressedKeysRef.current.size + pressedButtonsRef.current.size;
         pressedKeysRef.current.clear();
+        maybeReleasedRef.current.clear();
         heldKeyNameByCodeRef.current.clear();
         heldCodeByKeyRef.current.clear();
         pressedButtonsRef.current.clear();
@@ -2168,6 +2174,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       }
     }
     pressedKeysRef.current.clear();
+    maybeReleasedRef.current.clear();
     heldKeyNameByCodeRef.current.clear();
     heldCodeByKeyRef.current.clear();
     pressedButtonsRef.current.clear();
@@ -2235,6 +2242,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       return;
     }
     pressedKeysRef.current.clear();
+    maybeReleasedRef.current.clear();
     heldKeyNameByCodeRef.current.clear();
     heldCodeByKeyRef.current.clear();
     pressedButtonsRef.current.clear();
@@ -2588,13 +2596,13 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // ── Input: keyboard handlers ───────────────────────────────────────
 
   // An older agent's key_press presses its modifiers around the key and then
-  // releases them, so a modifier we had sent as key_down is no longer down on
-  // the remote. Forget it, or the next chord would take the 'held' route and
-  // lose it (Shift+A arriving as a lowercase a). A current agent leaves held
-  // modifiers down, and forgetting them would strand them (#9595).
-  const forgetModifiersReleasedByKeyPress = useCallback((modifiers: string[]) => {
+  // releases them, so a modifier we had sent as key_down may no longer be down
+  // on the remote. Do not count on it, or the next chord would take the 'held'
+  // route and lose it (Shift+A arriving as a lowercase a). Its key_up is still
+  // sent when the operator lets go: a current agent left it down (#9595, #15001).
+  const noteModifiersReleasedByKeyPress = useCallback((modifiers: string[]) => {
     for (const m of modifiersReleasedByKeyPress(modifiers, inputCapabilitiesRef.current.snapshot().releasesHeldInput)) {
-      pressedKeysRef.current.delete(m);
+      if (pressedKeysRef.current.has(m)) maybeReleasedRef.current.add(m);
     }
   }, []);
 
@@ -2645,8 +2653,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         else if (modKey === 'meta') modKey = 'ctrl';
       }
       if (e.repeat) return;
-      if (pressedKeysRef.current.has(modKey)) return;
+      // Down already, unless a key_press may have released it: then press it again.
+      if (pressedKeysRef.current.has(modKey) && !maybeReleasedRef.current.has(modKey)) return;
       pressedKeysRef.current.add(modKey);
+      maybeReleasedRef.current.delete(modKey);
       const modFields = extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes });
       if (modFields.code) heldCodeByKeyRef.current.set(modKey, modFields.code);
       sendInputFn({ type: 'key_down', key: modKey, capsLock, ...modFields });
@@ -2716,7 +2726,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         // inside key_press would release it on the remote.
         const routing = chordRouting({
           modifiers: pasteModifiers,
-          heldKeys: pressedKeysRef.current,
+          heldKeys: keysDownForRouting(pressedKeysRef.current, maybeReleasedRef.current),
           remoteOs,
           viewerOs: VIEWER_OS,
           physicalMeta: ne.metaKey,
@@ -2727,7 +2737,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           sendInputFn({ type: 'key_up', key: pasteKey, capsLock, ...keyFields });
         } else {
           sendInputFn({ type: 'key_press', key: pasteKey, modifiers: pasteModifiers, capsLock, ...keyFields });
-          forgetModifiersReleasedByKeyPress(pasteModifiers);
+          noteModifiersReleasedByKeyPress(pasteModifiers);
         }
       };
       const sync = clipboardSyncRef.current;
@@ -2758,14 +2768,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     // chordRouting for when re-pressing them would release them early.
     if (modifiers.length > 0 && chordRouting({
       modifiers,
-      heldKeys: pressedKeysRef.current,
+      heldKeys: keysDownForRouting(pressedKeysRef.current, maybeReleasedRef.current),
       remoteOs,
       viewerOs: VIEWER_OS,
       physicalMeta: ne.metaKey,
       remapActive: remapCmdCtrl,
     }) === 'key_press') {
       sendInputFn({ type: 'key_press', key, modifiers, capsLock, ...keyFields });
-      forgetModifiersReleasedByKeyPress(modifiers);
+      noteModifiersReleasedByKeyPress(modifiers);
       return;
     }
 
@@ -2783,7 +2793,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [sendInputFn, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, forgetModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
+  }, [sendInputFn, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
@@ -2819,6 +2829,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 
     if (!pressedKeysRef.current.has(key)) return;
     pressedKeysRef.current.delete(key);
+    maybeReleasedRef.current.delete(key);
     heldCodeByKeyRef.current.delete(key);
     sendInputFn({ type: 'key_up', key, capsLock, ...extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes }) });
   }, [sendInputFn, remapCmdCtrl, keyNameMode, reliableInput, inputBlocked]);
