@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // routes/ai.ts reaches the model registry (ticket-draft) -> candidateLoader,
 // which this file's partial schema mock does not cover. Not under test here.
@@ -164,6 +164,12 @@ describe('AI routes', () => {
   // POST /sessions/:id/pause
   // ============================================
   describe('POST /ai/sessions/:id/pause', () => {
+    // #11990 W01: the route saves the pause, and this file's db mock has no update.
+    beforeEach(() => {
+      vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => ({ returning: async () => [{ id: SESSION_ID }] }) }) } as any);
+    });
+    afterEach(() => { vi.mocked(db.update).mockReset(); });
+
     it('pauses a session', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
       const mockSession = {
@@ -229,7 +235,7 @@ describe('AI routes', () => {
       expect(body.effectiveMode).toBe('auto_approve');
     });
 
-    it('returns 404 when session not in memory', async () => {
+    it('saves the pause when no session is in memory: the next build reads it (#11990)', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
       vi.mocked(streamingSessionManager.get).mockReturnValueOnce(undefined as any);
 
@@ -239,9 +245,8 @@ describe('AI routes', () => {
         body: JSON.stringify({ paused: true }),
       });
 
-      expect(res.status).toBe(404);
-      const body = await res.json();
-      expect(body.error).toContain('not active');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, paused: true });
     });
   });
 

@@ -1260,6 +1260,7 @@ export const useAiStore = create<AiState>()(
         sessionWispGrantId: grantIdOf(data.session),
         messages,
         isLoading: false,
+        isPaused: !!data.session.pausedAt,
         isFlagged: !!data.session.flaggedAt,
         flagReason: data.session.flagReason ?? null,
         transcriptPurgedAt: data.session.transcriptPurgedAt ?? null,
@@ -1861,6 +1862,7 @@ export const useAiStore = create<AiState>()(
         sessionWispGrantId: grantIdOf(data.session),
         messages,
         isLoading: false,
+        isPaused: !!data.session?.pausedAt,
         isFlagged: !!data.session?.flaggedAt,
         flagReason: data.session?.flagReason ?? null,
         transcriptPurgedAt: data.session?.transcriptPurgedAt ?? null,
@@ -1967,7 +1969,7 @@ export const useAiStore = create<AiState>()(
     const stale = () => !!signal?.aborted || !ownsSession();
     let data: {
       session?: Record<string, unknown> & {
-        orgId?: string | null; flaggedAt?: unknown; flagReason?: string | null;
+        orgId?: string | null; pausedAt?: unknown; flaggedAt?: unknown; flagReason?: string | null;
         delegantM365ConnectionId?: string | null; lastTurnModel?: unknown;
       };
       messages?: Record<string, unknown>[];
@@ -2002,6 +2004,7 @@ export const useAiStore = create<AiState>()(
       error: null,
       errorCode: null,
       showHistory: false,
+      isPaused: !!data.session.pausedAt,
       isFlagged: !!data.session.flaggedAt,
       flagReason: data.session.flagReason ?? null,
       transcriptPurgedAt: null, // adopt refuses a non-active session, and a purged one is never active

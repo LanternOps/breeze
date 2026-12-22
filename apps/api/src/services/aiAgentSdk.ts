@@ -22,9 +22,10 @@ import { aiMessages, aiToolExecutions, aiActionPlans, devices, deviceSessions, a
 import { randomUUID } from 'node:crypto';
 import { eq, and } from 'drizzle-orm';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
-import type { AiPageContext, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
+import type { AiPageContext, AiApprovalAskReason, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
 import { buildApprovalCardDetail } from './approvalCardDetail';
+import { approvalAskReason, targetDeviceCount } from './approvalAskReason';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements, describeSpecialistRequest, type GuardrailContext } from './aiGuardrails';
 import {
   attachProposalToSession, loadProposalGuardrailContext, loadProposalGuardrailContextInReach, resolveProposalOrgInReach,
@@ -1112,11 +1113,67 @@ function unattendedReadsApply(
   wispState: WispCallState | null,
   customTool: boolean,
 ): boolean {
-  if (wispState?.ceiling.unattendedReads !== true || customTool || session.isPaused) return false;
+  return !session.isPaused && unattendedReadsApplyUnlessPaused(session, wispState, customTool);
+}
+
+/** `unattendedReadsApply` without its pause carve-out. Only for saying why a card asks. */
+function unattendedReadsApplyUnlessPaused(
+  session: ActiveSession,
+  wispState: WispCallState | null,
+  customTool: boolean,
+): boolean {
+  if (wispState?.ceiling.unattendedReads !== true || customTool) return false;
   if (session.auth.principal?.kind !== 'user_session' || session.auth.helperDeviceId) return false;
   const planInFlight = Boolean(session.activePlanId)
     && (session.approvalMode === 'action_plan' || session.approvalMode === 'hybrid_plan');
   return !planInFlight;
+}
+
+/**
+ * #11990 W01: would this call run without a card if the chat were not paused?
+ * Read only to say why the card of a PAUSED chat asks; nothing is decided on it.
+ * Follows the card-free paths of the gate below and their plan carve-out, and
+ * answers true only where the pause is certainly the difference: a path that
+ * depends on a lookup the gate skipped (another person's concern, a shared
+ * memory) answers false, and the card then gives no reason rather than a wrong
+ * one. The one bound it does not count is how many notes this chat or device
+ * already has.
+ */
+function skipsCardUnlessPaused(
+  session: ActiveSession,
+  toolName: string,
+  input: Record<string, unknown>,
+  check: { tier: number; readOnly?: boolean },
+  wispState: WispCallState | null,
+  customTool: boolean,
+): boolean {
+  const { tier } = check;
+  if (session.activePlanId && (session.approvalMode === 'action_plan' || session.approvalMode === 'hybrid_plan')) {
+    // While a plan runs, only its next step goes without a card.
+    return tier < 3
+      && !isSecretBearingTool(toolName)
+      && matchPlanStep(session, toolName, input).matches
+      && planStepWithinApprovedRisk(session, tier);
+  }
+  // The only Tier-3 call any path covers: the switch lowers it (checkGuardrails).
+  const read = unattendedReadsApplyUnlessPaused(session, wispState, customTool)
+    ? classifyWispUnattendedRead(toolName, input)
+    : null;
+  if (tier !== 2) return read?.kind === 'security_event_query';
+  if (session.approvalMode === 'auto_approve' || check.readOnly === true) return true;
+  if (customTool) return false;
+  if (TIER2_NOTE_WRITE_TOOLS.has(toolName)) return noteWriteFitsContentBounds(input);
+  if (read) return true;
+  switch (wispState ? WISP_SELF_STATE_TOOLS.get(toolName) : undefined) {
+    case 'adds_row':
+    case 'own_thread':
+    case 'own_check_in':
+      return true;
+    case 'own_memory':
+      return input.ownerKind === 'user';
+    default:
+      return false;
+  }
 }
 
 /**
@@ -2799,6 +2856,36 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`
         : namedCardDescription;
 
+      // #11990 W01: why this card asks, for both cards below. It explains a card
+      // already decided on, so a failure here costs the line and nothing else.
+      // `cardInput` is the input the card shows (server-pinned for some calls).
+      const cardAskReason = (cardInput: Record<string, unknown>): { askReason?: AiApprovalAskReason } => {
+        try {
+          const customTool = Boolean(tenant || flowTool);
+          const askReason = approvalAskReason({
+            toolName,
+            input: cardInput,
+            tier: guardrailCheck.tier,
+            approvalScope: guardrailCheck.approvalScope,
+            customTool,
+            readOnly: guardrailCheck.readOnly === true,
+            standingConflict: standingConflict !== null,
+            pause: !session.isPaused ? 'none' : session.pauseStateUnknown ? 'unknown' : 'paused',
+            skipsCardUnpaused: session.isPaused
+              && skipsCardUnlessPaused(session, toolName, input, guardrailCheck, wispCall.current, customTool),
+            outsidePlan: planInFlight && !matchPlanStep(session, toolName, input).matches,
+            deviceCount: deviceList?.total
+              ?? targetDeviceCount(toolName, cardInput, registeredAiTools.get(toolName)?.deviceArgs ?? []),
+            runAs: scriptRunContext?.effectiveRunAs ?? null,
+          });
+          return askReason ? { askReason } : {};
+        } catch (err) {
+          captureException(err instanceof Error ? err : new Error(String(err)));
+          console.error('[AI-SDK] Failed to work out why an approval asks:', toolName, err);
+          return {};
+        }
+      };
+
       if (guardrailCheck.tier >= 3) {
         // Hoisted above the try below (unlike `intent`, which stays
         // block-scoped inside it): several statements after the
@@ -3004,6 +3091,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             ...(ticketContext ? { ticketContext } : {}),
             ...(deviceList ? { deviceList } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
+            ...cardAskReason(pinnedCard ? pinnedCard.input : input as Record<string, unknown>),
             intentBacked: true,
             // #10416: the requester can decide only an intent that fanned a
             // row out to them; otherwise someone else must (four-eyes).
@@ -3786,6 +3874,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             scriptRunContext,
             ...(scriptProposal ? { scriptProposal } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
+            ...cardAskReason(input as Record<string, unknown>),
             pushedToPhone,
             waitingOn: 'you',
           });
