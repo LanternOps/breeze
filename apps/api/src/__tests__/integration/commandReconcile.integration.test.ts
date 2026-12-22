@@ -153,6 +153,7 @@ describe('which commands are asked about', () => {
     ['a type that is left alone', (id: string) => update(id, { type: 'script' })],
     ['one the previous organization queued', async (id: string) => update(id, { submittedOrgId: (await seedDevice()).orgId })],
     ['one with less than a minute left', (id: string) => age(id, 29 * 60_000 - 60_000 + 1_000)],
+    ['one past its delivery deadline', (id: string) => update(id, { deliverBy: new Date(Date.now() - 1_000) })],
     ['a patch job\'s restart', (id: string) => update(id, { type: 'schedule_reboot', payload: { patchJobId: randomUUID() } })],
   ])('%s is not', async (_name, change) => {
     expect(await askedAfter(change)).toBe(false);
@@ -428,6 +429,19 @@ describe('a lost heartbeat response, with the socket still up', () => {
     expect(socket.requests()).toHaveLength(1);
   });
 
+  it('no ask goes out while the agent has no lease here: its answer could not count, and would cost the command', async () => {
+    await lostCommand(device, session);
+    const socket = await connect();
+    const lease = (await getTestRedis().get(`agent-presence:${device.agentId}`))!;
+    await getTestRedis().del(`agent-presence:${device.agentId}`);
+    await socket.hello();
+    await settle();
+    expect(socket.requests()).toEqual([]);
+    await getTestRedis().set(`agent-presence:${device.agentId}`, lease);
+    await sweepReconcileConnections();
+    expect(socket.requests()).toEqual([]); // it was sent a minute ago
+  });
+
   it('one that reports progress is not', async () => {
     const socket = await connect();
     await socket.hello();
@@ -475,5 +489,17 @@ describe('the budget for asks', () => {
     expect(budget.tryTake('one-more')).toBe(false); // the burst of 50 is used up
     now += 1_000;
     expect(Array.from({ length: 30 }, (_, i) => budget.tryTake(`later-${i}`)).filter(Boolean)).toHaveLength(20);
+    now += 3_600_000;
+    expect(budget.tryTake('flapping')).toBe(true);
+    expect(budget.size).toBe(1); // nothing is kept about agents that were left alone for a while
+  });
+
+  it('an ask that the process has no room for does not count against the agent', () => {
+    let now = 0;
+    const budget = new AskBudget(() => now);
+    for (let i = 0; i < 50; i += 1) budget.tryTake(`agent-${i}`);
+    for (let i = 0; i < 100; i += 1) expect(budget.tryTake('unlucky')).toBe(false);
+    now += 1_000;
+    expect(Array.from({ length: 5 }, () => budget.tryTake('unlucky'))).toEqual([true, true, true, true, true]);
   });
 });

@@ -165,7 +165,8 @@ export class AgentReconcile {
     if (rows.length === 0) return;
 
     // Judged before the ask, not only after it: saying "never accepted" makes the
-    // agent give the command up, so an answer that would not be believed costs it.
+    // agent give the command up, so an answer that would not count costs it.
+    if ((await verifyOneShotLease(connectionLease(socket))) !== 'holds') return;
     const evidence = await readDeliveryEvidence(socket.agentId, socket.sessionId!, rows.map(({ id }) => id));
     const ask: ReconcileRow[] = [];
     let inFlightMs = 0;

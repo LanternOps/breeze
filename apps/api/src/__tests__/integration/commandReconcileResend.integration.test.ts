@@ -365,6 +365,19 @@ describe('something else happens to the command before it is sent again', () => 
     expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
   });
 
+  it('its delivery deadline passed: nothing is sent', async () => {
+    const id = await lostCommand(device, session);
+    const deliverBy = new Date(Date.now() + 1_500);
+    await setStatus(id, { deliverBy });
+    const socket = await connect();
+    await socket.hello();
+    const request = await socket.request();
+    await settle(deliverBy.getTime() - Date.now() + 10);
+    await socket.answer(request, 'never_accepted');
+    expect(socket.commands()).toEqual([]);
+    expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
+  });
+
   it('a newer connection took the agent over: written to neither', async () => {
     let newer!: AgentSocket;
     const { id, socket } = await beforeTheWrite(async () => { newer = await connect(); });
@@ -481,7 +494,7 @@ describe('two at once', () => {
       connectionToken: lease.connectionToken, epoch: () => lease.epoch,
     };
     const outcomes = await Promise.all([1, 2, 3].map(() =>
-      resendOnce({ id, type: 'refresh_inventory', executedAt: executedAt! }, connection, { requestId: randomUUID(), storeId: STORE })));
+      resendOnce({ id, type: 'refresh_inventory', executedAt: executedAt!, deliverBy: null }, connection, { requestId: randomUUID(), storeId: STORE })));
     expect(outcomes.filter((outcome) => outcome === 'resent')).toHaveLength(1);
     expect(socket.commands()).toHaveLength(1);
   });

@@ -61,23 +61,28 @@ export class AskBudget {
     this.all = new TokenBucket(RECONCILE_ASKS_PER_SECOND, RECONCILE_ASK_BURST, now);
   }
 
-  /** Whether the agent may be asked now. The agent's own limit comes first, so a refused agent takes nothing from the rest. */
+  /** Whether the agent may be asked now. A refusal takes nothing, neither from the agent nor from the rest. */
   tryTake(agentId: string): boolean {
-    let own = this.agents.get(agentId);
-    if (!own) {
-      this.prune();
-      this.agents.set(agentId, own = new TokenBucket(AGENT_ASKS_PER_SECOND, RECONCILE_ASKS_PER_AGENT, this.now));
-    }
-    return own.tryTake() && this.all.tryTake();
+    const own = this.agents.get(agentId) ?? new TokenBucket(AGENT_ASKS_PER_SECOND, RECONCILE_ASKS_PER_AGENT, this.now);
+    if (own.waitMs() > 0 || this.all.waitMs() > 0) return false;
+    own.tryTake();
+    this.all.tryTake();
+    this.agents.delete(agentId);
+    this.agents.set(agentId, own); // last, so the first are those not asked for longest
+    this.forgetIdle();
+    return true;
   }
 
-  /** A full bucket says the same as none. Only the oldest are looked at, so this stays cheap on every connect. */
-  private prune(): void {
-    let looked = 0;
+  /** A full bucket says the same as none. */
+  private forgetIdle(): void {
     for (const [agentId, bucket] of this.agents) {
-      if (bucket.full) this.agents.delete(agentId);
-      if (++looked >= 4) return;
+      if (!bucket.full) return;
+      this.agents.delete(agentId);
     }
+  }
+
+  get size(): number {
+    return this.agents.size;
   }
 }
 

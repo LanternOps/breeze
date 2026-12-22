@@ -50,6 +50,8 @@ export interface ReconcileRow {
   readonly type: string;
   /** The claim this is about. A row that was claimed again since is another case. */
   readonly executedAt: Date;
+  /** The time by which it was to be delivered, if it has one. A second delivery keeps to it. */
+  readonly deliverBy: Date | null;
 }
 
 const ASKED_TYPES = Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY)
@@ -81,7 +83,7 @@ export async function selectReconcileRows(
   if (connections.length === 0) return new Map();
   const byDevice = new Map(connections.map((connection) => [connection.deviceId, connection]));
   const open = db
-    .select({ id: deviceCommands.id, type: deviceCommands.type, executedAt: deviceCommands.executedAt })
+    .select({ id: deviceCommands.id, type: deviceCommands.type, executedAt: deviceCommands.executedAt, deliverBy: deviceCommands.deliverBy })
     .from(deviceCommands)
     .where(and(
       eq(deviceCommands.deviceId, devices.id),
@@ -110,17 +112,18 @@ export async function selectReconcileRows(
       id: open.id,
       type: open.type,
       executedAt: open.executedAt,
+      deliverBy: open.deliverBy,
     })
     .from(devices)
     .innerJoinLateral(open, sql`true`)
     .where(inArray(devices.id, [...byDevice.keys()])), 'commandReconcile.select'));
 
   const found = new Map<string, ReconcileRow[]>();
-  for (const { deviceId, agentId, orgId, installIncarnation, id, type, executedAt } of rows) {
+  for (const { deviceId, agentId, orgId, installIncarnation, id, type, executedAt, deliverBy } of rows) {
     const connection = byDevice.get(deviceId)!;
     if (agentId !== connection.agentId || orgId !== connection.orgId || installIncarnation !== connection.installIncarnation) continue;
     const own = found.get(deviceId) ?? [];
-    own.push({ id, type, executedAt: executedAt! });
+    own.push({ id, type, executedAt: executedAt!, deliverBy });
     found.set(deviceId, own);
   }
   return found;
@@ -169,11 +172,15 @@ export function beliefInNeverAccepted(
 
 const RESEND_MIN_REMAINING_MS = 60_000;
 
-/** Whether a late run still has a fair part of the command's own time: a minute, or a tenth of it. */
-export function hasTimeForResend(type: string, payload: unknown, executedAt: Date, nowMs: number = Date.now()): boolean {
+/**
+ * Whether it may still be delivered, with a fair part of the command's own time
+ * left to run: a minute, or a tenth of it.
+ */
+export function hasTimeForResend(row: ReconcileRow, payload: unknown, nowMs: number = Date.now()): boolean {
+  if (row.deliverBy !== null && row.deliverBy.getTime() <= nowMs) return false;
   const fields = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
-  const timeoutMs = getCommandTimeoutMs(type, fields);
-  return executedAt.getTime() + timeoutMs - nowMs >= Math.max(RESEND_MIN_REMAINING_MS, timeoutMs / 10);
+  const timeoutMs = getCommandTimeoutMs(row.type, fields);
+  return row.executedAt.getTime() + timeoutMs - nowMs >= Math.max(RESEND_MIN_REMAINING_MS, timeoutMs / 10);
 }
 
 /**
@@ -182,7 +189,7 @@ export function hasTimeForResend(type: string, payload: unknown, executedAt: Dat
  * later ask gets no usable answer. So nothing is asked that could not be acted on.
  */
 export function worthAsking(row: ReconcileRow, nowMs: number = Date.now()): boolean {
-  return reconcilePolicyFor(row.type) === 'fail_fast' || hasTimeForResend(row.type, null, row.executedAt, nowMs);
+  return reconcilePolicyFor(row.type) === 'fail_fast' || hasTimeForResend(row, null, nowMs);
 }
 
 /** The row as the agent was asked about it, still owned by the install and organization that answered. */
@@ -223,7 +230,7 @@ function notSuperseded(types: readonly string[]): SQL {
  * timed out, claimed again or replaced by a newer command.
  */
 async function takeRedelivery(row: ReconcileRow, connection: ReconcileConnection, payload: unknown): Promise<boolean> {
-  if (!hasTimeForResend(row.type, payload, row.executedAt)) return false;
+  if (!hasTimeForResend(row, payload)) return false;
   const superseding = typesSupersedingRedelivery(row.type);
   const taken = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
     .update(deviceCommands)
