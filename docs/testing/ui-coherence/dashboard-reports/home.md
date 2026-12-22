@@ -2,7 +2,7 @@
 
 - Component: `components/dashboard/DashboardPage.tsx`. Type: Overview.
 - Marked in code at `d841adae485b0ac2cbb1b9b1ea3a5078aa800416`, 2026-12-22. In the app: not run.
-- Not looked at: what each role sees; the order in which the server sends offline devices, of which the card reads 25 and shows 5; `components/dashboard/DashboardCustomizer.tsx`, which nothing mounts.
+- Not looked at: what each role sees; `components/dashboard/DashboardCustomizer.tsx`, which nothing mounts.
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|
@@ -47,42 +47,49 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: "Critical and high" and "Medium", or one tile for each severity. Filed: . Fixed: .
 
-### F3. Clicking an alert opens its device, not the alert.
+### F3. Clicking an alert opens what it is about, or nothing, but never the alert.
 - Rule: 2. Mark: Partial.
-- Evidence: `components/dashboard/AlertsFeed.tsx:233-238`; the title is plain text (`:203`), verified in code.
+- Evidence: `components/dashboard/AlertsFeed.tsx:233-238`, with `components/alerts/AlertSubjectChip.tsx:19-26`; the title is plain text (`components/dashboard/AlertsFeed.tsx:203`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: make the title an `EntityLink` to the alert and let the row open it. Filed: . Fixed: .
 
-### F4. The alert card shows six alerts and does not say that there are more; its two counts leave acknowledged alerts out, while its rows include them.
+### F4. The offline devices never show their display name or since when they are offline, and are not in order of time.
+- Rule: 4. Mark: Partial.
+- Evidence: the card reads `name`, `lastSeen` and `lastHeartbeat` (`components/dashboard/FleetStatusCard.tsx:55-61`, `:107`, `:116`), and the server sends `displayName` and `lastSeenAt` (`apps/api/src/routes/devices/core.ts:1340-1370`). The alerts show the hostname only, too (`components/dashboard/AlertsFeed.tsx:211`), verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: read the names the server sends, and use `DeviceCell`. Filed: . Fixed: .
+
+### F5. The alert card shows six alerts and does not say that there are more; its two counts leave acknowledged alerts out, while its rows include them.
 - Rule: 5. Mark: Partial.
 - Evidence: six rows, active and acknowledged (`components/dashboard/DashboardPage.tsx:89-93`); the counts are `components/dashboard/AlertsFeed.tsx:50-51`, of active alerts only (`components/dashboard/dashboardLinks.ts:90-91`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: "6 of 41" beside View all, over one set. Filed: . Fixed: .
 
-### F5. Three numbers open no list: devices at risk, devices with a known exploited vulnerability, and pending patches without a rating.
+### F6. Four numbers open no list: devices at risk, devices with a known exploited vulnerability, pending patches without a rating, and container images not checked.
 - Rule: 5. Mark: Partial.
-- Evidence: `components/dashboard/dashboardLinks.ts:224-228`, `:293-296` and `:335-338`, each with the reason that no list has that filter, verified in code.
+- Evidence: `components/dashboard/dashboardLinks.ts:224-228`, `:293-296`, `:297-300` and `:335-338`, each with the reason that no list has it, verified in code.
 - Cost: B. Size: M.
 - Belongs to: F1.
-- Fix: those three filters in the lists they count. Filed: . Fixed: .
+- Fix: the first three as filters in the lists they count; the images have no list yet. Filed: . Fixed: .
 
-### F6. An alert or an offline device on the dashboard has no actions; the technician opens it first.
+### F7. An alert or an offline device on the dashboard has no actions; the technician opens it first.
 - Rule: 3. Mark: Partial.
 - Evidence: `components/dashboard/AlertsFeed.tsx:234-242`, `components/dashboard/FleetStatusCard.tsx:108-124`, verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: the row menu of the alert list and of the device list. Filed: . Fixed: .
 
-### F7. Recent activity leaves some kinds of action out and does not say so.
+### F8. Recent activity leaves some kinds of action out and does not say so.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/dashboard/DashboardPage.tsx:47-49`; no text in `components/dashboard/RecentActivity.tsx:41-50` tells it, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: one line under the title. Filed: . Fixed: .
 
-### F8. "Updated just now" follows the device numbers only.
+### F9. "Updated just now" follows the device numbers only.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/dashboard/DashboardPage.tsx:152-155`; a separate mark does tell that another card could not be read again (`:190` and `:202-206`), verified in code.
 - Cost: C. Size: S.

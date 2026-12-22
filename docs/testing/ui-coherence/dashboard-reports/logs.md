@@ -42,9 +42,9 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: no count and no empty text while there is an error, and Retry beside it. Filed: . Fixed: .
 
-### F2. The total is an estimate and is shown as an exact number.
+### F2. The total is often an estimate and is shown as an exact number.
 - Rule: 15. Mark: Partial.
-- Evidence: the page asks for an estimate (`components/logs/LogSearch.tsx:143`); the server counts a part of the time range and multiplies (`apps/api/src/services/logSearch.ts:497-519`) and says so in its answer (`:424`), which the page does not read, verified in code.
+- Evidence: the page asks for an estimate (`components/logs/LogSearch.tsx:143`); the server counts a part of the time range and multiplies (`apps/api/src/services/logSearch.ts:497-519`) and says so in its answer (`:522-534`), which the page does not read. It is exact on the last page and for a short range, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: "about 12,000" when the answer says estimated. Filed: . Fixed: .
@@ -63,7 +63,7 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: save "last 24 hours" as such; the server needs a relative range. Filed: . Fixed: .
 
-### F5. Saving a search gives no message.
+### F5. Saving a search gives no message when it works.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/logs/LogSearch.tsx:187-228`; the request does not go through `runAction`, verified in code.
 - Cost: B. Size: S.
@@ -91,12 +91,12 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: F1.
 - Fix: the shared filter bar. Filed: . Fixed: .
 
-### F9. Each typed letter empties the list and starts a new search, so the Search button has no use.
+### F9. Each typed letter empties the list and starts a new search, so the Search button only repeats it.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/logs/LogSearch.tsx:174-179` with `:114-119`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: search on the button and on Enter. Filed: . Fixed: .
+- Fix: search on the button and on Enter only. Filed: . Fixed: .
 
 ### F10. The name of a saved search is asked in a browser window.
 - Rule: 14. Mark: Partial.

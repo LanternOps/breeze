@@ -33,7 +33,7 @@
 
 Described in the [area page](README.md#shared-faults).
 
-- SF1 (rule 15), no access reads the same as a server fault, and some load errors have no Retry. Here: `components/devices/time/FleetTimeSyncReport.tsx:79-83` and `:316-327`; Retry is there, no access is not told apart. The error of the site choice (`:249-253`) has none.
+- SF1 (rule 15), no access reads the same as a server fault, and some load errors have no Retry. Here: `components/devices/time/FleetTimeSyncReport.tsx:79-83` and `:316-327`; Retry is there, no access is not told apart. The error of the site choice (`:249-253`) has no button of its own and points to Refresh.
 - SF4 (rule 2), names of organizations, sites, devices, users or reports are plain text. Here: organization and site (`components/devices/time/DomainGroupView.tsx:47-52`, `:135`); the device is a link.
 - SF5 (rule 13), the page header is written by hand instead of `PageHeader`. Here: `components/devices/time/FleetTimeSyncReport.tsx:154-159`.
 
@@ -67,21 +67,21 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: send the display name and use `DeviceCell`. Filed: . Fixed: .
 
-### F5. This is the device list with four more columns and three filters, as a page of its own.
+### F5. This is the device list with five more columns and three filters, as a page of its own.
 - Rule: 7. Mark: Partial.
 - Evidence: `components/devices/time/DomainGroupView.tsx:17-25`, `components/devices/time/FleetTimeSyncReport.tsx:178-204`, verified in code.
 - Cost: C. Size: L.
 - Belongs to: needs a spec.
 - Fix: decide whether the time columns and filters belong to the Devices list; the domain view is the part that is not a device list. Filed: . Fixed: .
 
-### F6. Disabled controls give no reason: the organization choice, both commands and the history export.
+### F6. Disabled controls give no reason: the organization choice and both commands.
 - Rule: 9. Mark: Partial.
-- Evidence: `components/devices/time/FleetTimeSyncReport.tsx:210`, `:288`; `components/devices/time/TimeSyncActions.tsx:157` and `:166`, verified in code.
+- Evidence: `components/devices/time/FleetTimeSyncReport.tsx:210`; `components/devices/time/TimeSyncActions.tsx:157` and `:166`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: say why in the title. Filed: . Fixed: .
 
-### F7. The organization can be chosen in the page as well as in the header, with two different results for the rest of Breeze.
+### F7. The organization can be chosen in two places: the choice in the page changes this page only, the one in the header changes every page.
 - Rule: 10. Mark: Partial.
 - Evidence: `components/devices/time/FleetTimeSyncReport.tsx:205-223`; the choice in the page is kept only in its own address (`components/devices/time/fleetState.ts:47-48`), verified in code.
 - Cost: C. Size: S.

@@ -41,9 +41,9 @@ Described in the [area page](README.md#shared-faults).
 
 ## Findings
 
-### F1. When a read fails, the tiles show 0 devices, 0 sessions and 0.00% online in red, as if measured.
+### F1. When the metrics cannot be read, the tiles show 0 sessions and 0.00% online as if measured; when the summary fails too, also 0 devices.
 - Rule: 15. Mark: Partial.
-- Evidence: a failed read is stored as zeros (`components/analytics/AnalyticsPage.tsx:638-641` and `:649-652`, summed at `:775-796`) and drawn like any other number (`:834-871`); only the alert tile shows a dash (`:875`). An error line above names the failed source, verified in code.
+- Evidence: a failed read is stored as zeros (`components/analytics/AnalyticsPage.tsx:638-641` and `:649-652`, summed at `:775-796`) and drawn like any other number (`:834-871`), with the icon of the first tile in red (`:840`); only the alert tile shows a dash (`:875`). An error line above names the failed source, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: keep the figure empty when its read failed and draw the dash the alert tile has. Filed: . Fixed: .
@@ -97,7 +97,28 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: name it for what it reads, and offer the outgoing rate. Filed: . Fixed: .
 
-### F9. The tabs are written by hand.
+### F9. The query builder leaves offline devices out and says so only for a fleet of a hundred online devices or more.
+- Rule: 15. Mark: Partial.
+- Evidence: it asks for online devices (`components/analytics/AnalyticsPage.tsx:751`); the note that tells it is drawn only at the limit (`:1308-1312`), verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: show the note always. Filed: . Fixed: .
+
+### F10. In a chart of the query builder, a time without a value is drawn as 0.
+- Rule: 15. Mark: Partial.
+- Evidence: the server can send a point without a value (`apps/api/src/routes/analytics.ts:561`), and the page makes it 0 (`components/analytics/AnalyticsPage.tsx:907`, with `:115`), verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: keep the gap in the line. Filed: . Fixed: .
+
+### F11. "Offline" counts devices in maintenance here, and does not on the dashboard.
+- Rule: 4. Mark: Partial.
+- Evidence: `apps/api/src/routes/analytics.ts:1959` against `components/dashboard/FleetStatusCard.tsx:53`, verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: one rule for both pages. Filed: . Fixed: .
+
+### F12. The tabs are written by hand.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/analytics/AnalyticsPage.tsx:1138-1158`, verified in code.
 - Cost: C. Size: S.

@@ -34,12 +34,12 @@ Described in the [area page](README.md#shared-faults).
 
 ## Findings
 
-### F1. In every category but remote management, the words are wrong: a device with no antivirus or no backup detected counts as "Breeze-only (verified clean)", and one that has it as "Competing product detected" and "running both (mid-migration)".
+### F1. The words of a move from another management tool are used for every category: with no antivirus detected a device counts as "Breeze-only (verified clean)", and with one as "Competing product detected".
 - Rule: 15. Mark: Partial.
 - Evidence: the same words are used for all eleven categories (`components/devices/FleetPostureReport.tsx:67-79`, `:312-319`, `:400-412`; `locales/en/devices.json:3984` and `:3998-4001`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: those words only for remote management; "detected" and "none detected" for the rest. Filed: . Fixed: .
+- Fix: those words only where Breeze does the same job; "detected" and "none detected" for the rest. Filed: . Fixed: .
 
 ### F2. "Orphaned remote-access agents" lists every ScreenConnect and Splashtop found, without checking that the tool that brought it is gone.
 - Rule: 15. Mark: Partial.

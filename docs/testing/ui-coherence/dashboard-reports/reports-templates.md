@@ -86,7 +86,7 @@ The builder form is marked once, on [`/reports/builder`](reports-builder.md). Th
 ### F7. Only the 50 saved reports changed last are shown, and the page does not say so.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/reports/ReportTemplates.tsx:802-810` reads no total; the server sends 50 and the total (`apps/api/src/routes/reports/core.ts:528-539`), verified in code.
-- Cost: B. Size: S.
+- Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: say how many there are, with a way to the rest. Filed: . Fixed: .
 

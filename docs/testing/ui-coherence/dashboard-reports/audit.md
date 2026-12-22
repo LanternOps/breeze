@@ -83,7 +83,7 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: keep the header and the old lines while the new ones load. Filed: . Fixed: .
 
-### F8. With a filter that matches nothing the page says "No audit logs found.", as for an empty trail, and offers no way to clear it.
+### F8. With a filter that matches nothing the page says "No audit logs found.", the same words as for an empty trail.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/audit/AuditLogViewer.tsx:391-396`, verified in code.
 - Cost: C. Size: S.

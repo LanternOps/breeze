@@ -42,7 +42,7 @@ Described in the [area page](README.md#shared-faults).
 
 ### F2. Every organization is shown as "Needs attention", whatever its state, because the server sends no health.
 - Rule: 15. Mark: Partial.
-- Evidence: the answer has no health field (`apps/api/src/routes/partner.ts:293-306`), and the page then takes "warning" (`components/partner/PartnerDashboard.tsx:185-199`); the filters "Healthy" and "At risk" are always empty and the default sorting by health does nothing (`:371-386`), verified in code.
+- Evidence: the answer has no health field (`apps/api/src/routes/partner.ts:293-306`), and the page then takes "warning" (`components/partner/PartnerDashboard.tsx:185-199`); the filters "Healthy" and "At risk" are always empty and the default sorting by health does nothing (`:371-386`). The card says "Health score unavailable" beside it (`:547`), verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
 - Fix: remove health from the page until the server has a rule for it. Filed: . Fixed: .
@@ -117,7 +117,14 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: `EmptyState` for the empty case. Filed: . Fixed: .
 
-### F13. A score of 1 out of 100 is shown as 100%.
+### F13. A device is named by its hostname only, also when it has a display name.
+- Rule: 4. Mark: Partial.
+- Evidence: `apps/api/src/routes/partner.ts:200-206` and `:278`, verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: send the display name and use `DeviceCell`. Filed: . Fixed: .
+
+### F14. A score of 1 out of 100 is shown as 100%.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/partner/PartnerDashboard.tsx:151-156`, verified in code.
 - Cost: C. Size: S.

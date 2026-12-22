@@ -38,7 +38,7 @@ The builder form is marked once, on [`/reports/builder`](reports-builder.md). Th
 
 ## Findings
 
-### F1. The message "saved" comes before the list of organizations is saved, which can still fail.
+### F1. When the organizations were changed, the message "saved" comes before they are saved, which can still fail.
 - Rule: 9. Mark: Partial.
 - Evidence: the first request shows it (`components/reports/ReportBuilder.tsx:1553-1557`), the second one follows (`:1560-1562`); then the page shows both "saved" and an error, verified in code.
 - Cost: B. Size: S.
