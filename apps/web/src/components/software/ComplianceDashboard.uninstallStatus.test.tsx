@@ -15,6 +15,7 @@ vi.mock('../../stores/orgStore', () => {
 });
 
 import ComplianceDashboard from './ComplianceDashboard';
+import { LONG_NO_SILENT_UNINSTALLER_REASON } from './removal/longReason.fixture';
 import { fetchWithAuth } from '../../stores/auth';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -82,6 +83,14 @@ describe('ComplianceDashboard: the reason beside a failed or given-up uninstall'
     const reason = screen.getByTestId('remediation-reason-d1');
     expect(reason).toHaveTextContent('No silent uninstaller: remove it by hand or with a script');
     expect(reason).toHaveAttribute('title', NO_SILENT);
+  });
+
+  it('gives the reason of a real agent its hint although the package manager\'s output comes first (#14839)', async () => {
+    serveViolations([{ type: 'unauthorized' }], { remediationStatus: 'failed', lastRemediationError: LONG_NO_SILENT_UNINSTALLER_REASON });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByText('host-1')).toBeInTheDocument());
+
+    expect(screen.getByTestId('remediation-reason-d1')).toHaveTextContent('No silent uninstaller: remove it by hand or with a script');
   });
 
   it('shows an unrecognized reason as stored, truncated, the full text on hover and reachable by focus', async () => {

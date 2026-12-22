@@ -47,7 +47,7 @@
  * the next reaper cycle rather than left open.
  */
 import { sql } from 'drizzle-orm';
-import type { SoftwareRemovalTargetStatus } from '@breeze/shared';
+import { shortenSoftwareRemovalReason, type SoftwareRemovalTargetStatus } from '@breeze/shared';
 import { db, withDbTransaction } from '../../db';
 import { redactOptionalSecretText } from '../secretRedaction';
 import { captureException } from '../sentry';
@@ -55,7 +55,7 @@ import { captureException } from '../sentry';
 /** The reason on an open target whose device left the run's organization. */
 export const REMOVAL_TARGET_DEVICE_LEFT_REASON = 'The device is no longer in this organization';
 
-/** The stored agent reason is cut to this many characters. */
+/** The stored agent reason is cut to this many characters (shortenSoftwareRemovalReason: it keeps the hint). */
 export const REMOVAL_RESULT_SUMMARY_MAX = 500;
 
 /**
@@ -113,8 +113,7 @@ function commandReason(result: unknown): string | null {
 function joinReasons(reasons: Array<string | null>): string | null {
   const distinct = Array.from(new Set(reasons.filter((r): r is string => !!r)));
   if (distinct.length === 0) return null;
-  const joined = distinct.join('; ');
-  return joined.length > REMOVAL_RESULT_SUMMARY_MAX ? `${joined.slice(0, REMOVAL_RESULT_SUMMARY_MAX - 1)}…` : joined;
+  return shortenSoftwareRemovalReason(distinct.join('; '), REMOVAL_RESULT_SUMMARY_MAX);
 }
 
 type CommandOutcome = 'queued' | 'running' | 'completed' | 'failed' | 'expired' | 'cancelled';

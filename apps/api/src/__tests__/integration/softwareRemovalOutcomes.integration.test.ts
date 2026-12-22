@@ -194,6 +194,25 @@ describe('results settle targets (Task 1)', () => {
     expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 0, devicesFailed: 1 });
   });
 
+  it('a failure whose reason is longer than the stored one keeps the agent\'s conclusion (#14839)', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    await markSent([command!.id]);
+    const attempt = String.raw`C:\Program Files\WindowsApps\winget.exe [uninstall --name Lab Stuck Tool --silent]: exit status 0x8a150030 (Uninstall failed with exit code: 1); `;
+
+    await sendWsResult(f, f.one, command!.id, {
+      status: 'failed',
+      exitCode: 1,
+      error: `failed to uninstall "Lab Stuck Tool": ${attempt.repeat(5)}registry fallback: declares no QuietUninstallString; refusing to guess silent switches`,
+    });
+
+    const settled = await target(runId, f.one);
+    expect(settled.status).toBe('failed');
+    expect(settled.resultSummary!.length).toBeLessThanOrEqual(500);
+    expect(settled.resultSummary).toMatch(/^failed to uninstall "Lab Stuck Tool"/);
+    expect(settled.resultSummary).toMatch(/refusing to guess silent switches$/);
+  });
+
   it('a repeated result never double-counts', async () => {
     const runId = await remove(f, [f.one, f.other]);
     const [command] = await commandsOf(runId, f.one);
