@@ -35,12 +35,12 @@ Shared faults (see [the area README](README.md#shared-faults)): SF2 (rule 3), SF
 
 ### F1. When the supply history is too long to read, every run-out estimate disappears, "Runs out in 14 days" reads 0, and the page says only that the list of printers is cut, which it is not.
 - Rule: 15. Mark: Partial.
-- Evidence: `apps/api/src/services/networkPrinterFleet.ts:332` and `:390`; the card counts from the estimates (`:449-451`); one flag stands for both cuts (`:454`); the page: `components/monitoring/printers/PrintersPage.tsx:457-461`; the empty cell says "Needs at least 7 days of readings" (`components/monitoring/printers/PrinterSuppliesTable.tsx:150-151`), verified in code.
+- Evidence: `apps/api/src/services/networkPrinterFleet.ts:332` and `:390`; the card counts from the estimates (`:449-451`); one flag stands for both cuts (`:454`); the page: `components/monitoring/printers/PrintersPage.tsx:457-461`; the export is marked as cut too (`:210-212`); the empty cell says "Needs at least 7 days of readings" (`components/monitoring/printers/PrinterSuppliesTable.tsx:150-151`), verified in code.
 - Cost: A. Size: M.
 - Fix: A flag of its own, and `PartialFailureNotice` that says the estimates are missing. Filed: . Fixed: .
 - Belongs to: S1.
 
-### F2. On the Usage tab the summary cards can be pressed, and nothing on the screen changes.
+### F2. On the Usage tab a pressed summary card is highlighted, and nothing in the report changes.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/monitoring/printers/PrintersPage.tsx:454-456` sets a filter that only the Supplies rows use (`:178-181`); the Usage content does not read it (`:412-432`), verified in code.
 - Cost: B. Size: S.
@@ -61,7 +61,7 @@ Shared faults (see [the area README](README.md#shared-faults)): SF2 (rule 3), SF
 - Fix: The same search and site filter on both tabs. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F5. For a printer that stopped reporting, the lowest level and the run-out estimate look current; only the bars are dimmed.
+### F5. For a printer that stopped reporting, the lowest level and the run-out estimate are drawn as current; the state cell says it stopped, and the bars are dimmed.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/monitoring/printers/PrinterSuppliesTable.tsx:110` dims the bars; `:122-126` and `:132-148` do not look at the state, verified in code.
 - Cost: B. Size: S.
@@ -75,7 +75,14 @@ Shared faults (see [the area README](README.md#shared-faults)): SF2 (rule 3), SF
 - Fix: Another text when an organization is chosen. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F7. A user without access gets a sentence in a red box, not the shared page for it.
+### F7. A usage report over too long a period says only that it could not be loaded, with a Try again that cannot help; the API says to narrow it.
+- Rule: 15. Mark: Partial.
+- Evidence: `apps/api/src/routes/monitoringPrinters.ts:152-153`; `components/monitoring/printers/PrintersPage.tsx:156` drops the reason, drawn at `:416-426`, verified in code.
+- Cost: B. Size: S.
+- Fix: Show the reason, with a button to a shorter period. Filed: . Fixed: .
+- Belongs to: this area.
+
+### F8. A user without access gets a sentence in a red box, not the shared page for it.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/monitoring/printers/PrintersPage.tsx:443-452`, `:416-426`, verified in code.
 - Cost: C. Size: S.

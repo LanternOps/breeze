@@ -34,16 +34,16 @@ Shared faults (see [the area README](README.md#shared-faults)): SF3 (rule 2), SF
 
 ## Findings
 
-### F1. The Overview says "Nothing is being monitored yet" and offers to set up monitoring when the monitoring data could not be read, and while it is still loading.
+### F1. For an asset with SNMP on, the Overview says "Nothing is being monitored yet" and offers to set up monitoring when the monitoring data could not be read, and while it is still loading.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/devices/NetworkDeviceDetailPage.tsx:60` takes neither `error` nor `loading` from the hook; a failed read sets the data to null (`components/devices/networkDevice/useAssetMonitoring.ts:86-94`), null picks the empty card (`components/devices/networkDevice/health/index.ts:30`), and the card has only that text (`components/devices/networkDevice/health/EmptyHealth.tsx:27-32`), verified in code.
+- Evidence: `components/devices/NetworkDeviceDetailPage.tsx:60` takes neither `error` nor `loading` from the hook; a failed read sets the data to null (`components/devices/networkDevice/useAssetMonitoring.ts:86-94`), null picks the empty card (`components/devices/networkDevice/health/index.ts:30`), and the card has only that text, or "No SNMP health data" when a network check exists (`components/devices/networkDevice/health/EmptyHealth.tsx:27-32`), verified in code.
 - Cost: A. Size: S.
 - Fix: Pass the loading and error states to the card; `ErrorState` with Retry. Filed: . Fixed: .
 - Belongs to: S1.
 
-### F2. After monitoring is set up, paused or switched off in the settings dialog, the page behind it keeps the old monitoring state until it is reloaded.
+### F2. After monitoring is set up or changed in the settings dialog, the health card and the top figures behind it keep the old readings until the page is reloaded.
 - Rule: 9. Mark: Partial.
-- Evidence: a save reads only the asset again (`components/devices/NetworkDeviceDetailPage.tsx:408`); the monitoring reads belong to `:60` and `components/devices/networkDevice/MonitoringTab.tsx:23-24`, verified in code.
+- Evidence: a save reads only the asset again (`components/devices/NetworkDeviceDetailPage.tsx:408`), so the on/off state is new and the readings of `:60` are not. The Monitoring tab has a read of its own (`components/devices/networkDevice/MonitoringTab.tsx:23-24`), new only when the tab is opened again, verified in code.
 - Cost: B. Size: S.
 - Fix: Read monitoring again after a save in that section. Filed: . Fixed: .
 - Belongs to: this area.
@@ -57,9 +57,9 @@ Shared faults (see [the area README](README.md#shared-faults)): SF3 (rule 2), SF
 
 ### F4. An asset that was never scanned for ports says "No open ports were found on the most recent scan" and shows 0.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/discovery/DiscoveredAssetList.tsx:160-161` turns "no value" into an empty list; the column can be empty (`apps/api/src/db/schema/discovery.ts:210`); shown at `components/devices/networkDevice/OpenPortsSection.tsx:62-63` and `components/devices/networkDevice/NetworkDeviceStats.tsx:49`, verified in code.
-- Cost: B. Size: S.
-- Fix: Keep "not scanned" apart from "none found". Filed: . Fixed: .
+- Evidence: `components/discovery/DiscoveredAssetList.tsx:160-161` turns "no value" into an empty list; the column can be empty (`apps/api/src/db/schema/discovery.ts:210`); shown at `components/devices/networkDevice/OpenPortsSection.tsx:62-63` and `components/devices/networkDevice/NetworkDeviceStats.tsx:49`. A scan that found none is stored as "no value" too (`apps/api/src/jobs/discoveryWorker.ts:1528`), so the page cannot tell the two apart, verified in code.
+- Cost: B. Size: M.
+- Fix: Store an empty list when a scan found none, then show "not scanned" for no value. Filed: . Fixed: .
 - Belongs to: S1.
 
 ### F5. For an SNMP value with many rows, the health card shows the first row only and does not say that there are more.
@@ -104,7 +104,7 @@ Shared faults (see [the area README](README.md#shared-faults)): SF3 (rule 2), SF
 - Fix: `useHashState`. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F11. The settings are four sections with a Save each inside one dialog.
+### F11. The settings are four sections, each with its own save or action buttons, inside one dialog.
 - Rule: 14. Mark: Partial.
 - Evidence: `components/devices/networkDevice/settings/NetworkAssetSettingsModal.tsx:56-115`, verified in code.
 - Cost: C. Size: M.
@@ -125,7 +125,14 @@ Shared faults (see [the area README](README.md#shared-faults)): SF3 (rule 2), SF
 - Fix: An action that opens the monitor form for this asset. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F14. Go back on the error page opens the whole Devices list, while the breadcrumb above it opens the network assets.
+### F14. In a site with more than 500 devices, the choice of the device that carries the web session leaves the rest out without saying so.
+- Rule: 13. Mark: Partial.
+- Evidence: `components/devices/networkDevice/useNetworkAsset.ts:161-177` reads one page; the size of a page: `apps/api/src/routes/devices/cursor.ts:39`, verified in code.
+- Cost: C. Size: S.
+- Fix: A device picker that searches on the server. Filed: . Fixed: .
+- Belongs to: this area.
+
+### F15. Go back on the error page opens the whole Devices list, while the breadcrumb above it opens the network assets.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/devices/NetworkDeviceDetailPage.tsx:89-91` and `:139`, verified in code.
 - Cost: C. Size: S.

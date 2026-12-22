@@ -54,14 +54,14 @@ Shared faults (see [the area README](README.md#shared-faults)): SF6 (rule 13).
 - Fix: Put the OneDrive fields in the catalog. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F5. The title and the description of the page are English in every language.
+### F5. The description of the page is English in every language.
 - Rule: 4. Mark: Partial.
-- Evidence: `pages/onedrive.astro:9-12`, verified in code.
+- Evidence: `pages/onedrive.astro:10-12`, verified in code.
 - Cost: C. Size: S.
-- Fix: Translated texts. Filed: . Fixed: .
+- Fix: A translated text. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F6. The filters say "KFM gap" and "KFM protected"; only a column header spells the term out.
+### F6. The filters and a tile say "KFM gap" and "KFM protected"; only a column header spells the term out.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/onedrive/onedriveDeviceList.tsx:243-244`, with the texts under `longTail.onedrive.filters` in `locales/en/common.json`; the column is "Known Folder Move", verified in code.
 - Cost: C. Size: S.

@@ -62,9 +62,9 @@ Shared faults (see [the area README](README.md#shared-faults)): SF1 (rule 15), S
 - Fix: `NoMatchState` with Clear filters. Filed: . Fixed: .
 - Belongs to: S1.
 
-### F5. The "SNMP Warnings" tile leaves out the assets that have no SNMP template, though their row carries a warning and nothing is polled.
+### F5. The "SNMP Warnings" tile leaves out assets that are not polled at all: no SNMP template, or no agent in the site to poll from. Their rows do carry a warning or a failure.
 - Rule: 5. Mark: Partial.
-- Evidence: `components/monitoring/MonitoringAssetsDashboard.tsx:213-216` counts two states; the third is written by the poller (`apps/api/src/jobs/snmpWorker.ts:139`) and drawn as a warning at `components/monitoring/MonitoringAssetsDashboard.tsx:62` and `:72`, verified in code.
+- Evidence: `components/monitoring/MonitoringAssetsDashboard.tsx:213-216` counts two states; the poller writes others (`apps/api/src/jobs/snmpWorker.ts:139` and `:90-93`) and drawn as a warning at `components/monitoring/MonitoringAssetsDashboard.tsx:62` and `:72`, the rest as failing at `:66`, verified in code.
 - Cost: B. Size: S.
 - Fix: Count from the same function as the row badge. Filed: . Fixed: .
 - Belongs to: this area.
