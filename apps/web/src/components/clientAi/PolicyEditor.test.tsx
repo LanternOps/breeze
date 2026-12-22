@@ -153,6 +153,16 @@ describe('PolicyEditor', () => {
     vi.clearAllMocks();
   });
 
+  it('a user taken out and chosen again is no unsaved edit', async () => {
+    mockApi({ ...DEFAULT_POLICY, userAccess: 'selected', selectedUserIds: [USER_1, 'other-user'] });
+    const onDirtyChange = vi.fn();
+    render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(await screen.findByTestId(`ai-office-policy-user-${USER_1}`));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByTestId(`ai-office-policy-user-${USER_1}`));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('saves the exact putPolicySchema payload', async () => {
     mockApi();
     render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
