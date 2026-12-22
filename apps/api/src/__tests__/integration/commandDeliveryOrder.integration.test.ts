@@ -19,6 +19,7 @@ import * as agentWs from '../../routes/agentWs';
 import { COMMAND_DELIVERY_RECORD_WAIT_MS } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
+import { executeCommand } from '../../services/commandQueue';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
@@ -30,7 +31,7 @@ let agentId: string;
 let deviceId: string;
 let installIncarnation: number;
 /** Opens the agent's socket; one that is open already is replaced, as by a reconnect. */
-let connect: (connectionToken: string) => void;
+let connect: (connectionToken: string) => { readyState: number };
 /** What reached the agent, in order: over the socket, then by heartbeat. */
 let received: string[];
 
@@ -45,14 +46,16 @@ beforeEach(async () => {
   installIncarnation = row!.installIncarnation;
   received = [];
   connect = (connectionToken) => {
-    agentWs.registerConnection(agentId, {
+    const socket = {
       readyState: 1,
       send: (frame: string) => { received.push(JSON.parse(frame).payload.n); },
       close: vi.fn(),
-    } as never, {
+    };
+    agentWs.registerConnection(agentId, socket as never, {
       partnerId: partner.id, trustState: 'trusted', connectionToken, presenceEpoch: 5,
       identity: { deviceId, orgId: org.id, siteId: site.id, partnerId: partner.id } as never,
     });
+    return socket;
   };
   connect('token-1');
   await getRedis()!.ping();
@@ -228,7 +231,6 @@ describe('a setting queued while the agent was away, and a newer one sent after 
     ['schedule_reboot', 'schedule_reboot'],
     ['set_auto_update', 'set_auto_update'],
     ['apply_browser_policy', 'apply_browser_policy'],
-    ['set_log_level', 'set_log_level'],
     ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
     ['peripheral_policy_sync_v2', 'peripheral_policy_sync'],
   ].flatMap(([older, newer]) => ['off', 'on'].map((stage) => [older!, newer!, stage] as const)))('%s, then %s, switch %s: the agent gets the older one first', async (olderType, newerType, stage) => {
@@ -270,5 +272,46 @@ describe('a setting queued while the agent was away, and a newer one sent after 
     await change(older, ended());
     await heartbeat();
     expect(received).toEqual(['newer']);
+  });
+});
+
+/** The AI tool sends a log level this way: it waits for the answer, and a device that is away is refused. */
+describe('a log level that could not be sent, and a newer one after the agent came back', () => {
+  const setLevel = (n: string, timeoutMs: number) => withSystemDbAccessContext(() => executeCommand(deviceId, 'set_log_level', { n }, { timeoutMs }));
+  const rows = () => getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, deviceId)).orderBy(deviceCommands.createdAt);
+
+  // Ends the callers that still wait, also when a test failed.
+  afterEach(async () => {
+    await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date() }).where(eq(deviceCommands.deviceId, deviceId));
+    await sleep(600);
+  });
+
+  /** Its push was tried and given up; its caller still waits. */
+  async function olderWaits() {
+    const socket = connect('token-gone');
+    socket.readyState = 3;
+    const given = vi.spyOn(console, 'warn');
+    const answered = setLevel('older', 8_000);
+    await vi.waitFor(() => expect(given.mock.calls.some(([message]) => String(message).includes('claim released'))).toBe(true), { timeout: 5_000 });
+    expect((await rows()).map(({ status }) => status)).toEqual(['pending']);
+    connect('token-back');
+    return { answered };
+  }
+
+  it.each(['off', 'on'])('the agent gets the older one first, and the answer of the newer one is awaited, switch %s', async (stage) => {
+    vi.stubEnv('COMMAND_RECONCILE', stage);
+    const older = await olderWaits();
+    const newer = setLevel('newer', 5_000);
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+    await sleep(300); // it would be out by now
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+    await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date(), result: { status: 'completed', stdout: 'ok' } }).where(eq(deviceCommands.deviceId, deviceId));
+    expect(await Promise.all([older.answered, newer])).toMatchObject([{ status: 'completed' }, { status: 'completed' }]);
+  }, 20_000);
+
+  it('goes out at once when nothing older waits', async () => {
+    await setLevel('only', 1);
+    expect(received).toEqual(['only']);
   });
 });

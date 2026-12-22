@@ -1056,7 +1056,6 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     it.each([
       ['set_auto_update', ['set_auto_update']],
       ['apply_browser_policy', ['apply_browser_policy']],
-      ['set_log_level', ['set_log_level']],
       ['peripheral_policy_sync', ['peripheral_policy_sync', 'peripheral_policy_sync_v2']],
       ['peripheral_policy_sync_v2', ['peripheral_policy_sync', 'peripheral_policy_sync_v2']],
     ])('so does a newer %s', async (type, types) => {

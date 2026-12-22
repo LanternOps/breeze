@@ -20,8 +20,8 @@
 
 /**
  * How long after a command was given back no other that needs a record is
- * written. It returns to `pending` in this time, where `dispatchDeviceCommand`
- * sees it and keeps a newer one behind it (`hasOlderPendingCommand`).
+ * written. It returns to `pending` in this time, where a newer one sees it and
+ * waits behind it (`mustWaitBehindOlder`).
  */
 export const GIVEN_BACK_HOLD_MS = 2_000;
 
