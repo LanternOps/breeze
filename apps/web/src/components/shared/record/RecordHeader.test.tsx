@@ -1,0 +1,204 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+import { useOrgStore } from '@/stores/orgStore';
+import { RecordHeader } from './RecordHeader';
+import type { RecordAction, RecordHeaderSpec } from './types';
+
+const claims = vi.hoisted(() => ({ current: {} as unknown }));
+const showToast = vi.hoisted(() => vi.fn());
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => claims.current }));
+vi.mock('@/lib/navigation', () => ({ navigateTo }));
+vi.mock('../Toast', () => ({ showToast }));
+
+const ORG = 'org-1';
+const granted = new Set<string>();
+const scoped = (scope: string) => ({ status: 'resolved', claims: { scope, orgId: null, partnerId: null } });
+
+const action = (id: string, extra: Partial<RecordAction<object>> = {}): RecordAction<object> => ({
+  id,
+  label: id,
+  appliesTo: () => true,
+  run: vi.fn(async () => undefined),
+  surfaces: ['record'],
+  ...extra,
+});
+
+const draw = (spec: Partial<RecordHeaderSpec<object>>, kind: 'site' | 'org' = 'site', id = 'rec-1') =>
+  render(
+    <RecordHeader
+      kind={kind}
+      id={id}
+      record={{}}
+      spec={{ title: 'Main Office', scope: { orgId: ORG }, actions: [], ...spec }}
+      can={(r, a) => granted.has(`${r}:${a}`)}
+      testId="rec"
+    />,
+  );
+const openMore = () => {
+  fireEvent.click(screen.getByTestId('rec-more'));
+  return screen.getByRole('menu');
+};
+
+beforeEach(() => {
+  granted.clear();
+  showToast.mockClear();
+  navigateTo.mockClear();
+  claims.current = scoped('partner');
+  useOrgStore.setState({
+    organizations: [{ id: ORG, name: 'Acme Corp' }, { id: 'org-2', name: 'Other Co' }] as never,
+    organizationsLoaded: true,
+    currentOrgId: ORG,
+    allOrgs: false,
+    error: null,
+  });
+});
+
+describe('RecordHeader: actions', () => {
+  it('one filled primary action, the rest under More', () => {
+    const second = action('second', { primary: true });
+    draw({ actions: [action('first', { primary: true }), second, action('third')] });
+    expect(screen.getByTestId('rec-action-first').className).toContain('bg-primary');
+    expect(document.querySelectorAll('.bg-primary')).toHaveLength(1);
+    expect(screen.queryByTestId('rec-action-second')).toBeNull();
+    const items = within(openMore()).getAllByRole('menuitem');
+    expect(items.map((el) => el.textContent)).toEqual(['second', 'third']);
+    fireEvent.click(items[0]!);
+    expect(second.run).toHaveBeenCalledWith({ mode: 'ids', ids: ['rec-1'], facts: [] });
+  });
+
+  it('destructive last, after a separator, confirmed', async () => {
+    const remove = action('Delete', { confirm: 'destructive', primary: true });
+    draw({ actions: [remove, action('Copy')] });
+    // Asking to be the primary does not put a destructive action in front.
+    expect(screen.queryByTestId('rec-action-Delete')).toBeNull();
+    const menu = openMore();
+    expect([...menu.children].map((el) => el.getAttribute('role'))).toEqual(['menuitem', 'separator', 'menuitem']);
+    const item = within(menu).getByTestId('rec-action-Delete');
+    expect(item.className).toContain('text-destructive');
+    fireEvent.click(item);
+    expect(remove.run).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Delete: Main Office' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('rec-confirm'));
+    expect(remove.run).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId('rec-confirm')).toBeNull());
+  });
+
+  it("an action that confirms in its own dialog runs at once, and tone 'default' is not destructive", () => {
+    const merge = action('Merge', { tone: 'destructive', confirmation: 'own' });
+    const archive = action('Archive', { confirm: 'destructive', tone: 'default' });
+    draw({ actions: [merge, archive] });
+    fireEvent.click(within(openMore()).getByTestId('rec-action-Merge'));
+    expect(merge.run).toHaveBeenCalledTimes(1);
+    const item = within(openMore()).getByTestId('rec-action-Archive');
+    expect(item.className).not.toContain('text-destructive');
+  });
+
+  it('a disabled action shows its reason as text', () => {
+    const wake = action('Wake', { primary: true, appliesTo: () => ({ reason: 'The device is online' }) });
+    const copy = action('Copy', { blockedReason: 'Not in this session' });
+    draw({ actions: [wake, copy] });
+    expect(screen.getByText('The device is online')).toBeVisible();
+    expect(screen.getByTestId('rec-action-Wake')).toHaveAccessibleDescription('The device is online');
+    fireEvent.click(screen.getByTestId('rec-action-Wake'));
+    const item = within(openMore()).getByTestId('rec-action-Copy');
+    expect(item).toHaveTextContent('Not in this session');
+    fireEvent.click(item);
+    expect(wake.run).not.toHaveBeenCalled();
+    expect(copy.run).not.toHaveBeenCalled();
+  });
+
+  it('an action without its permission is absent, and so is one for another surface or kind of record', () => {
+    const actions = [
+      action('Edit', { permission: 'sites:write', primary: true }),
+      action('Row', { surfaces: ['row'] }),
+      action('Never', { visibleFor: () => false }),
+    ];
+    const view = draw({ actions });
+    expect(screen.queryByTestId('rec-actions')).toBeNull();
+    view.unmount();
+    granted.add('sites:write');
+    draw({ actions });
+    expect(screen.getByTestId('rec-action-Edit')).toBeInTheDocument();
+    expect(screen.queryByTestId('rec-more')).toBeNull();
+  });
+
+  it('an action with href is a link', () => {
+    draw({ actions: [action('Edit', { primary: true, href: '/edit', run: undefined }), action('Settings', { href: '/settings', run: undefined })] });
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/edit');
+    expect(within(openMore()).getByRole('menuitem', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+  });
+
+  it('a destructive link navigates only once confirmed', async () => {
+    draw({ actions: [action('Leave', { tone: 'destructive', href: '/leave', run: undefined })] });
+    const item = within(openMore()).getByTestId('rec-action-Leave');
+    expect(item).not.toHaveAttribute('href');
+    fireEvent.click(item);
+    expect(navigateTo).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(screen.getByTestId('rec-confirm')));
+    expect(navigateTo).toHaveBeenCalledWith('/leave');
+  });
+
+  it('an action that throws is reported', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    draw({ actions: [action('Edit', { primary: true, run: async () => { throw new Error('boom'); } })] });
+    await act(async () => void fireEvent.click(screen.getByTestId('rec-action-Edit')));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('RecordHeader: identity and scope', () => {
+  it('draws the title, status, machine identity, facts, banners and aside', () => {
+    draw({
+      status: { label: 'Paused', role: 'warning' },
+      identity: [{ label: 'Hostname', value: 'ws-01', mono: true }],
+      facts: [<span key="f">Pending reboot</span>],
+      banners: [<p key="b">Archived</p>],
+      aside: <span>Saved</span>,
+    });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByTestId('rec-status')).toHaveTextContent('Paused');
+    expect(screen.getByText('ws-01').className).toContain('font-mono');
+    expect(screen.getByTestId('rec-facts')).toHaveTextContent('Pending reboot');
+    expect(screen.getByTestId('rec-banners')).toHaveTextContent('Archived');
+    expect(screen.getByTestId('rec-actions')).toHaveTextContent('Saved');
+  });
+
+  it('the scope line links the organization only for a viewer who can open it', () => {
+    const partner = draw({ scope: { orgId: ORG, siteId: 's1', siteName: 'Depot' } });
+    expect(screen.getByTestId('rec-org-link')).toHaveAttribute('href', `/organizations/${ORG}`);
+    expect(screen.getByRole('link', { name: 'Depot' })).toHaveAttribute('href', '/settings/sites/s1');
+    partner.unmount();
+    for (const state of [scoped('organization'), { status: 'unresolved' }]) {
+      claims.current = state;
+      const view = draw({});
+      expect(screen.queryByTestId('rec-org-link')).toBeNull();
+      expect(screen.getByTestId('rec-scope-badge')).toHaveTextContent('Acme Corp');
+      view.unmount();
+    }
+  });
+
+  it('partner-wide shows its badge, and no other-organization line', () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    draw({ scope: { orgId: null, partnerWide: true } });
+    expect(screen.getByTestId('rec-scope-badge')).toHaveTextContent('Partner-wide');
+    expect(screen.queryByTestId('rec-org-link')).toBeNull();
+    expect(screen.queryByTestId('rec-scope-line')).toBeNull();
+  });
+
+  it("the organization's own record does not link to itself, and still says when the header shows another", () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    draw({}, 'org', ORG);
+    expect(screen.queryByTestId('rec-org-link')).toBeNull();
+    expect(screen.getByTestId('rec-scope-line')).toHaveTextContent('The header shows Other Co; this page shows Acme Corp');
+  });
+
+  it('below md the actions take their own line', () => {
+    draw({ actions: [action('Edit', { primary: true })] });
+    const header = screen.getByTestId('rec-header');
+    expect(header.className).toContain('flex-col');
+    expect(header.className).toContain('md:flex-row');
+    expect(header.lastElementChild).toBe(screen.getByTestId('rec-actions'));
+  });
+});
