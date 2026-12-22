@@ -15,6 +15,7 @@ import {
   Settings,
   Sparkles,
   Terminal,
+  Ticket,
   Zap,
   type LucideIcon
 } from 'lucide-react';
@@ -30,14 +31,15 @@ import { getJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { hasPermission } from '../../lib/permissions';
 import { searchSettingsCatalog } from '../../lib/settingsSearch';
-import { searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
+import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
-import type { FeatureKey } from '@breeze/shared';
+import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
+import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
-type SearchCategory = 'devices' | 'organizations' | 'sites' | 'scripts' | 'alerts' | 'pages' | 'settings';
+type SearchCategory = 'devices' | 'organizations' | 'sites' | 'scripts' | 'alerts' | 'tickets' | 'pages' | 'settings';
 
 type SearchResult = {
   id?: string;
@@ -81,6 +83,7 @@ const CATEGORY_ORDER: SearchCategory[] = [
   'sites',
   'scripts',
   'alerts',
+  'tickets',
   'pages',
   'settings'
 ];
@@ -123,6 +126,12 @@ const CATEGORY_CONFIG: Record<
     icon: Bell,
     baseHref: '/alerts'
   },
+  tickets: {
+    label: 'Tickets',
+    icon: Ticket,
+    baseHref: '/tickets',
+    detailHref: (id) => `/tickets/${id}`
+  },
   pages: {
     label: 'Pages',
     icon: LayoutDashboard,
@@ -145,11 +154,12 @@ const SITE_RECORD_TABS = [
 ] as const;
 
 // Section headings that reuse an existing common.json key instead of
-// `layout.search.sections.<id>`: the Sites and Organizations headings are the
-// nav's own names.
+// `layout.search.sections.<id>`: the Sites, Organizations and Tickets headings
+// are the nav's own names.
 const SECTION_LABEL_KEYS: Partial<Record<SearchCategory, string>> = {
   organizations: 'nav.organizations',
   sites: 'nav.sites',
+  tickets: 'nav.tickets',
 };
 
 // Labels live under common.json `layout.search.actions.<id>` / `<id>Description`.
@@ -227,6 +237,8 @@ const pickDescription = (record: Record<string, unknown>): string | undefined =>
   );
 };
 
+// A type this build does not know (a newer API) has no section: undefined, and
+// the row is ignored.
 const pickType = (record: Record<string, unknown>): SearchCategory | undefined => {
   const candidate = pickString(record.type) || pickString(record.category);
   if (candidate && CATEGORY_ORDER.includes(candidate as SearchCategory)) {
@@ -338,7 +350,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
 }
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations']);
+  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -616,24 +628,27 @@ export default function CommandPalette() {
     return quickActionItems.filter(matchesQuery);
   }, [matchesQuery, quickActionItems, trimmedQuery]);
 
+  // What the nav's gates see for this user, shared by the page and settings
+  // results and by the record kinds hidden with their nav entry.
+  const gateCtx = useMemo<NavGateContext>(() => ({
+    isPlatformAdmin,
+    permissions,
+    getScope: () => getJwtClaims().scope,
+    toolSourcesEnabled,
+    flowsEnabled,
+    // Read on first open, never at mount (usePartnerAiFlags).
+    aiForOfficeEnabled,
+    wispEnabled,
+    serviceManagementMode,
+    previewFeatures,
+  }), [isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,
   // #12216), gated like the nav and matched instantly, so they never wait on
   // (or depend on) the server.
   const { pageItems, settingsItems } = useMemo<{ pageItems: CommandItem[]; settingsItems: CommandItem[] }>(() => {
     if (!trimmedQuery) return { pageItems: [], settingsItems: [] };
-    const gateCtx = {
-      isPlatformAdmin,
-      permissions,
-      getScope: () => getJwtClaims().scope,
-      toolSourcesEnabled,
-      flowsEnabled,
-      // Read on first open, never at mount (usePartnerAiFlags).
-      aiForOfficeEnabled,
-      wispEnabled,
-      serviceManagementMode,
-      previewFeatures,
-    };
     const translate = (key: string, fallback: string) => t(/* i18n-dynamic */ key, { defaultValue: fallback }) as string;
     // A screen reachable from both the nav and the settings catalogue (Billing,
     // Sites, Agents…) is listed once, under Settings.
@@ -655,7 +670,7 @@ export default function CommandPalette() {
       pageItems: pages.map(toItem('pages')),
       settingsItems: [...catalog, ...tabs].map(toItem('settings'))
     };
-  }, [trimmedQuery, isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures, t]);
+  }, [trimmedQuery, gateCtx, t]);
 
   const resultItemsByCategory = useMemo(() => {
     const grouped = CATEGORY_ORDER.reduce((acc, category) => {
@@ -672,18 +687,27 @@ export default function CommandPalette() {
     const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode).filter((tab) => tab !== 'overview');
     const showOrgLabels = !narrowed && (customerCount > 1 || resultOrgs.size > 1);
 
+    // Tickets are offered only while the nav offers Tickets (#12752).
+    const showTickets = isNavEntryVisible(CATEGORY_CONFIG.tickets.baseHref, gateCtx);
+
     results.forEach((result, index) => {
       // The server no longer owns settings results; ignore any from an older API.
       if (result.type === 'settings' || result.type === 'pages') return;
+      if (result.type === 'tickets' && !showTickets) return;
       const key = `result:${result.type}:${result.id ?? `${result.title}-${index}`}`;
       const orgLabel = !showOrgLabels
         ? undefined
         : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined);
       const href = buildResultHref(result);
+      // A ticket without a readable status name carries its core status code:
+      // say it as the ticket list does.
+      const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
       grouped[result.type].push({
         key,
         title: result.title,
-        description: result.description,
+        description: coreStatus
+          ? t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' })
+          : result.description,
         href,
         icon: CATEGORY_CONFIG[result.type].icon,
         kind: 'result',
@@ -723,7 +747,7 @@ export default function CommandPalette() {
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
     return grouped;
-  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, t]);
+  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];

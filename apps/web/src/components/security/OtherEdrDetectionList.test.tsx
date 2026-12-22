@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -205,7 +205,7 @@ describe('OtherEdrDetectionList device display name (#14589)', () => {
 
     const first = await screen.findByTestId('other-edr-row-d1');
     expect(first.querySelector('a[href="/devices/dev-1"]')).toHaveTextContent('Front desk');
-    expect(first).not.toHaveTextContent('PC-1');
+    expect(within(first).getByText('PC-1')).toHaveAttribute('title', 'PC-1');
     expect(screen.getByTestId('other-edr-row-d2').querySelector('a[href="/devices/dev-2"]')).toHaveTextContent('PC-2');
     const gone = screen.getByTestId('other-edr-row-d3');
     expect(gone.querySelector('a[href^="/devices/"]')).toBeNull();

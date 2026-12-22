@@ -328,6 +328,7 @@ const TENANT_CONTEXT_SETTERS: string[] = [
   'breeze_check_device_group_membership_owner/0',
   'breeze_command_requester_authority/2',
   'breeze_command_requester_is_active/2',
+  'breeze_command_requester_memberships/2',
   'breeze_config_policy_feature_reference_is_valid/3',
   'breeze_custom_field_no_cross_axis_shadow/0',
   'breeze_detach_partner_group_memberships_on_reparent/0',

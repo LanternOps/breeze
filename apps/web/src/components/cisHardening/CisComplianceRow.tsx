@@ -43,7 +43,7 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
         </td>
         <td className="px-4 py-3 font-medium" title={device.hostname}>
           <DeviceCell
-            device={{ id: device.id, name: device.displayName || device.hostname, status: device.status }}
+            device={{ id: device.id, name: device.displayName || device.hostname, hostname: device.hostname, status: device.status }}
             showOrg={false}
           />
         </td>

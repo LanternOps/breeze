@@ -173,7 +173,9 @@ export async function deliverWorkstation(verificationId: string): Promise<void> 
 
   // #8318 §6.4: to the agent_id read IN the claim, not `row.agentId` read
   // before it (a reattach or re-enroll may have committed since).
-  const outcome = await dispatchCommandToAgent(claim.agentId, { id: row.commandId, type: CALLER_VERIFY_COMMAND, payload });
+  const outcome = await dispatchCommandToAgent(
+    claim.agentId, { id: row.commandId, type: CALLER_VERIFY_COMMAND, payload }, { recordUnder: claim.recordUnder },
+  );
   if (outcome.status === 'sent' || outcome.status === 'indeterminate') {
     // Indeterminate: the frame may have reached the agent. Releasing it could
     // show a second prompt; the result or the expiry settles it instead.

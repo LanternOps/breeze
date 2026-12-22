@@ -5786,12 +5786,14 @@
       "hidden_other": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
       "guestOf": "{{host}} konağının konuk VM'si"
     },
+    "foldedOutOfView_one": "Bu sayfada daraltılmış {{formatted}} cihaz dahildir",
+    "foldedOutOfView_other": "Bu sayfada daraltılmış {{formatted}} cihaz dahildir",
     "multiboot": {
       "inactive": "· etkin değil",
       "expectedOffline": "Çevrimdışı bekleniyor",
       "lastSeen": "Son görülme {{time}}",
       "agentVersion": "Temsilci v{{version}}",
-      "allOffline": "Bağlantılı çoklu önyükleme profili — bu makinenin tüm önyükleme profilleri çevrimdışıdır.",
+      "allOffline": "Bağlantılı çoklu önyükleme profili — bu makinenin görebildiğiniz tüm önyükleme profilleri çevrimdışıdır.",
       "profileOf": "{{name}} cihazının bağlantılı önyükleme profili",
       "show_one": "{{name}} cihazının çevrimdışı olması beklenen profilini göster",
       "show_other": "{{name}} cihazının çevrimdışı olması beklenen {{count}} profilini göster",

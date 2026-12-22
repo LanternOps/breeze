@@ -16,6 +16,7 @@ import type {
 
 import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
 import { MissingValue } from '@/components/shared/states/MissingValue';
+import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
 import { formatLastSeen } from '@/lib/formatTime';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatDateOnly } from '@/lib/dateOnly';
@@ -133,16 +134,16 @@ function nameOpener(row: DeviceRow, primary: string, hash?: string, onOpenManual
  * OneDrive page's list opens `#onedrive`).
  */
 export function deviceNameCell(row: DeviceRow, hash?: string, onOpenManualRow?: (row: DeviceRow) => void): ReactNode {
-  const hasDisplayName = !!row.displayName && row.displayName !== row.hostname;
-  const primary = row.displayName || row.hostname;
+  const primary = deviceDisplayLabel(row.displayName, row.hostname, row.hostname);
+  const secondaryHostname = deviceSecondaryHostname(primary, row.hostname);
   return (
     <div className="min-w-0">
       <span className="block truncate font-medium" title={primary}>
         {nameOpener(row, primary, hash, onOpenManualRow)}
       </span>
-      {hasDisplayName && (
-        <span className="block truncate text-xs text-muted-foreground" title={row.hostname}>
-          {row.hostname}
+      {secondaryHostname && (
+        <span className="block truncate text-xs text-muted-foreground" title={secondaryHostname}>
+          {secondaryHostname}
         </span>
       )}
     </div>

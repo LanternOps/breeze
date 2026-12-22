@@ -590,5 +590,7 @@ describe('PamRequestsTab device cell', () => {
 
     expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('WS-ALPHA')).toHaveAttribute('title', 'WS-ALPHA');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
   });
 });

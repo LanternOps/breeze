@@ -5786,12 +5786,14 @@
       "hidden_other": "{{count}} VMs convidadas ocultas — clique para expandir",
       "guestOf": "VM convidada de {{host}}"
     },
+    "foldedOutOfView_one": "Inclui {{formatted}} dispositivo recolhido nesta página",
+    "foldedOutOfView_other": "Inclui {{formatted}} dispositivos recolhidos nesta página",
     "multiboot": {
       "inactive": "· inativo",
       "expectedOffline": "Deveria estar offline",
       "lastSeen": "Visto por último {{time}}",
       "agentVersion": "Agente v{{version}}",
-      "allOffline": "Perfil de inicialização múltipla vinculado — todos os perfis de inicialização desta máquina estão offline.",
+      "allOffline": "Perfil de inicialização múltipla vinculado — todos os perfis de inicialização que você pode ver desta máquina estão offline.",
       "profileOf": "Perfil de inicialização vinculado de {{name}}",
       "show_one": "Mostrar o perfil de {{name}} que deveria estar offline",
       "show_other": "Mostrar os {{count}} perfis de {{name}} que deveriam estar offline",

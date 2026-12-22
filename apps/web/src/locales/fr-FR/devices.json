@@ -5786,12 +5786,14 @@
       "hidden_other": "{{count}} VM invitées masquées — cliquez pour développer",
       "guestOf": "VM invitée de {{host}}"
     },
+    "foldedOutOfView_one": "Inclut {{formatted}} appareil replié sur cette page",
+    "foldedOutOfView_other": "Inclut {{formatted}} appareils repliés sur cette page",
     "multiboot": {
       "inactive": "· inactif",
       "expectedOffline": "Attendu hors ligne",
       "lastSeen": "Dernière apparition {{time}}",
       "agentVersion": "Version de l’agent {{version}}",
-      "allOffline": "Profil multi-démarrage lié — tous les profils de démarrage de cette machine sont hors ligne.",
+      "allOffline": "Profil multi-démarrage lié — tous les profils de démarrage que vous pouvez voir pour cette machine sont hors ligne.",
       "profileOf": "Profil de démarrage lié de {{name}}",
       "show_one": "Afficher le profil de {{name}} attendu hors ligne",
       "show_other": "Afficher les {{count}} profils de {{name}} attendus hors ligne",

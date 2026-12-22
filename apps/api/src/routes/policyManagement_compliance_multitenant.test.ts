@@ -516,6 +516,8 @@ describe('policyManagement routes', () => {
       const body = await res.json();
       expect(body.data[0]).toMatchObject({ deviceHostname: 'host-1', deviceDisplayName: 'Front desk' });
       expect(body.data[1]).toMatchObject({ deviceHostname: null, deviceDisplayName: null });
+      // deviceName stays the hostname a consumer may match on (#14760).
+      expect(body.nonCompliantDevices.map((d: any) => [d.deviceName, d.displayName])).toEqual([['host-1', 'Front desk'], [null, null]]);
     });
 
     it('selects the device display name next to the hostname (configuration policy)', async () => {
@@ -554,7 +556,9 @@ describe('policyManagement routes', () => {
       const selected = vi.mocked(db.select).mock.calls[4]![0] as Record<string, unknown>;
       expect(selected.deviceHostname).toBe('devices.hostname');
       expect(selected.deviceDisplayName).toBe('devices.displayName');
-      expect((await res.json()).data[0]).toMatchObject({ deviceHostname: 'host-1', deviceDisplayName: 'Front desk' });
+      const body = await res.json();
+      expect(body.data[0]).toMatchObject({ deviceHostname: 'host-1', deviceDisplayName: 'Front desk' });
+      expect(body.nonCompliantDevices.map((d: any) => [d.deviceName, d.displayName])).toEqual([['host-1', 'Front desk']]);
     });
 
     it('should return 404 for non-existent policy', async () => {
