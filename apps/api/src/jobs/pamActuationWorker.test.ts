@@ -92,7 +92,7 @@ describe('processPamActuationEvent', () => {
     connectedMock.mockResolvedValue(true);
     claimMock.mockImplementation(async (id: string) => {
       expect(committed.value).toBe(true);
-      return { status: 'claimed', id, executedAt: new Date(), agentId: current.agent_id };
+      return { status: 'claimed', id, executedAt: new Date(), recordUnder: new Date(), agentId: current.agent_id };
     });
     dispatchMock.mockResolvedValue({ status: 'sent', via: 'local' });
     vi.useFakeTimers();
@@ -115,7 +115,7 @@ describe('processPamActuationEvent', () => {
     expect(dispatchMock).toHaveBeenCalledTimes(1);
     expect(dispatchMock).toHaveBeenCalledWith(current.agent_id, {
       id: expect.any(String), type: 'pam_apply_v2', payload: canonical.apply,
-    }, { claimedAt: new Date(canonical.apply.serverTime) });
+    }, { recordUnder: new Date(canonical.apply.serverTime) });
     expect(claimMock).toHaveBeenCalledWith(dispatchMock.mock.calls[0]![1].id);
 
     executeMock.mockReset().mockResolvedValueOnce({
@@ -237,7 +237,7 @@ describe('processPamActuationEvent', () => {
     // The pre-claim id only gates whether a claim is worth taking.
     expect(connectedMock).toHaveBeenCalledWith(current.agent_id);
     expect(dispatchMock).toHaveBeenCalledTimes(1);
-    expect(dispatchMock).toHaveBeenCalledWith('agent-after-reattach', expect.objectContaining({ type: 'pam_apply_v2' }), { claimedAt: expect.any(Date) });
+    expect(dispatchMock).toHaveBeenCalledWith('agent-after-reattach', expect.objectContaining({ type: 'pam_apply_v2' }), { recordUnder: undefined });
     expect(dispatchMock).not.toHaveBeenCalledWith(current.agent_id, expect.anything());
     expect(releaseMock).not.toHaveBeenCalled();
   });

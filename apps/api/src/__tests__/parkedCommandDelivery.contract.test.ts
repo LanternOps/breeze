@@ -143,7 +143,8 @@ const SEND_PATTERNS = [
   /\bsendIfConnected\(/,
 ];
 
-const ELIGIBILITY_MARKERS = ['assertCommandDeliverable(', 'isParkedDevice(', 'isParkedDeliverableCommandType('];
+// `partitionClaimable` is the claim's own check, which cancels a parked device's work.
+const ELIGIBILITY_MARKERS = ['assertCommandDeliverable(', 'isParkedDevice(', 'isParkedDeliverableCommandType(', 'partitionClaimable('];
 
 /** Removal, or teardown of a session a parked device can never have. */
 const LIFECYCLE_TYPES = [
@@ -185,6 +186,10 @@ const CLASSIFICATION: Record<string, Classification> = {
   'services/scriptDispatch.ts': {
     kind: 'eligibility',
     reason: 'Script dispatch refuses before any execution row is written or secret sealed',
+  },
+  'services/commandReconcile.ts': {
+    kind: 'eligibility',
+    reason: 'A re-send (#14621) asks the claim-time eligibility again (partitionClaimable), then goes out on one open agent socket only',
   },
   'services/peripheralPolicyState.ts': {
     kind: 'eligibility',

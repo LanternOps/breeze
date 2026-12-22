@@ -247,7 +247,7 @@ async function pushCommittedPamCommand(agentId: string | null, command: AgentCom
     // #8318 §6.4: to the agent_id read IN the claim, not `agentId` read with the
     // actuation row before it (a reattach or re-enroll may have committed
     // since); `agentId` above only decides whether a claim is worth taking.
-    const outcome = await dispatchCommandToAgent(claim.agentId, command, { claimedAt: claim.executedAt });
+    const outcome = await dispatchCommandToAgent(claim.agentId, command, { recordUnder: claim.recordUnder });
     if (outcome.status === 'sent' || outcome.status === 'indeterminate') return;
     await releaseClaimedCommandDelivery(command.id, claim.executedAt);
   } catch (error) {

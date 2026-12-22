@@ -27,6 +27,7 @@ import {
   typesSupersedingRedelivery,
 } from './commandReconcilePolicy';
 import type { ReconcileOutcome } from './commandReconcileMetrics';
+import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { reconcileResendQueue } from './commandReconcileBudget';
 import { earlierFollowUps } from './commandResultFollowUp';
 import { getCommandTimeoutMs } from './commandTimeouts';
@@ -230,7 +231,7 @@ function notSuperseded(types: readonly string[]): SQL {
  * timed out, claimed again or replaced by a newer command.
  */
 async function takeRedelivery(row: ReconcileRow, connection: ReconcileConnection, payload: unknown): Promise<boolean> {
-  if (!hasTimeForResend(row, payload)) return false;
+  if (!commandReconcileEnabledForOrg(connection.orgId) || !hasTimeForResend(row, payload)) return false;
   const superseding = typesSupersedingRedelivery(row.type);
   const taken = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
     .update(deviceCommands)
@@ -305,7 +306,7 @@ export async function resendOnce(
   // Not set when the row was never asked, or its answer failed or came too late.
   const mark: { taken?: boolean } = {};
   const { status } = await dispatchCommandToAgent(connection.agentId, { ...frame, redeliveryOf: answered.requestId }, {
-    claimedAt: row.executedAt,
+    recordUnder: row.executedAt,
     only: {
       connectionToken: connection.connectionToken,
       confirm: async () => (mark.taken = await takeRedelivery(row, connection, frame.payload)),

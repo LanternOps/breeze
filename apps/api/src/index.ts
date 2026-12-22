@@ -2364,11 +2364,11 @@ async function bootstrap(): Promise<void> {
   // do: the periodic re-check needs neither, and the subscriber retries until
   // Redis answers. Neither blocks boot; both are no-ops on the worker role.
   startAgentSocketRecheck();
-  // #14621: does nothing on the worker role, or while COMMAND_RECONCILE is off.
-  startCommandReconcileSweep();
   startAgentDisconnectSubscriber();
   // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
   startClusterWaiterSubscriber();
+  // #14621: does nothing on the worker role, or while COMMAND_RECONCILE is off.
+  startCommandReconcileSweep();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);

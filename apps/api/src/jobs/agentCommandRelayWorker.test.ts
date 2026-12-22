@@ -65,7 +65,7 @@ const BASE_DATA = {
   sealedCommand: 'sealed-blob',
 };
 
-function fakeJob(overrides: Partial<typeof BASE_DATA & { claimedAtMs: number }> = {}) {
+function fakeJob(overrides: Partial<typeof BASE_DATA & { recordUnderMs: number }> = {}) {
   return { name: 'relay-send', data: { ...BASE_DATA, ...overrides } } as any;
 }
 
@@ -187,7 +187,7 @@ describe('processAgentCommandRelayJob', () => {
   });
 
   it('sends the decrypted command, marks the claim complete, and acks sent/relay', async () => {
-    await processAgentCommandRelayJob(fakeJob({ claimedAtMs: 1_800_000_000_123 }));
+    await processAgentCommandRelayJob(fakeJob({ recordUnderMs: 1_800_000_000_123 }));
 
     expect(openRelayCommand).toHaveBeenCalledWith('sealed-blob', {
       agentId: 'agent-1',
@@ -196,7 +196,7 @@ describe('processAgentCommandRelayJob', () => {
       expiresAt: BASE_DATA.expiresAt,
     });
     expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, {
-      claimedAt: new Date(1_800_000_000_123), stillWanted: expect.any(Function),
+      recordUnder: new Date(1_800_000_000_123), stillWanted: expect.any(Function),
     });
     expect(markRelaySendComplete).toHaveBeenCalledWith('agent-1', 'cmd-1');
     expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
@@ -312,7 +312,34 @@ describe('processAgentCommandRelayJob: a wait for a follow-up holds no slot', ()
       expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
     });
     expect(readAgentPresence).toHaveBeenCalledWith('agent-1');
-    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, { claimedAt: undefined, stillWanted: expect.any(Function) });
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, { recordUnder: undefined, stillWanted: expect.any(Function) });
+  });
+
+  // Behind a follow-up the job has already ended, so a throw is answered here. "Nothing was sent" would be a lie:
+  // the caller would give the command back, and the agent would get it twice.
+  it('a write whose completion could not be marked is still answered as sent, with or without a follow-up', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(markRelaySendComplete).mockRejectedValue(new Error('injected Redis error'));
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('written');
+    for (const followUp of [undefined, Promise.resolve()]) {
+      vi.mocked(writeRelayAckPayload).mockClear();
+      vi.mocked(earlierFollowUps).mockReturnValueOnce(followUp);
+      await processAgentCommandRelayJob(fakeJob());
+      await vi.waitFor(() => expect(writeRelayAckPayload).toHaveBeenCalledTimes(1));
+      expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
+    }
+    expect(releaseRelaySendClaim).not.toHaveBeenCalled();
+  });
+
+  it('an answer that could not be written after the write is not followed by another one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(markRelaySendComplete).mockResolvedValue(undefined);
+    vi.mocked(writeRelayAckPayload).mockRejectedValueOnce(new Error('injected Redis error'));
+    vi.mocked(earlierFollowUps).mockReturnValueOnce(Promise.resolve());
+    await processAgentCommandRelayJob(fakeJob());
+    await vi.waitFor(() => expect(captureException).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(vi.mocked(writeRelayAckPayload).mock.calls).toEqual([['relay-1', { status: 'sent', via: 'relay' }]]);
   });
 
   it('an eviction for an agent with a follow-up under way never waits for it', async () => {

@@ -88,7 +88,7 @@ export async function dispatch(
   const only = opts?.forceRelay ? null : onlySocketOwner();
   if (!only) return dispatchCommandToAgent(agentId, command, opts);
   try {
-    const written = await only.writeCommandToLocalSocket(agentId, command, { claimedAt: opts?.claimedAt });
+    const written = await only.writeCommandToLocalSocket(agentId, command, { recordUnder: opts?.recordUnder });
     if (written === 'written') return { status: 'sent', via: 'local' };
     if (written === 'not_recorded') return { status: 'infrastructure_error', message: DELIVERY_NOT_RECORDED };
     return { status: 'offline' };
@@ -141,7 +141,7 @@ export function isConnectedHere(agentId: string): boolean {
 export async function sendIfConnected(
   agentId: string,
   command: AgentCommand,
-  opts?: Pick<DispatchOptions, 'claimedAt'>,
+  opts?: Pick<DispatchOptions, 'recordUnder'>,
 ): Promise<'not_connected' | DispatchDisposition> {
   const only = onlySocketOwner();
   if (only) {

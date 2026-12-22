@@ -527,7 +527,7 @@ describe('dispatchCommandToAgent facade', () => {
       expect(breezeRole).toHaveBeenCalledTimes(1);
       await expect(answer).resolves.toEqual({ status: 'sent', via: 'local' });
       expect(vi.mocked(isAgentConnected).mock.calls).toEqual([['agent-1']]);
-      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, { claimedAt: undefined, stillWanted: expect.any(Function) }]]);
+      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, { recordUnder: undefined, stillWanted: expect.any(Function) }]]);
       expect(timers).not.toHaveBeenCalled();
       expect(readAgentPresence).not.toHaveBeenCalled();
       for (const command of Object.values(redisMock)) expect(command).not.toHaveBeenCalled();

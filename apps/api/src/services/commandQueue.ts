@@ -105,10 +105,10 @@ export const SEND_RETRY_DELAY_MS = 500;
 async function dispatchToAgent(
   agentId: string,
   frame: AgentCommand,
-  claimedAt: Date,
+  recordUnder: Date | undefined,
 ): Promise<{ outcome: DispatchOutcome | null; disposition: DispatchDisposition }> {
   try {
-    const outcome = await dispatchCommandToAgent(agentId, frame, { claimedAt });
+    const outcome = await dispatchCommandToAgent(agentId, frame, { recordUnder });
     return { outcome, disposition: dispatchDisposition(outcome) };
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));
@@ -468,7 +468,7 @@ export async function rearmIdempotentCommandForDelivery(input: {
     id: input.commandId,
     type: input.type,
     payload: input.payload,
-  }, claimed.executedAt);
+  }, claimed.recordUnder);
   if (disposition === 'delivered') return { delivered: true };
   if (disposition === 'uncertain') {
     // It may have reached the agent: keep the claim, never re-push it.
@@ -1995,7 +1995,7 @@ async function dispatchPreparedCommand(
         let disposition: DispatchDisposition = 'not_delivered';
         let lastStatus: DispatchOutcome['status'] | 'rejected' | 'undeliverable' = 'undeliverable';
         for (let attempt = 0; delivered && attempt < SEND_RETRY_ATTEMPTS; attempt++) {
-          const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered), claimed.executedAt);
+          const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered), claimed.recordUnder);
           disposition = sent.disposition;
           lastStatus = sent.outcome?.status ?? 'rejected';
           if (disposition !== 'not_delivered') {

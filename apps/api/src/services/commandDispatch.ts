@@ -56,6 +56,11 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   releasing the claim). `agentId` is the device's `agent_id` as read IN the
  *   claim (#8318 §6.4): the push goes to that identity, never to one read
  *   before the claim, so a reattach that committed in between is honoured.
+ *   `recordUnder` is set when command reconcile is on for the device's
+ *   organization (#14621). Whoever pushes the command passes it on, and every
+ *   hand-off under this claim is then recorded, whichever process makes it and
+ *   however its own switch is set: with some of them on record and some not,
+ *   the record would speak for deliveries it does not know of.
  * - `cancelled`: claim-time eligibility TERMINALISED the row (and its owning
  *   record) exactly as the heartbeat claim would. Terminal: never deliver it,
  *   never wait for a result, and surface `reason` to the requester.
@@ -67,7 +72,7 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   claim (which then owns its delivery).
  */
 export type PushClaimOutcome =
-  | { status: 'claimed'; id: string; executedAt: Date; agentId: string }
+  | { status: 'claimed'; id: string; executedAt: Date; agentId: string; recordUnder?: Date }
   | { status: 'cancelled'; id: string; reason: ClaimCancelReason }
   | { status: 'held'; id: string; reason: ClaimHoldReason | 'claim_lock_conflict' }
   | { status: 'not_claimable'; id: string };
@@ -250,7 +255,10 @@ async function claimInSavepoint(
     if (flipped.length === 0) return { status: 'not_claimable', id: commandId };
     // #8959 W3b: a claimed removal-run uninstall marks its run target running.
     await syncOpenRemovalTargets(tx, [{ type: candidate.type, deviceId: candidate.deviceId, payload: candidate.payload }]);
-    return { status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId };
+    return {
+      status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId,
+      ...(commandReconcileEnabledForOrg(candidate.deviceOrgId) ? { recordUnder: executedAt } : {}),
+    };
   });
 }
 

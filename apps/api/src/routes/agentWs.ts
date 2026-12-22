@@ -6084,11 +6084,12 @@ export type LocalCommandWrite =
 
 export interface LocalWriteOptions {
   /**
-   * The `executed_at` of the claim a row's command goes out under. With it the
-   * delivery is recorded (#14621). Backup and discovery jobs have no row, though
-   * their ids look the same; a record would only make them depend on Redis.
+   * The claim a row's command goes out under, when its deliveries are recorded
+   * (#14621, `PushClaimOutcome`). The claim settled that, not this process's
+   * switch. Backup and discovery jobs have no row, though their ids look the
+   * same; a record would only make them depend on Redis.
    */
-  claimedAt?: Date;
+  recordUnder?: Date;
   /** The caller's own check, made again once the record is written: its deadline. */
   stillWanted?: () => boolean;
   /**
@@ -6112,10 +6113,7 @@ export function writeCommandToLocalSocket(
   const found = connectionForWrite(agentId, command);
   if (typeof found === 'string') return found;
   if (opts.only && found.connectionToken !== opts.only.connectionToken) return 'not_connected';
-  // Asked with the claim first, so a frame with no row reads no switch.
-  if (opts.claimedAt && commandReconcileEnabledForOrg(found.identity?.orgId)) {
-    return recordThenWrite(agentId, found, command, opts.claimedAt, opts);
-  }
+  if (opts.recordUnder) return recordThenWrite(agentId, found, command, opts.recordUnder, opts);
   // A re-send without a record of it could be taken for lost again.
   return opts.only ? 'not_recorded' : writeAdmittedCommand(agentId, found, command);
 }
@@ -6127,7 +6125,7 @@ export function writeCommandToLocalSocket(
  */
 const RECORD_FAILURE_HOLD_MS = 2_000;
 /** A `confirm` that takes longer counts as a no: the writes behind it wait for it. */
-const CONFIRM_WAIT_MS = 5_000;
+const CONFIRM_WAIT_MS = 2_000;
 
 /**
  * Record the delivery, then write, in the order the writes to this connection

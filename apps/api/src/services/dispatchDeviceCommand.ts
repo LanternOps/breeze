@@ -473,7 +473,7 @@ async function deliverPreparedDeviceCommand(
   if (prepared) {
     try {
       disposition = dispatchDisposition(await dispatchCommandToAgent(
-        claimed.agentId, toAgentCommandFrame(prepared), { claimedAt: claimed.executedAt },
+        claimed.agentId, toAgentCommandFrame(prepared), { recordUnder: claimed.recordUnder },
       ));
     } catch (err) {
       // The facade never rejects; if it does, the frame may have gone out, so

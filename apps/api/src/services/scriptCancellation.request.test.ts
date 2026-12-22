@@ -179,7 +179,7 @@ beforeEach(() => {
   insertInTx.mockResolvedValue({ id: 'cancel-cmd-id' });
   assertDeviceExecuteAllowedMock.mockResolvedValue(undefined);
   applyAutomationActionTerminalMock.mockResolvedValue(true);
-  claimMock.mockResolvedValue({ status: 'claimed', id: 'cancel-cmd-id', executedAt: new Date(), agentId: 'agent-1' });
+  claimMock.mockResolvedValue({ status: 'claimed', id: 'cancel-cmd-id', executedAt: new Date(), recordUnder: new Date(), agentId: 'agent-1' });
   releaseMock.mockResolvedValue(undefined);
   sendCommandToAgentMock.mockImplementation(() => {
     eventOrder.push('sendCommandToAgent');
@@ -535,7 +535,7 @@ describe('deliverCancelCommand', () => {
 
     expect(await deliverCancelCommand('cancel-cmd-id', 'device-uuid')).toBe(true);
     expect(releaseMock).not.toHaveBeenCalled();
-    expect(dispatchCommandToAgentMock.mock.lastCall![2]).toEqual({ claimedAt: expect.any(Date) }); // for its delivery record (#14621)
+    expect(dispatchCommandToAgentMock.mock.lastCall![2]).toEqual({ recordUnder: expect.any(Date) }); // for its delivery record (#14621)
   });
 
   it('a rejected facade promise (contract violation) keeps the claim, reports true and captures the error', async () => {

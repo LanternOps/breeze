@@ -339,8 +339,8 @@ export interface RelayJobData {
   connectionToken: string;
   expiresAt: number;
   sealedCommand: string;
-  /** The claim the command goes out under, for its delivery record (#14621): `executed_at` in epoch ms. */
-  claimedAtMs?: number;
+  /** {@link DispatchOptions.recordUnder} in epoch ms. */
+  recordUnderMs?: number;
 }
 
 // The BullMQ payload persists in Redis (and its AOF/snapshots, failed-job
@@ -682,11 +682,12 @@ export type DispatchOptions = {
   priority?: 'probe' | 'normal';
   forceRelay?: boolean;
   /**
-   * For a command that has a `device_commands` row: the `executed_at` its claim
-   * wrote. The delivery record names it (#14621). A caller that leaves it out
-   * only keeps the command from ever being sent a second time.
+   * For a command that has a `device_commands` row: its claim's `recordUnder`
+   * (`PushClaimOutcome`). With it the delivery is recorded under that claim
+   * before anything is written (#14621). A caller that leaves it out only keeps
+   * the command from ever being sent a second time.
    */
-  claimedAt?: Date;
+  recordUnder?: Date;
   /**
    * Write on this one connection, held by this process, or not at all: never on
    * another socket and never relayed (a reconcile re-send, #14621). `confirm` is
@@ -755,7 +756,7 @@ async function dispatchUnguarded(
     if (local.isAgentConnected(agentId)) {
       const turn = ownFollowUpTurn();
       if (turn?.expired) return followUpExpired(command);
-      switch (await local.writeCommandToLocalSocket(agentId, command, { claimedAt: opts.claimedAt, stillWanted: () => !turn?.expired })) {
+      switch (await local.writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, stillWanted: () => !turn?.expired })) {
         case 'written':
           return { status: 'sent', via: 'local' };
         case 'superseded':
@@ -843,7 +844,7 @@ async function dispatchUnguarded(
 async function writeOnOneConnection(agentId: string, command: AgentCommand, opts: DispatchOptions): Promise<DispatchOutcome> {
   if (breezeRole() === 'worker') return { status: 'offline' };
   const local = await socketLocal();
-  const written = await local.writeCommandToLocalSocket(agentId, command, { claimedAt: opts.claimedAt, only: opts.only });
+  const written = await local.writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, only: opts.only });
   switch (written) {
     case 'written': return { status: 'sent', via: 'local' };
     case 'write_failed': return { status: 'indeterminate' };
@@ -934,7 +935,7 @@ async function relayToOwner(
     relayId, agentId, commandId: command.id,
     targetInstanceId: target.instanceId, connectionToken: target.connectionToken,
     expiresAt, sealedCommand,
-    ...(opts.claimedAt ? { claimedAtMs: opts.claimedAt.getTime() } : {}),
+    ...(opts.recordUnder ? { recordUnderMs: opts.recordUnder.getTime() } : {}),
   };
   if (ownFollowUpTurn()?.expired) return answer(followUpExpired(command));
   let added: Promise<unknown>;

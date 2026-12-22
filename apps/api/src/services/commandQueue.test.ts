@@ -596,11 +596,13 @@ describe('command queue service', () => {
       rigRearm();
       vi.mocked(agentReachability).mockResolvedValueOnce('connected');
       vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' });
+      const recordUnder = new Date();
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValueOnce({ status: 'claimed', id: commandId, executedAt: recordUnder, recordUnder, agentId: 'agent-1' });
 
       await expect(rearmIdempotentCommandForDelivery({
         commandId, deviceId, type: 'desktop_stream_stop', payload,
       })).resolves.toEqual({ delivered: true });
-      expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ claimedAt: expect.any(Date) }); // for its delivery record (#14621)
+      expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ recordUnder }); // for its delivery record (#14621)
     });
 
     it('rearm: unreadable presence proceeds to the claim; a not-delivered answer releases', async () => {

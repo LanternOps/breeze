@@ -949,7 +949,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
             // #8318 §6.4: to the agent_id read IN the claim, not `device.agentId`
             // read before it (a reattach or re-enroll may have committed since).
             disposition = dispatchDisposition(
-              await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(deliverable), { claimedAt: claimed.executedAt }),
+              await dispatchCommandToAgent(claimed.agentId, toAgentCommandFrame(deliverable), { recordUnder: claimed.recordUnder }),
             );
           } catch (sendErr) {
             // Contract violation (the facade never rejects). The frame may

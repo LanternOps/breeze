@@ -49,7 +49,7 @@ export const deliverTopologyDiagnosticCommand: TopologyDiagnosticDelivery = asyn
       id: input.commandId,
       type: input.type,
       payload: input.payload,
-    }, { claimedAt: claimed.executedAt }));
+    }, { recordUnder: claimed.recordUnder }));
   } catch (err) {
     // Contract violation (the facade never rejects): the frame may be out, so
     // treat it as uncertain. Keep the claim and report it.

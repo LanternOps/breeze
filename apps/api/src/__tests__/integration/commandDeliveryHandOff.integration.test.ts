@@ -58,8 +58,8 @@ const ORG = '11111111-aaaa-4111-8111-111111111111';
 const OTHER_ORG = '22222222-bbbb-4222-8222-222222222222';
 const SESSION = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const EPOCH = 1_790_000_000_000_123;
-/** The `executed_at` of the claim the commands below go out under. */
-const CLAIM = { claimedAt: new Date('2027-03-01T10:00:00.123Z') };
+/** The claim the commands below go out under, made with the switch on. */
+const CLAIM = { recordUnder: new Date('2027-03-01T10:00:00.123Z') };
 
 let agentId: string;
 let frames: string[];
@@ -132,14 +132,14 @@ function holdRecords(): { release: () => void; waiting: Promise<void> } {
 }
 
 /** Runs the relay owner's job for a command, as it arrives from another process. */
-const relay = async (cmd: agentWs.AgentCommand, claimedAt: Date | null = CLAIM.claimedAt) => {
+const relay = async (cmd: agentWs.AgentCommand, recordUnder: Date | null = CLAIM.recordUnder) => {
   await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
   const relayId = randomUUID();
   const expiresAt = Date.now() + 10_000;
   const sealedCommand = sealRelayCommand(cmd, { agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, expiresAt });
   await processAgentCommandRelayJob({
     name: 'relay-send',
-    data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand, ...(claimedAt ? { claimedAtMs: claimedAt.getTime() } : {}) },
+    data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand, ...(recordUnder ? { recordUnderMs: recordUnder.getTime() } : {}) },
   } as never);
   return pollRelayAck(relayId, 1_000);
 };
@@ -168,7 +168,7 @@ describe('the socket write', () => {
     expect(frames).toEqual([JSON.stringify(cmd)]);
     expect(await recordedAtSend[0]).toHaveLength(1);
     expect(await readCommandDeliveries(cmd.id)).toEqual([
-      { sessionId: SESSION, epoch: EPOCH, transport: 'ws', claimedAtMs: CLAIM.claimedAt.getTime(), atMs: expect.any(Number) },
+      { sessionId: SESSION, epoch: EPOCH, transport: 'ws', claimedAtMs: CLAIM.recordUnder.getTime(), atMs: expect.any(Number) },
     ]);
     expect(await getTestRedis().hkeys(`cmd-reconcile:session:${agentId}:${SESSION}`)).toEqual([`open:${EPOCH}`]);
   });
@@ -188,7 +188,7 @@ describe('the socket write', () => {
     const cmd = command();
     expect(await agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM)).toBe('written');
     expect(await readCommandDeliveries(cmd.id)).toEqual([
-      { sessionId: null, epoch: EPOCH, transport: 'ws', claimedAtMs: CLAIM.claimedAt.getTime(), atMs: expect.any(Number) },
+      { sessionId: null, epoch: EPOCH, transport: 'ws', claimedAtMs: CLAIM.recordUnder.getTime(), atMs: expect.any(Number) },
     ]);
   });
 
@@ -257,33 +257,19 @@ describe('the socket write', () => {
     expect(commands).toEqual([]);
   });
 
-  it('with the switch off nothing is written to Redis, and the write is synchronous', async () => {
-    vi.stubEnv('COMMAND_RECONCILE', 'off');
+  it('a command claimed with the switch off reaches the socket in the caller\'s tick, with nothing written to Redis', async () => {
     openSocket();
     breakRecords('hang');
     const cmd = command();
     const { result, commands } = await redisCommandsOf(() => {
-      const written = agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM);
+      const written = agentWs.writeCommandToLocalSocket(agentId, cmd);
       expect(written).toBe('written'); // not a promise
       return written;
     });
     expect(result).toBe('written');
     expect(commands).toEqual([]);
     expect(frames).toHaveLength(1);
-    expect(agentWs.sendCommandToAgent(agentId, command())).toBe(true);
     expect(await readCommandDeliveries(cmd.id)).toBeNull();
-  });
-
-  it('with canary only listed organizations\' deliveries are recorded', async () => {
-    vi.stubEnv('COMMAND_RECONCILE', 'canary');
-    vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', ORG);
-    const [listed, unlisted] = [command(), command()];
-    openSocket({ orgId: ORG });
-    await agentWs.writeCommandToLocalSocket(agentId, listed, CLAIM);
-    openSocket({ orgId: OTHER_ORG });
-    expect(agentWs.writeCommandToLocalSocket(agentId, unlisted, CLAIM)).toBe('written');
-    expect(await readCommandDeliveries(listed.id)).toHaveLength(1);
-    expect(await readCommandDeliveries(unlisted.id)).toBeNull();
   });
 });
 
@@ -319,7 +305,7 @@ describe('a write bound to one connection (a reconcile re-send)', () => {
     try {
       const { cmd, written } = resend(() => { asked(); return new Promise((resolve) => { say = resolve; }); });
       await reached;
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(2_000);
       expect(await written).toBe('withdrawn');
       say(true);
       await vi.advanceTimersByTimeAsync(0);
@@ -339,12 +325,11 @@ describe('a write bound to one connection (a reconcile re-send)', () => {
     expect(frames).toEqual([]);
   });
 
-  it('is not even asked for on another connection, or with the switch off', async () => {
+  it('is not even asked for on another connection, or without a claim to record it under', async () => {
     openSocket();
     const confirm = vi.fn(async () => true);
     expect(await resend(confirm, { connectionToken: 'token-2' }).written).toBe('not_connected');
-    vi.stubEnv('COMMAND_RECONCILE', 'off');
-    expect(await resend(confirm).written).toBe('not_recorded');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command(), { only: { connectionToken: 'token-1', confirm } })).toBe('not_recorded');
     expect(confirm).not.toHaveBeenCalled();
     expect(frames).toEqual([]);
   });
@@ -393,7 +378,7 @@ describe('the paths to the socket write', () => {
     const sent = command();
     expect(await relay(sent)).toMatchObject({ status: 'sent' });
     expect(await recordedAtSend[0]).toHaveLength(1);
-    expect((await readCommandDeliveries(sent.id))![0]).toMatchObject({ sessionId: SESSION, epoch: EPOCH, claimedAtMs: CLAIM.claimedAt.getTime() });
+    expect((await readCommandDeliveries(sent.id))![0]).toMatchObject({ sessionId: SESSION, epoch: EPOCH, claimedAtMs: CLAIM.recordUnder.getTime() });
 
     breakRecords('fail');
     const refused = command();
@@ -513,11 +498,53 @@ describe('the HTTP claims', () => {
     agentId = claimed.agentId;
     openSocket({ orgId: t.orgId });
     breakRecords('fail');
-    expect(await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { claimedAt: claimed.executedAt })).toMatchObject({ status: 'infrastructure_error' });
+    expect(await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { recordUnder: claimed.recordUnder })).toMatchObject({ status: 'infrastructure_error' });
     await releaseClaimedCommandDelivery(claimed.id, claimed.executedAt);
     vi.mocked(getRedis()!.eval).mockRestore();
     expect(await readCommandDeliveries(claimed.id)).toBeNull();
     expect((await t.claim()).map((c) => c.id)).toEqual([claimed.id]);
+  });
+});
+
+describe('whether a claim\'s deliveries are recorded is settled once, when it is made', () => {
+  // The agent moved while its command was being recorded: the claiming process relays it to the next one, which may
+  // still run with another switch. Unrecorded there, the first record would speak for a delivery it knows nothing of.
+  it('a command claimed with the switch on is recorded by a process that has it off', async () => {
+    const t = await seed(['refresh_inventory']);
+    const claimed = await claimPendingCommandForDelivery(t.ids[0]!);
+    if (claimed.status !== 'claimed') throw new Error(claimed.status);
+    expect(claimed.recordUnder).toEqual(claimed.executedAt);
+    agentId = t.agentId;
+    openSocket({ orgId: t.orgId });
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    expect(await relay(command({ id: claimed.id }), claimed.recordUnder!)).toMatchObject({ status: 'sent' });
+    expect(recordedUnderClaim((await readCommandDeliveries(claimed.id))!, claimed.executedAt)).toBe(true);
+  });
+
+  it.each([['off', ''], ['canary', OTHER_ORG]])('one claimed with %s for its organization is recorded nowhere', async (stage, orgs) => {
+    vi.stubEnv('COMMAND_RECONCILE', stage);
+    vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', orgs);
+    const t = await seed(['refresh_inventory']);
+    const claimed = await claimPendingCommandForDelivery(t.ids[0]!);
+    if (claimed.status !== 'claimed') throw new Error(claimed.status);
+    expect(claimed.recordUnder).toBeUndefined();
+    vi.stubEnv('COMMAND_RECONCILE', 'on');
+    agentId = t.agentId;
+    openSocket({ orgId: t.orgId });
+    expect(await relay(command({ id: claimed.id }), claimed.recordUnder ?? null)).toMatchObject({ status: 'sent' });
+    expect(await readCommandDeliveries(claimed.id)).toBeNull();
+  });
+
+  it('with canary the device\'s own organization decides, not the one its socket was opened under', async () => {
+    const t = await seed(['refresh_inventory']);
+    vi.stubEnv('COMMAND_RECONCILE', 'canary');
+    vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', t.orgId);
+    agentId = t.agentId;
+    openSocket({ orgId: OTHER_ORG }); // it moved since
+    const claimed = await claimPendingCommandForDelivery(t.ids[0]!);
+    if (claimed.status !== 'claimed') throw new Error(claimed.status);
+    await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { recordUnder: claimed.recordUnder });
+    expect(await readCommandDeliveries(claimed.id)).toHaveLength(1);
   });
 });
 
@@ -585,7 +612,7 @@ describe('a real connection', () => {
 
     const cmd = command();
     await expect(dispatchCommandToAgent(t.agentId, cmd, CLAIM)).resolves.toMatchObject({ status: 'sent' });
-    expect(await readCommandDeliveries(cmd.id)).toEqual([{ sessionId: SESSION, epoch, transport: 'ws', claimedAtMs: CLAIM.claimedAt.getTime(), atMs: expect.any(Number) }]);
+    expect(await readCommandDeliveries(cmd.id)).toEqual([{ sessionId: SESSION, epoch, transport: 'ws', claimedAtMs: CLAIM.recordUnder.getTime(), atMs: expect.any(Number) }]);
 
     await socket.close();
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));

@@ -1046,7 +1046,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
 
   it('a relayed delivery (via relay) counts as delivered: stamps running', async () => {
     const executedAt = new Date('2026-09-26T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, recordUnder: executedAt, agentId: 'agent-1' } as any);
     vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' } as any);
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve(undefined) }) } as any);
 
@@ -1055,7 +1055,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
     expect(r.delivered).toBe(true);
     expect(r.deliveryOutcome).toBe('sent');
     expect(db.update).toHaveBeenCalled();
-    expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ claimedAt: executedAt }); // for its delivery record (#14621)
+    expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ recordUnder: executedAt }); // for its delivery record (#14621)
   });
 
   it.each(['offline', 'expired', 'owner_mismatch', 'infrastructure_error'])(
