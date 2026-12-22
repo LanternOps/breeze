@@ -1370,7 +1370,8 @@
         "allOrgs": "Todas las orgs",
         "partnerWideTitle": "Conexión a nivel de socio — compartida por todas las organizaciones",
         "partnerWideLocked": "Conexión a nivel de socio — modificarla requiere acceso completo a las organizaciones del socio",
-        "pauseHelp": "Pausar detiene los nuevos tickets de alerta. Los tickets que ya existen se siguen actualizando y cerrando, y la prueba y la importación de empresas siguen funcionando."
+        "pauseHelp": "Pausar detiene los nuevos tickets de alerta. Los tickets que ya existen se siguen actualizando y cerrando, y la prueba y la importación de empresas siguen funcionando. Al reanudar, las alertas de la pausa que sigan abiertas reciben sus tickets.",
+        "pauseHelpNoTickets": "Estas conexiones no crean tickets de alerta, por lo que pausar no detiene nada. La prueba y la importación de empresas siguen funcionando."
       },
       "PsaConnectionsPage": {
         "actions": {

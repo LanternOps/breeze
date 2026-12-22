@@ -1370,7 +1370,8 @@
         "allOrgs": "Alle Orgs",
         "partnerWideTitle": "Partnerweite Verbindung — von jeder Organisation genutzt",
         "partnerWideLocked": "Partnerweite Verbindung — Änderung erfordert vollen Partner-Organisationszugriff",
-        "pauseHelp": "Pausieren stoppt neue Alarmtickets. Bereits vorhandene Tickets werden weiterhin aktualisiert und geschlossen; Test und Firmenimport funktionieren weiter."
+        "pauseHelp": "Pausieren stoppt neue Alarmtickets. Bereits vorhandene Tickets werden weiterhin aktualisiert und geschlossen; Test und Firmenimport funktionieren weiter. Nach dem Fortsetzen erhalten Alarme aus der Pause, die noch offen sind, ihre Tickets.",
+        "pauseHelpNoTickets": "Diese Verbindungen erstellen keine Alarmtickets, daher stoppt Pausieren nichts. Test und Firmenimport funktionieren weiter."
       },
       "PsaConnectionsPage": {
         "actions": {

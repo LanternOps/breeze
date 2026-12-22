@@ -142,6 +142,8 @@ export default function TenantVariablesPage() {
     );
     // An answer for the organization selected before must not land under this one.
     if (seq !== loadSeq.current) return;
+    // The session ended and the sign-in page takes over: this is no empty list.
+    if (!result.ok && result.error === null) return;
     setVariables(result.ok ? result.data : []);
     setError(result.ok ? null : result.error);
     setLoading(false);

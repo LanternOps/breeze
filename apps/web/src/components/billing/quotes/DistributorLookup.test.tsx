@@ -77,6 +77,21 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
     expect(price()).toBe('99');
   });
 
+  it('uses a markup that was read while the search was running', async () => {
+    let answer: (r: Response) => void = () => {};
+    ecExpressLookup.mockReturnValue(new Promise<Response>((resolve) => { answer = resolve; }));
+    const view = (pct: number | null) =>
+      <DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={pct} onImportAdd={vi.fn()} />;
+    const { rerender } = render(view(null));
+    fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'ABC123' } });
+    fireEvent.click(screen.getByTestId('quote-distributor-search-btn-b1'));
+    rerender(view(50));
+    answer(ok([product]));
+    await waitFor(() => screen.getByTestId('quote-distributor-result-ABC123'));
+    expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('120.00');
+    expect(ecExpressLookup).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onImportAdd with the (possibly edited) price', async () => {
     ecExpressLookup.mockResolvedValue(ok([product]));
     const onImportAdd = vi.fn();

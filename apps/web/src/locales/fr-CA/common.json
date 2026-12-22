@@ -1370,7 +1370,8 @@
         "allOrgs": "Toutes les orgs",
         "partnerWideTitle": "Connexion à l'échelle du partenaire — partagée par toutes les organisations",
         "partnerWideLocked": "Connexion à l'échelle du partenaire — la modification requiert un accès complet aux organisations du partenaire",
-        "pauseHelp": "La pause arrête les nouveaux tickets d’alerte. Les tickets existants continuent d’être mis à jour et fermés ; le test et l’import de sociétés fonctionnent toujours."
+        "pauseHelp": "La pause arrête les nouveaux tickets d’alerte. Les tickets existants continuent d’être mis à jour et fermés ; le test et l’import de sociétés fonctionnent toujours. À la reprise, les alertes de la pause encore ouvertes reçoivent leurs tickets.",
+        "pauseHelpNoTickets": "Ces connexions ne créent aucun ticket d’alerte : la pause n’arrête donc rien. Le test et l’import de sociétés fonctionnent toujours."
       },
       "PsaConnectionsPage": {
         "actions": {

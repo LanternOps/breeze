@@ -82,10 +82,15 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
       feedMatchesCurrency(r.product.currency, currencyCode) ? sellPriceDefault(r.product, defaultMarkupPct) : '',
     ])), [currencyCode, defaultMarkupPct]);
 
+  // Read when an answer arrives, not when the search started: a markup that is
+  // read meanwhile counts, and it does not start the search again.
+  const prefillRef = useRef(prefillFor);
+  prefillRef.current = prefillFor;
+
   const applyResults = useCallback((next: Result[]) => {
     setResults(next);
-    setPrices(prefillFor(next));
-  }, [prefillFor]);
+    setPrices(prefillRef.current(next));
+  }, []);
 
   // The gate has to survive a currency change made AFTER the search (#3775
   // review #4). sameCurrency and the note recompute every render, but `prices`

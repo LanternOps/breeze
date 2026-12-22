@@ -74,6 +74,10 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultSellPrice]);
 
+  // Read when the pricing arrives: a markup that is read meanwhile counts.
+  const defaultPriceRef = useRef(defaultSellPrice);
+  defaultPriceRef.current = defaultSellPrice;
+
   const loadPricing = async (productId: string) => {
     if (pricing[productId]) return;
     try {
@@ -83,7 +87,7 @@ export default function Pax8ProductLookup({ blockId, busy, currencyCode, default
       setPricing((s) => ({ ...s, [productId]: options }));
       setTermIndex((s) => ({ ...s, [productId]: 0 }));
       const first = options[0];
-      if (first) setPrices((s) => ({ ...s, [productId]: defaultSellPrice(first) }));
+      if (first) setPrices((s) => ({ ...s, [productId]: defaultPriceRef.current(first) }));
     } catch {
       setPricing((s) => ({ ...s, [productId]: [] }));
     }

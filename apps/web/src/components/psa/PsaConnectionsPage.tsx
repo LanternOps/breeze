@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import PsaConnectionList, { type PsaConnection } from './PsaConnectionList';
+import PsaConnectionList, { createsAlertTickets, type PsaConnection } from './PsaConnectionList';
 import PsaConnectionForm, {
   type PsaConnectionFormValues,
   type PsaCredentialField
@@ -7,7 +7,6 @@ import PsaConnectionForm, {
 import PsaTicketList, { type PsaTicket } from './PsaTicketList';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
-import { alertTicketingSchemaFor, psaProviderIdSchema } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgStore } from '../../stores/orgStore';
@@ -436,11 +435,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       />
 
       {isPartnerScope && connections
-        .filter(c => {
-          if (c.ownerScope !== 'partner') return false;
-          const provider = psaProviderIdSchema.safeParse(c.provider);
-          return provider.success && alertTicketingSchemaFor(provider.data) !== null;
-        })
+        .filter(createsAlertTickets)
         .map(c => (
           <PsaAlertTicketingCard key={c.id} connectionId={c.id} connectionName={c.name} />
         ))}

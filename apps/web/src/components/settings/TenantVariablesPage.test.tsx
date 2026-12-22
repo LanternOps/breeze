@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TenantVariablesPage from './TenantVariablesPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -417,6 +417,15 @@ describe('TenantVariablesPage', () => {
     expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'PUT')).toBe(false);
   });
 
+  it('does not call the list empty when the session has ended', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 401 }));
+    render(<TenantVariablesPage />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByText(/no variables/i)).toBeNull();
+    expect(screen.queryByTestId('tenant-variables-error')).toBeNull();
+  });
+
   const deletes = () => fetchMock.mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === 'DELETE');
 
   it('names the scripts that use the variable before it deletes', async () => {
@@ -429,7 +438,9 @@ describe('TenantVariablesPage', () => {
     render(<TenantVariablesPage />);
     fireEvent.click(await screen.findByTestId('tenant-variable-delete-syslog_host'));
     // Nothing is deleted before the check has answered.
-    expect(screen.getByTestId('tenant-variable-delete-confirm')).toBeDisabled();
+    expect(screen.getByTestId('tenant-variable-delete-confirm')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('tenant-variable-delete-confirm'));
+    expect(deletes()).toHaveLength(0);
     answerUsage();
     expect(screen.getByTestId('tenant-variable-delete-dialog')).toHaveTextContent('syslog_host');
     await waitFor(() => expect(screen.getByTestId('tenant-variable-usage')).toHaveTextContent('Install agent'));

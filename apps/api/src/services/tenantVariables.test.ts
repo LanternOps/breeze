@@ -576,7 +576,8 @@ describe('listTenantVariableUsage', () => {
     expect(pattern.test('{{var.s1_site_token}}')).toBe(true);
     expect(pattern.test('${{var.s1_site_token}}')).toBe(false);
     expect(pattern.test('{{var.s1_site_token_old}}')).toBe(false);
-    expect(params).toContain(JSON.stringify([{ source: 'tenantVariable', variableKey: 's1_site_token' }]));
+    // Without a source: a secret is bound as `tenantSecret`, any other as `tenantVariable`.
+    expect(params).toContain(JSON.stringify([{ variableKey: 's1_site_token' }]));
     // An organization's variable: that organization's scripts and the shared ones of its partner.
     expect(params).toContain(ORG_A);
   });

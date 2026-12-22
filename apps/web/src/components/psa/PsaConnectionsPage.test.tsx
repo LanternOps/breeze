@@ -151,10 +151,13 @@ describe('PsaConnectionsPage alert tickets', () => {
     expect(await screen.findByText('No PSA tickets')).toBeInTheDocument();
   });
 
-  it('says what Pause stops', async () => {
-    installFetchRouter({ 'GET /psa/connections': { data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active' }] } }, []);
+  it.each([
+    ['partner', /stops new alert tickets.*after resume/i],
+    ['organization', /create no alert tickets, so pause stops nothing/i],
+  ])('says what Pause stops for a connection of the %s', async (ownerScope, text) => {
+    installFetchRouter({ 'GET /psa/connections': { data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active', ownerScope }] } }, []);
     render(<PsaConnectionsPage />);
-    expect(await screen.findByTestId('psa-pause-help')).toHaveTextContent(/stops new alert tickets/i);
+    expect(await screen.findByTestId('psa-pause-help')).toHaveTextContent(text);
   });
 
   it('a test that passes but leaves alert tickets paused says so', async () => {

@@ -1370,7 +1370,8 @@
         "allOrgs": "Todas as orgs",
         "partnerWideTitle": "Conexão de nível de parceiro — compartilhada por todas as organizações",
         "partnerWideLocked": "Conexão de nível de parceiro — alterá-la requer acesso completo às organizações do parceiro",
-        "pauseHelp": "Pausar interrompe novos tickets de alerta. Os tickets já existentes continuam sendo atualizados e fechados, e o teste e a importação de empresas continuam funcionando."
+        "pauseHelp": "Pausar interrompe novos tickets de alerta. Os tickets já existentes continuam sendo atualizados e fechados, e o teste e a importação de empresas continuam funcionando. Ao retomar, os alertas da pausa que ainda estão abertos recebem seus tickets.",
+        "pauseHelpNoTickets": "Estas conexões não criam tickets de alerta, portanto pausar não interrompe nada. O teste e a importação de empresas continuam funcionando."
       },
       "PsaConnectionsPage": {
         "actions": {

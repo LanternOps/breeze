@@ -431,7 +431,8 @@ const MAX_USAGE_NAMES = 20;
 /**
  * The scripts that reference a variable, for the question before a delete: by
  * token in the content (`{{var.key}}`, the shared VARIABLE_TOKEN_PATTERN) or by
- * a parameter that takes its value from the variable. Limited to scripts the
+ * a parameter bound to it, which is the only way to use a secret one
+ * (`tenantVariable` or `tenantSecret`: both name it in `variableKey`). Limited to scripts the
  * caller can list and to the organizations the variable applies to.
  */
 export async function listTenantVariableUsage(auth: AuthContext, id: string): Promise<TenantVariableUsage> {
@@ -440,7 +441,7 @@ export async function listTenantVariableUsage(auth: AuthContext, id: string): Pr
 
   // The key is [a-z0-9_] only, so it needs no escaping in the pattern.
   const token = `(^|[^$])\\{\\{var\\.${row.key}\\}\\}`;
-  const parameter = JSON.stringify([{ source: 'tenantVariable', variableKey: row.key }]);
+  const parameter = JSON.stringify([{ variableKey: row.key }]);
   const partnerId = row.partnerId
     ? sql`${row.partnerId}::uuid`
     : sql`(SELECT o.partner_id FROM organizations o WHERE o.id = ${row.orgId}::uuid)`;
