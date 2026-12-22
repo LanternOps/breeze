@@ -14,7 +14,7 @@
 | 6 | One filter language | Partial | code |
 | 7 | A view before a page | Pass | code |
 | 8 | One action, one dialog | Pass | code |
-| 9 | Every action answers | Pass | code |
+| 9 | Every action answers | Partial | code |
 | 10 | The customer is the spine | Partial | code |
 | 11 | One home, reachable by search | Pass | code |
 | 12 | State lives in the URL | Partial | code |
@@ -26,6 +26,7 @@
 
 Described in the [area page](README.md#shared-faults).
 
+- SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: one text for every status: `components/aiAgents/RunsListPage.tsx:653-662`; Retry is there.
 - SF2 (rule 15), while it loads, a page or panel is one line of text, a bare spinner, or a table with no rows. Here: `components/aiAgents/RunsListPage.tsx:898`.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: plain text: `components/aiAgents/RunsListPage.tsx:1014`.
 
@@ -86,3 +87,10 @@ Described in the [area page](README.md#shared-faults).
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: count from the start, or name the column for what it is. Filed: . Fixed: .
+
+### F9. When the list updates itself during Load more, the rows just asked for never appear, and nothing is said.
+- Rule: 9. Mark: Partial.
+- Evidence: a live update makes the running read out of date `components/aiAgents/RunsListPage.tsx:730-731`, and its answer is dropped `components/aiAgents/RunsListPage.tsx:652-653`. Verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: do not update while Load more runs. Filed: . Fixed: .

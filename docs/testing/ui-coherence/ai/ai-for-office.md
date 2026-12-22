@@ -28,17 +28,18 @@ One line per tab. The marks above are for the shell and the tabs together.
 
 | Tab | Where it differs |
 |---|---|
-| Organizations | One row per organization, with a link to its policy. |
-| Policy | Opened from a row: an editor for one organization. F1 to F4 are here. |
-| Sessions | A log with filters and a transcript. F5 and F7 to F9 are here. |
-| Usage | Figures per organization and a CSV file. F5 and F6 are here. |
-| Templates | Prompts for all organizations or one. |
+| Organizations | One row per organization, with a link to its policy. F9. |
+| Policy | Opened from a row: an editor for one organization. F1 to F4. |
+| Sessions | A log with filters and a transcript. F5 to F8. |
+| Usage | Figures per organization and a CSV file. F5 and F6. |
+| Templates | Prompts for all organizations or one. F6. |
 
 ## Shared faults
 
 Described in the [area page](README.md#shared-faults).
 
 - SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: the transcript has no Retry: `components/clientAi/SessionsTab.tsx:555-560`.
+- SF2 (rule 15), while it loads, a page or panel is one line of text, a bare spinner, or a table with no rows. Here: a bare spinner in the policy `components/clientAi/PolicyEditor.tsx:311-316` and in the usage `components/clientAi/UsageTab.tsx:259-262`.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: plain text: `components/clientAi/OrgsTab.tsx:245`.
 - SF5 (rule 6), filters are controls made for one page, and some lists have none. Here: the organizations have no search and no sorting; sessions and usage have their own controls: `components/clientAi/SessionsTab.tsx:325-400`, `components/clientAi/UsageTab.tsx:225-262`.
 - SF6 (rule 12), filters, and on some pages the open row, are lost on reload and are not in a shared link. Here: `components/clientAi/SessionsTab.tsx:155-167`; the open session too.
@@ -105,7 +106,7 @@ Described in the [area page](README.md#shared-faults).
 
 ### F9. "Active" on an organization means only that consent was given; it is shown also where AI is off.
 - Rule: 4. Mark: Partial.
-- Evidence: `components/clientAi/OrgsTab.tsx:59-65`, `components/clientAi/OrgsTab.tsx:246-256`. Verified in code.
-- Cost: B. Size: S.
+- Evidence: `components/clientAi/OrgsTab.tsx:59-65`; the next column says whether AI is on `components/clientAi/OrgsTab.tsx:246-256`. Verified in code.
+- Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: one status from both facts, or the word Consent. Filed: . Fixed: .

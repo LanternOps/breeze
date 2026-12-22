@@ -40,7 +40,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 
 Described in the [area page](README.md#shared-faults).
 
-- SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: `components/ai-risk/AiRiskDashboard.tsx:331-333` and `components/ai-risk/RateLimitStatus.tsx:100-106`; no Retry.
+- SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: the rate limits have one text and no Retry: `components/ai-risk/RateLimitStatus.tsx:100-106`. The other tabs tell no access apart, and Refresh reads them again.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: no tab says whose figures these are: `components/ai-risk/AiRiskDashboard.tsx:244-257`.
 - SF5 (rule 6), filters are controls made for one page, and some lists have none. Here: `components/ai-risk/ApprovalHistoryFeed.tsx:70-80`, `components/ai-risk/AiRiskDashboard.tsx:260-300`.
 - SF6 (rule 12), filters, and on some pages the open row, are lost on reload and are not in a shared link. Here: the period `components/ai-risk/AiRiskDashboard.tsx:142` and the filters of each tab; the tab is in the address.
@@ -77,9 +77,9 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: an error with Retry; and a word when the feature is off. Filed: . Fixed: .
 
-### F5. When the executions cannot be read, Analytics stays grey for good and the other tabs say nothing was found.
+### F5. When the executions cannot be read, Analytics stays grey and the other tabs say nothing was found; after a change of period, the figures of the previous one stay.
 - Rule: 15. Mark: Fail.
-- Evidence: an error line stands above, but the tabs contradict it: `components/ai-risk/AiRiskDashboard.tsx:206-207`, `components/ai-risk/ToolExecutionAnalytics.tsx:33`. Verified in code.
+- Evidence: an error line stands above, but the tabs contradict it: the failure is thrown before the figures are replaced `components/ai-risk/AiRiskDashboard.tsx:204-208`; without figures the tab draws its loading state `components/ai-risk/ToolExecutionAnalytics.tsx:33`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
 - Fix: the shared error state in each tab. Filed: . Fixed: .

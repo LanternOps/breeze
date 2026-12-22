@@ -27,6 +27,7 @@
 Described in the [area page](README.md#shared-faults).
 
 - SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: `components/wisp/WispThreadPage.tsx:92`; Retry is there.
+- SF2 (rule 15), while it loads, a page or panel is one line of text, a bare spinner, or a table with no rows. Here: an empty box, without a word: `components/wisp/WispThreadPage.tsx:176-178`.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: blank when the name is not known: `components/wisp/WispThreadPage.tsx:195`.
 
 ## Findings

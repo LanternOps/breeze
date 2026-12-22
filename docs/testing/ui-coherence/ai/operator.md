@@ -35,7 +35,6 @@ One line per tab. The marks above are for the shell and the tabs together.
 
 Described in the [area page](README.md#shared-faults).
 
-- SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: a refusal shows the server's words, a fault has Retry: `components/aiOperator/OperatorTaskList.tsx:84-101`. The library does the same.
 - SF2 (rule 15), while it loads, a page or panel is one line of text, a bare spinner, or a table with no rows. Here: `components/aiOperator/OperatorTaskList.tsx:83-85`, `components/aiOperator/RecipeLibrary.tsx:38-44`.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: the list does not name it, though the id is in each row (`packages/shared/src/types/aiOperator.ts:197`): `components/aiOperator/OperatorTaskList.tsx:115-128`.
 - SF7 (rule 13), the page header or the tabs are written by hand instead of with the shared parts. Here: no header at all, and tabs by hand: `components/aiOperator/OperatorWorkspace.tsx:46-67`.

@@ -82,9 +82,9 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: `EntityLink` for the device. Filed: . Fixed: .
 
-### F8. When the sites cannot be read, the choice of site goes away without a word, and the design is made for the whole organization.
+### F8. When the sites cannot be read, nothing is said: on the first load the choice of site is missing, and after a change of organization it holds the sites of the previous one.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/fleetDesign/FleetDesignPage.tsx:237-241`, `components/fleetDesign/FleetDesignPage.tsx:416`. Verified in code.
+- Evidence: the failure is dropped `components/fleetDesign/FleetDesignPage.tsx:237-241`; the choice is drawn only when there are sites `components/fleetDesign/FleetDesignPage.tsx:416`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: say that the sites could not be read, with Retry. Filed: . Fixed: .
@@ -116,3 +116,10 @@ Described in the [area page](README.md#shared-faults).
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: say that the list is cut. Filed: . Fixed: .
+
+### F13. While another design loads, the previous one stays on the page, and its buttons already act on the new one.
+- Rule: 15. Mark: Fail.
+- Evidence: the read does not clear the design `components/fleetDesign/FleetDesignPage.tsx:247-262`; it is drawn under the loading line `components/fleetDesign/FleetDesignPage.tsx:536-541`, and the buttons use the chosen run `components/fleetDesign/FleetDesignPage.tsx:316-321`. Verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: clear the design when another is chosen. Filed: . Fixed: .

@@ -2,7 +2,7 @@
 
 - Component: `components/aiOperator/OperatorTaskDetail.tsx`. Type: Record.
 - Marked in code at `76e69a46d501353e901d6c29f3e1fa7008bd6c8e`, 2026-12-22. In the app: not run.
-- Not looked at: the server's own rules for each step.
+- Not looked at: each step of each recipe.
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: the link goes to the page's address only `components/aiOperator/OperatorTaskAccounts.tsx:35`, `components/aiOperator/OperatorTaskAccounts.tsx:65-72`; that page opens on Guardrails, and the password is under Approvals (`components/ai-risk/ApprovalHistoryFeed.tsx:245-262`). Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: open the Approvals tab at that entry, or reveal it here. Filed: . Fixed: .
+- Fix: open the Approvals tab at that entry. Filed: . Fixed: .
 
 ### F3. A running task cannot be stopped or paused, though the page has words for both states.
 - Rule: 3. Mark: Fail.

@@ -32,9 +32,9 @@ Described in the [area page](README.md#shared-faults).
 
 ## Findings
 
-### F1. Cancel, or closing the drawer, loses changes to an agent without a warning; only changes to a schedule are asked about.
+### F1. Cancel, or closing the drawer, loses changes to an agent, or a new agent, without a warning; only changes to a schedule are asked about.
 - Rule: 9. Mark: Partial.
-- Evidence: the form tells the drawer only about the schedule `components/settings/AiAgentForm.tsx:129-131`, `components/settings/AiAgentsPage.tsx:606`; Cancel closes at once `components/settings/AiAgentForm.tsx:569-575`. Verified in code.
+- Evidence: the form tells the drawer only about the schedule `components/settings/AiAgentForm.tsx:129-131`, `components/settings/AiAgentsPage.tsx:606`; Cancel closes at once `components/settings/AiAgentForm.tsx:569-575`, and so does Cancel for a new agent `components/settings/AiAgentsPage.tsx:582`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: count every changed field as an edit. Filed: . Fixed: .

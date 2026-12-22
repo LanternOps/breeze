@@ -64,12 +64,12 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: `ConfirmDialog`. Filed: . Fixed: .
 
-### F4. The Organization tab ignores the organization in the header, and the choice made here is lost on reload.
+### F4. The Organization tab ignores the organization in the header.
 - Rule: 10. Mark: Partial.
-- Evidence: it starts empty `components/settings/WispMemoryPage.tsx:59` and is only in memory `components/settings/WispMemoryPage.tsx:217-224`. Verified in code.
+- Evidence: it starts empty `components/settings/WispMemoryPage.tsx:59`, `components/settings/WispMemoryPage.tsx:217-224`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: start from the header, and keep the choice in the address. Filed: . Fixed: .
+- Fix: start from the header. Filed: . Fixed: .
 
 ### F5. The chosen organization or person is not in a shared link.
 - Rule: 12. Mark: Partial.

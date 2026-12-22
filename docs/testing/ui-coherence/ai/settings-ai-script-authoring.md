@@ -34,8 +34,8 @@ Described in the [area page](README.md#shared-faults).
 
 ### F1. When the organization's settings cannot be read, the page asks to select an organization, though one is selected.
 - Rule: 15. Mark: Fail.
-- Evidence: a failed read leaves the form empty `components/settings/ScriptAuthoringPage.tsx:254-256`; the card then draws the same text as without an organization `components/settings/ScriptAuthoringPage.tsx:665-666`. Verified in code.
-- Cost: A. Size: S.
+- Evidence: a failed read leaves the form empty `components/settings/ScriptAuthoringPage.tsx:254-256`; the card then draws the same text as without an organization `components/settings/ScriptAuthoringPage.tsx:665-666`. An error line stands above the cards `components/settings/ScriptAuthoringPage.tsx:542-546`. Verified in code.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: an error with Retry in the card. Filed: . Fixed: .
 

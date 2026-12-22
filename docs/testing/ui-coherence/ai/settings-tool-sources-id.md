@@ -35,9 +35,9 @@ Described in the [area page](README.md#shared-faults).
 
 ## Findings
 
-### F1. While tools are discovered, one failed read replaces the whole page with an error.
+### F1. While tools are discovered, one failed read replaces the whole page with an error until the next read.
 - Rule: 15. Mark: Partial.
-- Evidence: the page reads again every three seconds `components/toolSources/ToolSourceDetail.tsx:89-97`; any failure sets the error `components/toolSources/ToolSourceDetail.tsx:61-64`, and the error is drawn before the record `components/toolSources/ToolSourceDetail.tsx:125-127`. Verified in code.
+- Evidence: the page reads again every three seconds `components/toolSources/ToolSourceDetail.tsx:89-97`; any failure sets the error `components/toolSources/ToolSourceDetail.tsx:61-64`, and the error is drawn before the record `components/toolSources/ToolSourceDetail.tsx:125-127`. When the last read fails, the error stays. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: keep the record and say that the refresh failed. Filed: . Fixed: .

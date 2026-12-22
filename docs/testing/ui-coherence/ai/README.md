@@ -7,10 +7,10 @@ How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 | Page | Component | Type | Marks in code | In the app | Open findings |
 |---|---|---|---|---|---|
 | [`/ai-agents/fix-memory`](ai-agents-fix-memory.md)<br>`pages/ai-agents/fix-memory.astro` | `FixMemoryPage` | List | done | not run | 5 |
-| [`/ai-agents/fleet-design`](ai-agents-fleet-design.md)<br>`pages/ai-agents/fleet-design.astro` | `FleetDesignPage` | List | done | not run | 12 |
+| [`/ai-agents/fleet-design`](ai-agents-fleet-design.md)<br>`pages/ai-agents/fleet-design.astro` | `FleetDesignPage` | List | done | not run | 13 |
 | [`/ai-agents/impact`](ai-agents-impact.md)<br>`pages/ai-agents/impact.astro` | `ImpactPage` | Overview | done | not run | 5 |
 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md)<br>`pages/ai-agents/runs/[id].astro` | `RunDetailPage` | Record | done | not run | 7 |
-| [`/ai-agents/runs`](ai-agents-runs.md)<br>`pages/ai-agents/runs/index.astro` | `RunsListPage` | List | done | not run | 8 |
+| [`/ai-agents/runs`](ai-agents-runs.md)<br>`pages/ai-agents/runs/index.astro` | `RunsListPage` | List | done | not run | 9 |
 | [`/ai-for-office`](ai-for-office.md)<br>`pages/ai-for-office.astro` | `AiForOfficePage` | List | done | not run | 9 |
 | [`/ai-risk`](ai-risk.md)<br>`pages/ai-risk.astro` | `AiRiskDashboard` | List | done | not run | 7 |
 | [`/ai/chat`](ai-chat.md)<br>`pages/ai/chat.astro` | `WorkspacePage` | None of the four | done | not run | 5 |
@@ -51,13 +51,13 @@ Each is one fault on several pages. The page files name them in one line, with t
 ### SF1. No access reads the same as a server fault, and many load errors have no Retry.
 - Rule: 15. Cost: B. Size: S. Belongs to: S1.
 - Each page has one text for every failed read, except, on some, a missing record. A technician whose role lacks the right is told to try again. The line in each page file says where Retry is missing.
-- Pages: [`/ai-agents/fix-memory`](ai-agents-fix-memory.md), [`/ai-agents/fleet-design`](ai-agents-fleet-design.md), [`/ai-agents/impact`](ai-agents-impact.md), [`/ai-agents/runs/[id]`](ai-agents-runs-id.md), [`/ai-for-office`](ai-for-office.md), [`/ai-risk`](ai-risk.md), [`/ai/chat`](ai-chat.md), [`/ai/wisp/thread/[threadId]`](ai-wisp-thread-threadId.md), [`/wisp`](wisp.md), [`/fleet`](fleet.md), [`/operator`](operator.md), [`/operator/tasks/[taskId]`](operator-tasks-taskId.md), [`/settings/ai-agents`](settings-ai-agents.md), [`/settings/ai-script-authoring`](settings-ai-script-authoring.md), [`/settings/ai-usage`](settings-ai-usage.md), [`/settings/tool-sources`](settings-tool-sources.md), [`/settings/tool-sources/[id]`](settings-tool-sources-id.md), [`/settings/wisp-memory`](settings-wisp-memory.md).
+- Pages: [`/ai-agents/fix-memory`](ai-agents-fix-memory.md), [`/ai-agents/fleet-design`](ai-agents-fleet-design.md), [`/ai-agents/impact`](ai-agents-impact.md), [`/ai-agents/runs`](ai-agents-runs.md), [`/ai-agents/runs/[id]`](ai-agents-runs-id.md), [`/ai-for-office`](ai-for-office.md), [`/ai-risk`](ai-risk.md), [`/ai/chat`](ai-chat.md), [`/ai/wisp/thread/[threadId]`](ai-wisp-thread-threadId.md), [`/wisp`](wisp.md), [`/approvals`](approvals.md), [`/fleet`](fleet.md), [`/operator/tasks/[taskId]`](operator-tasks-taskId.md), [`/settings/ai-agents`](settings-ai-agents.md), [`/settings/ai-script-authoring`](settings-ai-script-authoring.md), [`/settings/ai-usage`](settings-ai-usage.md), [`/settings/tool-sources`](settings-tool-sources.md), [`/settings/tool-sources/[id]`](settings-tool-sources-id.md), [`/settings/wisp-memory`](settings-wisp-memory.md).
 - Fix: the shared error state, which tells no access from a fault and carries Retry. Filed: . Fixed: .
 
 ### SF2. While it loads, a page or panel is one line of text, a bare spinner, or a table with no rows.
 - Rule: 15. Cost: C. Size: S. Belongs to: S1.
 - An empty table under its headings can be read as an answer.
-- Pages: [`/ai-agents/fix-memory`](ai-agents-fix-memory.md), [`/ai-agents/fleet-design`](ai-agents-fleet-design.md), [`/ai-agents/runs`](ai-agents-runs.md), [`/operator`](operator.md), [`/operator/tasks/[taskId]`](operator-tasks-taskId.md), [`/settings/ai-agents`](settings-ai-agents.md), [`/settings/ai-script-authoring`](settings-ai-script-authoring.md), [`/settings/ai-usage`](settings-ai-usage.md), [`/settings/tool-sources`](settings-tool-sources.md), [`/settings/tool-sources/[id]`](settings-tool-sources-id.md).
+- Pages: [`/ai-agents/fix-memory`](ai-agents-fix-memory.md), [`/ai-agents/fleet-design`](ai-agents-fleet-design.md), [`/ai-agents/impact`](ai-agents-impact.md), [`/ai-agents/runs`](ai-agents-runs.md), [`/ai-for-office`](ai-for-office.md), [`/ai/wisp/thread/[threadId]`](ai-wisp-thread-threadId.md), [`/fleet`](fleet.md), [`/operator`](operator.md), [`/operator/tasks/[taskId]`](operator-tasks-taskId.md), [`/settings/ai-agents`](settings-ai-agents.md), [`/settings/ai-script-authoring`](settings-ai-script-authoring.md), [`/settings/ai-usage`](settings-ai-usage.md), [`/settings/tool-sources`](settings-tool-sources.md), [`/settings/tool-sources/[id]`](settings-tool-sources-id.md).
 - Fix: the shared loading state. Filed: . Fixed: .
 
 ### SF3. The organization is missing, is only the word "Organization", or is plain text instead of a link.
@@ -126,35 +126,35 @@ Cost A and size S first, then A and M, then B and S, then the rest. The finding 
 | 16 | [`/approvals`](approvals.md) F1 | 15 | A link to one waiting request can say "That approval is no longer pending." while it still waits. | A | S | |
 | 17 | [`/fleet`](fleet.md) F1 | 15 | When a read fails, every figure except the alerts is drawn as 0. | A | S | |
 | 18 | [`/fleet`](fleet.md) F2 | 15 | The figures for policies, automations, reports and deployments count the first page of each list, so they stop at 25 or 50. | A | S | |
-| 19 | [`/fleet`](fleet.md) F3 | 10 | With one organization selected in the header, the deployment figure still counts all of them. | A | S | |
-| 20 | [`/settings/ai-agents`](settings-ai-agents.md) F1 | 9 | Cancel, or closing the drawer, loses changes to an agent without a warning; only changes to a schedule are asked about. | A | S | |
-| 21 | [`/settings/ai-script-authoring`](settings-ai-script-authoring.md) F1 | 15 | When the organization's settings cannot be read, the page asks to select an organization, though one is selected. | A | S | |
-| 22 | [`/settings/ai-script-authoring`](settings-ai-script-authoring.md) F2 | 15 | When the partner's limit cannot be read, the page says only a partner administrator can change it, also to one. | A | S | |
-| 23 | [`/settings/ai-usage`](settings-ai-usage.md) F1 | 15 | When the usage cannot be read, the page shows a cost of zero, zero messages and zero tokens. | A | S | |
-| 24 | [`/settings/ai-usage`](settings-ai-usage.md) F2 | 15 | With all organizations in view, the page says there are no AI sessions, under figures that count them. | A | S | |
-| 25 | [`/settings/ai-usage`](settings-ai-usage.md) F3 | 15 | When the conversations cannot be read, the page says there are none. | A | S | |
-| 26 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F2 | 9 | To attach a file to a ticket the technician must type the ticket's internal id by hand. | A | M | |
-| 27 | [`/ai-risk`](ai-risk.md) F3 | 15 | Approvals and denials are picked from the newest 200 executions and 100 events of all kinds, and the tabs do not say so. | A | M | |
-| 28 | [`/approvals`](approvals.md) F2 | 13 | "Expiring soonest", the order the page starts with, sorts only the loaded rows; a request that expires first can be on a page not loaded yet. | A | M | |
-| 29 | several, [SF1](#shared-faults) | 15 | No access reads the same as a server fault, and many load errors have no Retry. | B | S | |
-| 30 | several, [SF4](#shared-faults) | 2 | Device names are plain text, though the page has the device's id. | B | S | |
-| 31 | several, [SF6](#shared-faults) | 12 | Filters, and on some pages the open row, are lost on reload and are not in a shared link. | B | S | |
-| 32 | several, [SF8](#shared-faults) | 11 | The page cannot be found in search. | B | S | |
-| 33 | [`/ai-agents/fix-memory`](ai-agents-fix-memory.md) F1 | 15 | A failed "Load more" replaces the rows already loaded with an error, and Retry starts again at the first page. | B | S | |
-| 34 | [`/ai-agents/fix-memory`](ai-agents-fix-memory.md) F2 | 15 | Reviewed steps stop at the newest 100 and the tab does not say so. | B | S | |
-| 35 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F4 | 15 | The Applied column is "—" for every design except the open one, so applied designs look as if they were not. | B | S | |
-| 36 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F5 | 9 | When a design run fails, "running" goes away and nothing is said. | B | S | |
-| 37 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F6 | 9 | Roll back starts at once, without asking. | B | S | |
-| 38 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F7 | 2 | A corrected role does not say for which device. | B | S | |
-| 39 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F8 | 15 | When the sites cannot be read, the choice of site goes away without a word, and the design is made for the whole organization. | B | S | |
-| 40 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F9 | 10 | The page has its own organization choice, and a link to one design does not carry the organization. | B | S | |
+| 19 | [`/fleet`](fleet.md) F3 | 10 | The deployment figure does not follow the organization chosen in the header. | A | S | |
+| 20 | [`/settings/ai-agents`](settings-ai-agents.md) F1 | 9 | Cancel, or closing the drawer, loses changes to an agent, or a new agent, without a warning; only changes to a schedule are asked about. | A | S | |
+| 21 | [`/settings/ai-script-authoring`](settings-ai-script-authoring.md) F2 | 15 | When the partner's limit cannot be read, the page says only a partner administrator can change it, also to one. | A | S | |
+| 22 | [`/settings/ai-usage`](settings-ai-usage.md) F1 | 15 | When the usage cannot be read, the page shows a cost of zero, zero messages and zero tokens. | A | S | |
+| 23 | [`/settings/ai-usage`](settings-ai-usage.md) F2 | 15 | With all organizations in view, the page says there are no AI sessions, under figures that count them. | A | S | |
+| 24 | [`/settings/ai-usage`](settings-ai-usage.md) F3 | 15 | When the conversations cannot be read, the page says there are none; after the flagged filter is changed, it keeps the previous ones. | A | S | |
+| 25 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F2 | 9 | To attach a file to a ticket the technician must type the ticket's internal id by hand. | A | M | |
+| 26 | [`/ai-risk`](ai-risk.md) F3 | 15 | Approvals and denials are picked from the newest 200 executions and 100 events of all kinds, and the tabs do not say so. | A | M | |
+| 27 | [`/approvals`](approvals.md) F2 | 13 | "Expiring soonest", the order the page starts with, sorts only the loaded rows; a request that expires first can be on a page not loaded yet. | A | M | |
+| 28 | several, [SF1](#shared-faults) | 15 | No access reads the same as a server fault, and many load errors have no Retry. | B | S | |
+| 29 | several, [SF4](#shared-faults) | 2 | Device names are plain text, though the page has the device's id. | B | S | |
+| 30 | several, [SF6](#shared-faults) | 12 | Filters, and on some pages the open row, are lost on reload and are not in a shared link. | B | S | |
+| 31 | several, [SF8](#shared-faults) | 11 | The page cannot be found in search. | B | S | |
+| 32 | [`/ai-agents/fix-memory`](ai-agents-fix-memory.md) F1 | 15 | A failed "Load more" replaces the rows already loaded with an error, and Retry starts again at the first page. | B | S | |
+| 33 | [`/ai-agents/fix-memory`](ai-agents-fix-memory.md) F2 | 15 | Reviewed steps stop at the newest 100 and the tab does not say so. | B | S | |
+| 34 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F4 | 15 | The Applied column is "—" for every design except the open one, so applied designs look as if they were not. | B | S | |
+| 35 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F5 | 9 | When a design run fails, "running" goes away and nothing is said. | B | S | |
+| 36 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F6 | 9 | Roll back starts at once, without asking. | B | S | |
+| 37 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F7 | 2 | A corrected role does not say for which device. | B | S | |
+| 38 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F8 | 15 | When the sites cannot be read, nothing is said: on the first load the choice of site is missing, and after a change of organization it holds the sites of the previous one. | B | S | |
+| 39 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F9 | 10 | The page has its own organization choice, and a link to one design does not carry the organization. | B | S | |
+| 40 | [`/ai-agents/fleet-design`](ai-agents-fleet-design.md) F13 | 15 | While another design loads, the previous one stays on the page, and its buttons already act on the new one. | B | S | |
 | 41 | [`/ai-agents/impact`](ai-agents-impact.md) F2 | 10 | In the helpdesk tables the same agent repeats once per organization, and the organization is not shown. | B | S | |
 | 42 | [`/ai-agents/runs`](ai-agents-runs.md) F3 | 12 | The chosen status and agent are not written to the address, so they are lost on reload; a link can carry only the agent. | B | S | |
-| 43 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F3 | 2 | The alert or ticket that started the run is named by kind only. | B | S | |
-| 44 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F4 | 2 | "Open report" opens the list of reports, not the report this run wrote. | B | S | |
-| 45 | [`/ai-for-office`](ai-for-office.md) F6 | 15 | When the organizations cannot be read, the filter offers only "All organizations", and a new template only all organizations. | B | S | |
-| 46 | [`/ai-for-office`](ai-for-office.md) F9 | 4 | "Active" on an organization means only that consent was given; it is shown also where AI is off. | B | S | |
-| 47 | [`/ai-risk`](ai-risk.md) F5 | 15 | When the executions cannot be read, Analytics stays grey for good and the other tabs say nothing was found. | B | S | |
+| 43 | [`/ai-agents/runs`](ai-agents-runs.md) F9 | 9 | When the list updates itself during Load more, the rows just asked for never appear, and nothing is said. | B | S | |
+| 44 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F3 | 2 | The alert or ticket that started the run is named by kind only. | B | S | |
+| 45 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F4 | 2 | "Open report" opens the list of reports, not the report this run wrote. | B | S | |
+| 46 | [`/ai-for-office`](ai-for-office.md) F6 | 15 | When the organizations cannot be read, the filter offers only "All organizations", and a new template only all organizations. | B | S | |
+| 47 | [`/ai-risk`](ai-risk.md) F5 | 15 | When the executions cannot be read, Analytics stays grey and the other tabs say nothing was found; after a change of period, the figures of the previous one stay. | B | S | |
 | 48 | [`/ai/chat`](ai-chat.md) F2 | 15 | After a reload, a tab whose conversation was closed keeps its title but not its conversation, and nothing is said. | B | S | |
 | 49 | [`/ai/chat`](ai-chat.md) F3 | 15 | Past conversations end at 20, both the list and the search, and the list does not say so. | B | S | |
 | 50 | [`/ai/chat`](ai-chat.md) F4 | 2 | A past conversation says "Device" but not which one. | B | S | |
@@ -164,25 +164,25 @@ Cost A and size S first, then A and M, then B and S, then the rest. The finding 
 | 54 | [`/wisp`](wisp.md) F1 | 15 | "No specialists running" is said after looking only at the newest 50 activities. | B | S | |
 | 55 | [`/wisp`](wisp.md) F2 | 10 | A concern does not say which organization it is about, though the panel holds all of them. | B | S | |
 | 56 | [`/wisp`](wisp.md) F3 | 2 | The device or ticket a concern is about is not a link. | B | S | |
-| 57 | [`/approvals`](approvals.md) F3 | 15 | Search, the organization filter and its number look only at the loaded rows; with nothing found, the page does not say that more are not loaded. | B | S | |
-| 58 | [`/fleet`](fleet.md) F5 | 2 | The fixes already run for a finding are listed, but none can be opened to see what happened on each device. | B | S | |
-| 59 | [`/fleet`](fleet.md) F6 | 6 | The organization filter offers only organizations met in the findings loaded so far. | B | S | |
-| 60 | [`/fleet`](fleet.md) F9 | 12 | The progress of a fix is lost on reload. | B | S | |
-| 61 | [`/operator`](operator.md) F1 | 2 | A row shows only state, goal and time, not the device or person, not the agent, and not what the task waits for. | B | S | |
-| 62 | [`/operator`](operator.md) F3 | 15 | The list does not update by itself and has no Refresh, so a task that began to wait looks as if it still runs. | B | S | |
-| 63 | [`/operator/tasks/[taskId]`](operator-tasks-taskId.md) F1 | 15 | The page does not update by itself and does not say how old it is, so "Running" can be long over. | B | S | |
-| 64 | [`/operator/tasks/[taskId]`](operator-tasks-taskId.md) F2 | 9 | "Reveal" for a new account's password opens AI governance in general, not the account's entry. | B | S | |
-| 65 | [`/operator/tasks/[taskId]`](operator-tasks-taskId.md) F4 | 2 | The agent and the ticket of a task are not links in the summary. | B | S | |
-| 66 | [`/settings/ai-agents`](settings-ai-agents.md) F2 | 15 | A link to an agent that is disabled or gone opens the plain list and says nothing. | B | S | |
+| 57 | [`/fleet`](fleet.md) F5 | 2 | The fixes already run for a finding are listed, but none can be opened to see what happened on each device. | B | S | |
+| 58 | [`/fleet`](fleet.md) F6 | 6 | The organization filter offers only organizations met in the findings loaded so far. | B | S | |
+| 59 | [`/fleet`](fleet.md) F9 | 12 | The progress of a fix is lost on reload. | B | S | |
+| 60 | [`/operator`](operator.md) F1 | 2 | A row shows only state, goal and time, not the device or person, not the agent, and not what the task waits for. | B | S | |
+| 61 | [`/operator`](operator.md) F3 | 15 | The list does not update by itself and has no Refresh, so a task that began to wait looks as if it still runs. | B | S | |
+| 62 | [`/operator/tasks/[taskId]`](operator-tasks-taskId.md) F1 | 15 | The page does not update by itself and does not say how old it is, so "Running" can be long over. | B | S | |
+| 63 | [`/operator/tasks/[taskId]`](operator-tasks-taskId.md) F2 | 9 | "Reveal" for a new account's password opens AI governance in general, not the account's entry. | B | S | |
+| 64 | [`/operator/tasks/[taskId]`](operator-tasks-taskId.md) F4 | 2 | The agent and the ticket of a task are not links in the summary. | B | S | |
+| 65 | [`/settings/ai-agents`](settings-ai-agents.md) F2 | 15 | A link to an agent that is disabled or gone opens the plain list and says nothing. | B | S | |
+| 66 | [`/settings/ai-script-authoring`](settings-ai-script-authoring.md) F1 | 15 | When the organization's settings cannot be read, the page asks to select an organization, though one is selected. | B | S | |
 | 67 | [`/settings/ai-script-authoring`](settings-ai-script-authoring.md) F3 | 10 | The card does not say which organization it changes. | B | S | |
 | 68 | [`/settings/ai-script-authoring`](settings-ai-script-authoring.md) F4 | 9 | Leaving with unsaved edits loses them without a warning. | B | S | |
 | 69 | [`/settings/ai-usage`](settings-ai-usage.md) F4 | 13 | The conversations stop at the newest 50, and the page neither says so nor offers more. | B | S | |
 | 70 | [`/settings/ai-usage`](settings-ai-usage.md) F6 | 10 | The page does not name the organization the figures are for. | B | S | |
 | 71 | [`/settings/tool-sources`](settings-tool-sources.md) F1 | 10 | "This organization only" does not say which one, and is offered with all organizations in view, where saving is then refused. | B | S | |
-| 72 | [`/settings/tool-sources/[id]`](settings-tool-sources-id.md) F1 | 15 | While tools are discovered, one failed read replaces the whole page with an error. | B | S | |
+| 72 | [`/settings/tool-sources/[id]`](settings-tool-sources-id.md) F1 | 15 | While tools are discovered, one failed read replaces the whole page with an error until the next read. | B | S | |
 | 73 | [`/settings/tool-sources/[id]`](settings-tool-sources-id.md) F2 | 9 | Discovery that takes longer than a minute ends without a word; the button comes back as if it had finished. | B | S | |
 | 74 | [`/settings/wisp-memory`](settings-wisp-memory.md) F3 | 9 | Retract takes effect at once and cannot be undone here. | B | S | |
-| 75 | [`/settings/wisp-memory`](settings-wisp-memory.md) F4 | 10 | The Organization tab ignores the organization in the header, and the choice made here is lost on reload. | B | S | |
+| 75 | [`/settings/wisp-memory`](settings-wisp-memory.md) F4 | 10 | The Organization tab ignores the organization in the header. | B | S | |
 | 76 | [`/settings/wisp-memory`](settings-wisp-memory.md) F5 | 12 | The chosen organization or person is not in a shared link. | B | S | |
 | 77 | several, [SF3](#shared-faults) | 10 | The organization is missing, is only the word "Organization", or is plain text instead of a link. | B | M | |
 | 78 | several, [SF5](#shared-faults) | 6 | Filters are controls made for one page, and some lists have none. | B | M | |
@@ -219,16 +219,18 @@ Cost A and size S first, then A and M, then B and S, then the rest. The finding 
 | 109 | [`/ai-agents/runs/[id]`](ai-agents-runs-id.md) F7 | 15 | A suggested category is shown as "name not available". | C | S | |
 | 110 | [`/ai-for-office`](ai-for-office.md) F7 | 6 | The day filter of the sessions uses UTC days, while the times in the table are local. | C | S | |
 | 111 | [`/ai-for-office`](ai-for-office.md) F8 | 2 | A session opens only by a click on its row, not by keyboard or in a new tab. | C | S | |
-| 112 | [`/ai-risk`](ai-risk.md) F7 | 4 | Failed and still running actions wear the badge of a waiting one. | C | S | |
-| 113 | [`/ai/wisp/thread/[threadId]`](ai-wisp-thread-threadId.md) F3 | 15 | When the live activity cannot be read, Wisp looks idle. | C | S | |
-| 114 | [`/approvals`](approvals.md) F4 | 10 | The page shows every organization also when the header has one selected, and does not say so. | C | S | |
-| 115 | [`/approvals`](approvals.md) F5 | 15 | When a refresh in the background fails, the old rows stay and nothing says how old they are. | C | S | |
-| 116 | [`/approvals`](approvals.md) F6 | 15 | Recent holds the newest 20 without saying so, and what was approved is not linked. | C | S | |
-| 117 | [`/fleet`](fleet.md) F10 | 14 | The progress of a fix is an overlay made by hand. | C | S | |
-| 118 | [`/operator`](operator.md) F4 | 9 | A recipe that starts from a device or an alert says so, but does not lead there. | C | S | |
-| 119 | [`/settings/ai-agents`](settings-ai-agents.md) F3 | 9 | "Run now" says the run is queued but does not lead to it. | C | S | |
-| 120 | [`/settings/tool-sources`](settings-tool-sources.md) F2 | 3 | A row has no actions; to rediscover, edit or delete, the source is opened first. | C | S | |
-| 121 | [`/settings/wisp-memory`](settings-wisp-memory.md) F6 | 15 | The list stops at 500 memories and does not say so. | C | S | |
+| 112 | [`/ai-for-office`](ai-for-office.md) F9 | 4 | "Active" on an organization means only that consent was given; it is shown also where AI is off. | C | S | |
+| 113 | [`/ai-risk`](ai-risk.md) F7 | 4 | Failed and still running actions wear the badge of a waiting one. | C | S | |
+| 114 | [`/ai/wisp/thread/[threadId]`](ai-wisp-thread-threadId.md) F3 | 15 | When the live activity cannot be read, Wisp looks idle. | C | S | |
+| 115 | [`/approvals`](approvals.md) F3 | 15 | Search, the organization filter and its number look only at the loaded rows, and the text for no matches does not say so. | C | S | |
+| 116 | [`/approvals`](approvals.md) F4 | 10 | The list does not follow the organization in the header, and does not say so. | C | S | |
+| 117 | [`/approvals`](approvals.md) F5 | 15 | When a refresh in the background fails, the old rows stay and nothing says how old they are. | C | S | |
+| 118 | [`/approvals`](approvals.md) F6 | 15 | Recent holds the newest 20 without saying so, and what was approved is not linked. | C | S | |
+| 119 | [`/fleet`](fleet.md) F10 | 14 | The progress of a fix is an overlay made by hand. | C | S | |
+| 120 | [`/operator`](operator.md) F4 | 9 | A recipe that starts from a device or an alert says so, but does not lead there. | C | S | |
+| 121 | [`/settings/ai-agents`](settings-ai-agents.md) F3 | 9 | "Run now" says the run is queued but does not lead to it. | C | S | |
+| 122 | [`/settings/tool-sources`](settings-tool-sources.md) F2 | 3 | A row has no actions; to rediscover, edit or delete, the source is opened first. | C | S | |
+| 123 | [`/settings/wisp-memory`](settings-wisp-memory.md) F6 | 15 | The list stops at 500 memories and does not say so. | C | S | |
 
 ## Scenarios
 

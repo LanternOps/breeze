@@ -27,6 +27,7 @@
 Described in the [area page](README.md#shared-faults).
 
 - SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: `components/aiAgents/ImpactMeasuredBand.tsx:305-308` and `components/aiAgents/ImpactHelpdeskBand.tsx:165-168`; no Retry there. The main report has it.
+- SF2 (rule 15), while it loads, a page or panel is one line of text, a bare spinner, or a table with no rows. Here: one line of text: `components/aiAgents/ImpactPage.tsx:638-642`.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: names in the table by organization are plain text: `components/aiAgents/ImpactEstimateBand.tsx:418`.
 - SF4 (rule 2), device names are plain text, though the page has the device's id. Here: in the Wisp section: `components/aiAgents/WispTrustSection.tsx:282-296`.
 - SF9 (rule 4), fixed English words, names from the code, and dates or sizes in the page's own format are shown. Here: the profile of the agent as stored: `components/aiAgents/ImpactHelpdeskBand.tsx:107`.

@@ -28,8 +28,8 @@ One line per tab. The marks above are for the shell and the tabs together.
 
 | Tab | Where it differs |
 |---|---|
-| Fixes | Filters for system and condition, Load more, evidence per row, Retire. |
-| Reviewed steps | Filters for system and status. No Load more: stops at 100. |
+| Fixes | Filters for system, status, scope and condition, Load more, evidence per row, Retire. |
+| Reviewed steps | No filters and no Load more: stops at 100 (F2). |
 
 ## Shared faults
 

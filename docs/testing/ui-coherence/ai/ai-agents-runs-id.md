@@ -36,7 +36,7 @@ Described in the [area page](README.md#shared-faults).
 
 ### F1. A failed run does not say why, though the server sends the reason.
 - Rule: 15. Mark: Partial.
-- Evidence: the code of the error is read only for a cancelled run `components/aiAgents/RunDetailPage.tsx:1645`; it is in the answer for every run (`packages/shared/src/types/aiAgentRuns.ts:758`). Verified in code.
+- Evidence: the code of the error is read only for a cancelled run `components/aiAgents/RunDetailPage.tsx:1645`; only the limits on budget, time and turns are shown, as badges `components/aiAgents/RunDetailPage.tsx:1912-1930`; it is in the answer for every run (`packages/shared/src/types/aiAgentRuns.ts:758`). Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: show the reason for failed runs, in words. Filed: . Fixed: .

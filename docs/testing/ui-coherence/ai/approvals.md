@@ -26,6 +26,7 @@
 
 Described in the [area page](README.md#shared-faults).
 
+- SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: one text for every failure: `components/approvals/ApprovalsInbox.tsx:2033-2050`; Retry is there.
 - SF3 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: plain text: `components/approvals/ApprovalsInbox.tsx:1515`.
 - SF4 (rule 2), device names are plain text, though the page has the device's id. Here: `components/approvals/ApprovalsInbox.tsx:1586` and `components/approvals/ApprovalDeviceList.tsx:41`; the hostname, not the display name.
 - SF5 (rule 6), filters are controls made for one page, and some lists have none. Here: `components/approvals/ApprovalsInbox.tsx:1960-2060`.
@@ -36,7 +37,7 @@ Described in the [area page](README.md#shared-faults).
 
 ### F1. A link to one waiting request can say "That approval is no longer pending." while it still waits.
 - Rule: 15. Mark: Fail.
-- Evidence: the link is looked up only among the loaded rows `components/approvals/ApprovalsInbox.tsx:748-756`, and a page is 25 `components/approvals/ApprovalsInbox.tsx:88`; the other kind of link asks the server `components/approvals/ApprovalsInbox.tsx:713-735`. Verified in code.
+- Evidence: the link is looked up only among the loaded rows `components/approvals/ApprovalsInbox.tsx:748-756`, and a page is 25 `components/approvals/ApprovalsInbox.tsx:88`; the other kind of link asks the server, but then opens a status to read and not the request to decide `components/approvals/ApprovalsInbox.tsx:713-735`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: ask the server for that request too. Filed: . Fixed: .
@@ -48,16 +49,16 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: sort on the server. Filed: . Fixed: .
 
-### F3. Search, the organization filter and its number look only at the loaded rows; with nothing found, the page does not say that more are not loaded.
+### F3. Search, the organization filter and its number look only at the loaded rows, and the text for no matches does not say so.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/approvals/ApprovalsInbox.tsx:1928`, `components/approvals/ApprovalsInbox.tsx:2063-2078`. Verified in code.
-- Cost: B. Size: S.
+- Evidence: `components/approvals/ApprovalsInbox.tsx:1928`, `components/approvals/ApprovalsInbox.tsx:2063-2078`; the number of loaded rows and Load more stand elsewhere on the page `components/approvals/ApprovalsInbox.tsx:1992-2002`, `components/approvals/ApprovalsInbox.tsx:2253-2281`. Verified in code.
+- Cost: C. Size: S.
 - Belongs to: this area.
-- Fix: say it, with Load more beside it. Filed: . Fixed: .
+- Fix: say it in that text, with Load more beside it. Filed: . Fixed: .
 
-### F4. The page shows every organization also when the header has one selected, and does not say so.
+### F4. The list does not follow the organization in the header, and does not say so.
 - Rule: 10. Mark: Partial.
-- Evidence: the server's list takes no organization (`apps/api/src/routes/approvals.ts:708-732`); the line that names a page's scope stays empty for this kind of page (`lib/routeScope.ts:69`, `components/layout/ContextScopeLine.tsx:21-24`); the page's own filter starts at all `components/approvals/ApprovalsInbox.tsx:549-551`. Verified in code.
+- Evidence: the line that names a page's scope stays empty for this kind of page (`lib/routeScope.ts:69`, `components/layout/ContextScopeLine.tsx:21-24`); the page's own filter starts at all `components/approvals/ApprovalsInbox.tsx:549-551`. Verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: start the page's filter from the header. Filed: . Fixed: .

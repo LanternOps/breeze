@@ -37,7 +37,7 @@ Described in the [area page](README.md#shared-faults).
 
 ### F1. When the usage cannot be read, the page shows a cost of zero, zero messages and zero tokens.
 - Rule: 15. Mark: Fail.
-- Evidence: an answer that is not a success is passed over `components/settings/AiUsagePage.tsx:134-136`, and the tiles fall back to zero `components/settings/AiUsagePage.tsx:239-264`. Verified in code.
+- Evidence: an answer that is not a success is passed over `components/settings/AiUsagePage.tsx:134-136`, and the tiles fall back to zero `components/settings/AiUsagePage.tsx:239-264`. After the flagged filter is changed, the previous figures stay instead. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: an error with Retry in place of the tiles. Filed: . Fixed: .
@@ -49,9 +49,9 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: ask to choose an organization, or list the conversations of all. Filed: . Fixed: .
 
-### F3. When the conversations cannot be read, the page says there are none.
+### F3. When the conversations cannot be read, the page says there are none; after the flagged filter is changed, it keeps the previous ones.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/settings/AiUsagePage.tsx:138-141`, `components/settings/AiUsagePage.tsx:412-416`. Verified in code.
+- Evidence: a failed answer is passed over `components/settings/AiUsagePage.tsx:138-141`; the empty text `components/settings/AiUsagePage.tsx:412-416`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: an error with Retry in the table. Filed: . Fixed: .

@@ -27,6 +27,7 @@
 Described in the [area page](README.md#shared-faults).
 
 - SF1 (rule 15), no access reads the same as a server fault, and many load errors have no Retry. Here: the drawer has no Retry: `components/fleet/FindingDrawer.tsx:213-222`. The list has it.
+- SF2 (rule 15), while it loads, a page or panel is one line of text, a bare spinner, or a table with no rows. Here: a bare spinner for the figures: `components/fleet/FleetOrchestrationPage.tsx:393-397`.
 - SF4 (rule 2), device names are plain text, though the page has the device's id. Here: in the progress of a fix: `components/fleet/RunProgressPanel.tsx:237`.
 - SF6 (rule 12), filters, and on some pages the open row, are lost on reload and are not in a shared link. Here: `components/fleet/FindingsFeed.tsx:99-101`; the open finding is in the address. Belongs with F4h.
 - SF7 (rule 13), the page header or the tabs are written by hand instead of with the shared parts. Here: header: `components/fleet/FleetOrchestrationPage.tsx:351-366`.
@@ -48,12 +49,12 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: use the total each list already sends; for deployments, a count by status. Filed: . Fixed: .
 
-### F3. With one organization selected in the header, the deployment figure still counts all of them.
+### F3. The deployment figure does not follow the organization chosen in the header.
 - Rule: 10. Mark: Partial.
-- Evidence: the read is the plain list `components/fleet/FleetOrchestrationPage.tsx:86`, and the server's list knows no organization filter (`apps/api/src/routes/deployments.ts:78-83`). Verified in code.
+- Evidence: `components/fleet/FleetOrchestrationPage.tsx:86`, `components/fleet/FleetOrchestrationPage.tsx:168-172`. Verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: let the list take the organization. Filed: . Fixed: .
+- Fix: count the deployments of the chosen organization. Filed: . Fixed: .
 
 ### F4. A figure does not open what it counts: a click sends a question to Breeze AI, and without the right to use AI it does nothing.
 - Rule: 13. Mark: Partial.
