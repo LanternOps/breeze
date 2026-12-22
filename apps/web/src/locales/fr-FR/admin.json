@@ -1335,7 +1335,8 @@
         "today": "Aujourd’hui",
         "last7Days": "Les 7 derniers jours",
         "last30Days": "30 derniers jours",
-        "custom": "Personnalisé"
+        "custom": "Personnalisé",
+        "any": "Toutes les dates"
       },
       "actions": {
         "login": "Connexion",
@@ -1372,13 +1373,13 @@
         "details": "Détails :",
         "ip": "IP :",
         "userAgent": "Agent utilisateur :",
-        "session": "Session :"
+        "session": "Session :",
+        "result": "Résultat :"
       }
     },
     "auditLogViewer": {
       "title": "Trace d’audit",
       "description": "Suivez les actions des utilisateurs, les opérations sensibles et les changements de système.",
-      "retry": "Réessayer",
       "filters": "Filtres",
       "clear": "Effacer",
       "exportLogs": "Journaux d’exportation",
@@ -1386,8 +1387,7 @@
       "viewDetails": "Voir les détails",
       "errors": {
         "export": "Impossible d’exporter les journaux d’audit",
-        "fetch": "Impossible de récupérer les journaux d’audit",
-        "load": "Impossible de charger les journaux d’audit"
+        "fetch": "Impossible de récupérer les journaux d’audit"
       },
       "columns": {
         "timestamp": "Horodatage",
@@ -1395,7 +1395,8 @@
         "action": "Action",
         "resource": "Ressource",
         "details": "Détails",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Résultat"
       },
       "expanded": {
         "fullDetails": "Détails complets",
@@ -1412,6 +1413,19 @@
         "previous": "Précédent",
         "page": "Page {{page}}",
         "next": "Suivant"
+      },
+      "results": {
+        "success": "Réussie",
+        "failure": "Échouée",
+        "denied": "Refusée"
+      },
+      "object": "journaux d’audit",
+      "exportCut": "{{total}} lignes correspondent. L’exportation n’écrit que les {{limit}} plus récentes et l’indique dans le fichier. Filtrez sur une période plus courte pour obtenir le reste.",
+      "exportLimit": "Une exportation écrit au plus les {{limit}} lignes les plus récentes. S’il y en a davantage, le fichier l’indique.",
+      "timeout": {
+        "addDates": "La recherche est plus rapide avec une plage de dates.",
+        "lastSevenDays": "Afficher les 7 derniers jours",
+        "shortenDates": "Choisissez une plage de dates plus courte pour accélérer la recherche."
       }
     },
     "userActivityReport": {

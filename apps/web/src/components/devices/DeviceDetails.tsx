@@ -810,7 +810,8 @@ export default function DeviceDetails({
                 Overview ENDS there. Contacts, warranty and placement surface
                 as header facts (DeviceHeaderFacts). Full records are on the
                 Details tab: warranty in DeviceInfoTab's "Warranty & purchase"
-                section; contacts, placement and billing in DeviceAssetRecord.
+                section; contacts, device groups, placement and billing in
+                DeviceAssetRecord.
                 WAN/circuit is on Hardware.
                 DeviceDetails.overviewOrder.test.tsx holds the allowlist. */}
             <DeviceOverviewState
@@ -899,7 +900,7 @@ export default function DeviceDetails({
       {tab === "details" && (
         <div className="space-y-8">
           <DeviceInfoTab deviceId={device.id} onSaved={onDeviceUpdated} onWarrantyChanged={bumpFactsVersion} />
-          <DeviceAssetRecord device={device} onPlacementSaved={bumpFactsVersion} />
+          <DeviceAssetRecord device={device} workingOrgId={workingOrgId} onPlacementSaved={bumpFactsVersion} />
         </div>
       )}
 

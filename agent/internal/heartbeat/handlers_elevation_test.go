@@ -34,7 +34,7 @@ func TestSendElevationRequestParsesIngestDecision(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := NewWithVersion(&config.Config{
+	h := newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		ServerURL: ts.URL,
 		AuthToken: "token",
@@ -72,7 +72,7 @@ func TestSendElevationRequestErrorsOnServerError(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := NewWithVersion(&config.Config{
+	h := newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		ServerURL: ts.URL,
 		AuthToken: "token",
@@ -106,7 +106,7 @@ func TestSendElevationRequestErrorsOnNonRetryableStatus(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := NewWithVersion(&config.Config{
+	h := newFullHeartbeat(t, &config.Config{
 		AgentID:   "agent-1",
 		ServerURL: ts.URL,
 		AuthToken: "token",
@@ -147,7 +147,7 @@ func TestSendElevationRequestMalformedBodyIsNonFatal(t *testing.T) {
 			}))
 			defer ts.Close()
 
-			h := NewWithVersion(&config.Config{
+			h := newFullHeartbeat(t, &config.Config{
 				AgentID:   "agent-1",
 				ServerURL: ts.URL,
 				AuthToken: "token",

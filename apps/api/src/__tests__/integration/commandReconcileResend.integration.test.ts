@@ -344,11 +344,11 @@ describe('a setting, where the newest command wins', () => {
   });
 
   it('a newer one queued while the older is on its way out is written after it', async () => {
-    const { id, socket, request } = await asking('set_log_level', { level: 'debug' });
+    const { id, socket, request } = await asking('set_auto_update', { enabled: false });
     const record = onRecord(id, 'hold');
     const answered = socket.answer(request, 'never_accepted');
     await record.reached;
-    const newer = push(device, 'set_log_level', { level: 'info' });
+    const newer = push(device, 'set_auto_update', { enabled: true });
     await settle(200);
     expect(socket.commands()).toEqual([]);
     record.go();
