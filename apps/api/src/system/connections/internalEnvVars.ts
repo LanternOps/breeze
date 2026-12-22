@@ -127,6 +127,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_RECONCILE_TIME_BUDGET_MS: 'storage reconciliation request time budget, including previews',
   BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: 'timing knob',
   BACKUP_GC_MAX_DELETES_PER_RUN: 'worker throughput knob',
+  BACKUP_GC_DRAIN_RETIRED: 'worker throughput knob',
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',
   BACKUP_INDEX_DELTA_PUBLISH: 'snapshot file index format rollout switch: off (default) | canary | on',
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: 'comma-separated org UUIDs that publish the delta index format when BACKUP_INDEX_DELTA_PUBLISH=canary',
