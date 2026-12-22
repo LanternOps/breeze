@@ -69,7 +69,8 @@ fileBrowserRoutes.get(
       // path so breadcrumbs, "go up" and the upload destination refer to a real
       // directory rather than to the alias file.
       const listedPath = typeof data.path === 'string' && data.path ? data.path : path;
-      return c.json({ data: data.entries || [], path: listedPath });
+      // `truncated`: the folder holds more than the agent listed.
+      return c.json({ data: data.entries || [], path: listedPath, truncated: data.truncated === true });
     } catch {
       // 500, not 502: Cloudflare replaces an origin 502 body with its own
       // branded page, which would blank this message on hosted deployments.
@@ -647,7 +648,7 @@ fileBrowserRoutes.get(
 
     try {
       const data = JSON.parse(result.stdout || '{}');
-      return c.json({ data: data.items || [] });
+      return c.json({ data: data.items || [], truncated: data.truncated === true });
     } catch {
       // 500, not 502: Cloudflare replaces an origin 502 body with its own
       // branded page, which would blank this message on hosted deployments.

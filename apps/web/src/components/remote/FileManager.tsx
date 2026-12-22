@@ -33,14 +33,13 @@ import { cn, leftPxClass, topPxClass, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { buildBreadcrumbs, getParentPath, getPathRoot, isPathRoot, isWindowsPath, joinRemotePath } from './filePathUtils';
+import { showToast } from '../shared/Toast';
+import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isWindowsPath, joinRemotePath } from './filePathUtils';
 import {
-  copyFiles,
-  moveFiles,
-  deleteFiles,
   uploadFile,
   summarizeBulkResults,
   UnverifiedOperationError,
+  type FileOpResult,
 } from './fileOperations';
 import FolderPickerDialog from './FolderPickerDialog';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
@@ -197,6 +196,8 @@ export default function FileManager({
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [directoryLoad, setDirectoryLoad] = useState<'navigate' | 'refresh' | null>(null);
   const loading = directoryLoad !== null;
+  // The folder holds more than the device listed.
+  const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<{ message: string; path: string } | null>(null);
   const canWriteToCurrentFolder = !loading && error === null && pathInputValue === currentPath;
   const isWindows = osType ? osType.toLowerCase() === 'windows' : isWindowsPath(initialPath);
@@ -261,6 +262,7 @@ export default function FileManager({
       if (requestId !== directoryRequestId.current) return;
       const entriesData = Array.isArray(json.data) ? json.data : [];
       setEntries(entriesData);
+      setTruncated(json.truncated === true);
       // Prefer the path the agent actually listed: navigating into a macOS
       // Finder alias lands on the alias's target, and uploads/breadcrumbs must
       // follow it there rather than stay on the alias file.
@@ -276,6 +278,7 @@ export default function FileManager({
       onError?.(message);
       setError({ message, path });
       setEntries([]);
+      setTruncated(false);
     } finally {
       if (requestId === directoryRequestId.current) {
         directory.navigating = false;
@@ -662,67 +665,87 @@ export default function FileManager({
     }, ...prev]);
   }, []);
 
-  // Handle copy to destination
-  const handleCopyTo = useCallback(async (destPath: string) => {
-    setShowFolderPicker(false);
+  // Copy, move and delete answer 200 with one result per item: a refused item is
+  // in the results, not in the status. What did not work is said in a toast and,
+  // item by item, in the Activity list, which opens for it.
+  const runBulk = useCallback(async (action: 'copy' | 'move' | 'delete', buildBody: (paths: string[]) => unknown) => {
+    const paths = Array.from(selectedItems);
+    const fallback = {
+      copy: t('fileManager.errors.copy'),
+      move: t('fileManager.errors.move'),
+      delete: t('fileManager.errors.delete'),
+    }[action];
     setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
     try {
-      const items = selectedPaths.map(sourcePath => ({
-        sourcePath,
-        destPath: joinRemotePath(destPath, sourcePath.split('/').pop() || sourcePath.split('\\').pop() || 'file'),
-      }));
-      const response = await copyFiles(deviceId, items);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('copy', selectedPaths, result, summary);
+      const body = buildBody(paths);
+      const { results } = await runAction<{ results: FileOpResult[] }>({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/files/${action}`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: fallback,
+        friendly: agentReason,
+        parseSuccess: (data) => {
+          const parsed = data as { results?: unknown };
+          if (!Array.isArray(parsed?.results)) throw new Error('no results');
+          return { results: parsed.results as FileOpResult[] };
+        },
+      });
+      const { result } = summarizeBulkResults(results);
+      if (result === 'success') {
+        addActivity(action, paths, result);
+      } else {
+        const problems = results.filter((item) => item.status === 'failure' || item.unverified);
+        const counts = {
+          failed: formatNumber(problems.filter((item) => !item.unverified).length),
+          unverified: formatNumber(problems.filter((item) => item.unverified).length),
+          total: formatNumber(results.length),
+        };
+        const failed = {
+          copy: t('fileManager.outcome.copyFailed', counts),
+          move: t('fileManager.outcome.moveFailed', counts),
+          delete: t('fileManager.outcome.deleteFailed', counts),
+        }[action];
+        const unconfirmed = t('fileManager.outcome.unverified', counts);
+        const message = result === 'unverified'
+          ? unconfirmed
+          : problems.some((item) => item.unverified) ? `${failed} ${unconfirmed}` : failed;
+        const reasons = problems.map((item) =>
+          `${getPathBaseName(item.sourcePath ?? item.path ?? '')}: ${item.error ?? fallback}`);
+        showToast({ type: 'error', message, detail: reasons[0] });
+        addActivity(action, paths, result, reasons.join('\n'));
+        setShowActivity(true);
+      }
       refreshDirectory(currentPath);
       setSelectedItems(new Set());
     } catch (err) {
-      addActivity('copy', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.copy'));
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      handleActionError(err, fallback);
+      addActivity(action, paths, 'failure', err instanceof ActionError ? err.message : fallback);
+      setShowActivity(true);
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity, t]);
 
-  // Handle move to destination
-  const handleMoveTo = useCallback(async (destPath: string) => {
+  const intoFolder = (destPath: string) => (paths: string[]) => ({
+    items: paths.map((sourcePath) => ({ sourcePath, destPath: joinRemotePath(destPath, getPathBaseName(sourcePath)) })),
+  });
+
+  const handleCopyTo = (destPath: string) => {
     setShowFolderPicker(false);
-    setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
-    try {
-      const items = selectedPaths.map(sourcePath => ({
-        sourcePath,
-        destPath: joinRemotePath(destPath, sourcePath.split('/').pop() || sourcePath.split('\\').pop() || 'file'),
-      }));
-      const response = await moveFiles(deviceId, items);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('move', selectedPaths, result, summary);
-      refreshDirectory(currentPath);
-      setSelectedItems(new Set());
-    } catch (err) {
-      addActivity('move', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.move'));
-    } finally {
-      setOperationLoading(false);
-    }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+    void runBulk('copy', intoFolder(destPath));
+  };
 
-  // Handle delete confirmation
-  const handleDelete = useCallback(async (permanent: boolean) => {
+  const handleMoveTo = (destPath: string) => {
+    setShowFolderPicker(false);
+    void runBulk('move', intoFolder(destPath));
+  };
+
+  const handleDelete = (permanent: boolean) => {
     setShowDeleteConfirm(false);
-    setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
-    try {
-      const response = await deleteFiles(deviceId, selectedPaths, permanent);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('delete', selectedPaths, result, summary);
-      refreshDirectory(currentPath);
-      setSelectedItems(new Set());
-    } catch (err) {
-      addActivity('delete', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.delete'));
-    } finally {
-      setOperationLoading(false);
-    }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+    void runBulk('delete', (paths) => ({ paths, permanent }));
+  };
 
   // Create a folder in the current directory
   const handleCreateFolder = useCallback(async (name: string) => {
@@ -1098,6 +1121,12 @@ export default function FileManager({
                 <p className="font-medium">{t('fileManager.dropFiles')}</p>
               </div>
             </div>
+          )}
+
+          {truncated && !loading && !error && (
+            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
+              {t('fileManager.truncated', { count: entries.length })}
+            </p>
           )}
 
           <table className="min-w-full divide-y">

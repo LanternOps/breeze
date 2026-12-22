@@ -311,7 +311,15 @@
     "transfers": "Trasferimenti",
     "trash": "Cestino",
     "selectedCount_one": "{{count}} selezionato",
-    "selectedCount_other": "{{count}} selezionati"
+    "selectedCount_other": "{{count}} selezionati",
+    "outcome": {
+      "copyFailed": "Impossibile copiare {{failed}} elementi su {{total}}.",
+      "moveFailed": "Impossibile spostare {{failed}} elementi su {{total}}.",
+      "deleteFailed": "Impossibile eliminare {{failed}} elementi su {{total}}.",
+      "unverified": "Il dispositivo non ha confermato {{unverified}} elementi su {{total}}. Controlla la cartella prima di riprovare."
+    },
+    "truncated_one": "Questa cartella contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Un file che qui manca può comunque esistere.",
+    "truncated_other": "Questa cartella contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi, senza un criterio di scelta. Un file che qui manca può comunque esistere."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Vai al livello superiore",
     "noSubdirectories": "Nessuna sottodirectory",
+    "selectedFolder": "Cartella selezionata",
     "selectFolder": "Seleziona cartella",
-    "selectedFolder": "Cartella selezionata"
+    "truncated": "Questa cartella contiene più di quanto il dispositivo ha elencato, quindi qui possono mancare delle sottocartelle."
   },
   "processManager": {
     "autoRefresh": "Aggiornamento automatico",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Elimina definitivamente",
     "restoreSelected": "Ripristina selezionati ({{count}})",
     "itemCount_one": "{{count}} elemento nel cestino",
-    "itemCount_other": "{{count}} elementi nel cestino"
+    "itemCount_other": "{{count}} elementi nel cestino",
+    "truncated_one": "Il cestino contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Svuotando il cestino vengono eliminati tutti.",
+    "truncated_other": "Il cestino contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi. Svuotando il cestino vengono eliminati tutti."
   },
   "vncViewer": {
     "connect": "Connetti",

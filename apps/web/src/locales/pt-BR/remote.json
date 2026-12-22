@@ -311,7 +311,15 @@
     "transfers": "Transferências",
     "trash": "Lixeira",
     "selectedCount_one": "{{count}} selecionado",
-    "selectedCount_other": "{{count}} selecionados"
+    "selectedCount_other": "{{count}} selecionados",
+    "outcome": {
+      "copyFailed": "Não foi possível copiar {{failed}} de {{total}} itens.",
+      "moveFailed": "Não foi possível mover {{failed}} de {{total}} itens.",
+      "deleteFailed": "Não foi possível excluir {{failed}} de {{total}} itens.",
+      "unverified": "O dispositivo não confirmou {{unverified}} de {{total}} itens. Verifique a pasta antes de tentar novamente."
+    },
+    "truncated_one": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Um arquivo ausente aqui ainda pode existir.",
+    "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Subir",
     "noSubdirectories": "Nenhuma subpasta",
+    "selectedFolder": "Pasta selecionada",
     "selectFolder": "Selecionar esta pasta",
-    "selectedFolder": "Pasta selecionada"
+    "truncated": "Esta pasta contém mais do que o dispositivo listou, portanto podem faltar subpastas aqui."
   },
   "processManager": {
     "autoRefresh": "Atualização automática",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Excluir permanentemente",
     "restoreSelected": "Restaurar selecionados ({{count}})",
     "itemCount_one": "{{count}} item na lixeira",
-    "itemCount_other": "{{count}} itens na lixeira"
+    "itemCount_other": "{{count}} itens na lixeira",
+    "truncated_one": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Esvaziar a lixeira exclui todos.",
+    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. Esvaziar a lixeira exclui todos."
   },
   "vncViewer": {
     "connect": "Conectar",

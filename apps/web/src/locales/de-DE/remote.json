@@ -311,7 +311,15 @@
     "transfers": "Dateiübertragungen",
     "trash": "Papierkorb",
     "selectedCount_one": "{{count}} ausgewählt",
-    "selectedCount_other": "{{count}} ausgewählt"
+    "selectedCount_other": "{{count}} ausgewählt",
+    "outcome": {
+      "copyFailed": "{{failed}} von {{total}} Elementen konnten nicht kopiert werden.",
+      "moveFailed": "{{failed}} von {{total}} Elementen konnten nicht verschoben werden.",
+      "deleteFailed": "{{failed}} von {{total}} Elementen konnten nicht gelöscht werden.",
+      "unverified": "Das Gerät hat {{unverified}} von {{total}} Elementen nicht bestätigt. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
+    },
+    "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
+    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Übergeordneten Ordner öffnen",
     "noSubdirectories": "Keine Unterverzeichnisse",
+    "selectedFolder": "Ausgewählter Ordner",
     "selectFolder": "Wählen Sie Ordner aus",
-    "selectedFolder": "Ausgewählter Ordner"
+    "truncated": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Hier können Unterordner fehlen."
   },
   "processManager": {
     "autoRefresh": "Automatische Aktualisierung",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Endgültig löschen",
     "restoreSelected": "Ausgewählte wiederherstellen ({{count}})",
     "itemCount_one": "{{count}} Element im Papierkorb",
-    "itemCount_other": "{{count}} Elemente im Papierkorb"
+    "itemCount_other": "{{count}} Elemente im Papierkorb",
+    "truncated_one": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht.",
+    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht."
   },
   "vncViewer": {
     "connect": "Verbinden",

@@ -311,7 +311,15 @@
     "transfers": "Transfers",
     "trash": "Trash",
     "selectedCount_one": "{{count}} selected",
-    "selectedCount_other": "{{count}} selected"
+    "selectedCount_other": "{{count}} selected",
+    "outcome": {
+      "copyFailed": "{{failed}} of {{total}} items could not be copied.",
+      "moveFailed": "{{failed}} of {{total}} items could not be moved.",
+      "deleteFailed": "{{failed}} of {{total}} items could not be deleted.",
+      "unverified": "The device did not confirm {{unverified}} of {{total}} items. Check the folder before you try again."
+    },
+    "truncated_one": "This folder holds more than the device listed. Only {{count}} item is shown. A file that is missing here may still exist.",
+    "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Go up",
     "noSubdirectories": "No Subdirectories",
+    "selectedFolder": "Selected Folder",
     "selectFolder": "Select Folder",
-    "selectedFolder": "Selected Folder"
+    "truncated": "This folder holds more than the device listed, so some subfolders may be missing here."
   },
   "processManager": {
     "autoRefresh": "Auto Refresh",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Permanently Delete",
     "restoreSelected": "Restore Selected ({{count}})",
     "itemCount_one": "{{count}} item in trash",
-    "itemCount_other": "{{count}} items in trash"
+    "itemCount_other": "{{count}} items in trash",
+    "truncated_one": "The trash holds more than the device listed. Only {{count}} item is shown. Empty Trash deletes all of them.",
+    "truncated_other": "The trash holds more than the device listed. Only {{count}} items are shown. Empty Trash deletes all of them."
   },
   "vncViewer": {
     "connect": "Connect",

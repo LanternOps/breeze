@@ -1226,6 +1226,19 @@ describe('system tools routes', () => {
       expect((await res.json()).meta).toMatchObject({ total: 500, truncated: true });
     });
 
+    it.each([
+      ['files?path=/srv', { path: '/srv', entries: [], truncated: true }],
+      ['files/trash', { items: [], truncated: true }],
+    ])('passes on that the list of %s was cut', async (path, payload) => {
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(payload) });
+      const body = await (await app.request(`/system-tools/devices/${deviceId}/${path}`)).json();
+      expect(body.truncated).toBe(true);
+      mockDeviceSelect();
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ ...payload, truncated: undefined }) });
+      expect((await (await app.request(`/system-tools/devices/${deviceId}/${path}`)).json()).truncated).toBe(false);
+    });
+
     it('does not call a failed or unreadable service stopped, or an unreadable start type manual', async () => {
       mockDeviceSelect();
       mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ services: [

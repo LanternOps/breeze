@@ -102,6 +102,20 @@ export function getParentPath(path: string): string {
   return trimmed.slice(0, lastSep);
 }
 
+/**
+ * The last part of a path the device sent: the name of the file or folder.
+ * Empty for a root, which has none. In a Windows path both separators count; in
+ * any other path a backslash is a character like the rest.
+ */
+export function getPathBaseName(path: string): string {
+  if (isPathRoot(path)) return '';
+  const windows = isWindowsPath(path);
+  const separator = windows ? '\\' : '/';
+  const normalized = windows ? normalizeWindowsPath(path) : normalizePosixPath(path);
+  const trimmed = stripTrailingSeparators(normalized, separator);
+  return trimmed.slice(trimmed.lastIndexOf(separator) + 1);
+}
+
 export function joinRemotePath(basePath: string, name: string): string {
   if (!name || name === '.' || name === '..' || /[/\\]/.test(name) || name.includes('\0')) {
     throw new Error(`Invalid path segment: ${JSON.stringify(name)}`);

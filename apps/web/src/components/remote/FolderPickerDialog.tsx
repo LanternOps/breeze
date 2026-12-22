@@ -37,6 +37,7 @@ export default function FolderPickerDialog({
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [currentPath, setCurrentPath] = useState(initialPath);
   const [directories, setDirectories] = useState<FileEntry[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,6 +60,7 @@ export default function FolderPickerDialog({
           .filter((e) => e.type === 'directory')
           .sort((a, b) => a.name.localeCompare(b.name))
       );
+      setTruncated(json.truncated === true);
       // The agent resolves a macOS Finder alias before listing, so the chosen
       // destination must be the path it actually listed, not the alias file.
       setCurrentPath(typeof json.path === 'string' && json.path ? json.path : path);
@@ -66,6 +68,7 @@ export default function FolderPickerDialog({
       const message = err instanceof Error ? err.message : stableT('folderPickerDialog.errors.loadDirectory');
       setError(message);
       setDirectories([]);
+      setTruncated(false);
     } finally {
       setLoading(false);
     }
@@ -157,6 +160,12 @@ export default function FolderPickerDialog({
           <p className="text-xs text-muted-foreground">{t('folderPickerDialog.selectedFolder')}</p>
           <p className="truncate text-sm font-medium">{currentPath}</p>
         </div>
+
+        {truncated && !loading && !error && (
+          <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-picker-truncated">
+            {t('folderPickerDialog.truncated')}
+          </p>
+        )}
 
         {/* Directory listing */}
         <div className="u-min-h-px-200 flex-1 overflow-auto">

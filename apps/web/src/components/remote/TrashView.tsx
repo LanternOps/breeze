@@ -54,6 +54,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   const { t } = useTranslation('remote');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<TrashItem[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -69,13 +70,15 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setWarning(null);
     try {
       const data = await listTrash(deviceId);
-      setItems(data);
+      setItems(data.items);
+      setTruncated(data.truncated);
       setSelected(new Set());
     } catch (err) {
       const message =
         err instanceof Error ? err.message : stableT('trashView.errors.load');
       setError(message);
       setItems([]);
+      setTruncated(false);
     } finally {
       setLoading(false);
     }
@@ -195,7 +198,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
   }
 
   // Empty state
-  if (items.length === 0) {
+  if (items.length === 0 && !truncated) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <Trash2 className="h-10 w-10 text-gray-600" />
@@ -292,6 +295,12 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
         <div className="border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
           {warning}
         </div>
+      )}
+
+      {truncated && (
+        <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="trash-truncated">
+          {t('trashView.truncated', { count: items.length })}
+        </p>
       )}
 
       {/* Trash table */}

@@ -39,8 +39,8 @@ function seed() {
   // Use mockResolvedValueOnce so tests that queue additional Once responses
   // (e.g. for the post-restore fetchTrash call) consume them in FIFO order.
   // A default fallback ensures extra calls (e.g. inline error recovery) also work.
-  mockListTrash.mockResolvedValueOnce(twoItems);
-  mockListTrash.mockResolvedValue(twoItems);
+  mockListTrash.mockResolvedValueOnce({ items: twoItems, truncated: false });
+  mockListTrash.mockResolvedValue({ items: twoItems, truncated: false });
 }
 
 describe('TrashView restore outcomes', () => {
@@ -103,7 +103,7 @@ describe('TrashView restore outcomes', () => {
         { trashId: 'trash-2', status: 'success', restoredPath: '/tmp/two.txt' },
       ],
     });
-    mockListTrash.mockResolvedValueOnce([]);
+    mockListTrash.mockResolvedValueOnce({ items: [], truncated: false });
 
     render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
     await screen.findByText('/tmp/one.txt');

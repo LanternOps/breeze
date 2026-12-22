@@ -311,7 +311,15 @@
     "transfers": "Transferts",
     "trash": "Corbeille",
     "selectedCount_one": "{{count}} sélectionné",
-    "selectedCount_other": "{{count}} sélectionné"
+    "selectedCount_other": "{{count}} sélectionné",
+    "outcome": {
+      "copyFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être copiés.",
+      "moveFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être déplacés.",
+      "deleteFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être supprimés.",
+      "unverified": "L'appareil n'a pas confirmé {{unverified}} éléments sur {{total}}. Vérifiez le dossier avant de réessayer."
+    },
+    "truncated_one": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Un fichier absent ici peut quand même exister.",
+    "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut quand même exister."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Remonter",
     "noSubdirectories": "Aucun sous-répertoire",
+    "selectedFolder": "Dossier sélectionné",
     "selectFolder": "Sélectionner le dossier",
-    "selectedFolder": "Dossier sélectionné"
+    "truncated": "Ce dossier contient plus d'éléments que l'appareil n'en a listé; des sous-dossiers peuvent donc manquer ici."
   },
   "processManager": {
     "autoRefresh": "Actualisation automatique",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Supprimer définitivement",
     "restoreSelected": "Restaurer la sélection ({{count}})",
     "itemCount_one": "{{count}} élément dans la poubelle",
-    "itemCount_other": "{{count}} éléments dans les poubelles"
+    "itemCount_other": "{{count}} éléments dans les poubelles",
+    "truncated_one": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Vider la corbeille les supprime tous.",
+    "truncated_other": "La corbeille contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés. Vider la corbeille les supprime tous."
   },
   "vncViewer": {
     "connect": "Se connecter",

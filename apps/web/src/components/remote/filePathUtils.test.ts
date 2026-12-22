@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildBreadcrumbs,
   getInitialFilePath,
+  getPathBaseName,
   getParentPath,
   getPathRoot,
   isPathRoot,
@@ -300,5 +301,37 @@ describe('validateFolderName', () => {
 
   it('reports an invalid name ahead of a clash', () => {
     expect(validateFolderName('..', POSIX, ['..'])).toBe('invalid');
+  });
+});
+
+describe('getPathBaseName', () => {
+  it.each([
+    ['C:\\Users\\Public\\report.txt', 'report.txt'],
+    ['C:/Users/Public/report.txt', 'report.txt'],
+    ['C:\\report.txt', 'report.txt'],
+    ['D:\\My Files\\year end 2026.xlsx', 'year end 2026.xlsx'],
+    ['D:\\My Files\\Folder\\', 'Folder'],
+    ['\\\\server\\share\\docs\\report.txt', 'report.txt'],
+    ['\\\\server\\share\\docs\\', 'docs'],
+    ['/home/user/my report.txt', 'my report.txt'],
+    ['/home/user/docs/', 'docs'],
+    // A backslash is an ordinary character in a Linux or macOS name.
+    ['/home/user/odd\\name', 'odd\\name'],
+    // A root has no name: nothing may be copied under a made-up one.
+    ['C:\\', ''],
+    ['C:', ''],
+    ['/', ''],
+  ])('%s → "%s"', (path, name) => {
+    expect(getPathBaseName(path)).toBe(name);
+  });
+
+  it.each([
+    ['C:\\Users\\Public\\report.txt', 'D:\\', 'D:\\report.txt'],
+    ['C:\\My Files\\year end.xlsx', 'C:\\Old Files\\', 'C:\\Old Files\\year end.xlsx'],
+    ['C:\\a\\Folder\\', 'C:\\b', 'C:\\b\\Folder'],
+    ['\\\\server\\share\\report.txt', '\\\\server\\share\\old', '\\\\server\\share\\old\\report.txt'],
+    ['/srv/a/report.txt', '/srv/b', '/srv/b/report.txt'],
+  ])('puts %s into %s', (source, folder, destination) => {
+    expect(joinRemotePath(folder, getPathBaseName(source))).toBe(destination);
   });
 });

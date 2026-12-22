@@ -311,7 +311,15 @@
     "transfers": "Transferler",
     "trash": "Çöp Kutusu",
     "selectedCount_one": "{{count}} seçildi",
-    "selectedCount_other": "{{count}} seçildi"
+    "selectedCount_other": "{{count}} seçildi",
+    "outcome": {
+      "copyFailed": "{{total}} öğeden {{failed}} tanesi kopyalanamadı.",
+      "moveFailed": "{{total}} öğeden {{failed}} tanesi taşınamadı.",
+      "deleteFailed": "{{total}} öğeden {{failed}} tanesi silinemedi.",
+      "unverified": "Cihaz {{total}} öğeden {{unverified}} tanesini doğrulamadı. Yeniden denemeden önce klasörü kontrol edin."
+    },
+    "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
+    "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Yukarı Çık",
     "noSubdirectories": "Alt Dizin Yok",
+    "selectedFolder": "Seçilen Klasör",
     "selectFolder": "Klasör Seçin",
-    "selectedFolder": "Seçilen Klasör"
+    "truncated": "Bu klasörde cihazın listelediğinden fazlası var; bu yüzden burada bazı alt klasörler eksik olabilir."
   },
   "processManager": {
     "autoRefresh": "Otomatik Yenileme",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Kalıcı Olarak Sil",
     "restoreSelected": "Seçileni Geri Yükle ({{count}})",
     "itemCount_one": "{{count}} öğe çöp kutusunda",
-    "itemCount_other": "{{count}} öğe çöp kutusunda"
+    "itemCount_other": "{{count}} öğe çöp kutusunda",
+    "truncated_one": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler.",
+    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Çöp kutusunu boşaltmak hepsini siler."
   },
   "vncViewer": {
     "connect": "Bağlan",

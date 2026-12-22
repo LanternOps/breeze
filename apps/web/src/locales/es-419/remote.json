@@ -311,7 +311,15 @@
     "transfers": "Transferencias",
     "trash": "Papelera",
     "selectedCount_one": "{{count}} seleccionado",
-    "selectedCount_other": "{{count}} seleccionado"
+    "selectedCount_other": "{{count}} seleccionado",
+    "outcome": {
+      "copyFailed": "No se pudieron copiar {{failed}} de {{total}} elementos.",
+      "moveFailed": "No se pudieron mover {{failed}} de {{total}} elementos.",
+      "deleteFailed": "No se pudieron eliminar {{failed}} de {{total}} elementos.",
+      "unverified": "El dispositivo no confirmó {{unverified}} de {{total}} elementos. Revise la carpeta antes de volver a intentarlo."
+    },
+    "truncated_one": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Un archivo que falta aquí puede existir de todos modos.",
+    "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos."
   },
   "folderPickerDialog": {
     "errors": {
@@ -319,8 +327,9 @@
     },
     "goUp": "Subir",
     "noSubdirectories": "Sin subdirectorios",
+    "selectedFolder": "Carpeta seleccionada",
     "selectFolder": "Seleccionar carpeta",
-    "selectedFolder": "Carpeta seleccionada"
+    "truncated": "Esta carpeta contiene más de lo que el dispositivo enumeró, por lo que pueden faltar subcarpetas aquí."
   },
   "processManager": {
     "autoRefresh": "Actualización automática",
@@ -814,7 +823,9 @@
     "permanentlyDelete": "Eliminar permanentemente",
     "restoreSelected": "Restaurar seleccionado ({{count}})",
     "itemCount_one": "elemento {{count}} en la papelera",
-    "itemCount_other": "{{count}} elementos en la papelera"
+    "itemCount_other": "{{count}} elementos en la papelera",
+    "truncated_one": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Al vaciar la papelera se eliminan todos.",
+    "truncated_other": "La papelera contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos. Al vaciar la papelera se eliminan todos."
   },
   "vncViewer": {
     "connect": "Conectar",
