@@ -44,8 +44,11 @@ export class EdrTenantClaimedError extends Error {
  * not see what the previous holder committed while this one waited.
  *
  * Any mapped row counts, on a disabled connection and for a tenant the vendor no
- * longer lists too: both come back on their own, mapping included. A caller
- * that takes several of these locks must take them in one fixed order.
+ * longer lists too: both come back on their own, mapping included.
+ *
+ * Lock order: a caller holds its own connection's `edr-provider-sync` lock first,
+ * never asks for another connection's while holding this one, and takes several
+ * of these in one fixed order. So two callers can never wait on each other.
  */
 export async function lockAndFindOtherMapping(
   tx: EdrSyncTx,
