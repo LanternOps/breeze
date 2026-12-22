@@ -8,9 +8,10 @@ import { Dialog } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
 import type { Script } from './ScriptList';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from './ScriptFormSchema';
-import type { FilterConditionGroup } from '@breeze/shared';
+import type { DeviceOption, FilterConditionGroup } from '@breeze/shared';
 import { FilterBuilder, DEFAULT_FILTER_FIELDS } from '../filters/FilterBuilder';
-import { useFilterPreview } from '../../hooks/useFilterPreview';
+import { firstIncompleteRuleEntry } from '@/lib/filterConditionCompleteness';
+import { useFilteredDeviceOptions } from '../../hooks/useFilteredDeviceOptions';
 import ScriptParametersForm, { validateParameters as validateParamsHelper } from './ScriptParametersForm';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -107,24 +108,33 @@ export default function ScriptExecutionModal({
     conditions: [{ field: 'hostname', operator: 'contains', value: '' }]
   });
 
-  const { preview: filterPreview } = useFilterPreview(
-    showAdvancedFilter ? advancedFilter : null,
-    { enabled: showAdvancedFilter, orgId }
-  );
-  const advancedFilterIds = useMemo(() => {
-    if (!showAdvancedFilter || !filterPreview) return null;
-    return new Set(filterPreview.devices.map(d => d.id));
-  }, [showAdvancedFilter, filterPreview]);
+  // An unfinished condition is never sent: the dialog says so, and offers no
+  // device until the filter is complete or closed.
+  const filterIncomplete = showAdvancedFilter
+    && firstIncompleteRuleEntry(advancedFilter, DEFAULT_FILTER_FIELDS) !== null;
+  // The label of every device ticked here, kept for when a later list lacks it.
+  const [pickedOptions, setPickedOptions] = useState<ReadonlyMap<string, DeviceOption>>(() => new Map());
 
-  const fetchedDeviceOptions = useDeviceOptions({
+  const filteredDeviceOptions = useFilteredDeviceOptions({
+    filter: isOpen && showAdvancedFilter && !filterIncomplete ? advancedFilter : null,
     search: query,
     status: statusFilter === 'all' ? undefined : statusFilter,
     siteId: siteFilter === 'all' ? undefined : siteFilter,
+    osTypes: script.osTypes,
+    orgId,
+  });
+
+  // Behind an advanced filter this list is not shown: it only resolves a
+  // selected device that was never ticked here ("Run again").
+  const fetchedDeviceOptions = useDeviceOptions({
+    search: query,
+    status: showAdvancedFilter || statusFilter === 'all' ? undefined : statusFilter,
+    siteId: showAdvancedFilter || siteFilter === 'all' ? undefined : siteFilter,
     osType: script.osTypes.length === 1 ? script.osTypes[0] : undefined,
     orgId,
-    includeIds: [...selectedDeviceIds],
+    includeIds: [...selectedDeviceIds].filter((id) => !showAdvancedFilter || !pickedOptions.has(id)),
     enabled: devices === undefined && isOpen,
-    limit: 100,
+    limit: showAdvancedFilter ? 1 : 100,
   });
 
   const providedDeviceOptions = useMemo<UseDeviceOptionsResult | null>(() => {
@@ -132,7 +142,6 @@ export default function ScriptExecutionModal({
     const normalizedQuery = query.trim().toLowerCase();
     const options = devices
       .filter((device) => script.osTypes.includes(device.os))
-      .filter((device) => advancedFilterIds === null || advancedFilterIds.has(device.id) || selectedDeviceIds.has(device.id))
       .filter((device) => !normalizedQuery || device.hostname.toLowerCase().includes(normalizedQuery) || selectedDeviceIds.has(device.id))
       .filter((device) => siteFilter === 'all' || device.siteId === siteFilter || selectedDeviceIds.has(device.id))
       .filter((device) => statusFilter === 'all' || device.status === statusFilter || selectedDeviceIds.has(device.id))
@@ -156,9 +165,9 @@ export default function ScriptExecutionModal({
       loadMore: async () => {},
       retry: () => {},
     };
-  }, [advancedFilterIds, devices, query, script.osTypes, selectedDeviceIds, siteFilter, statusFilter]);
+  }, [devices, query, script.osTypes, selectedDeviceIds, siteFilter, statusFilter]);
 
-  const deviceOptions = useMemo<UseDeviceOptionsResult>(() => {
+  const unfilteredDeviceOptions = useMemo<UseDeviceOptionsResult>(() => {
     const source = providedDeviceOptions ?? fetchedDeviceOptions;
     if (providedDeviceOptions || script.osTypes.length === 1) return source;
     const allowed = new Set(script.osTypes);
@@ -168,6 +177,68 @@ export default function ScriptExecutionModal({
     };
   }, [fetchedDeviceOptions, providedDeviceOptions, script.osTypes, selectedDeviceIds]);
 
+  // The list the picker offers. While an advanced filter is on, only its matches
+  // are offered; a selected device that is not among them comes first and is
+  // listed in `selectedOutside`.
+  const { deviceOptions, selectedOutside } = useMemo<{ deviceOptions: UseDeviceOptionsResult; selectedOutside: DeviceOption[] }>(() => {
+    const base = unfilteredDeviceOptions;
+    if (!showAdvancedFilter) return { deviceOptions: base, selectedOutside: [] };
+    let source: UseDeviceOptionsResult = filteredDeviceOptions
+      ?? { ...base, options: [], page: null, state: 'ready', error: null, canSubmit: true };
+    if (filteredDeviceOptions && devices) {
+      // The caller's own list is the bound; its matches are counted once all are read.
+      const provided = new Set(devices.map((device) => device.id));
+      const options = source.options.filter((option) => provided.has(option.id));
+      source = {
+        ...source,
+        options,
+        page: source.page && { ...source.page, total: source.page.hasMore ? source.page.total : options.length },
+        state: source.state === 'ready' && options.length === 0 ? 'empty' : source.state,
+      };
+    }
+
+    const offered = new Set(source.options.map((option) => option.id));
+    const missing = [...selectedDeviceIds].filter((id) => !offered.has(id));
+    const resolved = new Map(base.options.map((option) => [option.id, option]));
+    const outside = missing.flatMap((id) => resolved.get(id) ?? pickedOptions.get(id) ?? []);
+
+    let { state, error, retry } = source;
+    if (outside.length < missing.length && source.canSubmit) {
+      if (base.state === 'loading' || base.state === 'stale') state = 'stale';
+      else if (base.state === 'error') ({ state, error, retry } = base);
+      else state = 'truncated';
+    }
+    return {
+      deviceOptions: {
+        ...source,
+        options: [...outside, ...source.options],
+        state,
+        error,
+        retry,
+        canSubmit: !filterIncomplete && (state === 'ready' || state === 'empty'),
+      },
+      selectedOutside: outside,
+    };
+  }, [devices, filterIncomplete, filteredDeviceOptions, pickedOptions, selectedDeviceIds, showAdvancedFilter, unfilteredDeviceOptions]);
+
+  // Said only of a settled filtered list; "outside" only once all of it is loaded.
+  const filterSettled = filteredDeviceOptions?.canSubmit === true;
+  const allMatchesLoaded = filterSettled && deviceOptions.page?.hasMore === false;
+  const outsideFilterIds = useMemo(
+    () => (filterSettled ? new Set(selectedOutside.map((option) => option.id)) : undefined),
+    [filterSettled, selectedOutside]
+  );
+
+  const handleSelectedIdsChange = (ids: string[]) => {
+    const listed = new Map(deviceOptions.options.map((option) => [option.id, option]));
+    setPickedOptions(new Map(ids.flatMap((id) => {
+      const option = listed.get(id) ?? pickedOptions.get(id);
+      return option ? [[id, option] as const] : [];
+    })));
+    setSelectedDeviceIds(new Set(ids));
+    setShowConfirm(false);
+  };
+
   // #4172 re-port (spec D4): the status filter defaults to 'online', so a fleet
   // of OS-compatible-but-offline devices renders an empty picker. Saying "no
   // compatible devices — this script requires Windows" there sends the tech off
@@ -175,7 +246,7 @@ export default function ScriptExecutionModal({
   // because the status filter hid compatible devices, blame the filter and
   // offer the reset instead.
   const statusFilterActive = statusFilter !== 'all';
-  const pickerEmpty = deviceOptions.state === 'empty';
+  const pickerEmpty = !showAdvancedFilter && deviceOptions.state === 'empty';
 
   // Legacy `devices`-prop path: main's exact computation — the OS-compatible
   // devices, and how many of them survive the status filter alone (ignoring the
@@ -581,7 +652,7 @@ export default function ScriptExecutionModal({
             <div>
               <button
                 type="button"
-                onClick={() => setShowAdvancedFilter(!showAdvancedFilter)}
+                onClick={() => { setShowAdvancedFilter(!showAdvancedFilter); setShowConfirm(false); }}
                 className={cn(
                   'inline-flex h-8 items-center gap-2 rounded-md border px-3 text-xs font-medium transition',
                   showAdvancedFilter ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-muted'
@@ -589,31 +660,50 @@ export default function ScriptExecutionModal({
               >
                 <Filter className="h-3 w-3" />
                 {t('scriptExecutionModal.actions.advancedFilters')}
-                {showAdvancedFilter && advancedFilterIds && (
+                {filterSettled && deviceOptions.page && (
                   <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[10px]">
-                    {t('scriptExecutionModal.matchCount', { count: advancedFilterIds.size })}
+                    {t('scriptExecutionModal.matchCount', { count: deviceOptions.page.total })}
                   </span>
                 )}
               </button>
               {showAdvancedFilter && (
-                <div className="mt-3">
+                <div className="mt-3" data-testid="script-advanced-filter">
                   <FilterBuilder
                     value={advancedFilter}
-                    onChange={setAdvancedFilter}
+                    onChange={(filter) => { setAdvancedFilter(filter); setShowConfirm(false); }}
                     filterFields={DEFAULT_FILTER_FIELDS}
                     showPreview={false}
                   />
                 </div>
               )}
+              {filterIncomplete && (
+                <p role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
+                  {t('scriptExecutionModal.advancedFilter.incomplete')}
+                </p>
+              )}
             </div>
+
+            {allMatchesLoaded && selectedOutside.length > 0 && (
+              <p
+                role="status"
+                data-testid="script-selection-outside-filter"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+              >
+                {t('scriptExecutionModal.advancedFilter.selectedOutside', { count: selectedOutside.length })}
+              </p>
+            )}
 
             <DeviceOptionPicker
               result={deviceOptions}
               selectedIds={[...selectedDeviceIds]}
-              onSelectedIdsChange={(ids) => setSelectedDeviceIds(new Set(ids))}
+              onSelectedIdsChange={handleSelectedIdsChange}
               search={query}
               onSearchChange={setQuery}
               showSelectAll
+              outsideIds={outsideFilterIds}
+              outsideLabel={allMatchesLoaded
+                ? t('scriptExecutionModal.advancedFilter.outside')
+                : t('scriptExecutionModal.advancedFilter.notLoaded')}
             />
 
             {/* #4172: offline-vs-OS disambiguation for the empty picker, shown

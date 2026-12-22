@@ -12,6 +12,9 @@ export type DeviceOptionPickerProps = {
   onSearchChange: (search: string) => void;
   selectionMode?: 'single' | 'multiple';
   showSelectAll?: boolean;
+  /** Selected devices shown beside the offered list, not part of it: marked with `outsideLabel`, and left out of Select all. */
+  outsideIds?: ReadonlySet<string>;
+  outsideLabel?: string;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   disabled?: boolean;
   className?: string;
@@ -25,6 +28,8 @@ export function DeviceOptionPicker({
   onSearchChange,
   selectionMode = 'multiple',
   showSelectAll = false,
+  outsideIds,
+  outsideLabel,
   onCanSubmitChange,
   disabled = false,
   className = '',
@@ -57,6 +62,7 @@ export function DeviceOptionPicker({
     || result.state === 'stale'
     || result.state === 'error';
   const complete = !!result.page && !result.page.hasMore;
+  const selectAllIds = result.options.map((option) => option.id).filter((id) => !outsideIds?.has(id));
 
   return (
     <div className={`space-y-3 ${className}`}>
@@ -134,6 +140,9 @@ export function DeviceOptionPicker({
                   {/* OS and status read as the Devices list reads them (#14388). */}
                   <span className="text-xs text-muted-foreground">{formatOsLabel(device.osType, null)}</span>
                 </div>
+                {outsideIds?.has(device.id) && (
+                  <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning-ink">{outsideLabel}</span>
+                )}
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                   device.status === 'online'
                     ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
@@ -158,10 +167,10 @@ export function DeviceOptionPicker({
             Load more
           </button>
         )}
-        {showSelectAll && complete && canSubmit && result.options.length > 0 && selectionMode === 'multiple' && (
+        {showSelectAll && complete && canSubmit && selectAllIds.length > 0 && selectionMode === 'multiple' && (
           <button
             type="button"
-            onClick={() => onSelectedIdsChange(result.options.map((option) => option.id))}
+            onClick={() => onSelectedIdsChange(selectAllIds)}
             className="ml-auto text-sm font-medium text-primary hover:underline"
           >
             Select all

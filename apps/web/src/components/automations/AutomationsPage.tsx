@@ -114,8 +114,6 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
     enabled: Boolean(item.enabled),
     conversion: toConversionSummary(item.conversion),
     lastRunAt: asString(item.lastRunAt),
-    lastRunStatus: undefined,
-    recentRuns: undefined,
     createdAt: asString(item.createdAt) ?? new Date().toISOString(),
     updatedAt: asString(item.updatedAt) ?? new Date().toISOString()
   };

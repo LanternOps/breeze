@@ -223,9 +223,9 @@ describe('the re-send after a reconnect, with the switch on', () => {
   });
 
   /** A lost command with (or without) its requester, and the request about it on a new connection. */
-  async function asking(requester = true) {
+  async function asking(requester = true, type?: string) {
     const session = randomUUID();
-    const id = await lostCommand(device, session);
+    const id = await lostCommand(device, session, type);
     if (requester) {
       await getTestDb().update(deviceCommands)
         .set({ authorizationSubject: authorizationSubjectFor(user.id, { permission: EXECUTE, scope: 'partner' }) })
@@ -302,6 +302,29 @@ describe('the re-send after a reconnect, with the switch on', () => {
     expect(socket.commands()).toHaveLength(sent);
     expect((await rowOf(id)).redeliveredAt !== null).toBe(sent === 1);
     expect(rechecks.waiting()).toBe(0);
+  });
+
+  it.each([
+    ['it was given back and claimed again', undefined, (id: string) =>
+      getTestDb().update(deviceCommands).set({ executedAt: new Date() }).where(eq(deviceCommands.id, id))],
+    ['it was cancelled', undefined, (id: string) =>
+      getTestDb().update(deviceCommands).set({ status: 'cancelled' }).where(eq(deviceCommands.id, id))],
+    ['a newer setting was carried out', 'set_auto_update', () => getTestDb().insert(deviceCommands).values({
+      deviceId: device.deviceId, type: 'set_auto_update', payload: {}, status: 'completed', executedAt: new Date(), completedAt: new Date(),
+    })],
+  ] as const)('%s while it waited for another try: left alone', async (_name, type, change) => {
+    const { id, socket, request } = await asking(true, type);
+    const rechecks = holdRechecks();
+    await whileUnreadable(() => socket.answer(request, 'never_accepted'));
+    expect(rechecks.waiting()).toBe(1);
+    await change(id);
+    const changed = await rowOf(id);
+    const counted = await outcomeCounts();
+    rechecks.run();
+    await vi.waitFor(async () => expect(gained(counted, await outcomeCounts())).toEqual({ changed: 1 }), { timeout: 5_000 });
+    expect(rechecks.waiting()).toBe(0);
+    expect(socket.commands()).toEqual([]);
+    expect(await rowOf(id)).toEqual(changed);
   });
 
   it('a connection that ended is not tried again', async () => {

@@ -621,6 +621,19 @@ describe('dispatchCommandToAgent facade', () => {
     expect(data.expiresAt).toBeLessThanOrEqual(Date.now() + RELAY_DELIVERY_DEADLINE_MS);
   });
 
+  it('names the claim the delivery is recorded under, and only when it has one (#14621)', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(false);
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'inst-9', connectionToken: 'tok-9' });
+    redisMock.get.mockImplementationOnce(sealedAckFor({ status: 'sent', via: 'relay' }));
+    await dispatchCommandToAgent('agent-1', command, { recordUnder: new Date(1_800_000_000_123) });
+    redisMock.get.mockImplementationOnce(sealedAckFor({ status: 'sent', via: 'relay' }));
+    await dispatchCommandToAgent('agent-1', command);
+
+    const [recorded, unrecorded] = fakeQueue.add.mock.calls.map(([, data]) => data);
+    expect(recorded.recordUnderMs).toBe(1_800_000_000_123);
+    expect(unrecorded).not.toHaveProperty('recordUnderMs');
+  });
+
   it('default priority (no opts) enqueues at priority 10', async () => {
     vi.mocked(isAgentConnected).mockReturnValue(false);
     vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'inst-9', connectionToken: 'tok-9' });

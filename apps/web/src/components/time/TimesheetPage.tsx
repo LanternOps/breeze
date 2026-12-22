@@ -206,11 +206,7 @@ export default function TimesheetPage() {
   // confirm the user has since opened for another entry.
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const deletingShown = deletingId !== null && deletingId === pendingDelete?.id;
-  // #8133: an open confirm must never outlive the sheet it was opened on —
-  // confirming after a week or technician switch would delete an entry the
-  // user is no longer looking at.
-  useEffect(() => { setPendingDelete(null); }, [week, tech]);
-  // The view on screen NOW, read by an in-flight delete when it settles.
+  // The view on screen NOW, read by requests and mutations when they settle.
   const viewRef = useRef({ week, tech });
   viewRef.current = { week, tech };
   const [loading, setLoading] = useState(true);
@@ -218,6 +214,21 @@ export default function TimesheetPage() {
   const fetchSeq = useRef(0);
   const [loadError, setLoadError] = useState(false);
   const [denied, setDenied] = useState(false);
+  // #14909: the sheet, its ticks, an open edit and an open delete confirm
+  // (#8133) belong to one week and technician. Dropped during render, not in an
+  // effect, so no frame shows them under the heading of another choice.
+  const viewKey = `${week}|${tech ?? ''}`;
+  const [shownView, setShownView] = useState(viewKey);
+  if (shownView !== viewKey) {
+    setShownView(viewKey);
+    setSheet(null);
+    setSelected(new Set());
+    setEditingId(null);
+    setPendingDelete(null);
+    setLoading(true);
+    setLoadError(false);
+    setDenied(false);
+  }
   const friendly = useCallback((code: string): string | undefined => {
     const key = FRIENDLY[code];
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
@@ -246,16 +257,21 @@ export default function TimesheetPage() {
   // check below only compares a response against its OWN request, so both pass;
   // without a sequence guard the seed response could land last and paint the
   // current week's own hours under a header naming another week and tech.
+  //
+  // A mutation started in an earlier view asks for a reload of THAT view when it
+  // settles; such a request is dropped here (#14909). An earlier load error stays
+  // until this read has an outcome, so a stale sheet is never shown unmarked.
   const loadSheet = useCallback(async (loadWeek: string, loadTech: string | null) => {
+    const isShown = () => viewRef.current.week === loadWeek && viewRef.current.tech === loadTech;
+    if (!isShown()) return;
     const seq = ++fetchSeq.current;
+    const isCurrent = () => seq === fetchSeq.current && isShown();
     setLoading(true);
-    setLoadError(false);
-    setDenied(false);
     try {
       const params = new URLSearchParams({ weekStart: loadWeek });
       if (loadTech) params.set('userId', loadTech);
       const res = await fetchWithAuth(`/time-entries/timesheet?${params.toString()}`);
-      if (seq !== fetchSeq.current) return;
+      if (!isCurrent()) return;
       if (!res.ok) {
         if (res.status === 403 && loadTech) {
           // No admin access to another tech's sheet — fall back to own
@@ -265,21 +281,34 @@ export default function TimesheetPage() {
           // The effect will re-run with tech=null
           return;
         }
-        // Own-sheet 403 is a permission state, not a transient failure.
-        if (res.status === 403) { setDenied(true); return; }
+        // Own-sheet 403 is a permission state, not a transient failure: it also
+        // takes away a sheet that was read earlier.
+        if (res.status === 403) {
+          setSheet(null);
+          setSelected(new Set());
+          setLoadError(false);
+          setDenied(true);
+          return;
+        }
         setLoadError(true);
         return;
       }
       const body = await res.json().catch(() => null) as { data?: TsSheet } | null;
-      if (seq !== fetchSeq.current) return;
-      if (body?.data?.weekStart && body.data.weekStart !== loadWeek) return; // stale response from rapid navigation
-      setSheet(body?.data ?? null);
+      if (!isCurrent()) return;
+      // No sheet, or one for another week, is a failed read, not an empty week.
+      if (!body?.data || (body.data.weekStart && body.data.weekStart !== loadWeek)) {
+        setLoadError(true);
+        return;
+      }
+      setSheet(body.data);
       setSelected(new Set()); // clear selection on new load
+      setLoadError(false);
+      setDenied(false);
     } catch {
-      if (seq !== fetchSeq.current) return;
+      if (!isCurrent()) return;
       setLoadError(true);
     } finally {
-      if (seq === fetchSeq.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 
@@ -359,7 +388,8 @@ export default function TimesheetPage() {
             : t('longTail.time.TimesheetPage.toasts.bulkUnapproved', { count: result.updated }),
         });
       }
-      setSelected(new Set());
+      // Only the submitted ids: by now the ticks may belong to another view.
+      setSelected((prev) => new Set(Array.from(prev).filter((id) => !ids.includes(id))));
       void loadSheet(week, tech);
     } catch (err) {
       handleActionError(err, t('longTail.time.TimesheetPage.errors.bulkApprovalFailed'));
@@ -399,7 +429,7 @@ export default function TimesheetPage() {
         successMessage: t('longTail.time.TimesheetPage.toasts.entryUpdated'),
         friendly,
       });
-      setEditingId(null);
+      setEditingId((cur) => (cur === entry.id ? null : cur));
       void loadSheet(week, tech);
     } catch (err) {
       handleActionError(err, t('longTail.time.TimesheetPage.errors.saveEntryFailed'));
@@ -407,7 +437,7 @@ export default function TimesheetPage() {
       // by another session) — leaving the form open just edits a ghost row.
       // Exit edit mode and refetch so it disappears from the list.
       if (err instanceof ActionError && err.status === 404) {
-        setEditingId(null);
+        setEditingId((cur) => (cur === entry.id ? null : cur));
         void loadSheet(week, tech);
       }
     }
@@ -433,7 +463,7 @@ export default function TimesheetPage() {
       // Deleting the running timer fires the timer event, whose listener
       // above has already reloaded the sheet.
       reloadedByTimerEvent = entry.endedAt == null;
-      if (editingId === entry.id) setEditingId(null);
+      setEditingId((cur) => (cur === entry.id ? null : cur));
       setSelected((prev) => {
         if (!prev.has(entry.id)) return prev;
         const next = new Set(prev);
@@ -455,7 +485,7 @@ export default function TimesheetPage() {
         void loadSheet(atWeek, atTech);
       }
     }
-  }, [pendingDelete, editingId, deleteFriendly, t, loadSheet, week, tech]);
+  }, [pendingDelete, deleteFriendly, t, loadSheet, week, tech]);
 
   // Formatted week label
   const weekLabel = (() => {
@@ -559,8 +589,29 @@ export default function TimesheetPage() {
       )}
       {!loading && !sheet && denied && <AccessDenied testId="timesheet-denied" />}
       {!loading && !sheet && loadError && (
-        <div data-testid="timesheet-error" className="py-8 text-center text-sm text-destructive">
-          {t('longTail.time.TimesheetPage.errors.loadTimesheetFailed')}
+        <div data-testid="timesheet-error" role="alert" className="flex flex-col items-center gap-2 py-8 text-sm">
+          <span className="text-destructive">{t('longTail.time.TimesheetPage.errors.loadTimesheetFailed')}</span>
+          <button
+            type="button"
+            onClick={() => void loadSheet(week, tech)}
+            data-testid="timesheet-retry"
+            className="rounded-md border px-3 py-1.5 hover:bg-muted"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
+      {sheet && loadError && (
+        <div data-testid="timesheet-refresh-error" role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-destructive">{t('longTail.time.TimesheetPage.errors.refreshTimesheetFailed')}</span>
+          <button
+            type="button"
+            onClick={() => void loadSheet(week, tech)}
+            data-testid="timesheet-retry"
+            className="rounded-md border px-2.5 py-1 hover:bg-muted"
+          >
+            {t('common:actions.retry')}
+          </button>
         </div>
       )}
 
