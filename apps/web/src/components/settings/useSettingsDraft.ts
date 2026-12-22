@@ -9,7 +9,6 @@ export type SettingsPatch<T> = {
 
 const isBlock = (value: unknown): value is Block =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** `top` over `base`, block by block; `null` and `undefined` show the base. */
 function layer(base: Block, top: Block): Block {
@@ -46,43 +45,19 @@ function addChange(draft: Block, change: Block, defaults: Block): Block {
   return out;
 }
 
-/** The patch for a draft: a block that is edited is stored as it is shown, defaults of missing fields included. */
-function complete(draft: Block, stored: Block, defaults: Block): Block {
-  const out: Block = {};
-  for (const [key, value] of Object.entries(draft)) {
-    if (!isBlock(value)) {
-      out[key] = value;
-      continue;
-    }
-    const storedBlock = isBlock(stored[key]) ? stored[key] : {};
-    const base = isBlock(defaults[key]) ? defaults[key] : {};
-    const missing = Object.fromEntries(Object.entries(base).filter(([field]) => !(field in storedBlock) && !(field in value)));
-    out[key] = { ...missing, ...complete(value, storedBlock, base) };
-  }
-  return out;
-}
-
-/** The draft without what was sent, unless it was edited again since. */
-function withoutSent(draft: Block, sent: Block): Block {
-  const out: Block = {};
-  for (const [key, value] of Object.entries(draft)) {
-    if (!(key in sent)) out[key] = value;
-    else if (isBlock(value) && isBlock(sent[key])) {
-      const rest = withoutSent(value, sent[key]);
-      if (Object.keys(rest).length > 0) out[key] = rest;
-    } else if (!same(value, sent[key])) out[key] = value;
-  }
-  return out;
-}
-
 /**
  * The form state of one settings section. It holds only what the user edited:
  * every other field shows the stored value of the latest read, and a save sends
- * the edits alone. An edit made while a save runs stays an edit.
+ * the edits alone, so what another person stored beside them stays. `defaults`
+ * is what applies where nothing is stored; it is shown and never sent, except
+ * for a block that was dropped and then edited. An edit made while a save runs
+ * stays an edit.
  */
 export function useSettingsDraft<T extends object>(stored: T | undefined, defaults: T, onDirty?: () => void, initial: SettingsPatch<T> = {}) {
   const [draft, setDraft] = useState<Block>(initial as Block);
   const latest = useRef(draft);
+  // One entry per running save: what was edited since it started.
+  const running = useRef(new Set<{ since: Block }>());
   const write = (next: Block) => {
     latest.current = next;
     setDraft(next);
@@ -96,14 +71,21 @@ export function useSettingsDraft<T extends object>(stored: T | undefined, defaul
     hasEdits: Object.keys(draft).length > 0,
     edit: (change: SettingsPatch<T>) => {
       write(addChange(latest.current, change as Block, defaultBlock));
+      for (const save of running.current) save.since = addChange(save.since, change as Block, defaultBlock);
       onDirty?.();
     },
     /** `false` when there was nothing to save or it was not stored. */
     save: async (send: (patch: SettingsPatch<T>) => Promise<boolean | void> | boolean | void): Promise<boolean> => {
       const sent = latest.current;
       if (Object.keys(sent).length === 0) return false;
-      if (await send(complete(sent, storedBlock, defaultBlock) as SettingsPatch<T>) === false) return false;
-      write(withoutSent(latest.current, sent));
+      const run = { since: {} as Block };
+      running.current.add(run);
+      try {
+        if (await send(sent as SettingsPatch<T>) === false) return false;
+      } finally {
+        running.current.delete(run);
+      }
+      write(run.since);
       return true;
     },
   };

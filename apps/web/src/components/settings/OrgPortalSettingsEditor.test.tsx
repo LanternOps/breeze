@@ -327,7 +327,29 @@ describe('OrgPortalSettingsEditor', () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
-    expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({ enableHourBlock: false });
+    expect(JSON.parse(String(patchCall![1]!.body))).toEqual({ enableHourBlock: false });
+
+    // What was saved is what is stored now: switched on again, it is sent.
+    await waitFor(() => expect(screen.getByTestId('org-portal-save')).toBeDisabled());
+    fireEvent.click(screen.getByTestId('org-portal-toggle-enableSupportUsage'));
+    const hours = screen.getByTestId('org-portal-toggle-enableHourBlock') as HTMLInputElement;
+    if (!hours.checked) fireEvent.click(hours);
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH').at(-1)!;
+    expect(JSON.parse(String(last[1]!.body))).toEqual({ enableSupportUsage: true, enableHourBlock: true });
+  });
+
+  it('a change that is taken back leaves nothing to save and nothing unsaved', async () => {
+    mockApi();
+    render(<OrgPortalSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
+    const tickets = await screen.findByTestId('org-portal-toggle-enableTickets');
+    fireEvent.click(tickets);
+    fireEvent.click(tickets);
+    fireEvent.click(screen.getByTestId('org-portal-save'));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    expect(screen.getByTestId('org-portal-save')).toBeDisabled();
   });
 
   it.each(['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'])(

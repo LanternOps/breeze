@@ -576,7 +576,7 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     await user.click(screen.getByTestId('auto-enrollment-require-approval'));
     await user.click(screen.getByTestId('save-defaults'));
 
-    expect(onSave.mock.calls[0][0]).toEqual({ autoEnrollment: { enabled: true, requireApproval: true } });
+    expect(onSave.mock.calls[0][0]).toEqual({ autoEnrollment: { requireApproval: true } });
   });
 
   it('does not materialise a locked partner value the org never stored', async () => {

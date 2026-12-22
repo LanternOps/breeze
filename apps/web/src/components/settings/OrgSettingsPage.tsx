@@ -322,6 +322,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // partner-locked fields from this so a disabled control shows the value that is
   // actually in force.
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
+  const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
   // "Inherit (…)" label. Null while unresolved (not yet fetched, or an older
@@ -421,6 +422,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         const lockedList: string[] = effData.locked || [];
         setLocked(lockedList);
         setEffectiveDefaults(effData.effective?.defaults);
+        setEffectiveSecurity(effData.effective?.security);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
         // assertNotLocked exemption in the org PATCH), so since #9762 they are
@@ -732,8 +734,14 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               mtls={orgDetails?.settings?.mtls}
               onDirty={handleDirty('security')}
               onSave={(changes) => handleSaveSettings('security', changes)}
-              onMtlsSaved={() => void fetchOrgDetails({ silent: true })}
+              onMtlsDirty={handleDirty('mtls')}
+              onMtlsSaving={() => markSaving('mtls')}
+              onMtlsSaved={() => {
+                markSaved('mtls');
+                void fetchOrgDetails({ silent: true });
+              }}
               locked={locked}
+              effective={effectiveSecurity}
             />
             {/* Execution plane W05 (#5716, spec §8, §11). Lives under Security
                 rather than a tab of its own: it is a consent decision about

@@ -694,6 +694,7 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
       current = after;
       const onSelfSaved = captured.at(-1)![callback] as (() => void) | undefined;
       await act(async () => { onSelfSaved?.(); });
+      if (key === 'mtls') await waitFor(() => expect(securityProps.at(-1)!.mtls).toEqual(after));
 
       if (hash !== '#security') await userEvent.click(screen.getByRole('link', { name: /^security$/i }));
       await userEvent.click(await screen.findByTestId('security'));
@@ -1325,6 +1326,22 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     expect(unsaved()).toBe(true);
     act(() => card().onSaving());
     await act(async () => { card().onSaved(); });
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it('the certificate policy and the rest of the security tab are unsaved each by itself', async () => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('security');
+    const card = () => securityProps.at(-1) as unknown as Record<'onMtlsDirty' | 'onMtlsSaving' | 'onMtlsSaved', () => void>;
+    act(() => card().onMtlsDirty());
+    await user.click(screen.getByTestId('security'));
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(unsaved()).toBe(true);
+    act(() => card().onMtlsSaving());
+    await act(async () => { card().onMtlsSaved(); });
     await waitFor(() => expect(unsaved()).toBe(false));
   });
 });

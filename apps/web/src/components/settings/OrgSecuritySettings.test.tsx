@@ -65,6 +65,35 @@ describe('OrgSecuritySettings: saves only what was edited', () => {
     await waitFor(() => expect(button()).toBeDisabled());
   });
 
+  it('shows a field that is not stored as the server applies it, and a locked one as the partner set it', () => {
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+    const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{}} onSave={vi.fn()} />);
+    // Nothing stored: MFA is not required, and both methods are allowed.
+    expect(screen.getAllByRole('checkbox').map((el) => (el as HTMLInputElement).checked)).toEqual([false, true, true]);
+    expect(box(/sms/i)).toBeChecked();
+
+    rerender(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={{}} onSave={vi.fn()}
+        locked={['security.requireMfa', 'security.allowedMethods']}
+        effective={{ requireMfa: true, allowedMethods: { totp: true, sms: false } }}
+      />,
+    );
+    expect(screen.getAllByRole('checkbox').map((el) => (el as HTMLInputElement).checked)).toEqual([true, true, false]);
+  });
+
+  it('reports an edit and a save of the certificate policy apart from the rest of the card', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) } as unknown as Response);
+    const on = { onDirty: vi.fn(), onMtlsDirty: vi.fn(), onMtlsSaving: vi.fn(), onMtlsSaved: vi.fn() };
+    render(<OrgSecuritySettings orgId={PAGE_ORG} mtls={{ certLifetimeDays: 77 }} onSave={vi.fn()} {...on} />);
+    fireEvent.change(field('77'), { target: { value: '78' } });
+    expect(on.onMtlsDirty).toHaveBeenCalledTimes(1);
+    expect(on.onDirty).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /mtls/i }));
+    expect(on.onMtlsSaving).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(on.onMtlsSaved).toHaveBeenCalledTimes(1));
+  });
+
   it('keeps a field that was edited while the save ran', async () => {
     let finish!: (ok: boolean) => void;
     const onSave = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));

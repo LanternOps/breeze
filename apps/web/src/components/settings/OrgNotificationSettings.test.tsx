@@ -67,6 +67,18 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     expect(input).not.toHaveAttribute('placeholder', i18n.t('settings:savedSecret.savedPlaceholder'));
   });
 
+  it('emptying a URL typed while another was saved keeps the saved one', () => {
+    const onSave = vi.fn();
+    const { rerender } = render(<OrgNotificationSettings notifications={{}} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('org-notifications-slack-webhook'), { target: { value: 'https://hooks.slack.example/two' } });
+    // The save of an earlier URL arrives.
+    rerender(<OrgNotificationSettings notifications={{ slackWebhookUrl: '********' }} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('org-notifications-slack-webhook'), { target: { value: '' } });
+    expect(screen.getByTestId('org-notifications-slack-webhook')).toHaveAttribute('placeholder', i18n.t('settings:savedSecret.savedPlaceholder'));
+    save();
+    expect(onSave).toHaveBeenLastCalledWith({ slackWebhookUrl: '********' });
+  });
+
   it('sends a typed Slack URL in place of the saved one', () => {
     const onSave = vi.fn();
     render(<OrgNotificationSettings notifications={savedNotifications} onSave={onSave} />);

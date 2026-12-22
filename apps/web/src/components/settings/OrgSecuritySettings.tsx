@@ -30,31 +30,41 @@ type OrgSecuritySettingsProps = {
   onDirty?: () => void;
   /** Saves the edited fields; `false` when they were not stored. */
   onSave?: (changes: SettingsPatch<SecurityData>) => Promise<boolean> | boolean | void;
-  /** Fired after the mTLS policy saved through its own route. */
+  /** The mTLS policy saves through its own route, so it is reported by itself. */
+  onMtlsDirty?: () => void;
+  onMtlsSaving?: () => void;
   onMtlsSaved?: () => void;
   locked?: string[];
+  /** The merged values: a field the partner locked shows the one in force. */
+  effective?: SecurityData;
 };
 
+// Shown where nothing is stored. The two MFA fields are what the server applies
+// then (services/mfaPolicy.ts).
 const defaultSecurity: SecurityData = {
   minLength: 12,
   complexity: 'standard',
   expirationDays: 90,
-  requireMfa: true,
-  allowedMethods: { totp: true, sms: false },
+  requireMfa: false,
+  allowedMethods: { totp: true, sms: true },
   sessionTimeout: 60,
   maxSessions: 3,
   ipAllowlist: ''
 };
 
-export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, onSave, onMtlsSaved, locked }: OrgSecuritySettingsProps) {
+export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, onSave, onMtlsDirty, onMtlsSaving, onMtlsSaved, locked, effective }: OrgSecuritySettingsProps) {
   const { t } = useTranslation('settings');
   const isLocked = (field: string) => locked?.includes(`security.${field}`) ?? false;
 
   const form = useSettingsDraft<SecurityData>(security, defaultSecurity, onDirty);
-  const { minLength, complexity, expirationDays, requireMfa, maxSessions, ipAllowlist } = form.shown;
-  const allowedMethods = form.shown.allowedMethods!;
+  const shown: SecurityData = {
+    ...form.shown,
+    ...Object.fromEntries(Object.entries(effective ?? {}).filter(([field, value]) => isLocked(field) && value !== undefined)),
+  };
+  const { minLength, complexity, expirationDays, requireMfa, maxSessions, ipAllowlist } = shown;
+  const allowedMethods = shown.allowedMethods ?? defaultSecurity.allowedMethods!;
   // #6111 — the org record is read raw: a legacy value above the ceiling shows as the ceiling.
-  const sessionTimeout = Math.min(SESSION_TIMEOUT_MAX_MINUTES, form.shown.sessionTimeout ?? 60);
+  const sessionTimeout = Math.min(SESSION_TIMEOUT_MAX_MINUTES, shown.sessionTimeout ?? 60);
 
   // mTLS state
   const [certLifetimeDays, setCertLifetimeDays] = useState(mtls?.certLifetimeDays ?? 90);
@@ -74,6 +84,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
 
   const handleMtlsSave = async () => {
     setMtlsSaving(true);
+    onMtlsSaving?.();
     setMtlsError(undefined);
     setMtlsSuccess(false);
 
@@ -355,7 +366,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               onChange={event => {
                 const val = Number(event.target.value);
                 setCertLifetimeDays(Math.max(1, Math.min(365, val || 90)));
-                onDirty?.();
+                onMtlsDirty?.();
               }}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
@@ -376,7 +387,7 @@ export default function OrgSecuritySettings({ orgId, security, mtls, onDirty, on
               value={expiredCertPolicy}
               onChange={event => {
                 setExpiredCertPolicy(event.target.value as 'auto_reissue' | 'quarantine');
-                onDirty?.();
+                onMtlsDirty?.();
               }}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             >

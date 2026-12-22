@@ -242,6 +242,7 @@ export default function OrgNotificationSettings({
               // so the field's "saved" state follows it.
               key={notifications?.slackWebhookUrl ? 'saved' : 'unset'}
               value={slackWebhookUrl}
+              saved={Boolean(notifications?.slackWebhookUrl)}
               onChange={next => {
                 // `undefined`: the field was emptied again, with nothing stored to keep.
                 form.edit({ slackWebhookUrl: next ?? '' });

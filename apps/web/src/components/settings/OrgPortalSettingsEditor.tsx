@@ -293,6 +293,9 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Edits so far, and how many of them were saved.
+  const [edits, setEdits] = useState(0);
+  const [savedEdits, setSavedEdits] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -327,6 +330,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
 
   const update = (patch: Partial<PortalSettings>) => {
     setDraft((d) => (d ? { ...d, ...patch } : d));
+    setEdits((n) => n + 1);
     onDirty();
   };
 
@@ -356,7 +360,8 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
     setSaving(true);
     onSaving?.();
     try {
-      await runAction({
+      // An edit that was taken back leaves nothing to send.
+      if (Object.keys(changes).length > 0) await runAction({
         request: () => fetchWithAuth(`/orgs/organizations/${orgId}/portal-settings`, {
           method: 'PATCH',
           body: JSON.stringify(changes)
@@ -365,7 +370,9 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
         successMessage: t('orgPortalSettingsEditor.toasts.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      setStored(draft);
+      // Support hours went out switched off with Support usage.
+      setStored({ ...draft, enableHourBlock: draft.enableHourBlock && draft.enableSupportUsage });
+      setSavedEdits(edits);
       setPreviewRefreshKey((k) => k + 1);
       onSave();
     } catch (err) {
@@ -373,7 +380,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
     } finally {
       setSaving(false);
     }
-  }, [draft, stored, saving, orgId, onSaving, onSave, t]);
+  }, [draft, stored, edits, saving, orgId, onSaving, onSave, t]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgPortalSettingsEditor.loading')}</p>;
@@ -593,7 +600,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving || !stored || Object.keys(changedFields(draft, stored)).length === 0}
+          disabled={saving || !stored || (edits === savedEdits && Object.keys(changedFields(draft, stored)).length === 0)}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           data-testid="org-portal-save"
         >
