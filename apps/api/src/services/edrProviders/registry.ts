@@ -1,5 +1,6 @@
 import { bitdefenderAdapter } from './bitdefender/adapter';
 import { emsisoftAdapter } from './emsisoft/adapter';
+import { sophosAdapter } from './sophos/adapter';
 import type { EdrProviderAdapter } from './types';
 import { EDR_PROVIDER_KEYS, isEdrProviderKey, type EdrProviderKey } from './providerKeys';
 
@@ -9,6 +10,7 @@ export { EDR_PROVIDER_KEYS, isEdrProviderKey, type EdrProviderKey };
 const ADAPTERS: Record<EdrProviderKey, EdrProviderAdapter> = {
   bitdefender: bitdefenderAdapter,
   emsisoft: emsisoftAdapter,
+  sophos: sophosAdapter,
 };
 
 /** Adapter for `key`, or a loud throw. Membership first so `__proto__`/`constructor` never resolve. */

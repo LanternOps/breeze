@@ -1,0 +1,62 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000051",
+      "allowedActions": [
+        "acknowledge",
+        "clearThreat"
+      ],
+      "category": "malware",
+      "description": "Malware detected: 'EICAR-AV-Test' at 'C:\\Users\\user\\Downloads\\eicar.com'",
+      "groupKey": "FAKE-GROUP-KEY",
+      "managedAgent": {
+        "id": "00000000-0000-4000-8000-000000000011",
+        "type": "computer",
+        "name": "AGENT-NAME-NOT-STORED"
+      },
+      "person": {
+        "id": "00000000-0000-4000-8000-000000000099",
+        "name": "PERSON-NOT-STORED"
+      },
+      "product": "endpoint",
+      "raisedAt": "2026-12-20T09:00:00.000Z",
+      "severity": "high",
+      "tenant": {
+        "id": "00000000-0000-4000-8000-0000000000a1",
+        "name": "Example Customer A"
+      },
+      "type": "Event::Endpoint::Threat::Detected"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000052",
+      "allowedActions": [
+        "acknowledge",
+        "clearThreat"
+      ],
+      "category": "updating",
+      "description": "Malware detected: 'EICAR-AV-Test' at 'C:\\Users\\user\\Downloads\\eicar.com'",
+      "groupKey": "FAKE-GROUP-KEY",
+      "managedAgent": {
+        "id": "00000000-0000-4000-8000-000000000011",
+        "type": "computer",
+        "name": "AGENT-NAME-NOT-STORED"
+      },
+      "person": {
+        "id": "00000000-0000-4000-8000-000000000099",
+        "name": "PERSON-NOT-STORED"
+      },
+      "product": "endpoint",
+      "raisedAt": "2026-12-20T09:05:00.000Z",
+      "severity": "low",
+      "tenant": {
+        "id": "00000000-0000-4000-8000-0000000000a1",
+        "name": "Example Customer A"
+      },
+      "type": "Event::Endpoint::UpdateFailure"
+    }
+  ],
+  "pages": {
+    "size": 2,
+    "maxSize": 100
+  }
+}

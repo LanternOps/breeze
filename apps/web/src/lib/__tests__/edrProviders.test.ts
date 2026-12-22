@@ -120,6 +120,7 @@ describe('edrProviderLabel', () => {
   it('maps a known key; unknown, prototype and empty keys are null', () => {
     expect(edrProviderLabel('bitdefender')).toBe('Bitdefender GravityZone');
     expect(edrProviderLabel('emsisoft')).toBe('Emsisoft');
+    expect(edrProviderLabel('sophos')).toBe('Sophos Central');
     expect(edrProviderLabel('acme')).toBeNull();
     expect(edrProviderLabel('toString')).toBeNull();
     expect(edrProviderLabel(null)).toBeNull();
