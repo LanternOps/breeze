@@ -69,7 +69,7 @@ export function ecExpressImport(body: { product: EcProduct; item: EcImportItem; 
 }
 
 /** Start price of an import (`startPrice`), with the MSRP as the list price. */
-export function sellPriceDefault(product: EcProduct, defaultMarkupPct: number | null, currency: string): string {
+export function sellPriceDefault(product: Pick<EcProduct, 'cost' | 'msrp'>, defaultMarkupPct: number | null, currency: string): string {
   return startPrice(product.cost, product.msrp, defaultMarkupPct, currency);
 }
 
