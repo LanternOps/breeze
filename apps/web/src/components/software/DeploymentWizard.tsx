@@ -23,6 +23,7 @@ import { ScopeBadge } from "../shared/ScopeBadge";
 import { useOrgScope } from "../../hooks/useOrgScope";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import { randomUuid } from "../../lib/randomUuid";
 import {
   createFleetRequest,
@@ -37,6 +38,8 @@ import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode
 import FleetDeploymentReview, { type FleetPreviewState } from "./fleetDeployment/FleetDeploymentReview";
 import FleetDeploymentOutcome from "./fleetDeployment/FleetDeploymentOutcome";
 import { fleetErrorMessage, MAX_FLEET_DEPLOYMENT_DEVICES } from "./fleetDeployment/fleetErrorMessage";
+import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
+import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine";
 type WizardStep = "software" | "targets" | "configure" | "review";
 type SoftwareVersionOption = {
   id: string;
@@ -158,7 +161,7 @@ const createScheduleOptions = () => [
     id: "immediate",
     label: i18n.t("policies:software.deploymentWizard.deployImmediately"),
     description: i18n.t(
-      "policies:software.deploymentWizard.startRolloutAsSoonAsApproved",
+      "policies:software.deploymentWizard.startsWhenCreated",
     ),
   },
   {
@@ -240,14 +243,14 @@ function getSelectedTargetSummary(
     return {
       headline: i18n.t("policies:software.deploymentWizard.allDevices"),
       detail: i18n.t(
-        "policies:software.deploymentWizard.targetsTheFullOrganizationScope",
+        "policies:software.deploymentWizard.deviceMembershipIsResolvedWhenTheDeployment",
       ),
     };
   }
   if (targetConfig.type === "groups") {
     const count = targetConfig.groupIds?.length ?? 0;
     return {
-      headline: `${count} group${count === 1 ? "" : "s"}`,
+      headline: i18n.t("policies:software.deploymentWizard.groupCount", { count }),
       detail: i18n.t(
         "policies:software.deploymentWizard.deviceMembershipIsResolvedWhenTheDeployment",
       ),
@@ -257,13 +260,13 @@ function getSelectedTargetSummary(
     return {
       headline: i18n.t("policies:software.deploymentWizard.dynamicFilter"),
       detail: i18n.t(
-        "policies:software.deploymentWizard.targetsDevicesMatchingTheSelectedFilter",
+        "policies:software.deploymentWizard.deviceMembershipIsResolvedWhenTheDeployment",
       ),
     };
   }
   const count = targetConfig.deviceIds?.length ?? 0;
   return {
-    headline: `${count} device${count === 1 ? "" : "s"}`,
+    headline: i18n.t("policies:software.deploymentWizard.deviceCount", { count }),
     detail: i18n.t(
       "policies:software.deploymentWizard.selectedDirectlyInAdvancedTargeting",
     ),
@@ -603,6 +606,13 @@ export default function DeploymentWizard({
   const targetSummary = useMemo(
     () => getSelectedTargetSummary(targetMode, selectedDevices, targetConfig),
     [targetMode, selectedDevices, targetConfig],
+  );
+  // The review step counts what a group, filter or all-devices target covers now.
+  const deviceCount = useTargetDeviceCount(
+    activeStep === "review" && !fleetActive && targetMode === "advanced" && targetConfig.type !== "devices"
+      ? targetConfig
+      : null,
+    orgScope.scope === "org" ? orgScope.orgId : null,
   );
   /**
    * Devices in the current selection whose OS has no enabled install method —
@@ -1630,19 +1640,20 @@ export default function DeploymentWizard({
             {fleetActive ? (
               <FleetDeploymentReview state={fleetPreview} />
             ) : (
-              <div className="rounded-md border bg-muted/30 p-4">
+              <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-targets">
                 <p className="text-xs uppercase text-muted-foreground">
                   {i18n.t("policies:software.deploymentWizard.targets")}
                 </p>
                 <p className="mt-2 text-sm font-semibold">
                   {targetSummary.headline}
                 </p>
+                <TargetDeviceCountLine state={deviceCount.state} onRetry={deviceCount.retry} />
                 <p className="text-xs text-muted-foreground">
                   {targetSummary.detail}
                 </p>
               </div>
             )}
-            <div className="rounded-md border bg-muted/30 p-4">
+            <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-schedule">
               <p className="text-xs uppercase text-muted-foreground">
                 {i18n.t("policies:software.deploymentWizard.schedule")}
               </p>
@@ -1657,30 +1668,19 @@ export default function DeploymentWizard({
                   )}
               </p>
               <p className="text-xs text-muted-foreground">
-                {scheduleType === "scheduled" && scheduledAt ? scheduledAt : ""}
+                {scheduleType === "scheduled" && scheduledAt
+                  ? i18n.t("policies:software.deploymentWizard.startsAt", {
+                      time: formatDateTime(new Date(scheduledAt)),
+                    })
+                  : ""}
                 {scheduleType === "maintenance"
                   ? i18n.t(
                       "policies:software.deploymentWizard.nextAvailableMaintenanceWindow",
                     )
                   : ""}
                 {scheduleType === "immediate"
-                  ? i18n.t(
-                      "policies:software.deploymentWizard.startsAfterApproval",
-                    )
+                  ? i18n.t("policies:software.deploymentWizard.startsWhenCreated")
                   : ""}
-              </p>
-            </div>
-            <div className="rounded-md border bg-muted/30 p-4">
-              <p className="text-xs uppercase text-muted-foreground">
-                {i18n.t("policies:software.deploymentWizard.changeWindow")}
-              </p>
-              <p className="mt-2 text-sm font-semibold">
-                {i18n.t("policies:software.deploymentWizard.standard")}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {i18n.t(
-                  "policies:software.deploymentWizard.notificationsEnabled",
-                )}
               </p>
             </div>
           </div>

@@ -2437,7 +2437,6 @@
   "policies.software.deploymentProgress.retryStarted",
   "policies.software.deploymentProgress.setupNeeded",
   "policies.software.deploymentWizard.allDevices",
-  "policies.software.deploymentWizard.changeWindow",
   "policies.software.deploymentWizard.createDeployment",
   "policies.software.deploymentWizard.deployImmediately",
   "policies.software.deploymentWizard.deployingTo",
