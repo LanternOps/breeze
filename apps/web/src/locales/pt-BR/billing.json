@@ -930,7 +930,6 @@
         "driftChip": "contagem alterada: {{stored}} → {{live}}",
         "refresh": "Atualizar contagens",
         "estimateError": "Não foi possível verificar a contagem atual de dispositivos.",
-        "pickerError": "Não foi possível carregar os grupos de dispositivos ou os locais. Atualize a página e tente novamente.",
         "groupDeleted": "O grupo de dispositivos “{{name}}” foi excluído — escolha outro",
         "siteDeleted": "O site “{{name}}” foi excluído — escolha outro",
         "typeLocked": "Um conjunto de dispositivos não pode ser alterado após a criação da linha — remova a linha e adicione-a novamente.",
@@ -942,7 +941,9 @@
         "overageFlag": "Reportar para revisão",
         "overagePriceLabel": "Preço de excedente",
         "driftToast": "{{count}} linha(s) não correspondem mais à contagem atual de dispositivos: {{lines}}",
-        "retargetToast": "{{count}} linha(s) precisam que um grupo de dispositivos ou site seja escolhido novamente para esta organização"
+        "retargetToast": "{{count}} linha(s) precisam que um grupo de dispositivos ou site seja escolhido novamente para esta organização",
+        "sitesUnread": "Não foi possível ler os sites. Você poderá escolher quando forem lidos.",
+        "groupsUnread": "Não foi possível ler os grupos de dispositivos. Você poderá escolher quando forem lidos."
       },
       "actions": {
         "addImage": "Adicionar imagem",
@@ -1313,7 +1314,8 @@
         "updateToVersion": "Atualizar para v{{version}}",
         "saveVariables": "Salvar variáveis",
         "unresolvedWarning": "Variáveis não resolvidas (bloquearão o envio): {{names}}",
-        "placementHint": "Os clientes veem isto depois dos totais, recolhido até que o abram. No PDF, aparece depois do preço."
+        "placementHint": "Os clientes veem isto depois dos totais, recolhido até que o abram. No PDF, aparece depois do preço.",
+        "templatesUnread": "Não foi possível ler os modelos de acordo."
       },
       "coverPage": {
         "title": "Página de capa",
@@ -1853,7 +1855,9 @@
       "searchFailed": "Falha na busca.",
       "searching": "Buscando…",
       "sellPrice": "Preço de venda",
-      "term": "Prazo"
+      "term": "Prazo",
+      "noResults": "Nenhum produto encontrado.",
+      "pricingUnread": "Não foi possível ler os preços deste produto."
     },
     "recurrence": {
       "one_time": "Único",
@@ -1876,7 +1880,11 @@
         "detail": "Detalhes"
       },
       "loading": "Carregando orçamento…",
-      "revisionBanner": "Esta é uma revisão de {{number}}. Enviá-la substituirá o original e desativará o link que o cliente já possui."
+      "revisionBanner": "Esta é uma revisão de {{number}}. Enviá-la substituirá o original e desativará o link que o cliente já possui.",
+      "stale": {
+        "done": "A alteração foi feita, mas não foi possível ler esta cotação novamente. O que você vê aqui pode estar desatualizado.",
+        "unknown": "Não foi possível ler esta cotação novamente. O que você vê aqui pode estar desatualizado."
+      }
     },
     "status": {
       "draft": "Rascunho",

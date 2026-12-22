@@ -930,7 +930,6 @@
         "driftChip": "count changed: {{stored}} → {{live}}",
         "refresh": "Refresh counts",
         "estimateError": "Couldn’t check the live device count.",
-        "pickerError": "Couldn’t load device groups or sites. Refresh and try again.",
         "groupDeleted": "Device group “{{name}}” was deleted — pick another",
         "siteDeleted": "Site “{{name}}” was deleted — pick another",
         "typeLocked": "A device set cannot be changed after the line is created — remove the line and add it again.",
@@ -942,7 +941,9 @@
         "overageFlag": "Report for review",
         "overagePriceLabel": "Overage price",
         "driftToast": "{{count}} line(s) no longer match the live device count: {{lines}}",
-        "retargetToast": "{{count}} line(s) need a device group or site re-picked for this organization"
+        "retargetToast": "{{count}} line(s) need a device group or site re-picked for this organization",
+        "sitesUnread": "The sites could not be read. You can choose once they are.",
+        "groupsUnread": "The device groups could not be read. You can choose once they are."
       },
       "actions": {
         "addImage": "Add image",
@@ -1313,7 +1314,8 @@
         "updateToVersion": "Update to v{{version}}",
         "saveVariables": "Save variables",
         "unresolvedWarning": "Unresolved variables (will block sending): {{names}}",
-        "placementHint": "Customers see this after the totals, collapsed until they open it. In the PDF it follows the price."
+        "placementHint": "Customers see this after the totals, collapsed until they open it. In the PDF it follows the price.",
+        "templatesUnread": "The agreement templates could not be read."
       },
       "coverPage": {
         "title": "Cover page",
@@ -1853,7 +1855,9 @@
       "searchFailed": "Search failed.",
       "searching": "Searching…",
       "sellPrice": "Sell price",
-      "term": "Term"
+      "term": "Term",
+      "noResults": "No matching products.",
+      "pricingUnread": "The prices of this product could not be read."
     },
     "recurrence": {
       "one_time": "One-time",
@@ -1886,7 +1890,11 @@
         "detail": "Details"
       },
       "loading": "Loading quote…",
-      "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has."
+      "revisionBanner": "This is a revision of {{number}}. Sending it will replace the original and disable the link the customer already has.",
+      "stale": {
+        "done": "Your change went through, but this quote could not be read again. What you see here may be old.",
+        "unknown": "This quote could not be read again. What you see here may be old."
+      }
     }
   },
   "billingUi": {

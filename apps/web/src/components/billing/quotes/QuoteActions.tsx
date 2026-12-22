@@ -210,7 +210,8 @@ function linkOriginNotice(
 
 interface Props {
   detail: QuoteDetailData;
-  onChanged?: () => void;
+  /** Reads the quote again; `'done'` = after an action that succeeded. */
+  onChanged?: (outcome?: 'done') => void;
   /**
    * 'rail' — the stacked, full-width treatment inside the Detail summary column.
    * 'header' — the compact, inline treatment in the workspace header so the
@@ -302,7 +303,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   // Focus-on-open + arrow-key cycling for the menu items (Tab closes).
   const { listRef: menuListRef, onKeyDown: onMenuListKeyDown } = useMenuKeyboard(menuOpen, () => setMenuOpen(false));
-  const refresh = useCallback(() => onChanged?.(), [onChanged]);
+  const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
   // Why Send is held, if it is. 'saving' resolves on its own and a click queues
   // behind it; 'unsaved' never will, so a click refuses and names the field.
   const heldReason: 'saving' | 'unsaved' | null = savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
@@ -564,7 +565,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       // The refresh lands the draft→sent flip; the post-flip effect below
       // surfaces the same honest delivered/not-delivered outcome as a
       // window-expiry send.
-      refresh();
+      refresh('done');
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
       // draft — refresh restores the plain Send button for a retry.
@@ -634,7 +635,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
         });
         setSendOpen(false);
         setSendMessage('');
-        refresh();
+        refresh('done');
         // Honest outcome, in two independent dimensions:
         //  1. Did an email actually go out? The server swallows delivery
         //     failures, so the request succeeds even when nothing was sent —
@@ -668,7 +669,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       setLastSendOpts(opts);
       setSendOpen(false);
       setSendMessage('');
-      refresh();
+      refresh('done');
       showToast({ message: t('quotes.actions.sendScheduled', { orgName }), type: 'success' });
     } catch (err) {
       handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
@@ -894,7 +895,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
       showToast(result?.data?.canceled
         ? { message: t('quotes.actions.undoSuccess'), type: 'success' }
         : { message: t('quotes.actions.undoTooLate'), type: 'warning' });
-      refresh();
+      refresh(result?.data?.canceled ? 'done' : undefined);
     } catch (err) {
       handleActionError(err, t('quotes.actions.undoError'));
     } finally {
@@ -1558,7 +1559,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           recipients={recipients}
           autoEmailInvoiceOnAccept={detail.autoEmailInvoiceOnAccept}
           emailConfigured={detail.emailConfigured}
-          onAccepted={() => { setAcceptOpen(false); refresh(); }}
+          onAccepted={() => { setAcceptOpen(false); refresh('done'); }}
         />
       )}
       {canDeclineOnBehalf && (
@@ -1566,7 +1567,7 @@ export default function QuoteActions({ detail, onChanged, variant, savePending =
           open={declineOpen}
           onClose={() => setDeclineOpen(false)}
           quote={quote}
-          onDeclined={() => { setDeclineOpen(false); refresh(); }}
+          onDeclined={() => { setDeclineOpen(false); refresh('done'); }}
         />
       )}
       <ConfirmDialog

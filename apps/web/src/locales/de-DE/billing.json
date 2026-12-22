@@ -930,7 +930,6 @@
         "driftChip": "Anzahl geändert: {{stored}} → {{live}}",
         "refresh": "Anzahl aktualisieren",
         "estimateError": "Die aktuelle Geräteanzahl konnte nicht geprüft werden.",
-        "pickerError": "Gerätegruppen oder Standorte konnten nicht geladen werden. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
         "groupDeleted": "Gerätegruppe „{{name}}“ wurde gelöscht — bitte eine andere wählen",
         "siteDeleted": "Standort „{{name}}“ wurde gelöscht — bitte einen anderen wählen",
         "typeLocked": "Ein Gerätesatz kann nach dem Anlegen der Position nicht geändert werden — Position entfernen und neu hinzufügen.",
@@ -942,7 +941,9 @@
         "overageFlag": "Zur Prüfung melden",
         "overagePriceLabel": "Preis für Zusatzeinheiten",
         "driftToast": "{{count}} Position(en) entsprechen nicht mehr der aktuellen Geräteanzahl: {{lines}}",
-        "retargetToast": "{{count}} Position(en) benötigen eine neu gewählte Gerätegruppe oder einen Standort für diese Organisation"
+        "retargetToast": "{{count}} Position(en) benötigen eine neu gewählte Gerätegruppe oder einen Standort für diese Organisation",
+        "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden.",
+        "groupsUnread": "Die Gerätegruppen konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden."
       },
       "actions": {
         "addImage": "Bild hinzufügen",
@@ -1313,7 +1314,8 @@
         "updateToVersion": "Auf v{{version}} aktualisieren",
         "saveVariables": "Variablen speichern",
         "unresolvedWarning": "Nicht aufgelöste Variablen (verhindern das Senden): {{names}}",
-        "placementHint": "Kunden sehen dies nach den Summen, eingeklappt, bis sie es öffnen. Im PDF folgt es auf den Preis."
+        "placementHint": "Kunden sehen dies nach den Summen, eingeklappt, bis sie es öffnen. Im PDF folgt es auf den Preis.",
+        "templatesUnread": "Die Vereinbarungsvorlagen konnten nicht gelesen werden."
       },
       "coverPage": {
         "title": "Deckblatt",
@@ -1853,7 +1855,9 @@
       "searchFailed": "Die Suche ist fehlgeschlagen.",
       "searching": "Suche...",
       "sellPrice": "Verkaufspreis",
-      "term": "Begriff"
+      "term": "Begriff",
+      "noResults": "Keine passenden Produkte.",
+      "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden."
     },
     "recurrence": {
       "one_time": "Einmalig",
@@ -1886,7 +1890,11 @@
         "detail": "Detailansicht"
       },
       "loading": "Angebot wird geladen…",
-      "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert."
+      "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
+      "stale": {
+        "done": "Ihre Änderung wurde ausgeführt, aber dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
+        "unknown": "Dieses Angebot konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
+      }
     }
   },
   "billingUi": {

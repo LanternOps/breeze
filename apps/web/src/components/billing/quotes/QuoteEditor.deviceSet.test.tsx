@@ -80,6 +80,7 @@ describe('QuoteEditor device-set lines', () => {
     fireEvent.change(screen.getByTestId('quote-manual-device-set-type-b1'), { target: { value: 'per_device_role' } });
     expect(screen.getByTestId('quote-manual-add-b1')).toBeDisabled();
     fireEvent.change(screen.getByTestId('quote-manual-device-set-type-b1'), { target: { value: 'per_device' } });
+    await waitFor(() => expect(screen.getByTestId('quote-manual-add-b1')).toBeEnabled());
     fireEvent.click(screen.getByTestId('quote-manual-add-b1'));
     await waitFor(() => expect(addManualLine).toHaveBeenCalled());
     expect(vi.mocked(addManualLine).mock.calls[0]![1]).not.toHaveProperty('quantity');
@@ -171,5 +172,90 @@ describe('QuoteEditor device-set lines', () => {
       '/quotes/q1/lines/refresh-device-counts',
       { method: 'POST' },
     ));
+  });
+
+  describe('when the sites or device groups could not be read', () => {
+    const serve = (over: { sites?: () => Promise<Response>; groups?: () => Promise<Response> }) =>
+      vi.mocked(fetchWithAuth).mockImplementation(async (path) => {
+        const url = String(path);
+        if (url.includes('device-set-estimate')) return ok([{ lineId: 'l1', counted: 12, billed: 12 }]);
+        if (url.startsWith('/orgs/sites')) return over.sites ? over.sites() : ok([{ id: 's1', name: 'Head office' }]);
+        if (url.startsWith('/device-groups')) return over.groups ? over.groups() : ok([{ id: 'g1', name: 'VIP', type: 'static' }]);
+        return ok([]);
+      });
+    const refused = async () => ({ ok: false, status: 500, statusText: 'ERR', json: vi.fn().mockResolvedValue({}) }) as unknown as Response;
+    const openForm = (type: string) => {
+      fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b1'));
+      fireEvent.click(screen.getByTestId('quote-line-mode-b1-manual'));
+      fireEvent.change(screen.getByTestId('quote-manual-name-b1'), { target: { value: 'Managed devices' } });
+      fireEvent.change(screen.getByTestId('quote-manual-recurrence-b1'), { target: { value: 'monthly' } });
+      fireEvent.click(screen.getByTestId('quote-manual-device-set-toggle-b1'));
+      fireEvent.change(screen.getByTestId('quote-manual-device-set-type-b1'), { target: { value: type } });
+    };
+
+    it.each(['per_device', 'per_device_role'])('blocks a %s line until the sites were read', async (type) => {
+      serve({ sites: refused });
+      mount();
+      openForm(type);
+      if (type === 'per_device_role') fireEvent.click(screen.getAllByRole('checkbox', { name: 'Server' })[0]!);
+      const error = await screen.findByTestId('quote-manual-device-set-site-error-b1');
+      expect(error).toHaveTextContent('could not be read');
+      expect(screen.getByTestId('quote-manual-device-set-site-b1')).toBeDisabled();
+      expect(screen.getByTestId('quote-manual-device-set-site-b1')).not.toHaveTextContent('All sites');
+      expect(screen.getByTestId('quote-manual-add-b1')).toBeDisabled();
+
+      serve({});
+      fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByTestId('quote-manual-device-set-site-b1')).toBeEnabled());
+      expect(screen.getByTestId('quote-manual-device-set-site-b1')).toHaveTextContent('All sites');
+      expect(screen.getByTestId('quote-manual-device-set-site-b1')).toHaveTextContent('Head office');
+      expect(screen.queryByTestId('quote-manual-device-set-site-error-b1')).toBeNull();
+      expect(screen.getByTestId('quote-manual-add-b1')).toBeEnabled();
+    });
+
+    it('blocks the choice while the sites are still being read', async () => {
+      serve({ sites: () => new Promise<Response>(() => {}) });
+      mount();
+      openForm('per_device');
+      expect(screen.getByTestId('quote-manual-device-set-site-b1')).toBeDisabled();
+      expect(screen.getByTestId('quote-manual-add-b1')).toBeDisabled();
+    });
+
+    it('does not block a per-seat line, which has no site', async () => {
+      serve({ sites: refused, groups: refused });
+      mount();
+      openForm('per_seat');
+      expect(screen.getByTestId('quote-manual-add-b1')).toBeEnabled();
+    });
+
+    it('says that the device groups could not be read, keeps the sites, and reads again on Retry', async () => {
+      serve({ groups: refused });
+      mount();
+      openForm('per_device_group');
+      const error = await screen.findByTestId('quote-manual-device-set-group-error-b1');
+      expect(screen.getByTestId('quote-manual-device-set-group-b1')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('quote-manual-device-set-type-b1'), { target: { value: 'per_device' } });
+      await waitFor(() => expect(screen.getByTestId('quote-manual-device-set-site-b1')).toHaveTextContent('Head office'));
+      expect(screen.queryByTestId('quote-manual-device-set-site-error-b1')).toBeNull();
+      fireEvent.change(screen.getByTestId('quote-manual-device-set-type-b1'), { target: { value: 'per_device_group' } });
+      serve({});
+      fireEvent.click(within(screen.getByTestId('quote-manual-device-set-group-error-b1')).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByTestId('quote-manual-device-set-group-b1')).toHaveTextContent('VIP'));
+      expect(error).not.toBeInTheDocument();
+    });
+
+    it('locks the site of an existing line until the sites were read, and offers Retry', async () => {
+      serve({ sites: refused });
+      mount([line({ siteId: 's1', siteName: 'Head office' })]);
+      const error = await screen.findByTestId('quote-line-device-set-picker-error-l1');
+      const select = screen.getByTestId('quote-line-device-set-site-l1');
+      expect(select).toBeDisabled();
+      // The stored choice stays readable; it never turns into "All sites".
+      expect(select).toHaveDisplayValue('Head office');
+      serve({});
+      fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByTestId('quote-line-device-set-site-l1')).toBeEnabled());
+      expect(screen.queryByTestId('quote-line-device-set-picker-error-l1')).toBeNull();
+    });
   });
 });

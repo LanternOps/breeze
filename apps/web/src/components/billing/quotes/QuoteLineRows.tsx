@@ -7,7 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
-import { fetchAllSites } from '../../../lib/fetchAllSites';
+import { useDeviceSetOptions } from './useDeviceSetOptions';
+import ReadFailed from '../../shared/ReadFailed';
 import { runAction, handleActionError } from '../../../lib/runAction';
 import { formatPercent } from '@/lib/i18n/format';
 import { uploadQuoteImage, addQuoteImageFromUrl, quoteImageUrl } from '../../../lib/api/quotes';
@@ -271,9 +272,7 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   const { t } = useTranslation('billing');
   const [live, setLive] = useState<LiveDeviceSetCount | null>(null);
   const [estimateFailed, setEstimateFailed] = useState(false);
-  const [groups, setGroups] = useState<Array<{ id: string; name: string; type: string }>>([]);
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
-  const [pickerLoadFailed, setPickerLoadFailed] = useState(false);
+  const { groups, sites } = useDeviceSetOptions(line.orgId, editable);
   const [allowanceOn, setAllowanceOn] = useState(line.includedQuantity != null);
   const [included, setIncluded] = useState(line.includedQuantity == null ? '' : String(Number(line.includedQuantity)));
   const [mode, setMode] = useState<'bill' | 'flag'>(line.overageMode ?? 'bill');
@@ -302,23 +301,10 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
     }
   }, [quoteId, line.id]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!editable) return;
-    let alive = true;
-    setPickerLoadFailed(false);
-    void Promise.all([
-      Promise.resolve(fetchWithAuth(`/device-groups?orgId=${line.orgId}&limit=200`)).then(async (r) => {
-        if (!r?.ok) throw new Error('device-group picker load failed');
-        return (await r.json()).data ?? [];
-      }),
-      fetchAllSites(`/orgs/sites?organizationId=${line.orgId}`),
-    ]).then(([nextGroups, nextSites]) => {
-      if (alive) { setGroups(nextGroups); setSites(nextSites); }
-    }).catch(() => {
-      if (alive) setPickerLoadFailed(true);
-    });
-    return () => { alive = false; };
-  }, [editable, line.orgId]);
+  // A choice that needs an unread list stays locked: with no sites on offer, the
+  // only thing to pick would be "All sites".
+  const pickerList = line.contractLineType === 'per_device_group' ? groups
+    : line.contractLineType === 'per_seat' ? null : sites;
   const stored = Number(line.quantity);
   const drifted = live && !live.error && live.billed !== stored;
   let noun = t('quotes.document.deviceSet.setDevices');
@@ -350,14 +336,22 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
         {(drifted || estimateFailed) && editable && <button type="button" onClick={() => void refreshCounts()} className="font-medium text-primary hover:underline" data-testid={`quote-line-device-set-refresh-${line.id}`}>{t('quotes.editor.deviceSet.refresh')}</button>}
       </div>
       {estimateFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
-      {pickerLoadFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-picker-error-${line.id}`}>{t('quotes.editor.deviceSet.pickerError')}</p>}
+      {editable && pickerList?.status === 'error' && (
+        <ReadFailed
+          testId={`quote-line-device-set-picker-error-${line.id}`}
+          message={t(line.contractLineType === 'per_device_group' ? 'quotes.editor.deviceSet.groupsUnread' : 'quotes.editor.deviceSet.sitesUnread')}
+          onRetry={pickerList.retry}
+        />
+      )}
       {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
       {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
       <p>{t('quotes.editor.deviceSet.typeLocked')}</p>
       {editable && line.contractLineType === 'per_device_group' && (
         <label className="block">{t('quotes.editor.deviceSet.groupLabel')}
-          <select value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
-            <option value="" />{groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}
+          <select disabled={groups.status !== 'ready'} value={line.deviceGroupId ?? ''} onChange={(e) => { if (e.target.value) void onEdit?.({ deviceGroupId: e.target.value }, 'deviceGroup'); }} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-group-${line.id}`}>
+            <option value="" />
+            {line.deviceGroupId && !groups.items.some((g) => g.id === line.deviceGroupId) && <option value={line.deviceGroupId}>{line.deviceGroupName ?? t('common:states.unknown')}</option>}
+            {groups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}
           </select>
         </label>
       )}
@@ -374,8 +368,11 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
       )}
       {editable && (line.contractLineType === 'per_device' || line.contractLineType === 'per_device_role') && (
         <label className="block">{t('quotes.editor.deviceSet.siteLabel')}
-          <select value={line.siteId ?? ''} onChange={(e) => void onEdit?.({ siteId: e.target.value || null }, 'site')} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-site-${line.id}`}>
-            <option value="">{t('quotes.editor.deviceSet.allSites')}</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <select disabled={sites.status !== 'ready'} value={line.siteId ?? ''} onChange={(e) => void onEdit?.({ siteId: e.target.value || null }, 'site')} className="ml-2 h-7 rounded border bg-background px-2 text-foreground" data-testid={`quote-line-device-set-site-${line.id}`}>
+            <option value="">{t('quotes.editor.deviceSet.allSites')}</option>
+            {/* The stored site stays readable when it is not in the list. */}
+            {line.siteId && !sites.items.some((s) => s.id === line.siteId) && <option value={line.siteId}>{line.siteName ?? t('common:states.unknown')}</option>}
+            {sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       )}

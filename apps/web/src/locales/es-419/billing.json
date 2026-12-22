@@ -930,7 +930,6 @@
         "driftChip": "el conteo cambió: {{stored}} → {{live}}",
         "refresh": "Actualizar conteos",
         "estimateError": "No se pudo comprobar el conteo actual de dispositivos.",
-        "pickerError": "No se pudieron cargar los grupos de dispositivos ni los sitios. Actualiza la página e inténtalo de nuevo.",
         "groupDeleted": "El grupo de dispositivos “{{name}}” fue eliminado: elige otro",
         "siteDeleted": "El sitio “{{name}}” fue eliminado: elige otro",
         "typeLocked": "Un conjunto de dispositivos no se puede cambiar después de crear la línea: elimina la línea y agrégala de nuevo.",
@@ -942,7 +941,9 @@
         "overageFlag": "Informar para revisión",
         "overagePriceLabel": "Precio por excedente",
         "driftToast": "{{count}} línea(s) ya no coinciden con el conteo actual de dispositivos: {{lines}}",
-        "retargetToast": "{{count}} línea(s) necesitan que se vuelva a elegir un grupo de dispositivos o sitio para esta organización"
+        "retargetToast": "{{count}} línea(s) necesitan que se vuelva a elegir un grupo de dispositivos o sitio para esta organización",
+        "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído.",
+        "groupsUnread": "No se pudieron leer los grupos de dispositivos. Podrá elegir cuando se hayan leído."
       },
       "actions": {
         "addImage": "Agregar imagen",
@@ -1313,7 +1314,8 @@
         "updateToVersion": "Actualizar a v{{version}}",
         "saveVariables": "Guardar variables",
         "unresolvedWarning": "Variables sin resolver (bloquearán el envío): {{names}}",
-        "placementHint": "Los clientes lo ven después de los totales, contraído hasta que lo abren. En el PDF aparece después del precio."
+        "placementHint": "Los clientes lo ven después de los totales, contraído hasta que lo abren. En el PDF aparece después del precio.",
+        "templatesUnread": "No se pudieron leer las plantillas de acuerdo."
       },
       "coverPage": {
         "title": "Portada",
@@ -1853,7 +1855,9 @@
       "searchFailed": "La búsqueda falló.",
       "searching": "Buscando…",
       "sellPrice": "precio de venta",
-      "term": "Término"
+      "term": "Término",
+      "noResults": "No hay productos coincidentes.",
+      "pricingUnread": "No se pudieron leer los precios de este producto."
     },
     "recurrence": {
       "one_time": "una sola vez",
@@ -1886,7 +1890,11 @@
         "detail": "Detalles"
       },
       "loading": "Cargando cotización…",
-      "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene."
+      "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene.",
+      "stale": {
+        "done": "El cambio se realizó, pero no se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado.",
+        "unknown": "No se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado."
+      }
     }
   },
   "billingUi": {

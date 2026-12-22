@@ -35,6 +35,7 @@ import { computeQuoteTotals, computeQuoteProfit, priceFromMarkup, toQuoteDeposit
 import { listCatalog, createCatalogItem, type CatalogItem } from '../../../lib/api/catalog';
 import { ecExpressStatus, ecExpressImport, type EcProduct, type EcStatus, pax8Status, pax8Import, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import ReadFailed from '../../shared/ReadFailed';
 import { showToast } from '../../shared/Toast';
 import type { DeviceRole } from '@/lib/deviceRoles';
 import { useToastRailOffset } from '../../shared/toastRailOffset';
@@ -446,7 +447,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // `contractVarErrors` holds inline "required"/send-blocked errors keyed by
   // variable name.
   const [contractTemplates, setContractTemplates] = useState<ContractTemplateWithLatest[]>([]);
-  const [contractTemplatesLoaded, setContractTemplatesLoaded] = useState(false);
+  const [contractTemplatesStatus, setContractTemplatesStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [contractTemplateId, setContractTemplateId] = useState('');
   const [contractVersion, setContractVersion] = useState<TemplateVersionSummary | null>(null);
   const [contractNoPublished, setContractNoPublished] = useState(false);
@@ -1197,20 +1198,30 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // ---- add contract block --------------------------------------------------
   // Lazy-load the template library the first time the Contract add type opens,
   // so the picker never fires a request for quotes the tech never attaches a
-  // contract to. Failure surfaces via runAction's toast; the picker then just
-  // shows "no templates".
-  useEffect(() => {
-    if (addType !== 'contract' || contractTemplatesLoaded) return;
-    setContractTemplatesLoaded(true);
+  // contract to. A failed read is said at the picker, with Retry, and opening the
+  // type again reads again; it never counts as "no templates".
+  const loadContractTemplates = useCallback(() => {
+    setContractTemplatesStatus('loading');
     void runAction<ContractTemplateWithLatest[]>({
       request: () => listContractTemplates(),
       errorFallback: stableT('quotes.editor.errors.loadContractTemplates'),
       onUnauthorized: UNAUTHORIZED,
       parseSuccess: (d) => (d as { data: ContractTemplateWithLatest[] }).data,
     })
-      .then((list) => setContractTemplates(list))
-      .catch(() => { /* toast already shown; keep the empty picker */ });
-  }, [addType, contractTemplatesLoaded, stableT]);
+      .then((list) => {
+        if (!Array.isArray(list)) throw new Error('malformed contract template response');
+        setContractTemplates(list);
+        setContractTemplatesStatus('ready');
+      })
+      .catch(() => setContractTemplatesStatus('error'));
+  }, [stableT]);
+  useEffect(() => {
+    if (addType !== 'contract') return;
+    setContractTemplatesStatus((cur) => (cur === 'error' ? 'idle' : cur));
+  }, [addType]);
+  useEffect(() => {
+    if (addType === 'contract' && contractTemplatesStatus === 'idle') loadContractTemplates();
+  }, [addType, contractTemplatesStatus, loadContractTemplates]);
 
   // Pick a template → resolve its latest PUBLISHED version (fetch the detail so a
   // newer unpublished draft never gets pinned) and seed the manual variable form.
@@ -2420,6 +2431,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     id="quote-block-contract-template"
                     value={contractTemplateId}
                     onChange={(e) => pickContractTemplate(e.target.value)}
+                    disabled={contractTemplatesStatus !== 'ready'}
                     data-testid="quote-block-contract-template"
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
@@ -2428,7 +2440,14 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                       <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
                     ))}
                   </select>
-                  {contractTemplatesLoaded && contractTemplates.length === 0 && (
+                  {contractTemplatesStatus === 'error' && (
+                    <ReadFailed
+                      testId="quote-block-contract-templates-error"
+                      message={t('quotes.editor.contract.templatesUnread')}
+                      onRetry={loadContractTemplates}
+                    />
+                  )}
+                  {contractTemplatesStatus === 'ready' && contractTemplates.length === 0 && (
                     <p className="mt-1 text-xs text-muted-foreground" data-testid="quote-block-contract-no-templates">
                       {/* The href is a literal, never a locale value: a translated
                           route breaks the feature in one language only, at runtime,

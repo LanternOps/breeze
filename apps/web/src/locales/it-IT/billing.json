@@ -930,7 +930,6 @@
         "driftChip": "conteggio cambiato: {{stored}} → {{live}}",
         "refresh": "Aggiorna conteggi",
         "estimateError": "Impossibile verificare il conteggio attuale dei dispositivi.",
-        "pickerError": "Impossibile caricare i gruppi di dispositivi o i siti. Aggiorna la pagina e riprova.",
         "groupDeleted": "Il gruppo di dispositivi “{{name}}” è stato eliminato — scegline un altro",
         "siteDeleted": "La sede “{{name}}” è stata eliminata — scegline un'altra",
         "typeLocked": "Un insieme di dispositivi non può essere modificato dopo la creazione della riga — rimuovi la riga e aggiungila di nuovo.",
@@ -942,7 +941,9 @@
         "overageFlag": "Segnala per revisione",
         "overagePriceLabel": "Prezzo eccedenza",
         "driftToast": "{{count}} riga/righe non corrispondono più al conteggio dispositivi attuale: {{lines}}",
-        "retargetToast": "{{count}} riga/righe richiedono di riselezionare un gruppo di dispositivi o una sede per questa organizzazione"
+        "retargetToast": "{{count}} riga/righe richiedono di riselezionare un gruppo di dispositivi o una sede per questa organizzazione",
+        "sitesUnread": "Non è stato possibile leggere le sedi. La scelta sarà possibile dopo la lettura.",
+        "groupsUnread": "Non è stato possibile leggere i gruppi di dispositivi. La scelta sarà possibile dopo la lettura."
       },
       "actions": {
         "addImage": "Aggiungi immagine",
@@ -1276,7 +1277,8 @@
         "updateToVersion": "Aggiorna a v{{version}}",
         "saveVariables": "Salva variabili",
         "unresolvedWarning": "Variabili non risolte (bloccheranno l'invio): {{names}}",
-        "placementHint": "I clienti lo vedono dopo i totali, compresso finché non lo aprono. Nel PDF segue il prezzo."
+        "placementHint": "I clienti lo vedono dopo i totali, compresso finché non lo aprono. Nel PDF segue il prezzo.",
+        "templatesUnread": "Non è stato possibile leggere i modelli di accordo."
       },
       "coverPage": {
         "title": "Copertina",
@@ -1853,7 +1855,9 @@
       "searchFailed": "Ricerca non riuscita.",
       "searching": "Ricerca…",
       "sellPrice": "Prezzo di vendita",
-      "term": "Termine"
+      "term": "Termine",
+      "noResults": "Nessun prodotto corrispondente.",
+      "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto."
     },
     "recurrence": {
       "one_time": "Una tantum",
@@ -1886,7 +1890,11 @@
         "detail": "Dettaglio"
       },
       "loading": "Caricamento del preventivo…",
-      "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già."
+      "revisionBanner": "Questa è una revisione di {{number}}. Inviarla sostituirà l’originale e disattiverà il link che il cliente possiede già.",
+      "stale": {
+        "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati.",
+        "unknown": "Non è stato possibile rileggere questo preventivo. I dati mostrati potrebbero non essere aggiornati."
+      }
     }
   },
   "billingUi": {

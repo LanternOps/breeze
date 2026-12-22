@@ -9,8 +9,8 @@ import { ChevronRight, Loader2, Package, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
 import { fromCents, isUnorderableProductLine, markupPct, priceFromMarkup, toCents, type QuoteLineForMath } from '@breeze/shared';
 import { quoteImageUrl } from '../../../lib/api/quotes';
-import { fetchWithAuth } from '../../../stores/auth';
-import { fetchAllSites } from '../../../lib/fetchAllSites';
+import { useDeviceSetOptions } from './useDeviceSetOptions';
+import ReadFailed from '../../shared/ReadFailed';
 import { type CatalogItem } from '../../../lib/api/catalog';
 import { type EcProduct, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import RichTextEditor from '../../common/RichTextEditor';
@@ -135,8 +135,7 @@ export function BlockCard({
   const [includedQuantity, setIncludedQuantity] = useState('');
   const [overageMode, setOverageMode] = useState<'bill' | 'flag'>('bill');
   const [overageUnitPrice, setOverageUnitPrice] = useState('');
-  const [deviceGroups, setDeviceGroups] = useState<Array<{ id: string; name: string; type: string }>>([]);
-  const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
+  const { groups: deviceGroups, sites } = useDeviceSetOptions(orgId);
   // What the last auto-fill touched, for the "Auto-filled: …" summary line.
   // Cleared when the form resets (successful add) or a new query starts.
   const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
@@ -145,20 +144,12 @@ export function BlockCard({
     setDeviceSetOn(false); setDeviceSetType('per_device'); setDeviceRoles([]); setDeviceGroupId(''); setDeviceSiteId('');
     setAllowanceOn(false); setIncludedQuantity(''); setOverageMode('bill'); setOverageUnitPrice('');
   };
-  useEffect(() => {
-    let alive = true;
-    void Promise.all([
-      Promise.resolve(fetchWithAuth(`/device-groups?orgId=${orgId}&limit=200`)).then(async (r) => r?.ok ? (await r.json()).data ?? [] : []),
-      fetchAllSites(`/orgs/sites?organizationId=${orgId}`).catch(() => []),
-    ]).then(([groups, orgSites]) => {
-      if (!alive) return;
-      setDeviceGroups(groups); setSites(orgSites);
-    }).catch(() => { if (alive) { setDeviceGroups([]); setSites([]); } });
-    return () => { alive = false; };
-  }, [orgId]);
 
+  // Until the sites were read, "all sites" is not a choice the user made.
+  const usesSite = deviceSetType === 'per_device' || deviceSetType === 'per_device_role';
   const descriptorIncomplete = deviceSetOn && (
-    (deviceSetType === 'per_device_role' && deviceRoles.length === 0)
+    (usesSite && sites.status !== 'ready')
+    || (deviceSetType === 'per_device_role' && deviceRoles.length === 0)
     || (deviceSetType === 'per_device_group' && !deviceGroupId)
     || (allowanceOn && (!/^[1-9]\d*$/.test(includedQuantity)
       || (overageMode === 'bill' && !/^\d+(\.\d{1,2})?$/.test(overageUnitPrice))))
@@ -931,14 +922,20 @@ export function BlockCard({
                             </fieldset>
                           )}
                           {deviceSetType === 'per_device_group' && (
+                            <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.groupLabel')}
-                              <select value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"><option value="" />{deviceGroups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}</select>
+                              <select disabled={deviceGroups.status !== 'ready'} value={deviceGroupId} onChange={(e) => setDeviceGroupId(e.target.value)} data-testid={`quote-manual-device-set-group-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{deviceGroups.status === 'loading' ? t('common:states.loading') : ''}</option>{deviceGroups.items.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.type === 'dynamic' ? 'Dynamic' : 'Static'}</option>)}</select>
                             </label>
+                            {deviceGroups.status === 'error' && <ReadFailed testId={`quote-manual-device-set-group-error-${block.id}`} message={t('quotes.editor.deviceSet.groupsUnread')} onRetry={deviceGroups.retry} />}
+                            </>
                           )}
-                          {(deviceSetType === 'per_device' || deviceSetType === 'per_device_role') && (
+                          {usesSite && (
+                            <>
                             <label className="block text-xs text-muted-foreground">{t('quotes.editor.deviceSet.siteLabel')}
-                              <select value={deviceSiteId} onChange={(e) => setDeviceSiteId(e.target.value)} data-testid={`quote-manual-device-set-site-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"><option value="">{t('quotes.editor.deviceSet.allSites')}</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                              <select disabled={sites.status !== 'ready'} value={deviceSiteId} onChange={(e) => setDeviceSiteId(e.target.value)} data-testid={`quote-manual-device-set-site-${block.id}`} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"><option value="">{sites.status === 'ready' ? t('quotes.editor.deviceSet.allSites') : sites.status === 'loading' ? t('common:states.loading') : ''}</option>{sites.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
                             </label>
+                            {sites.status === 'error' && <ReadFailed testId={`quote-manual-device-set-site-error-${block.id}`} message={t('quotes.editor.deviceSet.sitesUnread')} onRetry={sites.retry} />}
+                            </>
                           )}
                           <p className="text-xs text-muted-foreground">{t('quotes.editor.deviceSet.quantityAuto')}</p>
                           <fieldset className="space-y-2" data-testid={`quote-manual-device-set-allowance-group-${block.id}`}>
