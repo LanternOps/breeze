@@ -897,6 +897,21 @@
     },
     "trustQueue": {
       "loadMoreFailed": "No se pudieron cargar más socios"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Se suspendió {{domain}}",
+      "unsuspended": "Se levantó la suspensión de {{domain}}",
+      "forceReleased": "Se liberó {{domain}} de forma forzada",
+      "suspendConfirm": {
+        "title": "¿Suspender {{domain}}?",
+        "message": "El correo que {{partner}} envía desde {{domain}} queda retenido a partir de ahora y no sale. Podrá volver a salir cuando levante la suspensión del dominio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "¿Liberar {{domain}} de forma forzada?",
+        "message": "Breeze renuncia a {{domain}} y se elimina la fila de {{partner}}. Esta acción no se puede deshacer.",
+        "confirm": "Forzar liberación"
+      }
     }
   },
   "audit": {

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { MailWarning } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+// Initializes the shared i18next singleton before the island renders translated text.
+import '../../lib/i18n';
 
 /**
  * Platform-admin view of every partner sending domain (spec §9.3), with the
@@ -58,9 +62,12 @@ function formatRate(value: number): string {
 }
 
 export default function SendingDomainsAdmin() {
+  const { t } = useTranslation('admin');
   const [rows, setRows] = useState<AdminSendingDomain[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [actingOn, setActingOn] = useState<string | null>(null);
+  /** The action that waits for its confirmation; Unsuspend asks nothing. */
+  const [confirming, setConfirming] = useState<{ row: AdminSendingDomain; action: 'suspend' | 'force-release' } | null>(null);
 
   const load = useCallback(async () => {
     setLoadState('loading');
@@ -85,35 +92,33 @@ export default function SendingDomainsAdmin() {
   useEffect(() => { void load(); }, [load]);
 
   const act = async (row: AdminSendingDomain, action: AdminAction) => {
-    if (action === 'force-release') {
-      // Irreversible: it drops Breeze's claim on the name and deletes the local
-      // row. Nothing else on this page needs a confirmation.
-      if (!window.confirm(
-        `Force-release ${row.domain}? This drops Breeze's claim on the name and removes the row for ${row.partnerName}. It cannot be undone.`,
-      )) return;
-    }
+    const successMessage = {
+      suspend: t('admin.sendingDomainsAdmin.suspended', { domain: row.domain }),
+      unsuspend: t('admin.sendingDomainsAdmin.unsuspended', { domain: row.domain }),
+      'force-release': t('admin.sendingDomainsAdmin.forceReleased', { domain: row.domain }),
+    }[action];
 
     setActingOn(row.id);
     try {
-      await runAction({
+      const result = await runAction<{ status?: string; statusReason?: string | null }>({
         request: () => fetchWithAuth(`/admin/sending-domains/${encodeURIComponent(row.id)}/${action}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
         }),
         errorFallback: `Unable to ${ACTION_LABEL[action].toLowerCase()} ${row.domain}`,
-        successMessage: `${ACTION_LABEL[action]}d ${row.domain}`,
+        successMessage,
       });
 
       if (action === 'force-release') {
         setRows((current) => current.filter((candidate) => candidate.id !== row.id));
-      } else {
+      } else if (result?.status) {
+        const { status, statusReason = null } = result;
         setRows((current) => current.map((candidate) => candidate.id === row.id
-          ? {
-              ...candidate,
-              status: action === 'suspend' ? 'suspended' : 'pending',
-              statusReason: action === 'suspend' ? 'platform_suspended' : null,
-            }
+          ? { ...candidate, status, statusReason }
           : candidate));
+      } else {
+        // The state is the server's to say, not this page's to guess.
+        void load();
       }
     } catch (error) {
       if (error instanceof ActionError && (error.status === 401 || error.status === 403)) {
@@ -123,6 +128,7 @@ export default function SendingDomainsAdmin() {
       }
     } finally {
       setActingOn(null);
+      setConfirming(null);
     }
   };
 
@@ -201,7 +207,7 @@ export default function SendingDomainsAdmin() {
                         className="rounded-md border px-2 py-1 text-xs"
                         disabled={actingOn === row.id || row.status === 'suspended'}
                         data-testid={`sending-domains-admin-suspend-${row.id}`}
-                        onClick={() => { void act(row, 'suspend'); }}
+                        onClick={() => setConfirming({ row, action: 'suspend' })}
                       >
                         Suspend
                       </button>
@@ -219,7 +225,7 @@ export default function SendingDomainsAdmin() {
                         className="rounded-md border px-2 py-1 text-xs text-destructive"
                         disabled={actingOn === row.id}
                         data-testid={`sending-domains-admin-force-release-${row.id}`}
-                        onClick={() => { void act(row, 'force-release'); }}
+                        onClick={() => setConfirming({ row, action: 'force-release' })}
                       >
                         Force release
                       </button>
@@ -230,6 +236,26 @@ export default function SendingDomainsAdmin() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {confirming && (
+        <ConfirmDialog
+          open
+          onClose={() => setConfirming(null)}
+          onConfirm={() => { void act(confirming.row, confirming.action); }}
+          title={confirming.action === 'suspend'
+            ? t('admin.sendingDomainsAdmin.suspendConfirm.title', { domain: confirming.row.domain })
+            : t('admin.sendingDomainsAdmin.releaseConfirm.title', { domain: confirming.row.domain })}
+          message={confirming.action === 'suspend'
+            ? t('admin.sendingDomainsAdmin.suspendConfirm.message', { domain: confirming.row.domain, partner: confirming.row.partnerName })
+            : t('admin.sendingDomainsAdmin.releaseConfirm.message', { domain: confirming.row.domain, partner: confirming.row.partnerName })}
+          confirmLabel={confirming.action === 'suspend'
+            ? t('admin.sendingDomainsAdmin.suspendConfirm.confirm')
+            : t('admin.sendingDomainsAdmin.releaseConfirm.confirm')}
+          variant={confirming.action === 'suspend' ? 'warning' : 'destructive'}
+          isLoading={actingOn === confirming.row.id}
+          confirmTestId="sending-domains-admin-confirm"
+        />
       )}
     </div>
   );

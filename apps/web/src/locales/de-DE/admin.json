@@ -897,6 +897,21 @@
     },
     "trustQueue": {
       "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} wurde gesperrt",
+      "unsuspended": "Die Sperre von {{domain}} wurde aufgehoben",
+      "forceReleased": "{{domain}} wurde zwangsweise freigegeben",
+      "suspendConfirm": {
+        "title": "{{domain}} sperren?",
+        "message": "E-Mails, die {{partner}} über {{domain}} sendet, werden ab sofort zurückgehalten und nicht versendet. Sie können erst wieder versendet werden, wenn Sie die Sperre der Domain aufheben.",
+        "confirm": "Sperren"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zwangsweise freigeben?",
+        "message": "Breeze gibt damit den Anspruch auf {{domain}} auf und entfernt die Zeile für {{partner}}. Das kann nicht rückgängig gemacht werden.",
+        "confirm": "Zwangsweise freigeben"
+      }
     }
   },
   "audit": {

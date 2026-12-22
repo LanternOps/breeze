@@ -897,6 +897,21 @@
     },
     "trustQueue": {
       "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} askıya alındı",
+      "unsuspended": "{{domain}} için askıya alma kaldırıldı",
+      "forceReleased": "{{domain}} zorla serbest bırakıldı",
+      "suspendConfirm": {
+        "title": "{{domain}} askıya alınsın mı?",
+        "message": "{{partner}} tarafından {{domain}} üzerinden gönderilen e-postalar şu andan itibaren bekletilir ve gönderilmez. Alan adının askıya alınmasını kaldırdığınızda yeniden gönderilebilir.",
+        "confirm": "Askıya al"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zorla serbest bırakılsın mı?",
+        "message": "Breeze, {{domain}} üzerindeki hakkından vazgeçer ve {{partner}} satırı kaldırılır. Bu işlem geri alınamaz.",
+        "confirm": "Zorla serbest bırak"
+      }
     }
   },
   "audit": {

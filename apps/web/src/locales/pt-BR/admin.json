@@ -897,6 +897,21 @@
     },
     "trustQueue": {
       "loadMoreFailed": "Não foi possível carregar mais parceiros"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} foi suspenso",
+      "unsuspended": "A suspensão de {{domain}} foi removida",
+      "forceReleased": "{{domain}} foi liberado à força",
+      "suspendConfirm": {
+        "title": "Suspender {{domain}}?",
+        "message": "Os e-mails que {{partner}} envia de {{domain}} ficam retidos a partir de agora e não são enviados. Poderão ser enviados novamente depois que você remover a suspensão do domínio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "Forçar a liberação de {{domain}}?",
+        "message": "O Breeze abre mão de {{domain}} e a linha de {{partner}} é removida. Isso não pode ser desfeito.",
+        "confirm": "Forçar liberação"
+      }
     }
   },
   "audit": {

@@ -897,6 +897,21 @@
     },
     "trustQueue": {
       "loadMoreFailed": "Impossible de charger plus de partenaires"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} a été suspendu",
+      "unsuspended": "La suspension de {{domain}} a été levée",
+      "forceReleased": "{{domain}} a été libéré de force",
+      "suspendConfirm": {
+        "title": "Suspendre {{domain}} ?",
+        "message": "Les courriels que {{partner}} envoie depuis {{domain}} sont retenus dès maintenant et ne partent pas. Ils pourront repartir une fois la suspension du domaine levée.",
+        "confirm": "Suspendre"
+      },
+      "releaseConfirm": {
+        "title": "Forcer la libération de {{domain}} ?",
+        "message": "Breeze renonce à {{domain}} et la ligne de {{partner}} est supprimée. Cette action est irréversible.",
+        "confirm": "Forcer la libération"
+      }
     }
   },
   "audit": {
