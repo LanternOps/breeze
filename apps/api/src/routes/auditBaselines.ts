@@ -278,7 +278,9 @@ auditBaselineRoutes.post(
       }
 
       await db.transaction(async (tx) => {
-        if (body.isActive ?? existing.isActive) {
+        // One active baseline per system: make room only when this request
+        // activates this one, or moves an active one to another system.
+        if (body.isActive ?? (existing.isActive && osType !== existing.osType)) {
           await tx
             .update(auditBaselines)
             .set({

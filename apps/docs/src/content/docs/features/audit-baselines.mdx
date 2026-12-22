@@ -18,7 +18,7 @@ Open **Compliance Baselines** from the Security section of the left sidebar. The
 | Tab | What it shows |
 |-----|---------------|
 | **Dashboard** | Fleet-wide compliance totals and a per-baseline breakdown (device counts, compliant/non-compliant, average score) |
-| **Baselines** | The list of configured baselines, with controls to create and edit a baseline, and an **Active** switch that changes nothing else |
+| **Baselines** | The list of configured baselines, with controls to create and edit a baseline, and an **Active** switch that leaves its name, system, profile and settings as they are |
 | **Approvals** | Pending, approved, and rejected apply requests, with **Approve**/**Reject** actions on pending rows. Each request lists the baseline settings it covers; a request whose baseline has changed since it was made is marked and can no longer be approved or executed |
 
 Clicking a baseline opens its detail page with **Overview**, **Compliance**, and **Apply** tabs -- Compliance shows per-device drift for that baseline, and Apply is where you push it to devices:
@@ -323,7 +323,7 @@ Creates a new baseline or updates an existing one. If `id` is provided, the exis
 
 To create a baseline, `name`, `osType` and `profile` are required. If the profile is not `custom` and no `settings` are provided, the built-in template settings are used automatically.
 
-In an update, a field that you leave out keeps its stored value, so `{ "id": "...", "isActive": false }` changes only the active state. `settings` are kept while the OS type and the profile stay the same. If you change either without sending `settings`, the template of the new combination is used; a change to `custom` needs `settings`.
+In an update, a field that you leave out keeps its stored value, so a request with only the `id`, the `orgId` and `"isActive": false` changes only the active state. `settings` are kept while the OS type and the profile stay the same. If you change either without sending `settings`, the template of the new combination is used; a change to `custom` needs `settings`.
 
 **Request body:**
 

@@ -230,7 +230,7 @@ Returns aggregate compliance metrics across all policies (both legacy and Config
 
 The compliance counts of a Configuration Policy, here, in the summary below and on the policy's own page, cover the last result of each of its **current** rules on each device. Results of a rule that was removed or renamed are left out. A device that left the policy, for example because its assignment changed, keeps its last result in the numbers.
 
-The stats and the summary count active Configuration Policies that belong to an organization, with the rules those policies define themselves. Rules that a policy inherits from its parent are counted on the policy's own page and by the assistant.
+The stats and the summary count active Configuration Policies that belong to an organization, with the rules those policies define themselves. Rules that a policy inherits from its parent are counted on the policy's own page and by the assistant. Policies in one organization that inherit from the same parent share the results of its rules, so do not add their numbers up.
 
 ```json
 {

@@ -425,6 +425,18 @@ describe('auditBaselines routes', () => {
         expect(own).not.toHaveProperty('isActive');
       });
 
+      it('leaves the other baselines alone when the active state and the system stay the same', async () => {
+        const { sets } = await update({ name: 'Renamed' }, { ...stored, isActive: true });
+        expect(sets).toEqual([{ name: 'Renamed', updatedAt: expect.any(Date) }]);
+      });
+
+      it('turns off the active baseline of the system an active baseline moves to', async () => {
+        const { sets, own } = await update({ osType: 'linux' }, { ...stored, isActive: true });
+        expect(sets).toHaveLength(2);
+        expect(sets[0]).toEqual({ isActive: false, updatedAt: expect.any(Date) });
+        expect(own).toMatchObject({ osType: 'linux' });
+      });
+
       it.each([
         ['another profile', { profile: 'cis_l2' }],
         ['another system', { osType: 'linux' }],

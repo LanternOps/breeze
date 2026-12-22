@@ -814,8 +814,8 @@ export function configComplianceResultNotStale(): SQL {
 
 /**
  * The one condition for "a result of a configuration policy's current rule".
- * Every total and list of config-policy results uses it, so they agree. The
- * caller adds which feature links, organizations and sites it covers.
+ * Every total and list of config-policy results uses it, so they agree on which
+ * rules count. The caller adds the feature links, organizations and sites.
  *
  * It does not ask whether the policy still covers the device: which policy wins
  * on a device is resolved per device (`resolveComplianceAssignmentForDevice`),

@@ -123,7 +123,8 @@ import { auditToolWrite } from './aiToolsSecurityPolicyShared';
 
 /** What the compliance counts and rows cover; the policy page says the same. */
 const COMPLIANCE_COVERAGE_NOTE =
-  'Last results of the current rules, inherited ones included. A device that left a policy keeps its last result here.';
+  'Last results of the current rules, inherited ones included. A device that left a policy keeps its last result here. '
+  + 'Policies that inherit from one parent share the results of its rules, so do not add policies up.';
 
 // Config-policy mutations reached through AI or MCP match the HTTP
 // `requireMfa()` boundary: a human session must carry the live MFA claim before

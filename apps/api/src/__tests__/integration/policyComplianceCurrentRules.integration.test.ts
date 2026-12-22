@@ -56,6 +56,7 @@ async function seed() {
   const own = await policy({ orgId: org.id, name: 'Own rules' });
   const parent = await policy({ orgId: null, partnerId: env.partner.id, name: 'Parent' });
   const child = await policy({ orgId: org.id, name: 'Child', parentPolicyId: parent.id });
+  const sameOrgSibling = await policy({ orgId: org.id, name: 'Same organization', parentPolicyId: parent.id });
   const sibling = await policy({ orgId: otherOrg.id, name: 'Sibling', parentPolicyId: parent.id });
   const ownLink = await complianceLink(own.id, 'Current');
   const parentLink = await complianceLink(parent.id, 'Inherited');
@@ -103,7 +104,7 @@ async function seed() {
       ) as any,
     );
   };
-  return { env, org, own, parent, child, sibling, good, bad, onlyStale, get, assistant };
+  return { env, org, own, parent, child, sibling, sameOrgSibling, good, bad, onlyStale, get, assistant };
 }
 
 const counts = (c: { total: number; compliant: number; nonCompliant: number }) =>
@@ -129,7 +130,7 @@ describe('compliance totals count the current rules only (real Postgres)', () =>
 
   it("the assistant's summary agrees with the tab, inherited rules included", async () => {
     const s = await seed();
-    const { summary } = await s.assistant({ action: 'summary' });
+    const { summary, coverage } = await s.assistant({ action: 'summary' });
     const of = (id: string) => counts(summary.find((p: any) => p.policyId === id).compliance);
 
     expect(of(s.own.id)).toEqual([2, 1, 1]);
@@ -137,6 +138,10 @@ describe('compliance totals count the current rules only (real Postgres)', () =>
     expect(of(s.child.id)).toEqual([1, 0, 1]);
     expect(counts((await s.get(`/${s.child.id}/compliance`)).overall)).toEqual([1, 0, 1]);
     expect(of(s.sibling.id)).toEqual([1, 1, 0]);
+    // Two children in one organization show the same results, as their tabs do,
+    // and the answer warns against adding them up.
+    expect(of(s.sameOrgSibling.id)).toEqual([1, 0, 1]);
+    expect(coverage).toMatch(/do not add/);
     // The parent itself covers every organization.
     expect(of(s.parent.id)).toEqual([2, 1, 1]);
   });
