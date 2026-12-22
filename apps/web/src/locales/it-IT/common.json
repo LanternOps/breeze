@@ -845,9 +845,9 @@
     },
     "search": {
       "prompt": "Cerca in Breeze",
-      "placeholder": "Cerca dispositivi, script, avvisi, impostazioni...",
+      "placeholder": "Cerca dispositivi, ticket, script, avvisi, impostazioni...",
       "searching": "Ricerca…",
-      "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, script, avvisi e impostazioni.",
+      "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, ticket, script, avvisi e impostazioni.",
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
@@ -1107,6 +1107,11 @@
         "empty": {
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
+        },
+        "emptySite": {
+          "filteredTitle": "Nessun controllo di rete di questa sede corrisponde agli altri filtri",
+          "hint": "I controlli eseguiti per tutte le organizzazioni e quelli senza sede né risorsa non sono elencati qui.",
+          "title": "Nessun controllo di rete da mostrare per questa sede"
         },
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
-          "loadTimesheetFailed": "Impossibile caricare la scheda attività. Riprova.",
+          "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
+          "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
           "deleteEntryFailed": "Impossibile eliminare la voce. Riprova."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Controlli di rete",
         "emptyAssets": "Nessuna risorsa trovata.",
+        "emptySite": {
+          "allTitle": "Nessuna risorsa di rete in questa sede",
+          "monitoredHint": "Le risorse trovate in questa sede ma non monitorate non sono incluse. Mostra tutte le risorse scoperte per vederle.",
+          "monitoredTitle": "Nessuna risorsa monitorata in questa sede"
+        },
         "lastSeen": "Visto l'ultima volta {{time}}",
         "activeRatio": "{{active}}/{{total}} attivo",
         "loadingDetails": "Caricamento dei dettagli del monitoraggio...",
@@ -2635,7 +2646,7 @@
           },
           "search": {
             "title": "Cerca qualsiasi cosa",
-            "description": "Premi Cmd+K per trovare immediatamente dispositivi, script, avvisi o impostazioni."
+            "description": "Premi Cmd+K per trovare immediatamente dispositivi, ticket, script, avvisi o impostazioni."
           },
           "switchOrgs": {
             "title": "Cambia organizzazione",

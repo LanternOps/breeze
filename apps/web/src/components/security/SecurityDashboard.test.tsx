@@ -105,6 +105,24 @@ describe('SecurityDashboard', () => {
     expect(screen.queryByText('1 devices reviewed')).toBeNull();
   });
 
+  it('names a flagged device by its display name with the hostname under it (#14760)', async () => {
+    routeSecurity({
+      ...overviewPayload,
+      adminAccountAudit: {
+        ...overviewPayload.adminAccountAudit,
+        devices: [
+          { id: 'dev-1', name: 'FIN-WS-014', displayName: 'Front desk', issue: 'default_account' },
+          { id: 'dev-2', name: 'FIN-WS-015', displayName: null, issue: 'weak_password' },
+        ],
+      },
+    }, threatsPayload);
+    render(<SecurityDashboard />);
+    const named = await screen.findByRole('link', { name: /Front desk/ });
+    expect(named).toHaveAttribute('href', '/devices/dev-1');
+    expect(within(named).getByText('FIN-WS-014')).toHaveAttribute('title', 'FIN-WS-014');
+    expect(screen.getAllByText('FIN-WS-015')).toHaveLength(1);
+  });
+
   it('renders score, interpolated captions, and deep links on the happy path', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     render(<SecurityDashboard />);

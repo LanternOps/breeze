@@ -44,7 +44,7 @@ const coverage = {
     },
   ],
   data: [
-    row({ id: 'c1', deviceName: 'Device-01', state: 'gap', reasonCode: 'install_failed' }),
+    row({ id: 'c1', deviceName: 'Device-01', deviceHostname: 'dev01', state: 'gap', reasonCode: 'install_failed' }),
     row({ id: 'c2', deviceName: 'Device-02', state: 'covered', reasonCode: null }),
     row({ id: 'c3', deviceId: null, deviceName: null, state: 'vendor_only', reasonCode: null }),
   ],
@@ -95,6 +95,7 @@ describe('ComplianceDashboard — security agent coverage strip', () => {
     route(serverCoverage());
     render(<ComplianceDashboard />);
     expect(await screen.findByRole('link', { name: 'Device-01' })).toHaveAttribute('href', '/devices/dev-x');
+    expect(screen.getByText('dev01')).toHaveAttribute('title', 'dev01');
     const agentOnly = screen.getAllByTestId('coverage-row')[2]!;
     expect(agentOnly).toHaveTextContent('Vendor-only agent');
     expect(within(agentOnly).queryByRole('link')).toBeNull();

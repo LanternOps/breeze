@@ -227,6 +227,7 @@ describe('SessionHistory end reason (#10190)', () => {
 
     expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', `/devices/${base.deviceId}`);
     expect(screen.getByRole('link', { name: 'host-plain' })).toBeInTheDocument();
+    expect(screen.getByText('host-named')).toHaveAttribute('title', 'host-named');
 
     const search = screen.getByRole('searchbox');
     fireEvent.change(search, { target: { value: 'front desk' } });

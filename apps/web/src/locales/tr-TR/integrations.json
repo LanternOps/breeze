@@ -1426,6 +1426,7 @@
     "errorSync": "Eşitleme kuyruğa alınamadı.",
     "errorDelete": "Bağlantı silinemedi.",
     "errorMap": "Kiracı eşlemesi güncellenemedi.",
+    "errorMappedElsewhere": "Bu kiracı zaten \"{{connection}}\" bağlantısı üzerinden eşlenmiş. Önce oradaki eşlemeyi kaldırın.",
     "errorLink": "Uç nokta bağlanamadı.",
     "errorLoadTenants": "Sağlayıcı kiracıları yüklenemedi. Tekrar deneyin.",
     "errorLoadEndpoints": "Uç noktalar yüklenemedi. Tekrar deneyin.",

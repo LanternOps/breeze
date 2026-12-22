@@ -596,10 +596,13 @@ describe('command queue service', () => {
       rigRearm();
       vi.mocked(agentReachability).mockResolvedValueOnce('connected');
       vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' });
+      const recordUnder = new Date();
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValueOnce({ status: 'claimed', id: commandId, executedAt: recordUnder, recordUnder, agentId: 'agent-1' });
 
       await expect(rearmIdempotentCommandForDelivery({
         commandId, deviceId, type: 'desktop_stream_stop', payload,
       })).resolves.toEqual({ delivered: true });
+      expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ recordUnder }); // for its delivery record (#14621)
     });
 
     it('rearm: unreadable presence proceeds to the claim; a not-delivered answer releases', async () => {
@@ -2825,6 +2828,27 @@ describe('created_by FK guard (#3978)', () => {
     await queueCommand(DEVICE_ID, CommandTypes.LIST_PROCESSES, {}, HUMAN_ID);
 
     expect(onlyInsert(inserted).createdBy).toBe(HUMAN_ID);
+  });
+
+  it('#5137: stores the requester\'s subject for a real user, and only when the caller names a permission', async () => {
+    mockUsersProbe([HUMAN_ID]);
+    const inserted = captureCommandInsert();
+    await queueCommand(DEVICE_ID, CommandTypes.ROLLBACK_PATCHES, {}, HUMAN_ID, {
+      requester: { permission: { resource: 'devices', action: 'execute' }, scope: 'partner' },
+    });
+    expect(onlyInsert(inserted).authorizationSubject).toEqual({
+      v: 1, kind: 'user', userId: HUMAN_ID, permission: { resource: 'devices', action: 'execute' }, scope: 'partner',
+    });
+  });
+
+  it.each([
+    ['no permission named', HUMAN_ID, {}],
+    ['a requester that is not a users row', AGENT_ID, { requester: { permission: { resource: 'devices', action: 'execute' } } }],
+  ])('#5137: %s leaves the subject out', async (_label, userId, options) => {
+    mockUsersProbe([HUMAN_ID]);
+    const inserted = captureCommandInsert();
+    await queueCommand(DEVICE_ID, CommandTypes.ROLLBACK_PATCHES, {}, userId, options);
+    expect(onlyInsert(inserted)).not.toHaveProperty('authorizationSubject');
   });
 
   it('short-circuits a helper session (userId === deviceId) without probing', async () => {

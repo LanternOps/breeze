@@ -99,7 +99,8 @@
         "builtin": "yerleşik varsayılan",
         "legacy": "uyarı kuralı"
       }
-    }
+    },
+    "refreshFailed": "Bu uyarı yenilenemedi. Gördüğünüz bilgiler güncel olmayabilir."
   },
   "alertDetails": {
     "closePanel": "Paneli kapat",

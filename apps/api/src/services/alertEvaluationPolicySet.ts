@@ -33,6 +33,7 @@ import {
   type DevicePolicySetOpts,
   type PolicySetFeatureType,
 } from './devicePolicySet';
+import type { MonitorResolution } from './monitors/monitorResolver';
 
 export const ALERT_EVALUATION_FEATURE_TYPES = ['maintenance', 'monitors'] as const satisfies readonly PolicySetFeatureType[];
 
@@ -88,12 +89,18 @@ async function loadAlertEvaluationPolicySet(hierarchy: DeviceHierarchy): Promise
   })), ALERT_EVALUATION_FEATURE_TYPES);
 }
 
+/** What one evaluation knows about its device's policy: the set, and the monitors when the caller already resolved them. */
+export interface AlertEvaluationPolicies extends DevicePolicySetOpts {
+  /** `resolveMonitorsForDevice`'s answer for this set's device (the network-check sweep, #14572). */
+  monitorResolution?: MonitorResolution;
+}
+
 /**
  * The options one alert evaluation passes to `resolveMaintenanceConfigForDevice`,
  * `resolveMonitorsForDevice` and `getApplicableRules`. Undefined when the
  * device is gone: each of them then reads for itself and finds that too.
  */
-export async function loadAlertEvaluationPolicies(deviceId: string): Promise<DevicePolicySetOpts | undefined> {
+export async function loadAlertEvaluationPolicies(deviceId: string): Promise<AlertEvaluationPolicies | undefined> {
   const hierarchy = await loadDeviceHierarchy(deviceId);
   if (!hierarchy) return undefined;
   return { hierarchy, policySet: await loadAlertEvaluationPolicySet(hierarchy) };

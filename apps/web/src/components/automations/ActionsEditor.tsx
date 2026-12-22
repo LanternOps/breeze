@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useFormContext, useFieldArray, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from './channelTypeLabel';
@@ -45,6 +45,19 @@ export interface ActionsEditorProps {
   scripts?: Script[];
   notificationChannels?: NotificationChannel[];
   softwareCatalog?: SoftwareCatalogItem[];
+  /** Shown under the script / software select, e.g. that its list could not be read. */
+  scriptsNotice?: ReactNode;
+  softwareNotice?: ReactNode;
+}
+
+/**
+ * The stored value when the list does not hold it (still loading, failed, or
+ * the entry is not listed). Without an option of its own the select would look
+ * empty while the form still held the value.
+ */
+function UnlistedOption({ value, items }: { value: unknown; items: Array<{ id: string }> }) {
+  if (typeof value !== 'string' || !value || items.some((item) => item.id === value)) return null;
+  return <option value={value}>{value}</option>;
 }
 
 /**
@@ -61,6 +74,8 @@ export default function ActionsEditor({
   scripts = [],
   notificationChannels = [],
   softwareCatalog = [],
+  scriptsNotice,
+  softwareNotice,
 }: ActionsEditorProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -135,14 +150,17 @@ export default function ActionsEditor({
                         id={`action-${index}-script`}
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.scriptId`)}
+                        value={(watchActions?.[index]?.scriptId as string | undefined) ?? ''}
                       >
                         <option value="">{t('automationForm.placeholders.selectScript')}</option>
+                        <UnlistedOption value={watchActions?.[index]?.scriptId} items={scripts} />
                         {scripts.map((script) => (
                           <option key={script.id} value={script.id}>
                             {script.name}
                           </option>
                         ))}
                       </select>
+                      {scriptsNotice}
                       <label
                         htmlFor={`action-${index}-run-as`}
                         className="text-xs font-medium text-muted-foreground"
@@ -296,14 +314,17 @@ export default function ActionsEditor({
                         id={`action-${index}-catalog`}
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.catalogId`)}
+                        value={(watchActions?.[index]?.catalogId as string | undefined) ?? ''}
                       >
                         <option value="">{t('automationForm.placeholders.selectSoftware')}</option>
+                        <UnlistedOption value={watchActions?.[index]?.catalogId} items={softwareCatalog} />
                         {softwareCatalog.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.vendor ? `${item.name} (${item.vendor})` : item.name}
                           </option>
                         ))}
                       </select>
+                      {softwareNotice}
                       <p className="text-xs text-muted-foreground">{t('automationForm.software.installLatestHint')}</p>
                     </div>
                   )}

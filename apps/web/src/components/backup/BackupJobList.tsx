@@ -47,6 +47,7 @@ type BackupJobRaw = JobPhaseFields & {
   deviceId: string;
   configId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   configName?: string | null;
   status: string;
   startedAt?: string | null;
@@ -82,6 +83,7 @@ type BackupJob = JobPhaseFields & {
   id: string;
   deviceId?: string | null;
   deviceName: string;
+  deviceHostname?: string | null;
   configName: string;
   type: string;
   status: JobStatus;
@@ -226,6 +228,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     seeding: !!raw.seedSeriesId,
     deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
+    deviceHostname: raw.deviceHostname,
     configName: raw.configName ?? '--',
     type: raw.type ?? '--',
     status,
@@ -449,6 +452,7 @@ export default function BackupJobList() {
     return jobs.filter((job) => {
       const matchesQuery = normalizedQuery
         ? job.deviceName.toLowerCase().includes(normalizedQuery) ||
+          (job.deviceHostname ?? '').toLowerCase().includes(normalizedQuery) ||
           job.configName.toLowerCase().includes(normalizedQuery)
         : true;
       const matchesStatus = view.cls ? job.status === view.cls : true;
@@ -490,7 +494,7 @@ export default function BackupJobList() {
       locked: true,
       card: 'title',
       cell: (job) => (job.deviceId
-        ? <DeviceCell device={{ id: job.deviceId, name: job.deviceName }} showOrg={false} />
+        ? <DeviceCell device={{ id: job.deviceId, name: job.deviceName, hostname: job.deviceHostname }} showOrg={false} />
         : job.deviceName),
     },
     {

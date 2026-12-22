@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Parçalar",
+    "loadFailed": "Parçalar yüklenemedi.",
+    "refreshFailed": "Parçalar yenilenemedi. Liste güncel olmayabilir.",
     "empty": "Parça yok.",
     "nonBillableSuffix": "· faturalandırılamaz",
     "marginTitle": "Marj",
@@ -292,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Zaman ve Faturalandırma",
+    "loadFailed": "Zaman ve faturalandırma yüklenemedi.",
+    "refreshFailed": "Zaman ve faturalandırma bilgilerinin bir kısmı yüklenemedi. Gösterilenler eksik veya güncel olmayan bilgiler içerebilir.",
     "totalTime": "Toplam süre",
     "billable": "Faturalandırılabilir",
     "timeAmount": "Süre miktarı",
@@ -559,6 +563,8 @@
     },
     "invoice": {
       "create": "Fatura oluştur",
+      "totalsLoading": "Biletin zaman ve faturalandırma toplamları hâlâ yükleniyor.",
+      "totalsNotLoaded": "Biletin zaman ve faturalandırma toplamları yüklenemedi. Önce yukarıdan tekrar deneyin.",
       "creating": "Oluşturuluyor…",
       "createFailed": "Bu biletten fatura oluşturulamadı.",
       "created": "Taslak fatura oluşturuldu",

@@ -1426,6 +1426,7 @@
     "errorSync": "Die Synchronisierung konnte nicht eingereiht werden.",
     "errorDelete": "Die Verbindung konnte nicht gelöscht werden.",
     "errorMap": "Die Mandantenzuordnung konnte nicht aktualisiert werden.",
+    "errorMappedElsewhere": "Dieser Mandant ist bereits über die Verbindung \"{{connection}}\" zugeordnet. Heben Sie die Zuordnung zuerst dort auf.",
     "errorLink": "Der Endpoint konnte nicht verknüpft werden.",
     "errorLoadTenants": "Die Anbieter-Mandanten konnten nicht geladen werden. Versuchen Sie es erneut.",
     "errorLoadEndpoints": "Die Endpoints konnten nicht geladen werden. Versuchen Sie es erneut.",

@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Peças",
+    "loadFailed": "Não foi possível carregar as peças.",
+    "refreshFailed": "Não foi possível atualizar as peças. A lista pode estar desatualizada.",
     "empty": "Nenhuma peça.",
     "nonBillableSuffix": " · não faturável",
     "marginTitle": "Margem",
@@ -292,6 +294,8 @@
   },
   "ticketTimeBilling": {
     "title": "Tempo e Faturamento",
+    "loadFailed": "Não foi possível carregar o tempo e o faturamento.",
+    "refreshFailed": "Não foi possível carregar parte do tempo e do faturamento. O que é exibido pode estar incompleto ou desatualizado.",
     "totalTime": "Tempo total",
     "billable": "Faturável",
     "timeAmount": "Valor do tempo",
@@ -559,6 +563,8 @@
     },
     "invoice": {
       "create": "Criar fatura",
+      "totalsLoading": "Os totais de tempo e faturamento do chamado ainda estão sendo carregados.",
+      "totalsNotLoaded": "Não foi possível carregar os totais de tempo e faturamento do chamado. Primeiro tente novamente acima.",
       "creating": "Criando…",
       "createFailed": "Não foi possível criar uma fatura a partir deste chamado.",
       "created": "Rascunho de fatura criado",

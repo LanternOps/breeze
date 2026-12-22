@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Filter by device class"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Failed to load devices",
     "failedToLoadDeviceDetails": "Failed to load device details",
     "loadingDevices": "Loading devices...",
     "deviceComparison": "Device Comparison",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Compare hardware, software, patches, and configuration across your fleet.",
     "exportPdf": "Export PDF",
     "exportCsv": "Export CSV",
     "linkCopied": "Link copied",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Fetching comparison data...",
     "specsAtAGlance": "Specs at a glance",
     "sideBySideHardwareAndAgent": "Side-by-side hardware and agent details.",
-    "devices": "devices",
     "spec": "Spec",
     "os": "OS",
     "disk": "Disk",
@@ -789,23 +786,10 @@
     "uniqueTo": "Unique to",
     "noUniqueSoftware": "No unique software.",
     "patchStatusComparison": "Patch status comparison",
-    "trackMissingAndInstalledPatchesPer": "Track missing and installed patches per device.",
     "patchesTracked": "patches tracked",
-    "installed": "installed",
-    "pending": "pending",
-    "missing": "missing",
-    "missing2": "Missing:",
     "patch": "Patch",
     "noPatchDataAvailable": "No patch data available.",
-    "installed2": "Installed",
-    "missing3": "Missing",
     "pending2": "Pending",
-    "unknown": "Unknown",
-    "configurationDiff": "Configuration diff",
-    "compareConfigurationValuesAcrossDevices": "Compare configuration values across devices.",
-    "showAllKeys": "Show all keys",
-    "key": "Key",
-    "noConfigurationDifferencesDetected": "No configuration differences detected.",
     "performanceComparison": "Performance comparison",
     "compareCpuRamAndDiskUtilization": "Compare CPU, RAM, and disk utilization trends.",
     "noPerformanceDataAvailable": "No performance data available.",
@@ -818,19 +802,8 @@
     "deviceCount": "{{count}} devices",
     "deviceCount_one": "{{count}} device",
     "deviceCount_other": "{{count}} devices",
-    "errors": {
-      "fetchDevices": "Failed to fetch devices",
-      "fetchDevice": "Failed to fetch device",
-      "unexpectedResponse": "Unexpected response",
-      "detailsCount": "Failed to load details for {{count}} devices",
-      "detailsCount_one": "Failed to load details for {{count}} device",
-      "detailsCount_other": "Failed to load details for {{count}} devices"
-    },
     "values": {
-      "device": "Device",
-      "patch": "Patch",
-      "unknown": "Unknown",
-      "none": "None"
+      "device": "Device"
     },
     "status": {
       "online": "Online",
@@ -854,11 +827,10 @@
     },
     "timeRangeSelectLabel": "Time range",
     "labels": {
-      "os": "OS",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disk",
-      "agentVersion": "Agent Version"
+      "organization": "Organization"
     },
     "csv": {
       "category": "Category",
@@ -868,16 +840,26 @@
       "common": "Common",
       "uniqueToDevice": "Unique to {{hostname}}",
       "patches": "Patches",
-      "missingForDevice": "{{hostname}} missing",
-      "configuration": "Config",
-      "filename": "device-comparison-{{timestamp}}.csv"
+      "filename": "device-comparison-{{timestamp}}.csv",
+      "performance": "Performance"
     },
     "report": {
       "title": "Device Comparison Report",
-      "generated": "Generated",
-      "noSoftwareData": "No software data",
-      "configuration": "Configuration"
-    }
+      "generated": "Generated"
+    },
+    "compareHardwareSoftwarePatchesAndPerformance": "Compare hardware, software, patches, and performance across your fleet.",
+    "notReported": "Not reported",
+    "loadingSoftware": "Loading software...",
+    "loadingPatches": "Loading patches...",
+    "noSoftwareRecorded": "No software recorded for these devices.",
+    "noSoftwareRecordedOnDevice": "No software recorded.",
+    "deviceNotRead": "{{hostname}} could not be read and is left out of the comparison.",
+    "tooFewDevicesRead": "Fewer than two of the selected devices could be read, so there is nothing to compare.",
+    "softwareNotLoaded": "Could not load the software of {{hostnames}}.",
+    "patchesNotLoaded": "Could not load the patches of {{hostnames}}.",
+    "noDataInLast24Hours": "{{hostname}}: no data in the last 24 hours.",
+    "noDataRecordedInRange": "{{hostname}}: no data recorded in this range.",
+    "dataStartsLater": "{{hostname}}: the available data starts at {{time}}, later than the start of this range."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Failed to load compliance status",
@@ -5787,12 +5769,14 @@
       "hidden_other": "{{count}} guest VMs hidden — click to expand",
       "guestOf": "Guest VM of {{host}}"
     },
+    "foldedOutOfView_one": "Includes {{formatted}} device folded out of view on this page",
+    "foldedOutOfView_other": "Includes {{formatted}} devices folded out of view on this page",
     "multiboot": {
       "inactive": "· inactive",
       "expectedOffline": "Expected offline",
       "lastSeen": "Last seen {{time}}",
       "agentVersion": "Agent v{{version}}",
-      "allOffline": "Linked multi-boot profile — all boot profiles of this machine are offline.",
+      "allOffline": "Linked multi-boot profile — all boot profiles you can see for this machine are offline.",
       "profileOf": "Linked boot profile of {{name}}",
       "show_one": "Show the expected offline profile of {{name}}",
       "show_other": "Show the {{count}} expected offline profiles of {{name}}",

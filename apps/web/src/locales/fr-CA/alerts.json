@@ -99,7 +99,8 @@
         "builtin": "valeur par défaut intégrée",
         "legacy": "règle d'alerte"
       }
-    }
+    },
+    "refreshFailed": "Impossible d’actualiser cette alerte. Les renseignements affichés ne sont peut-être plus à jour."
   },
   "alertDetails": {
     "closePanel": "Panneau fermé",
