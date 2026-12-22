@@ -15,7 +15,7 @@ import {
   type ReportScope,
 } from '../../services/reportScope';
 import { reportTypeDef } from '../../services/reportRegistry';
-import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError } from '../../services/reportErrors';
+import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../../services/reportErrors';
 import {
   missingReportTypePermission,
   reportTypeHiddenFromCaller,
@@ -184,6 +184,10 @@ generateRoutes.post(
       // caller's sites (the dispatcher checks before any generator runs).
       if (error instanceof ReportDeviceGroupUnavailableError) {
         return c.json({ error: error.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE }, 409);
+      }
+      // #14914: refused by its row count; the message is written for the user.
+      if (error instanceof ReportTooManyRowsError) {
+        return c.json({ error: error.message, code: error.code }, 409);
       }
       // #3198 — the dispatcher's own supportedScopes refusal (a type whose
       // registry entry does not run under the requested owner axis).
