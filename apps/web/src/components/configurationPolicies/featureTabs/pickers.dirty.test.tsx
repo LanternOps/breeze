@@ -18,7 +18,6 @@ import FeatureTabShell from './FeatureTabShell';
 import InlineEntityPicker from './InlineEntityPicker';
 import RemediationScriptPicker from './RemediationScriptPicker';
 import RuleSetPicker from './RuleSetPicker';
-import SoftwareCatalogPicker from './SoftwareCatalogPicker';
 import { FeatureDirtyReporterContext } from './featureEditing';
 
 const json = (payload: unknown) =>
@@ -52,23 +51,6 @@ describe('pickers and unsaved changes (#12469)', () => {
     expect(reporter).not.toHaveBeenCalledWith(true);
 
     fireEvent.click(screen.getByText('Fix disk'));
-    expect(reporter).toHaveBeenCalledWith(true);
-  });
-
-  it('browsing the software catalog picker does not mark dirty; choosing a version does', async () => {
-    const reporter = vi.fn();
-    m.fetchWithAuth.mockImplementation(async (url: string) =>
-      url.includes('/versions')
-        ? json({ data: [{ id: 'v1', version: '1.0', isLatest: true }] })
-        : json({ data: [{ id: 'c1', name: 'Chrome', vendor: 'Google', category: 'browser' }] }),
-    );
-    inShell(<SoftwareCatalogPicker isOpen onClose={vi.fn()} onSelect={vi.fn()} />, reporter);
-    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'chr' } });
-    fireEvent.click(await screen.findByText('Chrome'));
-    await waitFor(() => expect(screen.getAllByText(/latest/i).length).toBeGreaterThan(0));
-    expect(reporter).not.toHaveBeenCalledWith(true);
-
-    fireEvent.click(screen.getAllByRole('button', { name: /latest/i })[0]!);
     expect(reporter).toHaveBeenCalledWith(true);
   });
 

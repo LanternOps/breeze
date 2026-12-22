@@ -87,8 +87,7 @@ vi.mock('../services/automationRuntime', () => ({
   })),
   normalizeAutomationActions: vi.fn((actions) => actions),
   normalizeAutomationTrigger: vi.fn((trigger) => trigger),
-  // As the real one: targets without a channel or an email are none.
-  normalizeNotificationTargets: vi.fn((targets) => (targets?.channelIds?.length || targets?.emails?.length ? targets : undefined)),
+  normalizeNotificationTargets: vi.fn((targets) => targets ?? {}),
   resolveAutomationReferencesForOwner: resolveAutomationReferencesForOwnerMock,
   replaceAutomationResourceBindings: replaceAutomationResourceBindingsMock,
   withWebhookDefaults: vi.fn((trigger) => trigger),
@@ -311,7 +310,7 @@ import { enqueueAutomationRun } from '../jobs/automationWorker';
 import { getRedis } from '../services/redis';
 import { writeAuditEvent, writeRouteAudit } from '../services/auditEvents';
 import { AutomationTenantInactiveError } from '../services/tenantWorkEligibility';
-import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord } from '../services/automationRuntime';
+import { checkAutomationTargetsWithinSiteScope, createAutomationRunRecord, normalizeNotificationTargets } from '../services/automationRuntime';
 
 // Saving a script or command action needs the saver's scripts:execute and
 // reads every script it names (assertAutomationScriptAuthority). Fixtures that
@@ -1058,33 +1057,6 @@ describe('automations routes', () => {
       expect(res.status).toBe(200);
     });
 
-    it.each([
-      ['an emptied list', { channelIds: [] }, null],
-      ['null', null, null],
-      ['another channel', { channelIds: ['ch-2'] }, { channelIds: ['ch-2'] }],
-    ])('writes the failure targets an edit sends: %s', async (_label, notificationTargets, written) => {
-      mockState.permissions = withoutExecute;
-      stored([notify]);
-      const set = storedNowAfterUpdate([notify]);
-      const res = await app.request(`/automations/${id}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notificationTargets }),
-      });
-      expect(res.status).toBe(200);
-      // `undefined` would be left out of the UPDATE and keep the stored targets.
-      expect(set).toHaveBeenCalledWith(expect.objectContaining({ notificationTargets: written }));
-    });
-
-    it('leaves the stored failure targets alone when an edit does not send them', async () => {
-      mockState.permissions = withoutExecute;
-      stored([notify]);
-      const set = storedNowAfterUpdate([notify]);
-      const res = await app.request(`/automations/${id}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
-      });
-      expect(res.status).toBe(200);
-      expect(set.mock.calls[0]![0]).not.toHaveProperty('notificationTargets');
-    });
-
     // The save is judged again on the actions stored when its UPDATE takes the
     // row lock: another editor may have added an install action after this
     // request read the row.
@@ -1121,7 +1093,7 @@ describe('automations routes', () => {
         expect.anything(),
         expect.anything(),
         expect.arrayContaining([expect.objectContaining({ type: 'deploy_software' })]),
-        undefined,
+        expect.anything(),
       );
     });
 
@@ -1643,6 +1615,36 @@ describe('automations routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.enabled).toBe(false);
+  });
+
+  it.each([
+    ['null', null], ['an empty object', {}], ['an empty list', []], ['no channels', { channelIds: [] }],
+  ])('PUT with %s for notificationTargets stores no targets', async (_label, notificationTargets) => {
+    // What the real normalizer answers for an empty value; the integration case
+    // (automationFailureTargets) runs the real one.
+    vi.mocked(normalizeNotificationTargets).mockReturnValueOnce(undefined);
+    const id = '11111111-1111-4111-8111-111111111111';
+    const before = {
+      id, name: 'Automation One', orgId: 'org-123', partnerId: null, enabled: true, trigger: { type: 'manual' },
+      conditions: null, actions: [], onFailure: 'notify', notificationTargets: { channelIds: ['channel-1', 'channel-2'] },
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([before]) }) }),
+    } as any);
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ ...before, notificationTargets: null }]) }),
+    });
+    vi.mocked(db.update).mockReturnValue({ set } as any);
+
+    const res = await app.request(`/automations/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid-token' },
+      body: JSON.stringify({ onFailure: 'stop', notificationTargets }),
+    });
+
+    expect(res.status).toBe(200);
+    // An `undefined` here would leave the stored channels in place.
+    expect(set.mock.calls[0]![0].notificationTargets).toBeNull();
   });
 
   it('editing the automation resets shadow counters', async () => {

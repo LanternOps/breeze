@@ -45,6 +45,7 @@
       "everyMinute": "cada minuto",
       "everyNMinutes": "Cada {{count}} minutos",
       "everyHourAtMinute": "Cada hora al minuto {{minute}}",
+      "timezone": "Zona horaria: {{timezone}}",
       "quickPresets": "Preajustes rápidos:",
       "presets": {
         "everyFifteenMin": "Cada 15 minutos",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Se requiere valor",
       "nameRequired": "El nombre de la automatización es obligatorio.",
-      "actionRequired": "Se requiere al menos una acción"
+      "actionRequired": "Se requiere al menos una acción",
+      "failureChannelRequired": "«Notificar y continuar» necesita un canal. Elige uno o selecciona otra opción arriba."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Notificar y continuar",
-        "description": "Enviar notificación y continuar"
+        "description": "Enviar notificación y continuar",
+        "alsoNotified": "También se notifica a:",
+        "unknownChannel": "Canal desconocido ({{id}})",
+        "removeChannel": "Dejar de notificar a {{name}}"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Comando",
       "whenOffline": "Si el dispositivo está sin conexión",
       "software": "Software",
+      "scheduleTimezone": "Zona horaria",
       "failureNotificationChannel": "Canal de notificación de fallos",
       "actionType": "Tipo de acción"
     },
@@ -216,7 +222,6 @@
     "partnerTargetBlocked": "Esta automatización de todo el socio apunta a dispositivos específicos o a grupos de dispositivos de una organización, lo cual no es compatible. Quítelos o cambie el destino a Todos los dispositivos, a los grupos de dispositivos del socio o a un filtro avanzado antes de guardar.",
     "groupsTargetEmpty": "Seleccione al menos un grupo de dispositivos o cambie el destino a Todos los dispositivos o a un filtro avanzado antes de guardar.",
     "channels": {
-      "unknown": "Canal desconocido ({{id}})",
       "loadFailed": "No se pudieron cargar los canales de notificación."
     }
   },
@@ -254,21 +259,12 @@
     "managedByAgentHint": "Esta automatización la mantiene su agente de IA. Configure el agente en lugar de esta automatización.",
     "never": "Nunca",
     "actions": {
-      "viewHistory": "Ver historial",
       "runNow": "Ejecutar ahora",
       "runHistory": "Historial de ejecución"
     },
     "pagination": {
       "showing": "Mostrando {{start}} a {{end}} de {{total}}",
       "page": "Página {{page}} de {{total}}"
-    },
-    "status": {
-      "idle": "Inactivo",
-      "running": "En ejecución",
-      "success": "Éxito",
-      "failed": "Fallido",
-      "partial": "Parcial",
-      "skipped": "Omitida"
     }
   },
   "automationRunHistory": {
@@ -433,6 +429,9 @@
     "output": {
       "emptyMarker": "(vacío)",
       "noOutput": "Sin salida",
+      "loading": "Cargando la salida…",
+      "loadFailed": "No se pudo cargar la salida.",
+      "waiting": "Esta ejecución no ha terminado. La salida aparecerá aquí cuando termine.",
       "purged": "Salida eliminada tras el período de retención ({{date}})",
       "title": "Salida",
       "stdout": "Salida estándar (salida estándar)",

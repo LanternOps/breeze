@@ -832,7 +832,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   );
 
   const channelsLoaded = channelRail.status === 'success';
-  const unknownChannel = (id: string) => (channelsLoaded ? t('scripts:automationForm.channels.unknown', { id }) : id);
+  const unknownChannel = (id: string) => (channelsLoaded ? t('scripts:automationForm.failure.notify.unknownChannel', { id }) : id);
   const channelsNotice = (
     <ListLoadNotice
       list={{ ...channelRail, truncated: false }}

@@ -1,6 +1,13 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FLOW_BULK_MAX, type BulkItemsResult, type FlowBulkCode, type FlowSummaryDto } from '@breeze/shared';
+import {
+  FLOW_BULK_MAX,
+  type BulkItemsResult,
+  type FlowBulkCode,
+  type FlowDetailDto,
+  type FlowSummaryDto,
+  type FlowValidationResult,
+} from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '../../lib/navigation';
@@ -8,6 +15,9 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showBulkResult } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import { formatNumber } from '../../lib/i18n/format';
+import { getFlow } from './api';
+import { FlowEnableDialog } from './FlowEnableDialog';
 
 export type FlowBulkAction = 'enable' | 'disable' | 'delete_draft';
 
@@ -55,16 +65,48 @@ function parseResult(data: unknown): BulkItemsResult<string, FlowBulkCode> {
  * Open, Enable, Disable and Delete draft on the shared Flows list. Enable,
  * Disable and Delete draft go through `POST /flows/bulk` (#14660), one request
  * for a row or for a selection, each flow with the version the list showed.
+ * Enable for one flow opens the dialog of its record instead, where approvals
+ * can be given in advance. The bulk request carries none, so a bulk enable
+ * first says how many of the flows would wait for a person.
  * "All matching" is off: the server needs a version per flow.
  */
 export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs): {
   actions: FlowAction[];
-  /** The delete confirmation, rendered once by the page. */
+  /** The dialogs of the actions, rendered once by the page. */
   element: ReactNode;
+  /** The flows whose webhook secret an enable from here cleared; rendered above the list. */
+  notice: ReactNode;
 } {
   const { t } = useTranslation('flows');
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [pendingEnable, setPendingEnable] = useState<string[] | null>(null);
+  const [enabling, setEnabling] = useState(false);
+  const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
+  const [secretCleared, setSecretCleared] = useState<Array<{ id: string; name: string }>>([]);
+  const readSeq = useRef(0);
+
+  /** Reads the record for the enable dialog: the list row has neither its steps nor its approvals. */
+  const openEnable = useCallback(
+    async (id: string) => {
+      const mine = ++readSeq.current;
+      try {
+        const target = await getFlow(id);
+        if (mine === readSeq.current) setEnableTarget(target);
+      } catch (err) {
+        if (mine !== readSeq.current) return;
+        if (err instanceof ActionError && err.status === 401) return; // the auth redirect handles it
+        showToast({ type: 'error', message: t('bulk.enableReadFailed') });
+        if (err instanceof ActionError && err.status === 404) refresh();
+      }
+    },
+    [refresh, t],
+  );
+  const closeEnable = () => {
+    readSeq.current += 1; // a read still under way must not open the dialog again
+    setEnableTarget(null);
+  };
+
   const sendBulk = useCallback(
     async (action: FlowBulkAction, ids: string[]) => {
       const items = ids.flatMap((id) => {
@@ -111,7 +153,11 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         permission: 'automations:write',
         appliesTo: (row) => (row.status === 'enabled' ? { reason: t('bulk.alreadyEnabled') } : true),
         surfaces: ['row', 'bulk'],
-        run: send('enable'),
+        run: async (targets) => {
+          if (targets.mode !== 'ids') return;
+          if (targets.ids.length === 1) await openEnable(targets.ids[0]!);
+          else setPendingEnable(targets.ids);
+        },
         ...common,
       },
       {
@@ -137,8 +183,13 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         ...common,
       },
     ];
-  }, [t, sendBulk]);
-  const element = pendingDelete && (
+  }, [t, sendBulk, openEnable]);
+
+  // A flow with a step of tier 3 asks a person at that step, unless it was approved in advance.
+  const waiting = (pendingEnable ?? []).filter((id) => rowFor(id)?.effectiveTier === 3).length;
+  const enableTotal = pendingEnable?.length ?? 0;
+
+  const deleteDialog = pendingDelete && (
     <ConfirmDialog
       open
       variant="destructive"
@@ -158,5 +209,74 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
       }}
     />
   );
-  return { actions, element };
+  const element = (
+    <>
+      {deleteDialog}
+      {pendingEnable && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          title={t('bulk.enableTitle')}
+          message={
+            waiting > 0
+              ? t('bulk.enableWaiting', { count: waiting, waiting: formatNumber(waiting), total: formatNumber(enableTotal) })
+              : t('bulk.enableNoneWaiting', { total: formatNumber(enableTotal) })
+          }
+          confirmLabel={t('common:actions.enable')}
+          confirmTestId="flow-bulk-enable-confirm"
+          dialogTestId="flow-bulk-enable-dialog"
+          isLoading={enabling}
+          onClose={() => setPendingEnable(null)}
+          onConfirm={() => {
+            const ids = pendingEnable;
+            setEnabling(true);
+            void sendBulk('enable', ids).finally(() => {
+              setEnabling(false);
+              setPendingEnable(null);
+            });
+          }}
+        />
+      )}
+      {enableTarget && (
+        <FlowEnableDialog
+          key={enableTarget.flow.id}
+          open
+          flow={enableTarget.flow}
+          validation={enableTarget.validation}
+          onClose={closeEnable}
+          onStale={() => {
+            void openEnable(enableTarget.flow.id);
+            refresh();
+          }}
+          onEnabled={(result) => {
+            const { id, name } = enableTarget.flow;
+            closeEnable();
+            setSecretCleared((prev) => {
+              const others = prev.filter((flow) => flow.id !== id);
+              return result.webhookSecretInvalidated === true ? [...others, { id, name }] : others;
+            });
+            refresh();
+          }}
+        />
+      )}
+    </>
+  );
+
+  const notice = secretCleared.length > 0 && (
+    <div
+      role="status"
+      className="space-y-1 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+      data-testid="flows-webhook-secret-invalidated"
+    >
+      <p>{t('bulk.webhookSecretCleared')}</p>
+      <ul className="list-disc pl-5">
+        {secretCleared.map((flow) => (
+          <li key={flow.id}>
+            <a className="font-medium underline" href={`/flows/${flow.id}#webhook`}>{flow.name}</a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  return { actions, element, notice };
 }

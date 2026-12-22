@@ -26,12 +26,14 @@ const LAST = channelId(120);
 const GONE = channelId(999);
 
 let stored: string;
+let onFailure: string;
 let targets: Record<string, unknown> | null;
 let failChannels: (page: number) => boolean;
 let saved: Record<string, unknown> | null;
 
 beforeEach(() => {
   stored = GONE;
+  onFailure = 'notify';
   targets = null;
   failChannels = () => false;
   saved = null;
@@ -45,7 +47,7 @@ beforeEach(() => {
       return json({
         id: 'a1', name: 'Nightly', orgId: 'org-9', trigger: { type: 'manual' }, conditions: [],
         actions: [{ type: 'send_notification', notificationChannelId: stored }],
-        onFailure: 'notify', notificationTargets: targets ?? { channelIds: [stored] },
+        onFailure, notificationTargets: targets ?? { channelIds: [stored] },
       });
     }
     if (input.startsWith('/alerts/channels')) {
@@ -100,11 +102,31 @@ describe('Automation editor channels (#14908)', () => {
     await open();
     await waitFor(() => expect(actionChannel().options.length).toBeGreaterThan(50));
     fireEvent.change(actionChannel(), { target: { value: channelId(1) } });
-    fireEvent.change(failureChannel(), { target: { value: '' } });
+    fireEvent.change(failureChannel(), { target: { value: channelId(2) } });
     await save();
-    expect(saved).toMatchObject({ actions: [{ notificationChannelId: channelId(1) }] });
-    // Sent as empty: the API keeps what is stored when the key is left out.
-    expect(saved).toMatchObject({ notificationTargets: { channelIds: [] } });
+    expect(saved).toMatchObject({
+      actions: [{ notificationChannelId: channelId(1) }],
+      notificationTargets: { channelIds: [channelId(2)] },
+    });
+  });
+
+  // Only a list read whole can say that a stored channel is gone.
+  it('a job that does not notify keeps a stored channel of the second page', async () => {
+    stored = LAST;
+    onFailure = 'stop';
+    await open();
+    await waitFor(() => expect(shown(actionChannel())).toContain('Channel 120'));
+    await save();
+    expect(saved).not.toHaveProperty('notificationTargets');
+  });
+
+  it('a job that does not notify keeps its stored channels when the list was not read', async () => {
+    onFailure = 'stop';
+    failChannels = () => true;
+    await open();
+    await screen.findByTestId('automation-channels-failed');
+    await save();
+    expect(saved).not.toHaveProperty('notificationTargets');
   });
 
   it('changes only the first failure channel and keeps the other stored targets', async () => {

@@ -1,12 +1,20 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
-import AutomationForm, { type ActionFormValues, type AutomationFormValues } from './AutomationForm';
-import { fetchWithAuth } from '../../stores/auth';
-import { fetchAllSites } from '@/lib/fetchAllSites';
+import AutomationForm, { type AutomationFormValues } from './AutomationForm';
+import {
+  asString,
+  buildActionPayload,
+  buildFailureTargets,
+  failureChannelIds,
+  isPlainRecord,
+  normalizeActionForForm,
+} from './automationActionPayload';
 import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
 import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
 import ListLoadNotice from '../monitoring/ListLoadNotice';
+import { fetchWithAuth } from '../../stores/auth';
+import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { DeploymentTargetConfig } from '@breeze/shared';
@@ -34,6 +42,11 @@ type Script = { id: string; name: string; runAs?: 'system' | 'user' | 'elevated'
 type NotificationChannel = { id: string; name: string; type: string };
 type SoftwareCatalogItem = { id: string; name: string; vendor?: string };
 
+type AutomationEditPageProps = {
+  automationId?: string;
+  isNew?: boolean;
+};
+
 /**
  * Every page of the notification channels; a page that fails fails the whole read.
  * Without `orgId` the organization the console is on bounds them.
@@ -50,150 +63,6 @@ async function loadChannels(orgId?: string): Promise<ListLoadResult<Notification
   return { data, truncated };
 }
 
-/**
- * The failure targets to save. The form edits the first channel only, so the
- * other stored channels and the emails stay. An emptied set is sent as empty:
- * the API keeps what is stored when the key is left out.
- */
-function failureTargetsPayload(stored: Record<string, unknown> | null, channelId: string | undefined) {
-  if (!stored) return channelId ? { channelIds: [channelId] } : undefined;
-  const others = Array.isArray(stored.channelIds) ? stored.channelIds.slice(1).filter((id) => id !== channelId) : [];
-  return { ...stored, channelIds: channelId ? [channelId, ...others] : others };
-}
-
-type AutomationEditPageProps = {
-  automationId?: string;
-  isNew?: boolean;
-};
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
-/**
- * Narrows a stored `run_script` action's run context to the `script_run_as`
- * enum (#4888).
- *
- * `'elevated'` is INCLUDED even though the control cannot hand it out: it is a
- * legal stored value (`automationRuntime.normalizeAutomationActions` keeps
- * it), and dropping it here would mean opening an elevated automation for an
- * unrelated edit and silently downgrading it on save. `RunContextSelect`
- * renders it as a disabled option so the value is visible and survives the
- * round trip untouched.
- */
-function asRunAs(value: unknown): 'system' | 'user' | 'elevated' | undefined {
-  return value === 'system' || value === 'user' || value === 'elevated' ? value : undefined;
-}
-
-/**
- * #5128 W4 — read the stored offline behaviour back so opening an automation
- * for edit shows what is actually in effect. Absent stays absent: an action
- * saved before the field existed must round-trip byte-identically until the
- * operator changes it (the API defaults it to 'queue').
- */
-function asWhenOffline(value: unknown): 'queue' | 'skip' | undefined {
-  return value === 'queue' || value === 'skip' ? value : undefined;
-}
-
-function normalizeActionForForm(value: unknown): ActionFormValues {
-  const action = isPlainRecord(value) ? value : {};
-  const type = asString(action.type);
-
-  if (type === 'send_notification') {
-    return {
-      type,
-      notificationChannelId: asString(action.notificationChannelId) ?? asString(action.channelId)
-    };
-  }
-
-  if (type === 'create_alert') {
-    return {
-      type,
-      alertSeverity: (asString(action.alertSeverity) ?? asString(action.severity) ?? 'medium') as ActionFormValues['alertSeverity'],
-      alertMessage: asString(action.alertMessage) ?? asString(action.message) ?? ''
-    };
-  }
-
-  if (type === 'execute_command') {
-    return {
-      type,
-      command: asString(action.command) ?? '',
-      whenOffline: asWhenOffline(action.whenOffline)
-    };
-  }
-
-  if (type === 'deploy_software') {
-    return {
-      type,
-      catalogId: asString(action.catalogId) ?? asString(action.catalog_id)
-    };
-  }
-
-  return {
-    type: 'run_script',
-    scriptId: asString(action.scriptId) ?? asString(action.script_id),
-    // #4888 — read the stored run-context override back so opening an
-    // automation for edit shows the choice that is actually in effect.
-    // Without this the form would render "Script default" for an action that
-    // overrides it, and the next save would erase the override.
-    runAs: asRunAs(action.runAs),
-    whenOffline: asWhenOffline(action.whenOffline)
-  };
-}
-
-function buildActionPayload(action: ActionFormValues) {
-  if (action.type === 'run_script') {
-    return {
-      type: action.type,
-      scriptId: action.scriptId,
-      // #4888 — this builder reconstructs each action field by field rather
-      // than spreading the form values, so a field added to the form and NOT
-      // added here is silently dropped between the operator clicking Save and
-      // the request going out. That is precisely the bug #4888 was filed for
-      // (the Fix flow's discarded run-as select), so it must not be
-      // reintroduced one layer below the form. `undefined` is omitted by
-      // JSON.stringify, which is what "Script default" has to serialise to.
-      ...(action.runAs ? { runAs: action.runAs } : {}),
-      // #5128 W4 — same field-by-field discipline as runAs above: omitted when
-      // the operator never touched the control, so an untouched pre-#5128
-      // action still serialises exactly as it did.
-      ...(action.whenOffline ? { whenOffline: action.whenOffline } : {})
-    };
-  }
-
-  if (action.type === 'send_notification') {
-    return {
-      type: action.type,
-      notificationChannelId: action.notificationChannelId
-    };
-  }
-
-  if (action.type === 'create_alert') {
-    return {
-      type: action.type,
-      alertSeverity: action.alertSeverity,
-      alertMessage: action.alertMessage
-    };
-  }
-
-  if (action.type === 'deploy_software') {
-    return {
-      type: action.type,
-      catalogId: action.catalogId
-    };
-  }
-
-  return {
-    type: action.type,
-    command: action.command,
-    ...(action.whenOffline ? { whenOffline: action.whenOffline } : {})
-  };
-}
-
 export default function AutomationEditPage({ automationId, isNew = false }: AutomationEditPageProps) {
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -203,6 +72,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [defaultValues, setDefaultValues] = useState<Partial<AutomationFormValues>>();
   usePageItemName(isNew ? undefined : defaultValues?.name);
   const [webhookUrl, setWebhookUrl] = useState<string>();
+  // The zone the stored schedule runs in. Undefined when there is no stored schedule.
+  const [storedTimezone, setStoredTimezone] = useState<string>();
+  // Sent back with a save: it can hold more than the channels the form lists.
+  const [storedFailureTargets, setStoredFailureTargets] = useState<Record<string, unknown>>();
   // #3824: a seeded, agent-owned automation is read-only — render a notice
   // instead of the editor. The API 409s on save anyway.
   const [managedByAgentId, setManagedByAgentId] = useState<string | null>(null);
@@ -220,11 +93,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [scripts, setScripts] = useState<Script[]>([]);
-  const storedTargets = useRef<Record<string, unknown> | null>(null);
-  // Read once the automation's owner is known, or another organization's list
-  // would call its channels unknown.
-  const loadOwnerChannels = useCallback(() => loadChannels(storedOwnerOrgId), [storedOwnerOrgId]);
-  const channels = useListLoad(loadOwnerChannels, !loading);
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
   // #13871: a save answered with warnings (a chosen group runs on no device)
   // stays on the page to show them instead of returning to the list.
@@ -277,14 +145,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
 
       const notificationTargets = isPlainRecord(automation.notificationTargets)
         ? automation.notificationTargets
-        : {};
-      storedTargets.current = isPlainRecord(automation.notificationTargets) ? automation.notificationTargets : null;
+        : undefined;
 
-      const notificationChannelIds = Array.isArray(notificationTargets.channelIds)
-        ? notificationTargets.channelIds.filter((value: unknown): value is string => typeof value === 'string')
-        : [];
-
-      const notifyOnFailureChannelId = notificationChannelIds[0]
+      const [firstFailureChannelId, ...otherFailureChannelIds] = failureChannelIds(notificationTargets);
+      const notifyOnFailureChannelId = firstFailureChannelId
         ?? asString(automation.notifyOnFailureChannelId);
 
       const targetConfig = isPlainRecord(automation.conditions)
@@ -295,6 +159,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         ? automation.actions.map(normalizeActionForForm)
         : [{ type: 'run_script' as const }];
 
+      // A stored schedule without a zone runs in UTC (`normalizeAutomationTrigger`).
+      const timezone = triggerType === 'schedule' ? asString(trigger.timezone) || 'UTC' : undefined;
+
       setDefaultValues({
         // orgId NULL = partner-wide (#2133). Only an explicit null counts: a
         // payload without the field is treated as org-owned.
@@ -303,6 +170,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         description: asString(automation.description),
         triggerType,
         cronExpression: asString(trigger.cronExpression) ?? asString(trigger.cron),
+        scheduleTimezone: timezone,
         eventType: asString(trigger.eventType) ?? asString(trigger.event),
         // #6367 W05c2: round-trip the stored filter untouched. Absent stays
         // absent so an automation with no filter never gains an empty `{}`.
@@ -312,16 +180,25 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         targetConfig,
         actions: formActions,
         onFailure: (asString(automation.onFailure) ?? 'stop') as AutomationFormValues['onFailure'],
-        notifyOnFailureChannelId
+        notifyOnFailureChannelId,
+        otherFailureChannelIds
       });
 
       setWebhookUrl(asString(trigger.webhookUrl));
+      setStoredFailureTargets(notificationTargets);
+      setStoredTimezone(timezone);
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('automationEditPage.errors.generic'));
     } finally {
       setLoading(false);
     }
   }, [automationId, isNew, stableT]);
+
+  // The automation's own organization decides which channels it may name: a list
+  // of the organization that is open would call its channels unknown.
+  const loadOwnerChannels = useCallback(() => loadChannels(storedOwnerOrgId), [storedOwnerOrgId]);
+  const channels = useListLoad(loadOwnerChannels, !loading);
+  const channelsLoaded = channels.status === 'success' && !channels.truncated;
 
   const fetchSites = useCallback(async () => {
     try {
@@ -375,19 +252,20 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     fetchSoftwareCatalog();
   }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchSoftwareCatalog]);
 
+  // Only a schedule made here takes the zone of the browser; a stored one keeps its own.
+  const scheduleTimezone = storedTimezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+
   const handleSubmit = async (values: AutomationFormValues) => {
     setSaving(true);
     setError(undefined);
 
     try {
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-
       const trigger =
         values.triggerType === 'schedule'
           ? {
               type: 'schedule',
               cronExpression: values.cronExpression,
-              timezone
+              timezone: values.scheduleTimezone ?? scheduleTimezone
             }
           : values.triggerType === 'event'
             ? {
@@ -402,11 +280,19 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
             : values.triggerType === 'webhook'
               ? {
                   type: 'webhook',
-                  secret: values.webhookSecret?.trim() || undefined
+                  secret: values.webhookSecret?.trim() || undefined,
+                  ...(webhookUrl ? { webhookUrl } : {})
                 }
               : {
                   type: 'manual'
                 };
+
+      // A job that did not notify before and still does not keeps what it has
+      // stored, unless a channel is gone: the server refuses a job naming one.
+      const keepsUnusedTargets = values.onFailure !== 'notify'
+        && defaultValues?.onFailure !== 'notify'
+        && failureChannelIds(storedFailureTargets)
+          .every((id) => !channelsLoaded || channels.data.some((channel) => channel.id === id));
 
       const payload = {
         name: values.name,
@@ -415,9 +301,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         conditions: values.targetConfig ?? values.conditions,
         actions: values.actions.map(buildActionPayload),
         onFailure: values.onFailure,
+        // null clears what is stored; a key left out would keep it.
         notificationTargets: values.onFailure === 'notify'
-          ? failureTargetsPayload(storedTargets.current, values.notifyOnFailureChannelId || undefined)
-          : undefined
+          ? buildFailureTargets(storedFailureTargets, values.notifyOnFailureChannelId, values.otherFailureChannelIds ?? []) ?? null
+          : keepsUnusedTargets ? undefined : null
       };
 
       if (isNew) {
@@ -598,6 +485,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           onCancel={handleCancel}
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
+          scheduleTimezone={scheduleTimezone}
           showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
@@ -606,7 +494,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           groups={groups}
           scripts={scripts}
           notificationChannels={channels.data}
-          channelsLoaded={channels.status === 'success' && !channels.truncated}
+          channelsLoaded={channelsLoaded}
           channelsNotice={
             <ListLoadNotice list={channels} failedText={t('automationForm.channels.loadFailed')} testId="automation-channels" />
           }

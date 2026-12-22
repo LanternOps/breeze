@@ -236,7 +236,7 @@ export default function ActionsEditor({
                             <UnlistedOption
                               value={channelField.value}
                               items={notificationChannels}
-                              label={channelsLoaded ? t('automationForm.channels.unknown', { id: channelField.value }) : undefined}
+                              label={channelsLoaded ? t('automationForm.failure.notify.unknownChannel', { id: channelField.value }) : undefined}
                             />
                             {notificationChannels.map((channel) => (
                               <option key={channel.id} value={channel.id}>

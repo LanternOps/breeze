@@ -48,6 +48,7 @@ import {
   resolveAutomationReferencesForOwner,
   withWebhookDefaults,
   type AutomationTargetDiagnostics,
+  type NotificationTargets,
 } from '../services/automationRuntime';
 import {
   validateAutomationTargetConditions,
@@ -1670,8 +1671,8 @@ async function handleUpdateAutomation(c: Context) {
       || data.notifyOnFailureChannelId !== undefined;
 
     if (notificationTargetsProvided) {
-      // Null, not undefined: the UPDATE leaves an undefined value out, so emptied
-      // targets would stay stored.
+      // An empty value clears the stored targets. It normalizes to `undefined`,
+      // which the update would skip, so it is written as null.
       updates.notificationTargets = normalizeNotificationTargets(
         normalizeIncomingNotificationTargets(data),
       ) ?? null;
@@ -1681,7 +1682,7 @@ async function handleUpdateAutomation(c: Context) {
       ? updates.actions as ReturnType<typeof normalizeAutomationActions>
       : normalizeAutomationActions(automation.actions);
     const effectiveNotificationTargets = notificationTargetsProvided
-      ? normalizeNotificationTargets(updates.notificationTargets)
+      ? (updates.notificationTargets as NotificationTargets | null) ?? undefined
       : normalizeNotificationTargets(automation.notificationTargets);
 
     // Judged on the actions this save keeps (see softwareDeployRefusal). A
