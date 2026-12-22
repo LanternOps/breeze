@@ -625,7 +625,8 @@
     "unmappedWorkloads": "Carichi di lavoro non associati",
     "unmappedWorkloadsSummary": "{{customers}} clienti non associati, {{devices}} carichi di lavoro",
     "workloadMappingHelp": "Associa ogni cliente del fornitore a un’organizzazione Breeze. I carichi di lavoro dei clienti non associati vengono conteggiati, ma mai archiviati.",
-    "deleteWorkloadsConfirm": "Eliminare \"{{name}}\"? I carichi di lavoro sincronizzati e la cronologia verranno rimossi da Breeze. Il prodotto di backup rimane invariato."
+    "deleteWorkloadsConfirm": "Eliminare \"{{name}}\"? I carichi di lavoro sincronizzati e la cronologia verranno rimossi da Breeze. Il prodotto di backup rimane invariato.",
+    "errorLoadCustomers": "Impossibile caricare i clienti di questa connessione"
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Impossibile caricare i contratti per questa organizzazione. Chiudi e riprova.",

@@ -116,6 +116,7 @@ Lab checks owed before the next tag:
 - **Google Workspace shows when its connection stopped working.** The page showed "Active" for every stored connection. It now shows **Needs attention** with the reason when the regular check of the connection failed. With all organizations selected, the page asks for an organization instead of offering a form that could not be saved. API: `GET /google/connection` also returns `lastProbeStatus`, `lastProbeError` and `lastProbeAt`.
 - **The Pax8 page lists every subscription.** It showed the first 100 and, with an organization selected, only that organization's. It now has a search, pages and a count over all subscriptions of the partner, and says when they could not be loaded. API: `GET /pax8/subscriptions` accepts `search` and `page` and returns `pagination`.
 - **Connection health says what it covers.** "All connections are healthy" now reads "No problems in the connections you can see".
+- **Backup providers: one failed customer list no longer hides the others.** Each connection shows its own customers, or its own error with **Retry**.
 
 ## Migrations
 

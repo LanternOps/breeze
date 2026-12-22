@@ -604,7 +604,8 @@
     "unmappedWorkloads": "Unmapped workloads",
     "unmappedWorkloadsSummary": "{{customers}} unmapped customers, {{devices}} workloads",
     "workloadMappingHelp": "Map each provider customer to a Breeze organization. Workloads under unmapped customers are counted but never stored.",
-    "deleteWorkloadsConfirm": "Delete \"{{name}}\"? Its synced workloads and history are removed from Breeze. The backup product itself is untouched."
+    "deleteWorkloadsConfirm": "Delete \"{{name}}\"? Its synced workloads and history are removed from Breeze. The backup product itself is untouched.",
+    "errorLoadCustomers": "The customers of this connection could not be loaded"
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Could not load contracts for this organization. Close and retry.",

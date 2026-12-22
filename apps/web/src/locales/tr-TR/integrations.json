@@ -625,7 +625,8 @@
     "unmappedWorkloads": "Eşlenmemiş iş yükleri",
     "unmappedWorkloadsSummary": "{{customers}} eşlenmemiş müşteri, {{devices}} iş yükü",
     "workloadMappingHelp": "Her sağlayıcı müşterisini bir Breeze kuruluşuyla eşleyin. Eşlenmemiş müşterilerin iş yükleri sayılır ancak saklanmaz.",
-    "deleteWorkloadsConfirm": "\"{{name}}\" silinsin mi? Eşitlenen iş yükleri ve geçmişi Breeze’den kaldırılır. Yedekleme ürününde değişiklik yapılmaz."
+    "deleteWorkloadsConfirm": "\"{{name}}\" silinsin mi? Eşitlenen iş yükleri ve geçmişi Breeze’den kaldırılır. Yedekleme ürününde değişiklik yapılmaz.",
+    "errorLoadCustomers": "Bu bağlantının müşterileri yüklenemedi"
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Bu kuruluş için sözleşmeler yüklenemedi. Kapatıp yeniden deneyin.",

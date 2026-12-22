@@ -625,7 +625,8 @@
     "unmappedWorkloads": "Cargas de trabajo sin asignar",
     "unmappedWorkloadsSummary": "{{customers}} clientes sin asignar, {{devices}} cargas de trabajo",
     "workloadMappingHelp": "Asigna cada cliente del proveedor a una organización de Breeze. Las cargas de trabajo de clientes sin asignar se cuentan, pero nunca se almacenan.",
-    "deleteWorkloadsConfirm": "¿Eliminar \"{{name}}\"? Sus cargas de trabajo sincronizadas y su historial se eliminarán de Breeze. El producto de respaldo no se modifica."
+    "deleteWorkloadsConfirm": "¿Eliminar \"{{name}}\"? Sus cargas de trabajo sincronizadas y su historial se eliminarán de Breeze. El producto de respaldo no se modifica.",
+    "errorLoadCustomers": "No se pudieron cargar los clientes de esta conexión"
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "No se pudieron cargar contratos para esta organización. Cierre y vuelva a intentarlo.",

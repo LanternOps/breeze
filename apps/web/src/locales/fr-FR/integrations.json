@@ -625,7 +625,8 @@
     "unmappedWorkloads": "Charges de travail non associées",
     "unmappedWorkloadsSummary": "{{customers}} clients non associés, {{devices}} charges de travail",
     "workloadMappingHelp": "Associez chaque client du fournisseur à une organisation Breeze. Les charges de travail des clients non associés sont comptabilisées, mais jamais stockées.",
-    "deleteWorkloadsConfirm": "Supprimer « {{name}} » ? Ses charges de travail synchronisées et son historique seront supprimés de Breeze. Le produit de sauvegarde reste inchangé."
+    "deleteWorkloadsConfirm": "Supprimer « {{name}} » ? Ses charges de travail synchronisées et son historique seront supprimés de Breeze. Le produit de sauvegarde reste inchangé.",
+    "errorLoadCustomers": "Les clients de cette connexion n’ont pas pu être chargés"
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Impossible de charger les contrats pour cette organisation. Fermer et réessayer.",

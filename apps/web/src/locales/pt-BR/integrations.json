@@ -625,7 +625,8 @@
     "unmappedWorkloads": "Cargas de trabalho não mapeadas",
     "unmappedWorkloadsSummary": "{{customers}} clientes não mapeados, {{devices}} cargas de trabalho",
     "workloadMappingHelp": "Mapeie cada cliente do provedor para uma organização do Breeze. As cargas de trabalho dos clientes não mapeados são contadas, mas nunca armazenadas.",
-    "deleteWorkloadsConfirm": "Excluir \"{{name}}\"? As cargas de trabalho sincronizadas e o histórico serão removidos do Breeze. O produto de backup permanece inalterado."
+    "deleteWorkloadsConfirm": "Excluir \"{{name}}\"? As cargas de trabalho sincronizadas e o histórico serão removidos do Breeze. O produto de backup permanece inalterado.",
+    "errorLoadCustomers": "Não foi possível carregar os clientes desta conexão"
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Não foi possível carregar contratos para esta organização. Feche e tente novamente.",
