@@ -5,10 +5,11 @@
  *
  * The first suite pins the statements against real Postgres; the second that
  * each check still opens its episode on the device its own resolution names,
- * whichever device is the most recently seen.
+ * whichever device is the most recently seen. The last suite (#14949): a check
+ * that fails in Postgres costs the organization only its own alert.
  */
 import './setup';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recorder = vi.hoisted(() => ({ recording: false, statements: [] as Array<{ query: string; params: unknown }> }));
 
@@ -29,6 +30,44 @@ vi.mock('postgres', async (importOriginal) => {
   return { ...actual, default: wrapped };
 });
 
+/** Checks whose choice of device, and devices whose evaluation, start with a statement Postgres refuses. */
+const refused = vi.hoisted(() => ({ choosing: new Set<string>(), evaluating: new Set<string>() }));
+const spies = vi.hoisted(() => ({ captureException: vi.fn(), published: [] as string[] }));
+
+vi.mock('../../services/monitors/networkCheckAlertDevice', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/monitors/networkCheckAlertDevice')>();
+  return {
+    ...actual,
+    resolveNetworkCheckAlertDeviceForMonitor: async (...args: Parameters<typeof actual.resolveNetworkCheckAlertDeviceForMonitor>) => {
+      if (refused.choosing.has(args[0].monitorId)) await db.execute(sql`SELECT 1 / 0`);
+      return actual.resolveNetworkCheckAlertDeviceForMonitor(...args);
+    },
+  };
+});
+vi.mock('../../services/alertSweepEligibility', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/alertSweepEligibility')>();
+  return {
+    ...actual,
+    isDeviceEligibleForAlertEvaluation: async (deviceId: string) => {
+      if (refused.evaluating.has(deviceId)) await db.execute(sql`SELECT 1 / 0`);
+      return actual.isDeviceEligibleForAlertEvaluation(deviceId);
+    },
+  };
+});
+vi.mock('../../services/sentry', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/sentry')>(), captureException: spies.captureException,
+}));
+vi.mock('../../services/eventBus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/eventBus')>();
+  return {
+    ...actual,
+    publishEvent: async (...args: Parameters<typeof actual.publishEvent>) => {
+      if (args[0] === 'alert.triggered') spies.published.push((args[2] as { alertId: string }).alertId);
+      return actual.publishEvent(...args);
+    },
+  };
+});
+
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
@@ -37,6 +76,7 @@ import { compileMonitorInTx } from '../../services/monitors/monitorCompiler';
 import { evaluateNetworkCheckAlertsForOrg } from '../../services/monitors/networkCheckAlertSweep';
 import { resolveNetworkCheckAlertDeviceForMonitor } from '../../services/monitors/networkCheckAlertDevice';
 import { alertDevice, alertPolicy, alertTenant, orgOwned, staticGroup, type PolicyOwner } from './alertEvaluationFixtures';
+import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
 import { FLEET_DEVICES, policyWinnerFleet, setOnline } from './policyWinnerFleet';
 import { sys } from './policySetFixtures';
 import { getTestDb, getTestRedis } from './setup';
@@ -73,19 +113,30 @@ async function failChecks(orgId: string, proberId: string): Promise<void> {
   `);
 }
 
-/** Policy and group statements of one organization's sweep. */
+/** Policy and group statements of one organization's sweep, and the savepoints it opens. */
 async function policyStatements(orgId: string) {
   recorder.statements = [];
   recorder.recording = true;
   try {
     const result = await sys(() => evaluateNetworkCheckAlertsForOrg(orgId));
-    return { result, policy: recorder.statements.filter(({ query }) => POLICY_OR_GROUP_TABLE.test(query)).length };
+    return {
+      result,
+      policy: recorder.statements.filter(({ query }) => POLICY_OR_GROUP_TABLE.test(query)).length,
+      savepoints: recorder.statements.filter(({ query }) => /^\s*savepoint /i.test(query)).length,
+    };
   } finally {
     recorder.recording = false;
   }
 }
 
-beforeEach(() => { recorder.recording = false; });
+beforeEach(() => {
+  recorder.recording = false;
+  refused.choosing.clear();
+  refused.evaluating.clear();
+  spies.captureException.mockClear();
+  spies.published.length = 0;
+});
+afterEach(clearStatementFaults);
 
 describe('policy and group statements of one network-check sweep (#14572)', () => {
   /** `checks` failing checks in an organization of `devices` devices, reaching all of them or only the least recently seen. */
@@ -104,25 +155,27 @@ describe('policy and group statements of one network-check sweep (#14572)', () =
         ? { level: 'organization', targetId: t.orgId }
         : { level: 'device_group', targetId: await staticGroup(t, [deviceIds.at(-1)!]) }],
     });
-    const { result, policy } = await policyStatements(t.orgId);
+    const { result, policy, savepoints } = await policyStatements(t.orgId);
     expect(result).toMatchObject({ checks, devicesEvaluated: 1, checksFailed: 0, devicesFailed: 0, checksWithoutDevice: 0 });
     expect(result.alertIds).toHaveLength(checks);
-    return policy;
+    return { policy, savepoints };
   }
 
-  // The device's hierarchy, its policy set and the monitor attachments.
+  // Reads: the device's hierarchy, its policy set and the monitor attachments.
+  // Savepoints (#14949): the choice and the evaluation of each check and the
+  // device, on top of what one alert opens itself.
   runDb('2 checks, 10 devices: the alert device is resolved once', async () => {
-    expect(await sweep(2, 10, 'organization')).toBe(3);
+    expect(await sweep(2, 10, 'organization')).toEqual({ policy: 3, savepoints: 9 });
   });
 
   runDb('1 check, 10 devices: the same', async () => {
-    expect(await sweep(1, 10, 'organization')).toBe(3);
+    expect(await sweep(1, 10, 'organization')).toEqual({ policy: 3, savepoints: 6 });
   });
 
   // The scan for a device the checks reach: hierarchy and policy set of each of
   // the ten, attachments of the one that has any. The second check adds none.
   runDb.each([[1], [2]])('%i check(s) that reach only the tenth device: each device is resolved once', async (checks) => {
-    expect(await sweep(checks, 10, 'last device')).toBe(21);
+    expect(await sweep(checks, 10, 'last device')).toEqual({ policy: 21, savepoints: 3 + 3 * checks });
   });
 });
 
@@ -187,5 +240,107 @@ describe('each check alerts on the device its own resolution names (#14572)', ()
     });
     await sys(() => evaluateNetworkCheckAlertsForOrg(t.orgId));
     expect(await episodeDevices()).toEqual([other]);
+  });
+});
+
+describe('one failing check costs only its own alert (#14949)', () => {
+  /** Three failing checks on the organization's only device. */
+  async function threeChecks() {
+    const t = await alertTenant();
+    const device = await alertDevice(t);
+    await setOnline([device]);
+    const monitors: string[] = [];
+    for (let i = 0; i < 3; i++) monitors.push(await networkCheckMonitor(orgOwned(t)));
+    await alertPolicy(orgOwned(t), {
+      monitors: { attach: monitors.map((monitorId) => ({ monitorId })) }, assignments: [{ level: 'organization', targetId: t.orgId }],
+    });
+    await failChecks(t.orgId, device);
+    return { t, device, monitors };
+  }
+
+  /** The sweep as the worker runs it, one transaction around it; a refused commit reads as `null`. */
+  async function sweepOf(orgId: string) {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const result = await sys(() => evaluateNetworkCheckAlertsForOrg(orgId)).catch(() => null);
+      const logged = log.mock.calls.filter(([line]) => /^\[(NetworkCheckSweep|AlertService)\]/.test(String(line))).length;
+      return { result, logged, reported: spies.captureException.mock.calls.length };
+    } finally {
+      log.mockRestore();
+    }
+  }
+
+  const stored = async (monitors: string[]) => {
+    const rows = Array.from(await getTestDb().execute<{ id: string; monitor_id: string }>(sql`SELECT id, monitor_id FROM alerts`));
+    return { ids: rows.map((r) => r.id), checks: monitors.flatMap((id, i) => rows.filter((r) => r.monitor_id === id).map(() => i + 1)) };
+  };
+
+  runDb('the alert of the second of three cannot be written: the first and the third are stored', async () => {
+    const { t, monitors } = await threeChecks();
+    await failWritesOn('alerts', { ops: 'INSERT', when: `NEW.monitor_id = '${monitors[1]}'` });
+    const { result, logged, reported } = await sweepOf(t.orgId);
+    expect((await stored(monitors)).checks).toEqual([1, 3]);
+    expect(result).toMatchObject({ checks: 3, checksFailed: 1, devicesFailed: 0, devicesEvaluated: 1 });
+    expect(result!.alertIds).toHaveLength(2);
+    expect({ logged, reported }).toEqual({ logged: 1, reported: 1 });
+    // The failure left nothing behind: the next sweep raises it.
+    await clearStatementFaults();
+    await sweepOf(t.orgId);
+    expect((await stored(monitors)).checks).toEqual([1, 2, 3]);
+  });
+
+  runDb('the device of the second of three cannot be chosen: the first and the third are stored', async () => {
+    const { t, monitors } = await threeChecks();
+    refused.choosing.add(monitors[1]!);
+    const { result, logged, reported } = await sweepOf(t.orgId);
+    expect((await stored(monitors)).checks).toEqual([1, 3]);
+    expect(result).toMatchObject({ checks: 3, checksFailed: 1, devicesFailed: 0, devicesEvaluated: 1 });
+    expect({ logged, reported }).toEqual({ logged: 1, reported: 1 });
+  });
+
+  runDb('one of two devices cannot be evaluated: the check on the other is stored', async () => {
+    const { t, device, monitors } = await threeChecks();
+    const other = await alertDevice(t);
+    await setOnline([other]);
+    // The third check follows the most recently seen device; the first two stay where they are.
+    await alertPolicy(orgOwned(t), {
+      monitors: { attach: monitors.slice(0, 2).map((monitorId) => ({ monitorId, enabled: false })) },
+      assignments: [{ level: 'device', targetId: other }],
+    });
+    refused.evaluating.add(device);
+    const { result, logged, reported } = await sweepOf(t.orgId);
+    expect((await stored(monitors)).checks).toEqual([3]);
+    expect(result).toMatchObject({ checks: 3, checksFailed: 0, devicesFailed: 1, devicesEvaluated: 1 });
+    expect({ logged, reported }).toEqual({ logged: 1, reported: 1 });
+  });
+
+  runDb('an alert undone after it was staged is never announced; the stored ones are, once', async () => {
+    const { t, monitors } = await threeChecks();
+    // Writing the alert succeeds and its announcement is registered; linking it to its episode then fails.
+    await failWritesOn('monitor_episodes', { ops: 'UPDATE', when: `NEW.monitor_id = '${monitors[1]}' AND NEW.alert_id IS NOT NULL` });
+    const { result } = await sweepOf(t.orgId);
+    const { ids, checks } = await stored(monitors);
+    expect(checks).toEqual([1, 3]);
+    expect([...result!.alertIds].sort()).toEqual([...ids].sort());
+    await vi.waitFor(() => expect([...spies.published].sort()).toEqual([...ids].sort()), { timeout: 5_000 });
+    await vi.waitFor(async () => {
+      const [row] = Array.from(await getTestDb().execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM alerts WHERE context ? '_subjectDispatch'`));
+      expect(row!.n).toBe(0);
+    }, { timeout: 5_000 });
+    expect(spies.published).toHaveLength(2);
+  });
+
+  runDb('a check that failed keeps the open episode on its previous device', async () => {
+    const { t, device, monitors } = await threeChecks();
+    await sweepOf(t.orgId);
+    const next = await alertDevice(t);
+    await setOnline([next]);
+    await failWritesOn('alerts', { ops: 'INSERT', when: `NEW.monitor_id = '${monitors[1]}'` });
+    await sweepOf(t.orgId);
+    const open = Array.from(await getTestDb().execute<{ monitor_id: string; device_id: string }>(sql`
+      SELECT monitor_id, device_id FROM monitor_device_state WHERE current_episode_id IS NOT NULL
+    `));
+    expect(monitors.map((id) => open.filter((r) => r.monitor_id === id).map((r) => (r.device_id === device ? 'previous' : 'next'))))
+      .toEqual([['next'], ['previous'], ['next']]);
   });
 });

@@ -1304,7 +1304,11 @@ export async function getApplicableRules(deviceId: string, policies?: AlertEvalu
  */
 type DeviceEvaluationMode =
   | { kind: 'device_sweep' }
-  | { kind: 'network_check'; monitorIds: ReadonlySet<string>; policies?: AlertEvaluationPolicies }
+  | {
+    kind: 'network_check'; monitorIds: ReadonlySet<string>; policies?: AlertEvaluationPolicies;
+    /** Filled with the checks whose rule failed (each already reported). */
+    failedMonitorIds: Set<string>;
+  }
   | { kind: 'disk_runway' };
 
 /**
@@ -1350,14 +1354,20 @@ export async function evaluateDeviceAlerts(deviceId: string): Promise<string[]> 
  *
  * `policies` is what the sweep read to choose this device (#14572); the
  * evaluation acts on it instead of reading the device's policy again.
+ *
+ * The sweep holds one transaction for the whole organization, so each check
+ * runs in its own savepoint (#14949): one that fails is reported, rolled back
+ * alone and named in `failedMonitorIds`, because it was NOT evaluated.
  */
 export async function evaluateNetworkCheckAlertsForDevice(
   deviceId: string,
   monitorIds: ReadonlySet<string>,
   policies?: AlertEvaluationPolicies,
-): Promise<string[]> {
-  if (monitorIds.size === 0) return [];
-  return evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds, policies });
+): Promise<{ alertIds: string[]; failedMonitorIds: ReadonlySet<string> }> {
+  const failedMonitorIds = new Set<string>();
+  if (monitorIds.size === 0) return { alertIds: [], failedMonitorIds };
+  const alertIds = await evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds, policies, failedMonitorIds });
+  return { alertIds, failedMonitorIds };
 }
 
 /**
@@ -1390,7 +1400,8 @@ export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today:
  *
  * Called INSIDE a context (the network_check sweep, integration tests), every
  * `withSystemDbAccessContext` below joins the caller's transaction, so those
- * callers keep their single-transaction behaviour.
+ * callers keep their single-transaction behaviour. The network_check sweep's
+ * rules are the exception: each is a savepoint in it (#14949).
  *
  * What depends on a transaction boundary, and where it now falls:
  *   - The subject branch's savepoint and `pg_advisory_xact_lock` sit inside the
@@ -1544,17 +1555,18 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // itself raises (a SQL error poisons the transaction, so its COMMIT
     // throws) costs only this rule, never the rest of the device's rules.
     try {
-      const ruleAlertIds = await withSystemDbAccessContext(
-        () => evaluateRuleForDevice({
-          applicable, deviceId, device, suppressAlerts, evaluatedMonitorIds,
-          closedCursor: isEvidenceRule ? { entry: closedCursors.get(rule.id) } : undefined,
-        }),
-        'alertEvaluation.rule',
-      );
+      const evaluateRule = () => evaluateRuleForDevice({
+        applicable, deviceId, device, suppressAlerts, evaluatedMonitorIds,
+        closedCursor: isEvidenceRule ? { entry: closedCursors.get(rule.id) } : undefined,
+      });
+      const ruleAlertIds = mode.kind === 'network_check' && hasDbAccessContext()
+        ? await withDbTransaction(evaluateRule)
+        : await withSystemDbAccessContext(evaluateRule, 'alertEvaluation.rule');
       createdAlerts.push(...ruleAlertIds);
     } catch (error) {
       ruleFailures++;
       firstRuleError ??= error;
+      if (mode.kind === 'network_check' && rule.managedByMonitorId) mode.failedMonitorIds.add(rule.managedByMonitorId);
       console.error(`[AlertService] Error evaluating rule ${rule.id} for device ${deviceId}:`, error);
       // Also the only guard around the hardware subject transaction (W03):
       // report it, or a recurring failure silently stops hardware alerts.

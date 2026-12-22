@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
-import { db, withDbTransactionIfHeld } from '../../db';
+import { db, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import { monitorDeviceState, networkMonitors, organizations } from '../../db/schema';
 import { evaluateNetworkCheckAlertsForDevice } from '../alertService';
 import { detachMonitorFromDevice } from './episodeService';
@@ -42,8 +42,13 @@ import { alertEligibleOrgCondition, isAlertEligibleOrg } from '../alertSweepElig
  * handler all use that one resolution. Nothing is kept for the next tick or
  * shared with another org.
  *
- * Runs under the same system DB context the alert worker already uses for
- * `evaluate-device`; nothing here escalates further.
+ * Runs in ONE system transaction per org, held by the alert worker; nothing
+ * here escalates further. Everything whose failure is caught below runs in a
+ * savepoint with the catch outside it (#14949), or one failed statement would
+ * refuse the whole org's commit: one savepoint per check for the choice of its
+ * device, one per device, and one per check inside the evaluation. An alert
+ * undone by a savepoint is never announced: its event is staged on its own row
+ * and published from that row after the commit.
  */
 
 /**
@@ -109,7 +114,7 @@ export interface NetworkCheckOrgSweepResult {
   devicesEvaluated: number;
   /** Checks with no eligible alert device in the org (nothing to attach an alert to). */
   checksWithoutDevice: number;
-  /** Checks whose alert-device resolution threw; reported, skipped this tick. */
+  /** Checks whose alert-device resolution or evaluation failed; reported, skipped this tick. */
   checksFailed: number;
   /** Alert devices whose evaluation threw; their checks are not detach-swept this tick. */
   devicesFailed: number;
@@ -178,10 +183,10 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
     const monitorId = check.monitorId as string;
     let deviceId: string | null;
     try {
-      deviceId = await resolveNetworkCheckAlertDeviceForMonitor(
+      deviceId = await withDbTransaction(() => resolveNetworkCheckAlertDeviceForMonitor(
         { orgId, assetId: check.assetId, monitorId },
         async (id) => (await readDevice(id)).resolution,
-      );
+      ));
     } catch (error) {
       // One check's resolution failure must not cost the org's other checks
       // their evaluation this tick.
@@ -209,20 +214,23 @@ export async function evaluateNetworkCheckAlertsForOrg(orgId: string): Promise<N
   }
 
   // Monitors whose alert device was actually evaluated this tick. Only these
-  // take part in the stale-episode detach below: a device whose evaluation
-  // threw never opened/refreshed its episode, so closing the OLD device's
+  // take part in the stale-episode detach below: a check whose evaluation
+  // failed never opened/refreshed its episode, so closing the OLD device's
   // episode for it would turn "not evaluated" into "resolved".
   const evaluatedMonitorIds = new Set<string>();
   for (const [deviceId, monitorIds] of monitorsByDevice) {
     try {
-      const { policies } = await readDevice(deviceId);
-      const created = await runWithNetworkCheckAlertDevices(
-        { orgId, byMonitor: alertDeviceByMonitor },
-        () => evaluateNetworkCheckAlertsForDevice(deviceId, monitorIds, policies),
-      );
+      const { alertIds, failedMonitorIds } = await withDbTransaction(async () => {
+        const { policies } = await readDevice(deviceId);
+        return runWithNetworkCheckAlertDevices(
+          { orgId, byMonitor: alertDeviceByMonitor },
+          () => evaluateNetworkCheckAlertsForDevice(deviceId, monitorIds, policies),
+        );
+      });
       result.devicesEvaluated++;
-      result.alertIds.push(...created);
-      for (const id of monitorIds) evaluatedMonitorIds.add(id);
+      result.checksFailed += failedMonitorIds.size;
+      result.alertIds.push(...alertIds);
+      for (const id of monitorIds) if (!failedMonitorIds.has(id)) evaluatedMonitorIds.add(id);
     } catch (error) {
       // One device's failure must not cost the org's other checks their alert.
       result.devicesFailed++;

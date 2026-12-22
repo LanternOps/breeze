@@ -103,10 +103,13 @@ const policiesOf = (deviceId: string) => ({
   policySet: { deviceId }, monitorResolution: { kind: 'resolved', monitors: [], of: deviceId },
 });
 
+/** What the evaluation of one device reports: the alerts it raised, no check failed. */
+const evaluated = (...alertIds: string[]) => ({ alertIds, failedMonitorIds: new Set<string>() });
+
 beforeEach(() => {
   selectResults.length = 0;
   vi.clearAllMocks();
-  evaluateForDeviceMock.mockResolvedValue([]);
+  evaluateForDeviceMock.mockResolvedValue(evaluated());
   runWithAlertDevicesMock.mockImplementation((_chosen: unknown, fn: () => unknown) => fn());
   loadPoliciesMock.mockImplementation(async (deviceId: string) => ({ policySet: { deviceId } }));
   resolveMonitorsMock.mockImplementation(async (deviceId: string) => ({ kind: 'resolved', monitors: [], of: deviceId }));
@@ -145,7 +148,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     // The resolver picks device-b; device-a and device-c are online too but
     // are never evaluated for this check.
     resolveAlertDeviceMock.mockResolvedValue('device-b');
-    evaluateForDeviceMock.mockResolvedValue(['alert-1']);
+    evaluateForDeviceMock.mockResolvedValue(evaluated('alert-1'));
 
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
 
@@ -201,7 +204,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     pushOrgAndChecks([{ id: 'nm-1', assetId: null, monitorId: 'mon-1' }]);
     selectResults.push([]);
     resolveAlertDeviceMock.mockResolvedValue('device-offline');
-    evaluateForDeviceMock.mockResolvedValue(['alert-1']);
+    evaluateForDeviceMock.mockResolvedValue(evaluated('alert-1'));
 
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
 
@@ -321,7 +324,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     resolveAlertDeviceMock
       .mockRejectedValueOnce(new Error('resolver boom'))
       .mockResolvedValueOnce('device-b');
-    evaluateForDeviceMock.mockResolvedValue(['alert-2']);
+    evaluateForDeviceMock.mockResolvedValue(evaluated('alert-2'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);
@@ -350,7 +353,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
       assetId ? 'device-linked' : 'device-b');
     evaluateForDeviceMock.mockImplementation(async (deviceId: string) => {
       if (deviceId === 'device-b') throw new Error('boom');
-      return [];
+      return evaluated();
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -365,6 +368,24 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     expect(result.staleEpisodesDetached).toBe(1);
   });
 
+  it('a check that failed on its device is counted, and not detached from its previous device (#14949)', async () => {
+    pushOrgAndChecks([
+      { id: 'nm-1', assetId: null, monitorId: 'mon-1' },
+      { id: 'nm-2', assetId: null, monitorId: 'mon-2' },
+    ]);
+    selectResults.push([
+      { monitorId: 'mon-1', deviceId: 'device-old' },
+      { monitorId: 'mon-2', deviceId: 'device-old' },
+    ]);
+    resolveAlertDeviceMock.mockResolvedValue('device-b');
+    evaluateForDeviceMock.mockResolvedValue({ alertIds: ['alert-1'], failedMonitorIds: new Set(['mon-2']) });
+
+    const result = await evaluateNetworkCheckAlertsForOrg(ORG);
+
+    expect(result).toMatchObject({ devicesEvaluated: 1, devicesFailed: 0, checksFailed: 1, alertIds: ['alert-1'] });
+    expect(detachMock.mock.calls).toEqual([['mon-1', 'device-old']]);
+  });
+
   it('one device\'s failure does not cost the org\'s other checks their evaluation', async () => {
     pushOrgAndChecks([
       { id: 'nm-1', assetId: null, monitorId: 'mon-1' },
@@ -375,7 +396,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
       assetId ? 'device-linked' : 'device-b');
     evaluateForDeviceMock
       .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce(['alert-3']);
+      .mockResolvedValueOnce(evaluated('alert-3'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const result = await evaluateNetworkCheckAlertsForOrg(ORG);

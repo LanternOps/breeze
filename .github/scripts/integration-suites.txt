@@ -276,6 +276,7 @@ suite network sources apps/api/src/jobs/alertWorker.ts
 suite network sources apps/api/src/routes/devices/network.ts
 suite network sources apps/api/src/services/alertConditions/handlers/networkCheck.ts
 suite network sources apps/api/src/services/alertService.ts
+suite network sources apps/api/src/services/alertSweepEligibility.ts
 suite network sources apps/api/src/services/orgMerge.ts
 suite network sources apps/api/src/services/partnerTrust.commands.ts
 suite network sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
