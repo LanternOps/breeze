@@ -141,6 +141,41 @@ describe('brokered write cleanup job', () => {
     expect(schedulePublish).toHaveBeenCalledTimes(1);
   });
 
+  runDb('a publish-only run leaves a snapshot sealing while a completion or a delete is in flight', async () => {
+    const t = await seedWriteTenant();
+    const past = new Date(Date.now() - 1000);
+    const completing = await reservation(t, { state: 'sealing', sealedUntil: past, revoked: true });
+    await upload(t, completing, 'completing', 'u-completing');
+    const deleting = await reservation(t, { state: 'sealing', sealedUntil: past, revoked: true });
+    await getTestDb().execute(sql`UPDATE backup_storage_sessions SET deleting_since = now() WHERE id = ${deleting.sessionId}`);
+    const clear = await reservation(t, { state: 'sealing', sealedUntil: past, revoked: true });
+    const summary = await publishDueSnapshots({ now: () => new Date(), storage: storage() });
+    expect(summary.published).toBe(1);
+    expect((await reservationRow(clear.id))?.state).toBe('published');
+    expect((await reservationRow(completing.id))?.state).toBe('sealing');
+    expect((await reservationRow(deleting.id))?.state).toBe('sealing');
+  });
+
+  runDb('publishes or plans a reservation that falls due while the sweep runs', async () => {
+    const t = await seedWriteTenant();
+    const start = Date.now();
+    let calls = 0;
+    // Every read of the clock is 20 s later than the one before, with one
+    // reservation due between each two reads: too far apart to share a run.
+    const now = () => new Date(start + 20_000 * calls++);
+    const dueAt = Array.from({ length: 12 }, (_, i) => new Date(start + 20_000 * i + 5_000));
+    const ids = [];
+    for (const sealedUntil of dueAt) ids.push((await reservation(t, { state: 'sealing', sealedUntil, revoked: true })).id);
+    const schedulePublish = vi.fn(async (_at: Date, _now: Date) => undefined);
+    await runBackupWriteSessionJanitor({ now, storage: storage(), schedulePublish });
+    const planned = new Set(schedulePublish.mock.calls.map(([at]) => at.getTime()));
+    for (const [i, id] of ids.entries()) {
+      const published = (await reservationRow(id))?.state === 'published';
+      const runAfter = [...planned].some((at) => at > dueAt[i]!.getTime() && at <= dueAt[i]!.getTime() + 11_000);
+      expect(published || runAfter, `due ${i}`).toBe(true);
+    }
+  });
+
   runDb('still finishes the sweep when the publish run cannot be planned', async () => {
     const t = await seedWriteTenant();
     const now = new Date();
@@ -151,6 +186,8 @@ describe('brokered write cleanup job', () => {
     });
     expect((await reservationRow(due.id))?.state).toBe('published');
     expect(summary.failures).toBe(1);
+    // Rule 2 comes after planning.
+    expect(summary.sweptPrefixes).toBe(1);
   });
 
   runDb('sweeps stray uploads under a finished prefix once, sparing completed ones (rule 2)', async () => {

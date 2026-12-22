@@ -17,8 +17,8 @@
  *     to attestation verification (jobs/backupSnapshotAttestationWorker.ts)
  *     rather than waiting for that worker's next sweep. So that a snapshot
  *     does not also wait for the next 5-minute run, each run queues a
- *     publish-only run (this rule alone) for every reservation whose wait
- *     ends before the next one. Losing such a run costs nothing: the next
+ *     publish-only run (this rule alone) for every reservation already
+ *     sealing whose wait ends before the next one. Losing such a run costs nothing: the next
  *     5-minute run publishes the snapshot.
  *  4. A reserved id whose job has ended, whose issued URLs have all expired
  *     (plus the transfer margin), and with no recorded upload or delete still
@@ -285,8 +285,7 @@ async function abandonEndedReservations(deps: JanitorDeps, summary: JanitorSumma
 }
 
 /** Rule 3; the published snapshots are then handed to deps.onPublished. */
-async function publishSealed(deps: JanitorDeps, summary: JanitorSummary): Promise<void> {
-  const now = deps.now();
+async function publishSealed(deps: JanitorDeps, summary: JanitorSummary, now: Date): Promise<void> {
   const rows = await withSystemDbAccessContext(() =>
     db.execute(sql`
       UPDATE backup_snapshot_id_reservations r
@@ -329,10 +328,13 @@ export function publishRunAt(sealedUntil: Date): Date {
   return new Date((Math.floor((sealedUntil.getTime() + PUBLISH_MARGIN_MS) / PUBLISH_STEP_MS) + 1) * PUBLISH_STEP_MS);
 }
 
-/** Queues rule 3 for every reservation whose wait ends before the next 5-minute run. */
-async function planPublishRuns(deps: JanitorDeps): Promise<void> {
+/**
+ * Queues rule 3 for every reservation already sealing whose wait ends before
+ * the next 5-minute run. `now` is the time publishSealed used, so that no
+ * reservation falls between the two.
+ */
+async function planPublishRuns(deps: JanitorDeps, now: Date): Promise<void> {
   if (!deps.schedulePublish) return;
-  const now = deps.now();
   // Whole seconds keep the answer small; the margin in publishRunAt covers
   // the fraction this drops.
   const rows = await withSystemDbAccessContext(() =>
@@ -453,7 +455,7 @@ function emptySummary(): JanitorSummary {
 /** The publish-only run: rule 3 with every condition it has in the full run. */
 export async function publishDueSnapshots(deps: JanitorDeps = defaultDeps): Promise<JanitorSummary> {
   const summary = emptySummary();
-  await publishSealed(deps, summary);
+  await publishSealed(deps, summary, deps.now());
   return summary;
 }
 
@@ -462,9 +464,10 @@ export async function runBackupWriteSessionJanitor(deps: JanitorDeps = defaultDe
   await abortRecordedUploads(deps, summary);
   await settleStuckDeletes(deps, summary);
   await abandonEndedReservations(deps, summary);
-  await publishSealed(deps, summary);
+  const publishNow = deps.now();
+  await publishSealed(deps, summary, publishNow);
   try {
-    await planPublishRuns(deps);
+    await planPublishRuns(deps, publishNow);
   } catch (err) {
     // Those snapshots are published by the next 5-minute run instead.
     summary.failures += 1;
