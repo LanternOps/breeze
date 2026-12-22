@@ -170,7 +170,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           testId="workspace-error-banner"
           error={tab.errorAction === "continue_in_panel" ? t("aiConversationMove.chooseModelInPanel") : tab.error}
           retryTarget={activeRetryTarget({ error: tab.error, retryTarget: tab.retryTarget ?? null })}
-          busy={tab.isStreaming || tab.isLoading}
+          busy={tab.isStreaming || tab.isLoading || tab.restoreState === "loading"}
           onRetry={() => void retryLastTurn(tab.id)}
           onDismiss={() => clearError(tab.id)}
           dismissLabel={t("workspaceChatPanel.dismiss")}
@@ -258,7 +258,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           value={tab.composerDraft}
           onValueChange={(value) => setComposerDraft(tab.id, value)}
           onInterrupt={() => interruptResponse(tab.id)}
-          disabled={tab.isLoading || !!unread}
+          disabled={tab.isLoading || !!unread || tab.restoreState === "loading"}
           isStreaming={tab.isStreaming}
           isInterrupting={tab.isInterrupting}
           turnFailed={tab.error !== null}

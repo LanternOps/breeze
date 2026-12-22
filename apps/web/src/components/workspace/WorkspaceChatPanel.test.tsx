@@ -381,4 +381,10 @@ describe('a restored tab whose conversation was not read', () => {
     expect(messagesHarness.props!.messages).toHaveLength(1);
     expect(inputHarness.props!.disabled).toBe(false);
   });
+
+  it('takes no message while Retry reads, also with messages on screen', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ restoreState: 'loading', messages: [{ id: 'm', role: 'user', content: 'q' }] }) as any} />);
+    expect(messagesHarness.props!.messages).toHaveLength(1);
+    expect(inputHarness.props!.disabled).toBe(true);
+  });
 });

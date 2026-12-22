@@ -198,6 +198,33 @@ describe('restores that overlap', () => {
     expect(tabOf('a')?.messages).toHaveLength(1);
   });
 
+  it('sends nothing while Retry reads: the late answer would replace the message', async () => {
+    let answer = (_: Response) => {};
+    const held = { id: 'm0', role: 'user' as const, content: 'held', createdAt: new Date() };
+    useWorkspaceStore.setState({
+      tabs: [tab({
+        id: 'a', sessionId: 'sa', restoreState: 'failed', messages: [held], error: 'send failed', composerDraft: 'again',
+        retryTarget: { mode: 'resend', content: 'again', error: 'send failed', sessionId: 'sa' } as TabState['retryTarget'],
+      })],
+      activeTabId: 'a',
+    });
+    on('/ai/sessions/sa', () => new Promise<Response>((resolve) => { answer = resolve; }) as never);
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    on('/ai/sessions/sa/messages', () => sse(''));
+    const retried = useWorkspaceStore.getState().retryRestoreTab('a');
+    await useWorkspaceStore.getState().sendMessage('a', 'typed meanwhile');
+    await useWorkspaceStore.getState().retryLastTurn('a');
+    expect(callsTo('/ai/sessions/sa/messages')).toHaveLength(0);
+    // The text of the failed send stays in the composer.
+    expect(tabOf('a')).toMatchObject({ messages: [held], composerDraft: 'again' });
+
+    answer(session('sa', {}, [message('m1')]));
+    await retried;
+    await flush();
+    await useWorkspaceStore.getState().sendMessage('a', 'typed after');
+    expect(callsTo('/ai/sessions/sa/messages')).toHaveLength(1);
+  });
+
   it('Retry waits while a reply is running', async () => {
     useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa', restoreState: 'failed', isStreaming: true })], activeTabId: 'a' });
     await useWorkspaceStore.getState().retryRestoreTab('a');

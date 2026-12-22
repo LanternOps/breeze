@@ -876,6 +876,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
 
           const tab = getTab(tabId);
           if (!tab || tab.isStreaming || tab.isLoading) return;
+          // A read of the conversation is on its way and would replace this message.
+          if (tab.restoreState === 'loading') return;
 
           // #9427 W3: a logout during any await below makes every later write
           // a no-op (including the finally) — nothing re-persists old tabs.
@@ -1151,7 +1153,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const target = tab?.retryTarget;
           // Only the failure the banner still shows, on the chat that failed,
           // with nothing running (a double click finds isStreaming set).
-          if (!tab || !target || target.error !== tab.error || tab.isStreaming || tab.isLoading) return;
+          if (!tab || !target || target.error !== tab.error || tab.isStreaming || tab.isLoading || tab.restoreState === 'loading') return;
           if (target.sessionId !== tab.sessionId) {
             updateTab(tabId, { retryTarget: null });
             return;
