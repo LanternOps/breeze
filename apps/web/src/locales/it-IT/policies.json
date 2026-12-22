@@ -1705,7 +1705,6 @@
       "deactivateAction": "Disattiva",
       "archiveAction": "Archivia",
       "restoreAction": "Ripristina",
-      "restoreHint": "Ripristina il criterio come Inattivo.",
       "deactivateConfirmTitle": "Disattivare questo criterio?",
       "deactivateConfirmMessage": "Smette di applicare le sue impostazioni ai dispositivi che ha come destinazione diretta. Puoi riattivarlo in seguito.",
       "deactivateImpactDirect": "Ha come destinazione diretta {{devices}}: smettono di ricevere le sue impostazioni.",
@@ -2795,5 +2794,10 @@
       "replacesWaiting_one": "Su {{count}} dispositivo una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende.",
       "replacesWaiting_other": "Su {{count}} dispositivi una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende."
     }
+  },
+  "policyRecord": {
+    "object": "criterio di configurazione",
+    "changingState": "È in corso la modifica dello stato del criterio.",
+    "unsavedKept": "Le modifiche non salvate vengono mantenute."
   }
 }
