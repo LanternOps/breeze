@@ -36,6 +36,8 @@ type RawAlert = {
   resolvedAt?: string;
   resolvedBy?: string;
   resolvedByName?: string | null;
+  resolutionNote?: string | null;
+  resolutionReason?: string | null;
 };
 
 const baseAlert: RawAlert = {
@@ -122,6 +124,28 @@ describe('AlertDetailPage — acknowledged/resolved actor (#3966)', () => {
 
     await screen.findByText(/Dana Tech/);
     await waitFor(() => expect(container.textContent).not.toContain(RESOLVE_USER_ID));
+  });
+});
+
+describe('AlertDetailPage — resolution reason (#13577)', () => {
+  const resolved = { ...baseAlert, status: 'resolved', resolvedAt: '2026-08-24T18:00:00Z' };
+
+  it('shows "Automatically" and a readable reason for a monitor-detached resolve', async () => {
+    renderPage({ ...resolved, resolutionReason: 'source_retired', resolutionNote: 'Resolved automatically: raw text' });
+    const info = await screen.findByTestId('alert-resolution-info');
+    expect(info.textContent).toContain('Automatically');
+    expect(info.textContent).toContain('monitor no longer applies');
+  });
+
+  it('shows the person and their note, not "Automatically", for a manual resolve', async () => {
+    const { container } = renderPage({
+      ...resolved, resolvedBy: RESOLVE_USER_ID, resolvedByName: 'Dana Tech',
+      resolutionReason: 'manual', resolutionNote: 'Replaced the disk',
+    });
+    const info = await screen.findByTestId('alert-resolution-info');
+    expect(info.textContent).toBe('Replaced the disk');
+    expect(container.textContent).toContain('Dana Tech');
+    expect(container.textContent).not.toContain('Automatically');
   });
 });
 

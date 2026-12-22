@@ -23,7 +23,7 @@ vi.mock('../services/redis', () => ({
 }));
 
 vi.mock('../jobs/networkBaselineWorker', () => ({
-  enqueueBaselineScan: vi.fn().mockResolvedValue('job-123'),
+  runManualBaselineScan: vi.fn().mockResolvedValue({ queued: true, discoveryJobId: 'discovery-123' }),
 }));
 
 // These suites cover route/tool behaviour, not the authority
@@ -118,6 +118,8 @@ import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { isRedisAvailable } from '../services/redis';
 import { networkBaselineRoutes } from './networkBaselines';
+import { runManualBaselineScan } from '../jobs/networkBaselineWorker';
+import { writeRouteAudit } from '../services/auditEvents';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -466,7 +468,16 @@ describe('networkBaseline routes', () => {
       const body = await res.json();
       expect(body.success).toBe(true);
       expect(body.baselineId).toBe(BASELINE_ID);
-      expect(body.queueJobId).toBe('job-123');
+      // The request dispatches the scan itself (it writes the discovery job);
+      // no manual-trigger payload is queued for a worker to trust.
+      expect(runManualBaselineScan).toHaveBeenCalledWith(BASELINE_ID);
+      expect(body.discoveryJobId).toBe('discovery-123');
+      expect(body.queueJobId).toBe('discovery-123');
+      // The audit entry keeps the key earlier entries used, beside the new one.
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'network.baseline.scan.trigger',
+        details: { discoveryJobId: 'discovery-123', queueJobId: 'discovery-123' },
+      }));
     });
 
     it('should return 404 when baseline not found', async () => {

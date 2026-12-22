@@ -12,6 +12,7 @@ export const ticketSlaPushScopeEnum = pgEnum('ticket_sla_push_scope', ['off', 'o
 export const ticketPushPreferences = pgTable('ticket_push_preferences', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
   assignedEnabled: boolean('assigned_enabled').notNull().default(true),
+  repliesEnabled: boolean('replies_enabled').notNull().default(true),
   slaScope: ticketSlaPushScopeEnum('sla_scope').notNull().default('owned'),
   /** Pushover user key for ticket-assignment pushes, sealed (services/ticketPushover.ts). */
   pushoverUserKeyEncrypted: text('pushover_user_key_encrypted'),

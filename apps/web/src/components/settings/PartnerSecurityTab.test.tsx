@@ -39,6 +39,22 @@ describe('PartnerSecurityTab session timeout (#6111)', () => {
   });
 });
 
+describe('PartnerSecurityTab IdP device-move policy', () => {
+  it('defaults off and emits an explicit opt-in while preserving sibling settings', () => {
+    const onChange = vi.fn();
+    const { getByTestId, rerender } = render(
+      <PartnerSecurityTab data={{ requireMfa: true }} onChange={onChange} />,
+    );
+    const toggle = getByTestId('partner-security-idp-step-up');
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenLastCalledWith({ requireMfa: true, allowIdpStepUp: true });
+    rerender(<PartnerSecurityTab data={{ requireMfa: true, allowIdpStepUp: true }} onChange={onChange} />);
+    fireEvent.click(getByTestId('partner-security-idp-step-up'));
+    expect(onChange).toHaveBeenLastCalledWith({ requireMfa: true, allowIdpStepUp: false });
+  });
+});
+
 describe('PartnerSecurityTab limit errors (#10081)', () => {
   it('a limit with no ceiling says "or more"; a valid or unset limit shows nothing', () => {
     const { getByTestId, queryByTestId } = render(<PartnerSecurityTab data={{ maxSessions: 0, minLength: 12 }} onChange={vi.fn()} />);

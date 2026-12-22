@@ -1,6 +1,6 @@
 /**
  * The legacy `portal_users` Entra objects, as they stood before
- * 2027-01-28-220000-portal-users-drop-entra-columns.sql removed them (portal
+ * 2027-02-28-120000-portal-users-drop-entra-columns.sql removed them (portal
  * registration W10 #11387, PR-B): the two columns, their partial unique index
  * (2026-06-12-b-client-ai-foundation.sql) and the W2 browser_access fill
  * trigger + function (2027-01-22-230200-portal-account-foundations.sql).

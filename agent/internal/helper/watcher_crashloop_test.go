@@ -94,14 +94,19 @@ func fastWatcher(t *testing.T) {
 // waitWatcherDone waits for session "1"'s watcher to exit on its own.
 func waitWatcherDone(t *testing.T, mgr *Manager) {
 	t.Helper()
+	waitSessionWatcherDone(t, mgr, "1")
+}
+
+func waitSessionWatcherDone(t *testing.T, mgr *Manager, key string) {
+	t.Helper()
 	mgr.mu.Lock()
 	var w *watcher
-	if st := mgr.sessions["1"]; st != nil {
+	if st := mgr.sessions[key]; st != nil {
 		w = st.watcher
 	}
 	mgr.mu.Unlock()
 	if w == nil {
-		t.Fatal("no watcher for session 1")
+		t.Fatal("no watcher for session " + key)
 	}
 	select {
 	case <-w.done:

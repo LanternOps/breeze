@@ -41,6 +41,7 @@ import {
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { deviceCommandsInCurrentOrg } from './commandOrgScope';
 import { checkDeviceRemoteToolsPolicy, REMOTE_TOOLS_DISABLED_BY_POLICY } from '../../services/aiRemoteToolsPolicy';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 
 /**
  * List/run dispatch to the device, the same class as /system-tools,
@@ -104,6 +105,7 @@ filesystemSystemCleanupRoutes.post(
     if (!queued.ok) {
       if (queued.status === 409) return agentUpdateRequired(c);
       if (queued.status === 403) return c.json({ success: false, error: queued.error, code: REMOTE_TOOLS_DISABLED_BY_POLICY }, 403);
+      if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
       // 500 rather than 502: Cloudflare replaces an origin 502 body with its
       // own page, which would blank the reason on hosted deployments.
       return c.json({ success: false, error: queued.error, code: ERROR_CODES.AGENT_EXECUTION_FAILED }, 500);
@@ -215,6 +217,8 @@ filesystemSystemCleanupRoutes.post(
       }
       if (started.status === 409) return agentUpdateRequired(c);
       if (started.status === 403) return c.json({ success: false, error: started.error, code: REMOTE_TOOLS_DISABLED_BY_POLICY }, 403);
+      // The run row was already marked failed by startSystemCleanupRun.
+      if (isTenantInactiveRefusal(started)) return tenantInactiveRefusalResponse(c);
       return c.json({ success: false, error: started.error, code: ERROR_CODES.AGENT_EXECUTION_FAILED }, started.status === 400 ? 400 : 500);
     }
 

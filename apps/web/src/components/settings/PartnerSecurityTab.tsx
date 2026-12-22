@@ -201,6 +201,27 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
           </div>
           <InheritanceLine fieldId="security.requireMfa" />
         </div>
+
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label htmlFor="partner-security-idp-step-up" className="flex items-center gap-3">
+              <input
+                id="partner-security-idp-step-up"
+                data-testid="partner-security-idp-step-up"
+                type="checkbox"
+                checked={data.allowIdpStepUp ?? false}
+                onChange={e => set({ allowIdpStepUp: e.target.checked })}
+                aria-describedby="partner-security-idp-step-up-help"
+                className="h-4 w-4 rounded border"
+              />
+              <span className="text-sm font-medium">{t('partnerSecurity.allowIdpStepUp')}</span>
+            </label>
+            <SettingBadge fieldId="security.allowIdpStepUp" />
+          </div>
+          <p id="partner-security-idp-step-up-help" className="text-xs text-muted-foreground">
+            {t('partnerSecurity.allowIdpStepUpHelp')}
+          </p>
+        </div>
       </div>
 
       <div className="space-y-2">

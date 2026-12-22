@@ -7,6 +7,7 @@ import {
 } from './api';
 import { hasPortalSessionCookie } from './session';
 import { isAccountDisabledResponse } from './accountStatus';
+import { ssrClientHeaders } from './ssrClient';
 export { PORTAL_SESSION_COOKIE_NAME, hasPortalSessionCookie } from './session';
 
 export const defaultBranding: BrandingConfig = {
@@ -33,6 +34,8 @@ export function publicServerApiConfig(request: Request): ApiRequestConfig {
     const value = request.headers.get(name);
     if (value) headers[name] = value;
   }
+  // The end client, so the API charges this call to it (lib/ssrClient.ts).
+  Object.assign(headers, ssrClientHeaders(request));
   return { headers, redirectOnUnauthorized: false };
 }
 
@@ -73,9 +76,16 @@ export async function loadPortalBranding(
  * instead of computing a landing path from defaulted branding as though this
  * were a generic outage.
  */
+export interface PortalBrandingStatus {
+  branding: BrandingConfig;
+  accountDisabled: boolean;
+  /** The authenticated branding call answered 401: the session cookie is not a live session. */
+  sessionRejected: boolean;
+}
+
 export function loadPortalBrandingWithStatus(
   request: Request
-): Promise<{ branding: BrandingConfig; accountDisabled: boolean }> {
+): Promise<PortalBrandingStatus> {
   const cached = brandingByRequest.get(request);
   if (cached) return cached;
   const pending = fetchPortalBrandingWithStatus(request);
@@ -94,21 +104,26 @@ export function loadPortalBrandingWithStatus(
  */
 const brandingByRequest = new WeakMap<
   Request,
-  Promise<{ branding: BrandingConfig; accountDisabled: boolean }>
+  Promise<PortalBrandingStatus>
 >();
 
 async function fetchPortalBrandingWithStatus(
   request: Request
-): Promise<{ branding: BrandingConfig; accountDisabled: boolean }> {
+): Promise<PortalBrandingStatus> {
   const config: ApiRequestConfig = {
     ...buildServerApiConfig(request),
     timeoutMs: BRANDING_FETCH_TIMEOUT_MS
   };
   const domain = brandingDomain(request);
-  let response = hasPortalSessionCookie(request)
+  const hasSessionCookie = hasPortalSessionCookie(request);
+  let response = hasSessionCookie
     ? await portalApi.getBranding(config)
     : await portalApi.getBrandingByDomain(domain, config);
 
+  // The API refused the session cookie itself (expired, revoked, or never a
+  // session). Kept so the middleware can stop a protected page before it
+  // makes its own API calls with the same cookie.
+  const sessionRejected = hasSessionCookie && !response.data && response.statusCode === 401;
   if (!response.data && response.statusCode === 401) {
     response = await portalApi.getBrandingByDomain(domain, config);
   }
@@ -126,7 +141,7 @@ async function fetchPortalBrandingWithStatus(
   if (!response.data && response.statusCode !== 404 && !accountDisabled) {
     console.error('[portal] branding load failed', { statusCode: response.statusCode, error: response.error });
   }
-  return { branding: { ...defaultBranding, ...(response.data ?? {}) }, accountDisabled };
+  return { branding: { ...defaultBranding, ...(response.data ?? {}) }, accountDisabled, sessionRejected };
 }
 
 /**

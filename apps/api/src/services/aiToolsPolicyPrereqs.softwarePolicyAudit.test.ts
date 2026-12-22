@@ -19,6 +19,8 @@ const { insertMock, updateMock, selectMock, recordPolicyAuditMock, writeAuditEve
   writeAuditEventMock: vi.fn(),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => ({ db: { insert: insertMock, update: updateMock, select: selectMock }, hasDbAccessContext: () => false }));
 // Cut middleware/auth's transitive pull on the full schema barrel (via the
 // MFA gate). The gate itself is covered by aiToolMfaGate.routeParity.contract.test.ts.
@@ -73,7 +75,8 @@ function mockInsertReturns(row: unknown) {
 }
 
 function mockUpdate() {
-  const where = vi.fn(async () => undefined);
+  // The update is conditional and returns the row it wrote (#8959 W4a).
+  const where = vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'written' }] }));
   const set = vi.fn((_payload: Record<string, unknown>) => ({ where }));
   updateMock.mockReturnValue({ set });
   return { set, where };
@@ -81,7 +84,7 @@ function mockUpdate() {
 
 function mockSelectReturns(rows: unknown[]) {
   selectMock.mockReturnValue({
-    from: () => ({ where: () => ({ limit: async () => rows }) }),
+    from: () => ({ where: () => ({ limit: () => Object.assign(Promise.resolve(rows), { for: async () => rows }) }) }),
   });
 }
 

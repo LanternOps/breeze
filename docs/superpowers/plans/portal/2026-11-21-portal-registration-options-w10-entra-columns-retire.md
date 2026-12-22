@@ -71,7 +71,7 @@ PR-A and PR-B must not ship in the same release. G1 can only be met against v0.1
 - Schema: drop `entraOid` / `entraTenantId` from `portalUsers` and `.default('none')` from `browserAccess`. Red: tsc.
 
 **Task 2 — the final backfill (D3).**
-- Create `apps/api/migrations/2027-01-28-210000-portal-identity-final-backfill.sql`. It runs the W3 §4 insert, then `RAISE WARNING` counts for the left-over buckets (`mismatched`, `halfPopulated`, and a still-missing pair blocked by an identity key held elsewhere). Then it raises `RAISE EXCEPTION` for an unreserved complete pair (D8).
+- Create `apps/api/migrations/2027-01-30-140000-portal-identity-final-backfill.sql`. It runs the W3 §4 insert, then `RAISE WARNING` counts for the left-over buckets (`mismatched`, `halfPopulated`, and a still-missing pair blocked by an identity key held elsewhere). Then it raises `RAISE EXCEPTION` for an unreserved complete pair (D8).
 - Test `__tests__/integration/portalIdentityFinalBackfill.integration.test.ts` (rolled-back transaction, notices captured). It covers:
   - a never-backfilled pair is inserted `migrated`, and the identity lookup reaches the disabled original;
   - a pair whose `(issuer, subject)` is held elsewhere is skipped with a WARNING;
@@ -103,7 +103,7 @@ PR-A and PR-B must not ship in the same release. G1 can only be met against v0.1
 ### PR-B
 
 **Task 6 — drop.**
-- Create `apps/api/migrations/2027-01-28-220000-portal-users-drop-entra-columns.sql` (renamed at merge to sort last). It elects system scope. When the columns exist it reports the four buckets (`RAISE WARNING` with counts and up to 20 sample ids). Then it runs `DROP TRIGGER IF EXISTS` (trigger before function), `DROP FUNCTION IF EXISTS`, `DROP INDEX IF EXISTS portal_users_entra_identity_uniq` and `ALTER TABLE … DROP COLUMN IF EXISTS` ×2. A final `RAISE EXCEPTION` fires only if an object survived.
+- Create `apps/api/migrations/2027-02-28-120000-portal-users-drop-entra-columns.sql` (renamed at merge to sort last). It elects system scope. When the columns exist it reports the four buckets (`RAISE WARNING` with counts and up to 20 sample ids). Then it runs `DROP TRIGGER IF EXISTS` (trigger before function), `DROP FUNCTION IF EXISTS`, `DROP INDEX IF EXISTS portal_users_entra_identity_uniq` and `ALTER TABLE … DROP COLUMN IF EXISTS` ×2. A final `RAISE EXCEPTION` fires only if an object survived.
 - Test `portalEntraColumnsDrop.integration.test.ts` (rolled-back transaction; legacy objects restored by `fixtures/portalUsersLegacyEntraColumns.ts`). It covers:
   - counts reported;
   - a removed identity is never resurrected;

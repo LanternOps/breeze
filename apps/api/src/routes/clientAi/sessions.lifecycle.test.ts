@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
 const {
@@ -273,6 +273,17 @@ describe('GET /client-ai/sessions/:id', () => {
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0].content).toContain('[REDACTED:creditCard]');
   });
+
+  it("reports the org's current write policy so a resumed pane can honour it", async () => {
+    policyState.policy = { ...defaultClientAiPolicy(ORG_ID), enabled: true, writeApproval: 'ask' };
+    let res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
+    expect(res.status).toBe(200);
+    expect((await res.json()).writeApproval).toBe('ask');
+
+    policyState.policy = { ...defaultClientAiPolicy(ORG_ID), enabled: true, writeApproval: 'allow_auto' };
+    res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
+    expect((await res.json()).writeApproval).toBe('allow_auto');
+  });
 });
 
 describe('POST /client-ai/sessions/:id/close', () => {
@@ -352,5 +363,34 @@ describe('POST /client-ai/sessions/:id/flag (end-user flag)', () => {
       method: 'POST', headers: AUTHED,
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('on an API process that is not the AI slot (#13656 W4d)', () => {
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('refuses the add-in session routes after authentication, with the typed retryable answer', async () => {
+    for (const [method, path] of [['GET', `/client-ai/sessions/${SESSION_ID}/events`], ['POST', `/client-ai/sessions/${SESSION_ID}/messages`], ['POST', '/client-ai/sessions']]) {
+      const res = await buildApp().request(path!, { method, headers: AUTHED, ...(method === 'POST' ? { body: '{}' } : {}) });
+      expect({ path, status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
+        .toEqual({ path, status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
+    }
+    expect(dbSelectMock).not.toHaveBeenCalled();
+    expect(managerMock.tryTransitionToProcessing).not.toHaveBeenCalled();
+  });
+
+  it('answers an unauthenticated caller as main does', async () => {
+    const res = await buildApp().request('/client-ai/sessions', { method: 'POST' });
+    expect(res.status).toBe(401);
+  });
+
+  it('the AI slot serves them', async () => {
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-1');
+    const res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
+    expect(res.status).not.toBe(503);
   });
 });

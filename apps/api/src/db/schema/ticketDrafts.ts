@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { check, foreignKey, index, pgTable, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { check, foreignKey, index, pgTable, real, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import type { TicketReplyClass } from '@breeze/shared';
 import { organizations } from './orgs';
 import { tickets } from './portal';
 import { aiAgentRuns } from './aiAgents';
@@ -28,6 +29,11 @@ export type TicketDraftKind = (typeof ticketDraftKindEnum)[number];
 
 export const ticketDraftStateEnum = ['active', 'consumed', 'discarded', 'superseded'] as const;
 export type TicketDraftState = (typeof ticketDraftStateEnum)[number];
+
+// AI-run helpdesk loop W01 (#4176, W00 C4): how a draft ended. NULL = still
+// pending. `sent_edited` never counts as graduation evidence.
+export const ticketDraftOutcomeEnum = ['sent_unedited', 'sent_edited', 'discarded', 'superseded'] as const;
+export type TicketDraftOutcome = (typeof ticketDraftOutcomeEnum)[number];
 
 export const ticketDrafts = pgTable(
   'ticket_drafts',
@@ -63,13 +69,33 @@ export const ticketDrafts = pgTable(
      * =>` self-reference (not a plain `() =>` typed one) — same pattern as
      * aiAlertVerdicts.supersededBy / aiAgentSchedules.baselineScheduleId,
      * needed because `ticketDrafts` isn't assigned yet while this callback
-     * runs.
+     * runs. The FK is DEFERRABLE INITIALLY DEFERRED in SQL only (drizzle
+     * cannot express it): a supersede stamps the successor's id before that
+     * row is inserted (migrations/2027-02-05-100000-ticket-draft-outcomes.sql).
      */
     supersededBy: uuid('superseded_by').references((): AnyPgColumn => ticketDrafts.id, { onDelete: 'set null' }),
     /** Who consumed (posted) this draft. Required together with consumedAt whenever state = 'consumed' (ticket_drafts_consumed_chk). */
     consumedBy: uuid('consumed_by').references(() => users.id, { onDelete: 'set null' }),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    // W01 (#4176, migration 2027-02-05-100000-ticket-draft-outcomes.sql).
+    /** What a reply draft does (W00 C2). Reply drafts only; NULL on every row
+     *  written before W01, which keeps those rows out of acceptance rates. */
+    replyClass: text('reply_class').$type<TicketReplyClass>(),
+    /** How the draft ended, stamped in the same statement that changes
+     *  `state` (ticket_drafts_outcome_state_chk). NULL = pending. */
+    outcome: text('outcome').$type<TicketDraftOutcome>(),
+    /** The person who sent or discarded it. NULL for a supersede and for a
+     *  non-user actor. */
+    outcomeBy: uuid('outcome_by').references(() => users.id, { onDelete: 'set null' }),
+    /** NULL on backfilled discarded rows: that time was never recorded. */
+    outcomeAt: timestamp('outcome_at', { withTimezone: true }),
+    /** 0..1, `sent_edited` only (ticketDraftOutcome.ts). */
+    editSimilarity: real('edit_similarity'),
+    /** W07 (#4176, W00 C4): the technician's edited text for a review-mode
+     *  AI send. The release and the mobile approval detail digest-check
+     *  `editedBody ?? content`; `content` stays the AI's original text. */
+    editedBody: text('edited_body'),
   },
   (table) => ({
     // All three composite FKs below are also DEFERRABLE INITIALLY IMMEDIATE
@@ -98,6 +124,23 @@ export const ticketDrafts = pgTable(
       'ticket_drafts_consumed_chk',
       sql`${table.state} <> 'consumed' OR (${table.consumedBy} IS NOT NULL AND ${table.consumedAt} IS NOT NULL)`,
     ),
+    replyClassChk: check(
+      'ticket_drafts_reply_class_chk',
+      sql`${table.replyClass} IS NULL OR (${table.kind} = 'reply' AND ${table.replyClass} IN ('info_request', 'status_update', 'fix_confirmation', 'resolution_summary', 'other'))`,
+    ),
+    outcomeChk: check(
+      'ticket_drafts_outcome_chk',
+      sql`${table.outcome} IS NULL OR ${table.outcome} IN ('sent_unedited', 'sent_edited', 'discarded', 'superseded')`,
+    ),
+    outcomeStateChk: check(
+      'ticket_drafts_outcome_state_chk',
+      sql`${table.outcome} IS NULL OR (${table.outcome} IN ('sent_unedited', 'sent_edited') AND ${table.state} = 'consumed') OR (${table.outcome} = 'discarded' AND ${table.state} = 'discarded') OR (${table.outcome} = 'superseded' AND ${table.state} = 'superseded')`,
+    ),
+    outcomeAtChk: check('ticket_drafts_outcome_at_chk', sql`${table.outcomeAt} IS NULL OR ${table.outcome} IS NOT NULL`),
+    editSimilarityChk: check(
+      'ticket_drafts_edit_similarity_chk',
+      sql`${table.editSimilarity} IS NULL OR (${table.outcome} = 'sent_edited' AND ${table.editSimilarity} >= 0 AND ${table.editSimilarity} <= 1)`,
+    ),
     orgIdx: index('ticket_drafts_org_idx').on(table.orgId),
     ticketIdx: index('ticket_drafts_ticket_idx').on(table.ticketId),
     // Note: ticket_drafts_active_uq (WHERE state = 'active') is a PARTIAL
@@ -109,6 +152,9 @@ export const ticketDrafts = pgTable(
     // drafts_sent scan — neither existing index above covers consumed_at.
     orgConsumedIdx: index('ticket_drafts_org_consumed_idx').on(table.orgId, table.consumedAt)
       .where(sql`${table.consumedAt} IS NOT NULL`),
+    // W01 (#4176): the helpdesk impact roll-up's scan.
+    orgCreatedReplyIdx: index('ticket_drafts_org_created_reply_idx').on(table.orgId, table.createdAt)
+      .where(sql`${table.kind} = 'reply' AND ${table.replyClass} IS NOT NULL`),
   }),
 );
 

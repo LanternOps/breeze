@@ -13,3 +13,10 @@ func IsSessionDisconnected(_ string) bool {
 func GetConsoleSessionID() string {
 	return "1"
 }
+
+// SignInConsoleSessionID returns "" on non-Windows platforms: the sign-in
+// screen entry in list_sessions is a Windows console concept, and a session
+// with no user is never listed elsewhere.
+func SignInConsoleSessionID() string {
+	return ""
+}

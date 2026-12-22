@@ -118,10 +118,13 @@ export interface UseSiteCrudOptions {
   /** With no bound org, list every accessible site instead of nothing (the
    *  Sites page's fleet view, #9794). */
   fleet?: boolean;
+  /** Called after a create, edit or delete lands, so a page showing a site
+   *  count elsewhere can re-read it (#12294). */
+  onChanged?: () => void;
 }
 
 export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): UseSiteCrud {
-  const { onUnauthorized, t, fleet = false } = opts;
+  const { onUnauthorized, t, fleet = false, onChanged } = opts;
   const [sites, setSites] = useState<Site[]>([]);
   const [sitesLoading, setSitesLoading] = useState(false);
   const [sitesFailed, setSitesFailed] = useState(false);
@@ -297,6 +300,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
         });
 
         await refresh();
+        onChanged?.();
         close();
       } catch (err) {
         surfaceUnexpectedError(err);
@@ -304,7 +308,7 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
         setSiteSubmitting(false);
       }
     },
-    [writeOrgId, siteModalMode, selectedSite, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg],
+    [writeOrgId, siteModalMode, selectedSite, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged],
   );
 
   const confirmDelete = useCallback(async () => {
@@ -324,13 +328,14 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       });
 
       await refresh();
+      onChanged?.();
       close();
     } catch (err) {
       surfaceUnexpectedError(err);
     } finally {
       setSiteSubmitting(false);
     }
-  }, [selectedSite, writeOrgId, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg]);
+  }, [selectedSite, writeOrgId, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged]);
 
   const getSiteFormDefaults = useCallback(
     (site: Site): SiteFormDefaults => ({

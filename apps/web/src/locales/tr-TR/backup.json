@@ -1,8 +1,80 @@
 {
+  "seedJobs": {
+    "checkpointed": "Denetim noktası yüklendi",
+    "uploading": "Yükleniyor",
+    "seed_snapshot_dropped": "Denetim noktası atıldı.",
+    "seed_not_due": "İlk yedeklemeye devam etme zamanı henüz gelmedi.",
+    "seed_window_closed": "Yedekleme süresi sona erdi.",
+    "helper_downgraded": "Yüklü yedekleme yardımcısı sürümü aşamalı ilk yedeklemeyi desteklemiyor.",
+    "seed_result_missing": "Yedekleme yardımcısı ilk yedeklemeyle ilgili eksiksiz bir rapor göndermedi.",
+    "seed_result_mismatch": "İlk yedekleme sonucu bu işle eşleşmiyor.",
+    "base_unavailable": "Önceki yedek kullanılamıyor.",
+    "seed_empty_slice": "Bu çalıştırmada ilerleme olmadı.",
+    "deferred_for_update": "İlk yedekleme güncelleme nedeniyle ertelendi.",
+    "deferred_for_reboot": "İlk yedekleme yeniden başlatma nedeniyle ertelendi.",
+    "otherStarted": "Diğer yedeklemeler başladı.",
+    "seed_checkpoint_mismatch": "Yüklenen denetim noktası bu yedeklemeyle eşleşmiyor.",
+    "seed_epoch_conflict": "Denetim noktası doğrulanmadan önce ilk yedeklemenin ilerleme durumu değişti.",
+    "seeding_disabled": "Aşamalı ilk yedekleme devre dışı."
+  },
+  "seedRestore": {
+    "completeRequired": "Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
+    "partial": "Eksik yedekleme",
+    "selective": "Yalnızca listelenen dosyalar geri yüklenebilir. İhtiyacınız olan dosyaları seçin. Çıplak donanıma geri yükleme veya sanal makineyi geri yükleme için tam yedekleme gerekir.",
+    "folders": "Henüz yedeklenmemiş klasörler",
+    "loading": "Klasörler yükleniyor…",
+    "error": "Klasörler yüklenemedi.",
+    "empty": "Listede klasör yok.",
+    "notReady": "Bu denetim noktası henüz geri yüklemeye hazır değil. Breeze önce denetim noktasını doğrulamalı ve dosyaları listelemeyi tamamlamalıdır."
+  },
+  "seedSeries": {
+    "title": "İlk yedekleme",
+    "waiting_for_previous_writer": "Önceki yedekleme oturumunun sona ermesi bekleniyor",
+    "preparing": "Önceki yedeklemenin dosya listesi indiriliyor",
+    "checking": "Dosyalar denetleniyor",
+    "publishing": "Yedek yayımlanıyor",
+    "recalculating": "{{size}} yedeklendi (yeniden hesaplanıyor)",
+    "waitRemaining": "en fazla {{minutes}} dk. kaldı",
+    "inventorying": "Dosya envanteri çıkarılıyor",
+    "seeding": "Dosyalar yedekleniyor",
+    "reconciling": "Değişiklikler denetleniyor",
+    "coverage": "{{total}} verinin %{{percent}} kadarı yedeklendi",
+    "bytes": "{{size}} yedeklendi",
+    "files": "Yedeklenen dosyalar: {{files}}",
+    "last": "Son denetim noktası: {{time}}",
+    "next": "Sonraki çalıştırmanın başlayabileceği en erken zaman: {{time}}",
+    "live": "Bir veya daha fazla klasör doğrudan çalışan sistemden okundu. Yedekleme sırasında dosyalar değişmiş olabilir.",
+    "restarted": "İlke değişikliğinden sonra ilk yedekleme yeniden başladı. Daha önce yedeklenen veri: {{size}}.",
+    "paused": "İlk yedekleme duraklatıldı",
+    "disabled": "Aşamalı ilk yedekleme devre dışı.",
+    "waiting": "Sonraki yedekleme aralığı bekleniyor",
+    "unsupported": "Hedef aşamalı ilk yedeklemeyi desteklemiyor.",
+    "stalled": "İlk yedeklemede ilerleme durdu.",
+    "no_promotion_72h": "İlk yedeklemede ilerleme durdu. Yedeklemeye ayrılan 72 saat boyunca yeni denetim noktası oluşmadı.",
+    "not_converging": "İlk yedeklemede ilerleme durdu. Üç çalıştırmada kalan veri miktarı azalmadı.",
+    "pause": "İlk yedeklemeyi duraklat",
+    "resume": "İlk yedeklemeye devam et",
+    "resumed": "İlk yedekleme devam ediyor",
+    "warning": "İlk yedekleme duraklatıldı ancak Breeze devam eden işlemi durduramadı.",
+    "mfa": "İlk yedeklemeyi değiştirmek için iki faktörlü kimlik doğrulamayla yeniden oturum açın.",
+    "failed": "İlk yedekleme değiştirilemedi.",
+    "conflict": "İlk yedekleme durumu değişti. Sayfayı yenileyip tekrar deneyin.",
+    "outstanding": "Yedeklenemeyen dosyalar",
+    "loading": "Yedeklenmeyen dosyaların listesi yükleniyor…",
+    "empty": "Yedeklemede hiçbir dosya atlanmadı.",
+    "error": "Yedeklenmeyen dosyaların listesi yüklenemedi.",
+    "limited": "Çok fazla istek gönderildi. Birkaç dakika sonra tekrar deneyin.",
+    "segmented": "Dosya listesi birden çok bölüme ayrıldığı için henüz gösterilemiyor.",
+    "truncated": "Yedeklenmeyen ilk 100 dosya gösteriliyor.",
+    "too_large_for_session": "Tek oturum için çok büyük",
+    "unreadable": "Okunamadı",
+    "set_aside_after_crashes": "Tekrarlanan çökmelerden sonra atlandı",
+    "incomplete": "Bu liste eksik olabilir.",
+    "loaded": "Dosya listesi yüklendi."
+  },
   "backupDashboard": {
     "loading": "Yükleniyor...",
     "loadingBackupOverview": "Yedeklemeye genel bakış yükleniyor...",
-    "alpha": "Alfa",
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
     "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin."
@@ -37,11 +109,27 @@
     "noBackupJobsMatchYourFilters": "Filtrelerinizle eşleşen yedekleme işi yok.",
     "cancel": "İptal",
     "stop": "Durdur",
+    "failedToCancelJob": "İş iptal edilemedi",
+    "notStoppable": "Yalnızca sıradaki ve çalışan işler durdurulabilir",
+    "viewDetails": "Ayrıntıları göster",
+    "stopManyTitle": "{{count}} yedekleme işi durdurulsun mu?",
+    "stopManyMessage": "Sıradaki veya çalışan {{count}} yedekleme işi durdurulacak. Zaten bitmiş işler olduğu gibi kalır.",
+    "jobDetailsTitle": "{{device}} üzerindeki yedekleme işi",
+    "bulkCode": {
+      "notFound": "İş bulunamadı",
+      "siteDenied": "Cihazın sitesine erişim yok",
+      "notCancelable": "Zaten bitti",
+      "stopSignalNotSent": "Durdurma cihaza gönderilmedi",
+      "stopSignalNotSentCount": "{{count}} iş cihaza ulaşmadan durduruldu; cihaz hâlâ yükleme yapıyor olabilir"
+    },
     "stalled": "Durdu",
     "stalledTooltip": "{{minutes}} dakika boyunca veri alınmadı",
     "filesProgress": "{{done}} / {{total}} dosyalar",
     "speedValue": "{{value}}/s",
     "etaValue": "yaklaşık {{value}} kaldı",
+    "writerWaitLabel": "Kesintiye uğrayan çalıştırmanın serbest bırakılması bekleniyor",
+    "writerWaitRemaining": "yaklaşık {{value}} içinde başlayacak",
+    "writerWaitExplain": "Bu yedeklemenin önceki bir çalıştırması kesintiye uğradı. Sonraki çalıştırma, öncekinin aynı anlık görüntüye artık yazamayacağı ana kadar bekler; böylece veriler asla karışmaz. Bir sorun yok; yedekleme kendiliğinden başlar.",
     "created": "Oluşturuldu",
     "updated": "Güncellendi",
     "files": "Dosyalar",
@@ -49,6 +137,7 @@
     "policyId": "Politika Kimliği",
     "featureLinkId": "Özellik Bağlantı Kimliği",
     "errorLog": "Hata Günlüğü",
+    "warningLabel": "Uyarı",
     "errorCount_one": "{{count}} hatası",
     "errorCount_other": "{{count}} hatalar",
     "failedCount_one": "{{count}} başarısız oldu",
@@ -139,6 +228,7 @@
     "verificationActions": "Doğrulama İşlemleri",
     "runChecksToValidateBackupIntegrityAndRecoverability": "Yedeklemenin bütünlüğünü ve kurtarılabilirliğini doğrulamak için kontroller çalıştırın.",
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Cihaz çevrimdışı. Doğrulama bağlı bir temsilci gerektirir.",
+    "verificationStartsOnlyWhenOnline": "Doğrulama yalnızca cihazın durumu Çevrimiçi olduğunda başlar. O zaman yeniden deneyin.",
     "integrityCheck": "Bütünlük Kontrolü",
     "testRestore": "Geri Yükleme Testi",
     "refresh": "Yenile",
@@ -157,6 +247,8 @@
     "noBackupConfigured": "Yedekleme yapılandırılmadı",
     "assignABackupPolicyToProtectThisDevice": "Bu cihazı korumak için bir yedekleme ilkesi atayın.",
     "lastBackup": "Son yedekleme",
+    "lastBackupEnded": "bitiş {{time}}",
+    "lastBackupNoneFinished": "Henüz tamamlanmış yedekleme yok",
     "policyAssigned": "Politika atandı",
     "awaitingFirstBackupRun": "İlk yedekleme çalıştırması bekleniyor",
     "lastSuccess": "Son başarı:",
@@ -165,7 +257,10 @@
     "starting": "Başlıyor...",
     "backupStartedForThisDevice": "Bu cihaz için yedekleme başlatıldı.",
     "aBackupIsAlreadyRunningForThisDevice": "Bu cihaz için bir yedekleme zaten çalışıyor.",
+    "aBackupIsAlreadyQueuedOrRunningForThisDevice": "Bu cihaz için zaten kuyrukta bekleyen veya çalışan bir yedekleme var.",
     "deviceIsOfflineBackupsRequireAConnectedAgent": "Cihaz çevrimdışı. Yedeklemeler bağlı bir aracı gerektirir.",
+    "backupsStartOnlyWhenOnline": "Yedeklemeler yalnızca cihazın durumu Çevrimiçi olduğunda başlar. O zaman yeniden deneyin.",
+    "fullLog": "Tam günlük",
     "refresh": "Yenile",
     "jobHistory": "İş Geçmişi",
     "type": "Tür",
@@ -181,6 +276,7 @@
     "lastBackupFailed": "Son yedekleme başarısız oldu",
     "lastBackupFailedWithCategory": "Son yedekleme başarısız oldu: {{category}}",
     "lastBackupCompletedWithWarnings": "Son yedekleme uyarılarla tamamlandı",
+    "warningLabel": "Uyarı",
     "lastBackupCompletedWithErrors": "Son yedekleme hatalarla tamamlandı",
     "writer": "Yazar",
     "state": "Eyalet",
@@ -205,8 +301,6 @@
     "reason": "Sebep:",
     "protectionControls": "Koruma Kontrolleri",
     "theseActionsApplyOnlyToTheSelectedRestore": "Bu eylemler yalnızca seçilen geri yükleme noktasına uygulanır. Uygulama koruması, Breeze saklama temizliği tarafından uygulanır. Korumanın serbest bırakılması, süresi dolmuş bir anlık görüntünün hemen silinmeye uygun olmasını sağlayabilir.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Saklama temizliği şu anda şu anda engelleniyor:\nBu geri yükleme noktası için ",
-    "forThisRestorePoint": ".",
     "reason2": "Sebep",
     "reasonForApplyingOrReleasingProtection": "Korumayı uygulama veya kaldırma nedeni",
     "immutableForDays": "(gün) süreyle değiştirilemez",
@@ -225,9 +319,13 @@
     "standard": "Standart",
     "restorePointCount_one": "{{count}} geri yükleme noktası",
     "restorePointCount_other": "{{count}} geri yükleme noktaları",
+    "filesScanned": "Taranan dosyalar: {{files}}",
+    "filesChecked": "Kontrol edilen dosyalar: {{files}}",
     "activePhase": {
       "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
+      "waiting_for_previous_run": "Kesintiye uğrayan bir çalıştırmanın serbest bırakılması bekleniyor",
+      "checking": "Zaten yüklenmiş veriler denetleniyor",
       "resuming": "Yarıda kalan bir yedekleme sürdürülüyor",
       "scanning": "Dosyalar taranıyor",
       "backing_up": "Yedekleniyor"
@@ -236,6 +334,9 @@
       "title": "Yedekleme devam ediyor",
       "processedOfTotal": "{{done}} / {{total}} işlendi",
       "processed": "{{done}} işlendi",
+      "checked": "{{done}} denetlendi",
+      "checkedWithFiles_one": "{{done}} denetlendi · {{files}} dosya",
+      "checkedWithFiles_other": "{{done}} denetlendi · {{files}} dosya",
       "lastHeard": "Cihazdan son sinyal: {{relative}}",
       "mode": {
         "file": "Dosya yedeklemesi",
@@ -266,28 +367,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Şifreleme anahtarları yükleniyor...",
     "encryptionKeys": "Şifreleme Anahtarları",
-    "createKey": "Anahtar Oluştur",
-    "keyName": "Anahtar Adı",
-    "eGProductionBackupKey": "ör. Üretim Yedekleme Anahtarı",
-    "keyType": "Anahtar Türü",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Oluştur",
-    "cancel": "İptal",
-    "keyCreatedSuccessfully": "Anahtar başarıyla oluşturuldu",
-    "saveThisKeyHashSecurelyItWillNot": "Bu anahtar karmasını güvenli bir şekilde kaydedin. Bir daha gösterilmeyecek.",
     "noEncryptionKeysConfigured": "Yapılandırılan şifreleme anahtarı yok.",
     "name": "İsim",
     "type": "Tür",
     "status": "Durum",
     "created": "Oluşturuldu",
     "expires": "Süresi doluyor",
-    "actions": "Eylemler",
-    "rotate": "Döndür",
-    "deactivate": "Devre dışı bırak",
-    "rotateEncryptionKey": "Şifreleme Anahtarını Döndür",
-    "thisWillGenerateANewKeyAndMark": "Bu, yeni bir anahtar oluşturacak ve mevcut anahtarı döndürülmüş olarak işaretleyecektir. Eski anahtarla şifrelenen mevcut yedeklemelere erişilebilir olmaya devam edilecektir.",
-    "confirmRotate": "Döndürmeyi Onayla"
+    "unavailableNotice": "İstemci tarafı şifreleme anahtarları henüz kullanılabilir değil. Burada listelenen anahtarlar hiçbir yedeği şifrelemek için kullanılmaz.",
+    "providerEncryptionNote": "Yedekler bugün, hedef destekliyorsa depolama sağlayıcısı tarafından bekleme halinde şifrelenir (Amazon S3 sunucu tarafı şifreleme).",
+    "statusActive": "Etkin",
+    "statusInactive": "Etkin değil"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Hyper-V VM'leri yükleniyor...",
@@ -298,6 +387,7 @@
     "aProtectedHyperVHostExistsButDiscovery": "Korumalı bir Hyper-V ana bilgisayarı mevcuttur, ancak keşif, ana bilgisayarın çevrimiçi olmasını gerektirir.",
     "hyperVBackup": "Hyper-V Yedekleme",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "VM'leri, kontrol noktalarını, VM olarak geri yüklemeyi ve anında önyükleme işlemlerini yönetin.",
+    "manageVmsCheckpointsAndRestoreAsVm": "VM'leri, kontrol noktalarını ve VM olarak geri yükleme işlemlerini yönetin.",
     "discoverHyperVHost": "Hyper-V ana bilgisayarını keşfedin",
     "selectProtectedHost": "Korumalı ana makineyi seçin",
     "noProtectedHyperVHosts": "Korumalı Hyper-V ana bilgisayarı yok",
@@ -397,7 +487,7 @@
     "selective": "Seçici",
     "expiresInHours": "Süresi birkaç saat içinde doluyor",
     "optionalTargetConfigJson": "İsteğe bağlı hedef yapılandırması JSON",
-    "targetpathsNotesOptional": "{\"hedefYollar\":[...],\"notlar\":\"isteğe bağlı\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"isteğe bağlı\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Kurtarma aracısı için belirteçte saklanır. Geçersiz kılmaya ihtiyacınız yoksa boş bırakın.",
     "createToken": "Jeton oluştur",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Düz metin belirteci yalnızca bir kez döndürülür; bu nedenle, oluşturulduktan hemen sonra komutu kopyalayın.",
@@ -488,6 +578,8 @@
     "failedToLoadToken": "Belirteç yüklenemedi",
     "failedToRefreshToken": "Belirteç yenilenemedi",
     "failedToPreviewBootstrap": "Önyükleme önizlemesi başarısız oldu",
+    "previewUnavailableSessionActive": "Önizleme kullanılamıyor: bu belirtecin zaten bir kurtarma oturumu var. Önizleme belirteçle oturum açar ve kurtarma yardımcısının tuttuğu bir oturumu okuyamaz. Geri yüklemeyi izlemek için Yenile'yi kullanın.",
+    "previewUnavailableNeedsRecoveryHelper": "Önizleme kullanılamıyor: bu anlık görüntü, önceki anlık görüntülerle depolanan ve yalnızca kurtarma yardımcısının okuyabildiği dosyalara başvuruyor. Kurtarma komutunu hedef makinede çalıştırın.",
     "failedToRevokeToken": "Belirteç iptal edilemedi",
     "failedToCopyToClipboard": "Panoya kopyalanamadı.",
     "failedToCreateRecoveryBundle": "Kurtarma paketi oluşturulamadı",
@@ -536,10 +628,14 @@
     "destination": "Hedef",
     "restoreToAStagingFolderOrProvideAn": "Cihazdaki bir hazırlık klasörüne veya seçtiğiniz bir yola geri yükleyin.",
     "stagingFolder": "Cihazdaki hazırlık klasörü",
-    "stagingFolderHint": "Dosyalar cihazın geçici dizinine (breeze-restore) yazılır; orijinaller asla üzerine yazılmaz.",
+    "stagingFolderHint": "Dosyalar Breeze aracısının veri dizinindeki bir hazırlama klasörüne yazılır; orijinaller asla üzerine yazılmaz.",
     "alternatePath": "Alternatif yol",
     "alternatePathPlaceholder": "örn. D:\\Restored veya /var/restore",
     "alternatePathRequired": "Devam etmek için bir hedef yol girin.",
+    "alternatePathLayoutHint": "Her dosya bu klasörün altında tam özgün yolunu korur. Örneğin C:\\Users\\a\\report.docx, D:\\Restored konumuna geri yüklendiğinde, şu yolda olur: D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} bir sürücünün veya paylaşımın köküdür. Her dosya hedefin altında tam yolunu korur; dosyalar bu sürücüden geldiyse buraya geri yükleme her özgün dosyanın üzerine yazar. Özgün dosyaları korumak için bunun yerine yeni, boş bir klasör seçin.",
+    "rootTargetConfirm": "Özgün dosyaların üzerine yaz",
+    "reviewOverwritesOriginals": "Özgün yollarındaki özgün dosyaların üzerine yazar.",
     "restoreToANewFolder": "Yeni bir klasöre geri yükleyin.",
     "reviewConfirm": "İncele ve onayla",
     "confirmTheRestoreSummaryBeforeStarting": "Başlamadan önce geri yükleme özetini onaylayın.",
@@ -559,6 +655,7 @@
     "commandTarget": "Komut / hedef",
     "command": "Komut:",
     "targetPath": "Hedef yolu:",
+    "restoredTo": "Dosyaların yazıldığı yer:",
     "completed": "Tamamlandı:",
     "noRestoreHistoryYetStartARestoreTo": "Henüz geri yükleme geçmişi yok. Canlı sonuç ayrıntılarını buraya yüklemek için bir geri yükleme başlatın.",
     "recentRestoreHistory": "Son geri yükleme geçmişi",
@@ -594,6 +691,10 @@
     "cancelRestoreFailed": "Geri yükleme iptal edilemedi."
   },
   "sLAConfigDialog": {
+    "seedGrace": "İlk yedekleme için ek süre (gün)",
+    "seedGraceError": "1 ile 365 arasında bir tam sayı girin.",
+    "seedGraceHelp": "İlk yedekleme sırasında bildirimler gecikebilir. Ulaşılamayan hedefler yine de hesaba katılır.",
+    "saveFailed": "SLA yapılandırması kaydedilemedi.",
     "name": "Ad",
     "eGCriticalServersSla": "ör. Kritik Sunucular SLA",
     "rpoTargetMinutes": "RPO Hedefi (dakika)",
@@ -607,9 +708,15 @@
     "sendAlertWhenSlaIsBreached": "SLA ihlal edildiğinde uyarı gönder",
     "active": "Aktif",
     "enableSlaMonitoring": "SLA izlemeyi etkinleştir",
-    "cancel": "İptal"
+    "cancel": "İptal",
+    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO ihlali",
+    "rtoBreach": "RTO ihlali",
+    "missedBackup": "Kaçırılan yedekleme",
+    "seeding": "İlk yedekleme (kurtarma noktası hedefine ulaşılamadı)",
+    "held": "Bildirim beklemede",
     "loadingSlaData": "SLA verileri yükleniyor...",
     "compliance": "Uyumluluk",
     "activeBreaches": "Aktif İhlaller",
@@ -631,7 +738,12 @@
     "device": "Cihaz",
     "eventType": "Etkinlik Türü",
     "detected": "Algılandı",
-    "resolved": "Çözüldü"
+    "resolved": "Çözüldü",
+    "notMeasured": "Ölçülmedi",
+    "noSlaConfiguredPrompt": "Yapılandırılmış SLA yok. Yedekleme uyumluluğunu ölçmeye başlamak için bir SLA yapılandırması ekleyin.",
+    "noTargetedConfigsPrompt": "Etkin hiçbir SLA yapılandırması bir cihazı veya grubu hedeflemiyor, bu nedenle hiçbir şey ölçülmüyor.",
+    "unscopedConfigsWarning": "{{count}} SLA yapılandırması hiçbir cihazı veya grubu hedeflemiyor. Ölçülmezler ve uyumluluğa dahil edilmezler. Kapsam seçmek için düzenleyin.",
+    "noTargets": "Hedef yok"
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",
@@ -658,8 +770,6 @@
     "reason": "Sebep:",
     "protectionControls": "Koruma Kontrolleri",
     "theseActionsApplyToTheSelectedSnapshotOnly": "Bu eylemler yalnızca seçilen anlık görüntüye uygulanır. Uygulama koruması, Breeze saklama temizliği tarafından uygulanır. Korumanın serbest bırakılması, süresi dolmuş bir anlık görüntünün hemen silinmeye uygun olmasını sağlayabilir.",
-    "retentionCleanupIsCurrentlyBlockedBy": "Saklama temizliği şu anda şu anda engelleniyor:\nBu anlık görüntü için ",
-    "forThisSnapshot": ".",
     "reason2": "Sebep",
     "reasonForApplyingOrReleasingProtection": "Korumayı uygulama veya kaldırma nedeni",
     "applicationImmutabilityDays": "Uygulama değişmezliği günleri",
@@ -724,6 +834,7 @@
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
     "vmRestoreWizard": "VM Geri Yükleme Sihirbazı",
     "restoreABackupAsAHyperVVirtual": "Bir yedeği Hyper-V sanal makinesi veya anında önyükleme olarak geri yükleyin.",
+    "restoreABackupAsAHyperVVirtualMachine": "Bir yedeği Hyper-V sanal makinesi olarak geri yükleyin.",
     "selectBackupSnapshot": "Yedekleme anlık görüntüsünü seçin",
     "chooseTheSnapshotToRestoreAsAVirtual": "Sanal makine olarak geri yüklenecek anlık görüntüyü seçin.",
     "noSnapshotsAvailable": "Anlık görüntü yok.",
@@ -773,7 +884,8 @@
     "rebuildErrorSnapshotNotFound": "Bu anlık görüntü artık mevcut değil. Sayfayı yenileyin ve başka bir anlık görüntü seçin.",
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
-    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin."
+    "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -849,7 +961,8 @@
     "executeErrorInvalidSourceReference": "Başlatılamıyor: bir kurtarma grubu geçersiz tanımlayıcıya sahip bir kurtarma kaynağına başvuruyor. Grubu düzenleyip kaynağını yeniden seçin.",
     "executeErrorInvalidStepConfig": "Başlatılamıyor: bir kurtarma grubunun adım yapılandırması geçersiz. Grubu düzenleyip ayarlarını düzeltin.",
     "executeErrorResourceNotFound": "Başlatılamıyor: bu planın başvurduğu bir anlık görüntü artık mevcut değil. Etkilenen grubu düzenleyip güncel bir anlık görüntü seçin.",
-    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor."
+    "executeErrorBackupWriteRequired": "Başlatılamıyor: bu plan, yedek yazma iznini gerektiren bir bare-metal yeniden oluşturma grubu içeriyor.",
+    "executeErrorStepTypeUnavailable": "Başlatılamıyor: bu planda adım türü bu sunucuda kullanılamayan bir grup var. O grubun adım türünü değiştirin ve planı yeniden başlatın."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",
@@ -1035,6 +1148,14 @@
     "hypervConsistencyLabel": "Tutarlılık",
     "hypervConsistencyApp": "Uygulamayla Tutarlı (VSS)",
     "hypervConsistencyCrash": "Kilitlenme Tutarlı",
+    "hypervMethodLabel": "Yedekleme yöntemi",
+    "hypervMethodExport": "Dışa aktarma (VM'yi önce yerel olarak kopyalar)",
+    "hypervMethodCheckpoint": "Denetim noktası (yerel kopya yok)",
+    "hypervMethodHelp": "Denetim noktası, bir üretim denetim noktası oluşturur ve VM'nin disklerini bulundukları yerden yükler. Bazı VM'ler bunu kullanamaz (doğrudan erişimli veya paylaşılan diskler, Hyper-V Replica); bu yedeklemeler nedeniyle birlikte başarısız olur.",
+    "hypervMethodOffNote": "Denetim noktası yöntemi seçili, ancak sunucu bu kuruluş için yöntemi kapatmış. Ayar korunur ve Hyper-V yedeklemeleri yöntem açılana kadar dışa aktarma yöntemini kullanır.",
+    "hypervMethodCheckFailedNote": "Denetim noktası yönteminin kullanılabilir olup olmadığı kontrol edilemedi. Kayıtlı ayar korunur; yeniden denetlemek için bu sayfayı tekrar açın.",
+    "hypervConsistencyCheckpointNote": "Denetim noktası yöntemi her zaman önce uygulama tutarlı bir denetim noktası almayı dener.",
+    "hypervConsistencyExportHelp": "Uygulamayla tutarlı, konuğu yedekleme tümleştirme hizmeti (Windows'ta Birim Gölge Kopyası, Linux'ta hv_vss_daemon) aracılığıyla durgun hale getirir ve sanal makineyi belleği olmadan kopyalar. Konuk durgun hale getirilemezse veya sanal makine Kaydedildi ya da Duraklatıldı durumundaysa, yedekleme başka bir moda geçmek yerine nedenini belirterek başarısız olur. Kilitlenme tutarlı, çalışan bir sanal makineyi kopya için kaydeder ve ardından yeniden başlatır.",
     "hypervExcludeVmsLabel": "VM'leri hariç tut",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Hiçbir VM hariç tutulmadı.",
@@ -1093,6 +1214,7 @@
       "no_backups": "Yedek yok",
       "completed": "Tamamlandı",
       "overdue": "Yakın tarihli yedekleme yok",
+      "firstBackupRunning": "İlk yedekleme sürüyor",
       "completed_with_errors": "Hatalarla tamamlandı",
       "in_progress": "İşleniyor",
       "unsuccessful": "Başarısız",
@@ -1137,6 +1259,7 @@
       "history": "Son 28 gün",
       "errors": "Hatalar",
       "verifiedBootable": "Önyükleme doğrulandı",
+      "lastTestRestore": "Son test geri yükleme",
       "agent": "Aracı"
     },
     "verifiedBootable": {
@@ -1144,6 +1267,14 @@
       "failed": "Başarısız",
       "never_run": "Hiç çalıştırılmadı",
       "not_applicable": "Yok"
+    },
+    "testRestore": {
+      "passed": "Başarılı",
+      "failed": "Başarısız",
+      "partial": "Kısmi",
+      "pending": "Beklemede",
+      "running": "Çalışıyor",
+      "never": "Hiç"
     },
     "dataSource": {
       "files": "Dosyalar ve klasörler",
@@ -1243,6 +1374,14 @@
       "label": "Depolama sorunu",
       "hint": "Breeze yedekleme hedefine yazamadı veya yükleme yetkisinin süresi doldu. Depolama yapılandırmasını test edin; kimlik bilgilerini ve boş alanı kontrol edin."
     },
+    "device_disk_low": {
+      "label": "Cihazda disk alanı yetersiz",
+      "hint": "Cihazda yedeklemenin çalışma dosyaları için disk alanı kalmadı. Mesajda belirtilen sürücüde yer açın. Yedekleme bir sonraki çalıştırmada kaldığı yerden devam edecek."
+    },
+    "staging_volume_low": {
+      "label": "Hazırlama sürücüsünde yer azaldı",
+      "hint": "Hyper-V ana bilgisayarında, karşıya yüklemeden önce her VM için oluşturduğu geçici kopyaya yer kalmadı. İletide adı geçen birimde yer açın veya hazırlama konumunu daha fazla yeri olan bir birime taşıyın (Hyper-V yedekleme belgelerine bakın)."
+    },
     "agent": {
       "label": "Aracı sorunu",
       "hint": "Cihazdaki yedekleme bileşeni beklenmedik şekilde durdu. Aracıyı güncelleyin ve yedeklemeyi yeniden çalıştırın. Sorun devam ederse cihazın aracı günlüklerini kontrol edin."
@@ -1259,6 +1398,10 @@
       "label": "İptal edildi",
       "hint": "Bitmeden önce bir kullanıcı veya Breeze tarafından durduruldu."
     },
+    "skipped": {
+      "label": "Atlandı",
+      "hint": "Bu seçimin önceki bir yedeklemesi hâlâ çalışıyordu, bu nedenle bu zamanlanmış çalıştırma atlandı. Hiçbir şey başarısız olmadı."
+    },
     "unknown": {
       "label": "Diğer hata",
       "hint": "Breeze bu hatayı henüz tanımıyor. Tam ileti aşağıda gösteriliyor."
@@ -1268,6 +1411,9 @@
   "failureCause": {
     "storage_access_denied": {
       "hint": "Yedekleme hedefi isteği reddetti. Erişim anahtarının geçerli olduğunu ve yazma yetkisi bulunduğunu, bucket ilkesini ve depolama hesabının durumunu kontrol edin, ardından bağlantıyı test edin."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Depolama sağlayıcısı, hesaptaki bir sınıra veya kotaya ulaşıldığı için isteği reddetti. Sağlayıcıda sınırı yükseltin veya yer açın. Günlük sınırlar kendiliğinden sıfırlanır."
     },
     "storage_not_found": {
       "hint": "Yedekleme hedefi, bucket'ın veya nesnelerinin bulunmadığını bildiriyor. Bucket'ın hâlâ var olduğunu ve hiçbir yaşam döngüsü kuralının yedek verilerini silmediğini kontrol edin."
@@ -1282,7 +1428,11 @@
       "hint": "Yükleme oturumu çalıştırma bitmeden sona erdi. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
     },
     "helper_stopped": {
-      "hint": "Cihazdaki yedekleme işlemi çalıştırmanın ortasında durduruldu; bu genellikle cihazın uyku moduna geçmesi, yeniden başlaması veya kapanması nedeniyle olur. Yedekleme penceresi boyunca cihazı uyanık ve açık tutun."
+      "hint": "Yedekleme yardımcısıyla oturum erken sona erdi. Cihazın uyku moduna geçip geçmediğini, yeniden başlatılıp başlatılmadığını veya kapanıp kapanmadığını kontrol edin. Yedekleme süresince cihazı açık ve uyanık tutun ve yedeklemeyi yeniden çalıştırın."
+    },
+    "agent_restarted": {
+      "label": "Aracının yeniden başlatılmasıyla kesildi",
+      "hint": "Bu yedekleme çalışırken aracı güncellendi veya yeniden başlatıldı, bu yüzden çalıştırma durdu. Cihazda bir sorun yok. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
     },
     "run_cancelled_on_device": {
       "hint": "Çalıştırma cihazda kesintiye uğradı; bu genellikle yeniden başlatma veya kapatma nedeniyle olur."
@@ -1328,5 +1478,12 @@
     "explainer": "Yalnızca yeni veya değişen dosyalar yüklenir. Değişmeyen dosyalar, bu cihazın aynı hedefe yaptığı önceki yedeklemelerden yeniden kullanılır.",
     "learnMore": "Artımlı yedeklemeler nasıl çalışır",
     "resumedAt": "Bu çalıştırma, kesintiye uğrayan bir yedeklemeyi {{time}} tarihinde sürdürdü."
+  },
+  "retentionBlocked": {
+    "legalHold": "Saklama temizliği bu anlık görüntünün yasal bekletmesi tarafından engelleniyor.",
+    "policyLegalHold": "Saklama temizliği, bu cihaza uygulanan bir politikada ayarlanmış yasal bekletme tarafından engelleniyor. Bekletmeyi yalnızca bu anlık görüntüde kaldırmak onu kaldırmaz.",
+    "immutable": "Saklama temizliği bu anlık görüntünün değişmezlik aralığı tarafından engelleniyor.",
+    "lastRestorePoint": "Saklama, bu cihaz ve yapılandırma için son geri yükleme noktası olduğu için bu anlık görüntüyü süresi dolduktan sonra da tutar.",
+    "unknown": "Saklama temizliği şu anda bu anlık görüntü için engelleniyor."
   }
 }

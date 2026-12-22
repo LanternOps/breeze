@@ -36,7 +36,7 @@ import { resolveScopedOrgId } from './helpers';
 
 export const profilesRoutes = new Hono();
 
-const profileIdParamSchema = z.object({ id: z.string() });
+const profileIdParamSchema = z.object({ id: z.string().guid() });
 
 const listProfilesQuerySchema = z.object({
   includeInactive: z.enum(['true', 'false']).optional(),

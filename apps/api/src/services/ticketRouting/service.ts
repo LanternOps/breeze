@@ -24,8 +24,9 @@
  * and writes nothing.
  */
 import type { TicketRoutingRule, CreateTicketRoutingRuleInput, UpdateTicketRoutingRuleInput, TestTicketRoutingRuleInput, TicketRoutingTestResult } from '@breeze/shared';
-import { db } from '../../db';
+import { db, runAfterDbContextCommit } from '../../db';
 import type { AuthContext } from '../../middleware/auth';
+import { orgIdsOutsideCallerAccess } from '../orgLinkAccess';
 import { canManagePartnerWidePolicies, PartnerWideWriteDeniedError } from '../partnerWideAccess';
 import { assertCategoryInPartner, getAssigneeForValidation } from '../ticketService';
 import { getTicketStatusById } from '../ticketConfigService';
@@ -147,11 +148,45 @@ function assertHasAction(row: Parameters<typeof ruleHasAction>[0]): void {
   }
 }
 
-async function assertOrgLinks(partnerId: string, orgIds: string[]): Promise<void> {
+async function assertOrgLinks(auth: RoutingAuth, partnerId: string, orgIds: string[]): Promise<void> {
   const found = new Set(await repo.orgIdsOfPartner(orgIds, partnerId));
   if (orgIds.some((id) => !found.has(id))) {
     throw new TicketRoutingError('Every listed organization must belong to this partner', 400, 'ROUTING_RULE_ORG_INVALID');
   }
+  // A link names an organization: the caller may only link organizations its
+  // own access covers (the link table's row-level security requires the same,
+  // and keeps the links of other organizations out of reach of this caller).
+  if (auth.accessibleOrgIds !== null && orgIds.some((id) => !auth.canAccessOrg(id))) {
+    throw new TicketRoutingError('A rule may only be limited to organizations you can access', 403, 'ROUTING_RULE_ORG_DENIED');
+  }
+}
+
+/**
+ * Clearing a rule's organization list removes only the links the caller can
+ * see: row-level security hides links that name an organization outside the
+ * caller's list. Of those, the organizations the caller is cut off from
+ * (orgIdsOutsideCallerAccess: another organization than a selected member's,
+ * or one that blocked the caller's OAuth client) would stay behind on the now
+ * unlimited rule and limit it again if it were ever limited later, so the
+ * clear is refused while one exists. An all-organization caller is not cut off
+ * from its partner's inactive organizations: their links are returned for
+ * removal in the system context. Returns the link row ids of those links.
+ */
+async function hiddenLinksToClear(auth: RoutingAuth, ruleId: string): Promise<string[]> {
+  if (auth.accessibleOrgIds === null) return [];
+  const links = await repo.allLinksOf(ruleId);
+  const linked = links.map((link) => link.orgId);
+  const hidden = links.filter((link) => !auth.canAccessOrg(link.orgId)).map((link) => link.id);
+  if (hidden.length === 0) return [];
+  const outside = await orgIdsOutsideCallerAccess(auth, linked);
+  if (outside.size > 0) {
+    throw new TicketRoutingError(
+      'This rule is also limited to organizations outside your access, so its organization list cannot be cleared',
+      403,
+      'ROUTING_RULE_ORG_LIMIT_NOT_CLEARABLE',
+    );
+  }
+  return hidden;
 }
 
 /** The writable rule fields of a create/update input (ownership and org links excluded). */
@@ -246,7 +281,7 @@ export async function createRoutingRule(auth: RoutingAuth, input: CreateTicketRo
   assertHasAction(fields as Parameters<typeof ruleHasAction>[0]);
   await assertReferences(partnerId, fields);
   const orgIds = input.orgIds ?? null;
-  if (orgIds) await assertOrgLinks(partnerId, orgIds);
+  if (orgIds) await assertOrgLinks(auth, partnerId, orgIds);
 
   const row = await repo.insertRule({
     ...fields,
@@ -271,12 +306,21 @@ export async function updateRoutingRule(auth: RoutingAuth, id: string, input: Up
   await assertReferences(partnerId, fields);
 
   const set: Partial<RuleInsert> = { ...fields };
+  let hiddenToClear: string[] = [];
   if (input.orgIds !== undefined) {
-    if (input.orgIds) await assertOrgLinks(partnerId, input.orgIds);
+    if (input.orgIds) await assertOrgLinks(auth, partnerId, input.orgIds);
+    else hiddenToClear = await hiddenLinksToClear(auth, id);
     set.orgScoped = input.orgIds !== null;
   }
   const row = await repo.updateRule(id, set);
   if (input.orgIds !== undefined) await repo.replaceLinks(id, input.orgIds ?? []);
+  if (hiddenToClear.length > 0) {
+    // The system-context delete commits on its own connection, so start it
+    // only once this transaction has committed: a rollback then leaves the
+    // still-limited rule with its hidden links instead of without them.
+    const linkIds = hiddenToClear;
+    runAfterDbContextCommit('ticketRouting.clearHiddenLinks', () => repo.deleteLinksAsSystem(id, linkIds));
+  }
   const links = row.orgId === null && row.orgScoped ? (await repo.linksFor([row.id])).get(row.id) ?? [] : null;
   return toDto(row, links);
 }

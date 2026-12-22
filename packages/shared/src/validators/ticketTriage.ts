@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { TICKET_TRIAGE_PRIORITIES, type TicketTriageProposal } from '../types/ticketTriage';
+import {
+  TICKET_DEVICE_WORK_GOAL_MAX,
+  TICKET_DEVICE_WORK_GOAL_MIN,
+  TICKET_TRIAGE_PRIORITIES,
+  isTicketReplyClass,
+  type TicketTriageProposal,
+} from '../types/ticketTriage';
 
 /**
  * Every control/format codepoint — C0, DEL, C1, and the bidi overrides that
@@ -58,8 +64,10 @@ const categoryIdFieldProposal = z.object({
  * `assignedTeam`, which is DEFERRED — see the spec §4.4 amendment) is
  * rejected outright rather than having the extra key silently dropped.
  */
-export const ticketTriageProposalSchema: z.ZodType<TicketTriageProposal> = z.object({
-  version: z.literal(1),
+export const ticketTriageProposalSchema: z.ZodType<TicketTriageProposal, unknown> = z.object({
+  // W01 (#4176, W00 C3): submissions are version 2 only. A stored version 1
+  // proposal is never re-parsed here; readers take `StoredTicketTriageProposal`.
+  version: z.literal(2),
   summary: sanitizedText(1, 2000, 'summary'),
   fields: z.object({
     categoryId: categoryIdFieldProposal.optional(),
@@ -82,4 +90,19 @@ export const ticketTriageProposalSchema: z.ZodType<TicketTriageProposal> = z.obj
   notes: z.array(sanitizedText(1, 500, 'note'))
     .max(5, { message: 'notes must have at most 5 entries' })
     .optional(),
-}).strict();
+  // Coerced below, never rejected: an invented or missing class becomes
+  // 'other' so the model is never sent into a retry over a label (W00 C3).
+  draftReplyClass: z.unknown().optional(),
+  deviceWork: z.object({
+    warranted: z.boolean(),
+    goal: sanitizedText(TICKET_DEVICE_WORK_GOAL_MIN, TICKET_DEVICE_WORK_GOAL_MAX, 'deviceWork.goal').optional(),
+  }).strict().optional(),
+}).strict().transform(({ draftReplyClass, deviceWork, ...rest }): TicketTriageProposal => ({
+  ...rest,
+  ...(rest.draftReply !== undefined
+    ? { draftReplyClass: isTicketReplyClass(draftReplyClass) ? draftReplyClass : 'other' }
+    : {}),
+  ...(deviceWork !== undefined
+    ? { deviceWork: deviceWork.warranted ? deviceWork : { warranted: false } }
+    : {}),
+}));

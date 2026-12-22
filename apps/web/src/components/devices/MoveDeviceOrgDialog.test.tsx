@@ -1,11 +1,13 @@
 import '@/lib/i18n';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { moveMock, mintMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
+const { moveMock, mintMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
   moveMock: vi.fn(),
   mintMock: vi.fn(),
+  ssoMintMock: vi.fn(),
+  ssoOptionsMock: vi.fn(),
   fetchMock: vi.fn(),
   canMock: vi.fn(),
   orgState: {
@@ -13,7 +15,7 @@ const { moveMock, mintMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
       { id: 'o1', name: 'Current Org', status: 'active' },
       { id: 'o2', name: 'Target Org', status: 'active' },
       { id: 'o3', name: 'Archived Org', status: 'archived' },
-    ],
+    ] as Array<{ id: string; name: string; status: string; partnerId?: string }>,
     fetchOrganizations: vi.fn(async () => undefined),
   },
 }));
@@ -38,6 +40,10 @@ vi.mock('../../lib/mfaStepUp', () => ({
     }
   },
 }));
+vi.mock('../../lib/deviceMoveSsoStepUp', () => ({
+  discoverDeviceMoveSsoProviders: ssoOptionsMock,
+  mintDeviceMoveSsoGrant: ssoMintMock,
+}));
 
 import MoveDeviceOrgDialog from './MoveDeviceOrgDialog';
 
@@ -59,6 +65,7 @@ async function chooseTarget() {
 describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    ssoOptionsMock.mockResolvedValue([]);
     canMock.mockReturnValue(false);
     fetchMock.mockImplementation(async (path: string) => ({
       ok: true,
@@ -77,6 +84,12 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     expect(options).toContain('Target Org');
     expect(options).not.toContain('Current Org');
     expect(options).not.toContain('Archived Org');
+  });
+
+  it('does not claim policies move with the device, since the move removes its own policy assignments (#12491)', () => {
+    renderDialog();
+    expect(screen.getByText(/history and tickets move with it/i)).toBeTruthy();
+    expect(screen.queryByText(/policies move with it/i)).toBeNull();
   });
 
   it('loads the chosen organization\'s sites and disables submit until both are chosen', async () => {
@@ -166,6 +179,65 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith({ targetOrgId: 'o2', targetOrgName: 'Target Org' }));
   });
 
+    it('uses the linked IdP by default, keeping the exact move resource without a Breeze code', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      ssoMintMock.mockResolvedValue('idp-grant');
+      moveMock.mockRejectedValueOnce(stepUpDenial).mockResolvedValueOnce({ success: true });
+      renderDialog({ passkeyCount: 0, mfaMethod: null });
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      expect(await screen.findByTestId('move-org-stepup-sso')).toBeInTheDocument();
+      expect(screen.queryByTestId('move-org-stepup-code')).toBeNull();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await waitFor(() => expect(moveMock).toHaveBeenCalledTimes(2));
+      expect(ssoMintMock).toHaveBeenCalledWith({
+        providerId: 'keycloak', resource: RESOURCE, signal: expect.any(AbortSignal),
+      });
+      expect(moveMock.mock.calls[1][1]).toEqual({
+        orgId: 'o2', siteId: 's2', acceptCurrencyMismatch: false, stepUpGrant: 'idp-grant',
+      });
+      expect(mintMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the local factor as an explicit alternative to the IdP', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      renderDialog();
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await userEvent.selectOptions(await screen.findByTestId('move-org-stepup-method'), '');
+      expect(screen.getByTestId('move-org-stepup-code')).toBeInTheDocument();
+      expect(screen.queryByTestId('move-org-stepup-sso')).toBeNull();
+    });
+
+    it('surfaces discovery failure while preserving a usable local factor', async () => {
+      ssoOptionsMock.mockRejectedValue(new Error('Unavailable'));
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      renderDialog();
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      expect(await screen.findByTestId('move-org-stepup-code')).toBeInTheDocument();
+      expect(screen.getByTestId('move-org-error')).toHaveTextContent(/verification options/i);
+    });
+
+    it('aborts a pending IdP ceremony when closed and never moves on a late result', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      let finish!: (grant: string) => void;
+      ssoMintMock.mockReturnValue(new Promise<string>((resolve) => { finish = resolve; }));
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      const { rerender } = renderDialog();
+      await chooseTarget();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await screen.findByTestId('move-org-stepup-sso');
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(screen.getByTestId('move-org-stepup-method')).toBeDisabled();
+      const { signal } = ssoMintMock.mock.calls[0][0];
+      rerender(<MoveDeviceOrgDialog open={false} device={DEVICE} onClose={vi.fn()} onCompleted={vi.fn()} />);
+      expect(signal.aborted).toBe(true);
+      await act(async () => { finish('late-grant'); });
+      expect(moveMock).toHaveBeenCalledTimes(1);
+    });
   it('a grant-carrying resubmit refused with STEP_UP_REQUIRED again says so instead of silently emptying the code', async () => {
     // The route answers a consumed / raced / epoch-bumped grant with the same
     // 403 body as a missing one (MoveOrgStepUpConsumedError in moveOrg.ts).
@@ -382,6 +454,67 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     await chooseTarget();
     await userEvent.click(screen.getByTestId('move-org-submit'));
     await waitFor(() => expect(screen.getByText(/may still be completing/i)).toBeInTheDocument());
+  });
+
+  describe('device-level configuration policy assignments the move removes (#12491)', () => {
+    const ASSIGNMENTS_PATH = '/configuration-policies/assignments/target?level=device&targetId=d1';
+    const originalOrgs = orgState.organizations;
+    const respondWith = (assignments: { ok: boolean; data?: unknown[] }) => {
+      fetchMock.mockImplementation(async (path: string) => {
+        if (path === ASSIGNMENTS_PATH) return { ok: assignments.ok, status: assignments.ok ? 200 : 403, json: async () => ({ data: assignments.data }) };
+        return {
+          ok: true,
+          json: async () => (path.startsWith('/orgs/sites?organizationId=o2') ? { data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] } : {}),
+        };
+      });
+    };
+    const ROWS = [
+      { assignment: { id: 'a1' }, policyName: 'Org Policy', policyOrgId: 'o1', policyPartnerId: null },
+      { assignment: { id: 'a2' }, policyName: 'MSP Policy', policyOrgId: null, policyPartnerId: 'p1' },
+    ];
+    const withTargetPartner = (partnerId: string) => {
+      orgState.organizations = [
+        { id: 'o1', name: 'Current Org', status: 'active', partnerId: 'p1' },
+        { id: 'o2', name: 'Target Org', status: 'active', partnerId },
+      ];
+    };
+    afterEach(() => { orgState.organizations = originalOrgs; });
+
+    it('lists the org-owned policy and leaves out the partner-owned one on a same-partner move', async () => {
+      withTargetPartner('p1');
+      respondWith({ ok: true, data: ROWS });
+      renderDialog();
+
+      const block = await screen.findByTestId('move-org-policy-assignments');
+      expect(block).toHaveTextContent('Org Policy');
+      await chooseTarget();
+      expect(screen.getByTestId('move-org-policy-assignments')).toHaveTextContent('Org Policy');
+      expect(screen.getByTestId('move-org-policy-assignments')).not.toHaveTextContent('MSP Policy');
+    });
+
+    it('lists the partner-owned policy too when the target organization is under another partner', async () => {
+      withTargetPartner('p2');
+      respondWith({ ok: true, data: ROWS });
+      renderDialog();
+
+      await screen.findByTestId('move-org-policy-assignments');
+      await chooseTarget();
+      expect(screen.getByTestId('move-org-policy-assignments')).toHaveTextContent('MSP Policy');
+    });
+
+    it('shows nothing and still moves the device when the assignments read fails', async () => {
+      withTargetPartner('p1');
+      respondWith({ ok: false });
+      moveMock.mockResolvedValueOnce(undefined);
+      const onCompleted = vi.fn();
+      renderDialog({ onCompleted });
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(ASSIGNMENTS_PATH));
+      await chooseTarget();
+      expect(screen.queryByTestId('move-org-policy-assignments')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByTestId('move-org-submit'));
+      await waitFor(() => expect(onCompleted).toHaveBeenCalledWith({ targetOrgId: 'o2', targetOrgName: 'Target Org' }));
+    });
   });
 
   it('shows the no-other-org state when every other org is inactive', () => {

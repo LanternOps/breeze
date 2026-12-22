@@ -30,6 +30,7 @@ import type { AiTool } from './aiTools';
 import { verifyDeviceAccess } from './aiTools';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { getTemplateSettings } from './auditBaselineService';
+import { baselineApplyRecord } from './auditBaselineApplyBinding';
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { siteScopeCondition } from './aiToolsSiteScope';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -281,7 +282,8 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
       baselineId: baseline.id,
       requestedBy: auth.user.id,
       status: 'pending',
-      requestPayload: { baselineId: baseline.id, deviceIds, eligibleDeviceIds },
+      // The approver approves the baseline settings as they are now; approve and apply refuse once they change.
+      requestPayload: { baselineId: baseline.id, deviceIds, eligibleDeviceIds, ...baselineApplyRecord(baseline) },
       expiresAt: new Date(now.getTime() + expiresInMinutes * 60_000),
       updatedAt: now,
     }).returning({ id: auditBaselineApplyApprovals.id, status: auditBaselineApplyApprovals.status, expiresAt: auditBaselineApplyApprovals.expiresAt });

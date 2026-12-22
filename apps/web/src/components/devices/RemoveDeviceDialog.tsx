@@ -63,9 +63,12 @@ export default function RemoveDeviceDialog({
   const online = targets.filter((d) => d.status === 'online').length;
   const notOnline = targets.length - online;
   const many = targets.length > 1;
+  // A device whose status this page does not know (one "select all matching"
+  // resolved off the page) may be online or not: say both.
+  const unknown = targets.some((d) => d.status === 'unknown');
 
   let uninstallHint: string;
-  if (many && online > 0 && notOnline > 0) {
+  if (many && ((online > 0 && notOnline > 0) || unknown)) {
     uninstallHint = t('deviceActions.removeDialog.uninstallMixed');
   } else if (notOnline === 0) {
     uninstallHint = t('deviceActions.removeDialog.uninstallOnline');
@@ -89,7 +92,7 @@ export default function RemoveDeviceDialog({
       isLoading={isLoading}
       confirmTestId={confirmTestId}
     >
-      {many && (
+      {many && !unknown && (
         <p className="text-sm text-muted-foreground" data-testid="remove-dialog-summary">
           {t('deviceActions.removeDialog.summary', { online, notOnline })}
         </p>

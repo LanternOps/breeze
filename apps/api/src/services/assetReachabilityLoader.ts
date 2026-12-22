@@ -35,12 +35,19 @@ function scanIntervalSecondsFrom(schedule: ProfileSchedule): number | null {
   return typeof minutes === 'number' && minutes > 0 ? minutes * 60 : null;
 }
 
-export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<string, ReachabilityInput>> {
+/**
+ * Where the three reads run. The request's own `db` by default; the device
+ * list (`services/deviceListQuery/run.ts`) passes the transaction of its
+ * bounded read, so these reads take that read's statement timeout.
+ */
+export type ReachabilityReader = Pick<typeof db, 'select'>;
+
+export async function loadReachabilityInputs(assetIds: string[], reader: ReachabilityReader = db): Promise<Map<string, ReachabilityInput>> {
   const ids = Array.from(new Set(assetIds.filter(Boolean)));
   const out = new Map<string, ReachabilityInput>();
   if (ids.length === 0) return out;
 
-  const assetRows = await db
+  const assetRows = await reader
     .select({
       id: discoveredAssets.id,
       isOnline: discoveredAssets.isOnline,
@@ -68,7 +75,7 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
   // One SNMP row per asset. Precedence mirrors routes/monitoring.ts:290-306
   // (active first, then newest) so the two surfaces never disagree about which
   // snmp_devices row "is" the device.
-  const snmpRows = await db
+  const snmpRows = await reader
     .select({
       assetId: snmpDevices.assetId,
       isActive: snmpDevices.isActive,
@@ -98,7 +105,7 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
   // Host-class monitors only. http_check/dns_check are filtered in SQL rather
   // than in deriveReachability's loop so a 500-asset page does not carry rows
   // the rules will throw away.
-  const monitorRows = await db
+  const monitorRows = await reader
     .select({
       assetId: networkMonitors.assetId,
       id: networkMonitors.id,
@@ -153,8 +160,12 @@ export async function loadReachabilityInputs(assetIds: string[]): Promise<Map<st
 }
 
 /** Convenience wrapper: load and derive with ONE clock for the whole page. */
-export async function loadReachability(assetIds: string[], now: Date = new Date()): Promise<Map<string, Reachability>> {
-  const inputs = await loadReachabilityInputs(assetIds);
+export async function loadReachability(
+  assetIds: string[],
+  now: Date = new Date(),
+  reader: ReachabilityReader = db,
+): Promise<Map<string, Reachability>> {
+  const inputs = await loadReachabilityInputs(assetIds, reader);
   const out = new Map<string, Reachability>();
   for (const [assetId, input] of inputs) out.set(assetId, deriveReachability(input, now));
   return out;

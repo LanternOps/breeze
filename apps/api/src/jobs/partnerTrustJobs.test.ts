@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   update, select, runOutside, withSystem, classify, tryAutoPromote,
   restrictOnHardDeny, partnerForDevice, ipClassifyProvider, runIpClassifyBackfill, offlineDataRefreshedAt,
-  runBillingFraudFlagSweep,
+  runBillingFraudFlagSweep, createSuspendedAbuseSetCache, getSuspendedSet,
 } = vi.hoisted(() => ({
+  createSuspendedAbuseSetCache: vi.fn(),
+  getSuspendedSet: vi.fn(),
   offlineDataRefreshedAt: vi.fn(),
   runIpClassifyBackfill: vi.fn(),
   update: vi.fn(),
@@ -33,7 +35,7 @@ vi.mock('../db/schema', () => ({
     signupIpClassifiedAt: 'partners.signupIpClassifiedAt',
     signupIpClassSource: 'partners.signupIpClassSource',
   },
-  devices: { id: 'devices.id' },
+  devices: { id: 'devices.id', enrollmentIp: 'devices.enrollmentIp' },
 }));
 vi.mock('../services/ipClassify', () => ({ classifyIp: classify }));
 vi.mock('../services/ipClassifyOffline', () => ({ offlineDataRefreshedAt }));
@@ -41,7 +43,9 @@ vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
   ipClassifyProvider,
 }));
-vi.mock('../services/partnerTrustPromotion', () => ({ tryAutoPromote, restrictOnHardDeny }));
+vi.mock('../services/partnerTrustPromotion', () => ({ tryAutoPromote, restrictOnHardDeny, createSuspendedAbuseSetCache }));
+
+const SHARED_SET = { loadedAt: new Date(0), cardsJson: '[]', recentJson: '[]', ipsJson: '[]' };
 vi.mock('../services/partnerTrust.repo', () => ({ partnerForDevice }));
 vi.mock('../services/partnerTrustFraudFlags', () => ({ runBillingFraudFlagSweep }));
 vi.mock('./ipClassifyBackfill', () => ({
@@ -95,6 +99,8 @@ describe('processPartnerTrustJob', () => {
     offlineDataRefreshedAt.mockReturnValue(null);
     set.mockReturnValue({ where });
     update.mockReturnValue({ set });
+    getSuspendedSet.mockResolvedValue(SHARED_SET);
+    createSuspendedAbuseSetCache.mockReturnValue({ get: getSuspendedSet });
   });
 
   it('iterates probation partners in batches and attempts promotion for each', async () => {
@@ -107,8 +113,35 @@ describe('processPartnerTrustJob', () => {
       .resolves.toEqual({ processed: 201, promoted: 1 });
 
     expect(tryAutoPromote).toHaveBeenCalledTimes(201);
-    expect(tryAutoPromote).toHaveBeenLastCalledWith('partner-200');
+    expect(tryAutoPromote).toHaveBeenLastCalledWith('partner-200', { suspendedSet: SHARED_SET });
     expect(limit).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one suspended-set cache across the whole run (#11560)', async () => {
+    withBatch(Array.from({ length: 200 }, (_, i) => probationRow({ id: `p-${i}` })), [probationRow({ id: 'p-200' })]);
+
+    await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+    expect(createSuspendedAbuseSetCache).toHaveBeenCalledTimes(1);
+    expect(getSuspendedSet).toHaveBeenCalledTimes(201);
+    for (const [, options] of tryAutoPromote.mock.calls) {
+      expect(options).toEqual({ suspendedSet: SHARED_SET });
+    }
+  });
+
+  it('skips (never promotes) a partner when the suspended set cannot be built, and keeps going', async () => {
+    withBatch([probationRow({ id: 'partner-1' }), probationRow({ id: 'partner-2' })]);
+    getSuspendedSet.mockRejectedValueOnce(new Error('db exploded'));
+    tryAutoPromote.mockResolvedValue(true);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await expect(processPartnerTrustJob({ name: 'partner-trust-promote', data: {} }))
+      .resolves.toEqual({ processed: 2, promoted: 1 });
+
+    expect(tryAutoPromote).toHaveBeenCalledTimes(1);
+    expect(tryAutoPromote).toHaveBeenCalledWith('partner-2', { suspendedSet: SHARED_SET });
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('partner-1'), expect.any(Error));
+    warnSpy.mockRestore();
   });
 
   it('skips a partner whose promotion evaluation throws, without stopping the batch', async () => {
@@ -249,7 +282,7 @@ describe('processPartnerTrustJob', () => {
       await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
 
       expect(classify).not.toHaveBeenCalled();
-      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1');
+      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1', { suspendedSet: SHARED_SET });
     });
 
     it('does not re-classify a partner that already has a class', async () => {
@@ -288,47 +321,132 @@ describe('processPartnerTrustJob', () => {
       await expect(processPartnerTrustJob({ name: 'partner-trust-promote', data: {} }))
         .resolves.toEqual({ processed: 1, promoted: 0 });
 
-      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1');
+      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1', { suspendedSet: SHARED_SET });
       warnSpy.mockRestore();
     });
   });
 
-  it('writes partner signup classification in a system DB context', async () => {
-    await processPartnerTrustJob({
-      name: 'ip-classify',
-      data: { kind: 'partner', partnerId: 'partner-1', ip: '198.51.100.1' },
+  describe('ip-classify job', () => {
+    const PARTNER_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
+    const returning = vi.fn();
+    const storedRow = (row: Record<string, unknown> | undefined) => {
+      select.mockReturnValue({
+        from: () => ({ where: () => ({ limit: vi.fn(async () => (row ? [row] : [])) }) }),
+      });
+    };
+
+    beforeEach(() => {
+      returning.mockResolvedValue([{ id: 'updated' }]);
+      set.mockReturnValue({ where: vi.fn(() => ({ returning })) });
     });
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({
-      signupIpClass: 'hosting', signupIpAsn: 64500, signupIpClassifiedAt: expect.any(Date), signupIpClassSource: 'ipinfo',
-    }));
-    expect(runOutside).toHaveBeenCalledTimes(1);
-    expect(withSystem).toHaveBeenCalledTimes(1);
-    expect(restrictOnHardDeny).toHaveBeenCalledWith('partner-1');
-  });
 
-  it('writes device enrollment classification', async () => {
-    await processPartnerTrustJob({
-      name: 'ip-classify',
-      data: { kind: 'device', deviceId: 'device-1', ip: '198.51.100.2' },
+    it('classifies the partner\'s stored signup IP and writes it in a system DB context', async () => {
+      storedRow({ signupIp: '198.51.100.1', signupIpClass: 'unknown' });
+      await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'partner', partnerId: PARTNER_ID, ip: '198.51.100.1' },
+      });
+      expect(classify).toHaveBeenCalledWith('198.51.100.1');
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        signupIpClass: 'hosting', signupIpAsn: 64500, signupIpClassifiedAt: expect.any(Date), signupIpClassSource: 'ipinfo',
+      }));
+      expect(withSystem).toHaveBeenCalled();
+      expect(restrictOnHardDeny).toHaveBeenCalledWith(PARTNER_ID);
     });
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({
-      enrollmentIpClass: 'hosting', enrollmentIpAsn: 64500, enrollmentIpClassifiedAt: expect.any(Date),
-    }));
-    expect(partnerForDevice).toHaveBeenCalledWith('device-1');
-    expect(restrictOnHardDeny).toHaveBeenCalledWith('partner-for-device');
-  });
 
-  it('does not throw out of the ip-classify job when hard-deny evaluation fails', async () => {
-    restrictOnHardDeny.mockRejectedValue(new Error('db exploded'));
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    it('ignores a job naming an IP that is not the partner\'s stored signup IP', async () => {
+      storedRow({ signupIp: '198.51.100.1', signupIpClass: 'unknown' });
+      const result = await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'partner', partnerId: PARTNER_ID, ip: '203.0.113.9' },
+      });
+      expect(result).toMatchObject({ skipped: true });
+      expect(classify).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(restrictOnHardDeny).not.toHaveBeenCalled();
+    });
 
-    await expect(processPartnerTrustJob({
-      name: 'ip-classify',
-      data: { kind: 'partner', partnerId: 'partner-1', ip: '198.51.100.1' },
-    })).resolves.toEqual({ ipClass: 'hosting', asn: 64500, provider: 'ipinfo' });
+    it('never re-classifies a partner whose signup IP already has a class', async () => {
+      storedRow({ signupIp: '198.51.100.1', signupIpClass: 'residential' });
+      const result = await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'partner', partnerId: PARTNER_ID, ip: '198.51.100.1' },
+      });
+      expect(result).toMatchObject({ skipped: true });
+      expect(classify).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(restrictOnHardDeny).not.toHaveBeenCalled();
+    });
 
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('partner-1'), expect.any(Error));
-    warnSpy.mockRestore();
+    it('skips a partner that does not exist', async () => {
+      storedRow(undefined);
+      const result = await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'partner', partnerId: PARTNER_ID, ip: '198.51.100.1' },
+      });
+      expect(result).toMatchObject({ skipped: true });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('does not evaluate hard denies when another writer classified the partner first', async () => {
+      storedRow({ signupIp: '198.51.100.1', signupIpClass: 'unknown' });
+      returning.mockResolvedValue([]);
+      await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'partner', partnerId: PARTNER_ID, ip: '198.51.100.1' },
+      });
+      expect(update).toHaveBeenCalled();
+      expect(restrictOnHardDeny).not.toHaveBeenCalled();
+    });
+
+    it('classifies the device\'s stored enrollment IP', async () => {
+      storedRow({ enrollmentIp: '198.51.100.2' });
+      await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'device', deviceId: DEVICE_ID, ip: '198.51.100.2' },
+      });
+      expect(classify).toHaveBeenCalledWith('198.51.100.2');
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        enrollmentIpClass: 'hosting', enrollmentIpAsn: 64500, enrollmentIpClassifiedAt: expect.any(Date),
+      }));
+      expect(partnerForDevice).toHaveBeenCalledWith(DEVICE_ID);
+      expect(restrictOnHardDeny).toHaveBeenCalledWith('partner-for-device');
+    });
+
+    it('ignores a job naming an IP that is not the device\'s stored enrollment IP', async () => {
+      storedRow({ enrollmentIp: '198.51.100.2' });
+      const result = await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'device', deviceId: DEVICE_ID, ip: '203.0.113.9' },
+      });
+      expect(result).toMatchObject({ skipped: true });
+      expect(classify).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(restrictOnHardDeny).not.toHaveBeenCalled();
+    });
+
+    it('ignores a malformed job without reading the database', async () => {
+      for (const data of [{}, { kind: 'partner', partnerId: 'not-a-uuid', ip: '198.51.100.1' }, { kind: 'other', ip: 'x' }, null]) {
+        await expect(processPartnerTrustJob({ name: 'ip-classify', data })).resolves.toMatchObject({ skipped: true });
+      }
+      expect(select).not.toHaveBeenCalled();
+      expect(classify).not.toHaveBeenCalled();
+    });
+
+    it('does not throw out of the ip-classify job when hard-deny evaluation fails', async () => {
+      storedRow({ signupIp: '198.51.100.1', signupIpClass: 'unknown' });
+      restrictOnHardDeny.mockRejectedValue(new Error('db exploded'));
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      await expect(processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'partner', partnerId: PARTNER_ID, ip: '198.51.100.1' },
+      })).resolves.toEqual({ ipClass: 'hosting', asn: 64500, provider: 'ipinfo' });
+
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(PARTNER_ID), expect.any(Error));
+      warnSpy.mockRestore();
+    });
   });
 
   it('runs the one-off IP-classification backfill job', async () => {

@@ -539,3 +539,21 @@ describe('GET /:token/file — framing under the app-wide header stack (#10192)'
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
   });
 });
+
+// #13926: a link scanner that sends HEAD must not mark the request viewed or
+// announce a view. Hono runs the GET handler for HEAD.
+describe('HEAD /:token', () => {
+  it('answers like GET, without a body, a view stamp or an event', async () => {
+    const head = await app().request(`/agreements/public/${TOKEN}`, { method: 'HEAD' });
+    expect(markAgreementRequestViewed).not.toHaveBeenCalled();
+    expect(emitAgreementEvent).not.toHaveBeenCalled();
+    expect(await head.text()).toBe('');
+
+    const res = await get();
+    expect(head.status).toBe(200);
+    expect(head.status).toBe(res.status);
+    expect([...head.headers]).toEqual([...res.headers]);
+    expect(markAgreementRequestViewed).toHaveBeenCalledTimes(1);
+    expect(emitAgreementEvent).toHaveBeenCalledTimes(1);
+  });
+});

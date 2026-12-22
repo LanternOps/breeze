@@ -160,6 +160,45 @@ describe('workspace reaper claim query (live Postgres)', () => {
     expect(after['stalled'], 'a stalled claim must be picked back up').not.toBe('destroying');
   });
 
+  it('backs off a destroy_failed row by its attempt count, and stops at the attempt ceiling', async () => {
+    const { reapExpiredWorkspaces } = await import('../../jobs/workspaceReaper');
+    const MAX_DESTROY_ATTEMPTS = 20;
+    const setAttempts = (id: string, attempts: number, lastClaimMsAgo: number) =>
+      withSystemDbAccessContext(() =>
+        db
+          .update(aiRunWorkspaces)
+          .set({ destroyAttempts: attempts, destroyingSince: new Date(Date.now() - lastClaimMsAgo) })
+          .where(eq(aiRunWorkspaces.id, id)),
+      );
+    // A claimed row is either destroyed (the fake backend treats an unknown
+    // handle as already gone) or failed once more; an unclaimed one is untouched.
+    const wasClaimed = async (id: string, attemptsBefore: number) => {
+      const [row] = await withSystemDbAccessContext(() =>
+        db
+          .select({ n: aiRunWorkspaces.destroyAttempts, status: aiRunWorkspaces.status })
+          .from(aiRunWorkspaces)
+          .where(eq(aiRunWorkspaces.id, id)),
+      );
+      return row!.status !== 'destroy_failed' || row!.n > attemptsBefore;
+    };
+
+    // 3 failed attempts: the next one waits 2^3 = 8 minutes after the last claim.
+    const recent = await insertWorkspace(seed, 'failed-recent', 'destroy_failed', deadline(-120));
+    await setAttempts(recent, 3, 60_000);
+    const dueSeed = await seedRun();
+    const due = await insertWorkspace(dueSeed, 'failed-due', 'destroy_failed', deadline(-120));
+    await setAttempts(due, 3, 30 * 60_000);
+    const spentSeed = await seedRun();
+    const spent = await insertWorkspace(spentSeed, 'failed-spent', 'destroy_failed', deadline(-120));
+    await setAttempts(spent, MAX_DESTROY_ATTEMPTS, 2 * 86_400_000);
+
+    await reapExpiredWorkspaces();
+
+    expect(await wasClaimed(recent, 3), 'inside its backoff window').toBe(false);
+    expect(await wasClaimed(due, 3), 'past its backoff window').toBe(true);
+    expect(await wasClaimed(spent, MAX_DESTROY_ATTEMPTS), 'at the ceiling the reaper stops retrying').toBe(false);
+  });
+
   it('never re-claims a row another instance already moved to destroying or destroyed', async () => {
     // Freshly claimed (destroying_since = now), so the stall sweep must not take
     // it: another instance is actively working on it right now.

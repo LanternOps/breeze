@@ -117,7 +117,7 @@ describe('DangerSection — delete', () => {
     expect(lastCall()[0]).toBe('/discovery/assets/asset-1');
     expect((lastCall()[1] as RequestInit).method).toBe('DELETE');
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
-    expect(navigateMock).toHaveBeenCalledWith('/devices#deviceClass=network');
+    expect(navigateMock).toHaveBeenCalledWith('/devices#class=network');
   });
 
   it('stays put when the delete fails — no close, no navigation', async () => {

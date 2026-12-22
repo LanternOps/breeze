@@ -4,13 +4,16 @@ import { z } from 'zod';
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
-import { alerts, devices, organizations, scripts } from '../db/schema';
+import { alerts, devices, organizations, scripts, sites } from '../db/schema';
 import { authMiddleware, type AuthContext } from '../middleware/auth';
 import { alertSiteScopeCondition } from './alerts/helpers';
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 
 const searchQuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
+  // Caps the record categories (devices, sites, scripts, alerts) together.
+  // Organizations (#14527) are added beside them, at most one category's share.
   limit: z.coerce.number().int().min(1).max(50).optional(),
   // Hard narrowing to one org: the palette's "This customer only" toggle.
   // It can never widen past the caller's access (#9612).
@@ -89,6 +92,10 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       return c.json({ error: 'Access denied to this organization' }, 403);
     }
   }
+  // One category's share of `limit`, split over the four record categories.
+  // Organizations (#14527) get the same share outside `limit`, so the four
+  // return exactly what they did before (five each on the palette's default
+  // request) and a full page of records never crowds out the organization.
   const perCategoryLimit = Math.max(1, Math.min(8, Math.ceil(limit / 4)));
   const searchTerm = `%${q}%`;
   // Pass the token scope, as requirePermission does (#5733): the resolver's
@@ -108,6 +115,16 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   );
   const canReadAlerts = Boolean(
     userPerms && hasPermission(userPerms, PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action),
+  );
+  // The Sites list's own permission (#14526): without it, no site results.
+  const canReadSites = Boolean(
+    userPerms && hasPermission(userPerms, PERMISSIONS.SITES_READ.resource, PERMISSIONS.SITES_READ.action),
+  );
+  // Organizations (#14527) only for callers who can open the organization
+  // record: GET /orgs/organizations/:id is partner or system scope with
+  // organizations:read. An organization-scope caller gets none, and no error.
+  const searchOrganizations = (auth.scope === 'partner' || auth.scope === 'system') && Boolean(
+    userPerms && hasPermission(userPerms, PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
   );
 
   // The caller's access condition, AND-ed with the selected org when one is
@@ -156,6 +173,12 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
       ? inArray(devices.siteId, allowedSiteIds)
       : sql`false`
     : undefined;
+  // A site-restricted caller finds only the sites on their list; an empty list
+  // finds none, so the query is not run at all (searchSites below).
+  const searchSites = canReadSites && !(allowedSiteIds && allowedSiteIds.length === 0);
+  const siteAllowCondition = allowedSiteIds && allowedSiteIds.length > 0
+    ? inArray(sites.id, allowedSiteIds)
+    : undefined;
   // Alerts follow their OWNING site (a topology policy alert's topology site,
   // M3-D6), never only the origin device's — the shared alert predicate.
   const alertSiteCondition = alertSiteScopeCondition(allowedSiteIds);
@@ -196,6 +219,18 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     asc(sql`lower(${scripts.name})`),
     asc(scripts.id),
   ];
+  const siteOrder = [
+    ...preferFirst(preferOrgId, (orgId) => sql`${sites.orgId} = ${orgId}`),
+    asc(matchRank(q, [sites.name])),
+    asc(sql`lower(${sites.name})`),
+    asc(sites.id),
+  ];
+  const organizationOrder = [
+    ...preferFirst(preferOrgId, (orgId) => sql`${organizations.id} = ${orgId}`),
+    asc(matchRank(q, [organizations.name])),
+    asc(sql`lower(${organizations.name})`),
+    asc(organizations.id),
+  ];
   // Alerts are events: newest first is the useful order.
   const alertOrder = [
     ...preferFirst(preferOrgId, (orgId) => sql`${alerts.orgId} = ${orgId}`),
@@ -209,7 +244,27 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     deviceQuery,
   );
 
-  const [deviceRows, scriptRows, alertRows] = await Promise.all([
+  // Sites: the caller's organization condition (RLS on `sites` is org-axis
+  // only), the site allowlist (app-layer only, never enforced by RLS), and the
+  // hidden organizations' sites left out, as the Sites list does.
+  const siteWhereCondition = and(
+    orgConditionFor(sites.orgId),
+    siteAllowCondition,
+    notInHiddenOrgCondition(sites.orgId),
+    ilike(sites.name, searchTerm),
+  );
+
+  // Organizations: the caller's organization condition (a partner user limited
+  // to some organizations finds only those), without the hidden organizations
+  // or deleted ones, as the Organizations list.
+  const organizationWhereCondition = and(
+    orgConditionFor(organizations.id),
+    notHiddenOrgType(),
+    isNull(organizations.deletedAt),
+    ilike(organizations.name, searchTerm),
+  );
+
+  const [deviceRows, siteRows, scriptRows, alertRows, organizationRows] = await Promise.all([
     canReadDevices
       ? db
           .select({
@@ -223,6 +278,14 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .from(devices)
           .where(deviceWhereCondition)
           .orderBy(...deviceOrder)
+          .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    searchSites
+      ? db
+          .select({ id: sites.id, orgId: sites.orgId, title: sites.name })
+          .from(sites)
+          .where(siteWhereCondition)
+          .orderBy(...siteOrder)
           .limit(perCategoryLimit)
       : Promise.resolve([]),
     canReadScripts
@@ -265,11 +328,26 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .where(orgConditionFor(alerts.orgId) ? and(orgConditionFor(alerts.orgId) as never, alertQuery as never) : alertQuery)
           .orderBy(...alertOrder)
           .limit(perCategoryLimit)
+      : Promise.resolve([]),
+    searchOrganizations
+      ? db
+          .select({ id: organizations.id, title: organizations.name })
+          .from(organizations)
+          .where(organizationWhereCondition)
+          .orderBy(...organizationOrder)
+          .limit(perCategoryLimit)
       : Promise.resolve([])
   ]);
 
   const results: Array<Record<string, unknown> & { orgId: string | null }> = [
     ...deviceRows.map((row) => deviceSearchResult(row) as Record<string, unknown> & { orgId: string }),
+    ...siteRows.map((row) => ({
+      id: row.id,
+      type: 'sites',
+      orgId: row.orgId,
+      title: row.title,
+      href: `/settings/sites/${row.id}`
+    })),
     ...scriptRows.map((row) => ({
       id: row.id,
       type: 'scripts',
@@ -301,6 +379,15 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
   }
 
   return c.json({
-    results: results.map((r) => ({ ...r, orgName: r.orgId ? orgNames.get(r.orgId) ?? null : null })),
+    results: [
+      ...results.map((r) => ({ ...r, orgName: r.orgId ? orgNames.get(r.orgId) ?? null : null })),
+      // The organization is its own label: no orgId, no orgName.
+      ...organizationRows.map((row) => ({
+        id: row.id,
+        type: 'organizations',
+        title: row.title,
+        href: `/organizations/${row.id}`
+      })),
+    ],
   });
 });

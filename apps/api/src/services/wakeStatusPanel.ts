@@ -3,7 +3,7 @@ import { db } from '../db';
 import { configPolicyAssignments } from '../db/schema/configurationPolicies';
 import { devices } from '../db/schema/devices';
 import { deviceWakeAttempts, deviceWakeStatus, WAKE_READINESS_STATES } from '../db/schema/deviceWake';
-import { resolveAssignmentDeviceIds, resolveWakeOnLanWinnersForDevices } from './featureConfigResolver';
+import { resolveAssignmentDeviceIdsForProtection, resolveWakeOnLanWinnersForDevices } from './featureConfigResolver';
 import { decideWakeAvailability, type WakeEffectiveState } from './wakeAvailability';
 import {
   WAKE_OBSERVATION_INTERFACES,
@@ -156,7 +156,7 @@ export async function listWakeStatusForPolicy(input: {
 
   const candidates = new Set<string>();
   for (const assignment of assignments) {
-    for (const id of await resolveAssignmentDeviceIds(assignment.level, assignment.targetId)) candidates.add(id);
+    for (const id of await resolveAssignmentDeviceIdsForProtection(assignment.level, assignment.targetId)) candidates.add(id);
   }
   const sorted = Array.from(candidates).sort();
   const capped = sorted.length > WAKE_STATUS_SCAN_CAP;

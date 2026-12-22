@@ -46,10 +46,8 @@ export function adminCredentials(): { email: string; password: string } {
 }
 
 type RefreshRequest = { method(): string; url(): string; failure?(): { errorText: string } | null };
-type RefreshPage = {
-  on(event: string, handler: (arg: any) => void): unknown;
-  waitForTimeout(ms: number): Promise<void>;
-};
+type RefreshEvents = { on(event: string, handler: (arg: any) => void): unknown };
+type RefreshPage = RefreshEvents & { waitForTimeout(ms: number): Promise<void> };
 
 export type RefreshTracker = {
   /** Number of POST /auth/refresh requests started so far. */
@@ -57,11 +55,13 @@ export type RefreshTracker = {
   /** Number of those that have finished (successfully or not). */
   readonly completed: number;
   readonly inflight: number;
+  /** The refresh requests still in flight. */
+  readonly pending: ReadonlySet<unknown>;
   readonly failures: string[];
 };
 
-/** Attach listeners that follow every POST /auth/refresh the page makes. */
-export function trackRefreshes(page: RefreshPage): RefreshTracker {
+/** Attach listeners that follow every POST /auth/refresh a page or context makes. */
+export function trackRefreshes(page: RefreshEvents): RefreshTracker {
   const isRefresh = (r: RefreshRequest) =>
     r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/auth/refresh');
   const inflight = new Set<unknown>();
@@ -90,6 +90,7 @@ export function trackRefreshes(page: RefreshPage): RefreshTracker {
     get starts() { return starts; },
     get completed() { return completed; },
     get inflight() { return inflight.size; },
+    pending: inflight,
     failures,
   };
 }
@@ -267,8 +268,31 @@ export async function loginAndSaveState(browser: Browser, baseURL: string, state
  * one the login produced. Skipped (with a warning) when the context has lost
  * its refresh cookie — persisting a logged-out state would poison every later
  * test on the worker.
+ *
+ * With a `tracker` (from `trackRefreshes(ctx)`), the context must be closed
+ * right after: every new POST /auth/refresh is held so it never reaches the
+ * API, and the save waits out any already on the wire. A test that ends on a
+ * full page load would otherwise save the cookie the server is rotating past
+ * (#12618). Not saved when one is still in flight at the deadline.
  */
-export async function persistStorageState(ctx: BrowserContext, statePath: string): Promise<boolean> {
+export async function persistStorageState(
+  ctx: Pick<BrowserContext, 'route' | 'storageState'>,
+  statePath: string,
+  tracker?: RefreshTracker,
+  deadlineMs = 15_000
+): Promise<boolean> {
+  if (tracker) {
+    const held = new Set<unknown>();
+    await ctx.route('**/auth/refresh', (route) => void held.add(route.request()));
+    const deadline = Date.now() + deadlineMs;
+    while ([...tracker.pending].some((r) => !held.has(r))) {
+      if (Date.now() > deadline) {
+        console.warn(`[auth-state] not persisting ${path.basename(statePath)}: a POST /auth/refresh is still in flight`);
+        return false;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
   const state = await ctx.storageState();
   if (!hasRefreshCookie(state)) {
     console.warn(`[auth-state] not persisting ${path.basename(statePath)}: context has no refresh cookie`);

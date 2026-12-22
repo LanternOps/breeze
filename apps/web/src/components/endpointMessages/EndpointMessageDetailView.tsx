@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { EndpointMessageDetail, EndpointMessageDeliveryStatus } from '@/lib/endpointMessages';
+import { DeviceCell } from '@/components/shared/list';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { SeverityBadge, StatusSummary } from './messageBadges';
 
 export interface EndpointMessageDetailViewProps {
@@ -98,7 +100,9 @@ export default function EndpointMessageDetailView({ detail, canSend, busy, onRet
                 ];
                 return (
                   <tr key={d.id} data-testid={`endpoint-delivery-row-${d.id}`} className="align-top">
-                    <td className="px-3 py-2 font-medium">{d.hostname ?? d.deviceId}</td>
+                    <td className="px-3 py-2 font-medium">
+                      <DeviceCell device={{ id: d.deviceId, name: deviceDisplayLabel(d.displayName, d.hostname, d.deviceId) }} showOrg={false} />
+                    </td>
                     <td className="px-3 py-2">{t(/* i18n-dynamic */ `endpointMessages.history.statuses.${d.status}`)}</td>
                     <td className="px-3 py-2">{d.surface ? (d.surface === 'assist' ? t('endpointMessages.history.surface.assist') : t('endpointMessages.history.surface.native')) : '-'}</td>
                     <td className="px-3 py-2 font-mono text-xs">{d.errorCode ?? '-'}</td>

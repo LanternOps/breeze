@@ -138,7 +138,7 @@ describe.skipIf(!RUN)('portal self-registration link tokens against real Redis',
       purpose: 'invite', portalUserId: randomUUID(), orgId: randomUUID(), email: 'pat@selfreg.example.com', authEpoch: 1,
     }))!;
     expect(await tokens.consumePortalSelfRegistrationToken(invite)).toBeNull();
-    expect(await redis.exists(schemas.PORTAL_REDIS_KEYS.inviteToken(tokens.hashPortalCapabilityToken(invite)))).toBe(1);
+    expect(await redis.exists(`portal:invite:sealed:${tokens.hashPortalCapabilityToken(invite)}`)).toBe(1);
     expect(await tokens.consumePortalCapabilityToken('invite', invite)).toMatchObject({ format: 'v2', payload: { purpose: 'invite' } });
   });
 

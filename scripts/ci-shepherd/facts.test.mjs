@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 import { fakeFetch, loadRoutes } from './fake-github.mjs';
 import { groupRunFor, jobIdentity, prSnapshot, processLog, recentRemovals, runFacts } from './facts.mjs';
@@ -203,12 +201,38 @@ function reportRun({ artifactSize, zipBytes }) {
   };
 }
 
+// A one-member zip built in memory (deflated, as an artifact upload is), so
+// the test spawns no `zip` process: a child process blocks this file's event
+// loop, and while it is blocked no subtest can time out or report.
 function zipOf(name, text) {
-  const dir = mkdtempSync(join(tmpdir(), 'shepherd-zip-'));
-  writeFileSync(join(dir, name), text);
-  const r = spawnSync('zip', ['-q', '-X', 'a.zip', name], { cwd: dir });
-  assert.equal(r.status, 0, String(r.stderr));
-  return readFileSync(join(dir, 'a.zip'));
+  const data = Buffer.from(text);
+  const packed = deflateRawSync(data);
+  const fileName = Buffer.from(name);
+  const sizes = (b, at) => {
+    b.writeUInt16LE(20, at); // version needed: 2.0 (deflate)
+    b.writeUInt16LE(0, at + 2); // flags
+    b.writeUInt16LE(8, at + 4); // method: deflate
+    b.writeUInt16LE(0, at + 6); // mod time
+    b.writeUInt16LE(0x21, at + 8); // mod date: 1980-01-01
+    b.writeUInt32LE(crc32(data), at + 10);
+    b.writeUInt32LE(packed.length, at + 14);
+    b.writeUInt32LE(data.length, at + 18);
+    b.writeUInt16LE(fileName.length, at + 22);
+  };
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  sizes(local, 4);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4); // version made by
+  sizes(central, 6); // the comment, disk, attribute and offset fields stay 0
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + fileName.length, 12);
+  end.writeUInt32LE(local.length + fileName.length + packed.length, 16);
+  return Buffer.concat([local, fileName, packed, central, fileName, end]);
 }
 
 test('oversized or invalid flake report is rejected', async () => {
@@ -554,4 +578,42 @@ test('processLog reads plain go test output (retry-shard re-prints -json as text
     'github.com/breeze-rmm/agent/internal/z',
   ]);
   assert.equal(a.buildFailed, true);
+});
+
+test('paired job attributes retries and failures to each process independently', async () => {
+  const reports = ['a', 'b'].map((suffix, index) => ({
+    schema: 2, label: `integration-1-${suffix}`, runner: 'vitest', attempts: 2,
+    exitCode: index, flaky: [], quarantined: [], first: { failures: ['first-' + suffix] },
+    second: { failures: index ? ['second-b'] : [] },
+  }));
+  const zips = reports.map(r => zipOf(`flake-report-${r.label}.json`, JSON.stringify(r)));
+  const routes = reportRun({ artifactSize: zips[0].length, zipBytes: zips[0] });
+  const job = routes[`GET ${R}/actions/runs/9/jobs?filter=latest&per_page=100&page=1`].body.jobs[0];
+  job.name = 'Integration Tests (shard 1/16)';
+  job.steps = [{ name: 'Run integration tests', conclusion: 'failure' }, { name: 'Upload flake report b', conclusion: 'success' }];
+  const list = routes[`GET ${R}/actions/runs/9/artifacts?per_page=100&page=1`].body;
+  list.artifacts = reports.map((r, i) => ({ name: 'flake-report-' + r.label, id: 501 + i, size_in_bytes: zips[i].length }));
+  list.total_count = 2;
+  routes[`GET ${R}/actions/artifacts/502/zip`] = { status: 302, location: 'https://blob.example.test/zip-b' };
+  routes['GET https://blob.example.test/zip-b'] = { status: 200, bytes: zips[1] };
+  routes['GET https://blob.example.test/log?sig=1'].text = reports.flatMap((r, i) => [
+    `##[group]integration-process ${r.label} shard=${i + 1}/32 exit=${r.exitCode}`,
+    '[1000] ⎯⎯⎯ Failed Tests 1 ⎯⎯⎯',
+    `[1001]  FAIL  src/${r.label}.test.ts > first`, '##[warning]re-running the whole shard once',
+    ...(i ? ['[2000] ⎯⎯⎯ Failed Tests 1 ⎯⎯⎯', '[2001]  FAIL  src/b.test.ts > second'] : []),
+    `integration-process-end ${r.label}`, '##[endgroup]',
+  ]).map(l => '2026-12-08T12:00:00Z ' + l).join('\n');
+  const read = async () => (await runFacts(gh(routes).gh, { repo: REPO, runId: 9, ciYml })).jobs;
+  const pair = await read();
+  assert.deepEqual(pair.map(j => j.report), reports);
+  assert.deepEqual(pair.map(j => j.conclusion), ['success', 'failure']);
+  list.artifacts = [];
+  const fromLogs = await read();
+  assert.deepEqual(fromLogs.map(j => j.logAttempts.map(a => a.failures)), [
+    [['src/integration-1-a.test.ts > first'], []],
+    [['src/integration-1-b.test.ts > first'], ['src/b.test.ts > second']],
+  ]);
+  // A runner loss before the wrapper emits an exit still leaves a failed job.
+  routes['GET https://blob.example.test/log?sig=1'].text = '';
+  assert.ok((await read()).some(j => j.name === job.name && j.conclusion === 'failure'));
 });

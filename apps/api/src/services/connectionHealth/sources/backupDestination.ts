@@ -1,3 +1,4 @@
+import { intentionalSeedStop } from '../../backupSeedOutcome';
 import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupConfigs, organizations } from '../../../db/schema';
@@ -58,6 +59,7 @@ const lookbackStart = (now: Date) => new Date(now.getTime() - DESTINATION_LOOKBA
 /** What the destination answered, in words an admin can act on. Never the raw store text. */
 const CAUSE_ADVICE: Readonly<Record<string, string>> = {
   storage_access_denied: "The destination refused the request: check the access key, the bucket policy and the storage account's standing, then run Test connection.",
+  storage_cap_exceeded: "The storage provider refused the request because an account cap or quota was reached: raise the cap or free space at the provider, or wait for a daily cap to reset.",
   storage_not_found: 'The destination says the bucket or its backup data is missing: check that the bucket still exists and that no lifecycle rule deletes backup data, then run Test connection.',
   storage_clock_skew: 'The destination rejected the time on the requests: check the date and time on the failing devices.',
   storage_operation_failed: "The destination did not complete storage operations: check the storage provider's status, then run Test connection.",
@@ -103,6 +105,7 @@ function brokenDestinationsQuery(now: Date): SQL {
     FROM backup_jobs j
     JOIN backup_configs c ON c.id = j.config_id AND c.is_active
     WHERE j.status IN ${UNSUCCESSFUL}
+      AND NOT ${intentionalSeedStop('j')}
       AND j.completed_at >= ${lookbackStart(now)}::timestamptz`;
 }
 
@@ -136,6 +139,7 @@ export function destinationJobsQuery(ids: string[], now: Date): SQL {
     SELECT j.config_id, j.device_id, j.status::text AS status, j.error_log, j.created_at, j.completed_at, j.storage_identity
     FROM backup_jobs j
     WHERE j.config_id IN (${idList(ids)})
+      AND NOT ${intentionalSeedStop('j')}
       AND j.completed_at >= ${lookbackStart(now)}::timestamptz
       AND j.status IN ${TERMINAL}`;
 }

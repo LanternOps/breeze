@@ -35,25 +35,28 @@ vi.mock('../services/portal/sessionRevocation', async (importOriginal) => ({
   revokePortalSessionDurably,
 }));
 
-vi.mock('../db', () => ({
-  runOutsideDbContext: vi.fn((fn) => fn()),
-  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
-  db: {
-    select: vi.fn(() => ({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn(() => Promise.resolve([]))
+vi.mock('../db', () => {
+  const dbMock = {
+    runOutsideDbContext: vi.fn((fn) => fn()),
+    withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    db: {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(() => Promise.resolve([]))
+          }))
+        }))
+      })),
+      update: vi.fn(() => ({
+        set: vi.fn(() => ({
+          where: vi.fn(() => Promise.resolve())
         }))
       }))
-    })),
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn(() => Promise.resolve())
-      }))
-    }))
-  }
-}));
+    }
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 // Org-status gate (org-lifecycle Wave 2): `portalAuthMiddleware` now refuses a
 // session whose ORG is not usable — suspended, offboarded, archived, or fenced

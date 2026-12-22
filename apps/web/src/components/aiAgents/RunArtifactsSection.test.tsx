@@ -33,6 +33,11 @@ describe('RunArtifactsSection (spec §5.8, §8)', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('the section heading carries the ai_analysis_runs Beta badge', () => {
+    const { getByTestId, getByRole } = render(<RunArtifactsSection artifacts={[artifact]} />);
+    expect(getByRole('heading', { level: 2 }).contains(getByTestId('maturity-badge-ai_analysis_runs'))).toBe(true);
+  });
+
   it('lists name, kind and size with a download link marked as an attachment', () => {
     const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} />);
     const link = getByTestId('run-artifact-download-a1');

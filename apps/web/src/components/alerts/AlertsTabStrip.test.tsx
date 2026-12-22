@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { i18n, loadLocale } from '@/lib/i18n';
 
+const ml = vi.hoisted(() => ({ disabled: false }));
 vi.mock('../../hooks/useMlFeatureFlags', () => ({
-  useMlFeatureFlags: () => ({ isDisabled: () => false }),
+  useMlFeatureFlags: () => ({ isDisabled: () => ml.disabled }),
 }));
 
 import AlertsTabStrip from './AlertsTabStrip';
 
 describe('AlertsTabStrip', () => {
   beforeEach(async () => {
+    ml.disabled = false;
     await i18n.changeLanguage('en');
   });
 
@@ -24,11 +26,26 @@ describe('AlertsTabStrip', () => {
     render(<AlertsTabStrip />);
 
     expect(screen.getByRole('link', { name: 'Alertas' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Correlações' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Correlações (Beta)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Monitores' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Regras' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Entrega' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Canais' })).not.toBeInTheDocument();
+  });
+
+  it('only the correlations link carries the alert_correlations Beta tag', () => {
+    render(<AlertsTabStrip />);
+    const tag = screen.getByTestId('maturity-badge-alert_correlations');
+    expect(screen.getByRole('link', { name: 'Correlations (Beta)' })).toContainElement(tag);
+    expect(screen.getAllByTestId(/^maturity-badge-/)).toHaveLength(1);
+  });
+
+  it('keeps the Beta tag on the disabled correlations tab', () => {
+    ml.disabled = true;
+    render(<AlertsTabStrip />);
+    const tag = screen.getByTestId('maturity-badge-alert_correlations');
+    expect(tag.closest('[aria-disabled="true"]')).not.toBeNull();
+    expect(screen.getAllByTestId(/^maturity-badge-/)).toHaveLength(1);
   });
 
   it('has no Rules tab and links to the four active sections', () => {

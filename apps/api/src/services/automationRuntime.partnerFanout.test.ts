@@ -60,7 +60,7 @@ vi.mock('./notificationSenders', () => ({
 }));
 
 import { db } from '../db';
-import { resolveAutomationTargetDeviceIds } from './automationRuntime';
+import { resolveAutomationTargetDeviceIds, resolveAutomationTargetsDetailed } from './automationRuntime';
 
 type AutomationRowLike = Parameters<typeof resolveAutomationTargetDeviceIds>[0];
 
@@ -93,6 +93,25 @@ function mockSelectOnce(rows: unknown[]) {
       where: vi.fn().mockResolvedValue(rows),
     }),
   } as never);
+}
+
+/** Every string bound into a drizzle condition (its parameter values). */
+function boundValues(condition: unknown): string[] {
+  const out: string[] = [];
+  const seen = new Set<unknown>();
+  const walk = (node: unknown) => {
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    const value = (node as { value?: unknown }).value;
+    if (node.constructor?.name === 'Param' && typeof value === 'string') out.push(value);
+    if (node.constructor?.name === 'Param' && Array.isArray(value)) out.push(...value.filter((v): v is string => typeof v === 'string'));
+    for (const child of Object.values(node as Record<string, unknown>)) {
+      if (typeof child === 'string' && Array.isArray(node)) out.push(child);
+      walk(child);
+    }
+  };
+  walk(condition);
+  return out;
 }
 
 beforeEach(() => {
@@ -154,6 +173,35 @@ describe('resolveAutomationTargetDeviceIds — dual-ownership fan-out (#2133)', 
     // No device query when the owner resolves to no orgs.
     expect(vi.mocked(db.select)).toHaveBeenCalledTimes(1);
     expect(resolveDeploymentTargetsMock).not.toHaveBeenCalled();
+  });
+
+  it('restricted to one device, a partner-wide automation reads only that device\'s organization', async () => {
+    const orgQuery = vi.fn().mockResolvedValue([{ id: 'org-2' }]);
+    const deviceQuery = vi.fn().mockResolvedValue([{ id: 'device-2' }]);
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: orgQuery }) } as never)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: deviceQuery }) } as never);
+
+    const result = await resolveAutomationTargetsDetailed(
+      baseAutomation({ orgId: null, partnerId: 'partner-1' }),
+      { onlyDevice: { deviceId: 'device-2', orgId: 'org-2' } },
+    );
+
+    expect(result.deviceIds).toEqual(['device-2']);
+    // The organization and the device are predicates of the queries, not filters of their results.
+    expect(boundValues(orgQuery.mock.calls[0]![0])).toEqual(expect.arrayContaining(['partner-1', 'org-2']));
+    expect(boundValues(deviceQuery.mock.calls[0]![0])).toEqual(expect.arrayContaining(['org-2', 'device-2']));
+  });
+
+  it('unrestricted, the organization query names no single organization', async () => {
+    const orgQuery = vi.fn().mockResolvedValue([{ id: 'org-1' }, { id: 'org-2' }]);
+    vi.mocked(db.select)
+      .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: orgQuery }) } as never);
+    mockSelectOnce([]);
+
+    await resolveAutomationTargetsDetailed(baseAutomation({ orgId: null, partnerId: 'partner-1' }));
+
+    expect(boundValues(orgQuery.mock.calls[0]![0])).not.toContain('org-2');
   });
 
   it('bad legacy data (neither axis set) resolves zero devices instead of throwing', async () => {

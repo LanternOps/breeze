@@ -24,16 +24,21 @@ import {
   useUnattestedRestoreStepUp,
   type UnattestedRestoreExtras,
 } from './useUnattestedRestoreStepUp';
+import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
+import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { i18n } from '@/lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 type RecoveryTokenStatus = 'active' | 'revoked' | 'expired' | 'used' | 'completed' | string;
 type RecoveryTokenRestoreType = 'full' | 'selective' | 'bare_metal' | string;
 
 type SnapshotSummary = {
+  coverageKind: string;
   id: string;
   label?: string | null;
   timestamp?: string | null;
@@ -154,8 +159,25 @@ type RecoveryTokenRecord = {
   restoreResult?: Record<string, unknown> | null;
   linkedRestoreJob?: LinkedRestoreJob | null;
   bootstrapPreview?: RecoveryBootstrapPreview | null;
+  // #12566: the snapshot references files from earlier snapshots, so only
+  // the recovery helper (which reports the file-membership capability) can
+  // sign in with this token. A browser Preview is always refused.
+  requiresRecoveryHelper?: boolean | null;
   notes?: string | null;
 };
+
+// #12566: a Preview is a real sign-in with the token. It is not sent when it
+// is known to be refused or to compete with a running restore: the token
+// already has a recovery session (a helper signed in, or the restore
+// finished), or the snapshot needs the helper.
+type PreviewBlockReason = 'sessionActive' | 'needsRecoveryHelper';
+
+function previewBlockReason(token: RecoveryTokenRecord): PreviewBlockReason | null {
+  const session = token.sessionStatus ?? null;
+  if (token.authenticatedAt || session === 'authenticated' || session === 'completed') return 'sessionActive';
+  if (token.requiresRecoveryHelper) return 'needsRecoveryHelper';
+  return null;
+}
 
 type TokenStatusFilter = RecoveryTokenStatus | 'all';
 type RestoreTypeFilter = RecoveryTokenRestoreType | 'all';
@@ -358,6 +380,9 @@ function toTokenRecord(raw: Record<string, unknown>, fallback?: Partial<Recovery
     restoreResult: linkedRestoreJob?.result ?? toMaybeRecord(raw.restoreResult) ?? fallback?.restoreResult ?? null,
     linkedRestoreJob,
     bootstrapPreview,
+    requiresRecoveryHelper: typeof raw.requiresRecoveryHelper === 'boolean'
+      ? raw.requiresRecoveryHelper
+      : fallback?.requiresRecoveryHelper ?? null,
     notes: raw.notes == null ? fallback?.notes ?? null : toText(raw.notes),
   };
 }
@@ -493,6 +518,9 @@ export default function RecoveryBootstrapTab() {
   const [loadingSnapshots, setLoadingSnapshots] = useState(true);
   const [refreshingTokenId, setRefreshingTokenId] = useState<string | null>(null);
   const [previewingTokenId, setPreviewingTokenId] = useState<string | null>(null);
+  // Tokens this page previewed successfully: their session is the Preview's
+  // own, so the "Preview is unavailable" note is not shown beside the bundle.
+  const [previewedTokenIds, setPreviewedTokenIds] = useState<string[]>([]);
   const [copyStatusId, setCopyStatusId] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [errorReasons, setErrorReasons] = useState<string[]>([]);
@@ -578,6 +606,7 @@ export default function RecoveryBootstrapTab() {
             if (!isRecord(item) || !toText(item.id)) return null;
             return {
               id: toText(item.id),
+              coverageKind: toText(item.coverageKind),
               label: item.label == null ? null : toText(item.label),
               timestamp: item.timestamp == null ? null : toText(item.timestamp),
               size: toNumber(item.size ?? item.sizeBytes ?? item.totalBytes),
@@ -587,7 +616,9 @@ export default function RecoveryBootstrapTab() {
 
         if (cancelled) return;
         setSnapshots(nextSnapshots);
-        setCreateSnapshotId((current) => current || nextSnapshots[0]?.id || '');
+        // Even a selective recovery token grants access to the whole snapshot.
+        const eligible = nextSnapshots.filter((snapshot) => !isIncomplete(snapshot));
+        setCreateSnapshotId((current) => eligible.some((s) => s.id === current) ? current : eligible[0]?.id ?? '');
 
         const existing = readStoredTokens();
         const existingById = new Map(existing.map((item) => [item.id, item]));
@@ -739,13 +770,17 @@ export default function RecoveryBootstrapTab() {
   // A backup without an integrity attestation gets a recovery token only
   // after the operator confirms it (two-factor when enabled); the server asks.
   const unattestedStepUp = useUnattestedRestoreStepUp();
+  // The recovery token is a credential: the server may first ask for a second
+  // factor, confirmed once even when the integrity confirmation follows.
+  const secondFactor = useSecondFactorStepUp();
+  const { run: runWithSecondFactor } = secondFactor;
 
   const submitCreateToken = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     setError(undefined);
     setErrorReasons([]);
     setTokenMessage(undefined);
 
-    if (!createSnapshotId) {
+    if (!createSnapshotId || !snapshots.some((s) => s.id === createSnapshotId && !isIncomplete(s))) {
       setError('Select a snapshot first.');
       return false;
     }
@@ -772,7 +807,7 @@ export default function RecoveryBootstrapTab() {
 
     try {
       setCreating(true);
-      const data = await runAction({
+      const outcome = await runWithSecondFactor((secondFactorGrant) => runAction({
         request: () =>
           fetchWithAuth('/backup/bmr/tokens', {
             method: 'POST',
@@ -782,12 +817,16 @@ export default function RecoveryBootstrapTab() {
               targetConfig: parsedTargetConfig,
               expiresInHours,
               ...extras,
+              ...(secondFactorGrant ? { secondFactorGrant } : {}),
             }),
           }),
         errorFallback: t('recoveryBootstrapTab.failedToCreateRecoveryToken'),
         successMessage: 'Recovery token created.',
-        suppressErrorToast: suppressUnattestedRestoreStepUpToast,
-      });
+        suppressErrorToast: (status, code) =>
+          suppressUnattestedRestoreStepUpToast(status, code) || suppressSecondFactorStepUpToast(status, code),
+      }));
+      if (!outcome.confirmed) return false;
+      const data = outcome.value;
 
       const payload = normalizeApiResponse(data);
       const createdToken = toTokenRecord(payload, {
@@ -820,7 +859,7 @@ export default function RecoveryBootstrapTab() {
     } finally {
       setCreating(false);
     }
-  }, [createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken]);
+  }, [snapshots, createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreateToken = useCallback(
@@ -877,6 +916,14 @@ export default function RecoveryBootstrapTab() {
     [updateToken]
   );
 
+  const previewBlockMessage = useCallback(
+    (reason: PreviewBlockReason) =>
+      reason === 'sessionActive'
+        ? t('recoveryBootstrapTab.previewUnavailableSessionActive')
+        : t('recoveryBootstrapTab.previewUnavailableNeedsRecoveryHelper'),
+    [t]
+  );
+
   const handlePreviewBootstrap = useCallback(
     async (tokenId: string) => {
       const token = catalog.find((item) => item.id === tokenId);
@@ -884,10 +931,31 @@ export default function RecoveryBootstrapTab() {
         setError('The plaintext token is only available immediately after creation in this browser session.');
         return;
       }
+      // A blocked Preview selects the token instead: its detail pane shows the
+      // reason next to the disabled Preview button.
+      if (previewBlockReason(token)) {
+        setSelectedTokenId(tokenId);
+        return;
+      }
 
       try {
         setPreviewingTokenId(tokenId);
         setError(undefined);
+        // #12566: re-check the token first. A helper may have signed in since
+        // this page last loaded it, and a Preview then only spends one of the
+        // token's sign-ins without any chance of success.
+        const latestResponse = await fetchWithAuth(`/backup/bmr/tokens/${encodeURIComponent(tokenId)}`);
+        if (!latestResponse.ok) {
+          const body = await latestResponse.json().catch(() => null);
+          throw new Error(body?.error ?? t('recoveryBootstrapTab.failedToRefreshToken'));
+        }
+        const latestPayload = normalizeApiResponse(await latestResponse.json());
+        updateToken(tokenId, (current) => toTokenRecord(latestPayload, current));
+        if (previewBlockReason(toTokenRecord(latestPayload, token))) {
+          setSelectedTokenId(tokenId);
+          return;
+        }
+
         // runaction-exempt: inline-feedback handler. Failures land in the
         // `error` banner and success in `tokenMessage` below (see catch/finally).
         const response = await fetchWithAuth('/backup/bmr/recover/authenticate', {
@@ -916,6 +984,7 @@ export default function RecoveryBootstrapTab() {
           targetConfig: toMaybeRecord(payload.targetConfig) ?? current.targetConfig ?? null,
         }));
         setSelectedTokenId(tokenId);
+        setPreviewedTokenIds((prev) => (prev.includes(tokenId) ? prev : [...prev, tokenId]));
         setTokenMessage('Bootstrap preview loaded. The token has been authenticated for the recovery session.');
       } catch (err) {
         setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToPreviewBootstrap'));
@@ -1069,6 +1138,7 @@ export default function RecoveryBootstrapTab() {
     ? `breeze-backup bmr-recover --token ${selectedToken.token} --server ${selectedToken.bootstrapPreview?.serverUrl ?? getRecoveryServerBase()}`
     : selectedToken?.bootstrapPreview?.commandTemplate ?? null;
   const selectedBootstrap = selectedToken?.bootstrapPreview ?? null;
+  const selectedPreviewBlock = selectedToken ? previewBlockReason(selectedToken) : null;
 
   if (loadingSnapshots && catalog.length === 0) {
     return (
@@ -1089,7 +1159,9 @@ export default function RecoveryBootstrapTab() {
             <div className="inline-flex items-center gap-2 rounded-md bg-warning/15 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-warning">
               <TerminalSquare className="h-3.5 w-3.5" />
               {t('recoveryBootstrapTab.manualRecoveryEnvironment')} </div>
-            <h2 className="text-xl font-semibold text-foreground">{t('recoveryBootstrapTab.recoveryBootstrap')}</h2>
+            <h2 className="text-xl font-semibold text-foreground">
+              {t('recoveryBootstrapTab.recoveryBootstrap')} <MaturityBadge feature="backup_bare_metal" />
+            </h2>
             <p className="max-w-3xl text-sm text-muted-foreground">
               {t('recoveryBootstrapTab.createInspectAuthenticateAndRevokeRecoveryTokensFor')} </p>
           </div>
@@ -1101,6 +1173,7 @@ export default function RecoveryBootstrapTab() {
         </div>
       </div>
 
+      {secondFactor.prompt}
       {unattestedStepUp.prompt}
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -1148,8 +1221,9 @@ export default function RecoveryBootstrapTab() {
                     <option value="">{t('recoveryBootstrapTab.noSnapshotsAvailable')}</option>
                   ) : (
                     snapshots.map((snapshot) => (
-                      <option key={snapshot.id} value={snapshot.id}>
-                        {snapshot.label ?? snapshot.id}
+                      <option key={snapshot.id} value={snapshot.id} disabled={isIncomplete(snapshot)}
+                        data-testid={isIncomplete(snapshot) ? 'bootstrap-incomplete-backup' : undefined}>
+                        {recoveryOptionLabel(t, snapshot, snapshot.label ?? snapshot.id)}
                       </option>
                     ))
                   )}
@@ -1205,7 +1279,7 @@ export default function RecoveryBootstrapTab() {
               <button
                 type="button"
                 onClick={() => void handleCreateToken()}
-                disabled={creating || snapshots.length === 0}
+                disabled={creating || snapshots.length === 0 || !createSnapshotId}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
               >
                 {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -1272,7 +1346,8 @@ export default function RecoveryBootstrapTab() {
                         <button
                           type="button"
                           onClick={() => void handlePreviewBootstrap(selectedToken.id)}
-                          disabled={previewingTokenId === selectedToken.id}
+                          disabled={previewingTokenId === selectedToken.id || selectedPreviewBlock !== null}
+                          title={selectedPreviewBlock ? previewBlockMessage(selectedPreviewBlock) : undefined}
                           className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
                         >
                           {previewingTokenId === selectedToken.id ? (
@@ -1284,6 +1359,12 @@ export default function RecoveryBootstrapTab() {
                       ) : null}
                     </div>
                   </div>
+                  {/* Not beside a bundle this page's own Preview just loaded. */}
+                  {selectedToken.token && selectedPreviewBlock && !previewedTokenIds.includes(selectedToken.id) ? (
+                    <p data-testid="preview-unavailable-reason" className="mt-2 text-xs text-muted-foreground">
+                      {previewBlockMessage(selectedPreviewBlock)}
+                    </p>
+                  ) : null}
 
                   {selectedCommand ? (
                     <pre className="mt-3 overflow-x-auto rounded-md border bg-background p-3 font-mono text-xs text-foreground">
@@ -1700,7 +1781,8 @@ export default function RecoveryBootstrapTab() {
                   <tbody>
                     {filteredTokens.map((token) => {
                       const active = token.id === selectedTokenId;
-                      const canPreview = Boolean(token.token);
+                      const previewBlock = previewBlockReason(token);
+                      const canPreview = Boolean(token.token) && previewBlock === null;
                       return (
                         <tr
                           key={token.id}
@@ -1710,9 +1792,16 @@ export default function RecoveryBootstrapTab() {
                           <td className="py-3 pr-4">
                             <div className="space-y-1">
                               <p className="font-mono text-xs text-foreground">{token.id}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {token.deviceId ?? '-'}
-                              </p>
+                              {token.deviceId ? (
+                                // Sized and toned like the id line it sits in.
+                                <DeviceCell
+                                  device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId }}
+                                  showOrg={false}
+                                  className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
+                                />
+                              ) : (
+                                <p className="text-xs text-muted-foreground">-</p>
+                              )}
                             </div>
                           </td>
                           <td className="py-3 pr-4">
@@ -1771,7 +1860,9 @@ export default function RecoveryBootstrapTab() {
                                 }}
                                 disabled={!canPreview || previewingTokenId === token.id}
                                 className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                                title={canPreview ? 'Preview bootstrap bundle' : 'Plaintext token unavailable'}
+                                title={previewBlock
+                                  ? previewBlockMessage(previewBlock)
+                                  : token.token ? 'Preview bootstrap bundle' : 'Plaintext token unavailable'}
                               >
                                 {previewingTokenId === token.id ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
@@ -119,11 +119,17 @@ describe('SecurityDashboard', () => {
     expect(screen.getByText('43 devices audited')).toBeInTheDocument();
     expect(screen.getByText(/^Updated\s/)).toBeInTheDocument();
 
-    // Severity rows deep-link to the pre-filtered vulnerabilities view.
+    // The card counts CVE findings, so its links open the CVE fleet page
+    // (not the Threats page), pre-filtered to the open findings of that severity.
     const criticalRow = screen.getByRole('link', { name: /critical/i });
     expect(criticalRow).toHaveAttribute(
       'href',
-      '/security/vulnerabilities#severity=critical'
+      '/vulnerabilities#cves&status=open&severity=critical'
+    );
+    const card = screen.getByTestId('security-overview-vulnerabilities-card');
+    expect(within(card).getByRole('link', { name: /view details/i })).toHaveAttribute(
+      'href',
+      '/vulnerabilities'
     );
 
     // Flagged devices link to the device, with a "+N more" overflow link.

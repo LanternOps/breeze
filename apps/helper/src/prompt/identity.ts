@@ -23,13 +23,39 @@ import { chromeString } from './chrome';
 export interface PromptIdentityWire {
   /** Rust's change counter: a window keeps the highest one it has seen. */
   version: number;
-  /** `none`: never synced on this session, or the agent sent `cleared`. */
-  state: 'set' | 'none';
+  /**
+   * `cleared`: the agent synced that it has no identity for this device (for
+   * example after a re-enrolment). `none`: never synced on this session, or
+   * the connection ended.
+   */
+  state: 'set' | 'cleared' | 'none';
   partnerName: string | null;
   primaryColor: string | null;
   logo: PromptIdentityWireLogo | null;
+  /** The partner's support contact (#13240 W02), or null. */
+  support: PromptIdentityWireSupport | null;
   /** The negotiated locale of the last branding sync (tray and list chrome). */
   locale: string | null;
+}
+
+/** Rust `PromptSupport`: absent fields are omitted. */
+export interface PromptIdentityWireSupport {
+  phone?: string;
+  email?: string;
+  hours?: SupportHours;
+}
+
+/** Support hours in an IANA timezone; ISO weekday (Monday = 1), `HH:MM`, a close may be `24:00`. */
+export interface SupportHours {
+  timezone: string;
+  days: Array<{ day: number; open: string; close: string }>;
+}
+
+/** The partner's support contact as the contact card renders it. */
+export interface SupportContact {
+  phone: string | null;
+  email: string | null;
+  hours: SupportHours | null;
 }
 
 export interface PromptIdentityWireLogo {
@@ -63,6 +89,8 @@ export interface PromptIdentity {
   /** Strict `#RRGGBB`, not yet contrast-checked (IdentityHeader does that). */
   primaryColor: string | null;
   logo: PromptLogo | null;
+  /** The partner's support contact, or null when the partner has none. */
+  support: SupportContact | null;
 }
 
 const LOGO_MIMES: ReadonlySet<string> = new Set<LogoMime>(['image/png', 'image/jpeg', 'image/webp']);
@@ -70,6 +98,48 @@ const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** The server's logo cap (spec Global Constraints: 256 KB). */
 export const MAX_LOGO_BYTES = 262_144;
+
+// Plain single-line text: no control, bidi or zero-width characters (as Rust checks).
+// eslint-disable-next-line no-control-regex
+const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIMEZONE = /^[A-Za-z0-9/_+-]{1,64}$/;
+
+function textOrNull(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return t && [...t].length <= max && !UNSAFE_TEXT.test(t) ? t : null;
+}
+
+function hoursOrNull(raw: unknown): SupportHours | null {
+  const h = raw as { timezone?: unknown; days?: unknown } | null | undefined;
+  if (!h || typeof h.timezone !== 'string' || !TIMEZONE.test(h.timezone) || !Array.isArray(h.days)) return null;
+  if (h.days.length > 14) return null;
+  const days: SupportHours['days'] = [];
+  for (const d of h.days as Array<{ day?: unknown; open?: unknown; close?: unknown }>) {
+    const ok =
+      Number.isInteger(d?.day) &&
+      (d.day as number) >= 1 &&
+      (d.day as number) <= 7 &&
+      typeof d.open === 'string' &&
+      HHMM.test(d.open) &&
+      typeof d.close === 'string' &&
+      (d.close === '24:00' || HHMM.test(d.close));
+    if (!ok) return null;
+    days.push({ day: d.day as number, open: d.open as string, close: d.close as string });
+  }
+  return { timezone: h.timezone, days };
+}
+
+/** The support block after Assist's own checks; null when nothing usable is left. */
+export function supportFromWire(raw: PromptIdentityWireSupport | null | undefined): SupportContact | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const phone = textOrNull(raw.phone, 50);
+  const emailText = textOrNull(raw.email, 255);
+  const email = emailText && /^[^\s@]+@[^\s@]+$/.test(emailText) ? emailText : null;
+  const hours = hoursOrNull(raw.hours);
+  return phone || email ? { phone, email, hours } : null;
+}
 
 export function identityFromWire(wire: PromptIdentityWire | null | undefined): PromptIdentity | null {
   if (!wire || wire.state !== 'set') return null;
@@ -81,6 +151,7 @@ export function identityFromWire(wire: PromptIdentityWire | null | undefined): P
     partnerName: sanitizePromptPartnerName(wire.partnerName ?? ''),
     primaryColor: wire.primaryColor && HEX_COLOR.test(wire.primaryColor) ? wire.primaryColor : null,
     logo,
+    support: supportFromWire(wire.support),
   };
 }
 
@@ -204,5 +275,10 @@ export function usePromptIdentity(
     // sync that hands back an equal logo object.
   }, [logoKey, urls]);
 
-  return { identity, logoUrl: identity ? logoUrl : null, locale: wire?.locale ?? null };
+  return {
+    identity,
+    logoUrl: identity ? logoUrl : null,
+    locale: wire?.locale ?? null,
+    cleared: wire?.state === 'cleared',
+  };
 }

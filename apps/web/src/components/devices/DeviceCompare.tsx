@@ -24,12 +24,15 @@ import {
   formatTime as formatUserTime,
 } from "@/lib/dateTimeFormat";
 import { csvRow } from "@/lib/csvExport";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
+import Breadcrumbs from '../layout/Breadcrumbs';
 
 type SoftwareItem = {
   name: string;
@@ -425,11 +428,11 @@ function normalizeDeviceDetail(
   const agent = source.agent as Record<string, unknown> | undefined;
   const cpuPercent = toNumber(
     source.cpuPercent ?? cpu?.percent ?? fallback.cpuPercent,
-    fallback.cpuPercent,
+    fallback.cpuPercent ?? undefined,
   );
   const ramPercent = toNumber(
     source.ramPercent ?? memory?.percent ?? fallback.ramPercent,
-    fallback.ramPercent,
+    fallback.ramPercent ?? undefined,
   );
   const lastSeen = String(
     source.lastSeen ?? source.lastSeenAt ?? fallback.lastSeen,
@@ -659,7 +662,18 @@ function buildPdfHtml(
 </html>`;
 }
 
-export default function DeviceCompare({ timezone }: DeviceCompareProps = {}) {
+/** Hidden feature (device_compare): the page mounts, and so fetches, only while the server previews it. */
+export default function DeviceCompare(props: DeviceCompareProps = {}) {
+  return (
+    <FeatureGate feature="device_compare" mode="page">
+      {/* Inside the gate: the not-found panel must not sit under a Devices / Compare trail. */}
+      <Breadcrumbs items={[{ label: 'Devices', href: '/devices' }, { label: 'Compare' }]} />
+      <DeviceCompareContent {...props} />
+    </FeatureGate>
+  );
+}
+
+function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const { t } = useTranslation("devices");
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const unknownLabel = t("deviceCompare.values.unknown");
@@ -1148,7 +1162,8 @@ export default function DeviceCompare({ timezone }: DeviceCompareProps = {}) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
-            {t("deviceCompare.deviceComparison")}
+            {t("deviceCompare.deviceComparison")}{" "}
+            <MaturityBadge feature="device_compare" />
           </h1>
           <p className="text-muted-foreground">
             {t(

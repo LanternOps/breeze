@@ -10,11 +10,11 @@
  * ignored) > would_park (a Tier-3 step would wait for approval where legacy
  * ran unattended). `detail` carries counts and step ids, never device ids.
  */
-import { FLEET_MAX_TARGETS, type FlowDocumentV1, type ShadowDivergenceKind } from '@breeze/shared';
+import { FLEET_MAX_TARGETS, type FlowDocument, type ShadowDivergenceKind } from '@breeze/shared';
 import { honoursFleetPreApproval } from '../fleetPreApproval';
 
 export interface ShadowObservation {
-  document: FlowDocumentV1;
+  document: FlowDocument;
   legacyMatched: boolean;
   flowMatched: boolean;
   legacyTargetIds: readonly string[];
@@ -57,7 +57,7 @@ export function evaluateShadow(o: ShadowObservation): ShadowVerdict {
  * run honours the accepted fleet pre-approvals (schedule, event, UI runs).
  */
 export function wouldParkSteps(
-  document: FlowDocumentV1,
+  document: FlowDocument,
   run: { triggerKind: string; triggeredVia: string },
   acceptedPreApprovalStepIds: readonly string[],
 ): string[] {

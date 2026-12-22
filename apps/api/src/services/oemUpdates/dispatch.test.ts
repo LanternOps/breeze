@@ -82,6 +82,7 @@ import { assertDeviceExecuteAllowed } from '../partnerTrust.commands';
 import {
   assertOemRunAllowedForActor,
   dispatchOemUpdateRelease,
+  type OemReleaseRefusal,
   dispatchOemUpdateRun,
   type OemDispatchInput,
 } from './dispatch';
@@ -272,6 +273,7 @@ describe('dispatchOemUpdateRun: org binding', () => {
       ['device_offline', 'offline'],
       ['device_decommissioned', 'decommissioned'],
       ['device_pending_assignment', 'parked'],
+      ['tenant_inactive', 'tenant_inactive'],
       ['trust_denied', 'trust_denied'],
     ] as const;
     for (const [code, refusal] of cases) {
@@ -296,7 +298,8 @@ describe('dispatchOemUpdateRun: categories', () => {
     expect(isLaneOpen).toHaveBeenCalledWith('dell', { deviceId: DEVICE_ID });
   });
 
-  it('bios and firmware are dropped without a reboot Breeze controls', async () => {
+  it('bios and firmware are dropped without a reboot Breeze controls (HP)', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
     const res = await dispatchOemUpdateRun(input({
       requestedCategories: ['bios', 'firmware', 'driver'],
       rebootControlled: false,
@@ -307,6 +310,7 @@ describe('dispatchOemUpdateRun: categories', () => {
   });
 
   it('reports only what was open and dropped for the reboot, never a closed gate', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
     vi.mocked(openCategoriesForLane).mockReturnValue(['bios', 'driver']);
     const res = await dispatchOemUpdateRun(input({
       requestedCategories: ['bios', 'firmware', 'driver', 'application'],
@@ -329,6 +333,28 @@ describe('dispatchOemUpdateRun: categories', () => {
     await expectRefusal('no_open_categories', { requestedCategories: ['bios'], rebootControlled: false });
   });
 
+  // Decision 2026-12-20 (#14673): the Dell tool restarts the device by itself when
+  // nobody is signed in, so every Dell category needs a restart Breeze controls.
+  it.each(['bios', 'firmware', 'driver', 'application'] as const)(
+    'a Dell run without a reboot Breeze controls sends nothing: %s alone',
+    async (category) => {
+      await expectRefusal('no_open_categories', { requestedCategories: [category], rebootControlled: false });
+    },
+  );
+
+  it('a Dell run without a reboot Breeze controls sends nothing for every category at once', async () => {
+    await expectRefusal('no_open_categories', {
+      requestedCategories: ['bios', 'firmware', 'driver', 'application'],
+      rebootControlled: false,
+    });
+  });
+
+  it('a Dell run with a reboot Breeze controls sends drivers and applications', async () => {
+    const res = await dispatchOemUpdateRun(input({ requestedCategories: ['driver', 'application'], rebootControlled: true }));
+    expect(res).toMatchObject({ ok: true, categories: ['driver', 'application'], skippedCategories: [] });
+    expect(sentPayload()).toMatchObject({ lane: 'dell', rebootControlled: true });
+  });
+
   it('a duplicate request is sent once', async () => {
     await dispatchOemUpdateRun(input({ requestedCategories: ['driver', 'driver'] as OemCategory[] }));
     expect(sentPayload().categories).toEqual(['driver']);
@@ -348,6 +374,19 @@ describe('dispatchOemUpdateRun: the row', () => {
   it('a notAfter already past is a caller bug, and queues nothing', async () => {
     await expect(dispatchOemUpdateRun(input({ notAfter: new Date(Date.now() - 1000) }))).rejects.toThrow(/notAfter/);
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  // #12265: the agent refuses a Dell run with any blocked ID, so the seam never queues one.
+  // The scheduler already sends none (`blocked_ids_unsupported`); reaching here is a caller bug.
+  it('blocked IDs for Dell are a caller bug, and queue nothing', async () => {
+    await expect(dispatchOemUpdateRun(input({ blockedUpdateIds: ['ABC12'] }))).rejects.toThrow(/blocked update IDs/);
+    expect(dispatchDeviceCommand).not.toHaveBeenCalled();
+  });
+
+  it('a lane that honours a blocklist still carries it to the payload', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
+    await expect(dispatchOemUpdateRun(input({ blockedUpdateIds: ['ABC12'] }))).resolves.toMatchObject({ ok: true });
+    expect(sentPayload()).toMatchObject({ lane: 'hp', blockedUpdateIds: ['ABC12'] });
   });
 
   it('never skips the delivery leg contract: the row is written before the socket push', async () => {
@@ -388,14 +427,14 @@ describe('dispatchOemUpdateRun: the payload', () => {
     await dispatchOemUpdateRun(input({
       trigger: 'scheduled',
       occurrenceKey: '2027-01',
-      blockedUpdateIds: ['ABC12'],
+      blockedUpdateIds: [],
     }));
     const parsed = oemUpdateRunPayloadSchema.parse(sentPayload());
     expect(parsed).toMatchObject({
       lane: 'dell',
       trigger: 'scheduled',
       occurrenceKey: '2027-01',
-      blockedUpdateIds: ['ABC12'],
+      blockedUpdateIds: [], // Dell never carries one (#12265)
       escrowedProtectorIds: [PROTECTOR_ID],
       // Dell's tool is pinned (W10), so the payload names it for a fresh install.
       tool: {
@@ -468,6 +507,22 @@ describe('dispatchOemUpdateRun: the not-returned monitor', () => {
     expect(state.upsertSet).not.toHaveProperty('occurrenceKey');
     expect(state.upsertSet).not.toHaveProperty('lastOutcome');
   });
+
+  // #12266: only a scheduled attempt uses up the night's scheduled run.
+  it('a scheduled run records its attempt as the scheduled one', async () => {
+    await dispatchOemUpdateRun(input({ trigger: 'scheduled', occurrenceKey: '2027-01' }));
+    const { lastAttemptAt } = state.upserts[0]! as { lastAttemptAt: Date };
+    expect(lastAttemptAt).toBeInstanceOf(Date);
+    expect(state.upserts[0]).toMatchObject({ lastScheduledAttemptAt: lastAttemptAt });
+    expect(state.upsertSet).toMatchObject({ lastScheduledAttemptAt: lastAttemptAt });
+  });
+
+  it('Run Now records an attempt but never touches the scheduled one, not even to null it', async () => {
+    await dispatchOemUpdateRun(input({ trigger: 'on_demand', occurrenceKey: null }));
+    expect(state.upserts[0]!.lastAttemptAt).toBeInstanceOf(Date);
+    expect(state.upserts[0]).not.toHaveProperty('lastScheduledAttemptAt');
+    expect(state.upsertSet).not.toHaveProperty('lastScheduledAttemptAt');
+  });
 });
 
 describe('dispatchOemUpdateRelease', () => {
@@ -522,6 +577,38 @@ describe('dispatchOemUpdateRelease', () => {
     await expectReleaseRefusal('ephemeral');
     state.device = { ...eligibleDevice(), orgType: 'unassigned_pool' };
     await expectReleaseRefusal('parked');
+  });
+
+  it('maps the enqueue seam refusals, including a tenant that is not active', async () => {
+    // Every release refusal is named here, so a new one must be added on purpose.
+    const releaseRefusals: Record<OemReleaseRefusal, true> = {
+      agent_too_old: true,
+      ephemeral: true,
+      parked: true,
+      offline: true,
+      not_applicable: true,
+      device_not_found: true,
+      decommissioned: true,
+      trust_denied: true,
+      cancelled_at_claim: true,
+      tenant_inactive: true,
+      release_in_flight: true,
+    };
+    expect(Object.keys(releaseRefusals)).toContain('tenant_inactive');
+    const cases = [
+      ['device_not_found', 'device_not_found'],
+      ['device_offline', 'offline'],
+      ['device_decommissioned', 'decommissioned'],
+      ['device_pending_assignment', 'parked'],
+      ['tenant_inactive', 'tenant_inactive'],
+      ['trust_denied', 'trust_denied'],
+      ['backup_helper_update_required', 'not_applicable'],
+      ['bitlocker_suspend_not_allowed', 'not_applicable'],
+    ] as const;
+    for (const [code, refusal] of cases) {
+      vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({ ok: false, code, error: 'x' });
+      await expect(release()).resolves.toEqual({ ok: false, refusal });
+    }
   });
 
   it('an existing pending or sent release is release_in_flight, after the per-device lock', async () => {

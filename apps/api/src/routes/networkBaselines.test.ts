@@ -96,7 +96,7 @@ vi.mock('../services/permissions', () => ({
   PERMISSIONS: { DEVICES_READ: { resource: 'devices', action: 'read' } },
 }));
 
-vi.mock('../jobs/networkBaselineWorker', () => ({ enqueueBaselineScan: vi.fn() }));
+vi.mock('../jobs/networkBaselineWorker', () => ({ runManualBaselineScan: vi.fn() }));
 vi.mock('../services/networkBaseline', () => ({
   normalizeBaselineAlertSettings: vi.fn((s: any) => s ?? {}),
   normalizeBaselineScanSchedule: vi.fn((s: any) => s ?? {}),

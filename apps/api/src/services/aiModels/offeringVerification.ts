@@ -129,6 +129,8 @@ async function defaultSurfaceTurn(): Promise<SurfaceTurnRunner> {
 }
 
 const SUMMARY_MAX = 200;
+/** The saved failure summary keeps the provider's reason in full (#14453); the model list shortens it for display. */
+export const VERIFICATION_SUMMARY_MAX = 2450;
 /** Stored when the run itself could not happen; fixed text, so it can carry nothing secret. */
 const COULD_NOT_RUN_SUMMARY = 'Verification could not run; try again.';
 /** Each in-process request is capped by the harness (60 s, 1 retry); the child grant covers the whole run. */
@@ -165,7 +167,23 @@ function proxyToken(proxyUrl: string): string | null {
 function summarize(result: FidelityCheckResult, secrets: ReadonlyArray<string | null>): string | null {
   if (result.passed) return null;
   const first = result.steps.find((s) => !s.ok);
-  return scrubSecrets(first ? `${first.name}: ${first.detail ?? 'failed'}` : 'verification failed', secrets, SUMMARY_MAX);
+  return scrubSecrets(first ? `${first.name}: ${first.detail ?? 'failed'}` : 'verification failed', secrets, VERIFICATION_SUMMARY_MAX);
+}
+
+type WindowOffering = Parameters<typeof resolveEffectiveContextWindow>[0] & { contextWindowObservedAt?: Date | null };
+
+/**
+ * The offering's effective window and its gateway form, resolved once so the
+ * basic stage and the surface turns cannot drift (#12455).
+ */
+function verificationWindow(offering: WindowOffering, configVersion: number) {
+  const window = resolveEffectiveContextWindow(offering, configVersion);
+  return { window, known: knownContextWindow(window, offering.contextWindowObservedAt) };
+}
+
+/** Grant option carrying the known window for `wireModel`; nothing when none is known. */
+function knownWindowsOption(wireModel: string, known: KnownWindow | null): { knownWindows?: Map<string, KnownWindow> } {
+  return known ? { knownWindows: new Map<string, KnownWindow>([[wireModel, known]]) } : {};
 }
 
 interface SurfaceStageContext {
@@ -206,8 +224,9 @@ async function runSurfaceStage(ctx: SurfaceStageContext): Promise<{
     assigned = await systemRead(() => listOfferingToolSurfaces(ctx.partnerId, offeringId));
     // The offering's facts as the resolver reads them (gatewayCandidate): its
     // profile, allow-list and effective window under this connection version.
-    const window = resolveEffectiveContextWindow(ctx.offering, ctx.configVersion);
-    known = knownContextWindow(window, ctx.offering.contextWindowObservedAt);
+    const resolved = verificationWindow(ctx.offering, ctx.configVersion);
+    const window = resolved.window;
+    known = resolved.known;
     facts = toolProfileFactsFrom(ctx.offering, 'gateway', window.value, isStaleObservedWindow(window));
   } catch (error) {
     capture('surface turns skipped (could not list its tool surfaces or read its tool profile)', error);
@@ -317,6 +336,14 @@ export async function verifyConnectionOffering(
   try {
     const gateway = await acquireModelGateway();
     proxy = await getLlmEgressProxy();
+    // Same effective window the surface turns use, so an operator override applies to every request.
+    // A malformed stored window must not fail the basic run (the surface stage reports it).
+    let basicKnown: KnownWindow | null = null;
+    try {
+      basicKnown = verificationWindow(offering, conn.configVersion).known;
+    } catch {
+      basicKnown = null;
+    }
     const issueGrant = (): GatewayGrant => {
       const grant = gateway.grant({
         config,
@@ -326,6 +353,7 @@ export async function verifyConnectionOffering(
         aiSessionId: null,
         purpose: 'verification',
         ttlMs: VERIFY_GRANT_TTL_MS,
+        ...knownWindowsOption(wireModel, basicKnown),
       });
       grants.push(grant);
       secrets.push(grant.token);
@@ -369,7 +397,7 @@ export async function verifyConnectionOffering(
             ttlMs: VERIFY_GRANT_TTL_MS,
             compactSchemas,
             // Capped as a dispatch grant would be; no observers, so nothing is persisted.
-            ...(known ? { knownWindows: new Map<string, KnownWindow>([[wireModel, known]]) } : {}),
+            ...knownWindowsOption(wireModel, known),
           });
           grants.push(grant);
           secrets.push(grant.token);

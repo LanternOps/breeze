@@ -5,6 +5,7 @@
  */
 export {
   auditOwner,
+  autoQuarantineRuleWriteDenial,
   BUILTIN_READ_ONLY,
   loadVisibleSet,
   publishAudit,

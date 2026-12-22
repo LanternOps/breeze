@@ -19,20 +19,22 @@ import {
   AlertTriangle,
   MoreHorizontal,
   ArrowRightLeft,
-  Bot} from 'lucide-react';
+  Bot,
+  Ban
+} from 'lucide-react';
 import type { FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { FidelityBadge } from './conversion/FidelityBadge';
 
 export type TriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
-export type AutomationStatus = 'idle' | 'running' | 'success' | 'failed';
+export type AutomationStatus = 'idle' | 'running' | 'success' | 'failed' | 'skipped';
 
 export type AutomationRun = {
   id: string;
   startedAt: string;
   completedAt?: string;
-  status: 'running' | 'success' | 'failed' | 'partial';
+  status: 'running' | 'success' | 'failed' | 'partial' | 'skipped';
   devicesTotal: number;
   devicesSuccess: number;
   devicesFailed: number;
@@ -122,13 +124,14 @@ const triggerConfig: Record<TriggerType, { label: string; icon: typeof Clock; co
   }
 };
 
-type StatusKey = 'idle' | 'running' | 'success' | 'failed' | 'partial';
+type StatusKey = 'idle' | 'running' | 'success' | 'failed' | 'partial' | 'skipped';
 const statusConfig: Record<StatusKey, { label: string; color: string; icon: typeof CheckCircle }> = {
   idle: { label: 'status.idle', color: 'text-gray-500', icon: Clock },
   running: { label: 'status.running', color: 'text-blue-500', icon: Clock },
   success: { label: 'status.success', color: 'text-green-500', icon: CheckCircle },
   failed: { label: 'status.failed', color: 'text-red-500', icon: XCircle },
-  partial: { label: 'status.partial', color: 'text-yellow-500', icon: AlertTriangle }
+  partial: { label: 'status.partial', color: 'text-yellow-500', icon: AlertTriangle },
+  skipped: { label: 'status.skipped', color: 'text-gray-500', icon: Ban }
 };
 
 type ScriptsT = TFunction<'scripts'>;

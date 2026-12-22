@@ -2,7 +2,7 @@
 # Usage: docker compose -f docker-compose.dev.yml up
 #
 # Host ports bind to 127.0.0.1 only (#9382): this stack ships fixed throwaway
-# credentials (Postgres breeze/breeze, MinIO minioadmin/minioadmin), and a bare
+# credentials (Postgres breeze/breeze, RustFS rustfsadmin/rustfsadmin), and a bare
 # "5432:5432" publishes on every interface, so on a laptop on shared Wi-Fi the
 # dev database and object store are reachable from the LAN. Docker publishes
 # through its own NAT rules, so a host ufw/firewalld rule does not cover it.
@@ -92,13 +92,14 @@ services:
       # BREEZE_DEV_REDIS_PASSWORD cannot truncate or corrupt it.
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS-5000}
       REDIS_PASSWORD: ${BREEZE_DEV_REDIS_PASSWORD:-breeze}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required - set in .env.dev}
       API_PORT: 3001
       AGENT_ENROLLMENT_SECRET: ${AGENT_ENROLLMENT_SECRET:?AGENT_ENROLLMENT_SECRET is required - set in .env.dev}
-      S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY: minioadmin
-      S3_SECRET_KEY: minioadmin
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: rustfsadmin
+      S3_SECRET_KEY: rustfsadmin
       S3_BUCKET: breeze
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -109,6 +110,7 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-noreply@breeze.local}
       SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
       MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
       MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
       MAILGUN_BASE_URL: ${MAILGUN_BASE_URL:-https://api.mailgun.net}
@@ -133,6 +135,9 @@ services:
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
       BINARY_SOURCE: ${BINARY_SOURCE:-github}
       BREEZE_VERSION: ${BREEZE_VERSION:-latest}
+      # Unsupported preview of hidden features (feature maturity registry). Empty by default;
+      # the web service below gets the same value.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
       # Built-in extensions are off by default per deployment; dev is where
       # Workspace is developed, and this stack's postgres is already pgvector —
       # hence the default of "true" here. Still interpolated (not hardcoded), so
@@ -188,6 +193,8 @@ services:
       PORT: 4321
       API_URL: http://api:3001
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:3001}
+      # Same value as the API: a hidden feature's pages answer "not found" unless listed here too.
+      BREEZE_PREVIEW_FEATURES: ${BREEZE_PREVIEW_FEATURES:-}
     ports:
       - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:4321:4321"
     volumes:
@@ -215,24 +222,27 @@ services:
     depends_on:
       - api
 
-  # MinIO for S3-compatible object storage
-  minio:
-    image: minio/minio:latest
-    container_name: breeze-minio-dev
+  # RustFS for S3-compatible object storage (#8350). Pinned by tag AND digest;
+  # bump both together, and the same pin in ci.yml's Test API job (shard 1).
+  # Data starts empty: RustFS cannot read MinIO's on-disk format, so the old
+  # breeze-minio-dev-data volume is not reused (docker volume rm it when done).
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    container_name: breeze-rustfs-dev
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_CONSOLE_ENABLE: "true"
     ports:
       - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:9000:9000"
       - "${BREEZE_DEV_BIND_ADDR:-127.0.0.1}:9001:9001"
     volumes:
-      - minio_dev_data:/data
+      - rustfs_dev_data:/data
     networks:
       - breeze-dev-network
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
       interval: 30s
       timeout: 20s
       retries: 3
@@ -248,5 +258,5 @@ volumes:
     name: breeze-postgres-dev-data
   redis_dev_data:
     name: breeze-redis-dev-data
-  minio_dev_data:
-    name: breeze-minio-dev-data
+  rustfs_dev_data:
+    name: breeze-rustfs-dev-data

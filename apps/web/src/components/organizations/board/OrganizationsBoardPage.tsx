@@ -1,4 +1,5 @@
 // apps/web/src/components/organizations/board/OrganizationsBoardPage.tsx
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -299,7 +300,7 @@ export default function OrganizationsBoardPage() {
     if (!el) return;
     setActiveRowId(id);
     setHighlightedOrgId(id);
-    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+    scrollWithinNearest(el, { block: 'center' });
     const timer = window.setTimeout(() => setHighlightedOrgId(null), ROW_HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
   }, [hashState.highlightOrgId, loading, organizations]);

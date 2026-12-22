@@ -75,14 +75,27 @@ describe('PrinterHealth', () => {
     expect(bar).toHaveAttribute('aria-label', expect.stringContaining('Cyan Toner Cartridge'));
   });
 
-  it('shows a negative level as unknown and draws no bar for it', () => {
-    renderCard();
+  it('shows "some remaining" for a level of -3 and Unknown for -2, drawing no bar for either', () => {
+    renderCard({
+      ...xeroxCollection,
+      oids: xeroxCollection.oids.map((entry) =>
+        entry.baseOid === PRINTER_OIDS.suppliesLevel
+          ? { ...entry, instances: entry.instances.map((row) => row.instance === '1.4' ? { ...row, value: '-2' } : row) }
+          : entry,
+      ),
+    });
+    // The fixture's waste container (1.5) reports -3.
     const waste = screen.getByTestId('network-detail-supply-1.5');
     expect(waste.textContent).toContain('Waste Toner Container');
-    expect(waste.textContent).toContain('Unknown');
-    expect(waste.querySelector('[role="meter"]')).toBeNull();
-    // -3 ("some remaining") must never be printed as a number.
+    expect(waste.textContent).toContain('Some remaining');
+    expect(waste.textContent).not.toContain('Unknown');
     expect(waste.textContent).not.toContain('-3');
+    expect(waste.querySelector('[role="meter"]')).toBeNull();
+
+    const unknown = screen.getByTestId('network-detail-supply-1.4');
+    expect(unknown.textContent).toContain('Unknown');
+    expect(unknown.textContent).not.toContain('Some remaining');
+    expect(unknown.querySelector('[role="meter"]')).toBeNull();
   });
 
   it('marks a supply at or below the low threshold with the word Low, not just a color', () => {

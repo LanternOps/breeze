@@ -30,6 +30,7 @@ const QUERY_SITES: Record<string, 'production' | 'harness' | 'spike' | 'e2e'> = 
   'apps/api/src/services/llm/surfaceTurnHarness.ts': 'production', // offering verification turn
   'apps/api/src/services/llm/providerFidelityHarness.ts': 'production', // catalog provider fidelity check
   'apps/api/src/services/llm/toolCapture/runSurface.ts': 'harness', // ai:tool-capture / tool-eval
+  'apps/api/src/services/llm/outcomeEval/agentRunner.ts': 'harness', // ai:outcome-eval (#12952)
   'apps/api/src/services/aiModels/__scripts__/sdkOptionPassthroughSpike.ts': 'spike',
   'apps/api/src/services/aiModels/__scripts__/sdkResumeAcrossModelsSpike.ts': 'spike',
   'apps/api/src/services/aiModels/gateway/gatewaySdk.e2e.test.ts': 'e2e',

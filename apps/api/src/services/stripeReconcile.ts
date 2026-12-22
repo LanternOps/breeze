@@ -130,7 +130,12 @@ export async function recordStripePayment(
       return { kind: 'terminal', invoiceId: inv.id, orgId: inv.orgId, partnerId: inv.partnerId, reason, source: mapping.source };
     };
 
-    if (inv.status === 'draft' || inv.status === 'void') {
+    // #3792: a refunded invoice is terminal, like a void one — a capture on a
+    // session that outlived the refund is never applied (staff refund it in
+    // Stripe). Reached only for a mapping that is NOT itself refunded: the
+    // replay of a refunded mapping returned a no-op above, before this marks
+    // anything failed.
+    if (inv.status === 'draft' || inv.status === 'void' || inv.status === 'refunded') {
       return terminalFail(`invoice is ${inv.status}`);
     }
     // Defense-in-depth (F4): the verified webhook amount must be in the invoice's

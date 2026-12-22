@@ -104,6 +104,7 @@ import {
 import * as dbModule from '../../db';
 import { OUTSTANDING_DEVICE_PATCH_STATUSES } from '../../db/schema';
 import { isCategoryAllowed, parseRingAutoApprove } from '../patchApprovalEvaluator';
+import { effectivePatchCategoryFor, effectivePatchSeverityFor } from '../patchSeverityOverlay';
 import { isInMaintenanceWindow, resolveMaintenanceConfigForDevice, resolvePatchConfigForDevice } from '../featureConfigResolver';
 import { resolveNextMaintenanceWindows } from '../maintenanceWindowProjection';
 import { classifyPatchFailure } from '../patchFailureClass';
@@ -424,10 +425,16 @@ function orgPinnedOutstanding(orgId: string): SQL {
       AND ${outstandingStatus()}`;
 }
 
-/** Vendor release date when known, else first seen on the device. */
-const OUTSTANDING_SINCE = sql`COALESCE(p.release_date::timestamp, dp.created_at)`;
+/** This device's reported release date when known, else first seen on the device. */
+// The shared release date only where the source's agent sends one (Windows
+// Update), as EFFECTIVE_PATCH_RELEASE_DATE_SQL in services/patchReportedAttributes.ts.
+const OUTSTANDING_SINCE = sql`COALESCE(COALESCE(dp.reported_release_date, CASE WHEN p.source = 'microsoft' THEN p.release_date END)::timestamp, dp.created_at)`;
 /** Most severe first; unrated last. */
-const SEVERITY_RANK = sql`CASE p.severity WHEN 'critical' THEN 0 WHEN 'important' THEN 1 WHEN 'moderate' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`;
+// The effective classification (services/patchSeverityOverlay.ts): the trusted
+// shared value, else this device's own report.
+const EFFECTIVE_SEVERITY = effectivePatchSeverityFor(sql`p.source`, sql`p.severity`, sql`dp.reported_severity`);
+const EFFECTIVE_CATEGORY = effectivePatchCategoryFor(sql`p.source`, sql`p.category`, sql`dp.reported_category`);
+const SEVERITY_RANK = sql`CASE ${EFFECTIVE_SEVERITY}::text WHEN 'critical' THEN 0 WHEN 'important' THEN 1 WHEN 'moderate' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`;
 
 // ---------------------------------------------------------------------------
 // Loaders
@@ -440,7 +447,7 @@ async function loadRollup(orgId: string): Promise<PatchEvidenceRollup> {
     oldest_since_days: unknown;
   }>(sql`
     WITH outstanding AS (
-      SELECT dp.device_id, dp.patch_id, p.severity, ${OUTSTANDING_SINCE} AS since
+      SELECT dp.device_id, dp.patch_id, ${EFFECTIVE_SEVERITY}::text AS severity, ${OUTSTANDING_SINCE} AS since
       FROM device_patches dp
       JOIN devices d ON d.id = dp.device_id
       JOIN patches p ON p.id = dp.patch_id
@@ -511,12 +518,12 @@ async function loadRingPosture(orgId: string, partnerId: string): Promise<{ rows
   // Distinct outstanding org patches per category — the input to the
   // evaluator's own `isCategoryAllowed`, never a re-implementation of it.
   const histogram = [...await dbModule.db.execute<{ category: unknown; n: unknown }>(sql`
-    SELECT p.category, COUNT(DISTINCT p.id)::int AS n
+    SELECT ${EFFECTIVE_CATEGORY} AS category, COUNT(DISTINCT p.id)::int AS n
     FROM device_patches dp
     JOIN devices d ON d.id = dp.device_id
     JOIN patches p ON p.id = dp.patch_id
     WHERE ${orgPinnedOutstanding(orgId)}
-    GROUP BY p.category
+    GROUP BY 1
   `)];
 
   // Distinct outstanding org patches with no APPROVED approval row for this
@@ -581,19 +588,19 @@ async function loadTopNonCompliant(orgId: string): Promise<{ rows: PatchEvidence
   }>(sql`
     SELECT d.id AS device_id, d.hostname, d.os_type, d.os_version, d.pending_reboot, d.last_seen_at,
            COUNT(*)::int AS outstanding_count,
-           COUNT(*) FILTER (WHERE p.severity = 'critical')::int AS critical_count,
-           COUNT(*) FILTER (WHERE p.severity = 'important')::int AS important_count,
-           COUNT(*) FILTER (WHERE p.severity = 'moderate')::int AS moderate_count,
-           COUNT(*) FILTER (WHERE p.severity = 'low')::int AS low_count,
-           COUNT(*) FILTER (WHERE p.severity IS NULL OR p.severity = 'unknown')::int AS unrated_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'critical')::int AS critical_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'important')::int AS important_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'moderate')::int AS moderate_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'low')::int AS low_count,
+           COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'unknown')::int AS unrated_count,
            COUNT(*) OVER () AS total_count
     FROM device_patches dp
     JOIN devices d ON d.id = dp.device_id
     JOIN patches p ON p.id = dp.patch_id
     WHERE ${orgPinnedOutstanding(orgId)}
     GROUP BY d.id, d.hostname, d.os_type, d.os_version, d.pending_reboot, d.last_seen_at
-    ORDER BY (COUNT(*) FILTER (WHERE p.severity = 'critical')) DESC,
-             (COUNT(*) FILTER (WHERE p.severity = 'important')) DESC,
+    ORDER BY (COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'critical')) DESC,
+             (COUNT(*) FILTER (WHERE ${EFFECTIVE_SEVERITY} = 'important')) DESC,
              COUNT(*) DESC, d.id ASC
     LIMIT ${FETCH_LIMIT}
   `)];
@@ -607,7 +614,13 @@ async function loadTopNonCompliant(orgId: string): Promise<{ rows: PatchEvidence
   }>(sql`
     SELECT x.device_id, x.patch_id, x.title, x.vendor, x.severity, x.requires_reboot, x.age_days
     FROM (
-      SELECT dp.device_id, p.id AS patch_id, p.title, p.vendor, p.severity, p.requires_reboot,
+      SELECT dp.device_id, p.id AS patch_id,
+             -- This device's own identity unless the curated catalog names
+             -- the row (services/patchReportedAttributes.ts).
+             CASE WHEN p.curated_catalog_id IS NOT NULL THEN p.title ELSE COALESCE(dp.reported_title, p.title) END AS title,
+             CASE WHEN p.curated_catalog_id IS NOT NULL THEN p.vendor ELSE COALESCE(dp.reported_vendor, p.vendor) END AS vendor,
+             ${EFFECTIVE_SEVERITY}::text AS severity,
+             COALESCE(dp.reported_requires_reboot, p.requires_reboot) AS requires_reboot,
              FLOOR(EXTRACT(EPOCH FROM (now() - ${OUTSTANDING_SINCE})) / 86400)::int AS age_days,
              row_number() OVER (
                PARTITION BY dp.device_id ORDER BY ${SEVERITY_RANK}, ${OUTSTANDING_SINCE} ASC, p.id ASC
@@ -730,11 +743,18 @@ async function loadFailedWork(orgId: string): Promise<{ rows: PatchEvidenceRow[]
     id: string; device_id: string; hostname: unknown; patch_id: string; title: unknown; status: unknown;
     error_message: unknown; exit_code: unknown; created_at: unknown; completed_at: unknown; total_count: unknown;
   }>(sql`
-    SELECT r.id, r.device_id, d.hostname, r.patch_id, p.title, r.status, r.error_message, r.exit_code,
+    SELECT r.id, r.device_id, d.hostname, r.patch_id,
+           -- The curated catalog entry's own name, else this device's own
+           -- report (services/patchReportedAttributes.ts). Never the shared
+           -- patches.title: any device of any tenant may have written it.
+           -- NULL when neither names the patch.
+           CASE WHEN p.curated_catalog_id IS NOT NULL THEN (SELECT tpc.friendly_name FROM third_party_package_catalog tpc WHERE tpc.id = p.curated_catalog_id) ELSE dp.reported_title END AS title,
+           r.status, r.error_message, r.exit_code,
            r.created_at, r.completed_at, COUNT(*) OVER () AS total_count
     FROM patch_job_results r
     ${orgPinnedJobResults(orgId)}
     JOIN patches p ON p.id = r.patch_id
+    LEFT JOIN device_patches dp ON dp.device_id = r.device_id AND dp.patch_id = r.patch_id AND dp.org_id = ${orgId}
     WHERE r.status = 'failed'
       AND r.patch_id IS NOT NULL
       AND r.created_at >= ${failedWorkCutoffIso()}::timestamp

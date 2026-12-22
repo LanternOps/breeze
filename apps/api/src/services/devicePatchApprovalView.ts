@@ -47,10 +47,18 @@ function ineligibleState(entry: PatchIneligibleEntry): DevicePatchApprovalState 
       return 'deferred';
     case 'awaiting_manual_approval':
     case 'no_ring_resolved':
+    // An update with no known category waits for its device's next
+    // scan; a manual approval still admits it (Install on the device needs
+    // only that; scheduled installs stay subject to the ring's category
+    // lists and feature-update policy).
+    case 'awaiting_device_report':
       return 'needs_approval';
     case 'blocked_by_source':
     case 'blocked_by_category':
     case 'blocked_by_app_rule':
+    // A version held for the partner (#14133): no run installs it until the
+    // hold expires or is released (`holdUntil`).
+    case 'held_version':
     case 'blocked_by_feature_update_policy':
     // A vendor lane is delivering this class (spec 4.6). No patch job installs it
     // while that holds; the device's own Install button still does.
@@ -89,7 +97,7 @@ export async function loadDevicePatchApprovalView(deviceId: string, orgId: strin
     byPatchId.set(entry.patchId, {
       state,
       reason: entry.reason,
-      holdUntil: state === 'deferred' ? entry.holdUntil ?? null : null,
+      holdUntil: state === 'deferred' || entry.reason === 'held_version' ? entry.holdUntil ?? null : null,
     });
   }
 

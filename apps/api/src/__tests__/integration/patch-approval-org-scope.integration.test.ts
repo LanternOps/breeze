@@ -57,6 +57,32 @@ async function seedPatch(): Promise<string> {
   return row.id;
 }
 
+/**
+ * GET /patches lists a catalog row only when a device in the caller's scope
+ * reported it, so the all-orgs cases seed one reporting device in the
+ * caller's own organization.
+ */
+async function seedReportingDevice(orgId: string, siteId: string, patchId: string): Promise<void> {
+  const tdb = getTestDb();
+  const [device] = await tdb
+    .insert(devices)
+    .values({
+      orgId,
+      siteId,
+      agentId: `agent-approval-scope-${randomUUID()}`,
+      hostname: `approval-scope-${randomUUID().slice(0, 8)}`,
+      osType: 'windows',
+      osVersion: '11',
+      architecture: 'x86_64',
+      agentVersion: '0.0.0-test',
+      status: 'online',
+      enrolledAt: new Date(),
+    })
+    .returning({ id: devices.id });
+  if (!device) throw new Error('seedReportingDevice: no row returned');
+  await tdb.insert(devicePatches).values({ deviceId: device.id, orgId, patchId, status: 'pending' });
+}
+
 describe('patch_approvals: org-scoped callers see partner approvals', () => {
   /**
    * Core regression test: org-scoped context must NOT get 0 rows when reading
@@ -241,6 +267,7 @@ describe('patch_approvals: org-scoped callers see partner approvals', () => {
   runDb('GET /patches (no orgId) surfaces partner-wide approval for a partner-scoped caller', async () => {
     const env = await setupTestEnvironment({ scope: 'partner' });
     const patchId = await seedPatch();
+    await seedReportingDevice(env.organization.id, env.site.id, patchId);
 
     await withSystemDbAccessContext(() =>
       db.insert(patchApprovals).values({
@@ -277,6 +304,9 @@ describe('patch_approvals: org-scoped callers see partner approvals', () => {
     const partnerA = await setupTestEnvironment({ scope: 'partner' });
     const partnerB = await setupTestEnvironment({ scope: 'partner' });
     const patchId = await seedPatch();
+    // Both partners' devices carry the same catalog row.
+    await seedReportingDevice(partnerA.organization.id, partnerA.site.id, patchId);
+    await seedReportingDevice(partnerB.organization.id, partnerB.site.id, patchId);
 
     // Only partner A approves the (global-catalog) patch, partner-wide.
     await withSystemDbAccessContext(() =>

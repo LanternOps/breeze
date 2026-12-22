@@ -12,6 +12,8 @@ const { insertMock, updateMock, selectMock, resolvePolicyDeviceIdsMock, schedule
   schedulePolicyDevicesMock: vi.fn().mockResolvedValue(['job-1']),
 }));
 
+// The Breeze-managed org refusal is classified elsewhere (protectedOrg.test.ts); an ordinary org here.
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: resolvePolicyDeviceIdsMock,
   schedulePeripheralPolicyDevices: schedulePolicyDevicesMock,
@@ -749,6 +751,30 @@ describe('manage_backup_configs S3 endpoint validation (Sentry BREEZE-P residual
     expect(setArg.approvalGeneration).toBeDefined();
   });
 
+  it('refuses an update to a backup config of the Quick Support org and writes nothing', async () => {
+    const { managedOrgRefusal } = await import('./unassignedPool/protectedOrg');
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({
+      error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+      code: 'ORG_PROTECTED',
+    });
+    mockSelectReturns({
+      id: BACKUP_CONFIG_ID,
+      orgId: ORG_ID,
+      name: 'S3 backup',
+      provider: 's3',
+      providerConfig: { bucket: 'backups', region: 'us-east-1' },
+    });
+    mockUpdate();
+    const output = await getBackupConfigsTool().handler(
+      { action: 'update', configId: BACKUP_CONFIG_ID, providerConfig: { bucket: 'elsewhere', region: 'us-east-1' } },
+      makeOrgAuth()
+    );
+
+    expect(JSON.parse(output)).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
   // An endpoint-only (or bucket-only) update used to replace providerConfig
   // wholesale, so any stored field the caller didn't mention was silently
   // deleted — including accessKey/secretKey. These pin the merge-preserve fix.
@@ -1297,7 +1323,7 @@ describe('manage_software_policies update refuses a generated (security_agents) 
 
   it('still updates an ordinary policy', async () => {
     mockSelectReturns({ id: 'policy-1', orgId: ORG_ID, partnerId: null, name: 'Ordinary', managedByLinkId: null });
-    updateMock.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }) });
+    updateMock.mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'policy-1' }]) }) }) });
     const output = await getToolByName('manage_software_policies').handler(
       { action: 'update', policyId: 'policy-1', name: 'Renamed' },
       makeOrgAuth(),

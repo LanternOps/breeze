@@ -42,14 +42,14 @@ describe('AnalyticsPage custom range (#9649)', () => {
     fetchMock.mockImplementation(async () => okResponse());
   });
 
-  it('never requests the trend or capacity charts with neither a preset nor dates', async () => {
+  it('never requests the trend chart with neither a preset nor dates', async () => {
     render(<AnalyticsPage />);
     await waitFor(() => expect(queriesFor('/metrics/trends')).toHaveLength(1));
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Date range' }), { target: { value: 'custom' } });
 
     await waitFor(() => expect(queriesFor('/metrics/trends').length).toBeGreaterThan(1));
-    for (const path of ['/metrics/trends', '/analytics/capacity']) {
+    for (const path of ['/metrics/trends']) {
       for (const params of queriesFor(path)) {
         const hasPreset = params.has('range');
         const hasDates = params.has('startDate') && params.has('endDate');
@@ -58,7 +58,7 @@ describe('AnalyticsPage custom range (#9649)', () => {
     }
   });
 
-  it('sends the picked dates to the trend and capacity charts', async () => {
+  it('sends the picked dates to the trend chart', async () => {
     render(<AnalyticsPage />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Date range' }), { target: { value: 'custom' } });
 
@@ -67,7 +67,7 @@ describe('AnalyticsPage custom range (#9649)', () => {
     fireEvent.click(screen.getByTestId('analytics-custom-range-apply'));
 
     await waitFor(() => {
-      for (const path of ['/metrics/trends', '/analytics/capacity']) {
+      for (const path of ['/metrics/trends']) {
         const last = queriesFor(path).at(-1);
         expect(last?.get('startDate')).toBe('2026-01-01');
         expect(last?.get('endDate')).toBe('2026-01-31');

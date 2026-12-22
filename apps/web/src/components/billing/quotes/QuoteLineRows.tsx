@@ -1,6 +1,7 @@
 // The pricing-table rows: GhostRow (fast manual entry), EditableLineRow,
 // ReadonlyLineRow, and the per-line thumbnails. Split from QuoteEditor.tsx —
 // see quoteEditorShared.tsx for the shared save-language plumbing.
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
@@ -600,9 +601,7 @@ export function ReadonlyLineRow({ line: l, quoteId, currency, taxRate, isFirst, 
   useEffect(() => {
     if (!revealRequest || revealRequest.lineId !== l.id) return;
     setInternalOpen(true);
-    const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    rowRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    if (rowRef.current) scrollWithinNearest(rowRef.current, { block: 'center', behavior: 'smooth' });
   }, [revealRequest?.nonce, revealRequest?.lineId, l.id]);
   return (
     <>
@@ -1034,9 +1033,7 @@ export function EditableLineRow({
   useEffect(() => {
     if (!revealRequest || revealRequest.lineId !== line.id) return;
     setInternalOpen(true);
-    const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    rowRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    if (rowRef.current) scrollWithinNearest(rowRef.current, { block: 'center', behavior: 'smooth' });
     // The band can still be `inert` for one render right after setInternalOpen
     // (React hasn't committed yet) — retry across a few frames until the input
     // is actually reachable, the same idiom as GhostRow's post-save refocus

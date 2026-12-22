@@ -63,7 +63,11 @@ func collectCLI(ctx context.Context, s *cliSource, a Availability) (Result, erro
 				warnings = append(warnings, "empty output: "+strings.Join(args, " "))
 				continue
 			}
-			outputs = append(outputs, commandOutput{args: args, text: string(out.Stdout)})
+			// Windows builds of these tools write CRLF. The text parsers split on "\n" and anchor
+			// section headers with "$", so a trailing "\r" silently drops whole sections (omreport
+			// lost every virtual disk and battery on Windows). Normalize once, at capture.
+			text := strings.ReplaceAll(string(out.Stdout), "\r\n", "\n")
+			outputs = append(outputs, commandOutput{args: args, text: text})
 		}
 	}
 	execute(s.commands)

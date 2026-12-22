@@ -5,13 +5,30 @@ import { positiveMoneyAmountSchema } from './ticketApproval';
 
 export const ticketStatusSchema = z.enum(['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPrioritySchema = z.enum(['low', 'normal', 'high', 'urgent']);
-export const ticketSourceSchema = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+export const ticketSourceSchema = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
+export const TICKET_COMMENT_CHANNELS = ['assist', 'email', 'portal', 'console'] as const;
+export const TICKET_AUTHOR_ROLES = ['requester', 'participant', 'technician', 'ai_assistant', 'system'] as const;
+export const ticketCommentChannelSchema = z.enum(TICKET_COMMENT_CHANNELS);
+export const ticketAuthorRoleSchema = z.enum(TICKET_AUTHOR_ROLES);
+export type TicketCommentChannel = z.infer<typeof ticketCommentChannelSchema>;
+export type TicketAuthorRole = z.infer<typeof ticketAuthorRoleSchema>;
+
 // #7900: the fixed ITIL core set (tickets.ticket_type). Separate axis from
 // work_kind; display labels come from i18n, never from these keys.
 export const TICKET_TYPES = ['incident', 'service_request', 'problem', 'change'] as const;
 export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export type TicketType = z.infer<typeof ticketTypeSchema>;
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;
+
+// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed. The API enforces this table (409 INVALID_TRANSITION) and the web status select offers only these targets.
+export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
+  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+  open: ['pending', 'on_hold', 'resolved', 'closed'],
+  pending: ['open', 'on_hold', 'resolved', 'closed'],
+  on_hold: ['open', 'pending', 'resolved', 'closed'],
+  resolved: ['open', 'closed'],
+  closed: ['open']
+};
 export type TicketPriority = z.infer<typeof ticketPrioritySchema>;
 
 // #7900 W02: ticket-to-ticket links (ticket_links). A stored row reads
@@ -241,6 +258,12 @@ export const editCommentSchema = z.object({
   content: z.string().min(1).max(50_000)
 });
 
+/**
+ * AI-run helpdesk loop W03 (#4176): POST /tickets/:id/device/confirm. The
+ * device the technician saw; the confirm is a compare-and-set on it.
+ */
+export const confirmTicketDeviceSchema = z.object({ deviceId: z.string().guid() }).strict();
+
 export const moveTicketOrgSchema = z.object({
   orgId: z.string().guid(),
   // Multi-currency (#3776): a cross-currency move with unbilled monetary rows
@@ -278,6 +301,9 @@ export const listTicketsQuerySchema = z.object({
   statusGroup: z.enum(['open', 'closed']).optional(),
   orgId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
+  // #14528: tickets whose device is currently at this site. Device-less
+  // tickets are excluded under this filter only.
+  siteId: z.string().guid().optional(),
   assignee: z.union([z.literal('me'), z.literal('unassigned'), z.string().guid()]).optional(),
   categoryId: z.string().guid().optional(),
   // #7900: `?ticketType=incident,change` (comma list; a repeated key works
@@ -294,7 +320,12 @@ export const listTicketsQuerySchema = z.object({
   showMerged: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   // #8313: `imported=true` lists only tickets a migration window imported
   // (migration_window_id set, served by idx_tickets_migration_window).
-  imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
+  imported: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  unreadReplies: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  waitingForTechnician: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  // #13240 W07: `wantsPerson=true` lists only tickets whose Breeze Assist
+  // request asked for a person; `false` lists the rest.
+  wantsPerson: z.enum(['true', 'false']).transform((v) => v === 'true').optional()
 });
 
 export const ticketCategoryInputSchema = z.object({

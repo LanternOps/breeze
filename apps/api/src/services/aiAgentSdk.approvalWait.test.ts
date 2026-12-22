@@ -646,6 +646,39 @@ describe('settleApprovalWaits (#3089)', () => {
     expect(session.pendingApprovalWaits).toBe(0);
   });
 
+  it('a tier-2 approval whose approval request cannot be written shows no card and closes the call out', async () => {
+    // Approving is decided on that approval request (the approval policy is
+    // evaluated there), so a card without one could never be approved.
+    vi.mocked(checkGuardrails).mockReturnValue({
+      allowed: true,
+      tier: 2,
+      requiresApproval: true,
+      description: 'Take screenshot',
+    } as any);
+    const values = vi.fn()
+      .mockReturnValueOnce({ returning: vi.fn().mockResolvedValue([{ id: 'exec-6' }]) })
+      .mockReturnValueOnce({ returning: vi.fn().mockRejectedValue(new Error('insert failed')) });
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
+    const { set, where } = mockUpdateChain();
+    const session = makeActiveSession();
+
+    const result = await createSessionPreToolUse(session)('take_screenshot', { deviceId: 'd-1' });
+
+    expect(result.allowed).toBe(false);
+    expect((result as { error: string }).error).toMatch(/approval request could not be created/);
+    expect(values).toHaveBeenCalledTimes(2);
+    expect(mockDispatchApprovalPushToTokens).not.toHaveBeenCalled();
+    expect(session.eventBus.publish).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'approval_required' }),
+    );
+    expect(waitForApproval).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'rejected' }));
+    expect(where).toHaveBeenCalledWith({
+      _and: [{ _eq: ['id', 'exec-6'] }, { _eq: ['status', 'pending'] }],
+    });
+    expect(session.pendingApprovalWaits).toBe(0);
+  });
+
   it('helper/PAM approvals draw from the same shared budget (zero remaining → zero wait)', async () => {
     vi.mocked(checkGuardrails).mockReturnValue({
       allowed: true,

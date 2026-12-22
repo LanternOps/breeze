@@ -104,6 +104,25 @@ vi.mock('./partnerAxisApprover', () => ({
   isPartnerAxisApprover: vi.fn(async () => true),
 }));
 
+// Records whether a call runs inside runWithUncachedPermissionsFor, so a mocked
+// RBAC check can model "the fresh read denies, the stale cache allows".
+const uncachedScope = vi.hoisted(() => ({ userId: null as string | null }));
+vi.mock('../permissions', async (orig) => {
+  const actual = await (orig as () => Promise<Record<string, unknown>>)();
+  return {
+    ...actual,
+    runWithUncachedPermissionsFor: vi.fn(async (userId: string, fn: () => Promise<unknown>) => {
+      const previous = uncachedScope.userId;
+      uncachedScope.userId = userId;
+      try {
+        return await fn();
+      } finally {
+        uncachedScope.userId = previous;
+      }
+    }),
+  };
+});
+
 import { revalidateApprovedIntentForRelease } from './revalidateRelease';
 import { intentRequiresPartnerAxisApprover, isPartnerAxisApprover } from './partnerAxisApprover';
 import { checkWispCeilingForRelease } from '../wisp/releaseCeiling';
@@ -1387,5 +1406,41 @@ describe('revalidateApprovedIntentForRelease — flow-origin intents', () => {
     expect(loadTenantToolForExecution).toHaveBeenCalledWith('tool-1', flowAuth);
     expect(checkPermissionRequirements).not.toHaveBeenCalled();
     expect(checkToolPermission).not.toHaveBeenCalled();
+  });
+});
+
+// A release that takes the requester's partner axis (delete_tenant on every
+// call) rebuilds the actor from an uncached permission read. The tool RBAC
+// check that follows must see the same fresh grant, not a per-process cache
+// entry that a lost cross-process invalidation left stale.
+describe('revalidateApprovedIntentForRelease partner-axis RBAC reads fresh permissions', () => {
+  it('refuses a delete_tenant intent whose grant is gone, even while a stale cached grant still allows it', async () => {
+    const args = { tenant_id: 'partner-1', confirmation_phrase: 'delete tenant' };
+    const digest = computeArgumentDigest(canonicalizeArguments(args));
+    // Fresh state denies; the stale cache (outside the uncached scope) allows.
+    vi.mocked(checkToolPermission).mockImplementationOnce(async () =>
+      (uncachedScope.userId === 'user-1' ? 'Insufficient permissions: requires organizations.delete' : null) as never);
+    const result = await revalidateApprovedIntentForRelease(
+      intentFixture({ actionName: 'delete_tenant', arguments: args, argumentDigest: digest, decidedByUserId: 'approver-1' }),
+      { boundArgumentDigest: digest },
+    );
+    expect(result).toMatchObject({ ok: false, errorCode: 'rbac_denied' });
+    expect(checkToolPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cached read for a release that does not take the partner axis', async () => {
+    const humanArgs = { to: ['a@example.com'], subject: 's', bodyText: 'b' };
+    const humanDigest = computeArgumentDigest(canonicalizeArguments(humanArgs));
+    let sawUncached = false;
+    vi.mocked(checkToolPermission).mockImplementationOnce(async () => {
+      sawUncached = uncachedScope.userId !== null;
+      return null as never;
+    });
+    const result = await revalidateApprovedIntentForRelease(
+      intentFixture({ arguments: humanArgs, argumentDigest: humanDigest }),
+      { boundArgumentDigest: humanDigest },
+    );
+    expect(result.ok).toBe(true);
+    expect(sawUncached).toBe(false);
   });
 });

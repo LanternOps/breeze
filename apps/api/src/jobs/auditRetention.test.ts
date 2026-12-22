@@ -75,6 +75,11 @@ vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
 }));
 
+const { notifyReductionMock } = vi.hoisted(() => ({ notifyReductionMock: vi.fn() }));
+vi.mock('../services/auditRetentionNotice', () => ({
+  notifyAuditRetentionReduction: (...args: unknown[]) => notifyReductionMock(...args),
+}));
+
 import {
   __testOnly,
   createAuditRetentionWorker,
@@ -125,9 +130,10 @@ function sqlText(query: unknown): string {
 
 const executedSql = (): string[] => dbExecuteMock.mock.calls.map((call: unknown[]) => sqlText(call[0]));
 
-type StatementKind = 'policySelect' | 'setRole' | 'setGuc' | 'cutoff' | 'prefixDelete' | 'unsealedSweep' | 'policyUpdate' | 'other';
+type StatementKind = 'promotePending' | 'policySelect' | 'setRole' | 'setGuc' | 'cutoff' | 'prefixDelete' | 'unsealedSweep' | 'policyUpdate' | 'other';
 
 function classify(text: string): StatementKind {
+  if (/retention_days = pending_retention_days/.test(text)) return 'promotePending';
   if (/SELECT id, org_id, retention_days/.test(text)) return 'policySelect';
   if (/SET LOCAL ROLE/.test(text)) return 'setRole';
   if (/SET LOCAL breeze\.allow_audit_retention/.test(text)) return 'setGuc';
@@ -152,6 +158,7 @@ const executedKinds = (): StatementKind[] => executedSql().map(classify);
  * loop naturally, so end it with a short batch when you mean "then it drained".
  */
 function mockByStatement(handlers: {
+  promoted?: Array<{ org_id: string; retention_days: number; previous_retention_days: number }>;
   policies?: Array<{ id: string; org_id: string; retention_days: number }>;
   cutoffSeq?: string | null;
   prefixBatches?: number[];
@@ -161,6 +168,8 @@ function mockByStatement(handlers: {
   const unsealed = [...(handlers.unsealedBatches ?? [0])];
   dbExecuteMock.mockImplementation(async (query: unknown) => {
     switch (classify(sqlText(query))) {
+      case 'promotePending':
+        return handlers.promoted ?? [];
       case 'policySelect':
         return handlers.policies ?? [];
       case 'cutoff':
@@ -269,6 +278,43 @@ describe('auditRetention worker', () => {
   });
 
   describe('pruneExpiredAuditLogs', () => {
+    it('applies due retention reductions before reading the policies, and notifies the partner', async () => {
+      mockByStatement({
+        promoted: [{ org_id: 'org-a', retention_days: 1, previous_retention_days: 365 }],
+        policies: [{ id: 'p1', org_id: 'org-a', retention_days: 1 }],
+      });
+
+      const stats = await pruneExpiredAuditLogs();
+
+      expect(stats.errors).toBe(0);
+      const kinds = executedKinds();
+      expect(kinds.indexOf('promotePending')).toBeGreaterThanOrEqual(0);
+      expect(kinds.indexOf('promotePending')).toBeLessThan(kinds.indexOf('policySelect'));
+      const promote = executedSql()[kinds.indexOf('promotePending')]!;
+      expect(promote).toMatch(/pending_effective_at <= now\(\)/);
+      expect(notifyReductionMock).toHaveBeenCalledTimes(1);
+      expect(notifyReductionMock).toHaveBeenCalledWith({
+        stage: 'enforced',
+        orgId: 'org-a',
+        previousRetentionDays: 365,
+        retentionDays: 1,
+        effectiveAt: expect.any(Date),
+      });
+    });
+
+    it('a failed promotion does not stop the pass', async () => {
+      dbExecuteMock.mockImplementation(async (query: unknown) => {
+        if (classify(sqlText(query)) === 'promotePending') throw new Error('promote failed');
+        return [];
+      });
+
+      const stats = await pruneExpiredAuditLogs();
+
+      expect(executedKinds()).toContain('policySelect');
+      expect(stats.bookkeepingErrors).toBe(1);
+      expect(notifyReductionMock).not.toHaveBeenCalled();
+    });
+
     it('returns zero-stats when no policies exist', async () => {
       dbExecuteMock.mockResolvedValueOnce([]);
       const stats = await pruneExpiredAuditLogs();
@@ -294,6 +340,7 @@ describe('auditRetention worker', () => {
 
       // Both bypass layers must be armed BEFORE anything touches audit_logs.
       expect(executedKinds()).toEqual([
+        'promotePending',
         'policySelect',
         'setRole',
         'setGuc',
@@ -304,14 +351,15 @@ describe('auditRetention worker', () => {
       ]);
 
       const texts = executedSql();
-      expect(texts[4]).toMatch(/SELECT c\.audit_id/);
-      expect(texts[4]).toMatch(/FROM audit_log_chain c/);
+      expect(texts[5]).toMatch(/SELECT c\.audit_id/);
+      expect(texts[5]).toMatch(/FROM audit_log_chain c/);
       // The deferred-sealing design (issue #1002) never re-anchors: retention
       // must issue NO UPDATE of audit_logs or audit_log_chain — the only
-      // UPDATE in the whole pass is the last_cleanup_at bookkeeping.
+      // UPDATEs in the whole pass touch the policy table (promoting a due
+      // reduction, then the last_cleanup_at bookkeeping).
       const updates = texts.filter((t) => /UPDATE/i.test(t));
-      expect(updates).toHaveLength(1);
-      expect(updates[0]).toMatch(/UPDATE audit_retention_policies/);
+      expect(updates).toHaveLength(2);
+      for (const update of updates) expect(update).toMatch(/UPDATE audit_retention_policies/);
     });
 
     it('never issues an UPDATE even when no rows were deleted (no re-anchor exists)', async () => {
@@ -450,6 +498,7 @@ describe('auditRetention worker', () => {
       const stats = await pruneExpiredAuditLogs();
 
       expect(executedKinds()).toEqual([
+        'promotePending',
         'policySelect',
         'setRole',
         'setGuc',
@@ -672,9 +721,9 @@ describe('auditRetention worker', () => {
 
       // The retention-policy update must run in a separate
       // withSystemDbAccessContext call from the DELETE so it commits
-      // independently. Mock invocations: 1 for policy SELECT, 1 for
-      // role-switch+DELETE tx, 1 for UPDATE tx = 3 total.
-      expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(3);
+      // independently. Mock invocations: 1 for applying due reductions, 1 for
+      // policy SELECT, 1 for role-switch+DELETE tx, 1 for UPDATE tx = 4 total.
+      expect(withSystemDbAccessContextMock).toHaveBeenCalledTimes(4);
       expect(executedSql().at(-1)).toMatch(/UPDATE audit_retention_policies/);
     });
   });

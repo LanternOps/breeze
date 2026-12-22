@@ -100,13 +100,13 @@ describe('manage_report_recipients handler (#6789)', () => {
     expect(h.audit).not.toHaveBeenCalled();
   });
 
-  it('convert asks for the gate and a legacy address, and writes the contact audit event', async () => {
+  it('convert goes through the shared operation (which always gates) and writes the contact audit event', async () => {
     h.convert.mockResolvedValue({
       ok: true, status: 201,
       value: { orgId: ORG, contact: { id: CONTACT, name: 'Dana', email: 'd@x.test' }, createdContact: { id: CONTACT, name: 'Dana', email: 'd@x.test', isPrimary: false, roles: [] } },
     });
     await run({ action: 'convert', reportId: REPORT, email: 'd@x.test', name: 'Dana' }, auth());
-    expect(h.convert).toHaveBeenCalledWith(REPORT, expect.anything(), PERMS, { email: 'd@x.test', name: 'Dana' }, 'u-1', { requireDeliveryGate: true, requireLegacyAddress: true });
+    expect(h.convert).toHaveBeenCalledWith(REPORT, expect.anything(), PERMS, { email: 'd@x.test', name: 'Dana' }, 'u-1');
     const actions = h.audit.mock.calls.map((c) => c[1].action);
     expect(actions).toEqual(['contact.create', 'report.recipient.convert']);
     expect(h.audit.mock.calls[0]![1]).toMatchObject({ orgId: ORG, resourceType: 'contact', resourceId: CONTACT, details: { isPrimary: false, roles: [] } });

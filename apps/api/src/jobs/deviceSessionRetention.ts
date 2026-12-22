@@ -21,6 +21,8 @@ import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import {
+  jobBatchBound,
+  jobRetentionDays,
   parsePositiveIntEnv,
   resolveRetentionDays,
   retentionEnforceFromEnv,
@@ -77,9 +79,9 @@ export async function runDeviceSessionRetention(
     return await runRetentionTarget(
       DEVICE_SESSION_RETENTION_TARGET,
       {
-        retentionDays: resolveRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS, LOG_PREFIX),
-        batchSize: Math.max(1, job.batchSize ?? BATCH_SIZE),
-        maxBatches: Math.max(1, job.maxBatches ?? MAX_BATCHES),
+        retentionDays: jobRetentionDays(job.retentionDays, DEFAULT_RETENTION_DAYS, MAX_RETENTION_DAYS),
+        batchSize: jobBatchBound(job.batchSize, BATCH_SIZE),
+        maxBatches: jobBatchBound(job.maxBatches, MAX_BATCHES),
         enforce: ENFORCE && !job.forceReport,
       },
       { logPrefix: LOG_PREFIX, label: 'deviceSessionRetention', enforceVar: ENFORCE_VAR },

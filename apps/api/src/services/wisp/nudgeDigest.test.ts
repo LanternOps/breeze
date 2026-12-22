@@ -29,6 +29,7 @@ const h = vi.hoisted(() => {
     loadNudgeBookkeeping: vi.fn(),
     markDigestSent: vi.fn(),
     captureException: vi.fn(),
+    resolveEntity: vi.fn(),
     GrantInactiveError,
   };
 });
@@ -42,13 +43,18 @@ vi.mock('./grantAuthority', () => ({
   GrantInactiveError: h.GrantInactiveError,
 }));
 vi.mock('./concerns', () => ({ listConcernsForCeiling: (...a: unknown[]) => h.listConcernsForCeiling(...a) }));
+vi.mock('./entityRefs', () => ({
+  createEntityResolver: () => h.resolveEntity,
+  isResolveFailure: (r: object) => 'reason' in r,
+}));
 vi.mock('./notifyUser', () => ({ notifyUser: (...a: unknown[]) => h.notifyUser(...a) }));
 vi.mock('./nudgePreferences', () => ({
   loadNudgeBookkeeping: (...a: unknown[]) => h.loadNudgeBookkeeping(...a),
   markDigestSent: (...a: unknown[]) => h.markDigestSent(...a),
 }));
 
-import { buildDigestText, digestDue, runNudgeDigest, selectDigestCandidates } from './nudgeDigest';
+import { buildDigestText, digestDue, digestFingerprint, runNudgeDigest, selectDigestCandidates } from './nudgeDigest';
+import { webReviewLink } from './nudgeLinks';
 
 const NOW = new Date('2026-10-24T12:00:00.000Z');
 const MIN = 60_000;
@@ -61,12 +67,16 @@ function row(grant: string, concern: string, extra: Record<string, unknown> = {}
   };
 }
 
+/** A concern as the live ceiling read returns it, cut to what the digest reads. */
+const live = (id: string, kind: string) => ({ id, subject: { kind, id: `s-${id}` } });
+
 beforeEach(() => {
   h.results.length = 0;
   h.enabled = true;
-  for (const f of [h.resolveGrantCeiling, h.listConcernsForCeiling, h.notifyUser, h.loadNudgeBookkeeping, h.markDigestSent, h.captureException, h.db.select]) f.mockClear();
+  for (const f of [h.resolveGrantCeiling, h.listConcernsForCeiling, h.notifyUser, h.loadNudgeBookkeeping, h.markDigestSent, h.captureException, h.resolveEntity, h.db.select]) f.mockClear();
   h.resolveGrantCeiling.mockImplementation(async (g: string) => ({ grantId: g }));
-  h.listConcernsForCeiling.mockImplementation(async () => [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }, { id: 'c4' }]);
+  h.listConcernsForCeiling.mockImplementation(async () => ['c1', 'c2', 'c3', 'c4'].map((id) => live(id, 'ticket')));
+  h.resolveEntity.mockImplementation(async (ref: { id: string }) => ({ label: `PC-${ref.id}` }));
   h.loadNudgeBookkeeping.mockImplementation(async () => new Map());
   h.notifyUser.mockImplementation(async () => ({ inApp: true, pushed: 1, suppressed: null }));
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -96,11 +106,23 @@ describe('buildDigestText', () => {
     expect(parts).toHaveLength(3);
     expect(parts).toEqual(['high-2', 'high-4', 'medium-3']);
   });
-  it('cuts a 90-char summary to 40 code points ending in an ellipsis', () => {
-    const { body } = buildDigestText([{ id: 'a', summary: '😀'.repeat(90), severity: 'low' }]);
-    const cps = [...body];
-    expect(cps).toHaveLength(40);
-    expect(cps[39]).toBe('…');
+  // #12942: the body used to clip each summary at 40 characters, so a summary
+  // that opened with the device's specs was cut before the problem.
+  it('names the subject and reaches the problem', () => {
+    const { body } = buildDigestText(
+      [{ id: 'a', summary: 'Nightly backup has failed twice with a VSS writer timeout. Last good copy is 2 days old.', severity: 'high' }],
+      new Map([['a', 'HL-DC-01']]),
+    );
+    expect(body).toBe('HL-DC-01: Nightly backup has failed twice with a VSS writer timeout');
+  });
+  it('drops a whole item rather than cut one to fit a lock screen', () => {
+    const long = (n: string) => `${n} has been above ninety five percent memory for most of the working day`;
+    const { body } = buildDigestText([
+      { id: 'a', summary: long('NW-XRAY-WS'), severity: 'high' },
+      { id: 'b', summary: long('HL-LAPTOP-07'), severity: 'high' },
+    ]);
+    expect(body).toBe(long('NW-XRAY-WS'));
+    expect([...body].length).toBeLessThanOrEqual(120);
   });
 });
 
@@ -138,14 +160,39 @@ describe('runNudgeDigest', () => {
       threadId: 't-g1', grantId: 'g1', deepLink: 'breeze://wisp/thread/t-g1', title: 'Wisp: 2 concerns waiting',
     });
     expect(h.markDigestSent).toHaveBeenCalledTimes(1);
-    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW);
+    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW, expect.any(String));
   });
 
-  it('counts a suppressed (or already-delivered) result but still stamps the window, so the next sweep does not redo it', async () => {
+  it.each(['prefs', 'backoff', 'quiet_hours'] as const)('a %s-suppressed digest stamps the window but not the fingerprint, so the set is sent next window', async (suppressed) => {
     h.results.push(two('g1', 'c1', 'c2'));
-    h.notifyUser.mockImplementation(async () => ({ inApp: false, pushed: 0, suppressed: 'prefs' }));
+    h.notifyUser.mockImplementation(async () => ({ inApp: false, pushed: 0, suppressed }));
     expect(await runNudgeDigest(NOW)).toEqual({ candidates: 1, sent: 0, suppressed: 1 });
-    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW);
+    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW, undefined);
+  });
+
+  it('#12941: a due window with the same concern set as the last digest sends nothing', async () => {
+    h.results.push(two('g1', 'c1', 'c2'));
+    const lastDigestFingerprint = digestFingerprint([{ id: 'c2', summary: 'x', severity: 'medium' }, { id: 'c1', summary: 'y', severity: 'medium' }]);
+    h.loadNudgeBookkeeping.mockImplementation(async () => new Map([
+      ['u-g1', { prefs, lastDigestAt: new Date(NOW.getTime() - 500 * MIN), lastDigestFingerprint, lastBriefAt: null }],
+    ]));
+    expect(await runNudgeDigest(NOW)).toEqual({ candidates: 1, sent: 0, suppressed: 0 });
+    expect(h.notifyUser).not.toHaveBeenCalled();
+    expect(h.markDigestSent).toHaveBeenCalledWith('u-g1', 'p1', NOW, lastDigestFingerprint);
+  });
+
+  it('#12941: a severity change alters the fingerprint', () => {
+    const c = (severity: 'low' | 'high') => [{ id: 'a', summary: 's', severity }, { id: 'b', summary: 's', severity: 'low' as const }];
+    expect(digestFingerprint(c('low'))).not.toBe(digestFingerprint(c('high')));
+  });
+
+  it('#12941: a changed concern set is sent again', async () => {
+    h.results.push(two('g1', 'c1', 'c3'));
+    const lastDigestFingerprint = digestFingerprint([{ id: 'c1', summary: '', severity: 'medium' }, { id: 'c2', summary: '', severity: 'medium' }]);
+    h.loadNudgeBookkeeping.mockImplementation(async () => new Map([
+      ['u-g1', { prefs, lastDigestAt: new Date(NOW.getTime() - 500 * MIN), lastDigestFingerprint, lastBriefAt: null }],
+    ]));
+    expect((await runNudgeDigest(NOW)).sent).toBe(1);
   });
 
   it('a throwing notifyUser does not stamp (the next sweep retries)', async () => {
@@ -175,6 +222,43 @@ describe('runNudgeDigest', () => {
     expect(r.sent).toBe(1);
     expect(h.captureException).toHaveBeenCalledTimes(1);
     expect(h.notifyUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('#12956: the digest Open link names the concerns behind it, highest severity first; the mobile link stays the bare thread', async () => {
+    h.results.push([
+      row('g1', 'c1', { severity: 'medium' }),
+      row('g1', 'c2', { severity: 'high' }),
+      row('g1', 'c3', { severity: 'low' }),
+    ]);
+    await runNudgeDigest(NOW);
+    expect(h.notifyUser).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'digest',
+      link: webReviewLink('t-g1', ['c2', 'c1', 'c3']),
+      deepLink: 'breeze://wisp/thread/t-g1',
+    }));
+    expect(h.notifyUser.mock.calls[0]![0].link).toBe('/ai/wisp/thread/t-g1#review=c2,c1,c3');
+  });
+
+  it('#12956: a concern the live ceiling no longer covers is not named in the Open link', async () => {
+    h.results.push([row('g1', 'c1'), row('g1', 'cX', { severity: 'high' }), row('g1', 'c2')]);
+    await runNudgeDigest(NOW);
+    expect(h.notifyUser.mock.calls[0]![0].link).toBe('/ai/wisp/thread/t-g1#review=c1,c2');
+  });
+
+  it('names the device behind each listed concern, and looks up only the ones it lists', async () => {
+    h.results.push([
+      row('g1', 'c1', { severity: 'low', summary: 'Battery is worn.' }),
+      row('g1', 'c2', { severity: 'medium', summary: 'Two patches failed. Retry is due tonight.' }),
+      row('g1', 'c3', { severity: 'high', summary: 'Disk is 94% full.' }),
+      row('g1', 'c4', { severity: 'medium', summary: 'Dana is still waiting for a reply.' }),
+    ]);
+    h.listConcernsForCeiling.mockImplementation(async () => [live('c1', 'device'), live('c2', 'device'), live('c3', 'device'), live('c4', 'ticket')]);
+    await runNudgeDigest(NOW);
+    expect(h.notifyUser.mock.calls[0]![0]).toMatchObject({
+      title: 'Wisp: 4 concerns waiting',
+      body: 'PC-s-c3: Disk is 94% full · PC-s-c2: Two patches failed · Dana is still waiting for a reply',
+    });
+    expect(h.resolveEntity.mock.calls.map(([ref]) => ref.id)).toEqual(['s-c3', 's-c2']);
   });
 
   it('a failing candidate does not stop the sweep', async () => {

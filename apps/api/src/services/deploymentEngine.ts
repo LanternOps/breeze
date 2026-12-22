@@ -1,5 +1,6 @@
 import { db } from '../db';
-import { deployments, deploymentDevices, devices, deviceGroupMemberships, maintenanceWindows, organizations } from '../db/schema';
+import { deployments, deploymentDevices, devices, maintenanceWindows, organizations } from '../db/schema';
+import { storedGroupIdsForDevice } from './executionGroupMembers';
 import { eq, and, sql, asc } from 'drizzle-orm';
 import { resolveDeploymentTargets } from './deploymentTargetResolver';
 import type { DeploymentTargetConfig } from './deploymentTargetResolver';
@@ -92,13 +93,8 @@ export async function isDeviceInMaintenanceWindow(
     return false;
   }
 
-  // Get device's groups
-  const deviceGroupIds = await db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
-
-  const groupIds = deviceGroupIds.map(g => g.groupId);
+  // The device's stored groups, through the shared member reader (unjudged, as a window applies).
+  const groupIds = await storedGroupIdsForDevice(deviceId);
 
   // Ownership is dual-axis (#2131): the device's own org's windows OR
   // partner-wide windows (org_id NULL) owned by the device org's partner.

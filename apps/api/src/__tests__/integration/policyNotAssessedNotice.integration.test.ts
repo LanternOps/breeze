@@ -160,7 +160,7 @@ describe('policy.not_assessed → partner notice (real DB)', () => {
       orgId: s.orgId,
       type: 'system',
       priority: 'high',
-      link: `/policies/${s.policyId}`,
+      link: '/configuration-policies',
       read: false,
     });
     expect(afterFirst[0]!.message).toContain('probe list is full');

@@ -18,7 +18,9 @@
  *   postCheckInRunResult    the settled run's post: the run's summary
  *                           (sanitised, capped) → `consumed`; a run that did
  *                           not finish → "<notice> My check didn't finish
- *                           (<status>). Run it now?" → `fired`. Called from the run
+ *                           (<status>). Run it now?" → `fired`. A script or
+ *                           command check-in says at least what came back
+ *                           (checkInEvidence.ts whatCameBack). Called from the run
  *                           loop's finishRun and by the tick's reconcile.
  *   reconcileRunningCheckIns  the 5-minute tick's sweep for `running` rows
  *                           whose run settled without a post (a skipped or
@@ -60,9 +62,11 @@ import { wispCheckIns, type WispCheckInRow } from '../../db/schema/wispCheckIns'
 import { wispThreadPosts } from '../../db/schema/wispThreadPosts';
 import { wispThreads } from '../../db/schema/wispThreads';
 import { captureException } from '../sentry';
+import { checkInEvidenceOf, whatCameBack, type CheckInEvidence } from './checkInEvidence';
 import { checkInPost, checkInResultTitle } from './checkInPost';
+import { scriptRunNamedBy } from './checkInScriptRun';
 import { sanitizeCheckInInstruction } from './checkInTurn';
-import { AI_AGENT_RUN_SETTLED_STATUSES, type CheckInEvidence } from './checkInTriggers';
+import { AI_AGENT_RUN_SETTLED_STATUSES, evidenceWithin } from './checkInTriggers';
 import { GrantInactiveError, resolveGrantCeiling } from './grantAuthority';
 import { isOrgReadableOnThread, nudgeDedupeKey, notifyUser } from './notifyUser';
 import { mobileDeepLink } from './nudgeLinks';
@@ -268,10 +272,11 @@ export async function fireRunCheckIn(
   // 5. Admit. Lazy: the assessment graph stays off the chat tool's import path.
   const { enqueueAssessment } = await import('./assessment');
   // #11978: an event row names what it waits on, so the run can look at it
-  // (and a run_settled subject gets the read that can).
-  const subject = row.triggerKind !== 'time' && row.triggerSubjectId
-    ? { kind: row.triggerKind, id: row.triggerSubjectId }
-    : null;
+  // (and the subject gets the read that can). A timed row waits on nothing,
+  // but one about a script names it (checkInScriptRun.ts).
+  const about = row.triggerKind !== 'time' && row.triggerSubjectId
+    ? { subject: { kind: row.triggerKind, id: row.triggerSubjectId }, evidence: input.evidence }
+    : await scriptRunNamedBy(row, now);
   const result = await runOutsideDbContext(() => enqueueAssessment({
     grantId: row.grantId,
     orgId,
@@ -279,8 +284,8 @@ export async function fireRunCheckIn(
       kind: 'check_in',
       checkInId: row.id,
       instruction: sanitizeCheckInInstruction(runInstruction),
-      evidence: input.evidence,
-      ...(subject ? { subject } : {}),
+      evidence: about?.evidence ?? null,
+      ...(about ? { subject: about.subject } : {}),
     },
     dedupeKey: checkInRunDedupeKey(row.id),
     requireRevisionId: pinnedRevisionId,
@@ -308,17 +313,55 @@ export type CheckInRunPostOutcome = 'posted' | 'already' | 'not_check_in' | 'not
 /** The status a did-not-finish post names when the run row is gone. */
 const RUN_UNAVAILABLE_STATUS = 'unavailable';
 
-/** The answer body: the run's summary, sanitised and capped at a paragraph boundary first, plus a pending-approval line. */
-export function checkInRunResultBody(run: { status: string; summary: string | null }): string {
-  const waiting = run.status === 'awaiting_approval' ? ' A step I proposed is waiting for your approval.' : '';
-  const room = SPECIALIST_RESULT_BODY_MAX_CHARS - Array.from(waiting).length;
-  const summary = run.summary ? cleanReport(run.summary, room) : '';
-  return `${summary || 'I checked and found nothing to report.'}${waiting}`;
+/** Characters of an answer searched for the opening sentence below. */
+const OPENING_MAX = 600;
+/** An answer whose first sentence is that the output could not be read. */
+const UNREAD_OPENING = new RegExp(
+  String.raw`^I (?:couldn['\u2019]t|could not|can['\u2019]t|cannot|was(?:n['\u2019]t| not) able to|was unable to|am unable to) `
+  + String.raw`(?:directly |fully )?(?:read|see|open|access|get|view|retrieve)\b[^\n]*?[.!?](?=\s|$)`,
+  'u',
+);
+const NAMES_OUTPUT = /\b(?:output|results?|execution)\b/;
+
+/**
+ * The run was handed the output, so "I couldn't read it" is not an answer:
+ * open with what did come back instead, and keep the rest of what it wrote.
+ */
+function openWithWhatCameBack(summary: string, cameBack: string): string {
+  const opening = UNREAD_OPENING.exec(summary.slice(0, OPENING_MAX))?.[0];
+  return opening && NAMES_OUTPUT.test(opening) ? `${cameBack}${summary.slice(opening.length)}` : summary;
 }
 
-/** The body of a run that settled without an answer: the notice (checkInPost.ts), then why and the ask. */
-export function checkInRunUnfinishedBody(status: string, notice: string): string {
-  return `${notice} My check didn't finish (${status}). Run it now?`;
+/**
+ * The answer body: the run's summary, sanitised and capped at a paragraph
+ * boundary first, plus a pending-approval line. A script or command check-in
+ * always says at least what came back (`whatCameBack`), also when the run
+ * wrote nothing or only that it could not read the output.
+ */
+export function checkInRunResultBody(run: { status: string; summary: string | null }, evidence: CheckInEvidence | null = null): string {
+  const waiting = run.status === 'awaiting_approval' ? ' A step I proposed is waiting for your approval.' : '';
+  const room = SPECIALIST_RESULT_BODY_MAX_CHARS - Array.from(waiting).length;
+  const cameBack = whatCameBack(evidence);
+  const summary = run.summary ? cleanReport(run.summary, room) : '';
+  const answer = cameBack ? cleanReport(openWithWhatCameBack(summary, cameBack), room) || cameBack : summary;
+  return `${answer || 'I checked and found nothing to report.'}${waiting}`;
+}
+
+/**
+ * The body of a run that settled without an answer: what happened, then why
+ * and the ask. What came back says more than an event's "… has finished", so
+ * it stands in for that notice; a timed check-in keeps its notice, which names
+ * what the check-in was about.
+ */
+export function checkInRunUnfinishedBody(
+  status: string,
+  notice: string,
+  evidence: CheckInEvidence | null = null,
+  triggerKind?: WispCheckInRow['triggerKind'],
+): string {
+  const cameBack = whatCameBack(evidence);
+  const opening = !cameBack ? notice : triggerKind === 'time' ? `${notice} ${cameBack}` : cameBack;
+  return `${opening} My check didn't finish (${status}). Run it now?`;
 }
 
 /** running → cancelled with a reason, compare-and-set. */
@@ -353,6 +396,7 @@ export async function postCheckInRunResult(runId: string, now: Date = new Date()
       row: wispCheckIns,
       runStatus: aiAgentRuns.status,
       runSummary: aiAgentRuns.summary,
+      runTriggerRef: aiAgentRuns.triggerRef,
       threadGrantId: wispThreads.grantId,
       grantStatus: wispGrants.status,
       grantExpiresAt: wispGrants.expiresAt,
@@ -381,8 +425,11 @@ export async function postCheckInRunResult(runId: string, now: Date = new Date()
   if (read.threadGrantId !== row.grantId) return cancel('thread_mismatch');
   if (read.grantorUserId !== row.userId) return cancel('grantor_changed');
   if (!read.grantRevisionId || row.orgId === null) return cancel('grant_inactive');
+  let evidence: CheckInEvidence | null;
   try {
     const ceiling = await resolveGrantCeiling(row.grantId, read.grantRevisionId);
+    // What the run was handed, as far as the grant still reads it today.
+    evidence = evidenceWithin(ceiling, { orgId: row.orgId }, checkInEvidenceOf(read.runTriggerRef));
     // The answer is about the run's org: the thread must still be able to show it.
     if (!isOrgReadableOnThread(ceiling, row.orgId)) return cancel('outside_ceiling');
   } catch (err) {
@@ -403,8 +450,8 @@ export async function postCheckInRunResult(runId: string, now: Date = new Date()
   }
   const unfinished = answered ? null : checkInPost(row, row.fireReason ?? (row.triggerKind === 'time' ? 'due' : 'event'), null);
   const delivered = unfinished === null
-    ? await postForCheckIn(row, checkInResultTitle(row), checkInRunResultBody({ status: runStatus, summary: read.runSummary }), specialistRunLink(runId))
-    : await postForCheckIn(row, unfinished.title, checkInRunUnfinishedBody(runStatus, unfinished.notice), read.runStatus === null ? undefined : specialistRunLink(runId));
+    ? await postForCheckIn(row, checkInResultTitle(row), checkInRunResultBody({ status: runStatus, summary: read.runSummary }, evidence), specialistRunLink(runId))
+    : await postForCheckIn(row, unfinished.title, checkInRunUnfinishedBody(runStatus, unfinished.notice, evidence, row.triggerKind), read.runStatus === null ? undefined : specialistRunLink(runId));
 
   // An answer leaves nothing for the next turn (consumed); a run that did not
   // finish asked the grantor to run it now, so the instruction returns with

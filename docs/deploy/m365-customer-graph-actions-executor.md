@@ -114,6 +114,8 @@ Unlike the read profile, the API has **no** `M365_CUSTOMER_GRAPH_ACTIONS_CALLBAC
 
 Managed identity may use `AZURE_CLIENT_ID` to select a user-assigned identity. Workload identity requires `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_FEDERATED_TOKEN_FILE`.
 
+**Internal request tokens and replicas.** Each executor process records the id of every internal request token it accepts until the token expires (tokens live at most 60 s and are bound to one operation and one request body), and refuses the same token a second time. The record lives in that process's memory. With one replica, a token is accepted once. With N replicas behind a load balancer, a token can be accepted once **per replica** within its lifetime, because replicas do not share the record; a restarted replica starts with an empty record. The record holds at most 50 000 ids and only ever drops expired ones; if it fills with unexpired ids the executor refuses new requests with 401 and logs `internal request token store is full` until recorded tokens expire. At the control plane's request rates that limit is not reached; if the log line appears, look for a caller sending far more requests than the API does.
+
 ### Reveal-path prerequisite (temporary passwords)
 
 `m365.user.reset_password` returns a temporary password that Breeze seals at rest and reveals once through `POST /action-intents/:id/reveal-secret`. Sealing uses the Breeze API's own secret encryption (**not** Key Vault). It requires **both**:

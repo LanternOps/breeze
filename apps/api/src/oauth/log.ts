@@ -50,6 +50,7 @@ export const ERROR_IDS = {
   OAUTH_GRANT_TENANCY_MISSING: 'OAUTH_GRANT_TENANCY_MISSING',
   OAUTH_CLIENT_LAST_USED_STAMP_FAILED: 'OAUTH_CLIENT_LAST_USED_STAMP_FAILED',
   OAUTH_CIMD_REFUSED: 'OAUTH_CIMD_REFUSED',
+  OAUTH_INTERACTION_BROWSER_REFUSED: 'OAUTH_INTERACTION_BROWSER_REFUSED',
 } as const;
 
 export type OAuthErrorId = typeof ERROR_IDS[keyof typeof ERROR_IDS];
@@ -89,6 +90,19 @@ export function logOauthDebug(args: {
     // eslint-disable-next-line no-console
     console.debug(`[oauth] ${args.errorId} ${args.message}`, args.context ?? {});
   }
+}
+
+/**
+ * Info-level line for expected refusals that support may need to explain
+ * (stdout only, no Sentry): the user can retry, so it is not an error.
+ */
+export function logOauthInfo(args: {
+  errorId: OAuthErrorId;
+  message: string;
+  context?: Record<string, unknown>;
+}): void {
+  // eslint-disable-next-line no-console
+  console.info(`[oauth] ${args.errorId} ${args.message}`, args.context ?? {});
 }
 
 /**

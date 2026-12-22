@@ -1,5 +1,15 @@
 import { beforeEach, vi } from 'vitest';
 import { __resetAgentAuthNegativeCacheForTests } from '../middleware/agentAuthNegativeCache';
+import {
+  automationTenantReadError,
+  automationTenantReads,
+  tenantOrgByDevice,
+  tenantReadErrorByDevice,
+  tenantReads,
+  tenantStateByDevice,
+  tenantStatusByOrg,
+  tenantStatusByPartner,
+} from './tenantWorkFixture';
 
 // Set up test environment variables before any imports
 // JWT_SECRET must be at least 32 characters
@@ -105,4 +115,42 @@ vi.mock('../services/connectionHealth/nudge', () => ({
 // mocks run. Suites that test the cache itself rely on this reset too.
 beforeEach(() => {
   __resetAgentAuthNegativeCacheForTests();
+});
+
+// New commands for a device whose organization or partner is not active are
+// refused (services/tenantWorkEligibility.ts). Its tenant read is replaced by
+// the shared map in tenantWorkFixture.ts, so every unit test sees an active
+// tenant unless it says otherwise; the allowlist and the refusal are real.
+// services/tenantWorkEligibility.test.ts unmocks this to test the real read.
+vi.mock('../services/tenantWorkEligibility', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/tenantWorkEligibility')>();
+  const fixture = await import('./tenantWorkFixture');
+  const accepts = async (input: { deviceId: string; commandType: string }) => {
+    if (actual.isRemovalOrTeardownCommandType(input.commandType)) return true;
+    fixture.tenantReads.push({ deviceId: input.deviceId, commandType: input.commandType });
+    const readError = fixture.tenantReadErrorByDevice.get(input.deviceId);
+    if (readError) throw readError;
+    const state = fixture.tenantStateByDevice.has(input.deviceId) ? fixture.tenantStateByDevice.get(input.deviceId) : 'active';
+    return state === 'active';
+  };
+  return {
+    ...actual,
+    deviceTenantAcceptsCommand: accepts,
+    assertDeviceTenantAcceptsCommand: async (input: { deviceId: string; commandType: string }) => {
+      if (!(await accepts(input))) throw new actual.TenantInactiveCommandRefusedError(input.deviceId, input.commandType);
+    },
+    // The automation checks are the real ones, over the fixture's reads.
+    ...actual.automationTenantChecks(fixture.fixtureAutomationTenantReads),
+  };
+});
+
+beforeEach(() => {
+  tenantStateByDevice.clear();
+  tenantReads.length = 0;
+  tenantReadErrorByDevice.clear();
+  tenantStatusByOrg.clear();
+  tenantStatusByPartner.clear();
+  tenantOrgByDevice.clear();
+  automationTenantReads.length = 0;
+  automationTenantReadError.current = null;
 });

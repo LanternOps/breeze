@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ALERT_SEVERITIES } from '../constants';
 import { deploymentTargetConfigSchema } from '../validators/filters';
+import { fleetFilterSchema } from '../validators/fleetFilter';
 import { scriptParametersSchema } from '../validators/scriptParameters';
 import { FLOW_INPUT_NAME_RE, FLOW_LIMITS } from '../validators/flows';
 import { FLOW_RUN_LIMITS } from '../validators/flowRuns';
@@ -83,6 +84,14 @@ export interface FlowFleetStepOutput {
    */
   devices?: { id: string; hostname: string; name: string; failureReason?: string }[];
   count: number;
+  /**
+   * How many devices succeeded and failed (the lengths of `succeededDeviceIds` and
+   * `failedDeviceIds`), so a one-per-run notice can template
+   * `{{steps.<id>.output.succeededCount}}` (templates are paths only, never expressions).
+   * `resolve_targets` reports every resolved device as succeeded.
+   */
+  succeededCount: number;
+  failedCount: number;
   warnings: string[];
 }
 
@@ -197,7 +206,10 @@ export const FLOW_BUILTIN_STEPS = {
         stepId: z.string().regex(FLEET_STEP_ID_RE),
         set: z.enum(['succeeded', 'dispatched']),
       }).strict().optional(),
-    }).strict().superRefine(exactlyOne(['target', 'conditions', 'deviceIds', 'fromStep'])),
+      // The typed fleet filter `get_fleet_device_stats` counts (#12418 W02). Device-reported
+      // fields count but never select: the API refuses them at save and again at resolve.
+      fleetFilter: fleetFilterSchema.optional(),
+    }).strict().superRefine(exactlyOne(['target', 'conditions', 'deviceIds', 'fromStep', 'fleetFilter'])),
   },
 } satisfies Record<string, FlowBuiltinEntry>;
 

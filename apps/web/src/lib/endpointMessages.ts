@@ -1,6 +1,7 @@
 import {
   agentSupportsEndpointMessaging,
   type EndpointMessageSendInput,
+  type EndpointMessageTargets,
   type EndpointMessageSeverity,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
@@ -109,6 +110,33 @@ export function sendEndpointMessage(
   });
 }
 
+/**
+ * POST /endpoint-messages/availability: whether any helper policy of the
+ * targets' organizations can turn messaging on. `false` is definite; `true`
+ * is a superset (a send can still be refused per device). A failed read
+ * resolves `true`: the send path stays the authority, so a read that cannot
+ * be made must not lock the compose form.
+ */
+export async function fetchEndpointMessagingAvailable(
+  targets: EndpointMessageTargets,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  try {
+    // runaction-exempt: read-only POST (the body carries the targets); a failure must stay silent.
+    const res = await fetchWithAuth('/endpoint-messages/availability', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targets }),
+      signal,
+    });
+    if (!res.ok) return true;
+    const data = (await res.json()) as { available?: unknown };
+    return data.available !== false;
+  } catch {
+    return true;
+  }
+}
+
 export type EndpointMessageDeliveryStatus =
   | 'queued'
   | 'delivered'
@@ -149,6 +177,7 @@ export interface EndpointMessageDelivery {
   id: string;
   deviceId: string;
   hostname: string | null;
+  displayName?: string | null;
   siteId: string | null;
   status: EndpointMessageDeliveryStatus;
   surface: 'assist' | 'native' | null;

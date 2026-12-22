@@ -5,7 +5,7 @@ import * as Sentry from '@sentry/react-native';
 import { safeReportInternalError } from '../lib/errorReporting';
 
 import { store, useAppDispatch } from '../store';
-import { fetchTickets } from '../store/ticketsSlice';
+import { fetchTickets, selectTicketListParams } from '../store/ticketsSlice';
 import {
   addNotificationReceivedListener,
   addNotificationResponseReceivedListener,
@@ -76,7 +76,7 @@ export function PushTapRouter() {
       // not navigate a tree that has already been swapped out.
       if (cancelled) return;
       if (route.kind === 'ticket') {
-        navigateToTicket(route.ticketId);
+        navigateToTicket(route.ticketId, route);
         return;
       }
       navigateToWispThread({
@@ -124,8 +124,7 @@ export function PushTapRouter() {
       // technician is a list that already reflects the change when they look.
       // Read the live filters rather than closing over them — the effect must
       // not re-run (and tear down its subscriptions) on every filter change.
-      const { queue, assignee } = store.getState().tickets;
-      void dispatch(fetchTickets({ statusGroup: queue, assignee }));
+      void dispatch(fetchTickets(selectTicketListParams(store.getState())));
     });
 
     const tapped = addNotificationResponseReceivedListener((response) => {

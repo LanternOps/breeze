@@ -48,4 +48,16 @@ ignore = [
   # tauri-utils drop that optional dependency; review/remove by the expiry
   # date. Tracked in #12126.
   "RUSTSEC-2026-0543", # chrono
+  # TIME-LIMITED — EXPIRES 2027-03-06. RUSTSEC-2026-0370/0371/0372: zvariant,
+  # zbus_names and zvariant_derive are unmaintained. Informational notices, not
+  # vulnerabilities: the three crates were folded into zbus 6. They come from
+  # one path, `tauri-plugin-notification 2.8.1 -> zbus 5` (Linux and the BSDs
+  # only; `cargo tree --target all -i zvariant@5.15.1`), and 2.8.1 is the
+  # latest stable release of the plugin, so there is no upgrade to take yet.
+  # Remove these entries when a plugin release depends on zbus 6 or Assist
+  # raises notices through notify-rust directly; review/remove by the expiry
+  # date. Tracked in #13427.
+  "RUSTSEC-2026-0370", # zvariant
+  "RUSTSEC-2026-0371", # zbus_names
+  "RUSTSEC-2026-0372", # zvariant_derive
 ]

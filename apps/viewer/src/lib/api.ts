@@ -17,6 +17,39 @@ function buildApiUrl(apiUrl: string, path: string): string {
   return u.toString();
 }
 
+// `/i/<slot>`, the prefix an API process answers with when the agent's socket is on another one.
+const SLOT_URL = /^\/i\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
+
+/** The api url under the slot, or `apiUrl` itself when `slotUrl` is absent or not a slot. */
+export function slotApiUrl(apiUrl: string, slotUrl: unknown): string {
+  if (typeof slotUrl !== 'string' || !SLOT_URL.test(slotUrl)) return apiUrl;
+  return buildApiUrl(apiUrl, slotUrl);
+}
+
+/**
+ * Send a request; when the API says the agent is on another process, send the
+ * same request once under the slot it names. Returns the answer and the api
+ * url that produced it.
+ */
+export async function fetchFromAgentOwner(
+  apiUrl: string,
+  send: (apiUrl: string) => Promise<Response>,
+): Promise<{ response: Response; apiUrl: string }> {
+  const response = await send(apiUrl);
+  if (response.status !== 409) return { response, apiUrl };
+  let body: unknown;
+  try {
+    body = await response.clone().json();
+  } catch {
+    return { response, apiUrl };
+  }
+  const { code, slotUrl } = (body ?? {}) as { code?: unknown; slotUrl?: unknown };
+  if (code !== 'AGENT_ON_OTHER_SLOT') return { response, apiUrl };
+  const slotted = slotApiUrl(apiUrl, slotUrl);
+  if (slotted === apiUrl) return { response, apiUrl };
+  return { response: await send(slotted), apiUrl: slotted };
+}
+
 export async function apiFetch(
   apiUrl: string,
   path: string,
@@ -58,7 +91,14 @@ export async function exchangeDesktopConnectCode(
   apiUrl: string,
   sessionId: string,
   code: string
-): Promise<{ accessToken: string; expiresInSeconds: number; hostname?: string | null; osType?: string | null } | null> {
+): Promise<{
+  accessToken: string;
+  expiresInSeconds: number;
+  hostname?: string | null;
+  osType?: string | null;
+  /** Hidden features the server previews. Absent on an older API, which the viewer treats as none. */
+  previewFeatures?: string[];
+} | null> {
   const resp = await fetch(buildApiUrl(apiUrl, '/api/v1/desktop-ws/connect/exchange'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -66,7 +106,12 @@ export async function exchangeDesktopConnectCode(
   });
 
   if (!resp.ok) return null;
-  return resp.json();
+  const body = await resp.json();
+  // Normalise: an older API omits the field and a malformed one must not leak a non-array to callers.
+  const previewFeatures: string[] = Array.isArray(body?.previewFeatures)
+    ? body.previewFeatures.filter((k: unknown): k is string => typeof k === 'string')
+    : [];
+  return { ...body, previewFeatures };
 }
 
 export async function exchangeVncConnectCode(
@@ -88,7 +133,7 @@ export async function createDesktopWsTicket(
   apiUrl: string,
   token: string,
   sessionId: string
-): Promise<string | null> {
+): Promise<{ ticket: string; apiUrl: string } | null> {
   const resp = await apiFetch(
     apiUrl,
     `/api/v1/desktop-ws/${sessionId}/viewer/ws-ticket`,
@@ -97,8 +142,9 @@ export async function createDesktopWsTicket(
   );
 
   if (!resp.ok) return null;
-  const body = await resp.json() as { ticket?: string };
-  return typeof body.ticket === 'string' ? body.ticket : null;
+  const body = await resp.json() as { ticket?: string; slotUrl?: unknown };
+  if (typeof body.ticket !== 'string') return null;
+  return { ticket: body.ticket, apiUrl: slotApiUrl(apiUrl, body.slotUrl) };
 }
 
 export type EndDesktopSessionResult = 'ended' | 'already_ended' | 'failed';

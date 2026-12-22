@@ -3,7 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import {
   db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext,
 } from '../../db';
-import { devices, deviceGroupMemberships } from '../../db/schema/devices';
+import { devices } from '../../db/schema/devices';
+import { executionGroupsAmong } from '../executionGroupMembers';
 
 /** Resource filters are an execution boundary even for manual runs. */
 export function hasAgentResourceScope(triggers: AiAgentTriggers): boolean {
@@ -47,13 +48,11 @@ export async function agentRunMatchesResourceScope(
       && (!device.siteId || !triggers.siteIds.includes(device.siteId))) return false;
     if (triggers.deviceTags !== undefined
       && !triggers.deviceTags.some((tag) => (device.tags ?? []).includes(tag))) return false;
-    if (triggers.deviceGroupIds !== undefined) {
-      const memberships = await db.select({ groupId: deviceGroupMemberships.groupId })
-        .from(deviceGroupMemberships).where(and(
-          eq(deviceGroupMemberships.deviceId, deviceId), eq(deviceGroupMemberships.orgId, orgId),
-        ));
-      if (!memberships.some((row) => triggers.deviceGroupIds!.includes(row.groupId))) return false;
-    }
+    // A run acts on the device: a group admits it only where the device
+    // executes in the group (stored member of an ordinary group, admitted to a
+    // reviewed one), never through a refused group.
+    if (triggers.deviceGroupIds !== undefined
+      && (await executionGroupsAmong(deviceId, triggers.deviceGroupIds)).length === 0) return false;
     return true;
   };
 

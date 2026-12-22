@@ -4,6 +4,7 @@ import { Info, Loader2, RefreshCw, Sparkles, XCircle, ChevronRight } from 'lucid
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { useHashState } from '@/lib/useHashState';
+import { useOrgScope } from '@/hooks/useOrgScope';
 import { listFindings } from '@/services/fleetFindings';
 import type {
   FleetFinding, FleetFindingDetail, FleetFindingKind, FleetFindingSeverity, FleetFindingStatus,
@@ -37,13 +38,16 @@ const STATUS_GROUP_LABEL_KEYS: Record<StatusGroup, string> = {
 // ─── Hash-backed selection ──────────────────────────────────────────────
 
 /** Parses the fragment into a finding id. `undefined` means "no selection",
- *  which `useHashState` maps back to the SSR-safe default (null). */
+ *  which `useHashState` maps back to the SSR-safe default (null). The id is
+ *  the first token; the drawer's members list writes its own `members.*`
+ *  keys after it (`#<id>&members.sort=…`). */
 function parseHashId(raw: string): string | null | undefined {
-  if (!raw) return undefined;
+  const token = raw.split('&')[0] ?? '';
+  if (!token || token.includes('=')) return undefined;
   try {
-    return decodeURIComponent(raw);
+    return decodeURIComponent(token);
   } catch {
-    return raw;
+    return token;
   }
 }
 
@@ -72,7 +76,26 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   const [error, setError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
-  const [orgId, setOrgId] = useState<string>('');
+  // The list follows the organization switcher (#13852). With one organization
+  // picked there, every request names it and the page's own organization
+  // dropdown is not shown; on "All organizations" the dropdown narrows the
+  // list as before. Nothing is requested until the switcher has resolved, so a
+  // cold load never shows every organization's findings and then narrows.
+  const orgScope = useOrgScope();
+  const scopeResolved = orgScope.status !== 'loading';
+  const switcherOrgId = orgScope.scope === 'org' ? orgScope.orgId : null;
+
+  const [pageOrgId, setPageOrgId] = useState<string>('');
+  // A switcher change resets the page's own choice, so coming back to "All
+  // organizations" shows all of them rather than an organization picked
+  // before the switch. Adjusted during render (not in an effect) so the
+  // stale choice is never sent in a request.
+  const [pageOrgFor, setPageOrgFor] = useState<string | null>(switcherOrgId);
+  if (pageOrgFor !== switcherOrgId) {
+    setPageOrgFor(switcherOrgId);
+    setPageOrgId('');
+  }
+  const orgId = switcherOrgId ?? pageOrgId;
   const [kind, setKind] = useState<FleetFindingKind | ''>('');
   const [severity, setSeverity] = useState<FleetFindingSeverity | ''>('');
   const [statusGroup, setStatusGroup] = useState<StatusGroup>('active');
@@ -87,6 +110,9 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   // initializer is an SSR hydration mismatch (#2421). useHashState also owns
   // the `hashchange` subscription for back/forward navigation.
   const [selectedId, setSelectedId] = useHashState<string | null>(null, parseHashId);
+  // The organization of the open finding, learnt from the clicked row or from
+  // the drawer's loaded detail (a hash deep link carries only the id).
+  const [selectedOrg, setSelectedOrg] = useState<{ findingId: string; orgId: string } | null>(null);
 
   // A monotonic request id so a slow earlier fetch can't overwrite a newer one.
   const requestSeq = useRef(0);
@@ -96,12 +122,15 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   // a finding out of the active filter) goes through here, which is what
   // resets any pages accumulated via `loadMore` below.
   useEffect(() => {
+    // Bumped even while the switcher is unresolved, so an answer still in
+    // flight from before is dropped.
     const seq = ++requestSeq.current;
     let cancelled = false;
     setIsLoading(true);
     setIsLoadingMore(false);
     setError(null);
     setLoadMoreError(null);
+    if (!scopeResolved) return;
 
     listFindings({
       orgId: orgId || undefined,
@@ -137,7 +166,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
     return () => {
       cancelled = true;
     };
-  }, [orgId, kind, severity, statusGroup, reloadToken, stableT]);
+  }, [scopeResolved, orgId, kind, severity, statusGroup, reloadToken, stableT]);
 
   // Appends the next page onto the current list. Uses the same monotonic
   // `requestSeq` counter as the effect above, so a slow load-more that lands
@@ -178,15 +207,30 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
       });
   }, [orgId, kind, severity, statusGroup, findings.length, t]);
 
-  const selectFinding = useCallback((id: string) => {
-    setSelectedId(id);
-    window.location.hash = id;
+  const selectFinding = useCallback((finding: FleetFinding) => {
+    setSelectedOrg({ findingId: finding.id, orgId: finding.orgId });
+    setSelectedId(finding.id);
+    window.location.hash = finding.id;
   }, []);
 
   const closeDrawer = useCallback(() => {
     setSelectedId(null);
     clearHash();
   }, []);
+
+  const noteLoadedFinding = useCallback((detail: FleetFindingDetail) => {
+    setSelectedOrg({ findingId: detail.id, orgId: detail.orgId });
+  }, []);
+
+  // An open finding of another organization than the switcher's closes: on a
+  // switch, and when a detail still loading at the switch turns out to be
+  // another organization's. On "All organizations" every finding belongs.
+  const selectedFindingOrgId =
+    selectedId && selectedOrg?.findingId === selectedId ? selectedOrg.orgId : null;
+  useEffect(() => {
+    if (!switcherOrgId || !selectedFindingOrgId) return;
+    if (selectedFindingOrgId !== switcherOrgId) closeDrawer();
+  }, [switcherOrgId, selectedFindingOrgId, closeDrawer]);
 
   const applyStatusChange = useCallback((updated: FleetFinding) => {
     if (!STATUS_GROUPS[statusGroup].includes(updated.status)) {
@@ -211,8 +255,23 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   // "Fleet is clean" is only true when nothing is narrowing the view — an
   // empty result under an active org/kind/severity/status filter just means
   // the filters exclude everything, not that the fleet has no findings.
+  // The switcher's organization is the page's scope, not a filter on it.
   const hasActiveFilters =
-    orgId !== '' || kind !== '' || severity !== '' || statusGroup !== 'active';
+    pageOrgId !== '' || kind !== '' || severity !== '' || statusGroup !== 'active';
+
+  // One organization in scope and no filter: the list is empty for that
+  // organization only, so the title must not speak for the whole fleet.
+  const scopedOrgName = orgScope.scope === 'org' ? orgScope.org?.name : undefined;
+  let emptyTitle: string;
+  if (hasActiveFilters) {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.noMatchesTitle');
+  } else if (switcherOrgId === null) {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.title');
+  } else if (scopedOrgName) {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.orgTitle', { name: scopedOrgName });
+  } else {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.orgTitleNameless');
+  }
 
   const orgSelectOptions = useMemo(
     () => [...orgOptions].sort((a, b) => a.name.localeCompare(b.name)),
@@ -245,18 +304,20 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-2 border-b p-4">
-        <select
-          value={orgId}
-          onChange={(e) => setOrgId(e.target.value)}
-          data-testid="findings-filter-org"
-          aria-label={t('longTail.fleet.FindingsFeed.filters.orgLabel')}
-          className={selectClasses}
-        >
-          <option value="">{t('longTail.fleet.FindingsFeed.filters.allOrgs')}</option>
-          {orgSelectOptions.map((org) => (
-            <option key={org.id} value={org.id}>{org.name}</option>
-          ))}
-        </select>
+        {switcherOrgId === null && (
+          <select
+            value={pageOrgId}
+            onChange={(e) => setPageOrgId(e.target.value)}
+            data-testid="findings-filter-org"
+            aria-label={t('longTail.fleet.FindingsFeed.filters.orgLabel')}
+            className={selectClasses}
+          >
+            <option value="">{t('longTail.fleet.FindingsFeed.filters.allOrgs')}</option>
+            {orgSelectOptions.map((org) => (
+              <option key={org.id} value={org.id}>{org.name}</option>
+            ))}
+          </select>
+        )}
 
         <select
           value={kind}
@@ -349,14 +410,12 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
           ) : (
             <Sparkles className="h-8 w-8 text-green-600 dark:text-green-400" />
           )}
-          <p className="text-base font-medium">
-            {t(
-              /* i18n-dynamic */ hasActiveFilters
-                ? 'longTail.fleet.FindingsFeed.empty.noMatchesTitle'
-                : 'longTail.fleet.FindingsFeed.empty.title'
-            )}
+          <p className="text-base font-medium">{emptyTitle}</p>
+          <p className="text-sm text-muted-foreground">
+            {hasActiveFilters
+              ? t('longTail.fleet.FindingsFeed.empty.body')
+              : t('longTail.fleet.FindingsFeed.empty.bodyClean')}
           </p>
-          <p className="text-sm text-muted-foreground">{t('longTail.fleet.FindingsFeed.empty.body')}</p>
         </div>
       )}
 
@@ -407,6 +466,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
           onClose={closeDrawer}
           onStatusChange={applyStatusChange}
           onRemediate={onRemediate}
+          onLoaded={noteLoadedFinding}
         />
       )}
     </div>
@@ -417,7 +477,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
 
 function FindingRow({ finding, onSelect }: {
   finding: FleetFinding;
-  onSelect: (id: string) => void;
+  onSelect: (finding: FleetFinding) => void;
 }) {
   const { t } = useTranslation('common');
   const SeverityIcon = SEVERITY_ICONS[finding.severity] ?? Info;
@@ -425,7 +485,7 @@ function FindingRow({ finding, onSelect }: {
   return (
     <button
       type="button"
-      onClick={() => onSelect(finding.id)}
+      onClick={() => onSelect(finding)}
       data-testid={`finding-row-${finding.id}`}
       className="flex w-full items-start gap-3 p-4 text-left transition-colors hover:bg-muted/50"
     >

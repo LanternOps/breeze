@@ -149,7 +149,7 @@ export async function setInvoiceAutopayExcluded(tx: Tx, invoiceId: string, exclu
   // Turning exclusion off re-enables autopay for the invoice; only that direction is gated.
   await assertAutopayBillingEnabledForPartner(invoice.partnerId);
   await assertControllable(tx, invoiceId);
-  if (['void', 'paid'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
+  if (['void', 'paid', 'refunded'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
   const [schedule] = await tx.select().from(invoiceAutopaySchedules)
     .where(eq(invoiceAutopaySchedules.invoiceId, invoiceId)).limit(1).for('update');
   if (pendingInvoiceControl(schedule?.stateReason ?? null)) {

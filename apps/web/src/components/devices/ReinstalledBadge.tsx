@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { RefreshCcw } from "lucide-react";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 import "../../lib/i18n";
 
 /**

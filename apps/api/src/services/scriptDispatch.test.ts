@@ -11,6 +11,15 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   isParkedDevice: vi.fn(async (_reader: unknown, deviceId: string) => parkedDeviceIds.has(deviceId)),
 }));
 
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -100,6 +109,7 @@ import {
 } from './scriptSecretDelivery';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import type { ResolvedVariable, TenantVariableScope } from './tenantVariableResolution';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const savedScript = (o = {}) => ({
   id: 'script-1', orgId: 'org-a', partnerId: null, isSystem: false,
@@ -271,6 +281,34 @@ describe('dispatchScriptToDevice — invariants', () => {
     } finally {
       parkedDeviceIds.clear();
     }
+  });
+
+  it.each([null, 'draining'] as const)(
+    'refuses a device whose tenant state is %s before any row is written or payload sealed',
+    async (state) => {
+      const target = device();
+      tenantStateByDevice.set(target.id, state);
+      try {
+        const r = await dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } });
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.code).toBe('tenant_inactive');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+        expect(queueCommand).not.toHaveBeenCalled();
+      } finally {
+        tenantStateByDevice.clear();
+      }
+    },
+  );
+
+  it('lets a failed tenant read reject, as the parked read beside it does, writing no execution or command row', async () => {
+    const target = device();
+    tenantReadErrorByDevice.set(target.id, new Error('status read failed'));
+    await expect(dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } }))
+      .rejects.toThrow('status read failed');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
   });
 
   it('rejects offline device under a reject policy (snapshot and live read agree)', async () => {
@@ -684,6 +722,55 @@ describe('dispatchScriptToDevice — users-FK probe-and-degrade (#3826)', () => 
     });
     const execValues = vi.mocked(db.insert).mock.results[0]!.value.values.mock.calls[0]![0];
     expect(execValues.parameters).not.toHaveProperty('$actor');
+  });
+});
+
+// #13624 — the delivery-time requester-authority rule, applied before any row.
+describe('dispatchScriptToDevice — requester authority at admission (#13624)', () => {
+  it('refuses a requester the delivery check would cancel for: no execution row, no command', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    vi.mocked(authority.devicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['device-1']));
+
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+      createdBy: 'user-1',
+    });
+
+    expect(r).toEqual({
+      ok: false,
+      code: 'requester_no_authority',
+      error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+    });
+    expect(authority.devicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(db, 'user-1', [device()]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  });
+
+  it('asks only about createdBy: a requester-less (automation/system) dispatch is never checked', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
+  });
+
+  it('does not check an id that is not a users row (it is stamped created_by NULL, which delivery skips)', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(false);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      createdBy: 'agent-shaped-id-3',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
   });
 });
 
@@ -1623,6 +1710,104 @@ describe('dispatchScriptToDevice — tenantSecret parameters', () => {
       expect(JSON.stringify(vi.mocked(queueCommand).mock.calls)).not.toContain(SECRET_VALUE);
     });
   }
+
+  // #12613 — an OPTIONAL secret (`required: false`), through the dispatch
+  // chokepoint both launchers share. Run for a manual run and for `automation`
+  // (what a SCHEDULED automation dispatches as; nothing on the server emits
+  // `scheduled`): "not defined" omits the secret entirely (no `secretEnv` key,
+  // so the agent sets no BREEZE_VAR_* at all); "unreadable" still fails. The
+  // real launchers are covered in scriptSecretDelivery.integration.test.ts.
+  describe('optional secret (#12613)', () => {
+    const optionalSecretScript = (required: boolean) =>
+      savedScript({
+        parameters: [
+          { name: 'api_token', source: 'tenantSecret', variableKey: 'vendor_token', required },
+          { name: 'level', type: 'string', source: 'runtime' },
+        ],
+      });
+
+    for (const triggerType of ['manual', 'automation'] as const) {
+      describe(`triggerType ${triggerType}`, () => {
+        it('optional + not defined: queues the script with the secret ABSENT, nothing sealed or preflighted', async () => {
+          const r = await dispatchScriptToDevice({
+            device: device(),
+            source: { kind: 'saved', script: optionalSecretScript(false) },
+            variableScope: buildScope('org-a', []),
+            parameters: { level: 'debug' },
+            triggerType,
+          } as any);
+
+          expect(r.ok).toBe(true);
+          const sealInput = vi.mocked(encryptSensitivePayloadFields).mock.calls[0]![1] as Record<string, unknown>;
+          // Absent, not set-but-empty: the key is not on the payload at all.
+          expect(sealInput).not.toHaveProperty('secretEnv');
+          expect(sealInput.parameters).toEqual({ level: 'debug' });
+          const [, , payload] = vi.mocked(queueCommand).mock.calls[0]!;
+          expect(payload as Record<string, unknown>).not.toHaveProperty('secretEnv');
+          expect(payload as Record<string, unknown>).not.toHaveProperty('secretEnvEnvelope');
+          expect(secretDeliveryPreflight).not.toHaveBeenCalled();
+          // No binding is recorded for a secret that was not delivered.
+          const execValues = vi.mocked(db.insert).mock.results[0]!.value.values.mock.calls[0]![0];
+          expect(execValues.parameters).toEqual({ level: 'debug' });
+        });
+
+        it('required + not defined: fails the device before anything is written', async () => {
+          const r = await dispatchScriptToDevice({
+            device: device(),
+            source: { kind: 'saved', script: optionalSecretScript(true) },
+            variableScope: buildScope('org-a', []),
+            parameters: { level: 'debug' },
+            triggerType,
+          } as any);
+
+          expect(r.ok).toBe(false);
+          if (!r.ok) {
+            expect(r.code).toBe('unresolved_parameters');
+            expect(r.error).toContain('no value for required parameter(s) "api_token"');
+          }
+          expect(db.insert).not.toHaveBeenCalled();
+          expect(queueCommand).not.toHaveBeenCalled();
+        });
+
+        for (const required of [false, true]) {
+          it(`${required ? 'required' : 'optional'} + UNREADABLE: fails the device, never treated as absent`, async () => {
+            const r = await dispatchScriptToDevice({
+              device: device(),
+              source: { kind: 'saved', script: optionalSecretScript(required) },
+              variableScope: buildScope('org-a', [], ['vendor_token']),
+              parameters: { level: 'debug' },
+              triggerType,
+            } as any);
+
+            expect(r.ok).toBe(false);
+            if (!r.ok) {
+              expect(r.code).toBe('unresolved_parameters');
+              expect(r.error).toContain('could not be read');
+            }
+            expect(db.insert).not.toHaveBeenCalled();
+            expect(queueCommand).not.toHaveBeenCalled();
+            expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+          });
+        }
+
+        it('optional + defined: seals and delivers the secret like a required one', async () => {
+          mockSealOnce();
+          const r = await dispatchScriptToDevice({
+            device: device(),
+            source: { kind: 'saved', script: optionalSecretScript(false) },
+            variableScope: secretScope(),
+            parameters: { level: 'debug' },
+            triggerType,
+          } as any);
+
+          expect(r.ok).toBe(true);
+          const sealInput = vi.mocked(encryptSensitivePayloadFields).mock.calls[0]![1] as Record<string, unknown>;
+          expect(sealInput.secretEnv).toEqual({ api_token: SECRET_VALUE });
+          expect(secretDeliveryPreflight).toHaveBeenCalled();
+        });
+      });
+    }
+  });
 
   // Hot-path regression guard (the preload trap from PR2): the gate must cost
   // nothing for the overwhelming majority of scripts, which have no secret.

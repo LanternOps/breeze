@@ -174,6 +174,9 @@ runDb('a retired prefixed snapshot\'s retirement records its key root (#7081)', 
   const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ctx = await withSystemDbAccessContext(async () => {
     const c = await seed(unique);
+    // Retention keeps the newest restorable snapshot whatever its expiry; a
+    // newer unexpired one lets both expired rows below retire.
+    await snapshot(c, `fresh-${unique}`, 0, LEGACY);
     await snapshot(c, `prefixed-expired-${unique}`, 3 * DAY_MS, PREFIXED, new Date(Date.now() - 60 * 1000));
     await snapshot(c, `legacy-expired-${unique}`, 3 * DAY_MS, LEGACY, new Date(Date.now() - 60 * 1000));
     return c;

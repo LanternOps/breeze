@@ -362,6 +362,22 @@ describe('previewOrgImport', () => {
     expect(rows[0]).toMatchObject({ annotation: 'conflict' });
   });
 
+  it.each([['quick_support'], ['unassigned_pool']])(
+    'never link-matches a Breeze-managed %s org: the row conflicts and names why',
+    async (type) => {
+      stubState(
+        [{ id: 'org-managed', name: 'Quick Support', slug: 'managed', type }],
+        [{ orgId: 'org-managed', system: 'datto_rmm', externalId: '42' }],
+      );
+      const rows = await previewOrgImport(
+        [{ organization: 'Renamed', externalId: '42', externalSystem: 'datto_rmm' }],
+        'p1',
+      );
+      expect(rows[0]).toMatchObject({ annotation: 'conflict', organizationId: null });
+      expect(rows[0]?.conflictReason).toMatch(/managed by Breeze/);
+    },
+  );
+
   it('never name-matches the hidden quick_support org', async () => {
     stubState([{ id: 'org-qs', name: 'Acme', slug: 'qs', type: 'quick_support' }], []);
     const rows = await previewOrgImport([{ organization: 'Acme' }], 'p1');

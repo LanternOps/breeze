@@ -40,15 +40,19 @@ export interface MetricsScrapeAuthInput {
 /**
  * Production hardening: an unset token, or the shipped dev placeholder, means
  * "not configured" in production and the endpoint refuses rather than serving
- * unauthenticated. Outside production the raw value is honoured as-is so a
- * local stack can scrape itself.
+ * unauthenticated. A hosted deployment is held to the same rule whatever
+ * NODE_ENV says, and NODE_ENV is matched as tolerantly as the Redis auth check
+ * (services/redis.ts). Elsewhere the raw value is honoured as-is so a local
+ * stack can scrape itself.
  */
 export function resolveMetricsScrapeToken(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
   const rawToken = env.METRICS_SCRAPE_TOKEN?.trim();
-  return (env.NODE_ENV ?? 'development') === 'production' &&
-    (!rawToken || rawToken === 'REDACTED_DEV_TOKEN')
+  const nodeEnv = (env.NODE_ENV ?? 'development').trim().toLowerCase();
+  const hosted = ['1', 'true', 'yes', 'on'].includes((env.IS_HOSTED ?? '').trim().toLowerCase());
+  const strict = hosted || nodeEnv === 'production' || nodeEnv === 'prod';
+  return strict && (!rawToken || rawToken === 'REDACTED_DEV_TOKEN')
     ? undefined
     : rawToken;
 }

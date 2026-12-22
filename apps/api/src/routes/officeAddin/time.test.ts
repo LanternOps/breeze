@@ -12,6 +12,7 @@ type AuthState = {
   accessibleOrgIds: string[] | null;
   manageBilling?: boolean;
   billingProfilesRead?: boolean;
+  timeEntriesWrite?: boolean;
   deniedCapabilities?: string[];
 };
 
@@ -41,6 +42,7 @@ vi.mock('../../middleware/officeAddinTechAuth', () => ({
         permissions: [
           ...(authRef.current.manageBilling ? [{ resource: 'time_entries', action: 'manage_billing' }] : []),
           ...(authRef.current.billingProfilesRead ? [{ resource: 'billing_profiles', action: 'read' }] : []),
+          ...(authRef.current.timeEntriesWrite ? [{ resource: 'time_entries', action: 'write' }] : []),
         ],
       },
       canAccessOrg: (orgId: string) => accessibleOrgIds === null || accessibleOrgIds.includes(orgId),
@@ -499,7 +501,21 @@ describe('GET /time/work-types (#4628 W04)', () => {
     expect(hoisted.listWorkTypes).not.toHaveBeenCalled();
   });
 
-  it('403s a technician without billing_profiles:read, the same gate as the web picker', async () => {
+  // #13584: a technician who logs time picks a work type without any billing
+  // grant, the same gate as the web picker's id + name read.
+  it('returns id + name to a technician with time_entries:write and no billing_profiles:read', async () => {
+    authRef.current.timeEntriesWrite = true;
+    hoisted.listWorkTypes.mockResolvedValue([
+      { id: 'wt-1', name: 'Remote', isActive: true, sortOrder: 1, isAfterHours: true, partnerId: PARTNER_ID },
+    ]);
+    const res = await makeApp().request('/time/work-types');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ workTypes: [{ id: 'wt-1', name: 'Remote' }] });
+    expect(hoisted.listWorkTypes).toHaveBeenCalledWith(PARTNER_ID);
+  });
+
+  it('403s a technician with neither time_entries:write nor billing_profiles:read, the same gate as the web picker', async () => {
+    authRef.current.manageBilling = true;
     const res = await makeApp().request('/time/work-types');
     expect(res.status).toBe(403);
     expect(hoisted.listWorkTypes).not.toHaveBeenCalled();

@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatTime } from './backupDashboardHelpers';
-import AlphaBadge from '../shared/AlphaBadge';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -238,7 +238,7 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
       <div className="flex items-center justify-between">
         <h4 className="flex items-center gap-2 text-sm font-semibold">
           <HardDrive className="h-4 w-4" />
-          {t('deviceVaultStatus.localVault')} <AlphaBadge />
+          {t('deviceVaultStatus.localVault')} <MaturityBadge feature="backup_local_vault" />
         </h4>
         <button
           type="button"

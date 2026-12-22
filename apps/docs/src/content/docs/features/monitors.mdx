@@ -47,6 +47,17 @@ when the condition clears. The current set (source of truth:
 | Timezone mismatch | Two accepted snapshots reporting a timezone mismatch | Low |
 | Time policy not applied | Two snapshots reporting failed time-policy enforcement | Low |
 | Container image out of date | A running container image has been behind its registry tag for 7 days | Low |
+| No successful backup in 48 hours | A device that runs backups has had no successful backup in 48 hours | High |
+| Backups failing repeatedly | Two backups in a row fail on a device | High |
+
+The two backup monitors are the exception to "attach them yourself": when a
+configuration policy gets a **Backup** feature, Breeze attaches both to that
+policy's **Monitors** tab at the same time. Policies that already had a Backup
+feature received them once when your server was upgraded. You can retune,
+disable or detach them like any other attachment; a detached one stays detached
+unless the Backup feature is removed and added again. A device with no backup
+jobs at all never fires either monitor. See
+[Backup alerts](/backup/monitoring/#backup-alerts).
 
 ## Conditions
 
@@ -68,6 +79,28 @@ A few kinds have units or evidence rules worth knowing:
   24 hours, or one computed for a device with no patch telemetry, counts as no data.
 - **Certificate expiry** watches the Breeze agent's own mTLS certificate only. It
   does not inspect certificates installed on the device or served by its services.
+- **Script** monitors judge the device's newest run of the script. When the script
+  runs to an exit code and prints a `::breeze:monitor:: {"state":"breach"|"ok","detail":"…"}`
+  line, the last such line decides, whatever the exit code. Without one, **Breach on
+  non-zero exit code** makes any non-zero exit a breach. A run that timed out, was
+  cancelled, never reached the device, could not start or was killed counts as no
+  data, even if it printed a marker. So does a run still in progress, or no run
+  within three intervals. No data neither opens an episode nor resolves an open
+  alert. **Test** reads the same newest run; it does not run the script.
+- **Disk projected to fill** (`disk_runway`) alerts when a drive's nightly forecast
+  says it will fill within **Projected to fill within (days)**: 1 to 365, default 30,
+  severity Medium. It fires only for a steady upward trend built from recorded days,
+  never for a forecast that rests on estimated history, and opens one alert per drive.
+  While its drive is still projected to fill inside the window, a disk runway alert's message follows the nightly forecast; its title does not change.
+  It recovers when the projected date moves more than N + 7 days out or the drive stops
+  filling; the alert then closes only if auto-resolve is on, which the editor turns on
+  for a new monitor of this kind (the API and the AI assistant leave it to inherit).
+  An alert whose drive no longer has a forecast is retired regardless. It is checked once
+  a day per organization after the nightly forecast, for offline devices too, never on the
+  heartbeat. It is not a built-in monitor, so nothing fires until you attach one. The
+  policy **Monitors** tab override field does not change its number of days, and
+  detaching it leaves an open alert open. See
+  [Disk Space Over Time](/features/disk-space-over-time/#alerts-before-a-drive-fills).
 
 Composite monitors contain two to ten server-evaluated child conditions,
 matching all or any. They cannot nest or contain agent-delivered/worker-provisioned
@@ -80,6 +113,12 @@ Their consecutive-failure setting accepts 1–100. A service restart response ca
 its own maximum attempts (0–50, default 3) and cooldown (30–86400 seconds, default
 300). Agent-local restarts continue through the delivered watch configuration.
 The policy's **Agent collection → Check interval** accepts 10–3600 seconds, default 60.
+The API stores check results only for the services and processes currently delivered
+to the device, one per watch per report; a result for a watch the device no longer
+has is dropped. A watch keeps at most one result per half check interval (between 5
+and 30 seconds): a result that arrives sooner replaces the watch's latest result. The
+`details` of a result are kept up to 2 KiB; longer details are cut and marked
+`truncated`.
 
 ### Network check
 

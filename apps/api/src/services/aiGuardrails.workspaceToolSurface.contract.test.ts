@@ -25,7 +25,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { AiTool } from './aiTools';
-import { getToolDefinitions, getAllRegisteredToolNames, getToolTier } from './aiTools';
+import { getToolDefinitions, getAllRegisteredToolNamesIncludingHidden, getToolTier } from './aiTools';
 import { registerWorkspaceTools } from './workspace/workspaceTools';
 import { TOOL_PERMISSIONS, WORKSPACE_TOOL_NAMES, AGENT_HUMAN_ONLY_TOOLS } from './aiGuardrails';
 import type { AuthContext } from '../middleware/auth';
@@ -55,7 +55,7 @@ describe('workspace_* tools: what actually gates them', () => {
     const offered = getToolDefinitions().map((t) => t.name);
     for (const name of WORKSPACE_TOOL_NAMES) {
       expect(offered, `${name} is expected on the served tool list`).toContain(name);
-      expect(getAllRegisteredToolNames()).toContain(name);
+      expect(getAllRegisteredToolNamesIncludingHidden()).toContain(name);
       expect(getToolTier(name)).toBe(1);
     }
   });
@@ -88,7 +88,7 @@ describe('workspace_* tools: what actually gates them', () => {
 
   it('workspace_launch_analysis stays deregistered and unconditionally denied to agents', () => {
     expect(getToolDefinitions().map((t) => t.name)).not.toContain(LAUNCH_TOOL);
-    expect(getAllRegisteredToolNames()).not.toContain(LAUNCH_TOOL);
+    expect(getAllRegisteredToolNamesIncludingHidden()).not.toContain(LAUNCH_TOOL);
     expect(AGENT_HUMAN_ONLY_TOOLS.has(LAUNCH_TOOL)).toBe(true);
   });
 });

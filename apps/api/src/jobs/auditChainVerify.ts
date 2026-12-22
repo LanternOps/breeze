@@ -138,6 +138,10 @@ export interface ChainVerifyStats {
   alertsRaised: number;
   errors: number;
   durationMs: number;
+  /** The chain of audit rows with no organization was verified this sweep. */
+  systemChainChecked: boolean;
+  /** That chain returned break rows (reported to Sentry; it has no org to own an incident). */
+  systemChainBroken: boolean;
 }
 
 interface OrgRow {
@@ -156,7 +160,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  * Run the verifier for one org in its own short system transaction and return
  * any break rows. Kept tiny so the txn is never held open across the loop.
  */
-async function verifyOrgChain(orgId: string): Promise<ChainBreakRow[]> {
+async function verifyOrgChain(orgId: string | null): Promise<ChainBreakRow[]> {
   return runWithSystemDbAccess(async () => {
     let rows: unknown;
     if (verifyMode() === 'full') {
@@ -172,7 +176,12 @@ async function verifyOrgChain(orgId: string): Promise<ChainBreakRow[]> {
         FROM audit_log_verify_chain_incremental(${orgId}::uuid, ${slices}::int, ${sliceIndex}::int)
       `);
     }
-    return Array.isArray(rows) ? (rows as ChainBreakRow[]) : [];
+    // A result that is not a row list is unreadable, not "no breaks": reading
+    // it as an intact chain would hide exactly what this job exists to find.
+    if (!Array.isArray(rows)) {
+      throw new Error(`[AuditChainVerify] verify result for org=${orgId ?? 'SYSTEM'} is not a row list`);
+    }
+    return rows as ChainBreakRow[];
   });
 }
 
@@ -271,6 +280,8 @@ export async function verifyAuditChains(): Promise<ChainVerifyStats> {
     alertsRaised: 0,
     errors: 0,
     durationMs: 0,
+    systemChainChecked: false,
+    systemChainBroken: false,
   };
 
   // Read the org list in one short system txn. We deliberately do NOT keep
@@ -317,6 +328,32 @@ export async function verifyAuditChains(): Promise<ChainVerifyStats> {
       if (INTER_ORG_DELAY_MS > 0) {
         await sleep(INTER_ORG_DELAY_MS);
       }
+    }
+
+    // The chain of audit rows with no organization (system and platform
+    // actions). It has no org to own an incident row, so a break goes to
+    // Sentry and the error log, as the anchor job does for the same chain.
+    try {
+      const breaks = await verifyOrgChain(null);
+      stats.systemChainChecked = true;
+      if (breaks.length > 0) {
+        stats.systemChainBroken = true;
+        console.error(
+          `[AuditChainVerify] CHAIN BREAK org=SYSTEM breaks=${breaks.length} firstBrokenId=${breaks[0]?.broken_id}`,
+        );
+        captureException(
+          new Error(
+            `Audit hash-chain integrity break: org=SYSTEM breaks=${breaks.length} firstBrokenId=${breaks[0]?.broken_id}`,
+          ),
+        );
+      }
+    } catch (err) {
+      stats.errors += 1;
+      captureException(err);
+      console.error(
+        '[AuditChainVerify] verify failed for org=SYSTEM:',
+        err instanceof Error ? err.message : err,
+      );
     }
   });
 

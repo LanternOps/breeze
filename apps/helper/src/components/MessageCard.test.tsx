@@ -160,8 +160,8 @@ describe('MessageCard static copy (BRZ-7567 W3)', () => {
     expect(screen.getByRole('button', { name: 'Confirmar leitura' })).toBeInTheDocument();
   });
 
-  it('a locale without a catalog is English', () => {
-    render(<MessageCard view={{ ...view, locale: 'de-DE' }} onAcknowledge={() => {}} onClose={() => {}} />);
+  it('an unknown locale is English', () => {
+    render(<MessageCard view={{ ...view, locale: 'xx-YY' }} onAcknowledge={() => {}} onClose={() => {}} />);
     expect(screen.getByText('Sent by your IT provider')).toBeInTheDocument();
   });
 

@@ -46,6 +46,20 @@ describe('requestClientToolExecution', () => {
     expect(_pendingCountForTests()).toBe(0);
   });
 
+  it('carries the session\'s current write approval on each tool_request', () => {
+    const { session, publish } = fakeSession('sess-1');
+    (session as { clientWriteApproval?: string }).clientWriteApproval = 'ask';
+    void requestClientToolExecution(session, 'tu-wa', 'write_range', { address: 'A1' }, true);
+    expect(publish).toHaveBeenCalledWith({
+      type: 'tool_request',
+      toolUseId: 'tu-wa',
+      toolName: 'write_range',
+      input: { address: 'A1' },
+      mutating: true,
+      writeApproval: 'ask',
+    });
+  });
+
   it('rejects resolution from a different session (cross-session guard)', async () => {
     const { session } = fakeSession('sess-1');
     const p = requestClientToolExecution(session, 'tu-2', 'read_selection', {}, false);

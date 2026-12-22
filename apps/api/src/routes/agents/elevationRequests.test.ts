@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { Hono } from 'hono';
 
 vi.mock('../../db', () => ({
@@ -71,6 +71,19 @@ const bridgeMocks = vi.hoisted(() => ({
 vi.mock('../../services/pamApprovers', () => ({
   resolveElevationApprovers: bridgeMocks.resolveElevationApprovers,
 }));
+/** What resolveElevationApprovers returns: the approvers plus the counts behind them. */
+function approverResolution(approverIds: string[], candidates = approverIds.length) {
+  return { approverIds, candidates, withDevice: approverIds.length };
+}
+// #11231: the in-app + email notice to every permission holder. Its own
+// behaviour is covered by pamElevationNotify.test.ts and the real-Postgres
+// elevationApproverNotify.integration.test.ts; here only the route's call.
+const notifyMocks = vi.hoisted(() => ({
+  notifyPendingElevation: vi.fn(async () => ({
+    skipped: null, recipients: 0, inAppCreated: 0, inAppFailed: 0, emailDelivery: Promise.resolve({ sent: 0, failed: 0 }),
+  })),
+}));
+vi.mock('../../services/pamElevationNotify', () => notifyMocks);
 vi.mock('../../services/expoPush', () => ({
   getUserPushTokens: bridgeMocks.getUserPushTokens,
   dispatchApprovalPushToTokens: bridgeMocks.dispatchApprovalPushToTokens,
@@ -125,7 +138,7 @@ vi.mock('./helpers', () => pamConfigMocks);
 const brandingMocks = vi.hoisted(() => ({ resolveMessageBranding: vi.fn() }));
 vi.mock('../../services/endpointMessaging/brandingSnapshot', () => brandingMocks);
 
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { elevationRequestsRoutes } from './elevationRequests';
 import { writeAuditEvent } from '../../services/auditEvents';
 
@@ -256,7 +269,7 @@ describe('agent elevation-requests ingestion route', () => {
     pamMocks.evaluatePamBridge.mockResolvedValue({ match: null, auditMatches: [] });
     pamMocks.publishEvent.mockResolvedValue('evt-1');
     // Default: no eligible approvers -> mobile bridge is a no-op.
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue([]);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([]));
     bridgeMocks.getUserPushTokens.mockResolvedValue([]);
     bridgeMocks.dispatchApprovalPushToTokens.mockResolvedValue({ tokensFound: 0, dispatched: 0, errors: 0 });
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ insert: db.insert }));
@@ -440,7 +453,10 @@ describe('agent elevation-requests ingestion route', () => {
         clientIp: '203.0.113.7',
       }),
     );
-    expect(vi.mocked(writeAuditEvent)).toHaveBeenCalledOnce();
+    const submits = vi.mocked(writeAuditEvent).mock.calls.filter(
+      ([, event]) => event.action === 'agent.elevation_request.submit',
+    );
+    expect(submits).toHaveLength(1);
   });
 
   it('returns 404 when the agent_id does not match any device', async () => {
@@ -614,7 +630,7 @@ describe('ingest decisioning (#1163)', () => {
     mockSelects([{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }]);
     pamMocks.evaluatePamBridge.mockResolvedValue({ match: null, auditMatches: [] });
     pamMocks.publishEvent.mockResolvedValue('evt-1');
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue([]);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([]));
     bridgeMocks.getUserPushTokens.mockResolvedValue([]);
     bridgeMocks.dispatchApprovalPushToTokens.mockResolvedValue({ tokensFound: 0, dispatched: 0, errors: 0 });
   });
@@ -1067,7 +1083,7 @@ describe('#1254 mobile approval bridge (fan-out)', () => {
   }
 
   it('pending uac_intercept fans out one approval per approver + pushes', async () => {
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue(['user-a', 'user-b']);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b']));
     const { values } = happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
 
     const res = await post(buildApp());
@@ -1100,7 +1116,7 @@ describe('#1254 mobile approval bridge (fan-out)', () => {
       policyId: 'pol-2',
       auditMatches: [],
     });
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue(['user-a']);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a']));
     happyPathInsert([{ id: 'req-auto', status: 'auto_approved' }]);
 
     const res = await post(buildApp());
@@ -1114,12 +1130,86 @@ describe('#1254 mobile approval bridge (fan-out)', () => {
       policyId: 'pol-1',
       auditMatches: [],
     });
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue(['user-a']);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a']));
     happyPathInsert([{ id: 'req-deny', status: 'denied' }]);
 
     const res = await post(buildApp());
     expect(res.status).toBe(201);
     expect(bridgeMocks.resolveElevationApprovers).not.toHaveBeenCalled();
+  });
+
+  it('#11231: a pending request notifies the permission holders with the device, org and site', async () => {
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([]));
+    happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+    const res = await post(buildApp());
+    expect(res.status).toBe(201);
+    expect(notifyMocks.notifyPendingElevation).toHaveBeenCalledOnce();
+    expect(notifyMocks.notifyPendingElevation).toHaveBeenCalledWith({
+      elevationRequestId: 'req-uuid',
+      orgId: 'org-1',
+      siteId: 'site-1',
+      deviceId: 'device-1',
+      deviceHostname: 'WS-01',
+    });
+  });
+
+  it('#11231: a failing notifier still returns 201 and keeps the approval fan-out', async () => {
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a']));
+    notifyMocks.notifyPendingElevation.mockRejectedValueOnce(new Error('notify exploded'));
+    const { values } = happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(1);
+      await vi.waitFor(() => expect(errors).toHaveBeenCalledWith(
+        '[ElevationRequests] approver notification failed for request=req-uuid: Error',
+      ));
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('#11231: the 201 does not wait for the notifier', async () => {
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([]));
+    notifyMocks.notifyPendingElevation.mockReturnValueOnce(new Promise(() => {}));
+    happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+    const res = await post(buildApp());
+    expect(res.status).toBe(201);
+    expect(notifyMocks.notifyPendingElevation).toHaveBeenCalledOnce();
+  });
+
+  it('#11231: a failing mobile bridge does not stop the notice', async () => {
+    // The fan-out's own system context failing (at commit, say) is not caught
+    // inside the fan-out (#12889 catches the lookups), so it reaches the bridge catch.
+    vi.mocked(withSystemDbAccessContext).mockRejectedValueOnce(new Error('system context down'));
+    happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(errors).toHaveBeenCalledWith(
+        '[ElevationRequests] mobile bridge failed for request=req-uuid:',
+        expect.objectContaining({ message: 'system context down' }),
+      );
+      expect(notifyMocks.notifyPendingElevation).toHaveBeenCalledOnce();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('#11231: auto-approved and denied requests notify nobody', async () => {
+    pamMocks.evaluatePamBridge.mockResolvedValueOnce({ match: 'allowlist', policyId: 'pol-2', auditMatches: [] });
+    happyPathInsert([{ id: 'req-auto', status: 'auto_approved' }]);
+    expect((await post(buildApp())).status).toBe(201);
+
+    pamMocks.evaluatePamBridge.mockResolvedValueOnce({ match: 'blocklist', policyId: 'pol-1', auditMatches: [] });
+    happyPathInsert([{ id: 'req-deny', status: 'denied' }]);
+    expect((await post(buildApp())).status).toBe(201);
+
+    expect(notifyMocks.notifyPendingElevation).not.toHaveBeenCalled();
   });
 
   it('approver resolution throwing still returns 201 (best-effort)', async () => {
@@ -1131,8 +1221,258 @@ describe('#1254 mobile approval bridge (fan-out)', () => {
     expect(await res.json()).toEqual({ id: 'req-uuid', status: 'pending', pendingExpiresAt: expect.any(String) });
   });
 
+  describe('a pending request that reaches no approver (#11231)', () => {
+    let warn: MockInstance<typeof console.warn>;
+    let error: MockInstance<typeof console.error>;
+    beforeEach(() => {
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      warn.mockRestore();
+      error.mockRestore();
+      vi.mocked(writeAuditEvent).mockReset();
+      vi.mocked(withDbTransaction).mockReset();
+    });
+
+    // Tracks how many savepoints are open, so a test can show a caught lookup ran
+    // inside one: without it the failure rethrows when the fan-out commits (#11203).
+    function countSavepoints() {
+      const savepoints = { depth: 0 };
+      vi.mocked(withDbTransaction).mockImplementation(async (fn) => {
+        savepoints.depth += 1;
+        try {
+          return await fn();
+        } finally {
+          savepoints.depth -= 1;
+        }
+      });
+      return savepoints;
+    }
+
+    const noApproverAudits = () => vi.mocked(writeAuditEvent).mock.calls
+      .map(([, event]) => event)
+      .filter((event) => event.action === 'agent.elevation_request.no_approver');
+    const noApproverWarnings = () => warn.mock.calls
+      .filter(([message]) => message === '[ElevationRequests] pending elevation reached no approver')
+      .map(([, fields]) => fields);
+    const bridgeFailures = () => error.mock.calls
+      .filter(([message]) => String(message).includes('mobile bridge failed'));
+
+    it('nobody holds pam:approve: audited and logged as no_permission_holder with zero counts', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([], 0));
+      const { values } = happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(0);
+      expect(noApproverAudits()).toEqual([expect.objectContaining({
+        orgId: 'org-1',
+        actorType: 'agent',
+        actorId: 'agent-123',
+        resourceType: 'elevation_request',
+        resourceId: 'req-uuid',
+        details: {
+          flow_type: 'uac_intercept',
+          reason: 'no_permission_holder',
+          permission_holders: 0,
+          with_notifying_device: 0,
+        },
+      })]);
+      expect(noApproverWarnings()).toEqual([{
+        elevationRequestId: 'req-uuid',
+        orgId: 'org-1',
+        reason: 'no_permission_holder',
+        permissionHolders: 0,
+        withNotifyingDevice: 0,
+      }]);
+      expect(bridgeFailures()).toEqual([]);
+    });
+
+    it('holders without a notifying phone: audited and logged as no_notifying_device with the holder count', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([], 3));
+      happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(noApproverAudits()).toEqual([expect.objectContaining({
+        resourceId: 'req-uuid',
+        details: {
+          flow_type: 'uac_intercept',
+          reason: 'no_notifying_device',
+          permission_holders: 3,
+          with_notifying_device: 0,
+        },
+      })]);
+      expect(noApproverWarnings()).toEqual([expect.objectContaining({
+        reason: 'no_notifying_device',
+        permissionHolders: 3,
+        withNotifyingDevice: 0,
+      })]);
+      expect(bridgeFailures()).toEqual([]);
+    });
+
+    it('carries no identities: no username, path or command line in the audit details or the log line', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([], 1));
+      happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      await post(buildApp());
+      const recorded = JSON.stringify([noApproverAudits(), noApproverWarnings()]);
+      expect(recorded).not.toContain('alice');
+      expect(recorded).not.toContain('mmc.exe');
+    });
+
+    // Fails every approval_requests insert; the elevation row insert succeeds.
+    function failingApprovalInserts() {
+      const values = vi.fn((row: { actionToolName?: string }) => ({
+        returning: row.actionToolName === 'uac_intercept'
+          ? vi.fn().mockRejectedValue(Object.assign(new Error('insert denied'), { cause: { code: '42501' } }))
+          : vi.fn().mockResolvedValue([{ id: 'req-uuid', status: 'pending' }]),
+      }));
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
+      return { values };
+    }
+
+    it('#12749: approvers resolved but every approval insert failed: audited and logged as approval_insert_failed', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b'], 5));
+      const { values } = failingApprovalInserts();
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(2);
+      expect(noApproverAudits()).toEqual([expect.objectContaining({
+        orgId: 'org-1',
+        actorType: 'agent',
+        actorId: 'agent-123',
+        resourceType: 'elevation_request',
+        resourceId: 'req-uuid',
+        details: {
+          flow_type: 'uac_intercept',
+          reason: 'approval_insert_failed',
+          permission_holders: 5,
+          with_notifying_device: 2,
+        },
+      })]);
+      expect(noApproverWarnings()).toEqual([{
+        elevationRequestId: 'req-uuid',
+        orgId: 'org-1',
+        reason: 'approval_insert_failed',
+        permissionHolders: 5,
+        withNotifyingDevice: 2,
+      }]);
+      expect(bridgeFailures()).toEqual([]);
+      // Nobody was asked, so no push went out.
+      expect(bridgeMocks.dispatchApprovalPushToTokens).not.toHaveBeenCalled();
+    });
+
+    it('#12749: one approval insert failing while another succeeds records nothing', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b']));
+      let approvalInserts = 0;
+      const values = vi.fn((row: { actionToolName?: string }) => ({
+        returning: row.actionToolName === 'uac_intercept' && approvalInserts++ === 0
+          ? vi.fn().mockRejectedValue(new Error('insert denied'))
+          : vi.fn().mockResolvedValue([{ id: 'req-uuid', status: 'pending' }]),
+      }));
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(2);
+      expect(noApproverAudits()).toEqual([]);
+      expect(noApproverWarnings()).toEqual([]);
+    });
+
+    it('#12889: a failed push-token lookup for one approver still asks and pushes to the next', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b']));
+      const savepoints = countSavepoints();
+      const lookupDepths: number[] = [];
+      const userBTokens = [{ token: 'ExponentPushToken[b]', platform: 'ios', provider: 'expo' }];
+      bridgeMocks.getUserPushTokens.mockImplementation(async (userId: string) => {
+        lookupDepths.push(savepoints.depth);
+        if (userId === 'user-a') throw Object.assign(new Error('lookup failed'), { cause: { code: '57014' } });
+        return userBTokens;
+      });
+      const { values } = happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      // Both approval rows stand: user-a is still asked, only without a push.
+      expect(approvalValueCalls(values)).toHaveLength(2);
+      expect(bridgeMocks.dispatchApprovalPushToTokens).toHaveBeenCalledOnce();
+      expect(bridgeMocks.dispatchApprovalPushToTokens).toHaveBeenCalledWith(userBTokens, expect.anything());
+      // Each lookup ran in its own savepoint, so a failed one cannot roll back the rows already inserted.
+      expect(lookupDepths).toEqual([1, 1]);
+      expect(error).toHaveBeenCalledWith(
+        '[ElevationRequests] push-token lookup failed for user=user-a elevation=req-uuid: 57014',
+      );
+      expect(bridgeFailures()).toEqual([]);
+      expect(noApproverAudits()).toEqual([]);
+    });
+
+    it('a request that reached an approver records nothing', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a'], 4));
+      happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(noApproverAudits()).toEqual([]);
+      expect(noApproverWarnings()).toEqual([]);
+    });
+
+    it('#12889: a failed approver lookup: audited and logged as approver_lookup_failed with null counts', async () => {
+      const savepoints = countSavepoints();
+      const lookupDepths: number[] = [];
+      bridgeMocks.resolveElevationApprovers.mockImplementation(async () => {
+        lookupDepths.push(savepoints.depth);
+        throw Object.assign(new Error('lookup failed'), { cause: { code: '57014' } });
+      });
+      const { values } = happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(0);
+      // The counts are unknown, not zero: zero would read as "nobody holds pam:approve".
+      expect(noApproverAudits()).toEqual([expect.objectContaining({
+        orgId: 'org-1',
+        actorType: 'agent',
+        actorId: 'agent-123',
+        resourceType: 'elevation_request',
+        resourceId: 'req-uuid',
+        details: {
+          flow_type: 'uac_intercept',
+          reason: 'approver_lookup_failed',
+          permission_holders: null,
+          with_notifying_device: null,
+        },
+      })]);
+      expect(noApproverWarnings()).toEqual([{
+        elevationRequestId: 'req-uuid',
+        orgId: 'org-1',
+        reason: 'approver_lookup_failed',
+        permissionHolders: null,
+        withNotifyingDevice: null,
+      }]);
+      // The lookup ran in its own savepoint, so its caught failure cannot fail the fan-out's commit.
+      expect(lookupDepths).toEqual([1]);
+      expect(error).toHaveBeenCalledWith('[ElevationRequests] approver lookup failed for elevation=req-uuid: 57014');
+      expect(bridgeFailures()).toEqual([]);
+    });
+
+    it('an audit write that throws does not fail the agent request', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([], 0));
+      vi.mocked(writeAuditEvent).mockImplementation((_c, event) => {
+        if (event.action === 'agent.elevation_request.no_approver') throw new Error('audit down');
+      });
+      happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(await res.json()).toEqual({ id: 'req-uuid', status: 'pending', pendingExpiresAt: expect.any(String) });
+    });
+  });
+
   it('a failing push does not abort the remaining approvers', async () => {
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue(['user-a', 'user-b']);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b']));
     bridgeMocks.dispatchApprovalPushToTokens.mockRejectedValueOnce(new Error('push 500'));
     const { values } = happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
 
@@ -1161,7 +1501,7 @@ describe('elevation-requests ingest #1105 context discipline (#6130)', () => {
     mockSelects([{ id: 'device-1', orgId: 'org-1', siteId: 'site-1' }]);
     pamMocks.evaluatePamBridge.mockResolvedValue({ match: null, auditMatches: [] });
     pamMocks.publishEvent.mockResolvedValue('evt-1');
-    bridgeMocks.resolveElevationApprovers.mockResolvedValue([]);
+    bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution([]));
     bridgeMocks.getUserPushTokens.mockResolvedValue([]);
     bridgeMocks.dispatchApprovalPushToTokens.mockResolvedValue({ tokensFound: 0, dispatched: 0, errors: 0 });
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ insert: db.insert }));

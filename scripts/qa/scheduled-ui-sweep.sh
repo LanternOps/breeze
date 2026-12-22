@@ -255,7 +255,7 @@ if [ -z "$PREV_SHA" ] || [ "$ENV_CHANGED" = 1 ] || ! git cat-file -e "$PREV_SHA"
   REBUILD="--rebuild"
 fi
 log "pnpm install"; pnpm install --frozen-lockfile --prefer-offline >/dev/null || { notify "QA sweep: pnpm install failed (see $LOG)"; exit 1; }
-log "wt-stack up $REBUILD"
+log "wt-stack up $REBUILD --org-users"
 STACK_UP=1
 # The engine itself dying mid-build (OrbStack crash, host sleep) is a QA-Mac
 # problem, not a main problem: restart it and retry once, and never file a
@@ -264,7 +264,7 @@ DOCKER_DIED_RE='failed to connect to the docker API|Cannot connect to the Docker
 stack_healthy() { [ -f .breeze-stack.json ] && curl -sf -o /dev/null "$(jq -r .baseUrl .breeze-stack.json 2>/dev/null)/health"; }
 engine_failed() { ! docker info >/dev/null 2>&1 || grep -Eq "$DOCKER_DIED_RE" "$RUN_DIR/stack-up.log"; }
 for attempt in 1 2; do
-  if ! pnpm wt-stack up $REBUILD 2>&1 | tee "$RUN_DIR/stack-up.log"; then :; fi
+  if ! pnpm wt-stack up $REBUILD --org-users 2>&1 | tee "$RUN_DIR/stack-up.log"; then :; fi
   stack_healthy && break
   engine_failed || break
   cp "$RUN_DIR/stack-up.log" "$RUN_DIR/stack-up.attempt$attempt.log"

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -37,7 +38,7 @@ func TestHypervRestorePlanOmitsEntriesWithoutBackupPath(t *testing.T) {
 			{SourcePath: "vm/c.vmcx", BackupPath: "snapshots/snap-1/files/c"},
 		},
 	}
-	_, err := restoreHypervSnapshotFiles(provider, manifest, t.TempDir(), nil)
+	_, err := restoreHypervSnapshotFiles(context.Background(), provider, manifest, t.TempDir(), nil)
 	if len(provider.plans) != 1 {
 		t.Fatalf("plans = %d, want 1", len(provider.plans))
 	}
@@ -89,7 +90,7 @@ func TestRestoreHypervSnapshotFilesRefusesInvalidWindowsNames(t *testing.T) {
 					{SourcePath: tt.path, BackupPath: "snapshots/snap-1/files/b"},
 				},
 			}
-			_, err := restoreHypervSnapshotFiles(provider, manifest, t.TempDir(), nil)
+			_, err := restoreHypervSnapshotFiles(context.Background(), provider, manifest, t.TempDir(), nil)
 			if !tt.wantErr {
 				if err != nil {
 					t.Fatalf("restore: %v", err)

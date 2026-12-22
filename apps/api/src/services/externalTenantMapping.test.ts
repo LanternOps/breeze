@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildOrgSuggestions,
+  confirmedSuggestion,
   matchExternalRecordsToOrgs,
   resolveAutoMapNameSuggestions,
   resolveAutoMappings,
@@ -307,5 +309,64 @@ describe('spec 4.5 guards', () => {
   });
   it('a value that merely CONTAINS a uuid is not an external code', () => {
     expect(resolveAutoMappings([{ id: 't1', vendorName: 'x', vendorExternalCode: `ref ${ORG_A}` }], [{ id: ORG_A, name: 'y' }])).toEqual([]);
+  });
+});
+
+describe('buildOrgSuggestions (shared by Pax8 and backup providers)', () => {
+  const orgs: AutoMapOrgRow[] = [
+    { id: ORG_A, name: 'Acme Inc' },
+    { id: ORG_B, name: 'Globex LLC' },
+    { id: ORG_C, name: 'Globex Corp' },
+  ];
+  const describeRecord = (id: string) => ({ recordId: id });
+
+  it('names the suggested org and the key it matched on', () => {
+    const out = buildOrgSuggestions({
+      records: [{ id: 'r1', name: 'ACME' }],
+      claimedOrgIds: new Set(),
+      orgs,
+      describeRecord,
+    });
+    expect(out.get('r1')).toEqual({ status: 'match', orgId: ORG_A, orgName: 'Acme Inc', tier: 'normalized', matchKey: 'acme' });
+  });
+
+  it('preselects nothing when two orgs match one name', () => {
+    const out = buildOrgSuggestions({ records: [{ id: 'r1', name: 'Globex' }], claimedOrgIds: new Set(), orgs, describeRecord });
+    const s = out.get('r1');
+    expect(s?.status).toBe('ambiguous');
+    expect(s).not.toHaveProperty('orgId');
+    expect(s && s.status === 'ambiguous' ? s.candidates : []).toEqual([
+      { orgId: ORG_B, orgName: 'Globex LLC' },
+      { orgId: ORG_C, orgName: 'Globex Corp' },
+    ]);
+  });
+
+  it('marks every record that reaches one org as contested and describes the others', () => {
+    const out = buildOrgSuggestions({
+      records: [{ id: 'r1', name: 'Acme' }, { id: 'r2', name: 'Acme Inc.' }],
+      claimedOrgIds: new Set(),
+      orgs,
+      describeRecord,
+    });
+    expect(out.get('r1')).toMatchObject({ status: 'contested', orgId: ORG_A, contestedWith: [{ recordId: 'r2' }] });
+    expect(out.get('r2')).toMatchObject({ status: 'contested', orgId: ORG_A, contestedWith: [{ recordId: 'r1' }] });
+  });
+
+  it('never suggests an org another record already holds', () => {
+    const out = buildOrgSuggestions({ records: [{ id: 'r1', name: 'Acme' }], claimedOrgIds: new Set([ORG_A]), orgs, describeRecord });
+    expect(out.has('r1')).toBe(false);
+  });
+
+  it('confirmedSuggestion returns the match only for the exact suggested org', () => {
+    const out = buildOrgSuggestions({
+      records: [{ id: 'r1', name: 'Acme' }, { id: 'r2', name: 'Globex' }],
+      claimedOrgIds: new Set(),
+      orgs,
+      describeRecord,
+    });
+    expect(confirmedSuggestion(out, 'r1', ORG_A)).toMatchObject({ status: 'match', orgId: ORG_A });
+    expect(confirmedSuggestion(out, 'r1', ORG_B)).toBeNull();
+    expect(confirmedSuggestion(out, 'r2', ORG_B)).toBeNull(); // ambiguous: nothing is confirmable
+    expect(confirmedSuggestion(out, 'missing', ORG_A)).toBeNull();
   });
 });

@@ -49,6 +49,9 @@ const { schema, dbState, dbMock, intentServiceMock, actorContextMock, tenantStat
     schema: { actionIntentsTbl, approvalRequestsTbl, aiAgentRunsTbl, aiAgentsTbl },
     dbState: {
       selectActionIntentsResults: [] as unknown[][],
+      /** #12956 W03b: the `intent_approved` route read ({ id, decidedVia, triggerKind }),
+       *  its own queue so the release's reads keep theirs. Empty → the generic release. */
+      selectApprovedRouteResults: [] as unknown[][],
       selectApprovalRequestsResults: [] as unknown[][],
       selectAgentRunsResults: [] as unknown[][],
       selectAgentsResults: [] as unknown[][],
@@ -236,10 +239,16 @@ const { schema, dbState, dbMock, intentServiceMock, actorContextMock, tenantStat
 });
 
 vi.mock('../db', () => {
-  const makeSelect = () => vi.fn(() => ({
+  const isApprovedRouteRead = (projection: unknown) =>
+    projection !== null && typeof projection === 'object'
+    && Object.keys(projection).sort().join(',') === 'decidedVia,id,triggerKind';
+  const makeSelect = () => vi.fn((projection?: unknown) => ({
     from: vi.fn((table: unknown) => ({
       where: vi.fn(() => ({
         limit: vi.fn(() => {
+          if (table === schema.actionIntentsTbl && isApprovedRouteRead(projection)) {
+            return Promise.resolve(dbState.selectApprovedRouteResults.shift() ?? []);
+          }
           if (table === schema.actionIntentsTbl) {
             if (dbState.selectActionIntentsNextError) {
               const err = dbState.selectActionIntentsNextError;
@@ -280,6 +289,11 @@ vi.mock('../db', () => {
   const database = {
     select: makeSelect(),
     transaction: dbMock.transaction,
+    // #12956 W02: a Wisp attempt's terminal write takes its per-operation
+    // advisory lock through db.execute before the CAS.
+    // A Wisp restart's claim also reads the database clock through it
+    // (`SELECT ... AS ms`), so it answers with one row.
+    execute: vi.fn(async () => [{ ms: Date.now() }]),
   };
   dbMock.ambient = database;
 
@@ -387,6 +401,15 @@ vi.mock('../services/actionIntents/policyDecide', () => {
     PolicyDecisionTransientError,
   };
 });
+// #12956 W03b: the Wisp branch of the intent_created consumer. The decision
+// itself is proven on a live database (wispCardFirst.integration.test.ts);
+// here only the consumer's routing and error handling around it.
+const wispDecisionMock = vi.hoisted(() => ({
+  decideWispUnattended: vi.fn(async (_intentId: string) => 'not_candidate'),
+}));
+vi.mock('../services/wisp/unattendedDecision', () => ({
+  decideWispUnattended: wispDecisionMock.decideWispUnattended,
+}));
 // B-W04 (#6158, D-B29): the MCP-origin release seams. The origin rebuild is
 // covered by mcpPrincipalAuth.test.ts; the lifecycle by mcpTier3Lifecycle.test.ts.
 const mcpReleaseMock = vi.hoisted(() => ({
@@ -580,8 +603,21 @@ const wispReleaseMock = vi.hoisted(() => ({
 // W2 (#11085): the specialist step post-back after a release.
 const specialistResultMock = vi.hoisted(() => ({ postSpecialistStepOutcome: vi.fn(async () => ({ posted: false, reason: 'not_a_specialist_run' })) }));
 vi.mock('../services/wisp/specialistResult', () => specialistResultMock);
+const settlementMock = vi.hoisted(() => ({ settleApprovalParkedRunForIntent: vi.fn(async () => false) }));
+vi.mock('../services/aiAgents/runApprovalSettlement', () => settlementMock);
+// #4176 W04: the ticket_work result note after a final step.
+const ticketWorkNotesMock = vi.hoisted(() => ({ postTicketWorkResultNote: vi.fn(async () => ({ posted: false, reason: 'not_ticket_work' })), logTicketWorkNoteSkip: vi.fn() }));
+vi.mock('../services/aiAgents/ticketWorkNotes', () => ticketWorkNotesMock);
 vi.mock('../services/wisp/releaseCeiling', () => ({
   checkWispCeilingForRelease: wispReleaseMock.checkWispCeilingForRelease,
+}));
+// #12956 W02 Task 7: the monitoring read a Wisp restart's claim makes. The
+// decision over it stays real; the read is proved on Postgres in
+// wispRelease.integration.test.ts.
+const serviceChecksMock = vi.hoisted(() => ({ readNewestServiceSample: vi.fn(async () => null as unknown) }));
+vi.mock('../services/wisp/serviceChecks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/wisp/serviceChecks')>()),
+  readNewestServiceSample: serviceChecksMock.readNewestServiceSample,
 }));
 vi.mock('bullmq', () => ({
   // `function`, not an arrow: the #4156 reporting tests construct it with `new`.
@@ -700,6 +736,7 @@ const FOUR_EYES_INTENT = {
 
 function resetDbState() {
   dbState.selectActionIntentsResults.length = 0;
+  dbState.selectApprovedRouteResults.length = 0;
   dbState.selectApprovalRequestsResults.length = 0;
   dbState.selectAgentRunsResults.length = 0;
   dbState.selectAgentsResults.length = 0;
@@ -1489,6 +1526,7 @@ describe('releaseApprovedIntent', () => {
         intent.id,
         'executing',
         'approved',
+        { executionStartedAt: null },
       );
       // Never the destructive terminal transition this fix replaces.
       expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(
@@ -1551,7 +1589,7 @@ describe('releaseApprovedIntent', () => {
       await releaseApprovedIntent(intent.id);
 
       expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
-      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(intent.id, 'executing', 'approved');
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(intent.id, 'executing', 'approved', { executionStartedAt: null });
       expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(
         intent.id, 'executing', 'failed', expect.anything(),
       );
@@ -1620,6 +1658,7 @@ describe('releaseApprovedIntent', () => {
         intent.id,
         'executing',
         'approved',
+        { executionStartedAt: null },
       );
       expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(
         intent.id, 'executing', 'failed', expect.anything(),
@@ -1737,6 +1776,33 @@ describe('releaseApprovedIntent', () => {
         }),
       );
       expect(metricsMock.recordActionIntentMetric).toHaveBeenCalledWith(intent.source, intent.actionName, 'executed');
+    });
+
+    // Feature maturity registry: an approved intent for a hidden feature's tool (the feature was
+    // hidden after approval) fails terminally before any dispatch, and the server log says why.
+    // Fixture index: no hidden feature owns a tool yet.
+    it('tool_unavailable: a hidden feature\'s tool is refused terminally, never executed', async () => {
+      const { _setAiToolFeatureIndexForTest } = await import('../services/aiToolEnvGates');
+      const intent = baseIntent();
+      _setAiToolFeatureIndexForTest(new Map([[intent.actionName, 'asset_circuits']]));
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        primeThroughRevalidation(intent);
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true); // executing -> failed
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+        expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+          intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_unavailable' }),
+        );
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`[featureMaturity] refused released intent ${intent.id}`));
+      } finally {
+        _setAiToolFeatureIndexForTest(null);
+        vi.unstubAllEnvs();
+        warn.mockRestore();
+      }
     });
 
     // Topology M4-D3 (#6000): a tool whose pin is MANDATORY never inherits the
@@ -3193,7 +3259,7 @@ describe('releaseApprovedIntent', () => {
       expect(transitions).toHaveLength(2);
       if (expected.kind === 'pause') {
         expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
-          intent.id, 'executing', 'approved',
+          intent.id, 'executing', 'approved', { executionStartedAt: null },
         );
         return;
       }
@@ -3719,6 +3785,55 @@ describe('releaseApprovedIntent', () => {
         expect(opEvidenceMock.insertOpEvidence.mock.calls[1]![0]).toEqual([
           expect.objectContaining({ metric: 'verified' }),
         ]);
+      });
+
+      // ---------------------------------------------------------------------
+      // #12956 W01 — the WISP arm (wave map C1c; spec §4.5, §8 decision 7),
+      // after the sweep arm and before the unconditional credit. A released
+      // Wisp-origin intent earns no unverified evidence: until W02's watch
+      // exists, it credits nothing. Every other origin keeps the fallback.
+      // ---------------------------------------------------------------------
+      it('a wisp_assessment intent with no watch credits nothing — only the `executed` row', async () => {
+        const intent = agentIntent({ triggerKind: 'wisp_assessment' } as Partial<ActionIntent>);
+        // An assessment run carries no triggering alert.
+        primeAgentThroughRevalidation(intent, { runRow: [{ agentId: AGENT_ID, alertId: null }] });
+        // A Wisp attempt of a device tool completes only on an agent's answer,
+        // which the command path reports through the release's callback.
+        aiToolsMock.executeTool.mockImplementationOnce(async (...args: unknown[]) => {
+          const opts = args[3] as { reportDeviceCommand?: (r: unknown) => void } | undefined;
+          opts?.reportDeviceCommand?.({ provenance: 'agent_result', status: 'completed', commandId: 'cmd-1' });
+          return JSON.stringify({ ok: true });
+        });
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true);
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(fixWatchMock.createIntentFixWatchRow).not.toHaveBeenCalled();
+        expect(fixWatchMock.createSweepFixWatchRow).not.toHaveBeenCalled();
+        expect(opEvidenceMock.insertOpEvidence).toHaveBeenCalledTimes(1);
+        expect(opEvidenceMock.insertOpEvidence.mock.calls[0]![0]).toEqual([
+          expect.objectContaining({ metric: 'executed' }),
+        ]);
+        expect(fixWatchMock.enqueueFixWatchPhase1).not.toHaveBeenCalled();
+        // The release itself still completes.
+        expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+          intent.id, 'executing', 'completed', expect.objectContaining({ executedAt: expect.any(Date) }),
+        );
+      });
+
+      it('every other no-watch origin (trigger_kind NULL) still gets the fallback `verified` credit — unchanged', async () => {
+        const intent = agentIntent({ triggerKind: null } as Partial<ActionIntent>);
+        primeAgentThroughRevalidation(intent, { runRow: [{ agentId: AGENT_ID, alertId: null }] });
+        aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ ok: true }));
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true);
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(opEvidenceMock.insertOpEvidence).toHaveBeenCalledTimes(2);
+        expect(opEvidenceMock.insertOpEvidence.mock.calls[1]![0]).toEqual([
+          expect.objectContaining({ metric: 'verified', sourceId: intent.id }),
+        ]);
+        expect(opEvidenceMock.insertOpEvidence.mock.calls[1]![1]).toBe(dbMock.executor);
       });
 
       it('an ALERT-anchored intent that ALSO carries a sweep trigger still takes the alert arm — the alert is the better anchor', async () => {
@@ -4278,7 +4393,7 @@ describe('releaseApprovedIntent', () => {
 
       expect(dispatchClaimMock.revertTaskLinkedDispatchClaim).toHaveBeenCalledWith(intent.id, 'kill_switch_engaged');
       expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
-      expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(intent.id, 'executing', 'approved');
+      expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(intent.id, 'executing', 'approved', expect.anything());
     });
 
     it('failIntent, NOT executed (digest_mismatch): markOperationDispatchFailed is called, recordOperationResult is not', async () => {
@@ -4519,6 +4634,38 @@ describe('releaseApprovedIntent', () => {
         expect(operatorLedgerMock.beginOperatorReleaseLedger).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+// AI-run helpdesk loop W07 (#4176, W00 C9): a held AI reply records its hold
+// code as the intent's error_code; any other tool keeps tool_returned_error.
+describe('ticket_ai_reply hold codes (W07 #4176)', () => {
+  it('a ticket_ai_reply hold prefix becomes error_code', async () => {
+    const intent = baseIntent({ actionName: 'ticket_ai_reply' });
+    primeThroughRevalidation(intent);
+    aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error: 'reply_daily_cap: org cap 200' }));
+    intentServiceMock.transitionIntent.mockResolvedValue(true);
+
+    await releaseApprovedIntent(intent.id);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+      intent.id, 'executing', 'failed',
+      expect.objectContaining({ errorCode: 'reply_daily_cap', result: { error: 'reply_daily_cap: org cap 200' } }),
+    );
+  });
+
+  it('a non-hold error from ticket_ai_reply, and the same prefix from another tool, stay tool_returned_error', async () => {
+    for (const [actionName, error] of [['ticket_ai_reply', 'boom: nope'], ['manage_tickets', 'reply_daily_cap: x']] as const) {
+      vi.clearAllMocks();
+      const intent = baseIntent({ actionName });
+      primeThroughRevalidation(intent);
+      aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ error }));
+      intentServiceMock.transitionIntent.mockResolvedValue(true);
+      await releaseApprovedIntent(intent.id);
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+        intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'tool_returned_error' }),
+      );
+    }
   });
 });
 
@@ -4864,6 +5011,78 @@ describe('processIntentReleaseJob', () => {
   // `attemptPolicyDecision` (that row's `policyDecisionState` is
   // 'human_required', not 'unattempted', so the call would just be a wasted
   // no-op transaction even if it were reached).
+  // #12956 W03b (plan D2, D4; wave map C11): a Wisp proposal's unattended
+  // decision is made here, from the committed row, before the generic
+  // attempt; nothing else about the branch changes.
+  describe('intent_created — the Wisp decision (#12956 W03b)', () => {
+    it('a Wisp row: decideWispUnattended with the intent id, BEFORE attemptPolicyDecision; still a no-op release', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: null, triggerKind: 'wisp_assessment' }]);
+
+      const result = await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(result).toEqual({ released: false });
+      expect(wispDecisionMock.decideWispUnattended).toHaveBeenCalledTimes(1);
+      expect(wispDecisionMock.decideWispUnattended).toHaveBeenCalledWith('intent-1');
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+      expect(wispDecisionMock.decideWispUnattended.mock.invocationCallOrder[0]!)
+        .toBeLessThan(policyDecideMock.attemptPolicyDecision.mock.invocationCallOrder[0]!);
+      expect(intentServiceMock.transitionIntent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a non-Wisp agent row', { decidedVia: null, triggerKind: 'alert' }],
+      ['a policy-decided row', { decidedVia: 'policy', triggerKind: null }],
+    ])('%s: no Wisp decision, the generic attempt as before', async (_label, row) => {
+      dbState.selectActionIntentsResults.push([row]);
+
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(wispDecisionMock.decideWispUnattended).not.toHaveBeenCalled();
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+    });
+
+    it('a ticket_autonomy row routes to release: no Wisp decision', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: 'ticket_autonomy', triggerKind: null }]);
+      dbState.selectActionIntentsResults.push([{ decidedVia: 'ticket_autonomy' }]);
+      intentServiceMock.transitionIntent.mockResolvedValueOnce(false);
+
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(wispDecisionMock.decideWispUnattended).not.toHaveBeenCalled();
+    });
+
+    it('an unreadable routing row still reaches the Wisp decision (it re-reads the row itself)', async () => {
+      dbState.selectActionIntentsNextError = new Error('connection terminated unexpectedly');
+
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(wispDecisionMock.decideWispUnattended).toHaveBeenCalledWith('intent-1');
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+    });
+
+    it('a PolicyDecisionTransientError from the decision is rethrown for a BullMQ retry; the generic attempt is not reached', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: null, triggerKind: 'wisp_assessment' }]);
+      const transientErr = new PolicyDecisionTransientError('intent-1', new Error('read fault'));
+      wispDecisionMock.decideWispUnattended.mockRejectedValueOnce(transientErr);
+
+      await expect(
+        processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' }),
+      ).rejects.toBe(transientErr);
+      expect(policyDecideMock.attemptPolicyDecision).not.toHaveBeenCalled();
+    });
+
+    it('any other error from the decision is logged and captured; the job continues to the generic attempt', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: null, triggerKind: 'wisp_assessment' }]);
+      wispDecisionMock.decideWispUnattended.mockRejectedValueOnce(new Error('unexpected'));
+
+      await expect(
+        processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' }),
+      ).resolves.toEqual({ released: false });
+      expect(sentryMock.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'unexpected' }));
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+    });
+  });
+
   describe('intent_created — ticket_autonomy recovery (P2-4 Task A3, #4191)', () => {
     it('routes a ticket_autonomy-decided row straight to release, never attemptPolicyDecision', async () => {
       dbState.selectActionIntentsResults.push([{ decidedVia: 'ticket_autonomy' }]);
@@ -5189,6 +5408,60 @@ describe('processIntentReleaseJob', () => {
     dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
     await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_rejected' });
     expect(specialistResultMock.postSpecialistStepOutcome).not.toHaveBeenCalled();
+  });
+
+  // #11965: every final step event may settle the parked run it belongs to.
+  it.each(['intent_completed', 'intent_failed', 'intent_rejected', 'intent_expired', 'intent_cancelled'])(
+    '#11965: %s hands the intent to the parked-run settlement',
+    async (eventType) => {
+      dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType });
+      // Drop any unread row so it cannot leak into the next test.
+      dbState.selectActionIntentsResults.length = 0;
+      expect(settlementMock.settleApprovalParkedRunForIntent).toHaveBeenCalledWith('intent-1');
+    },
+  );
+
+  it.each(['intent_created', 'intent_approved'])('#11965: %s (the step is not final) settles nothing', async (eventType) => {
+    dbState.selectActionIntentsResults.push([FOUR_EYES_INTENT]);
+    // intent_approved reaches the release claim; lose it so nothing executes.
+    if (eventType === 'intent_approved') intentServiceMock.transitionIntent.mockResolvedValueOnce(false);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType });
+    dbState.selectActionIntentsResults.length = 0;
+    expect(settlementMock.settleApprovalParkedRunForIntent).not.toHaveBeenCalled();
+  });
+
+  it.each(['intent_completed', 'intent_failed', 'intent_rejected', 'intent_expired', 'intent_cancelled'])(
+    '#4176 W04: %s hands the intent to the ticket_work result note',
+    async (eventType) => {
+      dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType });
+      dbState.selectActionIntentsResults.length = 0;
+      expect(ticketWorkNotesMock.postTicketWorkResultNote).toHaveBeenCalledWith('intent-1');
+    },
+  );
+
+  it('#4176 W04: a non-final event writes no result note', async () => {
+    dbState.selectActionIntentsResults.push([FOUR_EYES_INTENT]);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+    dbState.selectActionIntentsResults.length = 0;
+    expect(ticketWorkNotesMock.postTicketWorkResultNote).not.toHaveBeenCalled();
+  });
+
+  it('#4176 W04: a failing result note is reported and never fails the job', async () => {
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+    ticketWorkNotesMock.postTicketWorkResultNote.mockRejectedValueOnce(new Error('note boom'));
+    await expect(processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_rejected' })).resolves.toEqual({ released: false });
+    expect(sentryMock.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'note boom' }), undefined,
+      expect.objectContaining({ op: 'aiAgents.ticketWorkNotes.result', intentId: 'intent-1' }));
+  });
+
+  it('#11965: a failing settlement is reported and never fails the job or skips the requester notification', async () => {
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+    settlementMock.settleApprovalParkedRunForIntent.mockRejectedValueOnce(new Error('settle boom'));
+    await expect(processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_rejected' })).resolves.toEqual({ released: false });
+    expect(sentryMock.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'settle boom' }), undefined,
+      expect.objectContaining({ op: 'aiAgents.approvalSettlement.release', intentId: 'intent-1' }));
   });
 
   it('dispatches intent_approved to releaseApprovedIntent', async () => {
@@ -5791,6 +6064,61 @@ describe('BullMQ retry failure reporting (#4156)', () => {
 
     await expect(processor(makeJob(0))).rejects.toBe(transient);
     expect(sentryMock.captureException).not.toHaveBeenCalled();
+  });
+});
+
+describe('releaseApprovedIntent — a Wisp restart claim whose refusal write loses (#12956 W02 review)', () => {
+  const restartIntent = () => baseIntent({
+    status: 'approved',
+    actionName: 'manage_services',
+    arguments: { deviceId: 'device-1', action: 'restart', serviceName: 'Spooler' },
+    targetSummary: 'manage_services(deviceId=device-1, action=restart, serviceName=Spooler)',
+    triggerKind: 'wisp_assessment',
+    wispOpKey: 'manage_services:restart',
+    scopeDeviceId: 'device-1',
+  } as Partial<ActionIntent>);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetDbState();
+    serviceChecksMock.readNewestServiceSample.mockResolvedValue(null);
+  });
+
+  it('throws, so the claim transaction rolls back, instead of committing a claim with nothing sent', async () => {
+    const intent = restartIntent();
+    dbState.selectActionIntentsResults.push([intent]);
+    dbState.selectApprovalRequestsResults.push([
+      { id: 'approval-1', status: 'approved', boundArgumentDigest: intent.argumentDigest },
+    ]);
+    intentServiceMock.transitionIntent
+      .mockResolvedValueOnce(true) // approved -> executing (the claim)
+      .mockResolvedValueOnce(false); // executing -> failed (the refusal) loses
+
+    await expect(releaseApprovedIntent(intent.id)).rejects.toThrow(/refusal/);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenNthCalledWith(
+      1, intent.id, 'approved', 'executing', expect.anything(), { requireNotExpired: 'release' },
+    );
+    expect(intentServiceMock.transitionIntent).toHaveBeenNthCalledWith(
+      2, intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'wisp_service_unconfirmed', wispDispatch: 'not_dispatched' }),
+    );
+    expect(serviceChecksMock.readNewestServiceSample).toHaveBeenCalledTimes(1);
+    expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+    expect(auditMock.writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('control: a refusal that wins reports the refusal and does not throw', async () => {
+    const intent = restartIntent();
+    dbState.selectActionIntentsResults.push([intent]);
+    dbState.selectApprovalRequestsResults.push([
+      { id: 'approval-1', status: 'approved', boundArgumentDigest: intent.argumentDigest },
+    ]);
+    intentServiceMock.transitionIntent.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+
+    await releaseApprovedIntent(intent.id);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenCalledTimes(2);
+    expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
   });
 });
 

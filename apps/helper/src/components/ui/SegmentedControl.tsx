@@ -1,6 +1,11 @@
 import { useRef } from 'react';
 
-interface Option { key: string; label: string }
+interface Option {
+  key: string;
+  label: string;
+  /** A count on the tab; `label` is what assistive technology reads with it. */
+  badge?: { count: number; label: string };
+}
 
 /**
  * WAI-ARIA tabs pattern with automatic activation: a single roving tab stop
@@ -48,6 +53,15 @@ export function SegmentedControl({ options, value, onChange }: {
           tabIndex={i === tabStopIdx ? 0 : -1}
           className="ws-segmented-item" onClick={() => onChange(o.key)}>
           {o.label}
+          {o.badge && o.badge.count > 0 && (
+            <>
+              <span className="ws-tab-badge" data-testid="tab-badge" aria-hidden="true">
+                {o.badge.count}
+              </span>
+              {' '}
+              <span className="ws-sr-only">{o.badge.label}</span>
+            </>
+          )}
         </button>
       ))}
     </div>

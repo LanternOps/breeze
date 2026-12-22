@@ -17,8 +17,9 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
-import { useFlowsGate } from '../../stores/featuresStore';
 import { conversionErrorMessage } from './conversion/conversionApi';
+import { AutomationSaveWarnings } from './AutomationSaveWarnings';
+import { parseGroupTargetWarnings } from '@/lib/groupExecutionVerdicts';
 
 type Site = { id: string; name: string };
 type Group = { id: string; name: string };
@@ -183,8 +184,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // #5221 W06: a Job switched to a flow is frozen (the API 409s
   // `automation_converted`); show where it lives now instead of the editor.
   const [movedToFlowId, setMovedToFlowId] = useState<string | null>(null);
-  // R1 (Decision 8): with Flows on, new Jobs are made in Flows (POST is 410).
-  const { enabled: flowsOn, loaded: flowsLoaded } = useFlowsGate();
   // #8599: the stored owner org (null/undefined for a partner-wide automation).
   // Scopes the group picker and decides which target modes are offered.
   const [storedOwnerOrgId, setStoredOwnerOrgId] = useState<string>();
@@ -193,11 +192,22 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [scripts, setScripts] = useState<Script[]>([]);
   const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>([]);
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
+  // #13871: a save answered with warnings (a chosen group runs on no device)
+  // stays on the page to show them instead of returning to the list.
+  const [savedWarnings, setSavedWarnings] = useState<{ warnings: string[]; groupIds: string[] } | null>(null);
 
   // Ownership axis (#2133, mirrors software/ComplianceDashboard #2126):
   // partner-scope creators may own an automation partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  // JWT claims exist only in the browser, so the server always renders the
+  // claims-less (org-scope) markup. Reveal the partner-only owner selector after
+  // mount so the first client render matches it and hydration stays clean (#12601).
+  // The ownerScope default also feeds markup (partner-wide narrows the target
+  // modes), so it is held at the server value until mount and the form is
+  // remounted (key) with the real default; nothing is typed yet at that point.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const fetchAutomation = useCallback(async () => {
     if (!automationId || isNew) return;
@@ -403,18 +413,33 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const url = isNew ? '/automations' : `/automations/${automationId}`;
       const method = isNew ? 'POST' : 'PUT';
 
-      await runAction({
+      const warnings = await runAction({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
+        parseSuccess: parseGroupTargetWarnings,
         errorFallback: t('automationEditPage.errors.save'),
         successMessage: t('common:states.saved'),
         // #8599: the API names the offending groups/devices; put that behind a
         // sentence that says what is wrong rather than a bare id list.
-        friendly: (code, message) =>
-          code === 'INVALID_TARGET'
-            ? t('automationEditPage.errors.invalidTarget', { detail: message })
-            : conversionErrorMessage(code),
+        // PARTNER_GROUP_TARGET_UNSUPPORTED has an `errors:` text written for
+        // configuration policies, which runAction puts in `message`; on this
+        // form the server's own `error` is the true reason.
+        friendly: (code, message, body) => {
+          if (code === 'INVALID_TARGET') return t('automationEditPage.errors.invalidTarget', { detail: message });
+          if (code === 'PARTNER_GROUP_TARGET_UNSUPPORTED') {
+            const serverError = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+            return t('automationEditPage.errors.invalidTarget', {
+              detail: typeof serverError === 'string' && serverError ? serverError : message,
+            });
+          }
+          return conversionErrorMessage(code);
+        },
       });
 
+      if (warnings.length > 0) {
+        const target = payload.conditions as Partial<DeploymentTargetConfig> | undefined;
+        setSavedWarnings({ warnings, groupIds: target?.type === 'groups' ? target.groupIds ?? [] : [] });
+        return;
+      }
       void navigateTo('/jobs');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -487,17 +512,13 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       )}
 
-      {isNew && flowsLoaded && flowsOn ? (
-        <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-new-opens-flows">
-          <div className="flex items-center gap-2">
-            <ArrowRightLeft className="h-5 w-5 text-primary" />
-            <h2 className="text-sm font-semibold">{t('flows:jobs.migration.banner.r1')}</h2>
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground">{t('flows:conversion.errors.automations_moved_to_flows')}</p>
-          <a href="/flows" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-            {t('flows:jobs.migration.newJobOpensFlows')}
-          </a>
-        </div>
+      {savedWarnings ? (
+        <AutomationSaveWarnings
+          warnings={savedWarnings.warnings}
+          groupIds={savedWarnings.groupIds}
+          groupName={(id) => groups.find((group) => group.id === id)?.name}
+          onDone={handleCancel}
+        />
       ) : movedToFlowId ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
           <div className="flex items-center gap-2">
@@ -550,11 +571,12 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : (
         <AutomationForm
+          key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
-          defaultValues={isNew ? { ownerScope: defaultOwnerScope, ...defaultValues } : defaultValues}
+          defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
-          showOwnerScope={isNew && isPartnerScope}
+          showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
           loading={saving}

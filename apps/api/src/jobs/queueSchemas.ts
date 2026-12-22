@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { verifiedNetworkSchema } from '@breeze/shared';
+import { seedResultShape } from '../services/backupSeedResultSchema';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({
@@ -51,6 +53,7 @@ export const backupSnapshotSummarySchema = z.object({
 }).strict();
 
 export const backupProcessResultSchema = z.object({
+  ...seedResultShape,
   status: z.string().min(1),
   // The AGENT's own terminal status, as opposed to `status` above which is the
   // outer command-result status (completed/failed, derived from a success
@@ -61,6 +64,7 @@ export const backupProcessResultSchema = z.object({
   snapshotId: z.string().min(1).optional(),
   filesBackedUp: z.number().int().nonnegative().optional(),
   bytesBackedUp: z.number().nonnegative().optional(),
+  uploadedBytes: z.number().int().nonnegative().optional(),
   warning: z.string().min(1).optional(),
   errorCount: z.number().int().nonnegative().optional(),
   referencedFiles: z.number().int().nonnegative().optional(),
@@ -240,6 +244,8 @@ export const discoveryQueueJobDataSchema = z.discriminatedUnion('type', [
     hostsScanned: z.number().int().nonnegative(),
     hostsDiscovered: z.number().int().nonnegative(),
     adjacency: z.array(deviceAdjacencySchema).optional(),
+    // Learned networks (#12369): the fingerprint a guarded result proved, re-verified in the storing transaction.
+    verifiedNetwork: verifiedNetworkSchema.optional(),
     meta: queueActorMetaSchema.optional(),
   }).strict(),
 ]);
@@ -361,6 +367,10 @@ export const automationQueueJobDataSchema = z.discriminatedUnion('type', [
     // this id. Optional purely so jobs enqueued before the deploy still parse;
     // handlers fall back to `policyId`, which has always carried the same value.
     configPolicyId: z.string().min(1).optional(),
+    // #13838 (C10): the schedule trigger of the item this slot is for. Absent
+    // on a job queued before #13838, which ran the item's legacy columns; the
+    // handler runs such a job under its legacy occurrence key.
+    triggerKey: z.string().uuid().optional(),
     slotKey: z.string().min(1),
     scanAt: z.string().min(1),
   }).strict(),
@@ -371,11 +381,17 @@ export const automationQueueJobDataSchema = z.discriminatedUnion('type', [
     // that arrives without it is SKIPPED rather than executed under a guessed
     // owner (the next scheduler tick re-enqueues it with the id).
     configPolicyId: z.string().min(1).optional(),
-    targetDeviceIds: z.array(z.string().min(1)),
-    triggeredBy: z.string().min(1),
-    // #3189 — the trigger occurrence this run is for, so a replayed job resumes
-    // the run the first attempt admitted instead of admitting a second one.
-    // Optional: jobs enqueued before this field existed simply are not deduped.
+    // The automation_runs row the trigger stage wrote (devices, trigger label
+    // and occurrence recorded on it). The worker acts only on that row.
+    // Optional so jobs queued before the field existed still parse.
+    runId: z.string().uuid().optional(),
+    // Jobs queued by the previous version carry these instead of a runId.
+    // For one release the worker records such a job as a run row first
+    // (occurrence of this automation only, devices that resolve to the policy
+    // now), then acts only on that row; a job that names a runId never has
+    // them read.
+    targetDeviceIds: z.array(z.string().min(1)).optional(),
+    triggeredBy: z.string().min(1).optional(),
     occurrenceKey: z.string().min(1).max(255).optional(),
   }).strict(),
 ]);
@@ -508,6 +524,9 @@ export const vulnSourceSyncSchema = z.object({
   month: z.string().optional(),
 }).strict();
 
+/** `nvd-reimport` tick on the vuln-source-sync queue (#14475): no payload. */
+export const nvdReimportJobSchema = z.object({}).strict();
+
 /**
  * Wave 3.5c dispatch queue (#4085): the envelope for a `BreezeEvent` as it
  * rides a job payload. Mirrors `BreezeEvent`'s own field set exactly (see
@@ -598,7 +617,7 @@ export const scriptReviewQueueJobDataSchema = z.object({
   proposalId: z.string().uuid(),
   orgId: z.string().uuid(),
   attempt: z.number().int().min(0),
-});
+}).strict();
 
 export type FdbEntry = z.infer<typeof fdbEntrySchema>;
 export type MonitorQueueJobData = z.infer<typeof monitorQueueJobDataSchema>;
@@ -611,6 +630,7 @@ export type FixWatchQueueJobData = z.infer<typeof fixWatchQueueJobDataSchema>;
 export type DrExecutionQueueJobData = z.infer<typeof drExecutionQueueJobDataSchema>;
 export type RecoveryMediaQueueJobData = z.infer<typeof recoveryMediaQueueJobDataSchema>;
 export type VulnSourceSyncJobData = z.infer<typeof vulnSourceSyncSchema>;
+export type NvdReimportJobData = z.infer<typeof nvdReimportJobSchema>;
 export type ScriptReviewQueueJobData = z.infer<typeof scriptReviewQueueJobDataSchema>;
 // W03 (#5612): `script-verify` queue — the dequeue-boundary parse of
 // services/scriptProposals/verify.ts's `ScriptVerifyJobData`.
@@ -618,7 +638,7 @@ export const scriptVerifyQueueJobDataSchema = z.object({
   proposalId: z.string().uuid(),
   executionId: z.string().uuid(),
   attempt: z.number().int().min(1),
-});
+}).strict();
 export type ScriptVerifyQueueJobData = z.infer<typeof scriptVerifyQueueJobDataSchema>;
 // #8313 W4: `ticket-import` queue, one job per slice of a run (spec
 // 2026-10-19 §5.8). Only the slice whose seq equals the run's slice_seq runs.

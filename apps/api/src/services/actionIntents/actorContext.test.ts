@@ -1338,6 +1338,42 @@ describe('buildAuthContextForIntent — named partner-axis release (W16 Decision
     expect([...PARTNER_AXIS_RELEASE_ACTIONS.entries()]).toEqual([
       ['manage_ai_agent_schedules', ['create', 'update', 'delete']],
       ['manage_org_portal_settings', ['set_sensitive_access']],
+      ['delete_tenant', 'every_call'],
     ]);
+  });
+
+  it('tenant deletion (no action argument) is released on the partner axis for every call', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce(partnerPerms);
+    const result = await buildAuthContextForIntent(scheduleIntent({
+      actionName: 'delete_tenant',
+      arguments: { tenant_id: 'partner-1', confirmation_phrase: 'x' },
+    } as never));
+    expect(result?.scope).toBe('partner');
+    expect(result?.partnerOrgAccess).toBe('all');
+    expect(result?.accessibleOrgIds).toEqual(['org-1']);
+  });
+
+  it('tenant deletion by a member narrowed to selected carries selected, so the handler refuses it', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce({ ...partnerPerms, orgAccess: 'selected', allowedOrgIds: ['org-1'] });
+    const result = await buildAuthContextForIntent(scheduleIntent({ actionName: 'delete_tenant', arguments: {} } as never));
+    expect(result?.scope).toBe('partner');
+    expect(result?.partnerOrgAccess).toBe('selected');
+  });
+
+  it('a partner-axis release reads the requester permissions fresh, never from the permission cache', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce(partnerPerms);
+    const result = await buildAuthContextForIntent(scheduleIntent({ actionName: 'delete_tenant', arguments: {} } as never));
+    expect(result?.partnerOrgAccess, 'the context is built (a null here would make this test vacuous)').toBe('all');
+    expect(permState.getUserPermissions).toHaveBeenCalledWith(
+      'user-1',
+      { partnerId: 'partner-1', orgId: 'org-1' },
+      { bypassCache: true },
+    );
+  });
+
+  it('a release off the partner axis keeps the cached permission read', async () => {
+    permState.getUserPermissions.mockResolvedValueOnce(orgPerms);
+    await buildAuthContextForIntent(scheduleIntent({ actionName: 'run_script', arguments: {} } as never));
+    expect(permState.getUserPermissions).toHaveBeenCalledWith('user-1', { partnerId: 'partner-1', orgId: 'org-1' });
   });
 });

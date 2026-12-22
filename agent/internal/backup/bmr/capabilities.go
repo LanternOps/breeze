@@ -9,10 +9,13 @@ package bmr
 // either side inline (Global Constraint, Part 0).
 const CapabilitySnapshotFileMembershipV1 = "snapshot-file-membership-v1"
 
+// CapabilitySnapshotManifestSegmentsV1 signals support for verified v4 roots and gzip segments.
+const CapabilitySnapshotManifestSegmentsV1 = "snapshot-manifest-segments-v1"
+
 // ClientCapabilities returns the capability strings this agent build sends
 // on every /bmr/recover/authenticate and /bmr/recover/exchange request.
 func ClientCapabilities() []string {
-	return []string{CapabilitySnapshotFileMembershipV1}
+	return []string{CapabilitySnapshotFileMembershipV1, CapabilitySnapshotManifestSegmentsV1}
 }
 
 // HasCapability reports whether name is present in list.

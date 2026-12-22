@@ -4,6 +4,8 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type RemoteAccessSettings = {
@@ -49,7 +51,8 @@ const defaults: RemoteAccessSettings = {
   idleTimeoutMinutes: 30,
   maxSessionDurationHours: 8,
   sessionPromptMode: "notify",
-  consentUnavailableBehavior: "proceed",
+  // No answer blocks by default; proceeding is an explicit choice.
+  consentUnavailableBehavior: "block",
   notifyOnSessionEnd: true,
   showActiveIndicator: true,
   allowUserEndSession: true,
@@ -128,6 +131,7 @@ export default function RemoteAccessTab({
   // own; FeatureTabShell renders the form read-only (opacity + pointer-events)
   // whenever isInherited is true.
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [settings, setSettings] = useState<RemoteAccessSettings>(() => {
     const stored = effectiveLink?.inlineSettings as
@@ -183,10 +187,20 @@ export default function RemoteAccessTab({
     );
   const handleSave = async () => {
     clearError();
+    // Editing a saved policy sends the no-answer behaviour only when it was
+    // changed here; the API keeps the stored value otherwise, and a stored
+    // value nobody chose stays recorded as such.
+    const storedNoAnswer = (existingLink?.inlineSettings as Partial<RemoteAccessSettings> | undefined)
+      ?.consentUnavailableBehavior;
+    const { consentUnavailableBehavior, ...rest } = settings;
+    const inlineSettings =
+      existingLink && storedNoAnswer !== undefined && consentUnavailableBehavior === storedNoAnswer
+        ? rest
+        : settings;
     const result = await save(existingLink?.id ?? null, {
       featureType: "remote_access",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: settings,
+      inlineSettings,
     });
     if (result) onLinkChanged(result, "remote_access");
   };
@@ -212,16 +226,9 @@ export default function RemoteAccessTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      // Gated on THIS FEATURE's own parentLink, not the policy-level
-      // linkedPolicyId the older inline tabs use — see SecurityTab.tsx for the
-      // rationale (a policy-level gate would show "Revert to Parent" when the
-      // parent has no link for this feature, reverting to nothing).
-      onRemove={!parentLink ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleSave : undefined}
-      onRevert={
-        !isInherited && !!parentLink && !!existingLink ? handleRevert : undefined
-      }
+      {...change.shellProps}
     >
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Desktop Access */}

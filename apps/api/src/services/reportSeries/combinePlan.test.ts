@@ -149,6 +149,28 @@ describe('groupCombineRows', () => {
   });
 });
 
+describe('partner-wide groups in Combine (#13138 ruling R1)', () => {
+  const PARTNER_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const ORG_GROUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const partnerGroupIds = new Set([PARTNER_GROUP]);
+  const scoped = (groupId: string) => ({ ...CONFIG, filters: { groupIds: [groupId] } });
+
+  it('rows sharing a partner group combine; an org group stays config_org_specific', () => {
+    const a = row({ orgId: 'org-a', type: 'device_inventory', config: scoped(PARTNER_GROUP) });
+    const b = row({ orgId: 'org-b', type: 'device_inventory', config: scoped(PARTNER_GROUP) });
+    const groups = groupCombineRows([a, b], { partnerGroupIds });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.rows.map((k) => k.row.id).sort()).toEqual([a.id, b.id].sort());
+
+    expect(combineExclusionReason(row({ type: 'device_inventory', config: scoped(ORG_GROUP) }), { partnerGroupIds }))
+      .toBe('config_org_specific');
+    // Without the set, a partner group is refused like any group.
+    expect(combineExclusionReason(row({ type: 'device_inventory', config: scoped(PARTNER_GROUP) })))
+      .toBe('config_org_specific');
+    expect(groupCombineRows([a, b])).toEqual([]);
+  });
+});
+
 describe('planGroupAdoption', () => {
   it('adopts the deliverable-linked row, then newest run, then newest created, then smallest id', () => {
     const linked = row({ orgId: 'org-a', lastGeneratedAt: null });

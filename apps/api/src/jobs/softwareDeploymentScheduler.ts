@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { db } from '../db';
 import {
@@ -134,7 +134,15 @@ async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
       windowEndTime: maintenanceWindows.endTime,
     })
     .from(softwareDeployments)
-    .leftJoin(maintenanceWindows, eq(maintenanceWindows.id, softwareDeployments.maintenanceWindowId))
+    // Only a window of the deployment's own org counts; a window id that names
+    // another org's window joins nothing and the deployment never comes due.
+    .leftJoin(
+      maintenanceWindows,
+      and(
+        eq(maintenanceWindows.id, softwareDeployments.maintenanceWindowId),
+        eq(maintenanceWindows.orgId, softwareDeployments.orgId),
+      ),
+    )
     .where(
       and(
         // Undispatched only — a set dispatched_at (immediate path, or a prior
@@ -147,6 +155,10 @@ async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
           and(
             eq(softwareDeployments.scheduleType, 'scheduled'),
             isNotNull(softwareDeployments.scheduledAt),
+            // Due ones only, BEFORE the per-tick limit: otherwise 200 future
+            // scheduled rows hide a due one indefinitely (#13183). The JS
+            // isDeploymentDue check below still runs.
+            lte(softwareDeployments.scheduledAt, now),
           ),
           and(
             inArray(softwareDeployments.scheduleType, [...MAINTENANCE_SCHEDULE_TYPES]),

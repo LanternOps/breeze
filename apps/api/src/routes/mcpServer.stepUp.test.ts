@@ -54,6 +54,8 @@ vi.mock('../middleware/apiKeyAuth', () => ({
 vi.mock('../middleware/bearerTokenAuth', () => ({
   bearerTokenAuthMiddleware: (c: any, next: any) => setPrincipal(c, next),
   resolvePartnerAccessibleOrgIds: async () => [],
+  // No organization blocks the client in these suites.
+  filterBlockedOAuthClientOrgIds: async (orgIds: string[]) => orgIds,
 }));
 
 vi.mock('../services/aiTools', async () => {

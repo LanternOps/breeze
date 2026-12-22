@@ -4,10 +4,16 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db';
-import { incidents, huntressIncidents, s1Threats, edrDetections, type IncidentTimelineEntry } from '../db/schema';
+import { incidents, devices, huntressIncidents, s1Threats, edrDetections, type IncidentTimelineEntry } from '../db/schema';
 import { isEdrProviderKey, type EdrProviderKey } from '../services/edrProviders/providerKeys';
 import { edrSitePredicate } from '../services/edrProviders/readScope';
+import { activeIntegrationIdsByVendor } from '../services/securityIntegrationDisconnect';
 import type { AuthContext } from '../middleware/auth';
+import {
+  incidentAccessConditions,
+  incidentDeviceReachCondition,
+  incidentFirstReachableDeviceId,
+} from '../services/incidentAccess';
 import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import {
   ALLOWED_EVIDENCE_STORAGE_SCHEMES,
@@ -121,17 +127,15 @@ export function resolveOrgFilter(
   return {};
 }
 
+/**
+ * Load one incident the caller may see: org axis plus, for a site- or
+ * device-restricted caller, the device reach rule (services/incidentAccess.ts).
+ */
 export async function getIncidentWithOrgCheck(incidentId: string, auth: AuthContext) {
-  const conditions: SQL[] = [eq(incidents.id, incidentId)];
-  const orgCondition = auth.orgCondition(incidents.orgId);
-  if (orgCondition) {
-    conditions.push(orgCondition);
-  }
-
   const [incident] = await db
     .select()
     .from(incidents)
-    .where(and(...conditions))
+    .where(and(...incidentAccessConditions(incidentId, auth)))
     .limit(1);
 
   return incident ?? null;
@@ -152,6 +156,13 @@ export type IncidentFeedRow = {
   detectedAt: string;
   trackedIncidentId: string | null;
   linkOut: string | null;
+  /**
+   * True for a Huntress or SentinelOne finding synced from an integration that
+   * is now disconnected (#12726): the row is history, not a live vendor
+   * finding. Same field and meaning as the S1 threat and Huntress incident
+   * lists. Always false for tracked incidents and EDR-framework rows.
+   */
+  integrationDisconnected: boolean;
 };
 
 export function resolveFindingLinkOut(details: unknown): string | null {
@@ -286,12 +297,19 @@ export function buildIncidentFeedQueries(
   // foreign-site devices. Mirrors GET /huntress/incidents (huntress.ts) and GET
   // /sentinelone/threats (sentinelOne.ts): with no allowed devices the `in (…)`
   // branch matches nothing, so only the null-device branch survives.
-  const siteDevicePredicate = (deviceIdColumn: PgColumn): SQL | undefined => {
+  // `deviceInOrg`, when given, additionally requires the linked device to be in
+  // the finding's own org for the in-list branch.
+  const siteDevicePredicate = (deviceIdColumn: PgColumn, deviceInOrg?: SQL): SQL | undefined => {
     if (!params.allowedDeviceIds) return undefined;
-    return params.allowedDeviceIds.length > 0
-      ? (or(isNull(deviceIdColumn), inArray(deviceIdColumn, params.allowedDeviceIds)) as SQL)
-      : isNull(deviceIdColumn);
+    if (params.allowedDeviceIds.length === 0) return isNull(deviceIdColumn);
+    const inList = inArray(deviceIdColumn, params.allowedDeviceIds);
+    return or(isNull(deviceIdColumn), deviceInOrg ? and(inList, deviceInOrg) : inList) as SQL;
   };
+
+  // A Huntress finding keeps the device id it was reported against. That link
+  // counts only while the device is still in the finding's org: after a move it
+  // would otherwise name another org's device.
+  const huntressDeviceInOrg = sql`exists (select 1 from ${devices} where ${devices.id} = ${huntressIncidents.deviceId} and ${devices.orgId} = ${huntressIncidents.orgId})`;
 
   // Native tracked incidents. Every raw sql<...> value carries `.as('<key>')`
   // matching its object key — drizzle requires aliases to reference subquery
@@ -305,13 +323,15 @@ export function buildIncidentFeedQueries(
       rank: nativeSeverityRank().as('rank'),
       edrStatus: sql<string | null>`null::text`.as('edrStatus'),
       status: sql<string | null>`${incidents.status}::text`.as('status'),
-      deviceId: sql<string | null>`(${incidents.affectedDevices}->>0)`.as('deviceId'),
+      // The first named device the caller may see.
+      deviceId: incidentFirstReachableDeviceId(auth).as('deviceId'),
       detectedAt: sql<Date>`${incidents.detectedAt}`.as('detectedAt'),
       trackedIncidentId: sql<string | null>`${incidents.id}::text`.as('trackedIncidentId'),
       details: sql<unknown>`null::jsonb`.as('details'),
+      integrationId: sql<string | null>`null::uuid`.as('integrationId'),
     })
     .from(incidents)
-    .where(orgIncidents.condition);
+    .where(and(orgIncidents.condition, incidentDeviceReachCondition(auth)));
 
   // Huntress findings NOT already promoted.
   const huntressQ = db
@@ -323,16 +343,17 @@ export function buildIncidentFeedQueries(
       rank: edrSeverityRank(huntressIncidents.severity).as('rank'),
       edrStatus: sql<string | null>`${huntressIncidents.status}`.as('edrStatus'),
       status: sql<string | null>`null::text`.as('status'),
-      deviceId: sql<string | null>`${huntressIncidents.deviceId}::text`.as('deviceId'),
+      deviceId: sql<string | null>`case when ${huntressDeviceInOrg} then ${huntressIncidents.deviceId}::text end`.as('deviceId'),
       detectedAt: sql<Date>`coalesce(${huntressIncidents.reportedAt}, ${huntressIncidents.createdAt})`.as('detectedAt'),
       trackedIncidentId: sql<string | null>`null::text`.as('trackedIncidentId'),
       details: sql<unknown>`${huntressIncidents.details}`.as('details'),
+      integrationId: sql<string | null>`${huntressIncidents.integrationId}`.as('integrationId'),
     })
     .from(huntressIncidents)
     .where(
       and(
         orgHuntress.condition,
-        siteDevicePredicate(huntressIncidents.deviceId),
+        siteDevicePredicate(huntressIncidents.deviceId, huntressDeviceInOrg),
         sql`NOT EXISTS (SELECT 1 FROM incidents i WHERE i.org_id = ${huntressIncidents.orgId}
           AND i.source_type = 'huntress_incident' AND i.source_ref = ${huntressIncidents.huntressIncidentId})`
       )
@@ -352,6 +373,7 @@ export function buildIncidentFeedQueries(
       detectedAt: sql<Date>`coalesce(${s1Threats.detectedAt}, ${s1Threats.createdAt})`.as('detectedAt'),
       trackedIncidentId: sql<string | null>`null::text`.as('trackedIncidentId'),
       details: sql<unknown>`${s1Threats.details}`.as('details'),
+      integrationId: sql<string | null>`${s1Threats.integrationId}`.as('integrationId'),
     })
     .from(s1Threats)
     .where(
@@ -382,6 +404,7 @@ export function buildIncidentFeedQueries(
       detectedAt: sql<Date>`coalesce(${edrDetections.detectedAt}, ${edrDetections.createdAt})`.as('detectedAt'),
       trackedIncidentId: sql<string | null>`null::text`.as('trackedIncidentId'),
       details: sql<unknown>`null::jsonb`.as('details'),
+      integrationId: sql<string | null>`null::uuid`.as('integrationId'),
     })
     .from(edrDetections)
     .where(
@@ -441,10 +464,9 @@ export function buildIncidentFeedQueries(
     // same vendor could therefore still tie — which needs identical rank AND
     // identical detectedAt AND a colliding vendor incident id, so it is a
     // remote corner rather than the everyday transaction-timestamp tie this
-    // fixes. Making it airtight means adding `integration_id` as a fourth
-    // aliased column to all three legs; not worth the surface today, but that
-    // is the fix if it ever bites.
-    .orderBy(asc(sub.rank), desc(sub.detectedAt), asc(sub.source), asc(sub.sourceId))
+    // fixes. Every leg now carries `integrationId` (#12726; null outside the
+    // Huntress and S1 legs), so it closes that corner as the last tiebreaker.
+    .orderBy(asc(sub.rank), desc(sub.detectedAt), asc(sub.source), asc(sub.sourceId), asc(sub.integrationId))
     .limit(params.limit)
     .offset(params.offset);
 
@@ -459,6 +481,21 @@ export async function buildIncidentFeed(
   if (!built) return { rows: [], total: 0 };
 
   const [countRows, rows] = await Promise.all([built.countQuery, built.rowsQuery]);
+
+  // Which integrations behind this page's Huntress/S1 findings are still
+  // connected. The lookup answers only for ids on the rows just read.
+  const integrationIdsOf = (leg: 'huntress' | 's1') =>
+    rows.filter((r) => r.source === leg && r.integrationId).map((r) => r.integrationId as string);
+  const active = await activeIntegrationIdsByVendor({
+    huntress: integrationIdsOf('huntress'),
+    sentinelone: integrationIdsOf('s1'),
+  });
+  const integrationDisconnected = (source: IncidentFeedSource, integrationId: string | null): boolean => {
+    if (!integrationId) return false;
+    if (source === 'huntress') return !active.huntress.has(integrationId);
+    if (source === 's1') return !active.sentinelone.has(integrationId);
+    return false;
+  };
 
   return {
     rows: rows.map((r) => {
@@ -476,6 +513,7 @@ export async function buildIncidentFeed(
         trackedIncidentId: r.trackedIncidentId,
         // EDR-framework rows carry no vendor deep link in W02 (details is NULL).
         linkOut: source === 'breeze' || isEdrProviderKey(source) ? null : resolveFindingLinkOut(r.details),
+        integrationDisconnected: integrationDisconnected(source, r.integrationId as string | null),
       };
     }),
     total: Number(countRows[0]?.count ?? 0),

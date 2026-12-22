@@ -15,8 +15,12 @@ export type BackupCredentialField = {
   autoComplete?: "off";
 };
 
+import type { FeatureKey } from "@breeze/shared";
+
 export type BackupProviderForm = {
   provider: "cove" | "dropsuite" | "axcient";
+  /** Feature maturity key when this provider is Beta; absent for GA providers. */
+  maturityFeature?: FeatureKey;
   labelKey: string;
   namePlaceholderKey: string;
   inventory: "endpoint" | "saas";
@@ -50,6 +54,7 @@ const COVE_FORM: BackupProviderForm = {
 
 const DROPSUITE_FORM: BackupProviderForm = {
   provider: "dropsuite",
+  maturityFeature: "backup_provider_dropsuite",
   labelKey: "backupProviders.dropsuite",
   namePlaceholderKey: "backupProviders.namePlaceholderDropsuite",
   inventory: "saas",
@@ -65,6 +70,7 @@ const DROPSUITE_FORM: BackupProviderForm = {
 
 const AXCIENT_FORM: BackupProviderForm = {
   provider: "axcient",
+  maturityFeature: "backup_provider_axcient",
   labelKey: "backupProviders.axcient",
   namePlaceholderKey: "backupProviders.namePlaceholderAxcient",
   inventory: "endpoint",

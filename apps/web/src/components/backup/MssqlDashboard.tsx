@@ -17,7 +17,7 @@ import {
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
-import AlphaBadge from '../shared/AlphaBadge';
+import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -314,7 +314,7 @@ export default function MssqlDashboard() {
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="SQL Server backup is in early access. Discovery and backup chains are functional, but recovery workflows still require direct API or operator handling." />
+      <MaturityBadge feature="backup_mssql" variant="banner" disclaimer={"SQL Server backup is in early access. Discovery and backup chains are functional, but recovery workflows still require direct API or operator handling."} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-foreground">{t('mssqlDashboard.sqlServerBackup')}</h2>

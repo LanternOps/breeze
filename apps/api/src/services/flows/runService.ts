@@ -21,8 +21,8 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   coerceFlowInputs,
-  flowDocumentV1Schema,
-  type FlowDocumentV1,
+  flowDocumentSchema,
+  type FlowDocument,
   type FlowManualRunRequest,
   type FlowRunDetailDto,
   type FlowRunStatus,
@@ -413,7 +413,7 @@ export async function createFlowRun(
         .limit(1);
       if (!publication) return { created: false, reason: 'not_enabled' };
       // Validated at enable; one that no longer parses is refused, never run on guessed limits.
-      const doc = flowDocumentV1Schema.safeParse(publication.definition);
+      const doc = flowDocumentSchema.safeParse(publication.definition);
       if (!doc.success) return { created: false, reason: 'not_enabled' };
 
       const existing = await findDedupedRun(flow.id, i.orgId, i.dedupeKey);
@@ -583,7 +583,7 @@ export async function authorizeRunTriggerer(
   auth: AuthContext,
   orgId: string,
   orgPartnerId: string,
-  doc: FlowDocumentV1,
+  doc: FlowDocument,
   pins: FlowStepPin[],
 ): Promise<AuthorizeRunTriggererResult> {
   if (!auth.user?.id) return { ok: false, error: 'org_forbidden' };
@@ -616,7 +616,8 @@ export function parsePins(raw: unknown): FlowStepPin[] | null {
  *     as the key's creator (`auth.user.id`, buildAuthFromApiKey), like every
  *     other user-RBAC gate.
  *  2. the flow is visible in the CALLER's context and enabled; its LIVE
- *     publication is a manual flow;
+ *     publication is a manual flow, or a v2 document (Run now is available
+ *     whatever its triggers);
  *  3. the run org: an org flow's own org; a partner-wide flow needs
  *     `orgId`, reachable by the caller and under the flow's partner;
  *  4. the triggerer's own permissions in the run org exist, reach it, and —
@@ -673,11 +674,12 @@ export async function startManualRun(
       .limit(1),
     'flows.runService.livePublication',
   );
-  const parsedDoc = publication ? flowDocumentV1Schema.safeParse(publication.definition) : null;
+  const parsedDoc = publication ? flowDocumentSchema.safeParse(publication.definition) : null;
   const pins = publication ? parsePins(publication.stepPins) : null;
   if (!parsedDoc?.success || !pins) return { ok: false, error: 'not_enabled' };
   const doc = parsedDoc.data;
-  if (doc.trigger.type !== 'manual') return { ok: false, error: 'not_manual' };
+  // A v1 flow runs on demand only when that is its trigger; a v2 flow always can (#13824, spec §4.B.2).
+  if (doc.version === 1 && doc.trigger.type !== 'manual') return { ok: false, error: 'not_manual' };
 
   let orgId: string;
   if (flow.orgId) {
@@ -1016,7 +1018,7 @@ export async function getFlowRun(
     bodiesPrunedAt: iso(run.bodiesPrunedAt),
     aiTokensUsed: run.aiTokensUsed,
     parentAgentRunId: run.parentAgentRunId ?? null,
-    definition: (pub?.definition ?? null) as FlowDocumentV1,
+    definition: (pub?.definition ?? null) as FlowDocument,
     steps: steps.map((s) => {
       const summary = toStepSummaryDto(s, pruned);
       return capped ? { ...summary, output: capFlowRunToolOutput((s as { output?: unknown }).output) } : summary;

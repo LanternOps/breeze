@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
  * Portal registration W10 (#11387, plan D5), spec §6 invariants 9 and 10:
  * `portal_users.browser_access` has no column default, and W10 dropped the W2
  * BEFORE INSERT fill trigger (`portal_users_browser_access_fill`) that derived
- * it for writers that omitted it (2027-01-28-220000-portal-users-drop-entra-
+ * it for writers that omitted it (2027-02-28-120000-portal-users-drop-entra-
  * columns.sql). An omitted value is a NOT NULL error. That is the intended loud
  * failure: browser access is never granted by default.
  *

@@ -1,8 +1,9 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AiChatMessages from './AiChatMessages';
+import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 // The streamed-content children are irrelevant to scroll-anchoring behavior.
 vi.mock('react-markdown', () => ({
@@ -298,6 +299,30 @@ describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
     expect(approvalDialog.props.at(-1)!.ticketContext).toEqual(ticketContext);
   });
 
+  it('forwards the removal device list to the approval card (#14795)', () => {
+    approvalDialog.props.length = 0;
+    const deviceList = {
+      orgName: 'Acme Dental', total: 1, notViewable: 0, notFound: 0,
+      devices: [{ id: 'd1', displayName: null, hostname: 'fd-01' }],
+    };
+
+    render(
+      <AiChatMessages
+        {...baseProps}
+        messages={[{ id: '1', role: 'user', content: 'remove Zoom' }] as never}
+        pendingApproval={{
+          executionId: 'e1',
+          toolName: 'manage_software_inventory',
+          input: { action: 'remove', softwareName: 'Zoom', deviceIds: ['d1'] },
+          description: 'Manage software inventory: remove',
+          deviceList,
+        }}
+      />,
+    );
+
+    expect(approvalDialog.props.at(-1)!.deviceList).toEqual(deviceList);
+  });
+
   it('remounts the approval card for each new execution so decide state cannot leak', () => {
     // pendingApproval is REPLACED in place by every approval_required event.
     // Without key={executionId} React reconciles the same instance and the
@@ -467,6 +492,30 @@ describe('script proposal link after a run (#7918)', () => {
       { id: 'r1', role: 'tool_result', content: '', toolName: 'propose_script', toolUseId: 't1', toolOutput: { proposalId: PROPOSAL, status: 'reviewed' } },
     ] as never);
     expect(getByTestId('ai-script-proposal-link').getAttribute('href')).toBe(`/approvals#proposal-${PROPOSAL}`);
+  });
+
+  // #12476: on /approvals the router's fragment-only shortcut pushStates
+  // without hashchange, so ApprovalsInbox kept the old proposal on screen.
+  it('fires hashchange when clicked while already on /approvals', async () => {
+    const OTHER = '11111111-2222-4333-8444-555555555555';
+    window.history.pushState({}, '', `/approvals#proposal-${OTHER}`);
+    const standIn = installAstroClientRouterStandIn();
+    const onHashChange = vi.fn();
+    window.addEventListener('hashchange', onHashChange);
+    try {
+      const { getByTestId } = renderWithMessages([
+        { id: 'u1', role: 'tool_use', content: '', toolName: 'propose_script', toolUseId: 't1', toolInput: {} },
+        { id: 'r1', role: 'tool_result', content: '', toolName: 'propose_script', toolUseId: 't1', toolOutput: { proposalId: PROPOSAL, status: 'reviewed' } },
+      ] as never);
+      fireEvent.click(getByTestId('ai-script-proposal-link'));
+      expect(window.location.hash).toBe(`#proposal-${PROPOSAL}`);
+      // jsdom dispatches hashchange asynchronously.
+      await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
+      standIn.uninstall();
+      window.history.pushState({}, '', '/');
+    }
   });
 
   it('renders no link for a library run_script { scriptId }', () => {

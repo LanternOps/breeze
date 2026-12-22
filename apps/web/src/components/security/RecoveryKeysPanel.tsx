@@ -14,6 +14,10 @@ import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "@/stores/auth";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
+import {
+  suppressSecondFactorStepUpToast,
+  useSecondFactorStepUp,
+} from "../shared/useSecondFactorStepUp";
 import AccessDenied from "../shared/AccessDenied";
 type KeyMeta = {
   id: string;
@@ -120,25 +124,35 @@ export default function RecoveryKeysPanel({
     fetchKeys();
     return () => abortRef.current?.abort();
   }, [fetchKeys]);
+  const secondFactor = useSecondFactorStepUp();
   const revealKey = async (keyId: string) => {
     setBusyKeyId(keyId);
     try {
-      const key = await runAction<string>({
-        request: () =>
-          fetchWithAuth(
-            `/security/encryption/devices/${deviceId}/recovery-keys/${keyId}/reveal`,
-            { method: "POST" },
-          ),
-        errorFallback: t("securityRecoveryKeysPanel.failedToRevealRecoveryKey"),
-        parseSuccess: (body) =>
-          (
-            body as {
-              data: {
-                recoveryKey: string;
-              };
-            }
-          ).data.recoveryKey,
-      });
+      // The server may ask for a second factor; the prompt mints a grant for
+      // this key and the reveal is resubmitted with it.
+      const outcome = await secondFactor.run((secondFactorGrant) =>
+        runAction<string>({
+          request: () =>
+            fetchWithAuth(
+              `/security/encryption/devices/${deviceId}/recovery-keys/${keyId}/reveal`,
+              secondFactorGrant
+                ? { method: "POST", body: JSON.stringify({ secondFactorGrant }) }
+                : { method: "POST" },
+            ),
+          errorFallback: t("securityRecoveryKeysPanel.failedToRevealRecoveryKey"),
+          suppressErrorToast: suppressSecondFactorStepUpToast,
+          parseSuccess: (body) =>
+            (
+              body as {
+                data: {
+                  recoveryKey: string;
+                };
+              }
+            ).data.recoveryKey,
+        }),
+      );
+      if (!outcome.confirmed) return;
+      const key = outcome.value;
       setRevealed((prev) => ({ ...prev, [keyId]: key }));
       fetchKeys(); // refresh access history with this reveal
     } catch (err) {
@@ -266,6 +280,8 @@ export default function RecoveryKeysPanel({
           )}
         </div>
       </div>
+
+      {secondFactor.prompt}
 
       {(data?.keys.length ?? 0) === 0 ? (
         <p

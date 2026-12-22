@@ -23,7 +23,11 @@ import {
   _resetAuthCookieWarnStateForTests,
   type PendingMfaRecord,
   genericAuthError,
+  resolveSessionTokenContextForRefresh,
+  SessionTenantAxisError,
+  writeAuthAudit,
 } from './helpers';
+import * as auditService from '../../services/auditService';
 import type { AuthorizedUserSession } from '../../services/userSession';
 import type { RequestLike } from '../../services/auditEvents';
 import type { Context } from 'hono';
@@ -44,6 +48,26 @@ function makeContext(headers: Record<string, string | undefined>, remoteAddress?
       : {}),
   } as RequestLike;
 }
+
+describe('partner step-up audit attribution', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['success', 'failure'] as const)('preserves the partner axis for a %s event without a callback auth context', result => {
+    const audit = vi.spyOn(auditService, 'createAuditLogAsync').mockResolvedValue(undefined);
+    writeAuthAudit(makeContext({ 'user-agent': 'test-browser' }), {
+      userId: '11111111-1111-4111-8111-111111111111',
+      partnerId: '22222222-2222-4222-8222-222222222222',
+      action: result === 'success' ? 'auth.mfa.stepup.granted' : 'auth.mfa.stepup.failed',
+      result,
+      details: { providerId: '33333333-3333-4333-8333-333333333333', method: 'idp_step_up' },
+    });
+    expect(audit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      actorType: 'user', actorId: '11111111-1111-4111-8111-111111111111',
+      partnerId: '22222222-2222-4222-8222-222222222222', result,
+      details: expect.objectContaining({ providerId: '33333333-3333-4333-8333-333333333333', method: 'idp_step_up' }),
+    }));
+  });
+});
 
 function makeCsrfContext(
   headers: Record<string, string>,
@@ -994,5 +1018,21 @@ describe('genericAuthError', () => {
 
   it('exposes no discriminator field beyond error and code', () => {
     expect(Object.keys(genericAuthError()).sort()).toEqual(['code', 'error']);
+  });
+});
+
+describe('resolveSessionTokenContextForRefresh — refuses claims that name no tenant on their axis', () => {
+  // Every case below is refused before any database read, so a token whose
+  // claims do not name the tenant for their own scope can never fall through
+  // to a user-wide membership lookup.
+  it.each([
+    ['partner scope with no partnerId', { scope: 'partner', orgId: 'org-1', partnerId: null }],
+    ['partner scope with an empty partnerId', { scope: 'partner', orgId: null, partnerId: '' }],
+    ['organization scope with no orgId', { scope: 'organization', orgId: null, partnerId: 'partner-1' }],
+    ['organization scope with a non-string orgId', { scope: 'organization', orgId: 42, partnerId: null }],
+    ['an absent scope', { scope: undefined, orgId: 'org-1', partnerId: 'partner-1' }],
+    ['an unknown scope', { scope: 'tenant', orgId: 'org-1', partnerId: 'partner-1' }],
+  ])('%s', async (_label, minted) => {
+    await expect(resolveSessionTokenContextForRefresh('user-1', minted)).rejects.toBeInstanceOf(SessionTenantAxisError);
   });
 });

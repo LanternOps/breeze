@@ -748,3 +748,36 @@ describe('ProxyTunnelPage host mode — review follow-ups', () => {
     expect(screen.queryByText('[object Object]')).toBeNull();
   });
 });
+
+describe('ProxyTunnelPage reconnect tunnel creation and slots', () => {
+  const failedTunnel = () => makeResponse({ status: 'failed', error: 'x', idleSeconds: 1, ...sessionFieldsPayload });
+  const run = async (createAnswers: Response[]) => {
+    const creates = [...createAnswers];
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (url === '/tunnels' && opts?.method === 'POST') return creates.shift()!;
+      if (/^\/i\/[a-z0-9-]+\/api\/v1\/tunnels$/.test(url)) return creates.shift()!;
+      if (url === `/tunnels/${TUNNEL_ID}`) return failedTunnel();
+      return makeResponse({});
+    });
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" assetId={ASSET_ID} />);
+    await screen.findByTestId('proxy-session-expired-overlay');
+    screen.getByRole('button', { name: /^reconnect$/i }).click();
+    await waitFor(() => expect(navigations).toHaveLength(1));
+    return fetchMock.mock.calls.filter(([u]) => /\/tunnels$/.test(u as string));
+  };
+
+  it('with a slot URL, repeats the create once under that prefix', async () => {
+    const other = new Response(
+      JSON.stringify({ error: 'x', code: 'AGENT_ON_OTHER_SLOT', retryable: true, slotUrl: '/i/api-2' }),
+      { status: 409, headers: { 'Content-Type': 'application/json' } },
+    );
+    const creates = await run([other, new Response(JSON.stringify({ id: NEW_TUNNEL_ID }), { status: 201 })]);
+    expect(creates.map(([u]) => u)).toEqual(['/tunnels', '/i/api-2/api/v1/tunnels']);
+    expect(creates[1]![1]).toBe(creates[0]![1]);
+  });
+
+  it('without one, issues exactly one create at the same url', async () => {
+    const creates = await run([makeResponse({ id: NEW_TUNNEL_ID })]);
+    expect(creates.map(([u]) => u)).toEqual(['/tunnels']);
+  });
+});

@@ -37,7 +37,9 @@ jobs:
         # `actions` scans the workflow files themselves for script injection
         # (untrusted `${{ github.event.* }}` in `run:`) and unpinned/excessive
         # permissions. It is cheap and this repo has a dozen inline scripts.
-        language: [javascript-typescript, go, actions]
+        # `rust` covers the Tauri crates (apps/helper/src-tauri,
+        # apps/viewer/src-tauri). CodeQL extracts Rust without a build step.
+        language: [javascript-typescript, go, actions, rust]
 
     steps:
       - name: Checkout
@@ -49,7 +51,7 @@ jobs:
         if: matrix.language == 'go'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
 
       # Restore-only: the seed on main saves the Go cache (#10762).

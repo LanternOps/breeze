@@ -11,6 +11,7 @@ export interface S1Threat {
   integrationId: string;
   deviceId: string | null;
   deviceName: string | null;
+  deviceDisplayName?: string | null;
   threatName: string | null;
   classification: string | null;
   severity: string | null;
@@ -22,6 +23,8 @@ export interface S1Threat {
   resolvedAt: string | null;
   updatedAt: string;
   details: unknown;
+  /** True when the row was synced from an integration that is no longer connected. */
+  integrationDisconnected?: boolean;
 }
 
 export interface HuntressIncident {
@@ -30,6 +33,7 @@ export interface HuntressIncident {
   integrationId: string;
   deviceId: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
   huntressIncidentId: string;
   severity: string | null;
   category: string | null;
@@ -42,6 +46,8 @@ export interface HuntressIncident {
   details: unknown;
   createdAt: string;
   updatedAt: string;
+  /** True when the row was synced from an integration that is no longer connected. */
+  integrationDisconnected?: boolean;
 }
 
 export interface S1ThreatFilters {
@@ -105,7 +111,24 @@ export async function fetchHuntressIncidents(
   return { rows: body.data as HuntressIncident[], total: Number(body?.total ?? body.data.length) };
 }
 
-export async function isolateDevice(orgId: string, deviceId: string, isolate: boolean): Promise<void> {
+/**
+ * Whether this device is covered by its org's ACTIVE SentinelOne integration
+ * (#12789). The legacy isolate buttons target SentinelOne only, so they render
+ * only when this is true; any error reads as false (fail closed).
+ */
+export async function fetchS1DeviceActive(orgId: string, deviceId: string): Promise<boolean> {
+  const res = await fetchWithAuth(`/s1/device-status?${toParams({ orgId, deviceId })}`);
+  throwIfNotOk(res);
+  const body = await res.json();
+  return body?.data?.active === true;
+}
+
+export async function isolateDevice(
+  orgId: string,
+  deviceId: string,
+  isolate: boolean,
+  messages?: { success: string; error: string },
+): Promise<void> {
   await runAction({
     request: () =>
       fetchWithAuth('/s1/isolate', {
@@ -113,8 +136,10 @@ export async function isolateDevice(orgId: string, deviceId: string, isolate: bo
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, deviceIds: [deviceId], isolate }),
       }),
-    errorFallback: isolate ? 'Failed to isolate device' : 'Failed to remove isolation',
-    successMessage: isolate ? 'Device isolated' : 'Isolation removed',
+    errorFallback: messages?.error ?? (isolate ? 'Failed to isolate device' : 'Failed to remove isolation'),
+    // SentinelOne accepting the request is not the device being isolated
+    // (it may be offline): say "requested", never "isolated" (#12789).
+    successMessage: messages?.success ?? (isolate ? 'Isolation requested' : 'Isolation removal requested'),
   });
 }
 

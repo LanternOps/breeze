@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
-import { db } from '../db';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { assertInTransaction, db } from '../db';
 import type { Tx } from './autopay/types';
 import { invoices } from '../db/schema';
 import { encryptSecret, decryptSecret } from './secretCrypto';
@@ -8,6 +8,7 @@ import { columnAad, encryptedColumnRegistry } from './encryptedColumnRegistry';
 import { portalBase } from './portalUrl';
 import { captureException } from './sentry';
 import { revokeBillingLinkTokens } from './autopay/linkTokens';
+import { assertInvoiceSessionsRevoked } from './stripeSessionRevocation';
 
 /**
  * The durable public invoice link — the customer's no-login view-and-pay URL
@@ -184,8 +185,26 @@ export async function getOrMintInvoiceLink(row: LinkColumns, executor: Tx = db):
 /**
  * Unconditionally replace the link — the MSP's "Reset link" action. Every
  * previously issued url dies the moment the hash is overwritten.
+ *
+ * Call it inside the caller's transaction, after the invoice's open Checkout
+ * sessions were asked to end (requestInvoiceSessionRevocation), and never while
+ * that transaction already holds the invoice row: the revocation request takes
+ * the row lock on its own connection.
+ *
+ * Takes the invoice row FOR UPDATE before checking that every open session has
+ * ended, and keeps it through the replacement. A pay request publishes its
+ * session under the same row lock (checkCheckoutPublicationInTx), so it either
+ * committed first and the check sees its session (503, retry), or it waits and
+ * then sees this reset and ends its own session. Without the lock a session
+ * published between the check and the replacement would outlive the reset.
+ * Lock order: invoice row, then reads of its session mappings, then the
+ * automatic-payment link tokens — the same invoice-first order every other
+ * writer of these rows uses.
  */
 export async function resetInvoiceLink(row: Pick<LinkColumns, 'id' | 'dueDate'>): Promise<InvoiceLinkResult> {
+  assertInTransaction('resetInvoiceLink');
+  await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, row.id)).limit(1).for('update');
+  await assertInvoiceSessionsRevoked(row.id, db);
   const token = mintToken();
   const expiresAt = computeExpiry(row.dueDate);
   const updated = await db.update(invoices)
@@ -193,6 +212,12 @@ export async function resetInvoiceLink(row: Pick<LinkColumns, 'id' | 'dueDate'>)
       publicLinkTokenHash: hashInvoiceLinkToken(token),
       publicLinkTokenCt: encryptSecret(token, { aad: columnAad(CT_SPEC!, row.id) }),
       publicLinkExpiresAt: expiresAt,
+      // The database clock, the same clock that stamps a Checkout mapping's
+      // created_at, so the settle-return comparison never mixes host clocks.
+      // clock_timestamp(), not now(): the reset's transaction opens before
+      // the session revocation it waits on, and a session opened in that gap
+      // must still count as opened before the reset.
+      publicLinkResetAt: sql`clock_timestamp()`,
       updatedAt: new Date(),
     })
     .where(eq(invoices.id, row.id))

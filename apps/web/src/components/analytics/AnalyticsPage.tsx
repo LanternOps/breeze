@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import MaturityBadge from '@/components/shared/MaturityBadge';
 import {
   Activity,
   AlertTriangle,
@@ -16,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import ChartWidget from './ChartWidget';
 import GaugeWidget from './GaugeWidget';
 import QueryBuilder, { type QueryResult } from './QueryBuilder';
-import CapacityForecast, { type ForecastPoint } from './CapacityForecast';
+import StorageRunway from './StorageRunway';
 import SLAComplianceCard, { type SlaExclusions } from './SLAComplianceCard';
 import SLAEmptyState from './SLAEmptyState';
 import Sparkline from '../dashboard/Sparkline';
@@ -77,11 +78,6 @@ type ComplianceStats = {
   hasChecks?: boolean;
   totalPolicies?: number;
   enabledPolicies?: number;
-};
-
-type CapacityState = {
-  currentValue: number;
-  data: ForecastPoint[];
 };
 
 type SlaSummary = {
@@ -305,33 +301,6 @@ const normalizeComplianceStats = (raw: unknown): ComplianceStats => {
   };
 };
 
-const normalizeCapacity = (raw: unknown): CapacityState => {
-  const record = getRecord(raw);
-  const data = Array.isArray(record.predictions)
-    ? record.predictions
-    : Array.isArray(record.data)
-      ? record.data
-      : Array.isArray(record.series)
-        ? record.series
-        : [];
-
-  const forecast = Array.isArray(data)
-    ? data.map((entry, index) => {
-      const item = getRecord(entry);
-      const label = item.timestamp ?? item.label ?? item.period ?? item.date;
-      const timestamp = label ? String(label) : String(index + 1);
-      const value = pickNumber(item.value, item.forecast, item.utilization, item.actual);
-      const trend = pickOptionalNumber(item.trend, item.projected, item.predicted);
-      return { timestamp, value, trend };
-    })
-    : [];
-
-  return {
-    currentValue: pickNumber(record.currentValue, record.current, record.utilization, forecast[0]?.value),
-    data: forecast
-  };
-};
-
 /**
  * Null when the payload carries no compliance figure at all (e.g. no SLA
  * definitions exist yet) — rendering that as 0% would read as a breach.
@@ -527,7 +496,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [alertRows, setAlertRows] = useState<AlertRow[]>([]);
   const [alertsAvailable, setAlertsAvailable] = useState(false);
   const [complianceStats, setComplianceStats] = useState<ComplianceStats>({ complianceRate: 0 });
-  const [capacityForecast, setCapacityForecast] = useState<CapacityState>({ currentValue: 0, data: [] });
+  // Bumped by the Refresh and Retry buttons so the Storage runway list reloads
+  // with the page; it does not follow the date range (it is not a range read).
+  const [runwayRefreshToken, setRunwayRefreshToken] = useState(0);
   const [slaSummary, setSlaSummary] = useState<SlaSummary | null>(null);
   // The SLA listing loaded and holds no definition (#9940) — distinct from a
   // load failure, which the error banner reports instead.
@@ -728,15 +699,6 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           } catch (err) {
             errors.push('compliance');
             setComplianceStats({ complianceRate: 0 });
-          }
-        })(),
-        (async () => {
-          try {
-            const capacityData = await fetchJson(withQuery('/analytics/capacity'));
-            setCapacityForecast(normalizeCapacity(capacityData));
-          } catch (err) {
-            errors.push('capacity');
-            setCapacityForecast({ currentValue: 0, data: [] });
           }
         })(),
         (async () => {
@@ -1086,19 +1048,21 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     <SLAEmptyState onCreated={() => void fetchAnalyticsData()} />
   ) : null;
 
-  const capacityCard = (
-    <CapacityForecast
-      title={t('analytics.analyticsPage.widgets.capacity.title')}
-      currentValue={capacityForecast.currentValue}
-      data={capacityForecast.data}
-    />
-  );
+  const refreshAll = () => {
+    setRunwayRefreshToken((n) => n + 1);
+    void fetchAnalyticsData();
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('analytics.analyticsPage.title')}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {t('analytics.analyticsPage.title')}{' '}
+            <span className="ml-2 align-middle">
+              <MaturityBadge feature="analytics" />
+            </span>
+          </h1>
           <p className="text-sm text-muted-foreground">{t('analytics.analyticsPage.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -1121,7 +1085,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           </FilterSelect>
           <button
             type="button"
-            onClick={fetchAnalyticsData}
+            onClick={refreshAll}
             className="inline-flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm transition-colors hover:bg-muted"
             disabled={loading}
           >
@@ -1198,7 +1162,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           <p className="text-sm text-destructive">{error}</p>
           <button
             type="button"
-            onClick={fetchAnalyticsData}
+            onClick={refreshAll}
             className="mt-2 inline-flex items-center gap-1 text-sm text-primary hover:underline"
           >
             <RefreshCw className="h-3 w-3" />
@@ -1304,7 +1268,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
-              <div className="lg:col-span-2">{capacityCard}</div>
+              <div className="lg:col-span-3">
+                <StorageRunway refreshToken={runwayRefreshToken} />
+              </div>
               {complianceCard}
               {showPerformance && <div className="lg:col-span-2">{performanceCard}</div>}
               {osCard}

@@ -11,6 +11,7 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './backupHealth';
 export * from './backupActiveJob';
@@ -19,6 +20,7 @@ export * from './aiModelRegistry';
 export * from './aiModelQuality';
 export * from './hourBlock';
 export * from './remoteSessionEndReason';
+export * from './deviceGroupExecution';
 
 // ============================================
 // Multi-Tenancy Types
@@ -461,6 +463,20 @@ export type ExecutionStatus = typeof EXECUTION_STATUSES[number];
 
 export const CANCEL_STATES = ['requested', 'confirmed', 'unconfirmed', 'failed'] as const;
 export type CancelState = typeof CANCEL_STATES[number];
+
+/**
+ * #13159 — a run that was cancelled while it was still `pending`/`queued`
+ * never reached the device: nothing started, nothing ran, so it has no
+ * duration and no exit data. `cancelPrevStatus` is the status the row held
+ * when the stop was requested (`script_executions.cancel_prev_status`); a run
+ * stopped while `running` keeps the "stopped on the device" wording.
+ */
+export function isCancelledBeforeDelivery(
+  status: ExecutionStatus | string | null | undefined,
+  cancelPrevStatus: ExecutionStatus | string | null | undefined,
+): boolean {
+  return status === 'cancelled' && (cancelPrevStatus === 'pending' || cancelPrevStatus === 'queued');
+}
 // 'automation' is read-only provenance: only the automation runtime mints it
 // (#3162), never an API caller — the execute-script request schema deliberately
 // still accepts only the first four.
@@ -502,6 +518,7 @@ export interface ScriptExecution {
   createdAt: Date;
   cancelRequestedAt?: string | null;
   cancelState?: CancelState | null;
+  cancelPrevStatus?: ExecutionStatus | null;
   cancelledBy?: string | null;
   cancelCommandId?: string | null;
 }
@@ -512,8 +529,10 @@ export interface ScriptExecution {
 
 export type AutomationTriggerType = 'schedule' | 'event' | 'webhook' | 'manual';
 export type AutomationOnFailure = 'stop' | 'continue' | 'notify';
+// `skipped` (#9900 A1a): a slot that deliberately did not run; the reason is
+// an AUTOMATION_RUN_SKIP_REASONS value.
 export const AUTOMATION_RUN_STATUSES = [
-  'running', 'completed', 'failed', 'partial', 'cancelled',
+  'running', 'completed', 'failed', 'partial', 'cancelled', 'skipped',
 ] as const;
 export type AutomationRunStatus = typeof AUTOMATION_RUN_STATUSES[number];
 export type PolicyEnforcement = 'monitor' | 'warn' | 'enforce';
@@ -670,6 +689,8 @@ export interface InheritableSecuritySettings {
   complexity?: 'standard' | 'strict' | 'passphrase';
   expirationDays?: number;
   requireMfa?: boolean;
+  /** Partner-only opt-in for fresh IdP proof of sensitive device moves. */
+  allowIdpStepUp?: boolean;
   allowedMethods?: { totp?: boolean; sms?: boolean };
   sessionTimeout?: number;
   maxSessions?: number;
@@ -755,6 +776,8 @@ export interface InheritableDefaultSettings {
 
 export interface InheritableBrandingSettings {
   logoUrl?: string;
+  /** Partner-wide PNG data URL shown in the Assist tray. Send null to clear it. */
+  trayIconUrl?: string | null;
   primaryColor?: string;
   secondaryColor?: string;
   theme?: 'light' | 'dark' | 'system';
@@ -830,6 +853,10 @@ export interface PartnerSettings {
     email?: string;
     phone?: string;
     website?: string;
+    /** Shown to a person on their device; blank uses `phone`. Max 50. */
+    supportPhone?: string;
+    /** Shown to a person on their device; blank uses `email`. Max 255. */
+    supportEmail?: string;
   };
   address?: {
     street1?: string;
@@ -899,6 +926,7 @@ export * from './snmp';
 // ============================================
 
 export * from './discovery';
+export * from './discoveryNetworkGate';
 
 // ============================================
 // Filter System Types
@@ -929,8 +957,13 @@ export * from './devicePatchApproval';
 export * from './deviceFunction';
 export * from './sendingDomains';
 export * from './ticketTriage';
+export * from './ticketWork';
+export * from './ticketReply';
+export * from './ticketLinkProvenance';
+export * from './contactOrigin';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
+export * from './aiAgentImpactHelpdesk';
 
 // ============================================
 // Billing Enum SSOT
@@ -1056,7 +1089,44 @@ export * from './restorePoint';
 // Wisp memory blocks (#9906 W03)
 export * from './wispMemory';
 export * from './wispConcerns';
+export * from './wispAutonomy';
+export * from './wispTrust';
 export * from './wispActivity';
 export * from './wispTimeline';
 export * from './wispCheckIns';
 export * from './wisp';
+
+// Configuration policy applies-to summary (#12306 W01a)
+export * from './configPolicyAppliesTo';
+
+// Disk space over time: volume history and forecast (#13090 W09)
+export * from './volumeHistory';
+
+// Network printer fleet and usage responses (#13085 W02)
+export * from './networkPrinters';
+export * from './deviceList';
+export * from './deviceListManagementPosture';
+export * from './deviceListSecurityStatus';
+
+// Device groups on the dashboard (#13139 W1)
+export * from './dashboardGroups';
+
+// Site record Overview counts (#14514 W08)
+export * from './siteSummary';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
+
+// Multi-select bulk actions (#7947)
+export type {
+  BulkItemOutcome,
+  BulkItemsResult,
+  SoftwareTitleKey,
+  SoftwareTitleBulkAction,
+  SoftwareTitleBulkCode,
+  ScriptBulkCode,
+  FlowBulkCode,
+  MonitorBulkCode,
+  BackupJobBulkCode,
+  SoftwareTitleSkipReason,
+} from './bulkActions';

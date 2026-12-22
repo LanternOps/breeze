@@ -8,6 +8,7 @@ const { permissionGate, mfaGate, permsState } = vi.hoisted(() => ({
   permsState: { permissions: undefined as { allowedSiteIds?: string[] } | undefined }
 }));
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../db', () => ({
   runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   runOutsideDbContext: vi.fn((fn) => fn()),
@@ -44,7 +45,7 @@ vi.mock('../db/schema', () => ({
     createdBy: 'createdBy'
   },
   dnsPolicies: {},
-  dnsProviderEnum: { enumValues: ['umbrella', 'cloudflare', 'pihole', 'adguard_home'] },
+  dnsProviderEnum: { enumValues: ['umbrella', 'cloudflare', 'dnsfilter', 'pihole', 'adguard_home'] },
   dnsSecurityEvents: {},
   dnsThreatCategoryEnum: { enumValues: ['malware', 'phishing'] }
 }));
@@ -120,7 +121,15 @@ vi.mock('../services/dnsSecurityEventsPage', async (importOriginal) => ({
   listDnsSecurityEventsPage: vi.fn()
 }));
 
+// The removal record's SQL is evaluated against real Postgres in
+// dnsPolicyPendingRemovals.integration.test.ts; here only that the edit writes
+// it, in the same UPDATE as the domains, is under test.
+vi.mock('../services/dnsPolicyPendingRemovals', () => ({
+  pendingRemovalsAfterEdit: vi.fn((input: unknown) => ({ pendingRemovalsAfterEdit: input }))
+}));
+
 import { db, runAfterDbContextCommit } from '../db';
+import { pendingRemovalsAfterEdit } from '../services/dnsPolicyPendingRemovals';
 import { authMiddleware } from '../middleware/auth';
 import { enqueueDnsIntegrationDelete } from '../jobs/dnsSecurityRetention';
 import { scheduleDnsEventSync } from '../jobs/dnsSyncJob';
@@ -281,6 +290,43 @@ describe('dns security routes', () => {
     });
 
     expect(res.status).toBe(400);
+  });
+
+  // #12699 — DNSFilter takes a numeric organization id and a policy id; its
+  // API has no account ids or list ids.
+  describe('POST /integrations (DNSFilter config, #12699)', () => {
+    const create = (config: Record<string, unknown>) => app.request('/dns-security/integrations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'dnsfilter', name: 'DNSFilter', apiKey: 'dnsf-key', config })
+    });
+
+    it.each([
+      [{ organizationId: 'org-abc' }, /organizationId.*whole number/],
+      [{ policyId: '7a' }, /policyId.*whole number/],
+      [{ accountId: '1001' }, /organizationId/],
+      [{ blocklistId: 'bl-1' }, /policyId/],
+      [{ allowlistId: 'al-1' }, /policyId/]
+    ])('rejects DNSFilter config %j', async (config, message) => {
+      const res = await create(config);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toMatch(message);
+    });
+
+    it('accepts a numeric organizationId and policyId', async () => {
+      const res = await create({ organizationId: '1001', policyId: '7' });
+      // The insert is not mocked here; anything other than 400 passed validation.
+      expect(res.status).not.toBe(400);
+    });
+
+    it('refuses policyId on another provider', async () => {
+      const res = await app.request('/dns-security/integrations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'cloudflare', name: 'CF', apiKey: 'k', config: { accountId: 'acct-1', policyId: '7' } })
+      });
+      expect(res.status).toBe(400);
+    });
   });
 
   it('accepts pihole apiEndpoint on RFC1918 (legitimate on-prem)', async () => {
@@ -854,6 +900,42 @@ describe('dns security routes', () => {
     });
   });
 
+  // ──────────────── A domain edit records the dropped domains ────────────────
+  describe('PATCH /policies/:id/domains — the removal record', () => {
+    const POLICY_ID = '44444444-4444-4444-4444-444444444444';
+
+    it('writes the dropped domains into the removal record in the same update as the domains', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: POLICY_ID,
+              orgId: '11111111-1111-1111-1111-111111111111',
+              name: 'Block list',
+              domains: [{ domain: 'a.example' }, { domain: 'b.example' }]
+            }])
+          })
+        })
+      } as any);
+      const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+      vi.mocked(db.update).mockReturnValue({ set } as any);
+
+      const res = await app.request(`/dns-security/policies/${POLICY_ID}/domains`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ remove: ['A.example'], add: [{ domain: 'c.example' }] })
+      });
+
+      expect(res.status).toBe(200);
+      expect(pendingRemovalsAfterEdit).toHaveBeenCalledWith({ removed: ['a.example'], added: ['c.example'] });
+      expect(db.update).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledTimes(1);
+      const written = set.mock.calls[0]![0];
+      expect(written.domains.map((d: { domain: string }) => d.domain)).toEqual(['b.example', 'c.example']);
+      expect(written.pendingRemovals).toBe(vi.mocked(pendingRemovalsAfterEdit).mock.results[0]!.value);
+    });
+  });
+
   // ──────────────── Org-wide policy writes refuse a site ceiling ────────────────
   // A DNS allow/block policy applies to the whole organization (it has no site
   // axis), so a caller restricted to specific sites — or a device-bound run —
@@ -1274,6 +1356,110 @@ describe('dns security routes', () => {
         const res = await patch({ retentionDays: value });
         expect(res.status).toBe(400);
         expect(db.update).not.toHaveBeenCalled();
+      });
+
+      // #12507 — Pi-hole API version is editable after create (and only for Pi-hole).
+      it('changes piholeVersion on a Pi-hole integration, keeping the rest of the config', async () => {
+        mockIntegrationLookup({ ...activeRow, provider: 'pihole', config: { apiEndpoint: 'http://pihole.local' } });
+        const set = mockUpdate();
+
+        const res = await patch({ piholeVersion: 'v6' });
+
+        expect(res.status).toBe(200);
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({
+          config: { apiEndpoint: 'http://pihole.local', piholeVersion: 'v6' }
+        }));
+        expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          action: 'dns.integration.update',
+          details: { piholeVersion: { from: 'v5', to: 'v6' } }
+        }));
+      });
+
+      it('refuses piholeVersion on a non-Pi-hole integration', async () => {
+        mockIntegrationLookup({ ...activeRow, provider: 'umbrella' });
+        const res = await patch({ piholeVersion: 'v6' });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: expect.stringMatching(/Pi-hole/) });
+        expect(db.update).not.toHaveBeenCalled();
+      });
+
+      it('reverts v6 to v5 and combines with retentionDays', async () => {
+        mockIntegrationLookup({ ...activeRow, provider: 'pihole', config: { apiEndpoint: 'http://pihole.local', piholeVersion: 'v6' } });
+        const set = mockUpdate();
+
+        const res = await patch({ piholeVersion: 'v5', retentionDays: 30 });
+
+        expect(res.status).toBe(200);
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({
+          config: { apiEndpoint: 'http://pihole.local', piholeVersion: 'v5', retentionDays: 30 }
+        }));
+        expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+          details: expect.objectContaining({ piholeVersion: { from: 'v6', to: 'v5' } })
+        }));
+      });
+
+      it('rejects an unknown piholeVersion', async () => {
+        const res = await patch({ piholeVersion: 'v7' });
+        expect(res.status).toBe(400);
+      });
+
+      // #12699 — DNSFilter's organization id and policy id are editable after
+      // create, so an integration saved by the first version can be repaired
+      // in place (re-creating it would drop its policies and history).
+      describe('DNSFilter organizationId / policyId (#12699)', () => {
+        const dnsfilterRow = { ...activeRow, provider: 'dnsfilter', config: { retentionDays: 30 } };
+
+        it('sets policyId, keeping the rest of the config', async () => {
+          mockIntegrationLookup(dnsfilterRow);
+          const set = mockUpdate();
+
+          const res = await patch({ policyId: '7' });
+
+          expect(res.status).toBe(200);
+          expect(set).toHaveBeenCalledWith(expect.objectContaining({ config: { retentionDays: 30, policyId: '7' } }));
+          expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+            action: 'dns.integration.update',
+            details: { policyId: { from: null, to: '7' } }
+          }));
+        });
+
+        it('sets organizationId and drops the legacy accountId it replaces', async () => {
+          mockIntegrationLookup({ ...dnsfilterRow, config: { accountId: 'acct-abc', blocklistId: 'bl-1' } });
+          const set = mockUpdate();
+
+          const res = await patch({ organizationId: '1001' });
+
+          expect(res.status).toBe(200);
+          // blocklistId is left as it was: nothing reads it, and it is not ours to delete.
+          expect(set).toHaveBeenCalledWith(expect.objectContaining({ config: { organizationId: '1001', blocklistId: 'bl-1' } }));
+          expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+            details: { organizationId: { from: 'acct-abc', to: '1001' } }
+          }));
+        });
+
+        it('null clears organizationId and the legacy accountId, and clears policyId', async () => {
+          mockIntegrationLookup({ ...dnsfilterRow, config: { accountId: '55', policyId: '7' } });
+          const set = mockUpdate();
+
+          const res = await patch({ organizationId: null, policyId: null });
+
+          expect(res.status).toBe(200);
+          expect(set).toHaveBeenCalledWith(expect.objectContaining({ config: {} }));
+        });
+
+        it.each([{ policyId: '7a' }, { organizationId: '-1' }, { policyId: 7 }])('rejects %j', async (body) => {
+          const res = await patch(body);
+          expect(res.status).toBe(400);
+          expect(db.update).not.toHaveBeenCalled();
+        });
+
+        it.each([{ policyId: '7' }, { organizationId: '1001' }])('refuses %j on a non-DNSFilter integration', async (body) => {
+          mockIntegrationLookup({ ...activeRow, provider: 'umbrella' });
+          const res = await patch(body);
+          expect(res.status).toBe(400);
+          expect(await res.json()).toMatchObject({ error: expect.stringMatching(/DNSFilter/) });
+          expect(db.update).not.toHaveBeenCalled();
+        });
       });
 
       it('rejects keys other than retentionDays', async () => {

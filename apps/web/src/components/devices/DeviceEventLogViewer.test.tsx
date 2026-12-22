@@ -198,3 +198,20 @@ describe('DeviceEventLogViewer — ai.command. rows (#5022 W02)', () => {
     expect(screen.getByTestId('event-initiated-by-ai')).toBeInTheDocument();
   });
 });
+
+describe('DeviceEventLogViewer pagination (#14187)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('gives the previous and next page buttons accessible names', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      jsonResponse({
+        data: Array.from({ length: 50 }, (_, i) => activity(`e${i}`)),
+        pagination: { page: 1, limit: 50, total: 100, totalIsLowerBound: false },
+      }),
+    );
+    render(<DeviceEventLogViewer deviceId="dev-1" />);
+    await screen.findByTestId('event-log-total');
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeInTheDocument();
+  });
+});

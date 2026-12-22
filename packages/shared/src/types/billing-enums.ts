@@ -7,6 +7,11 @@
  */
 export const INVOICE_STATUSES = [
   'draft', 'sent', 'partially_paid', 'overdue', 'paid', 'void',
+  // #3792: terminal — every payment on the invoice was refunded. Never payable
+  // again; re-billing is a new invoice. Appended last
+  // (2027-02-10-100500-invoice-status-refunded.sql). DB triggers refuse any
+  // transition out of it and any payment against it.
+  'refunded',
 ] as const;
 
 export const PAYMENT_METHODS = [

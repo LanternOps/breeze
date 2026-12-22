@@ -25,6 +25,25 @@ import (
 // the server asked this route to wait. Callers treat it as a failed send.
 var ErrDeferred = errors.New("deferred by server Retry-After")
 
+// errParkedDeferral is what a gated sender returns instead of ErrDeferred when
+// the route was skipped because the device is parked (#8318 D-1a). It
+// matches ErrDeferred (errors.Is), so every caller treats it the same way,
+// but its text names the real cause for the callers that log it.
+var errParkedDeferral error = parkedDeferral{}
+
+type parkedDeferral struct{}
+
+func (parkedDeferral) Error() string        { return "not sent: the device is parked awaiting assignment" }
+func (parkedDeferral) Is(target error) bool { return target == ErrDeferred }
+
+// deferredErr is the error a gated sender returns after loopReady refused.
+func (h *Heartbeat) deferredErr() error {
+	if h.isParked() {
+		return errParkedDeferral
+	}
+	return ErrDeferred
+}
+
 // loopDeferral is the per-route not-before store. The zero value is ready to
 // use. Keys are origin + method + route template (see loopKey), so a promoted
 // backup server starts clean.
@@ -116,7 +135,14 @@ func (h *Heartbeat) agentRouteURL(route string) string {
 }
 
 // loopReady reports whether a periodic sender may call method+url now.
+//
+// #8318 D-1a: while the device is parked, a route the server refuses for a
+// parked device is never ready (parked_mode.go). Silent: entering the parked
+// state logged once.
 func (h *Heartbeat) loopReady(method, rawURL string) bool {
+	if h.parkedRefuses(rawURL) {
+		return false
+	}
 	key := loopKey(method, rawURL)
 	ok, until := h.loopDefer.Ready(key)
 	if !ok {
@@ -125,6 +151,16 @@ func (h *Heartbeat) loopReady(method, rawURL string) bool {
 			"remaining", time.Until(until).Round(time.Second))
 	}
 	return ok
+}
+
+// loopRefusalReason names why loopReady just refused a route, for callers
+// that log or return the reason: the parked state (#8318 D-1a) or a server
+// Retry-After.
+func (h *Heartbeat) loopRefusalReason() string {
+	if h.isParked() {
+		return "the device is parked awaiting assignment"
+	}
+	return "deferred by the server's Retry-After"
 }
 
 // noteLoopAnswer records a RetryAt from a failed request, if it carried one.

@@ -44,6 +44,10 @@ export const legacyReportConfigSchema = z.looseObject({
   filters: z.object({
     siteIds: z.array(z.string().guid()).optional(),
     deviceIds: z.array(z.string().guid()).optional(),
+    // Device group scope (#13138), capped at the script-run target cap. Only a
+    // type with `deviceGroupScope` accepts a non-empty list
+    // (routes/reports/schemas.ts refuses it on every other type).
+    groupIds: z.array(z.string().guid()).max(100).optional(),
     osTypes: z.array(z.enum(['windows', 'macos', 'linux'])).optional(),
     status: z.array(z.string()).optional(),
     severity: z.array(z.string()).optional()

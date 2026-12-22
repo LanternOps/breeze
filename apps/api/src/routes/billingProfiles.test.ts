@@ -1,7 +1,7 @@
 // apps/api/src/routes/billingProfiles.test.ts
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef, permsRef, permissionCalls, mfaRef } = vi.hoisted(() => ({
+const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef, permsRef, permissionCalls, mfaRef, throwDenials } = vi.hoisted(() => ({
   listWorkTypes: vi.fn(), createWorkType: vi.fn(), updateWorkType: vi.fn(), archiveWorkType: vi.fn(),
   authRef: { current: { scope: 'partner', partnerId: '11111111-1111-4111-8111-111111111111', partnerOrgAccess: 'all' } as { scope: string; partnerId: string | null; partnerOrgAccess?: 'all' | 'selected' | 'none' | null } | null },
   permsRef: { current: { permissions: [{ resource: 'billing_profiles', action: 'read' }, { resource: 'billing_profiles', action: 'write' }] } },
@@ -9,6 +9,9 @@ const { listWorkTypes, createWorkType, updateWorkType, archiveWorkType, authRef,
   // factories run when billingProfiles.ts is imported), in registration order.
   permissionCalls: [] as Array<{ resource: string; action: string }>,
   mfaRef: { current: true },
+  // The real requirePermission THROWS HTTPException(403); this mock returns a
+  // 403 Response unless throwDenials is set, so both denial shapes are covered.
+  throwDenials: { current: false as false | 'http403' | 'error' },
 }));
 
 const profileMocks = vi.hoisted(() => ({
@@ -52,7 +55,14 @@ vi.mock('../middleware/auth', async () => ({
       (p: { resource: string; action: string }) =>
         (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*'),
     );
-    if (!granted) return c.json({ error: 'Forbidden', requires: { resource, action } }, 403);
+    if (!granted) {
+      if (throwDenials.current === 'error') throw new Error('permission lookup failed');
+      if (throwDenials.current === 'http403') {
+        const { HTTPException } = await import('hono/http-exception');
+        throw new HTTPException(403, { message: 'Permission denied' });
+      }
+      return c.json({ error: 'Forbidden', requires: { resource, action } }, 403);
+    }
     permissionCalls.push({ resource, action });
     c.set('permissions', permsRef.current);
     await next();
@@ -70,6 +80,8 @@ beforeEach(() => {
   [listWorkTypes, createWorkType, updateWorkType, archiveWorkType].forEach((mock) => mock.mockReset());
   authRef.current = { scope: 'partner', partnerId: '11111111-1111-4111-8111-111111111111', partnerOrgAccess: 'all' };
   mfaRef.current = true;
+  throwDenials.current = false;
+  permsRef.current = { permissions: [{ resource: 'billing_profiles', action: 'read' }, { resource: 'billing_profiles', action: 'write' }] };
 });
 
 // Work types are partner-wide config (epic #2135): a partner user whose org
@@ -158,6 +170,100 @@ describe('GET /work-types', () => {
     listWorkTypes.mockResolvedValue([]);
     await billingProfilesRoutes.request('/work-types?includeInactive=true');
     expect(listWorkTypes).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { includeInactive: true });
+  });
+});
+
+// #13584: the ticket time-entry picker calls this route. A technician role that
+// logs time holds time_entries:write but not billing_profiles:read, and must
+// still be able to pick a work type, without seeing anything billing-shaped.
+describe('GET /work-types for a time-logging role (#13584)', () => {
+  const fullRow = {
+    id: '33333333-3333-4333-8333-333333333333', partnerId: '11111111-1111-4111-8111-111111111111',
+    name: 'Remote', sortOrder: 2, isActive: true, isAfterHours: true,
+    createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-02T00:00:00.000Z',
+  };
+
+  it('returns id and name only, active only, for time_entries:write without billing_profiles:read', async () => {
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const res = await billingProfilesRoutes.request('/work-types?includeInactive=true');
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ workTypes: [{ id: fullRow.id, name: 'Remote' }] });
+    expect(Object.keys(body.workTypes[0]).sort()).toEqual(['id', 'name']);
+    // Archived labels are not part of the narrow read, whatever the query says.
+    expect(listWorkTypes).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { includeInactive: false });
+  });
+
+  it('keeps the full rows for a billing_profiles:read caller, including one who also logs time', async () => {
+    for (const permissions of [
+      [{ resource: 'billing_profiles', action: 'read' }],
+      [{ resource: 'billing_profiles', action: 'read' }, { resource: 'time_entries', action: 'write' }],
+    ]) {
+      permsRef.current = { permissions };
+      listWorkTypes.mockReset();
+      listWorkTypes.mockResolvedValue([fullRow]);
+      const res = await billingProfilesRoutes.request('/work-types?includeInactive=true');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ workTypes: [fullRow] });
+      expect(listWorkTypes).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { includeInactive: true });
+    }
+  });
+
+  it.each([
+    ['no permissions at all', []],
+    ['time_entries:read only', [{ resource: 'time_entries', action: 'read' }]],
+    ['tickets:read and tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }]],
+  ])('403s a role with %s', async (_label, permissions) => {
+    permsRef.current = { permissions };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const res = await billingProfilesRoutes.request('/work-types');
+    expect(res.status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
+  });
+
+  it('handles the real middleware\'s thrown 403: falls through to time_entries:write, and denies with neither', async () => {
+    throwDenials.current = 'http403';
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const ok = await billingProfilesRoutes.request('/work-types');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ workTypes: [{ id: fullRow.id, name: 'Remote' }] });
+
+    listWorkTypes.mockClear();
+    permsRef.current = { permissions: [{ resource: 'tickets', action: 'write' }] };
+    const denied = await billingProfilesRoutes.request('/work-types');
+    expect(denied.status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a failed permission lookup as a denial to fall through', async () => {
+    throwDenials.current = 'error';
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    listWorkTypes.mockResolvedValue([fullRow]);
+    const res = await billingProfilesRoutes.request('/work-types');
+    expect(res.status).toBe(500);
+    expect(listWorkTypes).not.toHaveBeenCalled();
+  });
+
+  it('time_entries:write opens no other billing-profile read', async () => {
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    profileMocks.listProfiles.mockResolvedValue([]);
+    profileMocks.listAiModelChoices.mockResolvedValue([]);
+    for (const path of ['/', '/ai-model-choices']) {
+      expect((await billingProfilesRoutes.request(path)).status).toBe(403);
+    }
+    expect(profileMocks.listProfiles).not.toHaveBeenCalled();
+    expect(profileMocks.listAiModelChoices).not.toHaveBeenCalled();
+  });
+
+  it('still refuses organization scope and a missing partner for a time-logging role', async () => {
+    permsRef.current = { permissions: [{ resource: 'time_entries', action: 'write' }] };
+    authRef.current!.scope = 'organization';
+    expect((await billingProfilesRoutes.request('/work-types')).status).toBe(403);
+    authRef.current = { scope: 'partner', partnerId: null, partnerOrgAccess: 'all' };
+    expect((await billingProfilesRoutes.request('/work-types')).status).toBe(403);
+    expect(listWorkTypes).not.toHaveBeenCalled();
   });
 });
 

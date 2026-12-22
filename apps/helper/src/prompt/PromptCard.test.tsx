@@ -176,7 +176,7 @@ describe('PromptCard', () => {
         nowMs={NOW}
         onAction={vi.fn()}
         onHide={vi.fn()}
-        identity={{ partnerName: 'Example IT Services', primaryColor: '#1F5FAD', logo: null }}
+        identity={{ partnerName: 'Example IT Services', primaryColor: '#1F5FAD', logo: null, support: null }}
         logoUrl="blob:assist/1"
       />,
     );

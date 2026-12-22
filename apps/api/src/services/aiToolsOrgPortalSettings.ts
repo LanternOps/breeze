@@ -28,6 +28,7 @@ import { applyOrgPortalSettings, findPortalSettingsOrg, getOrgPortalSettings, ty
 import { auditToolWrite, bounded, deviceBoundDenied, json, jsonError, notFound, thrown } from './aiToolsSecurityPolicyShared';
 import { agentRefusal, isAgentPrincipal } from './aiToolsTicketOpsShared';
 import { orgAdminInputSchema, partnerScopeDenied } from './aiToolsOrgAdminShared';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 
 type Action = (typeof ORG_PORTAL_SETTINGS_ACTIONS)[number];
 
@@ -61,6 +62,8 @@ async function write(auth: AuthContext, action: 'update' | 'set_sensitive_access
   if ('error' in parsed) return parsed.error;
   const org = await findPortalSettingsOrg(auth, orgId);
   if (!org) return notFound('Organization');
+  const managedRefusal = await managedOrgRefusal(org.id);
+  if (managedRefusal) return jsonError(managedRefusal.error, managedRefusal.code);
 
   const changedFields = Object.keys(parsed.body);
   const result = await applyOrgPortalSettings(org.id, parsed.body, auth.user.id, {

@@ -123,7 +123,7 @@ func (w *watcher) run() {
 			w.mgr.mu.Unlock()
 			return
 		}
-		if errors.Is(err, ErrNotInstalled) || errors.Is(err, errWebView2Outdated) || errors.Is(err, errCrashLoop) {
+		if errors.Is(err, ErrNotInstalled) || errors.Is(err, errWebView2Outdated) || errors.Is(err, errCrashLoop) || errors.Is(err, errNoDesktopSession) {
 			// #6872: not a crash. The failure counted above is dropped,
 			// watcherGaveUp is left alone, and Apply starts a
 			// fresh watcher once the server-offered install lands (or, for a

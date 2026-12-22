@@ -24,7 +24,9 @@ route:
   receiver: 'default'
 
   # Group alerts by these labels
-  group_by: ['alertname', 'severity', 'job']
+  # `region` (#11732): the database storage alerts aggregate by region and
+  # carry no `job`, so without it both regions would share one notification.
+  group_by: ['alertname', 'severity', 'job', 'region']
 
   # Wait this long to buffer alerts of the same group before sending notification
   group_wait: 30s
@@ -37,6 +39,14 @@ route:
 
   # Child routes for specific alert handling
   routes:
+    # Always-firing heartbeat; first so nothing else can swallow it
+    - match:
+        alertname: Watchdog
+      receiver: 'watchdog'
+      group_wait: 0s
+      group_interval: 5m
+      repeat_interval: 5m
+
     # Critical alerts get sent immediately
     - match:
         severity: critical
@@ -63,6 +73,24 @@ inhibit_rules:
       severity: 'warning'
     equal: ['alertname', 'job']
 
+  # #11732: the critical tier of a pair with distinct names suppresses its
+  # warning tier for the same region / volume.
+  - source_match:
+      alertname: 'BreezeDbStorageCritical'
+    target_match:
+      alertname: 'BreezeDbStorageHigh'
+    equal: ['region']
+  - source_match:
+      alertname: 'BreezeDbStorageFullImminent'
+    target_match:
+      alertname: 'BreezeDbStorageFullSoon'
+    equal: ['region']
+  - source_match:
+      alertname: 'DiskSpaceCritical'
+    target_match:
+      alertname: 'DiskSpaceLow'
+    equal: ['instance', 'mountpoint']
+
   # If API is down, suppress individual endpoint alerts
   - source_match:
       alertname: 'APIServiceDown'
@@ -72,18 +100,24 @@ inhibit_rules:
 
 # Receiver configurations
 receivers:
-  # Default receiver - logs to console in development
+  # NO NOTIFICATION IS DELIVERED until you configure at least one integration
+  # below (email, Slack, PagerDuty, or a webhook to a service you run). The
+  # stock config used to post to http://api:3001/webhooks/alerts, a path the API
+  # does not serve (#13320), so alerts fired and nothing was sent. These
+  # receivers are intentionally empty (valid, but silent). Alerts still show in
+  # the Alertmanager UI. See docs: Monitoring > Alerts > Configure a receiver.
+  #
+  # Each integration block below is a commented example; uncomment one and fill
+  # in your own values (placeholders only, never commit real secrets).
   - name: 'default'
-    webhook_configs:
-      - url: 'http://api:3001/webhooks/alerts'
-        send_resolved: true
 
   # Critical alerts - multiple notification channels
   - name: 'critical-alerts'
-    webhook_configs:
-      - url: 'http://api:3001/webhooks/alerts'
-        send_resolved: true
-    # Uncomment and configure for production:
+    # Example generic webhook (any HTTPS endpoint you operate):
+    # webhook_configs:
+    #   - url: 'https://alerts.example.com/alertmanager'
+    #     send_resolved: true
+    # Uncomment and configure for production (this receiver has none by default):
     # slack_configs:
     #   - api_url: 'https://hooks.slack.com/services/XXX/YYY/ZZZ'
     #     channel: '#alerts-critical'
@@ -103,11 +137,17 @@ receivers:
     #   - to: 'oncall@breeze.local'
     #     send_resolved: true
 
+  # Dead-man's switch: the always-firing Watchdog alert (monitoring/rules/
+  # breeze-rules.yml) lands here. Point it at a heartbeat service that alarms
+  # when the heartbeat STOPS, or use it to confirm delivery works end to end.
+  # Empty by default, so nothing is sent.
+  - name: 'watchdog'
+    # webhook_configs:
+    #   - url: 'https://heartbeat.example.com/ping/your-check-id'
+    #     send_resolved: false
+
   # Warning alerts
   - name: 'warning-alerts'
-    webhook_configs:
-      - url: 'http://api:3001/webhooks/alerts'
-        send_resolved: true
     # slack_configs:
     #   - api_url: 'https://hooks.slack.com/services/XXX/YYY/ZZZ'
     #     channel: '#alerts-warning'
@@ -115,9 +155,6 @@ receivers:
 
   # Infrastructure alerts
   - name: 'infrastructure-alerts'
-    webhook_configs:
-      - url: 'http://api:3001/webhooks/alerts'
-        send_resolved: true
     # slack_configs:
     #   - api_url: 'https://hooks.slack.com/services/XXX/YYY/ZZZ'
     #     channel: '#infrastructure'

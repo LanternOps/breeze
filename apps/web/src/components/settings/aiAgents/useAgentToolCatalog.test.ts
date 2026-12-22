@@ -2,8 +2,11 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../flows/api', () => ({ listFlows: vi.fn().mockResolvedValue({ flows: [], total: 0 }) }));
 
 import { fetchWithAuth } from '../../../stores/auth';
+import { listFlows } from '../../flows/api';
+import { entriesToSelection } from './capabilityModel';
 import { useAgentToolCatalog } from './useAgentToolCatalog';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -30,6 +33,28 @@ const CEILING = { toolAllowlist: ['manage_services'], supervisedActionKeys: [], 
 describe('useAgentToolCatalog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  // #13208: the runtime starts a flow only when it is allowlisted AND Tier 1
+  // (agentFlowTools.ts), so a Tier-1 flow must be tickable and a higher-tier one not offered.
+  it('offers Tier-1 manual flows as selectable operations and leaves out flows an agent cannot start', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ data: CATALOG })));
+    vi.mocked(listFlows).mockResolvedValueOnce({
+      flows: [
+        { slug: 'tier1', triggerType: 'manual', effectiveTier: 1 },
+        { slug: 'tier2', triggerType: 'manual', effectiveTier: 2 },
+        { slug: 'untiered', triggerType: 'manual', effectiveTier: null },
+        { slug: 'scheduled', triggerType: 'schedule', effectiveTier: 1 },
+      ],
+      total: 4,
+    } as unknown as Awaited<ReturnType<typeof listFlows>>);
+
+    const { result } = renderHook(() => useAgentToolCatalog({ kind: 'triage', ownerScope: 'partner' }));
+
+    await waitFor(() => expect(result.current.catalog?.tools.some((t) => t.name.startsWith('flow__'))).toBe(true));
+    const catalog = result.current.catalog!;
+    expect(catalog.tools.filter((t) => t.name.startsWith('flow__')).map((t) => t.name)).toEqual(['flow__tier1']);
+    expect(entriesToSelection(['flow__tier1'], catalog)).toEqual({ selected: new Set(['flow__tier1']), unrecognised: [] });
   });
 
   it('fetches the catalog exactly once and returns it', async () => {

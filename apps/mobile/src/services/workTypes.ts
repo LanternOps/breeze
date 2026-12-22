@@ -1,4 +1,5 @@
 import { coreRequest } from './api';
+import { REFRESH_UNAVAILABLE_CODE } from './refreshVerdict';
 
 /**
  * Work types for the phone's picker (#4628 §7 — mobile gets a picker in the
@@ -41,6 +42,8 @@ export class WorkTypeListMalformedError extends Error {
  * picker just stays hidden and the timer still starts:
  *   - 401/403 — a role without `billing_profiles:read`, or a session ending;
  *   - `session_superseded` — the account changed under the request;
+ *   - `session_refresh_unavailable` — the token refresh got no verdict (the
+ *     server was unreachable or busy) and the session stays (#13507);
  *   - a transport failure — RN fetch rejects with a `TypeError`, a timeout
  *     with `FetchTimeoutError` (a technician in a basement).
  * Everything else is reported — a 5xx, a malformed body, and any error shape
@@ -54,6 +57,7 @@ export function shouldReportWorkTypeLoadFailure(error: unknown): boolean {
   const e = error as { statusCode?: unknown; code?: unknown; name?: unknown };
   if (e.name === 'FetchTimeoutError') return false;
   if (e.code === 'session_superseded') return false;
+  if (e.code === REFRESH_UNAVAILABLE_CODE) return false;
   if (e.statusCode === 401 || e.statusCode === 403) return false;
   return true;
 }

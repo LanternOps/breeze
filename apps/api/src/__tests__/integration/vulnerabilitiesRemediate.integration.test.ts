@@ -322,11 +322,15 @@ async function seedWindowsOsFinding(opts: {
     if (!patch) throw new Error('failed to seed microsoft patch');
     patchIdByTitle[p.title] = patch.id;
 
+    // The device's own classification: the shared row's is not read on
+    // Windows Update rows (services/patchSeverityOverlay.ts).
     await getTestDb().insert(devicePatches).values({
       deviceId,
       orgId: env.organization.id,
       patchId: patch.id,
       status: 'pending',
+      reportedSeverity: 'critical',
+      reportedCategory: p.category ?? 'security',
     });
 
     if (p.approved !== false) {

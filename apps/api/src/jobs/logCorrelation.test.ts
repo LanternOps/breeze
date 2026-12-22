@@ -45,6 +45,7 @@ vi.mock('../db', () => ({
 import {
   enqueueAdHocPatternCorrelationDetection,
   enqueueLogCorrelationDetection,
+  getLogCorrelationDetectionJob,
   processLogCorrelationJob,
   shutdownLogCorrelationWorker,
 } from './logCorrelation';
@@ -119,6 +120,50 @@ describe('log correlation queue helpers', () => {
       type: 'pattern', orgId: 'org-1', pattern: '', isRegex: false,
       queuedAt: new Date().toISOString(), authority,
     })).rejects.toThrow('job is malformed');
+  });
+
+  it('keeps no sample line in the retained job result, and returns them when the job is read', async () => {
+    const detection = {
+      orgId: 'org-1',
+      pattern: 'powershell',
+      firstSeen: new Date('2026-03-31T11:55:00.000Z'),
+      lastSeen: new Date('2026-03-31T11:59:00.000Z'),
+      occurrences: 3,
+      affectedDevices: [
+        { deviceId: 'device-a', hostname: 'host-a', count: 2 },
+        { deviceId: 'device-b', hostname: 'host-b', count: 1 },
+      ],
+      sampleLogs: [
+        { id: 'log-1', deviceId: 'device-a', timestamp: '2026-03-31T11:59:00.000Z', level: 'error', source: 'ps', message: 'powershell -enc retained sample text' },
+      ],
+      timeWindowSeconds: 300,
+      minDevices: 2,
+      minOccurrences: 3,
+    };
+    const sealedAuthority = { ...authority, fingerprint: 'c'.repeat(64) };
+    vi.mocked(revalidateLogReadAuthority).mockResolvedValue({
+      authority: sealedAuthority, allowedDeviceIds: null, allowedSiteIds: null,
+    });
+    vi.mocked(detectPatternCorrelation).mockResolvedValue(detection as never);
+
+    const data = {
+      type: 'pattern' as const, orgId: 'org-1', pattern: 'powershell', isRegex: false,
+      queuedAt: new Date().toISOString(), authority: sealedAuthority,
+    };
+    const retained = await processLogCorrelationJob(data);
+    // What BullMQ keeps in Redis is the JSON of the returned value.
+    const stored = JSON.parse(JSON.stringify(retained));
+    expect(JSON.stringify(stored)).not.toContain('powershell -enc retained sample text');
+    expect(stored).toMatchObject({ mode: 'pattern', detected: true, result: { occurrences: 3, affectedDevices: detection.affectedDevices } });
+
+    getJobMock.mockResolvedValue({
+      id: 'pattern-job-1', name: 'pattern-detect', data, returnvalue: stored,
+      failedReason: undefined, attemptsMade: 1, processedOn: 1, finishedOn: 2,
+      getState: vi.fn().mockResolvedValue('completed'),
+    });
+    const snapshot = await getLogCorrelationDetectionJob('pattern-job-1');
+    expect((snapshot?.result as { result: { sampleLogs: unknown } }).result.sampleLogs).toEqual(detection.sampleLogs);
+    expect(snapshot?.result).not.toHaveProperty('result.sealedSampleLogs');
   });
 
   it('passes the live current-device ceiling to pattern detection', async () => {

@@ -99,6 +99,8 @@ Connect any server that speaks the OpenAI `chat/completions` API with function c
 
 Until a model is verified it has no tool calling and cannot be used for chat, the helper, the script builder, AI agents, or Office chat. If you change a connection's base URL, its models are marked **Re-verify: endpoint changed** and must be verified again. Rotating the API key does not require re-verification.
 
+Breeze limits response length with the `max_tokens` field. If an endpoint refuses `max_tokens` for a model, Breeze retries that request once with `max_completion_tokens` and remembers, per model, which field the endpoint accepts, so later requests (including verification) use it straight away (v0.133.0). What it remembers is kept with the model, so it survives a restart, and Breeze learns it again after the connection's settings change. Endpoints that accept `max_tokens` see no change.
+
 <Aside type="caution">
   These models do not support thinking or effort controls, documents and PDFs in chat, or server tools such as web search. A partner with **Require data residency** switched on cannot use them, because Breeze cannot attest where your endpoint processes data.
 </Aside>
@@ -118,6 +120,7 @@ Until a model is verified it has no tool calling and cannot be used for chat, th
 | **egress_blocked** | The address is not allowed for this deployment: a private address on hosted Breeze, a private address on a self-hosted install without `IS_HOSTED=false`, `http` to a public address, or a loopback/link-local address. Use a public `https` URL, or fix the deployment setting. |
 | **Re-verify: endpoint changed** | The connection's base URL changed after the model was verified. Click **Verify** again. |
 | **Verification record unreadable: verify again** | A verification record is stored for the model, but Breeze cannot read it, for example because it was edited by hand. The model has no tool calling until it is verified again. Click **Verify** again. The API log names the model's offering and the fields that could not be read. |
+| **LM Studio: HTTP 400 "The number of tokens to keep from the initial prompt is greater than the context length"** | LM Studio's `/v1/models` listing states no context window, so **Auto** keeps every tool and the first chat request is larger than the loaded context. Use `/api/v0` as the base URL, for example `http://<host>:1234/api/v0`: that listing includes the loaded context length, and **Auto** picks a profile that fits. Or set **Context window override (tokens)** on the model. |
 
 ## Default model and the offered model list
 

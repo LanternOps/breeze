@@ -2858,3 +2858,54 @@ describe('Xero W05: preflight park, provider refusals, labels', () => {
     });
   });
 });
+
+describe('each payment write door re-reads the connection right before the provider call', () => {
+  const refusals = [
+    ['disconnected', () => new AccountingMappingError('not_connected', 404, 'QuickBooks is not connected for this partner'), 'not_connected'],
+    ['reconnected to another company', () => new AccountingMappingError('not_connected', 404, 'QuickBooks was reconnected to a different company; this sync was stopped'), 'not_connected'],
+    ['needs reconnecting', () => new AccountingMappingError('reauth_required', 409, 'QuickBooks needs to be reconnected'), 'reauth_required'],
+  ] as const;
+
+  const refuseAtRecheck = (error: () => Error) => resolveLiveConnectionMock.mockImplementation(async () => {
+    // Runs after the lease phase committed, with nothing held.
+    expect(ctx.depth).toBe(0);
+    throw error();
+  });
+
+  it.each(refusals)('payment push: no provider call when the connection was %s right before the write', async (_case, error, code) => {
+    refuseAtRecheck(error);
+
+    await expect(pushPaymentToAccounting(MAPPING, PARTNER, runCtx)).rejects.toMatchObject({ code });
+    expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+    expect(createPaymentMock).not.toHaveBeenCalled();
+  });
+
+  it('payment push: writes with the re-read connection when it is still live', async () => {
+    await expect(pushPaymentToAccounting(MAPPING, PARTNER, runCtx)).resolves.toBe('pushed');
+    expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+    expect(createPaymentMock).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh' }), expect.anything());
+  });
+
+  describe('payment delete', () => {
+    beforeEach(() => {
+      currentPayments = [];
+      currentMappings = [invoiceMapRow(), orgMapRow(), paymentMapRow({
+        remoteEntityId: '181/145', remoteSyncToken: '3', pendingOp: 'delete', syncStatus: 'pending',
+      })];
+    });
+
+    it.each(refusals)('no provider call when the connection was %s right before the write', async (_case, error, code) => {
+      refuseAtRecheck(error);
+
+      await expect(deletePaymentInAccounting(MAPPING, PARTNER, runCtx)).rejects.toMatchObject({ code });
+      expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+      expect(deletePaymentMock).not.toHaveBeenCalled();
+    });
+
+    it('writes with the re-read connection when it is still live', async () => {
+      await expect(deletePaymentInAccounting(MAPPING, PARTNER, runCtx)).resolves.toBe('deleted');
+      expect(resolveLiveConnectionMock).toHaveBeenCalledOnce();
+      expect(deletePaymentMock).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh' }), expect.anything());
+    });
+  });
+});

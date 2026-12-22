@@ -436,6 +436,7 @@ export type ApprovalCommentAuthor =
 /** Public `system` feed line (spec §5.6). Emits no ticket.commented event: W04 owns notification. */
 export async function insertApprovalComment(db: Tx, ticketId: string, author: ApprovalCommentAuthor, content: string): Promise<void> {
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     userId: author.kind === 'staff' ? author.userId : null,
     portalUserId: author.kind === 'portal' ? author.portalUserId : null,

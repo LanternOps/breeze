@@ -1,3 +1,5 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { formatNumber } from '@/lib/i18n/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -15,6 +17,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { friendlyFetchError } from '../../lib/utils';
 import { formatBytes } from './backupDashboardHelpers';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
+import { deviceStartBlock } from './deviceAgentConnection';
 import '../../lib/i18n';
 
 type VerificationType = 'integrity' | 'test_restore';
@@ -29,6 +33,7 @@ type Verification = {
   completedAt?: string | null;
   restoreTimeSeconds?: number | null;
   filesVerified: number;
+  filesChecked?: number;
   filesFailed: number;
   sizeBytes?: number | null;
   details?: Record<string, unknown> | null;
@@ -173,7 +178,7 @@ export default function BackupVerificationTab({
     }
   };
 
-  const isOffline = deviceStatus != null && deviceStatus !== 'online';
+  const startBlock = deviceStartBlock(deviceStatus);
 
   if (loading) {
     return (
@@ -251,16 +256,19 @@ export default function BackupVerificationTab({
             <h3 className="text-lg font-semibold">{t('backupVerificationTab.verificationActions')}</h3>
             <p className="text-sm text-muted-foreground">
               {t('backupVerificationTab.runChecksToValidateBackupIntegrityAndRecoverability')} </p>
-            {isOffline && (
+            {startBlock && (
               <p className="mt-2 text-sm text-warning">
-                {t('backupVerificationTab.deviceIsOfflineVerificationRequiresAConnectedAgent')} </p>
+                {startBlock === 'offline'
+                  ? t('backupVerificationTab.deviceIsOfflineVerificationRequiresAConnectedAgent')
+                  : t('backupVerificationTab.verificationStartsOnlyWhenOnline')}
+              </p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => triggerVerification('integrity')}
-              disabled={triggering !== null || isOffline}
+              disabled={triggering !== null || startBlock !== null}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
             >
               {triggering === 'integrity' ? (
@@ -272,7 +280,7 @@ export default function BackupVerificationTab({
             <button
               type="button"
               onClick={() => triggerVerification('test_restore')}
-              disabled={triggering !== null || isOffline}
+              disabled={triggering !== null || startBlock !== null}
               className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
             >
               {triggering === 'test_restore' ? (
@@ -280,7 +288,9 @@ export default function BackupVerificationTab({
               ) : (
                 <Play className="h-4 w-4" />
               )}
-              {t('backupVerificationTab.testRestore')} </button>
+              {t('backupVerificationTab.testRestore')}
+              <MaturityBadge feature="backup_test_restore" />
+            </button>
             <button
               type="button"
               onClick={fetchData}
@@ -349,6 +359,7 @@ export default function BackupVerificationTab({
                             {reason}
                           </p>
                         )}
+                        <BackupErrorDetail detail={v.details?.errorDetail} />
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
                         {formatDateTime(v.startedAt)}
@@ -356,8 +367,12 @@ export default function BackupVerificationTab({
                       <td className="py-2 pr-4">
                         {formatDuration(v.restoreTimeSeconds ?? duration)}
                       </td>
-                      <td className="py-2 pr-4 text-success">{v.filesVerified}</td>
-                      <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
+                      <td className="py-2 pr-4">
+                        {v.status === 'running'
+                          ? t('deviceBackupTab.activeJobs.checked', { done: formatNumber(v.filesChecked ?? v.filesVerified) })
+                          : <span className="text-success">{formatNumber(v.filesVerified)}</span>}
+                      </td>
+                      <td className="py-2 pr-4 text-destructive">{formatNumber(v.filesFailed)}</td>
                       <td className="py-2">{formatBytes(v.sizeBytes, '-')}</td>
                     </tr>
                   );

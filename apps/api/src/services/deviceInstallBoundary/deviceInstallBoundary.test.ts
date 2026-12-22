@@ -64,6 +64,7 @@ describe('device row reset (§5.5 capability columns)', () => {
     expect(capabilityColumns.length).toBeGreaterThan(10);
     const reset = Object.keys(INSTALL_BOUNDARY_RESET_COLUMNS);
     const missing = capabilityColumns.filter((key) => !reset.includes(key));
+    expect(INSTALL_BOUNDARY_RESET_COLUMNS).toHaveProperty('backupManifestProtocolVersion', null);
     expect(missing, 'a new *ProtocolVersion column must join INSTALL_BOUNDARY_RESET_COLUMNS').toEqual([]);
   });
 

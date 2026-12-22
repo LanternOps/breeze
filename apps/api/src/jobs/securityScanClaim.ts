@@ -420,17 +420,22 @@ async function claimInTransaction(data: DispatchScanJobData): Promise<{ outcome:
             deliverWithinMs: Math.max(SWEEP_MIN_DELIVER_WITHIN_MS, new Date(sweep.expiresAt).getTime() - Date.now()),
           },
         }
-      : callerInitiated && locked.queueExpiresAt
+      : locked.queueExpiresAt
         ? {
             // #10057 gap 2 (review): a claimed scan is `running` and holds a
             // cap slot while its command waits for an offline device. A Scan
             // now may hold it only until its queue expiry, not the 7-day
             // standard window, so offline clicks cannot wedge the org cap.
+            // A scheduled scan gets half of what is left of its queue life:
+            // its expiry is the next daily occurrence, so a window running to
+            // the expiry would free the slot only when every scan still
+            // waiting for it expires too, and the next tick would still count
+            // the device as busy.
             offlinePolicy: {
               kind: 'queue' as const,
               deliverWithinMs: Math.max(
                 SWEEP_MIN_DELIVER_WITHIN_MS,
-                new Date(locked.queueExpiresAt).getTime() - Date.now(),
+                (new Date(locked.queueExpiresAt).getTime() - Date.now()) / (callerInitiated ? 1 : 2),
               ),
             },
           }
@@ -442,7 +447,10 @@ async function claimInTransaction(data: DispatchScanJobData): Promise<{ outcome:
     deferDelivery: true,
   });
   if (!dispatched.ok) {
-    console.warn(`[securityScanClaim] scan ${scan.id} dispatch refused for device ${scan.deviceId}: ${dispatched.code}`);
+    // A tenant that is not active is an expected refusal: the scan row records
+    // it, and the log line stays at debug.
+    const log = dispatched.code === 'tenant_inactive' ? console.debug : console.warn;
+    log(`[securityScanClaim] scan ${scan.id} dispatch refused for device ${scan.deviceId}: ${dispatched.code}`);
     await db
       .update(securityScans)
       .set({

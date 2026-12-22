@@ -159,6 +159,45 @@ describe('LoginPage org-level SSO discovery (#3229)', () => {
       }
     });
 
+    // #13084 moved the bootstrap request into lib/authBinding.ts for the
+    // password form, invite and email-verification paths (which send no
+    // Referer and never block). The SSO request must stay exactly what it was:
+    // it blocks on failure, so any header-level change is a sign-in risk.
+    it('sends the SSO bootstrap request exactly as before (no referrerPolicy, no signal)', async () => {
+      vi.mocked(discoverOrgSso).mockResolvedValue(AUTHENTIK);
+
+      let bootstrapInit: RequestInit | undefined;
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/config')) {
+          return new Response(JSON.stringify({ cfAccessLogin: { enabled: false } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.endsWith('/api/v1/auth/browser-binding/bootstrap')) bootstrapInit = init;
+        return new Response(null, { status: 204 });
+      });
+      const realLocation = window.location;
+      const assign = vi.fn();
+      Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, assign } });
+
+      try {
+        render(<LoginPage next="/devices" />);
+        await enterEmail('tech@acme.example');
+        fireEvent.click(await screen.findByTestId('org-sso-button'));
+
+        await waitFor(() => expect(assign).toHaveBeenCalled());
+        expect(bootstrapInit).toStrictEqual({
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+        });
+      } finally {
+        Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+      }
+    });
+
     // Enter in the email field must start the SSO flow, not run the password
     // validator against a field that is no longer rendered.
     it('starts the SSO flow on implicit form submission', async () => {

@@ -568,6 +568,10 @@
       "everythingElse": "Todo lo demás",
       "everythingElseHint": "Captura toda alerta con la que ninguna fila superior coincida. Vacía sus canales para «solo bandeja de entrada».",
       "inboxOnly": "Solo bandeja de entrada",
+      "deletedChannel": "Canal eliminado",
+      "noLiveChannels": "Sin canales existentes",
+      "noChannels": "Sin canales",
+      "noChannelsHint": "Omitida: las alertas que coinciden pasan a la siguiente regla",
       "partnerRowHint": "Pertenece a tu partner; solo lectura aquí.",
       "customizeForOrg": "Personalizar para esta organización",
       "matchAll": "Todas las alertas",
@@ -795,9 +799,9 @@
     "syntaxForDynamicValues": "sintaxis para valores dinámicos:",
     "leaveBlankToUseDefaults": ". Déjelo en blanco para usar los valores predeterminados.",
     "alertTriggeredTemplate": "Plantilla activada por alerta",
-    "alertValueValueIsValueThresholdValue": "Alerta: {{deviceName}} - {{metric}} es {{actualValue}} (umbral: {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Alerta: {{alertName}} en {{deviceName}} ({{severity}}): {{message}}",
     "alertResolvedTemplate": "Plantilla de alerta resuelta",
-    "resolvedValueValueHasReturnedToNormal": "Resuelto: {{deviceName}} - {{metric}} ha vuelto a la normalidad",
+    "resolvedValueValueHasReturnedToNormal": "Resuelto: {{alertName}} en {{deviceName}}",
     "cancel": "Cancelar",
     "saveChannel": "Guardar canal",
     "channelTypeOption": {
@@ -835,6 +839,8 @@
       "userKeyTooLong": "La clave de usuario debe tener 30 caracteres o menos",
       "tokenTooLong": "El token debe tener 30 caracteres o menos",
       "deviceNameTooLong": "El nombre del dispositivo debe tener 25 caracteres o menos",
+      "emailRequired": "Se requiere al menos un destinatario de correo electrónico",
+      "allEmailFormat": "Todos los destinatarios de correo electrónico deben ser direcciones válidas (por ejemplo, nombre@example.com).",
       "phoneRequired": "Se requiere al menos un número de teléfono",
       "phoneFormat": "El número de teléfono debe estar en formato E.164 (por ejemplo, +1234567890).",
       "allPhoneFormat": "Todos los números de teléfono SMS deben usar el formato E.164 (por ejemplo, +1234567890).",
@@ -953,6 +959,11 @@
     "editNotificationChannel": "Editar canal de notificación",
     "createChannel": "Crear canal",
     "deleteChannelConfirm": "¿Eliminar el canal “{{name}}”? Las alertas que se envían solo a este canal dejarán de entregarse.",
+    "deleteEmptiesRoutingRules_one": "Deja {{count}} regla de enrutamiento sin canales: {{names}}",
+    "deleteEmptiesRoutingRules_other": "Deja {{count}} reglas de enrutamiento sin canales: {{names}}",
+    "deleteReducesRoutingRules_one": "También se quita de {{count}} regla de enrutamiento: {{names}}",
+    "deleteReducesRoutingRules_other": "También se quita de {{count}} reglas de enrutamiento: {{names}}",
+    "deleteRoutingImpactFailed": "No se pudo comprobar qué reglas de enrutamiento usan este canal. Eliminarlo puede dejar algunas reglas sin canales.",
     "deleting": "Eliminando",
     "editRoutingRule": "Editar regla de enrutamiento",
     "newRoutingRule": "Nueva regla de enrutamiento",
@@ -988,5 +999,13 @@
     "label": "Elemento afectado",
     "backupWorkload": "Carga de respaldo",
     "topologySite": "Sitio de topología"
+  },
+  "alertResolution": {
+    "automatically": "Automáticamente",
+    "reason": {
+      "condition_cleared": "La condición se resolvió.",
+      "source_retired": "El monitor ya no aplica a este dispositivo.",
+      "expired": "La alerta expiró."
+    }
   }
 }

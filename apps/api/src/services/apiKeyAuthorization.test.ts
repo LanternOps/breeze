@@ -15,15 +15,24 @@ vi.mock('./permissions', async (importOriginal) => {
 vi.mock('../db', () => ({
   db: { select: vi.fn() },
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
 }));
 
 vi.mock('../db/schema', () => ({
   servicePrincipals: { id: 'id', status: 'status', scopes: 'scopes' },
+  users: { id: 'id', status: 'status' },
+  organizations: { id: 'id', partnerId: 'partnerId' },
 }));
 
-import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from './apiKeyAuthorization';
+import {
+  authorizeHumanApiKeyCreator,
+  authorizeServicePrincipalKey,
+  apiKeyCreatorBelongsToOrg,
+  isApiKeyCreatorActiveMember,
+  readApiKeyCreatorActiveMember,
+} from './apiKeyAuthorization';
 import { getUserPermissions } from './permissions';
-import { db } from '../db';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import type { UserPermissions } from './permissions';
 
 const buildSelectMock = (result: unknown[]) =>
@@ -193,5 +202,153 @@ describe('authorizeServicePrincipalKey', () => {
     buildSelectMock([{ status: 'active', scopes: ['ai:read'] }]);
     await authorizeServicePrincipalKey({ principalId: 'principal-1', scopes: ['ai:read'] });
     expect(withSystemDbAccessContext).toHaveBeenCalled();
+  });
+});
+
+describe('isApiKeyCreatorActiveMember', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  // Reads, in order: the creator's user row, then the key org's partner.
+  const reads = (userRows: unknown[], orgRows: unknown[] = [{ partnerId: 'partner-1' }]) => {
+    for (const rows of [userRows, orgRows]) {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      } as any);
+    }
+  };
+  const ask = () => isApiKeyCreatorActiveMember({ createdBy: 'creator-1', orgId: 'org-1' });
+
+  it('is true for an active user who still has a role on the org', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(fullPerms);
+    expect(await ask()).toBe(true);
+    // Live answer, never a cached permission set.
+    expect(getUserPermissions).toHaveBeenCalledWith(
+      'creator-1',
+      { orgId: 'org-1', partnerId: 'partner-1' },
+      { bypassCache: true },
+    );
+  });
+
+  it('is true for a partner user whose org access still reaches the org', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue({
+      ...fullPerms, scope: 'partner', orgId: null, partnerId: 'partner-1', orgAccess: 'all',
+    } as UserPermissions);
+    expect(await ask()).toBe(true);
+  });
+
+  it.each([
+    ['the user row is gone', [] as unknown[]],
+    ['the user is disabled', [{ status: 'disabled' }]],
+    ['the user is only invited', [{ status: 'invited' }]],
+  ])('is false when %s', async (_label, userRows) => {
+    reads(userRows);
+    vi.mocked(getUserPermissions).mockResolvedValue(fullPerms);
+    expect(await ask()).toBe(false);
+  });
+
+  it('is false for an active user with no role on the org or its partner', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(null);
+    expect(await ask()).toBe(false);
+  });
+
+  it('is false for a partner user whose org access no longer reaches the org', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue({
+      ...fullPerms, scope: 'partner', orgId: null, partnerId: 'partner-1', orgAccess: 'selected', allowedOrgIds: ['org-2'],
+    } as UserPermissions);
+    expect(await ask()).toBe(false);
+  });
+
+  it('answers true when a read fails, so nobody is treated as gone on an error', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockRejectedValue(new Error('db down'));
+    expect(await ask()).toBe(true);
+  });
+});
+
+describe('readApiKeyCreatorActiveMember (the answer a service key\'s tools act on)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const reads = (userRows: unknown[], orgRows: unknown[] = [{ partnerId: 'partner-1' }]) => {
+    for (const rows of [userRows, orgRows]) {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      } as any);
+    }
+  };
+  const ask = () => readApiKeyCreatorActiveMember({ createdBy: 'owner-1', orgId: 'org-1' });
+
+  it('is true for an active user who still has a role on the org, read in its own system transaction', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(fullPerms);
+    expect(await ask()).toBe(true);
+    expect(runOutsideDbContext).toHaveBeenCalledTimes(1);
+    expect(withSystemDbAccessContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('is false for a disabled user who keeps the membership row', async () => {
+    reads([{ status: 'disabled' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(fullPerms);
+    expect(await ask()).toBe(false);
+  });
+
+  it('is false for an active user removed from the org', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(null);
+    expect(await ask()).toBe(false);
+  });
+
+  it('lets a failed read throw instead of answering true', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockRejectedValue(new Error('db down'));
+    await expect(ask()).rejects.toThrow('db down');
+  });
+});
+
+describe('apiKeyCreatorBelongsToOrg (inside the caller\'s transaction)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const reads = (userRows: unknown[], orgRows: unknown[] = [{ partnerId: 'partner-1' }]) => {
+    for (const rows of [userRows, orgRows]) {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }),
+        }),
+      } as any);
+    }
+  };
+  const ask = () => apiKeyCreatorBelongsToOrg({ createdBy: 'creator-1', orgId: 'org-1' });
+
+  it('reads in the transaction it is called from, without opening another', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(fullPerms);
+
+    expect(await ask()).toBe(true);
+    expect(runOutsideDbContext).not.toHaveBeenCalled();
+    expect(withSystemDbAccessContext).not.toHaveBeenCalled();
+    expect(getUserPermissions).toHaveBeenCalledWith(
+      'creator-1',
+      { orgId: 'org-1', partnerId: 'partner-1' },
+      { bypassCache: true },
+    );
+  });
+
+  it('is false for a disabled user', async () => {
+    reads([{ status: 'disabled' }]);
+    vi.mocked(getUserPermissions).mockResolvedValue(fullPerms);
+    expect(await ask()).toBe(false);
+  });
+
+  it('lets a failed read throw, so nothing proceeds on an error', async () => {
+    reads([{ status: 'active' }]);
+    vi.mocked(getUserPermissions).mockRejectedValue(new Error('db down'));
+    await expect(ask()).rejects.toThrow('db down');
   });
 });

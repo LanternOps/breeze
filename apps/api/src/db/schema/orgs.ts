@@ -67,6 +67,9 @@ export const partners = pgTable('partners', {
   // (services/unassignedPool/switches.ts). Default OFF. Dedicated column, same
   // reasoning as above.
   deployKeyEnrollmentEnabled: boolean('deploy_key_enrollment_enabled').notNull().default(false),
+  // #8318 §9 (wave H): technicians limited to selected orgs may triage the
+  // holding area into their own orgs. Default off.
+  holdingAreaTechnicianAccess: boolean('holding_area_technician_access').notNull().default(false),
   // P2-6 (#4193). PARTIAL overrides of DEFAULT_IMPACT_WEIGHTS (@breeze/shared);
   // NULL means "defaults". Dedicated column, not a partners.settings
   // sub-object — settings cards replace sub-objects wholesale (#3597) and
@@ -367,6 +370,11 @@ export const sites = pgTable('sites', {
   // reference here would be cyclic.
   locationSetBy: uuid('location_set_by'),
   locationSetAt: timestamp('location_set_at', { withTimezone: true }),
+  // Learned networks (#12369, spec §6): the gated flag. Set in the same transaction as the site's first network
+  // assignment; cleared only while no learned network is assigned to the site. The constraint triggers
+  // learned_networks_site_gated_chk / sites_network_required_chk (2027-01-29-100000-learned-networks.sql)
+  // make (false, has an assigned network) unrepresentable.
+  discoveryNetworkRequired: boolean('discovery_network_required').notNull().default(false),
 }, (table) => ({
   idOrgUnique: uniqueIndex('sites_id_org_id_uniq').on(table.id, table.orgId),
   orgIdIdx: index('sites_org_id_idx').on(table.orgId),

@@ -7,6 +7,8 @@ import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -102,7 +104,19 @@ function formatBandwidth(bps: number): string {
   return `${Number((bps / 1e6).toFixed(2))} Mbps`;
 }
 
-export default function AssetCircuitCard({ subject, id }: AssetCircuitCardProps) {
+/**
+ * Circuits are a hidden feature (`asset_circuits`): the card, its reads and its
+ * WAN-role writes stay unmounted unless the server previews the feature.
+ */
+export default function AssetCircuitCard(props: AssetCircuitCardProps) {
+  return (
+    <FeatureGate feature="asset_circuits">
+      <AssetCircuitCardBody {...props} />
+    </FeatureGate>
+  );
+}
+
+function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
   const canWrite = can('devices', 'write');
@@ -190,6 +204,7 @@ export default function AssetCircuitCard({ subject, id }: AssetCircuitCardProps)
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <Cable className="h-4 w-4" aria-hidden="true" />
       {t('assetCircuitCard.title')}
+      <MaturityBadge feature="asset_circuits" />
     </div>
   );
 
@@ -335,6 +350,8 @@ export default function AssetCircuitCard({ subject, id }: AssetCircuitCardProps)
                       data-testid={`asset-circuit-toggle-${i.id}`}
                       disabled={busy}
                       onClick={() => (i.role === 'wan' ? setConfirmClear(i) : void setRole(i, 'wan'))}
+                      // Every row's toggle reads "Mark as WAN", so name it by interface.
+                      aria-label={`${i.role === 'wan' ? t('assetCircuitCard.unmarkWan') : t('assetCircuitCard.markWan')}: ${i.name ?? i.kind ?? ''}`}
                       className="ml-auto text-sm font-medium text-primary hover:underline disabled:opacity-50"
                     >
                       {i.role === 'wan' ? t('assetCircuitCard.unmarkWan') : t('assetCircuitCard.markWan')}

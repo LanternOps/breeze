@@ -48,7 +48,7 @@ vi.mock('../services/alertService', () => ({
 }));
 
 vi.mock('../services/subjectAlertOutbox', () => ({
-  drainSubjectAlertOutbox: vi.fn(async () => undefined),
+  drainSubjectAlertOutbox: vi.fn(async () => ({ backlog: false })),
 }));
 
 import {

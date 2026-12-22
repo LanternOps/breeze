@@ -25,7 +25,8 @@ describe('remoteAccessConsentSettingsSchema (decompose subset)', () => {
     const parsed = remoteAccessConsentSettingsSchema.parse({});
     expect(parsed).toEqual({
       sessionPromptMode: 'notify',
-      consentUnavailableBehavior: 'proceed',
+      // No answer blocks unless the policy explicitly chooses to proceed.
+      consentUnavailableBehavior: 'block',
       notifyOnSessionEnd: true,
       showActiveIndicator: true,
       technicianIdentityLevel: 'name_email',

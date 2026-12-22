@@ -11,7 +11,11 @@ vi.mock('../db', () => {
   return { db: chain };
 });
 vi.mock('./auditEvents', () => ({ writeAuditEventAsync: h.audit, requestLikeFromSnapshot: () => ({}) }));
-import { eraseExpiredStripeCredentials } from './stripeCredentialArchive';
+const api = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), refund: vi.fn() }));
+vi.mock('./secretCrypto', () => ({ decryptSecret: () => 'synthetic_replaced' }));
+vi.mock('stripe', () => ({ default: class { paymentIntents = { create: api.create, retrieve: api.retrieve };
+  refunds = { create: api.refund }; checkout = { sessions: { expire: api.expire } }; } }));
+import { eraseExpiredStripeCredentials, getSupersededStripeCredential } from './stripeCredentialArchive';
 const now = new Date('2026-10-01T00:00:00Z');
 const expired = { id: 'credential', partnerId: 'partner', stripeAccountId: 'acct_original', generation: 1, eraseHardCapAt: new Date('2025-01-01T00:00:00Z') };
 beforeEach(() => { vi.clearAllMocks(); h.rows.length = 0; h.updates.length = 0; h.wheres.length = 0; h.joins.length = 0; });
@@ -45,4 +49,16 @@ it('binds mapped history through its invoice and mapping, with optional method/e
   expect(query.sql).toContain('"invoices"."partner_id"');
   expect(query.sql).toContain('("invoice_stripe_payments"."stripe_account_id" =');
   expect(query.sql).toContain('or ("invoice_collection_attempts"."invoice_stripe_payment_id" is null and');
+});
+
+it('hands out a replaced credential that reads and expires but never charges or refunds', async () => {
+  h.rows.push([{ id: 'credential', partnerId: 'partner', stripeAccountId: 'acct_original', apiKey: 'cipher', generation: 1, erasedAt: null }]);
+  api.create.mockResolvedValue({ id: 'pi_new' }); api.refund.mockResolvedValue({ id: 're_1' });
+  api.retrieve.mockResolvedValue({ id: 'cs_1' }); api.expire.mockResolvedValue({ id: 'cs_1', status: 'expired' });
+  const { stripe } = await getSupersededStripeCredential('credential', { reason: 'checkout_session_revocation' });
+  await expect(stripe.paymentIntents.create({} as never)).rejects.toMatchObject({ code: 'REPLACED_CREDENTIAL_READ_ONLY' });
+  await expect(stripe.refunds.create({ payment_intent: 'pi_1' })).rejects.toMatchObject({ code: 'REPLACED_CREDENTIAL_READ_ONLY' });
+  expect(api.create).not.toHaveBeenCalled(); expect(api.refund).not.toHaveBeenCalled();
+  await expect(stripe.paymentIntents.retrieve('pi_1')).resolves.toEqual({ id: 'cs_1' });
+  await expect(stripe.checkout.sessions.expire('cs_1')).resolves.toMatchObject({ status: 'expired' });
 });

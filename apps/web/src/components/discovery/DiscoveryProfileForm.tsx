@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, useCallback } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { MAX_DISCOVERY_SUBNET_HOSTS, findOversizedDiscoverySubnet } from '@breeze/shared';
@@ -177,9 +177,12 @@ export default function DiscoveryProfileForm({
   loadSiteAgents
 }: DiscoveryProfileFormProps) {
   const { t } = useTranslation('discovery');
+  const uid = useId();
   const [formValues, setFormValues] = useState<DiscoveryProfileFormValues>(initialValues ?? defaultValues);
   const [subnetsText, setSubnetsText] = useState((initialValues?.subnets ?? []).join('\n'));
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
+  const [nameError, setNameError] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
   // Site-move offer (edit mode). `movableAssetCount` is undefined until the
   // loader has been asked, null when it failed (checkbox still shown, no count).
   const [moveAssets, setMoveAssets] = useState(false);
@@ -251,6 +254,12 @@ export default function DiscoveryProfileForm({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    if (!formValues.name.trim()) {
+      setNameError(true);
+      nameInput.current?.focus();
+      return;
+    }
+
     const subnets = subnetsText
       .split(/\n|,/)
       .map(value => value.trim())
@@ -287,18 +296,23 @@ export default function DiscoveryProfileForm({
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div>
-            <label className="text-sm font-medium">{t('discoveryProfileForm.fields.profileName')}</label>
+            <label className="text-sm font-medium" htmlFor={`${uid}-profileName`}>{t('discoveryProfileForm.fields.profileName')}</label>
             <input
+              id={`${uid}-profileName`}
+              ref={nameInput}
               type="text"
               value={formValues.name}
-              onChange={event => setFormValues(prev => ({ ...prev, name: event.target.value }))}
+              onChange={event => { setNameError(false); setFormValues(prev => ({ ...prev, name: event.target.value })); }}
               placeholder={t('discoveryProfileForm.placeholders.profileName')}
-              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              aria-invalid={nameError}
+              className={`mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${nameError ? 'border-destructive' : ''}`}
             />
+            {nameError && <p className="mt-1 text-xs text-destructive">{t('discoveryProfileForm.validation.nameRequired')}</p>}
           </div>
           <div>
-            <label className="text-sm font-medium">{t('common:labels.site')}</label>
+            <label className="text-sm font-medium" htmlFor={`${uid}-site`}>{t('common:labels.site')}</label>
             <select
+              id={`${uid}-site`}
               value={formValues.siteId}
               // A pin is only valid inside its site (#7969): changing the site
               // clears it so the user re-picks from the new site's agents;
@@ -343,8 +357,9 @@ export default function DiscoveryProfileForm({
             )}
           </div>
           <div>
-            <label className="text-sm font-medium">{t('discoveryProfileForm.fields.scheduleCadence')}</label>
+            <label className="text-sm font-medium" htmlFor={`${uid}-scheduleCadence`}>{t('discoveryProfileForm.fields.scheduleCadence')}</label>
             <select
+              id={`${uid}-scheduleCadence`}
               value={formValues.schedule.cadence}
               onChange={event => {
                 const cadence = event.target.value as DiscoverySchedule['cadence'];
@@ -411,8 +426,10 @@ export default function DiscoveryProfileForm({
             </div>
           )}
           <div className="md:col-span-2">
-            <label className="text-sm font-medium">{t('discoveryProfileForm.fields.subnets')}</label>
+            <label className="text-sm font-medium" htmlFor={`${uid}-subnets`}>{t('discoveryProfileForm.fields.subnets')}</label>
             <textarea
+              id={`${uid}-subnets`}
+              aria-describedby={subnetErrors.length > 0 ? `${uid}-subnets-errors` : undefined}
               value={subnetsText}
               onChange={event => handleSubnetsChange(event.target.value)}
               placeholder={t('discoveryProfileForm.placeholders.subnets')}
@@ -425,7 +442,7 @@ export default function DiscoveryProfileForm({
               {t('discoveryProfileForm.subnetTopologyNote')}
             </p>
             {subnetErrors.length > 0 && (
-              <div className="mt-1 space-y-0.5">
+              <div id={`${uid}-subnets-errors`} className="mt-1 space-y-0.5">
                 {subnetErrors.map((err, i) => (
                   <p key={i} className="text-xs text-destructive">{err}</p>
                 ))}
@@ -462,8 +479,9 @@ export default function DiscoveryProfileForm({
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           {formValues.schedule.cadence === 'hourly' ? (
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.repeatEvery')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-repeatEvery`}>{t('discoveryProfileForm.fields.repeatEvery')}</label>
               <select
+                id={`${uid}-repeatEvery`}
                 value={formValues.schedule.intervalHours ?? 1}
                 onChange={event =>
                   setFormValues(prev => ({
@@ -482,8 +500,9 @@ export default function DiscoveryProfileForm({
             </div>
           ) : formValues.schedule.cadence === 'interval' ? (
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.repeatEveryMinutes')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-repeatEveryMinutes`}>{t('discoveryProfileForm.fields.repeatEveryMinutes')}</label>
               <input
+                id={`${uid}-repeatEveryMinutes`}
                 type="number"
                 min={1}
                 max={10080}
@@ -503,8 +522,9 @@ export default function DiscoveryProfileForm({
           ) : (
             <>
               <div>
-                <label className="text-sm font-medium">{t('discoveryProfileForm.fields.time')}</label>
+                <label className="text-sm font-medium" htmlFor={`${uid}-time`}>{t('discoveryProfileForm.fields.time')}</label>
                 <input
+                  id={`${uid}-time`}
                   type="time"
                   value={formValues.schedule.time}
                   onChange={event =>
@@ -517,8 +537,9 @@ export default function DiscoveryProfileForm({
                 />
               </div>
               <div>
-                <label className="text-sm font-medium">{t('discoveryProfileForm.fields.timezone')}</label>
+                <label className="text-sm font-medium" htmlFor={`${uid}-timezone`}>{t('discoveryProfileForm.fields.timezone')}</label>
                 <select
+                  id={`${uid}-timezone`}
                   value={formValues.schedule.timezone}
                   onChange={event =>
                     setFormValues(prev => ({
@@ -539,8 +560,9 @@ export default function DiscoveryProfileForm({
           )}
           {formValues.schedule.cadence === 'weekly' && (
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.dayOfWeek')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-dayOfWeek`}>{t('discoveryProfileForm.fields.dayOfWeek')}</label>
               <select
+                id={`${uid}-dayOfWeek`}
                 value={formValues.schedule.dayOfWeek}
                 onChange={event =>
                   setFormValues(prev => ({
@@ -560,8 +582,9 @@ export default function DiscoveryProfileForm({
           )}
           {formValues.schedule.cadence === 'monthly' && (
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.dayOfMonth')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-dayOfMonth`}>{t('discoveryProfileForm.fields.dayOfMonth')}</label>
               <input
+                id={`${uid}-dayOfMonth`}
                 type="number"
                 min={1}
                 max={28}
@@ -586,8 +609,9 @@ export default function DiscoveryProfileForm({
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.snmpVersion')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-snmpVersion`}>{t('discoveryProfileForm.fields.snmpVersion')}</label>
               <select
+                id={`${uid}-snmpVersion`}
                 value={formValues.snmp.version}
                 onChange={event =>
                   setFormValues(prev => ({
@@ -602,8 +626,9 @@ export default function DiscoveryProfileForm({
               </select>
             </div>
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.port')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-port`}>{t('discoveryProfileForm.fields.port')}</label>
               <input
+                id={`${uid}-port`}
                 type="number"
                 value={formValues.snmp.port}
                 onChange={event =>
@@ -616,8 +641,9 @@ export default function DiscoveryProfileForm({
               />
             </div>
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.timeout')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-timeout`}>{t('discoveryProfileForm.fields.timeout')}</label>
               <input
+                id={`${uid}-timeout`}
                 type="number"
                 value={formValues.snmp.timeout}
                 onChange={event =>
@@ -630,8 +656,9 @@ export default function DiscoveryProfileForm({
               />
             </div>
             <div>
-              <label className="text-sm font-medium">{t('discoveryProfileForm.fields.retries')}</label>
+              <label className="text-sm font-medium" htmlFor={`${uid}-retries`}>{t('discoveryProfileForm.fields.retries')}</label>
               <input
+                id={`${uid}-retries`}
                 type="number"
                 value={formValues.snmp.retries}
                 onChange={event =>
@@ -646,8 +673,9 @@ export default function DiscoveryProfileForm({
 
             {formValues.snmp.version === 'v2c' ? (
               <div className="md:col-span-2">
-                <label className="text-sm font-medium">{t('discoveryProfileForm.fields.community')}</label>
+                <label className="text-sm font-medium" htmlFor={`${uid}-community`}>{t('discoveryProfileForm.fields.community')}</label>
                 <input
+                  id={`${uid}-community`}
                   type="text"
                   value={formValues.snmp.community}
                   onChange={event =>
@@ -662,8 +690,9 @@ export default function DiscoveryProfileForm({
             ) : (
               <>
                 <div>
-                  <label className="text-sm font-medium">{t('discoveryProfileForm.fields.username')}</label>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-username`}>{t('discoveryProfileForm.fields.username')}</label>
                   <input
+                    id={`${uid}-username`}
                     type="text"
                     value={formValues.snmp.username}
                     onChange={event =>
@@ -676,8 +705,9 @@ export default function DiscoveryProfileForm({
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">{t('discoveryProfileForm.fields.authProtocol')}</label>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-authProtocol`}>{t('discoveryProfileForm.fields.authProtocol')}</label>
                   <select
+                    id={`${uid}-authProtocol`}
                     value={formValues.snmp.authProtocol}
                     onChange={event =>
                       setFormValues(prev => ({
@@ -692,8 +722,9 @@ export default function DiscoveryProfileForm({
                   </select>
                 </div>
                 <div>
-                  <label className="text-sm font-medium">{t('discoveryProfileForm.fields.authPassphrase')}</label>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-authPassphrase`}>{t('discoveryProfileForm.fields.authPassphrase')}</label>
                   <input
+                    id={`${uid}-authPassphrase`}
                     type="password"
                     value={formValues.snmp.authPassphrase}
                     onChange={event =>
@@ -706,8 +737,9 @@ export default function DiscoveryProfileForm({
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium">{t('discoveryProfileForm.fields.privacyProtocol')}</label>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-privacyProtocol`}>{t('discoveryProfileForm.fields.privacyProtocol')}</label>
                   <select
+                    id={`${uid}-privacyProtocol`}
                     value={formValues.snmp.privacyProtocol}
                     onChange={event =>
                       setFormValues(prev => ({
@@ -722,8 +754,9 @@ export default function DiscoveryProfileForm({
                   </select>
                 </div>
                 <div>
-                  <label className="text-sm font-medium">{t('discoveryProfileForm.fields.privacyPassphrase')}</label>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-privacyPassphrase`}>{t('discoveryProfileForm.fields.privacyPassphrase')}</label>
                   <input
+                    id={`${uid}-privacyPassphrase`}
                     type="password"
                     value={formValues.snmp.privacyPassphrase}
                     onChange={event =>
@@ -775,8 +808,9 @@ export default function DiscoveryProfileForm({
               </label>
             ))}
             <div className="pt-1">
-              <label className="block text-xs font-medium text-muted-foreground mb-1">{t('discoveryProfileForm.fields.retainChangeLog')}</label>
+              <label className="block text-xs font-medium text-muted-foreground mb-1" htmlFor={`${uid}-retainChangeLog`}>{t('discoveryProfileForm.fields.retainChangeLog')}</label>
               <input
+                id={`${uid}-retainChangeLog`}
                 type="number"
                 min={1}
                 max={365}

@@ -70,6 +70,7 @@ const AWS_EXAMPLE_KEY = 'AKIAIOSFODNN7EXAMPLE';
 const FAKE_PASSWORD = 'Example-Not-Real-42';
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: '00000000-0000-4000-8000-0000000000dd',
   revisionId: '00000000-0000-4000-8000-0000000000ee',
   partnerId: PARTNER,

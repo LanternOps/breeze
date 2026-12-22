@@ -74,6 +74,83 @@ function routeFetch(telemetry: Response) {
 
 afterEach(() => vi.clearAllMocks());
 
+describe("UnifiIntegration site mapping when the hosts fetch fails", () => {
+  function routeHostsFailure(hostsRes: Response) {
+    routeFetch(res({}, false, 500));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, ...rest: unknown[]) =>
+      url === "/unifi/hosts"
+        ? Promise.resolve(hostsRes)
+        : (base as (u: string, ...r: unknown[]) => Promise<Response>)(url, ...rest),
+    );
+  }
+
+  it("an auth failure names the rejected keys and points to the API keys card", async () => {
+    routeHostsFailure(
+      res(
+        {
+          success: false,
+          message: "unauthorized",
+          reason: "auth_failed",
+          keys: [
+            { id: "k1", label: "Independent", authFailure: true },
+            { id: "k2", label: "Fabric", authFailure: true },
+          ],
+        },
+        false,
+        502,
+      ),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toContain("Independent");
+    expect(box.textContent).toContain("Fabric");
+    expect(box.textContent).toMatch(/rejected/i);
+    expect(box.textContent).toMatch(/API keys/i);
+    expect(box.textContent?.trim().toLowerCase()).not.toBe("unauthorized");
+    expect(box.textContent).not.toMatch(/^unauthorized$/i);
+    expect(within(box).getByTestId("unifi-mapping-error-keys-link")).toBeInTheDocument();
+  });
+
+  it("any other failure says the hosts could not be loaded, never the bare API word", async () => {
+    routeHostsFailure(
+      res(
+        {
+          success: false,
+          message: "unauthorized",
+          reason: "unavailable",
+          keys: [{ id: "k1", label: "Independent", authFailure: false }],
+        },
+        false,
+        502,
+      ),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toMatch(/could not be loaded/i);
+    expect(box.textContent).not.toMatch(/unauthorized/i);
+    expect(box.textContent).not.toContain("Independent");
+    expect(screen.getByTestId("unifi-mapping-refresh")).toBeInTheDocument();
+  });
+
+  it("a 4xx refusal keeps its own first-party message", async () => {
+    routeHostsFailure(
+      res({ success: false, message: "Reconnect the integration." }, false, 400),
+    );
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toContain("Reconnect the integration.");
+  });
+
+  it("an older body with only a message still shows the generic text", async () => {
+    routeHostsFailure(res({ success: false, message: "unauthorized" }, false, 502));
+    render(<UnifiIntegration />);
+    const box = await screen.findByTestId("unifi-mapping-error");
+    expect(box.textContent).toMatch(/could not be loaded/i);
+    expect(box.textContent).not.toMatch(/unauthorized/i);
+  });
+});
+
 describe("UnifiIntegration connection-type chooser (not connected)", () => {
   it("offers cloud + self-hosted modes, and selecting self-hosted reveals the account label + Connect button", async () => {
     fetchMock.mockImplementation((url: string) => {

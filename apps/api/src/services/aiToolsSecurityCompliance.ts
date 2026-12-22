@@ -27,6 +27,7 @@ import { getSecurityPostureTrend, listLatestSecurityPosture } from './securityPo
 import {
   averageFactorScore,
   buildBe9Recommendations,
+  commonPasswordPolicyFailures,
   computeSecurityScore,
   countFactorBelow,
   deriveEncryptionMethod,
@@ -224,13 +225,11 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
         localAccounts: admin.localAccounts, adminAccounts: admin.totalAdmins,
       };
     }).filter((d) => (!filter || d.compliant === (filter === 'compliant')) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const failures: Record<string, number> = {};
-    for (const d of items) for (const c of d.checks) if (!c.pass) failures[c.rule] = (failures[c.rule] ?? 0) + 1;
     const compliant = items.filter((d) => d.compliant).length;
     return finish(items, {
       total: items.length, compliant, nonCompliant: items.length - compliant,
       compliancePercent: items.length ? Math.round((compliant / items.length) * 100) : 0,
-      commonFailures: Object.entries(failures).sort((a, b) => b[1] - a[1]).map(([rule, count]) => ({ rule, count })),
+      commonFailures: commonPasswordPolicyFailures(items, rows),
     });
   }
 

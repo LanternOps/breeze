@@ -75,6 +75,10 @@ export const MAIL_PURPOSES = {
   // #9075 W2b: the request creator (MSP staff) is told the client signed or
   // declined an agreement request. Send site: services/agreementOutcomeNotify.ts.
   'staff.agreement_outcome': { lane: 'platform' },
+  // The partner's admins are told when an org's audit retention is shortened
+  // (at the change, and again when the grace period ends and it applies).
+  // Send site: services/auditRetentionNotice.ts.
+  'staff.audit_retention_reduction': { lane: 'platform' },
   // W03. The notice that a partner's own sending domain is verified / at risk
   // / failed / suspended / auto-removed. PLATFORM on purpose: a mail saying
   // "your sending domain is broken" must never be sent from that domain
@@ -88,6 +92,9 @@ export const MAIL_PURPOSES = {
   // Trust Center gated documents (#8770 W02d): a requester confirmed a request; MSP staff review it.
   // Send site: services/trustPage/access/emails.ts.
   'staff.trust_access_request': { lane: 'platform' },
+  // PAM (#11231): a pending elevation request is waiting for a decision; every
+  // permission holder for the org is told. Send site: services/pamElevationNotify.ts.
+  'staff.pam_elevation_request': { lane: 'platform' },
   // Connection health daily digest to MSP staff and grant owners (spec 2026-10-15 §4).
   // Send site: services/connectionHealth/digest.ts.
   'staff.connection_health_digest': { lane: 'platform' },

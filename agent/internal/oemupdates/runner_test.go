@@ -56,14 +56,18 @@ func (s *fakeSystem) BootTime() (time.Time, error) { return s.boot, nil }
 var desktopOnAC = PowerStatus{ACLineStatus: 1, BatteryFlag: 128, BatteryLifePercent: 255}
 
 type runFixture struct {
-	lane   *fakeLane
-	ver    *fakeVerifier
-	exec   *fakeExec
-	store  *memStore
-	clock  *fixedClock
-	prot   *fakeProtectors
-	sys    *fakeSystem
-	guard  *flashguard.Guard
+	lane  *fakeLane
+	ver   *fakeVerifier
+	exec  *fakeExec
+	store *memStore
+	clock *fixedClock
+	prot  *fakeProtectors
+	sys   *fakeSystem
+	guard *flashguard.Guard
+	// bootAt is when the fake machine last booted; the flash guard reads its
+	// uptime from it and the fixture clock, so a test restarts the machine by
+	// moving it.
+	bootAt func() time.Time
 	deps   Deps
 	req    RunRequest
 	stages []string
@@ -89,8 +93,11 @@ func newRunFixture(t *testing.T) *runFixture {
 		clock: &fixedClock{t: now},
 		prot:  &fakeProtectors{live: LiveProtectors{BitLockerOn: true, RecoveryPasswordIDs: []string{"{" + testProtectorID + "}"}}, state: BitLockerOn},
 		sys:   &fakeSystem{bios: "1.20.0"},
-		guard: flashguard.New(filepath.Join(base, "guard")),
 	}
+	booted := now.Add(-24 * time.Hour)
+	f.bootAt = func() time.Time { return booted }
+	f.guard = flashguard.New(filepath.Join(base, "guard"), flashguard.WithClock(f.clock.Now),
+		flashguard.WithUptime(func() (time.Duration, error) { return f.clock.Now().Sub(f.bootAt()), nil }))
 	f.deps = Deps{
 		Exec: f.exec, Verifier: f.ver, Fetcher: &fakeFetcher{}, Power: fakePower{status: desktopOnAC},
 		Protectors: f.prot, System: f.sys, Clock: f.clock, Store: f.store, Guard: f.guard,

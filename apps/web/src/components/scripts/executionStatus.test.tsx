@@ -4,6 +4,7 @@ import {
   executionRowStatusConfig,
   executionDetailStatusConfig,
   resolveExecutionStatusLabel,
+  resolveEffectiveExecutionStatus,
   resolveExecutionStatusDescription,
 } from './executionStatus';
 
@@ -82,6 +83,44 @@ describe('every execution status resolves in both status maps', () => {
   });
 });
 
+// #14316 — a queued/pending run whose delivery deadline has passed is already
+// failed on the server's next reaper pass; until then the row must read like
+// the reaped row (failed), not "Queued".
+describe('delivery deadline passed (#14316)', () => {
+  const NOW = Date.parse('2026-12-19T12:00:00.000Z');
+  const past = '2026-12-19T11:50:00.000Z';
+  const future = '2026-12-19T12:10:00.000Z';
+
+  it.each(['queued', 'pending'] as const)('%s past its deadline resolves to the reaped (failed) label', (status) => {
+    expect(resolveExecutionStatusLabel(status, null, null, past, NOW)).toBe('status.failed');
+    expect(resolveEffectiveExecutionStatus(status, past, NOW)).toBe('failed');
+  });
+
+  it('queued on an offline device past its deadline is failed, not device offline', () => {
+    expect(resolveExecutionStatusLabel('queued', null, 'offline', past, NOW)).toBe('status.failed');
+  });
+
+  it('queued before its deadline is unchanged', () => {
+    expect(resolveExecutionStatusLabel('queued', null, 'offline', future, NOW)).toBe('status.queuedOffline');
+    expect(resolveExecutionStatusLabel('queued', null, 'online', future, NOW)).toBe('status.queuedAwaitingPickup');
+  });
+
+  it.each([undefined, null, 'not-a-date'])('no usable deadline (%s) is unchanged', (deliverBy) => {
+    expect(resolveExecutionStatusLabel('queued', null, 'online', deliverBy, NOW)).toBe('status.queuedAwaitingPickup');
+    expect(resolveExecutionStatusLabel('pending', null, null, deliverBy, NOW)).toBe('status.pending');
+  });
+
+  it('a running or finished run ignores the deadline', () => {
+    expect(resolveExecutionStatusLabel('running', null, null, past, NOW)).toBe('status.running');
+    expect(resolveExecutionStatusLabel('completed', null, null, past, NOW)).toBe('status.completed');
+  });
+
+  it('the description follows the effective status', () => {
+    expect(resolveExecutionStatusDescription('queued', 'offline', null, past, NOW)).toBe('statusDescription.failed');
+    expect(resolveExecutionStatusDescription('queued', 'offline', null, future, NOW)).toBe('statusDescription.deviceOffline');
+  });
+});
+
 describe('resolveExecutionStatusDescription (#9563)', () => {
   it.each(EXECUTION_STATUSES)('resolves a description key for %s', (status) => {
     expect(resolveExecutionStatusDescription(status)).toMatch(/^statusDescription\./);
@@ -102,5 +141,36 @@ describe('resolveExecutionStatusDescription (#9563)', () => {
 
   it('a terminal status ignores device status', () => {
     expect(resolveExecutionStatusDescription('completed', 'offline')).toBe('statusDescription.completed');
+  });
+});
+
+// #13159 — "Script was stopped on the device" is only true when the run was
+// executing. A run cancelled while queued/pending never reached the device.
+describe('cancelled runs: delivered vs not (#13159)', () => {
+  it.each(['queued', 'pending'] as const)(
+    'a run cancelled while %s says it was cancelled before delivery',
+    (prev) => {
+      expect(resolveExecutionStatusDescription('cancelled', 'offline', prev))
+        .toBe('statusDescription.cancelledBeforeDelivery');
+      expect(resolveExecutionStatusDescription('cancelled', 'online', prev))
+        .toBe('statusDescription.cancelledBeforeDelivery');
+    },
+  );
+
+  it('a run cancelled while running keeps the "stopped on the device" wording', () => {
+    expect(resolveExecutionStatusDescription('cancelled', 'online', 'running'))
+      .toBe('statusDescription.cancelled');
+  });
+
+  it('a cancelled row with no recorded previous status keeps today\'s wording', () => {
+    expect(resolveExecutionStatusDescription('cancelled', 'offline', null))
+      .toBe('statusDescription.cancelled');
+    expect(resolveExecutionStatusDescription('cancelled', 'offline'))
+      .toBe('statusDescription.cancelled');
+  });
+
+  it('a still-queued run is not described as cancelled', () => {
+    expect(resolveExecutionStatusDescription('queued', 'offline', 'queued'))
+      .toBe('statusDescription.deviceOffline');
   });
 });

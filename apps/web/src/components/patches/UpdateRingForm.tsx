@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useForm, useFieldArray, Controller, type UseFormRegisterReturn } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,6 +7,8 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import RingAppRulesSection, { type RingAppRule } from './RingAppRulesSection';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Switch } from '../shared/Switch';
 import type { RingFeatureUpdates } from './UpdateRingList';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
@@ -80,6 +82,10 @@ function makeRingSchema(t: TFunction<'patches'>) {
     // Ring-owned approval gate (#1317): the default rule of the approval policy.
     autoApprove: ringAutoApproveFormSchema,
     categoryRules: z.array(categoryRuleSchema).optional(),
+    // Outcome switches (#14129 §8.5): hold a version that keeps failing, and put the
+    // previous version back when an update removes the app. Both default on.
+    holdFailingVersions: z.boolean(),
+    restorePreviousOnMissing: z.boolean(),
     // Per-app block / pin rules (#8187): the ring owns them now. The API
     // (ringAppRulesSchema) rejects duplicates by canonical key and surfaces
     // that as a save error; the editor itself dedupes on add.
@@ -150,6 +156,8 @@ type UpdateRingFormProps = {
    * `defaultValues.ringOrder`) defaults to one past the highest (#9565).
    */
   existingRingOrders?: number[];
+  /** Called with whether the form differs from its starting values (#12305). */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 /** max(existing order) + 1, clamped to the schema range; 0 with no rings. */
@@ -224,6 +232,31 @@ function ApproveToggle({
   );
 }
 
+/** A plain labelled switch (ApproveToggle's label is fixed to Auto-approve / Manual). */
+function OutcomeSwitch({
+  label,
+  description,
+  checked,
+  onToggle,
+  testId,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onToggle: () => void;
+  testId: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-md border bg-muted/30 p-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch checked={checked} onToggle={onToggle} testId={testId} ariaLabel={label} />
+    </div>
+  );
+}
+
 function SeverityChips({
   selected,
   onToggle,
@@ -288,6 +321,24 @@ function HoldField({ field, testId, t }: { field: UseFormRegisterReturn; testId?
   );
 }
 
+/** Asks before a closing ring editor throws away unsaved input (#12305). A
+ *  warning, not destructive: nothing saved is removed. Render it beside the
+ *  editor's Dialog, not inside it, so its Escape does not also reach the editor. */
+export function DiscardRingChangesDialog(props: { open: boolean; onClose: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation('patches');
+  return (
+    <ConfirmDialog
+      {...props}
+      variant="warning"
+      title={t('updateRingForm.discardChanges.title')}
+      message={t('updateRingForm.discardChanges.message')}
+      confirmLabel={t('updateRingForm.discardChanges.confirm')}
+      confirmTestId="discard-ring-changes-confirm"
+      dialogTestId="discard-ring-changes-dialog"
+    />
+  );
+}
+
 export default function UpdateRingForm({
   onSubmit,
   onCancel,
@@ -296,6 +347,7 @@ export default function UpdateRingForm({
   loading,
   usage,
   existingRingOrders,
+  onDirtyChange,
 }: UpdateRingFormProps) {
   const { t } = useTranslation('patches');
   const ringSchema = useMemo(() => makeRingSchema(t), [t]);
@@ -315,6 +367,8 @@ export default function UpdateRingForm({
       autoApprove: { enabled: false, severities: [], deferralDays: 0, thirdPartyApps: false, thirdPartyDeferralDays: 0, autoApproveUnrated: false },
       categoryRules: [],
       appRules: [],
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       featureUpdates: undefined as RingFeatureUpdates | undefined,
       ...defaultValues,
     } satisfies UpdateRingFormDefaults;
@@ -342,6 +396,9 @@ export default function UpdateRingForm({
         deferralDaysOverride: r.deferralDaysOverride ?? inheritedHold,
       })),
       appRules: merged.appRules ?? [],
+      // A ring read before the switches existed (or a partial default) is on, like a new ring.
+      holdFailingVersions: merged.holdFailingVersions ?? true,
+      restorePreviousOnMissing: merged.restorePreviousOnMissing ?? true,
       featureUpdates: featureUpdatesToForm(merged.featureUpdates),
     };
     // defaultValues is only read on mount by react-hook-form, so the empty
@@ -354,7 +411,7 @@ export default function UpdateRingForm({
     watch,
     setValue,
     control,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<z.input<RingSchema>, unknown, z.output<RingSchema>>({
     resolver: zodResolver(ringSchema),
     defaultValues: initialValues,
@@ -362,12 +419,18 @@ export default function UpdateRingForm({
 
   const { fields, append, remove } = useFieldArray({ control, name: 'categoryRules' });
 
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
   const watchCategoryRules = watch('categoryRules') ?? [];
   const usedCategories = watchCategoryRules.map((r) => r.category);
   const availableCategories = categoryOptions.filter((c) => !usedCategories.includes(c.value));
 
   const autoApprove = watch('autoApprove');
   const featureUpdatesMode = watch('featureUpdates.mode');
+  const holdFailingVersions = watch('holdFailingVersions');
+  const restorePreviousOnMissing = watch('restorePreviousOnMissing');
   const isLoading = loading ?? isSubmitting;
 
   const toggleDefaultSeverity = (severity: Severity) => {
@@ -466,10 +529,30 @@ export default function UpdateRingForm({
           </div>
         </div>
 
+        <div className="mt-4 space-y-3" data-testid="ring-outcome-switches">
+          <OutcomeSwitch
+            label={t('updateRingForm.outcomeSwitches.holdFailing.label')}
+            description={t('updateRingForm.outcomeSwitches.holdFailing.description')}
+            checked={!!holdFailingVersions}
+            onToggle={() => setValue('holdFailingVersions', !holdFailingVersions, { shouldDirty: true })}
+            testId="ring-hold-failing-versions"
+          />
+          <OutcomeSwitch
+            label={t('updateRingForm.outcomeSwitches.restorePrevious.label')}
+            description={t('updateRingForm.outcomeSwitches.restorePrevious.description')}
+            checked={!!restorePreviousOnMissing}
+            onToggle={() => setValue('restorePreviousOnMissing', !restorePreviousOnMissing, { shouldDirty: true })}
+            testId="ring-restore-previous-on-missing"
+          />
+        </div>
+
         {/* Windows feature releases: block (default) | allow newest | pin to one release. */}
         <div className="mt-4 rounded-md border bg-muted/30 p-4" data-testid="ring-feature-updates-section">
           <label htmlFor="ring-feature-updates-mode" className={labelClass}>{t('updateRingForm.featureUpdates.title')}</label>
           <p className="mt-1 text-xs text-muted-foreground">{t('updateRingForm.featureUpdates.description')}</p>
+          <p className="mt-1 text-xs text-muted-foreground" data-testid="ring-feature-updates-windows-only">
+            {t('updateRingForm.featureUpdates.windowsOnly')}
+          </p>
           <select
             id="ring-feature-updates-mode"
             data-testid="ring-feature-updates-mode"
@@ -668,6 +751,12 @@ export default function UpdateRingForm({
                   </div>
                 </div>
 
+                {rule?.category === 'feature' && (
+                  <p className="mt-2 text-xs text-muted-foreground" data-testid={`ring-category-${index}-windows-only`}>
+                    {t('updateRingForm.featureUpdates.windowsOnly')}
+                  </p>
+                )}
+
                 {rule?.autoApprove ? (
                   <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-t pt-4">
                     <div>
@@ -747,6 +836,7 @@ export default function UpdateRingForm({
         )}
         <button
           type="submit"
+          data-testid="ring-form-submit"
           disabled={isLoading}
           className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
         >

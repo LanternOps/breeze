@@ -22,6 +22,7 @@ import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { resolveCisScheduleDispatch } from '../services/cisBaselineScheduleAuthority';
 import { resolveLegacyPrincipalExecuteAuthorityInCurrentSystemContext } from '../services/sensitiveDataPolicyAuthority';
+import { TenantInactiveCommandRefusedError } from '../services/tenantWorkEligibility';
 
 const { db } = dbModule;
 
@@ -369,6 +370,11 @@ async function processRunBaselineScan(data: RunBaselineScanJobData): Promise<{
       );
       commandsQueued++;
     } catch (error) {
+      // A device of a tenant that is not active is skipped, not an error.
+      if (error instanceof TenantInactiveCommandRefusedError) {
+        console.debug(`[CisJobs] processRunBaselineScan: skipped device ${row.id}: organization or partner not active`);
+        continue;
+      }
       console.error(`[CisJobs] processRunBaselineScan: failed to queue command for device ${row.id}:`, error);
       captureException(error);
     }
@@ -603,8 +609,12 @@ async function processRemediationActionInContext(data: RemediateActionJobData): 
       { submittedOrgId: action.orgId },
     );
   } catch (error) {
-    console.error(`[CisJobs] processRemediationAction: failed to queue command for action ${action.id}:`, error);
-    captureException(error);
+    // A device of a tenant that is not active: the action fails with the
+    // refusal recorded below; it is not an error to report.
+    if (!(error instanceof TenantInactiveCommandRefusedError)) {
+      console.error(`[CisJobs] processRemediationAction: failed to queue command for action ${action.id}:`, error);
+      captureException(error);
+    }
     await db
       .update(cisRemediationActions)
       .set({

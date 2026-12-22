@@ -4,6 +4,7 @@ import { ERROR_CODES, SUPPORTED_LOCALES, resolveTicketPushPrefs, updateTicketPus
 import type { SupportedLocale } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { jsonError } from '../lib/jsonError';
+import { mergedPreferences, preferencesWithinCap, SERVER_OWNED_PREFERENCE_KEYS } from '../services/userPreferencesSql';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
@@ -44,13 +45,15 @@ import { partnerEmailCustomFromSettings, type PartnerEmailCustom } from '../serv
 import { captureException } from '../services/sentry';
 import { getRedis } from '../services';
 import { INVITE_TOKEN_TTL_SECONDS } from './auth/schemas';
-import { enforceExistingFactorStepUp, hashInviteToken, inviteRedisKey, inviteUserRedisKey, requireCurrentPasswordStepUp, resolveUserAuditOrgId, userIsMfaProtected, userRequiresSetup } from './auth/helpers';
+import { issueStaffInviteGrant } from '../services/staffInviteGrant';
+import { enforceExistingFactorStepUp, requireCurrentPasswordStepUp, resolveUserAuditOrgId, userIsMfaProtected, userRequiresSetup } from './auth/helpers';
 import { activeTotpFactorSql } from './auth/mfaFactorPredicates';
 import { isPasswordAuthDisabledBySso } from './auth/ssoPolicy';
 import { terminateUserRemoteSessions, TEARDOWN_FAILED } from '../services/remoteSessionTeardown';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from '../services/authLifecycle';
 import { resetAllFactorsAndInvalidate, sweepPendingFactorArtifacts } from '../services/mfaFactorReset';
 import { neutralizeUserIfOrphaned } from '../services/userNeutralization';
+import { assertNoMembershipOutsideScope, listAccountMemberships, MembershipOutsideScopeError } from '../services/membershipOutsideScope';
 import { getEffectiveMfaPolicy } from '../services/mfaPolicy';
 import { getScopedUser, hasFullPartnerMembership, listScopedUsers } from '../services/userDirectory';
 import { requestPendingEmailChange } from '../services/pendingEmail';
@@ -259,6 +262,23 @@ async function getScopedMembership(
   return row ?? null;
 }
 
+/**
+ * Thrown inside the invite transaction when a partner invite names a live
+ * account that already belongs to a customer organization. Partner staff and
+ * customer-organization members are kept as separate accounts: an account
+ * holding both would be managed from the organization by admins who hold no
+ * authority over its partner membership.
+ */
+class InviteeIsOrganizationMemberError extends Error {
+  constructor() {
+    super('This email belongs to a member of a customer organization and cannot also join the partner team. Invite a different address.');
+  }
+}
+
+/** Thrown inside the invite transaction when the account is a member only of
+ * tenants the caller cannot see. Answered like an email another tenant holds. */
+class InviteeHeldElsewhereError extends Error {}
+
 /** Thrown inside the MFA-reset or resend-invite transaction when the target's
  * membership no longer matches the row the rank + scope check was made against. */
 class ScopedMembershipChangedError extends Error {
@@ -329,19 +349,9 @@ async function generateInviteToken(userId: string): Promise<string | null> {
   }
 
   try {
-    // Revoke any existing invite token for this user
-    const existingHash = await redis.get(inviteUserRedisKey(userId));
-    if (existingHash) {
-      await redis.del(inviteRedisKey(existingHash));
-    }
-
-    const inviteToken = nanoid(48);
-    const tokenHash = hashInviteToken(inviteToken);
-
-    await redis.setex(inviteRedisKey(tokenHash), INVITE_TOKEN_TTL_SECONDS, userId);
-    await redis.setex(inviteUserRedisKey(userId), INVITE_TOKEN_TTL_SECONDS, tokenHash);
-
-    return inviteToken;
+    // Revokes the user's previous invite, then stores the new one sealed by
+    // the API (services/staffInviteGrant.ts).
+    return await issueStaffInviteGrant(redis, userId);
   } catch (err) {
     console.error('[UsersRoute] Failed to store invite token in Redis:', err);
     return null;
@@ -476,7 +486,7 @@ async function deliverInvite(
 
 function writeUserAudit(
   c: any,
-  auth: { orgId: string | null; user: { id: string; email?: string; name?: string } },
+  auth: { orgId: string | null; partnerId?: string | null; user: { id: string; email?: string; name?: string } },
   scopeContext: ScopeContext | null,
   event: {
     action: string;
@@ -489,6 +499,7 @@ function writeUserAudit(
 
   createAuditLogAsync({
     orgId: orgId ?? undefined,
+    partnerId: orgId ? undefined : (scopeContext?.scope === 'partner' ? scopeContext.partnerId : auth.partnerId) ?? undefined,
     actorId: auth.user.id,
     actorEmail: auth.user.email,
     action: event.action,
@@ -683,6 +694,7 @@ userRoutes.get('/me/ticket-push-preferences', async (c) => {
   const rows = await db
     .select({
       assignedEnabled: ticketPushPreferences.assignedEnabled,
+      repliesEnabled: ticketPushPreferences.repliesEnabled,
       slaScope: ticketPushPreferences.slaScope,
     })
     .from(ticketPushPreferences)
@@ -698,10 +710,11 @@ userRoutes.patch(
   async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
-    const set: { assignedEnabled?: boolean; slaScope?: 'off' | 'owned' | 'any'; updatedAt: Date } = {
+    const set: { assignedEnabled?: boolean; repliesEnabled?: boolean; slaScope?: 'off' | 'owned' | 'any'; updatedAt: Date } = {
       updatedAt: new Date(),
     };
     if (body.assignedEnabled !== undefined) set.assignedEnabled = body.assignedEnabled;
+    if (body.repliesEnabled !== undefined) set.repliesEnabled = body.repliesEnabled;
     if (body.slaScope !== undefined) set.slaScope = body.slaScope;
 
     const [row] = await db
@@ -710,6 +723,7 @@ userRoutes.patch(
       .onConflictDoUpdate({ target: ticketPushPreferences.userId, set })
       .returning({
         assignedEnabled: ticketPushPreferences.assignedEnabled,
+        repliesEnabled: ticketPushPreferences.repliesEnabled,
         slaScope: ticketPushPreferences.slaScope,
       });
 
@@ -839,7 +853,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
     return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
   }
 
-  const updates: { name?: string; email?: string; preferences?: Record<string, unknown>; updatedAt: Date } = {
+  const updates: { name?: string; email?: string; preferences?: SQL; updatedAt: Date } = {
     updatedAt: new Date()
   };
 
@@ -863,7 +877,7 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
       // Cap serialized size to defend against arbitrarily-large free-form blobs.
       const serialized = JSON.stringify(body.preferences);
       if (serialized.length > 64 * 1024) {
-        return c.json({ error: 'preferences payload too large (64KB max)' }, 400);
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
       }
       const prefs = body.preferences as Record<string, unknown>;
       const validationError =
@@ -893,15 +907,21 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
       if ('characterKeyShortcuts' in prefs && typeof prefs.characterKeyShortcuts !== 'boolean') {
         return c.json({ error: 'Invalid characterKeyShortcuts value. Must be true or false.' }, 400);
       }
-      const mergedPreferences = {
+      // Server-owned keys have their own per-key write routes, so a client
+      // that sends back its whole cached object keeps them intact.
+      const patch = Object.fromEntries(
+        Object.entries(prefs).filter(([key]) => !SERVER_OWNED_PREFERENCE_KEYS.has(key))
+      );
+      const mergedSerialized = JSON.stringify({
         ...(isPreferenceRecord(self.preferences) ? self.preferences : {}),
-        ...prefs
-      };
-      const mergedSerialized = JSON.stringify(mergedPreferences);
+        ...patch
+      });
+      // Refuses most oversize saves before the email step-up below is consumed.
+      // The UPDATE's own check, on the bytes of the row it writes, decides.
       if (mergedSerialized.length > 64 * 1024) {
-        return c.json({ error: 'preferences payload too large (64KB max)' }, 400);
+        return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
       }
-      updates.preferences = mergedPreferences;
+      updates.preferences = mergedPreferences(patch);
     } else if (body.preferences === null) {
       updates.preferences = undefined;
     }
@@ -1014,10 +1034,16 @@ userRoutes.patch('/me', zValidator('json', updateMeSchema), async (c) => {
   const [updated] = await db
     .update(users)
     .set(updates)
-    .where(eq(users.id, auth.user.id))
+    .where(and(
+      eq(users.id, auth.user.id),
+      updates.preferences ? preferencesWithinCap(updates.preferences) : undefined
+    ))
     .returning(returningColumns);
 
   if (!updated) {
+    if (updates.preferences) {
+      return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+    }
     return c.json({ error: 'Failed to update profile' }, 500);
   }
 
@@ -1470,7 +1496,17 @@ userRoutes.post(
       .from(users)
       .where(eq(users.email, normalizedEmail))
       .limit(1);
-    if (tombstone && tombstone.status === 'disabled' && tombstone.passwordHash === null) {
+    // A disabled, passwordless account is a removed one only when it holds no
+    // membership anywhere: a disabled SSO member looks the same and must stay
+    // as it is. Read under a system context, so a membership the caller cannot
+    // see still counts.
+    const membershipsOf = (userId: string) => runOutsideDbContext(() =>
+      withSystemDbAccessContext(() => listAccountMemberships(db, userId))
+    );
+    const tombstoneMemberships = tombstone && tombstone.status === 'disabled' && tombstone.passwordHash === null
+      ? await membershipsOf(tombstone.id)
+      : null;
+    if (tombstone && tombstoneMemberships?.orgIds.length === 0 && tombstoneMemberships.partnerIds.length === 0) {
       await resetAllFactorsAndInvalidate(tombstone.id, 'invite-resurrect', { onlyIfTombstone: true });
     }
 
@@ -1487,6 +1523,17 @@ userRoutes.post(
     // 201 success envelope a new invite returns, so the caller sees two
     // outcomes: 201 unused-or-foreign / 409 in-tenant (which the caller can
     // already see via their own tenant).
+    const heldElsewhereResponse = () => c.json(
+      {
+        id: nanoid(24),
+        email: normalizedEmail,
+        name: data.name,
+        status: 'invited',
+        roleId: data.roleId,
+        inviteEmailSent: false,
+      },
+      201
+    );
     const emailClaimedElsewhere = !tombstone && await runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [row] = await db
@@ -1499,17 +1546,7 @@ userRoutes.post(
     );
 
     if (emailClaimedElsewhere) {
-      return c.json(
-        {
-          id: nanoid(24),
-          email: normalizedEmail,
-          name: data.name,
-          status: 'invited',
-          roleId: data.roleId,
-          inviteEmailSent: false,
-        },
-        201
-      );
+      return heldElsewhereResponse();
     }
 
     const runInviteTransaction = () => db.transaction(async (tx) => {
@@ -1573,10 +1610,26 @@ userRoutes.post(
         // membership-less row. Reset it to a clean invited state so the new
         // invitee can set a password via the magic link (accept-invite requires
         // status='invited'), and re-home it under the inviting scope. We touch
-        // ONLY tombstones (disabled + no password) — an active multi-membership
-        // user being added to another scope keeps their credentials untouched.
+        // ONLY tombstones (disabled + no password + no membership) — an active
+        // multi-membership user being added to another scope keeps their
+        // credentials untouched, and an existing member is left as it is.
         // Factor rows (incl. passkeys) were already swept by the pre-flight
         // above (RMM-QA-166).
+        // Lock the account row first: a membership insert takes FOR KEY SHARE
+        // on it, so none can commit between this check and the reset.
+        await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).limit(1).for('update');
+        const { orgIds, partnerIds } = await membershipsOf(user.id);
+        if (scopeContext.scope === 'partner' && orgIds.length > 0) {
+          throw new InviteeIsOrganizationMemberError();
+        }
+        if (scopeContext.scope === 'partner'
+          ? partnerIds.includes(scopeContext.partnerId)
+          : orgIds.includes(scopeContext.orgId)) {
+          return { user, linkCreated: false, delegatedSiteIds };
+        }
+        if (orgIds.length > 0 || partnerIds.length > 0) {
+          throw new InviteeHeldElsewhereError();
+        }
         const tenancy = await resolveInviteTenancy();
         const [reset] = await tx
           .update(users)
@@ -1619,6 +1672,26 @@ userRoutes.post(
 
         if (existingLink) {
           return { user, linkCreated: false, delegatedSiteIds };
+        }
+
+        // An existing live account (neither newly created nor a resurrected
+        // tombstone, both of which are homed at the partner with no
+        // membership) must not be a customer-organization member. `users.org_id`
+        // marks an organization-homed account even where RLS would hide the
+        // membership row.
+        if (user === existingUser) {
+          // Lock the account row first: an organization membership insert
+          // takes FOR KEY SHARE on it (the user_id foreign key), so none can
+          // commit between this check and the partner membership insert.
+          await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).limit(1).for('update');
+          const [orgMembership] = await tx
+            .select({ id: organizationUsers.id })
+            .from(organizationUsers)
+            .where(eq(organizationUsers.userId, user.id))
+            .limit(1);
+          if (user.orgId !== null || orgMembership) {
+            throw new InviteeIsOrganizationMemberError();
+          }
         }
 
         const [link] = await tx
@@ -1665,22 +1738,16 @@ userRoutes.post(
     try {
       result = await runInviteTransaction();
     } catch (err) {
+      if (err instanceof InviteeIsOrganizationMemberError) {
+        return jsonError(c, 409, ERROR_CODES.CONFLICT, err.message);
+      }
+      if (err instanceof InviteeHeldElsewhereError) return heldElsewhereResponse();
       // Belt to the pre-check above: a concurrent invite from a foreign
       // tenant for the SAME email can still win the race between the probe
       // and this INSERT. Map that 23505 to the identical no-signal 201
       // envelope instead of letting it fall through to a distinguishing 500.
       if (isPgUniqueViolation(err, 'users_email_unique')) {
-        return c.json(
-          {
-            id: nanoid(24),
-            email: normalizedEmail,
-            name: data.name,
-            status: 'invited',
-            roleId: data.roleId,
-            inviteEmailSent: false,
-          },
-          201
-        );
+        return heldElsewhereResponse();
       }
       throw err;
     }
@@ -1777,6 +1844,9 @@ userRoutes.post(
         withSystemDbAccessContext(() =>
           db.transaction(async (tx) => {
             await lockAndVerifyScopedMembership(tx, record.id, scopeContext, record);
+            // Accepting the link activates the whole account, including any
+            // membership outside the caller's tenant.
+            await assertNoMembershipOutsideScope(tx, record.id, scopeContext);
             return generateInviteToken(record.id);
           })
         )
@@ -1786,6 +1856,9 @@ userRoutes.post(
         return err.removed
           ? jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found')
           : c.json({ error: 'User membership changed; retry the resend' }, 409);
+      }
+      if (err instanceof MembershipOutsideScopeError) {
+        return c.json({ error: err.message }, 403);
       }
       throw err;
     }
@@ -2037,6 +2110,12 @@ async function removeMembershipForScope(
           return { deleted: false };
         }
 
+        // The epoch advance and family revoke below end every session of the
+        // account, so the caller needs authority over all of its memberships.
+        // Throws (rolling back the delete) when the target holds one outside
+        // the caller's tenant.
+        await assertNoMembershipOutsideScope(tx, userId, scopeContext);
+
         // D3 (RMM-QA-166): epochs → families → factor rows. Both epochs advance:
         // `auth` because the membership set changed, `mfa` because an orphan's
         // factors are about to be stripped (kills epoch-bound step-up grants and
@@ -2110,12 +2189,42 @@ async function assignMembershipRoleForScope(
           return { updated: false };
         }
 
+        // Same account-wide sign-out as removal; same authority requirement.
+        await assertNoMembershipOutsideScope(tx, userId, scopeContext);
+
         await advanceUserEpochs(tx, userId, { auth: true });
         await revokeAllRefreshFamilies(tx, userId, 'role-changed');
         return { updated: true };
       })
     )
   );
+}
+
+/** removeMembershipForScope, with the account-wide authority refusal as a value. */
+async function removeMembershipOrRefuse(
+  scopeContext: ScopeContext,
+  userId: string
+): Promise<{ deleted: boolean } | { refused: string }> {
+  try {
+    return await removeMembershipForScope(scopeContext, userId);
+  } catch (err) {
+    if (err instanceof MembershipOutsideScopeError) return { refused: err.message };
+    throw err;
+  }
+}
+
+/** assignMembershipRoleForScope, with the account-wide authority refusal as a value. */
+async function assignMembershipRoleOrRefuse(
+  scopeContext: ScopeContext,
+  userId: string,
+  roleId: string
+): Promise<{ updated: boolean } | { refused: string }> {
+  try {
+    return await assignMembershipRoleForScope(scopeContext, userId, roleId);
+  } catch (err) {
+    if (err instanceof MembershipOutsideScopeError) return { refused: err.message };
+    throw err;
+  }
 }
 
 userRoutes.delete(
@@ -2143,8 +2252,13 @@ userRoutes.delete(
       return c.json({ error: deleteManageError }, 403);
     }
 
+    const removal = await removeMembershipOrRefuse(scopeContext, userId);
+    if ('refused' in removal) {
+      return c.json({ error: removal.refused }, 403);
+    }
+
     if (scopeContext.scope === 'partner') {
-      const { deleted } = await removeMembershipForScope(scopeContext, userId);
+      const { deleted } = removal;
 
       if (!deleted) {
         return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
@@ -2165,7 +2279,7 @@ userRoutes.delete(
       return c.json({ success: true });
     }
 
-    const { deleted } = await removeMembershipForScope(scopeContext, userId);
+    const { deleted } = removal;
 
     if (!deleted) {
       return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
@@ -2277,6 +2391,9 @@ userRoutes.post(
       result = await resetAllFactorsAndInvalidate(userId, 'admin-mfa-reset', {
         lockTarget: async (tx) => {
           await lockAndVerifyScopedMembership(tx, userId, scopeContext, record);
+          // Every factor on the account is cleared, so the caller needs
+          // authority over all of the target's memberships, not just this one.
+          await assertNoMembershipOutsideScope(tx, userId, scopeContext);
           const [target] = await tx
             .select({ email: users.email })
             .from(users)
@@ -2290,6 +2407,9 @@ userRoutes.post(
         return err.removed
           ? jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found')
           : c.json({ error: 'User membership changed; retry the reset' }, 409);
+      }
+      if (err instanceof MembershipOutsideScopeError) {
+        return c.json({ error: err.message }, 403);
       }
       throw err;
     }
@@ -2361,8 +2481,13 @@ userRoutes.post(
       return c.json({ error: rolePermissionError }, 403);
     }
 
+    const assignment = await assignMembershipRoleOrRefuse(scopeContext, userId, roleId);
+    if ('refused' in assignment) {
+      return c.json({ error: assignment.refused }, 403);
+    }
+
     if (scopeContext.scope === 'partner') {
-      const { updated } = await assignMembershipRoleForScope(scopeContext, userId, roleId);
+      const { updated } = assignment;
 
       if (!updated) {
         return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
@@ -2386,7 +2511,7 @@ userRoutes.post(
       return c.json({ success: true });
     }
 
-    const { updated } = await assignMembershipRoleForScope(scopeContext, userId, roleId);
+    const { updated } = assignment;
 
     if (!updated) {
       return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
@@ -2472,11 +2597,29 @@ userRoutes.post(
       return c.json({ success: true, changed: false, orgAccess: next.orgAccess, orgIds: next.orgIds });
     }
 
-    const updated = await db
-      .update(partnerUsers)
-      .set({ orgAccess: next.orgAccess, orgIds: next.orgIds })
-      .where(and(eq(partnerUsers.partnerId, scopeContext.partnerId), eq(partnerUsers.userId, userId)))
-      .returning({ id: partnerUsers.id });
+    // The change ends the account's remote sessions everywhere (below), so it
+    // needs the same authority over the whole account as a role change: in a
+    // system transaction, refused when the user also has access outside this
+    // partner.
+    let updated: Array<{ id: string }>;
+    try {
+      updated = await runOutsideDbContext(() =>
+        withSystemDbAccessContext(() =>
+          db.transaction(async (tx) => {
+            const rows = await tx
+              .update(partnerUsers)
+              .set({ orgAccess: next.orgAccess, orgIds: next.orgIds })
+              .where(and(eq(partnerUsers.partnerId, scopeContext.partnerId), eq(partnerUsers.userId, userId)))
+              .returning({ id: partnerUsers.id });
+            if (rows.length > 0) await assertNoMembershipOutsideScope(tx, userId, scopeContext);
+            return rows;
+          })
+        )
+      );
+    } catch (err) {
+      if (err instanceof MembershipOutsideScopeError) return c.json({ error: err.message }, 403);
+      throw err;
+    }
 
     if (updated.length === 0) {
       return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');

@@ -59,6 +59,11 @@ const ALLOWED_WITHOUT_LITERAL_ID: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    file: 'services/fleetDeploymentRequests.ts',
+    orderByContains: 'desc(softwareDeployments.requestId)',
+    reason: 'fleet request list (#13183): grouped BY request_id, one row per request, so request_id is the unique key of each result row',
+  },
+  {
     file: 'services/timeSync/fleet.ts',
     orderByContains: '...fleetOrder',
     reason: 'time sync fleet: fleetOrder is a shared array ending in asc(devices.id), the base table key',

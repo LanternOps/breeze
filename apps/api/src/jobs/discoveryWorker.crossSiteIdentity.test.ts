@@ -121,6 +121,14 @@ vi.mock('./networkBaselineWorker', () => ({
   enqueueBaselineComparison: vi.fn(async () => 'enqueued'),
   getNetworkBaselineQueue: vi.fn(),
 }));
+// Learned networks (#12369 W03a): processResults verifies under the site lock first. The lock is a no-op and the
+// site reads as not gated, so these unrestricted results are accepted exactly as before.
+vi.mock('../services/learnedNetworks/siteLock', () => ({ lockSitesForNetworkGate: vi.fn(async () => {}) }));
+vi.mock('../services/learnedNetworks/siteNetworks', () => ({
+  loadSiteGateState: vi.fn(async () => ({ gated: false, assignedNetworkIds: [] })),
+  loadNetworkSiteId: vi.fn(async () => null),
+  loadNetworkGateways: vi.fn(async () => []),
+}));
 
 import { buildApprovalDecision } from '../services/assetApproval';
 import type { DiscoveredHostResult } from './discoveryWorker';
@@ -207,7 +215,7 @@ describe('processResults — asset identity is (org, ip), site is owned by moves
 
   const seedSelects = (rows: unknown[][]) => {
     selectQueue = [
-      [{ status: 'pending' }],   // [0]
+      [{ status: 'running', orgId: 'org-1', siteId: JOB_SITE, profileId: null }],   // [0] job row
       [],                        // [1]
       [{ partnerId: null }],     // [2]
       [],                        // [3] scanned-existing — replaced by the site-aware mock below

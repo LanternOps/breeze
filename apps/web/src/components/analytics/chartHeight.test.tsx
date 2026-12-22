@@ -17,7 +17,6 @@ vi.mock('recharts', async () => {
 });
 
 import ChartWidget from './ChartWidget';
-import CapacityForecast from './CapacityForecast';
 
 describe('analytics charts keep a non-zero height floor (#9647)', () => {
   it('ChartWidget passes its height as minHeight', () => {
@@ -25,14 +24,5 @@ describe('analytics charts keep a non-zero height floor (#9647)', () => {
     render(<ChartWidget title="t" type="line" xKey="x" data={[{ x: 'a', v: 1 }]} height={280} />);
     expect(containerProps).toHaveLength(1);
     expect(containerProps[0].minHeight).toBe(280);
-  });
-
-  it('CapacityForecast passes a 240px minHeight', () => {
-    containerProps.length = 0;
-    render(
-      <CapacityForecast title="t" currentValue={50} data={[{ timestamp: 'a', value: 1 }] as never} />
-    );
-    expect(containerProps).toHaveLength(1);
-    expect(containerProps[0].minHeight).toBe(240);
   });
 });

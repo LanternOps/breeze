@@ -53,7 +53,7 @@ export default function PartnerRegisterPage(_props: PartnerRegisterPageProps = {
   // which re-derives that same condition, and on any refresh hiccup calls
   // handleSessionExpired and hard-navigates to /login?reason=session-expired
   // — wrong and confusing for someone who is, in fact, signed in. Resolve
-  // the ambiguity ONCE up front with the same cookie-refresh check AuthGuard
+  // the ambiguity ONCE up front with the same cookie-refresh check AuthOverlay
   // uses (restoreAccessTokenFromCookieDetailed never itself redirects): a
   // real session goes to the dashboard instead of the registration form; a
   // merely stale flag is cleared here so the gate's own /config call below
@@ -76,7 +76,7 @@ export default function PartnerRegisterPage(_props: PartnerRegisterPageProps = {
       // (#3696) and 'transient' (a 502/offline/timeout on /auth/refresh) are
       // not verdicts on the session — evicting here on a transient would
       // hard-log-out a valid session, the regression QA 2026-07-08 fixed in
-      // AuthGuard. Leave the flag alone and let the gate's own request judge.
+      // the auth guard. Leave the flag alone and let the gate's own request judge.
       if (outcome === 'auth-failed' || outcome === 'origin-rejected') {
         useAuthStore.getState().logout();
       }

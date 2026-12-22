@@ -70,6 +70,11 @@ export const STANDING_INSTRUCTION_VERB_MAP: Readonly<Record<string, VerbRule>> =
     byAction: { list: 'none', get: 'none', summary: 'none', results: 'none', cancel: CHANGE },
   },
   remediate_software_violation: CHANGE_MAY_REBOOT,
+  // #8959 W7: remove uninstalls one title from its deviceIds; stop_removal only cancels commands not yet claimed.
+  manage_software_inventory: {
+    ...CHANGE_MAY_REBOOT,
+    byAction: { list: 'none', names: 'none', devices: 'none', remove_preview: 'none', stop_removal: 'none' },
+  },
   trigger_agent_upgrade: CHANGE,
   trigger_agent_restart: CHANGE,
 
@@ -84,7 +89,7 @@ export const STANDING_INSTRUCTION_VERB_MAP: Readonly<Record<string, VerbRule>> =
   apply_cis_remediation: CHANGE_MAY_REBOOT,
   manage_browser_policy: { ...CHANGE, byAction: { list: 'none' } },
   manage_audit_baselines: { ...CHANGE, byAction: { list: 'none', create: 'none', compliance: 'none', device_results: 'none' } },
-  manage_groups: { ...CHANGE, byAction: { list: 'none', get: 'none', preview: 'none', membership_log: 'none' } },
+  manage_groups: { ...CHANGE, byAction: { list: 'none', get: 'none', preview: 'none', membership_log: 'none', review_state: 'none' } },
   manage_maintenance_windows: { ...CHANGE, byAction: { list: 'none', get: 'none', active_now: 'none' } },
   manage_recovery_keys: { ...CHANGE, byAction: { list: 'none', collect: 'none' } },
   set_agent_log_level: CHANGE,

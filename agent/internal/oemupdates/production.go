@@ -3,9 +3,12 @@ package oemupdates
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/flashguard"
 	"github.com/breeze-rmm/agent/internal/oemupdates/bitlockerguard"
 	"github.com/breeze-rmm/agent/internal/patching"
+	"github.com/breeze-rmm/agent/internal/procident"
 	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
@@ -68,6 +72,20 @@ func (p procExec) Run(ctx context.Context, spec ExecSpec) (ExecResult, error) {
 	}
 	stdout := &boundedBuffer{limit: limit}
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, io.Discard, nil
+	var outFile *os.File
+	if spec.StdoutFile != "" {
+		// The child gets the file handle itself, not a pipe through this
+		// process, so its output still lands if the agent stops first.
+		if !filepath.IsAbs(spec.StdoutFile) {
+			return ExecResult{}, errors.New("stdout file must be an absolute path")
+		}
+		f, err := os.OpenFile(spec.StdoutFile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return ExecResult{}, fmt.Errorf("open stdout file: %w", err)
+		}
+		outFile = f
+		cmd.Stdout = f
+	}
 	cmd.WaitDelay = processWaitDelay
 	// Record whether the context killed the process. A process that ended on
 	// its own keeps its exit code, even if the context ended a moment later;
@@ -83,7 +101,21 @@ func (p procExec) Run(ctx context.Context, spec ExecSpec) (ExecResult, error) {
 		}
 		return err
 	}
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		if spec.OnStart != nil {
+			// cmd.Process holds the process, so its id cannot be reused yet.
+			ref, rerr := procident.Of(int32(cmd.Process.Pid))
+			if rerr != nil {
+				log.Debug("vendor process creation time unreadable; its id alone is recorded", "pid", cmd.Process.Pid, "error", rerr.Error())
+			}
+			spec.OnStart(ref)
+		}
+		err = cmd.Wait()
+	}
+	if outFile != nil {
+		_ = outFile.Close()
+	}
 	if p.onExit != nil {
 		p.onExit()
 	}
@@ -100,7 +132,35 @@ func (p procExec) Run(ctx context.Context, spec ExecSpec) (ExecResult, error) {
 	if cmd.ProcessState == nil {
 		return ExecResult{}, errors.New("process did not run")
 	}
-	return ExecResult{ExitCode: exitCodeOf(cmd.ProcessState), Stdout: stdout.buf, StdoutTruncated: stdout.truncated}, nil
+	res := ExecResult{ExitCode: exitCodeOf(cmd.ProcessState), Stdout: stdout.buf, StdoutTruncated: stdout.truncated}
+	if outFile != nil {
+		res.Stdout, res.StdoutTruncated, err = readBounded(spec.StdoutFile, limit)
+		if err != nil {
+			// The exit code stands; the lane reads an unreadable report as
+			// unavailable.
+			log.Warn("vendor process stdout file unreadable", "error", err.Error())
+			res.Stdout, res.StdoutTruncated = nil, true
+		}
+	}
+	return res, nil
+}
+
+// readBounded reads the first limit bytes of path; truncated says there were
+// more.
+func readBounded(path string, limit int) ([]byte, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if len(data) > limit {
+		return data[:limit], true, nil
+	}
+	return data, false, nil
 }
 
 type authenticodeVerifier struct{}

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
+import FeatureGate from '../shared/FeatureGate';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -58,7 +59,17 @@ function formatProvider(provider: string, t: (key: string) => string): string {
   return provider;
 }
 
-export default function C2CRestoreDialog({
+// Cloud Backup is a hidden feature in the feature maturity registry. The
+// dialog body (and its c2c requests) mounts only while the server previews it.
+export default function C2CRestoreDialog(props: C2CRestoreDialogProps) {
+  return (
+    <FeatureGate feature="c2c_backup">
+      <C2CRestoreDialogBody {...props} />
+    </FeatureGate>
+  );
+}
+
+function C2CRestoreDialogBody({
   items: initialItems,
   onClose,
   onComplete,

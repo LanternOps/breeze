@@ -16,6 +16,10 @@ vi.mock('@/lib/downloadBlob', () => ({
 import PatchComplianceView from './PatchComplianceView';
 import { fetchWithAuth } from '../../stores/auth';
 
+// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));

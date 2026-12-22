@@ -11,7 +11,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // path and rendered a phantom device page. Assert the redirect stays wired
 // up so that regresses loudly (this file, not just DeviceDetailPage's
 // payload-shape guard) rather than silently.
-it('redirects /devices/network to /devices#deviceClass=network', () => {
+it('redirects /devices/network to /devices#class=network', () => {
   const src = readFileSync(resolve(__dirname, '../[id].astro'), 'utf-8');
-  expect(src).toMatch(/Astro\.redirect\(['"]\/devices#deviceClass=network['"]\)/);
+  expect(src).toMatch(/Astro\.redirect\(['"]\/devices#class=network['"]\)/);
 });

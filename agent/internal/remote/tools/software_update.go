@@ -206,6 +206,9 @@ func updateSoftwareLinux(name, version string) error {
 	if isProtectedLinuxPackage(name) {
 		return fmt.Errorf("refusing to update protected package %q", name)
 	}
+	if err := validateLinuxPackageTarget(name); err != nil {
+		return err
+	}
 
 	if err := runUpdateAttempts(name, buildLinuxUpdateAttempts(name, version)); err != nil {
 		return err
@@ -259,8 +262,8 @@ func buildLinuxUpdateAttempts(name, version string) []updateAttempt {
 			// downgrade path (pin older-than installed). runUpdateAttempts tries
 			// each in order until one succeeds; the upgrade verb is a clean no-op
 			// when a downgrade is needed, so the downgrade attempt follows it.
-			{command: "apt-get", args: []string{"install", "--only-upgrade", "-y", aptTarget}},
-			{command: "apt-get", args: []string{"install", "--allow-downgrades", "-y", aptTarget}},
+			aptGetAttempt([]string{"install", "--only-upgrade"}, aptTarget),
+			aptGetAttempt([]string{"install", "--allow-downgrades"}, aptTarget),
 			{command: "dnf", args: []string{"upgrade", "-y", rpmTarget}},
 			{command: "dnf", args: []string{"downgrade", "-y", rpmTarget}},
 			{command: "yum", args: []string{"update", "-y", rpmTarget}},
@@ -273,7 +276,7 @@ func buildLinuxUpdateAttempts(name, version string) []updateAttempt {
 	return []updateAttempt{
 		// apt-get install --only-upgrade is the documented way to bump
 		// a single package; plain `upgrade` is whole-system.
-		{command: "apt-get", args: []string{"install", "--only-upgrade", "-y", name}},
+		aptGetAttempt([]string{"install", "--only-upgrade"}, name),
 		{command: "dnf", args: []string{"upgrade", "-y", name}},
 		{command: "yum", args: []string{"update", "-y", name}},
 		{command: "zypper", args: []string{"update", "-y", name}},
@@ -389,8 +392,7 @@ func runUpdateAttempts(softwareName string, attempts []updateAttempt) error {
 
 		attempted++
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		cmd := procspawn.CommandContext(ctx, attempt.command, attempt.args...)
-		output, err := cmd.CombinedOutput()
+		output, err := attemptCommand(ctx, attempt).CombinedOutput()
 		cancel()
 		sanitizedOutput, outputTruncated := sanitizeUninstallOutput(string(output))
 		lowerOutput := strings.ToLower(sanitizedOutput)

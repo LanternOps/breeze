@@ -63,9 +63,28 @@ function guarded(name: string, fn: (input: Record<string, unknown>, auth: AuthCo
   };
 }
 
+/**
+ * Flows completion W01b (#12435, spec §3.2, plan Decision P7): an update
+ * without `expectedVersion` can overwrite a person's save from the editor. It
+ * is warned for one release and refused from W3. Never change this text
+ * without the W3 refusal's.
+ */
+const EXPECTED_VERSION_WARNING = {
+  code: 'expected_version_required_soon',
+  message: 'Pass expectedVersion on every update; updates without it will be refused in a later release.',
+} as const;
+
 const DOCUMENT_PROP = {
   type: 'object',
-  description: 'Flow document v1: version 1, name, optional description, trigger, inputs, and steps (id, tool, input, optional when/forEach).',
+  description: 'Flow document v2: version 2, name, triggers, quietPeriodMinutes, inputs, steps (id, tool, input, optional when/forEach). v1 (one trigger) still works.',
+  properties: {
+    triggers: {
+      type: 'array',
+      description: "0-5 items: {kind:'schedule',cron,timezone} (max 3), {kind:'event',eventType,filter?} (one per type), {kind:'webhook',auth?} (max 1). [] = on demand only.",
+      items: { type: 'object' },
+    },
+    quietPeriodMinutes: { type: 'integer', description: '0-1440, default 60. A device runs once per period, whichever trigger fires. Use 0 when every event or slot must run.' },
+  },
 } as const;
 
 export function registerFlowTools(aiTools: Map<string, AiTool>): void {
@@ -92,15 +111,22 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
     },
     handler: guarded('draft_flow', async (input, auth) => {
       const { saveDraftFlow } = await import('./flows/service');
+      const flowId = str(input.flowId);
+      const expectedVersion = typeof input.expectedVersion === 'number' ? input.expectedVersion : undefined;
+      const unversionedUpdate = flowId !== undefined && expectedVersion === undefined;
+      // Counted so the W3 refusal can be sized; the fixed tool name only, never an id.
+      if (unversionedUpdate) console.warn('[draft_flow] update without expectedVersion', { tool: 'draft_flow' });
       const result = await saveDraftFlow(auth, {
         document: recordOf(input.document),
-        flowId: str(input.flowId),
-        expectedVersion: typeof input.expectedVersion === 'number' ? input.expectedVersion : undefined,
+        flowId,
+        expectedVersion,
         ownerScope: ownerScopeOf(input.ownerScope),
         orgId: str(input.orgId),
         slug: str(input.slug),
       });
-      return result.saved ? { ...result, reviewPath: `/flows/${result.flow.id}` } : result;
+      if (!result.saved) return result;
+      const saved = { ...result, reviewPath: `/flows/${result.flow.id}` };
+      return unversionedUpdate ? { ...saved, warning: EXPECTED_VERSION_WARNING } : saved;
     }),
   });
 
@@ -127,7 +153,12 @@ export function registerFlowTools(aiTools: Map<string, AiTool>): void {
       const resolved = await resolveFlowOwnerForCaller(auth, { ownerScope: ownerScopeOf(input.ownerScope), orgId: str(input.orgId) }, 'read');
       if ('error' in resolved) return { error: resolved.error };
       const { validateFlowDocument } = await import('./flowValidator');
-      const { document: _document, ...validation } = await validateFlowDocument(recordOf(input.document), { owner: resolved.owner });
+      const { restrictedReferenceReach } = await import('./flows/ownedReferences');
+      const callerReach = restrictedReferenceReach(auth);
+      const { document: _document, ...validation } = await validateFlowDocument(
+        recordOf(input.document),
+        callerReach ? { owner: resolved.owner, callerReach } : { owner: resolved.owner },
+      );
       return validation;
     }),
   });

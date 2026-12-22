@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import MaturityBadge from '../shared/MaturityBadge';
 import "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -340,7 +341,7 @@ export default function UserRiskPage() {
       <div className="space-y-5" data-testid="user-risk-page">
         <header>
           <h1 className="text-2xl font-semibold tracking-normal">
-            {t("securityUserRiskPage.userRisk")}
+            {t("securityUserRiskPage.userRisk")} <MaturityBadge feature="user_risk" />
           </h1>
           <p className="text-sm text-muted-foreground">
             {t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}
@@ -396,7 +397,7 @@ export default function UserRiskPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-normal">
-            {t("securityUserRiskPage.userRisk")}
+            {t("securityUserRiskPage.userRisk")} <MaturityBadge feature="user_risk" />
           </h1>
           <p className="text-sm text-muted-foreground">
             {t("securityUserRiskPage.reviewUserRiskScoresEvidenceAnd")}

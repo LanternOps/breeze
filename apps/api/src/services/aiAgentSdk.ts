@@ -24,6 +24,7 @@ import { eq, and } from 'drizzle-orm';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import type { AiPageContext, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import { DIAGNOSTIC_STATES } from '@breeze/shared/validators/topology';
+import { buildApprovalCardDetail } from './approvalCardDetail';
 import { checkGuardrails, checkToolPermission, checkToolRateLimit, checkPermissionRequirements, describeSpecialistRequest, type GuardrailContext } from './aiGuardrails';
 import {
   attachProposalToSession, loadProposalGuardrailContext, loadProposalGuardrailContextInReach, resolveProposalOrgInReach,
@@ -90,6 +91,7 @@ import {
 import { closeOutUndecidedIntent, type IntentCloseOut } from './actionIntents/intentExpiry';
 import { buildActionLabel, hasDeviceIdStub } from './actionIntents/actionLabel';
 import { argumentTicketId, nameApprovalCardTargets, resolveApprovalTicketContext } from './actionIntents/approvalCardContext';
+import { resolveCallerRemovalDeviceList } from './approvals/removalDeviceList';
 import { argumentDeviceId } from './actionIntents/approvalDeviceName';
 import { publishIntentTerminalOutbox } from './aiOperator/taskOutbox';
 import { revalidateApprovedIntentForRelease } from './actionIntents/revalidateRelease';
@@ -132,6 +134,10 @@ import { chatPromptExposure } from './aiModels/sessionToolExposure';
 import { resolveSessionTurn } from './aiModels/sessionModel';
 import { resolveLiveSessionToolAuthority } from './aiSessionLiveAuthority';
 import { PRE_HOOK_THREW_REFUSAL, recordPreHookRefusal, refusalLedgerText, takeLedgeredRefusal } from './aiChatRefusalLedger';
+import { executionDiscoveryStamp } from './aiToolDiscoveryObserver';
+import { chatGuardrailContext } from './aiChatGuardrailContext';
+import { planStepWithinApprovedRisk } from './approvals/chatPlanApproval';
+import { affectedRowCount, noteToolCall } from './aiToolDiscoveryMetrics';
 import { approvalCardKey, publishPendingCard, resolveApprovalCard } from './sessionPendingCards';
 
 import { SESSION_IDLE_TIMEOUT_MS, SESSION_MAX_AGE_MS } from './aiAgentSessionLimits';
@@ -544,6 +550,10 @@ function approvalAuditDetails(
  * free-form) goes in `result` instead, never in `error_code`.
  */
 const INLINE_TOOL_EXECUTION_FAILED_ERROR_CODE = 'tool_execution_failed';
+
+/** A Tier 2 call that needed approval but whose approval request could not be written. */
+const APPROVAL_REQUEST_NOT_CREATED_MESSAGE =
+  'This action needs approval, but the approval request could not be created; it was not run. The user can ask again.';
 
 /** The exact object `callerRefusal` emits for a thrown typed refusal. */
 function isCallerRefusalResult(result: Record<string, unknown>): boolean {
@@ -1091,29 +1101,6 @@ function reportLostTerminalCas(opts: {
 // ============================================
 
 /**
- * #7906: the guardrail context for a CHAT tool call. An interactive
- * `user_session` principal (same test as middleware/auth.ts
- * `isInteractiveUserSession`, inlined to keep this module's import surface)
- * that is not a Helper session opts in to the payload-aware read-only
- * `event_logs_query` classification. Anything else — a Helper session (PAM
- * governs its tier-2+ calls), or any non-user principal — passes the loaded
- * proposal context through untouched and keeps the base Tier 3. Used by BOTH
- * the gate and postToolUse so the two always resolve the same tier.
- *
- * #10973: `unattendedReads` adds the grant-level switch, for the same kind of
- * principal only.
- */
-function chatGuardrailContext(
-  session: ActiveSession,
-  base: GuardrailContext | undefined,
-  opts: { unattendedReads?: boolean } = {},
-): GuardrailContext | undefined {
-  const interactiveChat = session.auth.principal?.kind === 'user_session' && !session.auth.helperDeviceId;
-  if (!interactiveChat) return base;
-  return { ...base, chatSession: true, ...(opts.unattendedReads ? { wispUnattendedReads: true } : {}) };
-}
-
-/**
  * #10973: can the grant's unattended-reads switch apply to this call at all?
  * The live ceiling must say on, and the gate must be able to skip the card, under
  * the same carve-outs as every other auto-execution (see the read-only branch in
@@ -1173,6 +1160,11 @@ export function intentCreationRefusal(toolName: string, input: unknown, err: unk
     return 'fleet_design_not_found: Nothing was filed. No Fleet Design with this report id could be read in the '
       + 'organization this request belongs to. Check the id with list_fleet_designs and try again.';
   }
+  // #12956 W03a (review B-1): a Wisp promotion is requested on the Impact page
+  // by a person; the message says where, and is safe to hand back verbatim.
+  if (toolName === 'manage_ai_agents' && code === 'wisp_promotion_route_only' && err instanceof Error) {
+    return `${code}: ${err.message}`;
+  }
   return 'Failed to create approval record';
 }
 
@@ -1214,6 +1206,42 @@ function preFilingToolRefusal(toolName: string, input: Record<string, unknown>, 
   if (!validate) return null;
   const verdict = validate(input, auth());
   return verdict.ok ? null : verdict.error;
+}
+
+/**
+ * #11287: what `AiTool.precheckBeforeFiling` refuses for this call, or null.
+ *
+ * Its only outputs are a refusal and "no opinion": a pass, a throw and a
+ * malformed answer all return null, and the caller then does exactly what it
+ * does for a tool with no such check. A throw is reported, not turned into a
+ * refusal: the handler repeats the check after approval, so a database hiccup
+ * here must not block a call that may well succeed.
+ *
+ * A Helper call is judged on the input `executeTool` will run (its device
+ * forced to the helper's own), as in `preApprovalInputRefusal`.
+ */
+async function preFilingReadRefusal(
+  session: ActiveSession,
+  toolName: string,
+  input: Record<string, unknown>,
+  auth: () => AuthContext,
+): Promise<string | null> {
+  const precheck = registeredAiTools.get(toolName)?.precheckBeforeFiling;
+  if (!precheck) return null;
+  try {
+    let effectiveInput = input;
+    if (session.auth.helperDeviceId) {
+      const scoped = applyHelperDeviceScope(toolName, input, session.auth.helperDeviceId);
+      if ('error' in scoped) return scoped.error;
+      effectiveInput = scoped.input;
+    }
+    const verdict = await precheck(effectiveInput, auth());
+    return verdict.ok ? null : verdict.error;
+  } catch (err) {
+    console.error(`[AI-SDK] Pre-filing check failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval as before`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+    return null;
+  }
 }
 
 // ============================================
@@ -1403,7 +1431,8 @@ async function specialistPreApprovalGate(
 /**
  * #10392 — may this Wisp bookkeeping call run without the per_step card? The
  * per-tool scopes live in wisp/selfStateTools.ts. Any doubt keeps the card:
- * a tool outside the map, a memory owner other than the grantor, a missing
+ * a tool outside the map, a memory that is neither the grantor's own nor a
+ * customer fact in the words they just typed (wisp/statedFact.ts), a missing
  * concernId, a concern this grant did not raise, or a lookup that fails.
  */
 async function wispSelfStateSkipsCard(
@@ -1425,8 +1454,30 @@ async function wispSelfStateSkipsCard(
     // before this; keeping the card here is defense in depth.
     case 'own_check_in':
       return input.mode === undefined || input.mode === 'notify' || input.mode === 'run';
-    case 'own_memory':
-      return input.ownerKind === 'user';
+    case 'own_memory': {
+      if (input.ownerKind === 'user') return true;
+      const turn = session.currentTurn;
+      if (!turn || turn.statedFactSaved) return false;
+      try {
+        const [{ isStatedFact }, { replacesAnothersMemory }, { scrubSubjectKey }] = await Promise.all([
+          import('./wisp/statedFact'), import('./wisp/memoryBroker'), import('./wisp/memoryTools'),
+        ]);
+        const subjectKey = String(input.subjectKey);
+        // A key the save would rewrite lands under another one than the lookup below asks about.
+        if (!isStatedFact(input, turn.userMessage) || scrubSubjectKey(subjectKey) !== subjectKey) return false;
+        // Taken before the lookup, so two calls the SDK runs in parallel cannot both pass.
+        if (turn.statedFactSaved) return false;
+        turn.statedFactSaved = true;
+        const replaces = await replacesAnothersMemory(wispState.ceiling, { orgId: String(input.orgId), blockType: 'fact', subjectKey });
+        if (replaces) turn.statedFactSaved = false;
+        return !replaces;
+      } catch (err) {
+        turn.statedFactSaved = false;
+        console.error(`[AI-SDK] Wisp stated-fact lookup failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+        return false;
+      }
+    }
     case 'own_concern': {
       if (typeof input.concernId !== 'string') return false;
       try {
@@ -1637,7 +1688,7 @@ async function closePendingLedgerRowAsNotRun(
   outcome: keyof typeof INTENT_NOT_RUN_LEDGER_TEXT,
 ): Promise<void> {
   try {
-    await withDbAccessContext(
+    const closed = await withDbAccessContext(
       { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
       () =>
         db
@@ -1645,6 +1696,7 @@ async function closePendingLedgerRowAsNotRun(
           .set({ status: 'rejected', errorMessage: INTENT_NOT_RUN_LEDGER_TEXT[outcome], completedAt: new Date() })
           .where(and(eq(aiToolExecutions.id, executionId), eq(aiToolExecutions.status, 'pending'))),
     );
+    if (affectedRowCount(closed) > 0) noteToolCall('rejected');
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));
     console.error('[AI-SDK] Failed to close a denied pending approval record:', executionId, err instanceof Error ? err.message : err);
@@ -1916,6 +1968,10 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     if (guardrailCheck.pinnedEventLogsQuery) {
       verifiedToolContext = { pinnedEventLogsQuery: guardrailCheck.pinnedEventLogsQuery };
     }
+    // #12453: the same for a System / Setup browse_device_event_log read.
+    if (guardrailCheck.pinnedDeviceEventLogRead) {
+      verifiedToolContext = { pinnedDeviceEventLogRead: guardrailCheck.pinnedDeviceEventLogRead };
+    }
 
     // RBAC permission check
     try {
@@ -1965,6 +2021,12 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     if (!flowTool && !tenant) {
       const filingRefusal = preFilingToolRefusal(toolName, input, () => callReach(session, wispCall.current));
       if (filingRefusal) return { allowed: false, error: filingRefusal };
+      // #11287: the same, for a refusal that needs a read. Tier 2+ only: a
+      // Tier 1 call raises no card, so its handler answers just as soon.
+      if (guardrailCheck.tier >= 2) {
+        const readRefusal = await preFilingReadRefusal(session, toolName, input, () => callReach(session, wispCall.current));
+        if (readRefusal) return { allowed: false, error: readRefusal };
+      }
     }
 
     // #10144: a launch_specialist call the coordinator would refuse
@@ -2070,6 +2132,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                   toolName,
                   toolInput: redactSensitiveToolInput(input),
                   status: 'pending',
+                  ...executionDiscoveryStamp(session, toolName, toolUseId),
                 })
                 .returning()
           );
@@ -2147,7 +2210,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           // status='pending' so a closed or decided row is a no-op, and it
           // stores the reason the card showed (#12084).
           try {
-            await withDbAccessContext(
+            const closed = await withDbAccessContext(
               { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
               () =>
                 db
@@ -2158,6 +2221,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                     eq(aiToolExecutions.status, 'pending'),
                   ))
             );
+            if (affectedRowCount(closed) > 0) noteToolCall('rejected');
           } catch (err) {
             captureException(err instanceof Error ? err : new Error(String(err)));
             console.error('[AI-SDK] Failed to close out settled helper approval record:', helperExec.id, err);
@@ -2284,6 +2348,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                   toolName,
                   toolInput: redactSensitiveToolInput(input),
                   status: 'executing',
+                  ...executionDiscoveryStamp(session, toolName, toolUseId),
                 })
             );
             ledger.rowWritten = true;
@@ -2477,7 +2542,15 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         const match = matchPlanStep(session, toolName, input);
         // #10428 W06: a step that now conflicts with a standing instruction
         // takes the card below (the plan's approval never saw the banner).
-        if (match.matches && guardrailCheck.tier < 3 && !isSecretBearingTool(toolName) && !standingConflict) {
+        // A step riskier at run time than the risk the plan's approval was
+        // evaluated at takes its own approval below as well.
+        if (
+          match.matches
+          && guardrailCheck.tier < 3
+          && !isSecretBearingTool(toolName)
+          && !standingConflict
+          && planStepWithinApprovedRisk(session, guardrailCheck.tier)
+        ) {
           const liveDenial = await refreshTier2Authority(
             'Authorization changed after plan approval; the action was not executed.',
           );
@@ -2504,6 +2577,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                   toolName,
                   toolInput: redactSensitiveToolInput(input),
                   status: 'executing',
+                  ...executionDiscoveryStamp(session, toolName, toolUseId),
                 })
             );
             ledger.rowWritten = true;
@@ -2571,6 +2645,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                 toolName,
                 toolInput: redactSensitiveToolInput(input),
                 status: 'pending',
+                ...executionDiscoveryStamp(session, toolName, toolUseId),
               })
               .returning()
         );
@@ -2695,20 +2770,34 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         : contextDescription;
       // #11674: what the chat card shows. The guardrail headline names a
       // ticket or a device by an id stub; the card names them by ticket number
-      // and device name (the intent service does the device half for the
-      // stored label, so `description` itself — the intent's reason — is left
+      // and device name (the intent service does the same for the stored label,
+      // approvalDeviceName.ts and approvalTicketNumber.ts, so `description`
+      // itself — the intent's reason — is left
       // as is). The ticket's subject and requester ride as `ticketContext` for
       // the card body, never in a headline. Both reads are non-fatal.
       const cardTicketId = argumentTicketId(toolName, input as Record<string, unknown>);
       const ticketContext = cardTicketId
         ? await resolveApprovalTicketContext(cardTicketId, intentOrgId, callReach(session, wispCall.current))
         : null;
-      const cardDescription = nameApprovalCardTargets(description, {
+      // #14795: an assistant removal pins exact devices; the card names them under the call's own reach (the rest
+      // counted). Null for every other call; never fatal (the resolver reports and degrades to no list).
+      const deviceList = await resolveCallerRemovalDeviceList(
+        toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
+      );
+      const namedCardDescription = nameApprovalCardTargets(description, {
         deviceId: deviceId ?? null,
         deviceName: deviceContext?.displayName ?? deviceContext?.hostname ?? null,
         ticketId: cardTicketId,
         ticketNumber: ticketContext?.ticketNumber ?? null,
       });
+      // A headline that leaves its detail to the impact text (a device group
+      // rule) carries that text on the card too, in full. Card only: the
+      // description stays the short headline the stored label is cut from.
+      const cardDetail = buildApprovalCardDetail(toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>);
+      // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
+      const cardDescription = cardDetail
+        ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`
+        : namedCardDescription;
 
       if (guardrailCheck.tier >= 3) {
         // Hoisted above the try below (unlike `intent`, which stays
@@ -2812,9 +2901,9 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             return await failMatchedPlanStep(denial);
           }
 
-          // Stamp the intent link onto the ledger row so handleApproval (web
+          // Stamp the intent link onto the ledger row so the chat decision (web
           // chat's POST /ai/sessions/:id/approve/:executionId route,
-          // services/aiAgent.ts) can detect this is an intent-backed execution
+          // services/aiAgent.ts loadSelfDecidableExecution) can detect this is an intent-backed execution
           // and refuse to report a self-approval success for it (whole-branch
           // review CRITICAL-3) — the intents flow is a four-eyes model, decided
           // via the /approvals surface (mobile push or Approvals queue), never
@@ -2913,6 +3002,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: pinnedCard ? pinnedCard.description : cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
             intentBacked: true,
             // #10416: the requester can decide only an intent that fanned a
@@ -3553,7 +3643,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         try {
           if (approvalWait.timeoutMs <= 0) {
             try {
-              await withDbAccessContext(
+              const closed = await withDbAccessContext(
                 { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
                 () =>
                   db
@@ -3567,6 +3657,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                       eq(aiToolExecutions.status, 'pending'),
                     ))
               );
+              if (affectedRowCount(closed) > 0) noteToolCall('rejected');
             } catch (err) {
               captureException(err instanceof Error ? err : new Error(String(err)));
               console.error('[AI-SDK] Failed to close out zero-budget approval record:', approvalExec.id, err);
@@ -3615,10 +3706,33 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             );
             approvalRequestId = approvalRow?.id;
           } catch (err) {
-            console.error('[AI-SDK] Failed to create mobile approval_request row:', err);
-            // Non-fatal: SSE approval flow still works for in-app web UI even
-            // without the mobile-readable row. The approve/deny handler simply
-            // won't have an executionId to resolve back to.
+            captureException(err instanceof Error ? err : new Error(String(err)));
+            console.error('[AI-SDK] Failed to create the approval request:', err);
+          }
+
+          // An approve (from chat or the Approvals page) is decided on this
+          // approval request, where the approval-security policy is
+          // evaluated, so without it no card is shown: the call is closed out
+          // and refused instead of offering an Approve that cannot succeed.
+          if (!approvalRequestId) {
+            try {
+              const closed = await withDbAccessContext(
+                { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
+                () =>
+                  db
+                    .update(aiToolExecutions)
+                    .set({ status: 'rejected', errorMessage: APPROVAL_REQUEST_NOT_CREATED_MESSAGE })
+                    .where(and(
+                      eq(aiToolExecutions.id, approvalExec!.id),
+                      eq(aiToolExecutions.status, 'pending'),
+                    ))
+              );
+              if (affectedRowCount(closed) > 0) noteToolCall('rejected');
+            } catch (err) {
+              captureException(err instanceof Error ? err : new Error(String(err)));
+              console.error('[AI-SDK] Failed to close out an approval with no approval request:', approvalExec.id, err);
+            }
+            return await failMatchedPlanStep({ allowed: false, error: APPROVAL_REQUEST_NOT_CREATED_MESSAGE });
           }
 
           // Best-effort push notification to the user's mobile device(s).
@@ -3668,6 +3782,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             scriptRunContext,
             ...(scriptProposal ? { scriptProposal } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
@@ -3712,6 +3827,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           // is captured to Sentry — and the tool error below must surface
           // regardless.
           try {
+            let rejectedRows = 0;
             await withDbAccessContext(
               // userId is REQUIRED here, not just orgId: approval_requests is
               // Shape-6 (user-id-scoped RLS — see routes/approvals.ts's
@@ -3731,13 +3847,13 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                     .where(eq(approvalRequests.id, approvalRequestId))
                     .for('update');
                 }
-                await db
+                rejectedRows = affectedRowCount(await db
                   .update(aiToolExecutions)
                   .set({ status: 'rejected', errorMessage: fallbackCloseOutMessage(cardWaitDetail) })
                   .where(and(
                     eq(aiToolExecutions.id, approvalExec!.id),
                     eq(aiToolExecutions.status, 'pending'),
-                  ));
+                  )));
                 if (approvalRequestId) {
                   await db
                     .update(approvalRequests)
@@ -3749,6 +3865,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
                 }
               }
             );
+            if (rejectedRows > 0) noteToolCall('rejected');
           } catch (err) {
             captureException(err instanceof Error ? err : new Error(String(err)));
             console.error('[AI-SDK] Failed to close out settled approval record:', approvalExec.id, err);
@@ -3765,12 +3882,13 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
         );
         if (liveDenial) {
           try {
-            await withDbAccessContext(
+            const closed = await withDbAccessContext(
               { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
               () => db.update(aiToolExecutions)
                 .set({ status: 'rejected', errorMessage: liveDenial.error })
                 .where(eq(aiToolExecutions.id, approvalExec!.id)),
             );
+            if (affectedRowCount(closed) > 0) noteToolCall('rejected');
           } catch (err) {
             captureException(err instanceof Error ? err : new Error(String(err)));
           }
@@ -3784,12 +3902,13 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
           const standing = await standingInstructionCheck(session, wispCall.current, toolName, input);
           if (standing.action === 'refuse') {
             try {
-              await withDbAccessContext(
+              const closed = await withDbAccessContext(
                 { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
                 () => db.update(aiToolExecutions)
                   .set({ status: 'rejected', errorMessage: standing.error })
                   .where(eq(aiToolExecutions.id, approvalExec!.id)),
               );
+              if (affectedRowCount(closed) > 0) noteToolCall('rejected');
             } catch (err) {
               captureException(err instanceof Error ? err : new Error(String(err)));
             }
@@ -3995,12 +4114,12 @@ function approvedTopologyRun(toolName: string, output: string, isError: boolean)
  * The id comes from an in-memory per-call store, so the filter does not trust
  * it alone. A row already closed (or reaped) matches nothing.
  */
-function closeExecutingLedgerRow(
+async function closeExecutingLedgerRow(
   session: ActiveSession,
   executionId: string,
   values: Partial<typeof aiToolExecutions.$inferInsert>,
 ): Promise<unknown> {
-  return withDbAccessContext(
+  const result = await withDbAccessContext(
     { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
     () =>
       db.update(aiToolExecutions)
@@ -4011,6 +4130,9 @@ function closeExecutingLedgerRow(
           eq(aiToolExecutions.status, 'executing'),
         )),
   );
+  // #12421: counted only when this close changed the row (a lost CAS counts nothing).
+  if (values.status && affectedRowCount(result) > 0) noteToolCall(values.status);
+  return result;
 }
 
 /** A topology call's ledger output: the raw tool output is never persisted. */
@@ -4117,8 +4239,10 @@ async function topologyPostToolUse(session: ActiveSession, toolName: string, inp
         status: isError ? 'failed' : 'completed',
         durationMs,
         completedAt: new Date(),
+        ...executionDiscoveryStamp(session, toolName, sdkToolUseId),
       }),
     );
+    noteToolCall(isError ? 'failed' : 'completed');
   } catch (err) {
     console.error(`[AI-SDK] Failed to save topology tool execution record for ${toolName}:`, err instanceof Error ? err.message : err);
   }
@@ -4322,8 +4446,10 @@ export function createSessionPostToolUse(session: ActiveSession): PostToolUseCal
               delegantToolCallId,
               durationMs,
               completedAt: new Date(),
+              ...executionDiscoveryStamp(session, toolName, sdkToolUseId),
             })
         );
+        noteToolCall(isError ? 'failed' : 'completed');
       } catch (err) {
         persistenceError = true;
         console.error(`[AI-SDK] Failed to save tool execution record for ${toolName}:`, err instanceof Error ? err.message : err);
@@ -4541,6 +4667,7 @@ export function createSessionPostToolUse(session: ActiveSession): PostToolUseCal
 
       session.activePlanId = null;
       session.approvedPlanSteps.clear();
+      session.planApproval = null;
       session.currentPlanStepIndex = 0;
     }
 
@@ -4730,6 +4857,7 @@ export async function abortActivePlan(session: ActiveSession): Promise<boolean> 
   // Clear session plan state
   session.activePlanId = null;
   session.approvedPlanSteps.clear();
+  session.planApproval = null;
   session.currentPlanStepIndex = 0;
 
   return true;

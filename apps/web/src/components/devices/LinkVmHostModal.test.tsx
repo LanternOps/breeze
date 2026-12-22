@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import LinkVmHostModal from './LinkVmHostModal';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const mk = (id: string, hostname: string): Device => ({
   id,

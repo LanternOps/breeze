@@ -56,7 +56,7 @@ const SECRET_MATERIAL_KEY_WORDS =
 /**
  * Stored key material named by what it is rather than by the words above:
  * `encryptionKey` / `encryption_key` / `encryptedKey`, `recoveryKey`,
- * `keyHash`, `snmpCommunities`, and any `<name>Encrypted` column (a sealed
+ * `keyHash`, `snmpCommunities`, `serviceAccountKey`, and any `<name>Encrypted` column (a sealed
  * value, e.g. `clientIdEncrypted`; a bare `encrypted` flag is not one). Anchored at the end of the
  * key so a reference TO a key (`encryptionKeyId`, `encryptionKeyVersion`)
  * survives. Tool output only — see `toolOutputFieldPolicy`. The encrypted-column
@@ -64,7 +64,7 @@ const SECRET_MATERIAL_KEY_WORDS =
  * services/encryptedColumnRegistry.ts.
  */
 const KEY_MATERIAL_KEY_PATTERN =
-  /(?:encrypt(?:ed|ion)_?keys?|recovery_?keys?|key_?hash(?:es)?|communities|[a-z0-9]_?encrypted)$/i;
+  /(?:encrypt(?:ed|ion)_?keys?|recovery_?keys?|service_?account_?keys?|key_?hash(?:es)?|communities|[a-z0-9]_?encrypted)$/i;
 
 function isToolOutputSecretMaterialKey(key: string): boolean {
   return SECRET_MATERIAL_KEY_WORDS.test(key) || hasSecretKeyWordPair(key) || KEY_MATERIAL_KEY_PATTERN.test(key);

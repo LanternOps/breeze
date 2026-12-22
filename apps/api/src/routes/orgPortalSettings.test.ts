@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 
 const onPortalFlagsChanged = vi.hoisted(() => vi.fn());
 
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services/portal/portalFlags', async () => {
   const actual = await vi.importActual<
     typeof import('../services/portal/portalFlags')
@@ -116,6 +117,11 @@ vi.mock('../services/auditEvents', () => ({
 
 import { authMiddleware } from '../middleware/auth';
 import { registerOrgPortalSettingsRoutes } from './orgPortalSettings';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+const QUICK_SUPPORT_REFUSAL = {
+  error: 'The Quick Support organization is managed by Breeze and cannot be changed here',
+  code: 'ORG_PROTECTED',
+} as const;
 
 const ORG_ID = '7c0a1f7e-1111-4222-8333-444455556666';
 
@@ -183,7 +189,7 @@ describe('GET /organizations/:id/portal-settings', () => {
     dbSelectResult
       .mockResolvedValueOnce([{ id: ORG_ID, partnerId: 'p-1' }]) // org existence check
       .mockResolvedValueOnce([FULL_ROW])       // portal_branding row
-      .mockResolvedValueOnce([{ invoiceFooter: 'Partner footer', settings: { branding: { logoUrl: 'https://x/partner.png', primaryColor: '#0ea5e9', secondaryColor: '#123456' } } }]); // partner defaults
+      .mockResolvedValueOnce([{ name: 'Acme IT', invoiceFooter: 'Partner footer', settings: { contact: { phone: '123', email: 'office@example.test', supportEmail: 'support@example.test' }, branding: { logoUrl: 'https://x/partner.png', primaryColor: '#0ea5e9', secondaryColor: '#123456' } } }]); // partner defaults
     const res = await makeApp().request(`/organizations/${ORG_ID}/portal-settings`);
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -217,6 +223,9 @@ describe('GET /organizations/:id/portal-settings', () => {
       primaryColor: '#c2410c',
       secondaryColor: '#0b1b2d',
       customCss: 'body{}',
+      partnerName: 'Acme IT',
+      partnerSupportPhone: null,
+      partnerSupportEmail: 'support@example.test',
       partnerInvoiceFooter: 'Partner footer',
       partnerLogoUrl: 'https://x/partner.png',
       partnerPrimaryColor: '#0ea5e9',
@@ -270,6 +279,9 @@ describe('GET /organizations/:id/portal-settings', () => {
       primaryColor: null,
       secondaryColor: null,
       customCss: null,
+      partnerName: null,
+      partnerSupportPhone: null,
+      partnerSupportEmail: null,
       partnerInvoiceFooter: null,
       partnerLogoUrl: null,
       partnerPrimaryColor: null,
@@ -900,5 +912,21 @@ describe('PATCH /organizations/:id/portal-settings', () => {
       const res = await patch({ customCss: css });
       expect(res.status).toBe(200);
     });
+  });
+});
+
+describe('the partner\'s Quick Support org', () => {
+  beforeEach(() => { vi.clearAllMocks(); resetAuth(); });
+
+  it('refuses a portal settings change on it', async () => {
+    dbSelectResult.mockResolvedValueOnce([{ id: ORG_ID }]);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce(QUICK_SUPPORT_REFUSAL);
+    const res = await makeApp().request(`/organizations/${ORG_ID}/portal-settings`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enableDevices: true }),
+    });
+    expect(res.status).toBe(409);
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
+    const { db } = await import('../db');
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

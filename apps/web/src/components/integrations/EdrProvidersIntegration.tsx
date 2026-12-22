@@ -19,6 +19,7 @@ import { handleActionError } from "@/lib/runAction";
 import EdrProviderConnectionCard from "./EdrProviderConnectionCard";
 import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
+import MaturityBadge from "../shared/MaturityBadge";
 import "@/lib/i18n";
 
 /**
@@ -150,6 +151,7 @@ export default function EdrProvidersIntegration() {
           <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
             <ShieldCheck className="h-5 w-5" />
             {t("edrProviders.title")}
+            <MaturityBadge feature="edr_framework" />
           </h2>
           <p className="text-sm text-muted-foreground">{t("edrProviders.subtitle")}</p>
         </div>

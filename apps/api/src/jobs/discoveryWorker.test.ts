@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The dispatch handlers re-read the tenant before sending; these tests run an
+// active tenant.
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: vi.fn(async () => 'active'),
+}));
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
 
@@ -21,9 +28,15 @@ vi.mock('bullmq', () => ({
   UnrecoverableError: class extends Error {},
 }));
 
+// Each savepoint the worker opens with withDbTransactionIfHeld; the depth now.
+const { savepoint } = vi.hoisted(() => ({ savepoint: { depth: 0 } }));
 vi.mock('../db', () => ({
   db: mockDb,
-  withSystemDbAccessContext: undefined
+  withSystemDbAccessContext: undefined,
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => {
+    savepoint.depth++;
+    try { return await fn(); } finally { savepoint.depth--; }
+  }),
 }));
 
 // Placement reconciliation itself is covered by services/assetPlacement.test.ts;
@@ -65,7 +78,12 @@ vi.mock('../db/schema', () => ({
     targetType: 'networkTopology.targetType',
     connectionType: 'networkTopology.connectionType'
   },
-  networkBaselines: {},
+  networkBaselines: {
+    id: 'networkBaselines.id',
+    orgId: 'networkBaselines.orgId',
+    siteId: 'networkBaselines.siteId',
+    lastScanJobId: 'networkBaselines.lastScanJobId'
+  },
   networkKnownGuests: {},
   networkChangeEvents: {
     $inferInsert: {}
@@ -117,8 +135,10 @@ vi.mock('../services/macVendorLookup', () => ({
   inferAssetTypeFromVendor: vi.fn()
 }));
 
+const { compareBaselineScanMock } = vi.hoisted(() => ({ compareBaselineScanMock: vi.fn(async (_input: unknown) => ({})) }));
 vi.mock('../services/networkBaseline', () => ({
-  buildEventFingerprint: vi.fn(() => 'fingerprint')
+  buildEventFingerprint: vi.fn(() => 'fingerprint'),
+  compareBaselineScan: compareBaselineScanMock
 }));
 
 vi.mock('../services/topology/identityDirty', () => ({ markTopologyIdentityDirty: vi.fn() }));
@@ -127,6 +147,40 @@ vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./networkBaselineWorker', () => ({
   enqueueBaselineComparison: vi.fn(async () => 'enqueued'),
   getNetworkBaselineQueue: vi.fn()
+}));
+
+// Learned networks (#12369 W03a): the site lock is a no-op and the gate's reads see a site that is not gated, so
+// the real gate decides (row 1 included) and every case below takes today's unrestricted path. The phase-3
+// profile read returns the phase-1 row, and the attempt record is the 'running' write through the same mocked
+// update chain (its real SQL is proven in discoveryNetworkGate.integration.test.ts).
+const networkGateMock = vi.hoisted(() => ({ phase1Profile: null as unknown }));
+vi.mock('../services/learnedNetworks/siteLock', () => ({ lockSitesForNetworkGate: vi.fn(async () => {}) }));
+vi.mock('../services/learnedNetworks/siteNetworks', () => ({
+  loadSiteGateState: vi.fn(async () => ({ gated: false, assignedNetworkIds: [] })),
+  loadNetworkSiteId: vi.fn(async () => null),
+  loadNetworkGateways: vi.fn(async () => []),
+}));
+vi.mock('../services/learnedNetworks/snmpGrants', () => ({ loadUsableGrantGateways: vi.fn(async () => []) }));
+vi.mock('../services/learnedNetworks/gate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/learnedNetworks/gate')>();
+  return {
+    ...actual,
+    gateProfileFromRow: (row: Parameters<typeof actual.gateProfileFromRow>[0]) => {
+      networkGateMock.phase1Profile = row;
+      return actual.gateProfileFromRow(row);
+    },
+  };
+});
+vi.mock('../services/learnedNetworks/attempt', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/learnedNetworks/attempt')>()),
+  loadProfileForDispatch: vi.fn(async () => networkGateMock.phase1Profile),
+  recordDispatchAttempt: vi.fn(async (_jobId: string, record: { agentId: string }) => {
+    const now = new Date();
+    await (mockDb.update as unknown as (table: unknown) => { set: (v: unknown) => { where: (w: unknown) => Promise<unknown> } })({})
+      .set({ networkDispatch: record, agentId: record.agentId, status: 'running', startedAt: now, updatedAt: now })
+      .where({});
+    return true;
+  }),
 }));
 
 import { db } from '../db';
@@ -345,7 +399,7 @@ describe('processResults — type_source', () => {
   //  [7] linkedDeviceId (if existing)
   //  [8] auto-link match
   const baseSelectQueue = () => [
-    [{ status: 'pending' }],   // [0] job status — non-cancelled
+    [{ status: 'running', orgId: 'org-1', siteId: 'site-1', profileId: null }],   // [0] job row — non-cancelled, same org and site as the payload
     [],                         // [1] profileId from job — none
     [{ partnerId: null }],      // [2] org — no partner → no known-guests query
     [],                         // [3] scanned-existing assets
@@ -458,6 +512,209 @@ describe('processResults — type_source', () => {
     selectQueue = [...baseSelectQueue(), [{ id: 'asset-1', typeSource: 'auto', detectedTypeSource: null }], [{ linkedDeviceId: null }], []];
     await processResults(makeData([{ ip: '192.168.1.61', assetType: 'switch', methods: [] }]));
     expect(vi.mocked(markTopologyIdentityDirty)).not.toHaveBeenCalled();
+  });
+
+  describe('the job row decides the org and site a result is stored under', () => {
+    const jobRow = (overrides: Record<string, unknown> = {}) =>
+      [{ status: 'running', orgId: 'org-1', siteId: 'site-1', profileId: 'profile-1', ...overrides }];
+
+    it('stores a result whose payload org and site match the job row', async () => {
+      selectQueue = [jobRow(), ...baseSelectQueue().slice(1), [], []];
+      const out = await processResults({ ...makeData([{ ip: '192.168.1.70', assetType: 'server', methods: [] }]), profileId: 'profile-1' });
+      expect(capturedInsertValues).not.toBeNull();
+      expect(capturedInsertValues!.orgId).toBe('org-1');
+      expect(capturedInsertValues!.siteId).toBe('site-1');
+      expect(out.newAssets).toBe(1);
+    });
+
+    it.each([
+      ['a payload org that differs from the job row', jobRow({ orgId: 'org-2' }), {}],
+      ['a payload site that differs from the job row', jobRow({ siteId: 'site-9' }), {}],
+      ['a payload profile that differs from the job row', jobRow(), { profileId: 'profile-other' }],
+      ['a job id with no job row', [], {}],
+    ])('refuses %s and writes nothing', async (_label, firstSelect, extra) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      selectQueue = [firstSelect as unknown[], ...baseSelectQueue().slice(1), [], []];
+      const out = await processResults({ ...makeData([{ ip: '192.168.1.71', assetType: 'server', methods: [] }]), ...extra });
+      expect(out).toMatchObject({ newAssets: 0, updatedAssets: 0 });
+      expect(capturedInsertValues).toBeNull();
+      expect(capturedUpdateSet).toBeNull();
+      // Only the job row is read; no profile, org, asset or baseline read follows.
+      expect(selectCallIndex).toBe(1);
+      warn.mockRestore();
+    });
+  });
+
+  describe('a cancel that lands while results are being stored', () => {
+    // The job row's status, as the completion write sees it. The write matches
+    // when its compiled WHERE would match this row in Postgres.
+    let jobStatus: string;
+    // This file's schema mock names columns by strings, so a column compiles
+    // to a bound parameter ('discoveryJobs.status').
+    function completionWriteMatches(where: unknown): boolean {
+      const { sql, params } = new PgDialect().sqlToQuery(where as never);
+      if (!params.includes('job-1')) return false;
+      const value = (n: string | undefined) => params[Number(n) - 1];
+      for (const [, left, right] of sql.matchAll(/\$(\d+) <> \$(\d+)/g)) {
+        if (value(left) === 'discoveryJobs.status' && jobStatus === value(right)) return false;
+      }
+      for (const [, left, list] of sql.matchAll(/\$(\d+) in \(([^)]*)\)/g)) {
+        if (value(left) !== 'discoveryJobs.status') continue;
+        const allowed = [...(list ?? '').matchAll(/\$(\d+)/g)].map((m) => value(m[1]));
+        if (!allowed.includes(jobStatus)) return false;
+      }
+      return true;
+    }
+
+    beforeEach(() => {
+      jobStatus = 'running';
+      vi.mocked(mockDb.update).mockImplementation(() => {
+        let values: Record<string, unknown> = {};
+        const chain: Record<string, unknown> = {};
+        chain.set = (args: Record<string, unknown>) => { values = args; return chain; };
+        chain.where = (where: unknown) => {
+          if (values.status === 'completed' && completionWriteMatches(where)) jobStatus = 'completed';
+          return updateResult();
+        };
+        return chain;
+      });
+    });
+
+    it('a cancel before the completion write keeps the job cancelled', async () => {
+      const { markTopologyIdentityDirty } = await import('../services/topology/identityDirty');
+      // The operator cancels after the start-of-processing read and before the completion write.
+      vi.mocked(markTopologyIdentityDirty).mockImplementationOnce(async () => { jobStatus = 'cancelled'; });
+      selectQueue = [...baseSelectQueue(), [], []];
+
+      await processResults(makeData([{ ip: '192.168.1.80', assetType: 'switch', methods: [] }]));
+
+      expect(jobStatus).toBe('cancelled');
+    });
+
+    it('a cancel after the completion write finds the job completed, which the cancel route refuses', async () => {
+      selectQueue = [...baseSelectQueue(), [], []];
+
+      await processResults(makeData([{ ip: '192.168.1.81', assetType: 'switch', methods: [] }]));
+      expect(jobStatus).toBe('completed');
+      // The cancel route only cancels a scheduled or running job (routes/discovery.ts).
+      if (['scheduled', 'running'].includes(jobStatus)) jobStatus = 'cancelled';
+
+      expect(jobStatus).toBe('completed');
+    });
+  });
+
+  describe('the baseline comparison a scan owes', () => {
+    // The baseline whose last scan is this job: the read of `network_baselines` by `last_scan_job_id`.
+    const ownerTarget = { id: 'baseline-1', orgId: 'org-1', siteId: 'site-1' };
+    const isOwnerRead = (selection: unknown) => typeof selection === 'object' && selection !== null
+      && (selection as { siteId?: unknown }).siteId === 'networkBaselines.siteId';
+
+    beforeEach(() => {
+      vi.mocked(mockDb.select).mockImplementation((selection?: unknown) => {
+        if (isBmcProjection(selection)) return makeSelectChain([]);
+        if (isOwnerRead(selection)) return makeSelectChain([ownerTarget]);
+        return makeSelectChain(selectQueue[selectCallIndex++] ?? []);
+      });
+    });
+
+    it('runs inside the storing transaction, after the job is marked completed', async () => {
+      const order: string[] = [];
+      vi.mocked(mockDb.update).mockImplementation(() => {
+        const chain: Record<string, unknown> = {};
+        chain.set = (args: Record<string, unknown>) => {
+          if (args.status === 'completed') order.push('job completed');
+          return chain;
+        };
+        chain.where = () => updateResult();
+        return chain;
+      });
+      compareBaselineScanMock.mockImplementationOnce(async () => { order.push('compared'); return {}; });
+      selectQueue = [...baseSelectQueue(), [], []];
+
+      const out = await processResults(makeData([{ ip: '192.168.1.90', assetType: 'server', methods: [] }]));
+
+      expect(compareBaselineScanMock).toHaveBeenCalledTimes(1);
+      expect(compareBaselineScanMock).toHaveBeenCalledWith({
+        baselineId: 'baseline-1', orgId: 'org-1', siteId: 'site-1', jobId: 'job-1',
+      });
+      expect(order).toEqual(['job completed', 'compared']);
+      // Nothing is left for a later job to compare.
+      expect(out).not.toHaveProperty('baselineComparison');
+    });
+
+    it('a redelivered job that is already completed compares nothing again', async () => {
+      // The comparison committed with the scan: the baseline was stamped after the job completed.
+      vi.mocked(mockDb.select).mockImplementation((selection?: unknown) => {
+        if (isBmcProjection(selection)) return makeSelectChain([]);
+        if (isOwnerRead(selection)) return makeSelectChain([{ ...ownerTarget, lastScanAt: new Date('2026-12-09T10:00:05Z') }]);
+        return makeSelectChain(selectQueue[selectCallIndex++] ?? []);
+      });
+      selectQueue = [[{
+        status: 'completed', orgId: 'org-1', siteId: 'site-1', profileId: null, completedAt: new Date('2026-12-09T10:00:00Z'),
+      }]];
+
+      const out = await processResults(makeData([{ ip: '192.168.1.91', assetType: 'server', methods: [] }]));
+
+      expect(compareBaselineScanMock).not.toHaveBeenCalled();
+      expect(out).toMatchObject({ newAssets: 0, updatedAssets: 0 });
+      expect(out).not.toHaveProperty('baselineComparison');
+    });
+
+    // A job an earlier release stored but whose queued comparison was never
+    // added (it retried the whole job instead): the scan is completed, and the
+    // baseline that launched it has not been compared since.
+    it.each([
+      ['never compared', null],
+      ['last compared before this scan completed', new Date('2026-12-09T09:00:00Z')],
+    ])('a redelivered completed job whose baseline was %s compares it, in its own savepoint, reporting no disappeared device', async (_label, lastScanAt) => {
+      vi.mocked(mockDb.select).mockImplementation((selection?: unknown) => {
+        if (isBmcProjection(selection)) return makeSelectChain([]);
+        if (isOwnerRead(selection)) return makeSelectChain([{ ...ownerTarget, lastScanAt }]);
+        return makeSelectChain(selectQueue[selectCallIndex++] ?? []);
+      });
+      let depthAtCompare = -1;
+      compareBaselineScanMock.mockImplementationOnce(async () => { depthAtCompare = savepoint.depth; return {}; });
+      selectQueue = [[{
+        status: 'completed', orgId: 'org-1', siteId: 'site-1', profileId: null, completedAt: new Date('2026-12-09T10:00:00Z'),
+      }]];
+
+      const out = await processResults(makeData([{ ip: '192.168.1.94', assetType: 'server', methods: [] }]));
+
+      expect(compareBaselineScanMock).toHaveBeenCalledTimes(1);
+      expect(compareBaselineScanMock).toHaveBeenCalledWith({
+        baselineId: 'baseline-1', orgId: 'org-1', siteId: 'site-1', jobId: 'job-1', reportDisappeared: false,
+      });
+      expect(depthAtCompare).toBe(1);
+      expect(out).toMatchObject({ newAssets: 0, updatedAssets: 0 });
+    });
+
+    // A statement the comparison's helpers run on the ambient executor would
+    // otherwise run on the storing transaction itself, where a failure the
+    // catch handles still fails the scan's commit.
+    it('runs in a savepoint of its own, with the catch outside it', async () => {
+      let depthAtCompare = -1;
+      compareBaselineScanMock.mockImplementationOnce(async () => { depthAtCompare = savepoint.depth; return {}; });
+      selectQueue = [...baseSelectQueue(), [], []];
+
+      await processResults(makeData([{ ip: '192.168.1.93', assetType: 'server', methods: [] }]));
+
+      expect(depthAtCompare).toBe(1);
+      expect(savepoint.depth).toBe(0);
+    });
+
+    it('a failed comparison is reported and the stored scan is kept', async () => {
+      const { captureException } = await import('../services/sentry');
+      const failure = new Error('comparison failed');
+      compareBaselineScanMock.mockRejectedValueOnce(failure);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      selectQueue = [...baseSelectQueue(), [], []];
+
+      const out = await processResults(makeData([{ ip: '192.168.1.92', assetType: 'server', methods: [] }]));
+
+      expect(out.newAssets).toBe(1);
+      expect(vi.mocked(captureException)).toHaveBeenCalledWith(failure);
+      error.mockRestore();
+    });
   });
 
   describe('SNMP identity ingest wiring', () => {
@@ -1030,8 +1287,8 @@ describe('processDispatchScan (wave 3.5b #4084 — dispatch via facade)', () => 
     siteId: 'site-1',
     agentId: 'agent-1',
   };
-  const JOB_ROW_SCHEDULED = { status: 'scheduled' };
-  const PROFILE_ROW = { id: 'profile-1' };
+  const JOB_ROW_SCHEDULED = { status: 'scheduled', orgId: 'org-1', siteId: 'site-1' };
+  const PROFILE_ROW = { id: 'profile-1', orgId: DATA.orgId, siteId: DATA.siteId };
   const VALID_AGENT_ROW = { agentId: 'agent-1', orgId: 'org-1', siteId: 'site-1', status: 'online' };
 
   let selectQueue: unknown[][];

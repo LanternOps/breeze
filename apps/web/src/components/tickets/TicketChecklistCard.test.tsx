@@ -1,8 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketChecklistCard from './TicketChecklistCard';
@@ -612,5 +620,26 @@ describe('operator_task items (recipe spec §6.5)', () => {
       expect(await screen.findByTestId('ticket-checklist-error')).toBeTruthy();
       expect(screen.getByTestId('ticket-checklist-retry')).toBeTruthy();
     });
+  });
+});
+
+describe('TicketChecklistCard scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests nothing and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    fetchWithAuth.mockImplementation(fakeServer([item()], [template()]));
+    const { container } = render(<TicketChecklistCard ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-checklist-card"]')).toBeNull();
+  });
+
+  it('partner scope: still loads the checklist', async () => {
+    authToken.value = tokenFor('partner');
+    fetchWithAuth.mockImplementation(fakeServer([item()]));
+    render(<TicketChecklistCard ticketId="tk-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(checklistUrl()));
+    expect(await screen.findByTestId('ticket-checklist-card')).toBeInTheDocument();
   });
 });

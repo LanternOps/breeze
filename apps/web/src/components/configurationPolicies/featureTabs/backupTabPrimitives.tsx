@@ -38,12 +38,22 @@ export function ToggleRow({
   );
 }
 
-export function FieldError({ message }: { message?: string }) {
+export function FieldError({
+  message,
+  testId,
+}: {
+  message?: string;
+  testId?: string;
+}) {
   if (!message) return null;
   // data-field-error lets FeatureTabShell find the first invalid field after a
   // blocked Save and move focus there (#11554).
   return (
-    <p data-field-error="" className="mt-1 text-xs text-destructive">
+    <p
+      data-field-error=""
+      data-testid={testId}
+      className="mt-1 text-xs text-destructive"
+    >
       {message}
     </p>
   );

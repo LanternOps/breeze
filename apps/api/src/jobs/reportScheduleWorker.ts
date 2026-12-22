@@ -58,6 +58,8 @@ import {
 } from '../services/reportGenerationService';
 import { reportScopeFromAuthority } from '../services/reportScope';
 import { reportTypeDef } from '../services/reportRegistry';
+import { reportGroupIds, resolveReportDeviceGroups } from '../services/reportDeviceGroups';
+import { ReportDeviceGroupUnavailableError } from '../services/reportErrors';
 import {
   emailReportFailure,
   emailReportRun,
@@ -82,6 +84,7 @@ import {
   resolveTimezoneFromRows,
 } from '../services/portal/timezone';
 import { captureException } from '../services/sentry';
+import { isEmailSendHeldError, logHeldSendDropped } from '../services/emailDomains/heldSend';
 import { reconcileAllSeries, seriesChildGate } from '../services/reportSeries/reconcile';
 import { isValidRecipientEmail, resolveSeriesChildRecipients } from '../services/reportSeries/recipients';
 import { parseSeriesRecipientRule, type SeriesGateDecision } from '../services/reportSeries/types';
@@ -991,6 +994,35 @@ export async function processRunScheduledReport(
     return;
   }
 
+  // #13138 (plan decision 5): this worker reads in system scope, so the
+  // report's device groups are checked explicitly against the organization and
+  // the effective scope of the stamped user's LIVE authority, at every run. A
+  // deleted, foreign or out-of-scope group is a failed run with its own
+  // reason and nothing is generated or sent, never a report on other devices.
+  // The read runs in its own savepoint so a failed statement cannot poison the
+  // transaction the deny row is written in.
+  const groupIds = reportGroupIds(config);
+  if (groupIds.length > 0 && owner.orgId !== undefined) {
+    const ownerOrgId = owner.orgId;
+    try {
+      await dbModule.withDbTransaction(() => resolveReportDeviceGroups(ownerOrgId, groupIds, effectiveScope));
+    } catch (err) {
+      if (err instanceof ReportDeviceGroupUnavailableError) {
+        console.warn('[ReportScheduleWorker] A device group of the report is unavailable', {
+          reportId: report.id,
+          ownerOrgId,
+          groupIds,
+          scopeKind: effectiveScope.kind,
+        });
+        await deny('scope_group_unavailable');
+        return;
+      }
+      reportScopeFailure('device_groups', err);
+      await deny('scope_unverifiable');
+      return;
+    }
+  }
+
   const [run] = await db
     .insert(reportRuns)
     .values({
@@ -1070,16 +1102,25 @@ export async function processRunScheduledReport(
           summary: result.summary,
           previous: result.previous,
           trendLine: trendLineOf(result),
+          deviceGroups: result.deviceGroups,
           timezone: delivery.timeZone,
           branding: delivery.branding,
           partnerId: delivery.partnerId,
         });
         send = handedOff ? 'sent' : 'failed';
       } catch (err) {
-        // Delivery failure must not fail the (already stored) run — but the
-        // recipients silently got nothing, so it goes to error tracking.
-        console.error(`[ReportScheduleWorker] Email delivery failed for report ${report.id}:`, err);
-        captureException(err);
+        if (isEmailSendHeldError(err)) {
+          // #12249: held (daily cap or a suspended sending domain). Dropped
+          // deliberately: re-running the occurrence job would regenerate the
+          // report, and the next scheduled run carries the newer data. One
+          // structured log line, not an error-tracking event per hold.
+          logHeldSendDropped('reportScheduleWorker', err, { reportId: report.id });
+        } else {
+          // Delivery failure must not fail the (already stored) run — but the
+          // recipients silently got nothing, so it goes to error tracking.
+          console.error(`[ReportScheduleWorker] Email delivery failed for report ${report.id}:`, err);
+          captureException(err);
+        }
         send = 'failed';
       }
     }

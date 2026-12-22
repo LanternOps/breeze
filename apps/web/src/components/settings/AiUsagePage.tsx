@@ -142,10 +142,14 @@ export default function AiUsagePage() {
 
       // Locked fields + the merged budget (effective-settings), fetched in
       // parallel above. Absent on All organizations: there is no org to merge.
-      if (effRes && effRes.ok) {
-        const effData = await effRes.json();
+      // An answer without aiBudgets (an organization user without
+      // organizations:read gets only its session timeout, #13578) is no budget
+      // to show, not a budget of all defaults.
+      const effData = effRes && effRes.ok ? await effRes.json() : null;
+      const effBudget = effData?.effective?.aiBudgets ?? effData?.aiBudgets;
+      if (effBudget) {
         setLocked(effData.locked || []);
-        setEffectiveBudget(withAiBudgetDefaults(effData.effective?.aiBudgets ?? effData.aiBudgets));
+        setEffectiveBudget(withAiBudgetDefaults(effBudget));
       } else {
         setLocked([]);
         setEffectiveBudget(null);

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
 
 export interface ActionMenuItem {
@@ -20,9 +20,15 @@ export interface ActionMenuItem {
   /** Draws a divider above this item — grouping without a separate item type. */
   separatorBefore?: boolean;
   testId?: string;
+  /** An on/off option (`role="menuitemcheckbox"`, `aria-checked`, a check
+   *  mark when on); `onSelect` switches it. Leave unset for a plain action. */
+  checked?: boolean;
   /** Shown and announced (`aria-disabled`), still reachable by the arrow keys,
    *  but a click, Enter or Space does nothing — `description` can say why. */
   disabled?: boolean;
+  /** Extra `data-*` attributes on the item, e.g. the device registry's
+   *  `data-device-action` id that menu parity tests read. */
+  dataAttributes?: Record<`data-${string}`, string>;
 }
 
 export interface ActionMenuProps {
@@ -53,7 +59,8 @@ export interface ActionMenuProps {
  * `ResponsiveTable`'s `overflow-x-auto` wrapper, and any non-visible overflow
  * on one axis clips BOTH axes — an `absolute` popup was cut off by the table
  * on the last rows. It flips above the trigger when there is no room below,
- * and follows the trigger on scroll/resize.
+ * opens rightward when right-aligning it would cross the content area's left
+ * edge, and follows the trigger on scroll/resize.
  */
 const MENU_GAP_PX = 4;
 
@@ -86,15 +93,30 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
-      const menuHeight = listRef.current?.offsetHeight ?? 0;
+      // The menu's full height (scrollHeight), not the height a previous cap left it.
+      const menuHeight = listRef.current?.scrollHeight ?? 0;
       const below = rect.bottom + MENU_GAP_PX;
       // Flip above the trigger when the menu would run off the viewport bottom
       // and there is more room above than below.
       const flip = below + menuHeight > window.innerHeight && rect.top > window.innerHeight - rect.bottom;
+      // Never past the window edge: a menu taller than the room on its side is
+      // capped to that room and scrolls inside (#14049).
+      const room = Math.max(0, flip ? rect.top - 2 * MENU_GAP_PX : window.innerHeight - below - MENU_GAP_PX);
+      const height = Math.min(menuHeight, room);
+      // Aligned to the trigger's right edge, unless that carries the menu past
+      // the left edge of the content area (<main>, else the window): a trigger
+      // at the start of a toolbar then opens rightward instead of over the
+      // sidebar (#14316).
+      const menuWidth = listRef.current?.getBoundingClientRect().width ?? 0;
+      const contentLeft = trigger.closest('main')?.getBoundingClientRect().left ?? 0;
+      const horizontal: CSSProperties = rect.right - menuWidth < contentLeft
+        ? { left: Math.max(0, Math.min(rect.left, window.innerWidth - menuWidth)) }
+        : { right: Math.max(0, window.innerWidth - rect.right) };
       setMenuStyle({
         position: 'fixed',
-        top: flip ? Math.max(MENU_GAP_PX, rect.top - MENU_GAP_PX - menuHeight) : below,
-        right: Math.max(0, window.innerWidth - rect.right),
+        top: flip ? Math.max(MENU_GAP_PX, rect.top - MENU_GAP_PX - height) : below,
+        ...horizontal,
+        maxHeight: room,
       });
     };
     place();
@@ -170,24 +192,44 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           aria-label={label}
           onKeyDown={handleKeyDown}
           style={menuStyle}
-          className="z-50 min-w-44 overflow-hidden rounded-md border bg-popover py-1 shadow-md"
+          className="z-50 min-w-44 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
-            const body = (
+            const text = (
               <>
                 {item.label}
                 {item.description && <span className="block text-xs text-muted-foreground">{item.description}</span>}
               </>
             );
+            // An on/off option keeps its label in line with the others and draws the check mark in a gutter.
+            const body =
+              item.checked === undefined ? (
+                text
+              ) : (
+                <span className="flex items-start gap-2">
+                  <Check className={`mt-0.5 h-4 w-4 shrink-0 ${item.checked ? '' : 'invisible'}`} aria-hidden="true" />
+                  <span>{text}</span>
+                </span>
+              );
             return (
               <Fragment key={item.id}>
                 {item.separatorBefore && <div role="separator" className="my-1 border-t" />}
                 {item.href ? (
-                  <a role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
+                  <a {...item.dataAttributes} role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
                     {body}
                   </a>
                 ) : (
-                  <button type="button" role="menuitem" tabIndex={-1} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
+                  <button
+                    {...item.dataAttributes}
+                    type="button"
+                    role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                    aria-checked={item.checked === undefined ? undefined : item.checked}
+                    tabIndex={-1}
+                    data-testid={item.testId}
+                    aria-disabled={item.disabled ? 'true' : undefined}
+                    onClick={(e) => activate(item, e)}
+                    className={itemClass(item)}
+                  >
                     {body}
                   </button>
                 )}

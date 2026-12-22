@@ -36,24 +36,27 @@ vi.mock('../../services/tenantStatus', () => ({
   isUsableOrgStatus: (status: string) => status === 'active' || status === 'trial',
   invalidateAgentTenantCache: vi.fn(async () => undefined),
 }));
-vi.mock('../../db', () => ({
-  db: {
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: () => Promise.resolve([{
-            id: 'pu-1', orgId: '11111111-1111-4111-8111-111111111111', email: 'customer@example.com',
-            name: 'Customer', contactId: 'contact-1', authMethod: 'password', browserAccess: 'granted', receiveNotifications: true,
-            status: 'active', authEpoch: 1,
-          }]),
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: () => Promise.resolve([{
+              id: 'pu-1', orgId: '11111111-1111-4111-8111-111111111111', email: 'customer@example.com',
+              name: 'Customer', contactId: 'contact-1', authMethod: 'password', browserAccess: 'granted', receiveNotifications: true,
+              status: 'active', authEpoch: 1,
+            }]),
+          }),
         }),
       }),
-    }),
-  },
-  withDbAccessContext: (_context: unknown, fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  runOutsideDbContext: <T,>(fn: () => T): T => fn(),
-}));
+    },
+    withDbAccessContext: (_context: unknown, fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    runOutsideDbContext: <T,>(fn: () => T): T => fn(),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 import { portalRoutes } from './index';
 import { portalSessions } from './helpers';

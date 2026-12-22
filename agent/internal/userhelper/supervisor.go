@@ -80,6 +80,39 @@ type ReconnectPolicy struct {
 	// retrying quietly forever looks healthy to every service manager, so
 	// something has to say "this is wedged, not riding out a blip".
 	StuckThreshold time.Duration
+	// FastReconnect, when set, replaces the backoff for ONE reconnect: the
+	// first one after a connection that had authenticated drops. The wait is
+	// FastReconnect plus up to FastReconnect of jitter. It does not advance
+	// the backoff, so later failures continue the existing backoff exactly
+	// where it stood. It is armed when the supervisor starts and re-armed
+	// only by a connection that stays authenticated past StableThreshold (the
+	// same condition that resets the backoff), so it fires at most once per
+	// run plus once per stable connection, and cannot become the #387 storm.
+	// A connection that never authenticated never gets it.
+	//
+	// It exists because a helper that was healthy until a moment ago is the
+	// one most likely to be taken back at once, and the always-on desktop
+	// start waits only 10s for a helper before failing (#12792). Zero turns
+	// it off. normalize also turns off a value not below MinBackoff, silently
+	// and by design: such a "fast" wait would be no faster than the floor.
+	FastReconnect time.Duration
+}
+
+// UserHelperReconnectPolicy is the reconnect policy of the Windows/Linux
+// user helper (`breeze-agent user-helper`). The 30s floor is deliberately
+// conservative: most of its disconnects that never reach auth are permanent
+// identity problems (binary path mismatch, SID lookup failure), not socket
+// hiccups (#387). The fast first reconnect covers the other case, a healthy
+// connection that just dropped (#12792).
+func UserHelperReconnectPolicy() ReconnectPolicy {
+	return ReconnectPolicy{
+		MinBackoff:      30 * time.Second,
+		MaxBackoff:      5 * time.Minute,
+		StableThreshold: 60 * time.Second,
+		WarnLimit:       3,
+		WarnWindow:      5 * time.Minute,
+		FastReconnect:   time.Second,
+	}
 }
 
 const (
@@ -123,6 +156,9 @@ func (p ReconnectPolicy) normalize() ReconnectPolicy {
 	}
 	if p.StuckThreshold <= 0 {
 		p.StuckThreshold = defaultStuckThreshold
+	}
+	if p.FastReconnect < 0 || p.FastReconnect >= p.MinBackoff {
+		p.FastReconnect = 0
 	}
 	return p
 }
@@ -203,6 +239,10 @@ func (s *Supervisor) Run(done <-chan struct{}) SupervisorResult {
 
 	startedAt := s.nowFn()
 	everAuthenticated := false
+	// fastArmed: the next authenticated drop may use the fast reconnect.
+	// Armed at start; spent by a fast reconnect; re-armed only by a stable
+	// connection (see ReconnectPolicy.FastReconnect).
+	fastArmed := true
 	var lastStuckLog time.Time
 	attempts := 0
 
@@ -256,10 +296,18 @@ func (s *Supervisor) Run(done <-chan struct{}) SupervisorResult {
 			if s.nowFn().Sub(authAt) > policy.StableThreshold {
 				backoff = policy.MinBackoff
 				limiter.reset()
+				fastArmed = true
 			}
 		}
 
-		wait := backoffWithJitter(backoff, s.jitterFn())
+		fast := policy.FastReconnect > 0 && !authAt.IsZero() && fastArmed
+		var wait time.Duration
+		if fast {
+			fastArmed = false
+			wait = fastReconnectWithJitter(policy.FastReconnect, s.jitterFn())
+		} else {
+			wait = backoffWithJitter(backoff, s.jitterFn())
+		}
 
 		errMsg := err.Error()
 
@@ -282,22 +330,28 @@ func (s *Supervisor) Run(done <-chan struct{}) SupervisorResult {
 			}
 		}
 
-		if emit, suppressed := limiter.shouldLog(errMsg, s.nowFn()); emit {
+		// A fast reconnect is logged even when the limiter is suppressing:
+		// it happens at most once per stable connection, so it cannot flood,
+		// and it is the line that explains a quick reconnect.
+		if emit, suppressed := limiter.shouldLog(errMsg, s.nowFn()); emit || fast {
 			lg.Warn("helper disconnected, reconnecting",
-				"name", s.Name, "error", errMsg, "backoff", wait.String())
+				"name", s.Name, "error", errMsg, "backoff", wait.String(), "fastReconnect", fast)
 		} else if suppressed > 0 {
 			lg.Info("helper still disconnected, suppressing further warnings",
 				"name", s.Name,
 				"error", errMsg,
 				"suppressed_count", suppressed,
-				"backoff", wait.String())
+				"backoff", wait.String(),
+				"fastReconnect", fast)
 		}
 
 		if !s.sleepFn(wait, done) {
 			lg.Info("helper stopped during reconnect backoff", "name", s.Name)
 			return SupervisorResult{Reason: StopShutdown, Err: err}
 		}
-		backoff = nextBackoff(backoff, policy.MaxBackoff)
+		if !fast {
+			backoff = nextBackoff(backoff, policy.MaxBackoff)
+		}
 	}
 }
 
@@ -328,6 +382,13 @@ func nextBackoff(cur, max time.Duration) time.Duration {
 // their reconnect attempts into a thundering herd.
 func backoffWithJitter(backoff time.Duration, jitter func(int64) int64) time.Duration {
 	return backoff + time.Duration(jitter(int64(backoff/2)+1))
+}
+
+// fastReconnectWithJitter spreads a fast reconnect over [d, 2d]. The wider
+// relative spread matters more here than for the backoff: every helper of a
+// multi-session host drops at the same moment when the agent restarts.
+func fastReconnectWithJitter(d time.Duration, jitter func(int64) int64) time.Duration {
+	return d + time.Duration(jitter(int64(d)+1))
 }
 
 // WaitOrShutdown sleeps for d, returning false if shutdown was signalled

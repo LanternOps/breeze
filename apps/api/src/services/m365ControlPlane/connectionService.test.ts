@@ -219,6 +219,15 @@ vi.mock('./consentSessionService', async (importActual) => {
   };
 });
 
+const { authorityMocks } = vi.hoisted(() => ({
+  authorityMocks: {
+    holds: vi.fn(async (_input: { userId: string; orgId: string }) => true),
+  },
+}));
+vi.mock('./consentInitiatorAuthority', () => ({
+  consentInitiatorHoldsAuthorityInTransaction: authorityMocks.holds,
+}));
+
 const { lifecycleMocks } = vi.hoisted(() => ({
   lifecycleMocks: {
     disconnected: vi.fn(async (_conn: { id: string; orgId: string }) => {}),
@@ -342,7 +351,7 @@ function verifiedIdentity(tenantId = TENANT_ID): VerifiedConsentIdentity {
 
 /** Finalization input for the first-time path. */
 function fin(result: RetestResult, verifiedTenantId = TENANT_ID) {
-  return { verifiedTenantId, result };
+  return { verifiedTenantId, result, actorId: ACTOR_ID };
 }
 
 function auth() {
@@ -1080,7 +1089,7 @@ describe('upgrade consent finalization', () => {
     dbMocks.selectResults.push([STORED]);
     dbMocks.updateResults.push((set) => [{ ...STORED, ...set }]);
 
-    const applied = await applyUpgradeFinalizationResult(ATTEMPT, { verifiedTenantId: TENANT_ID, result: successResult(REQUIRED_V3) as never });
+    const applied = await applyUpgradeFinalizationResult(ATTEMPT, { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: successResult(REQUIRED_V3) as never });
 
     expect(applied.failureCode).toBeNull();
     const set = dbMocks.updateSets[0]!;
@@ -1102,7 +1111,7 @@ describe('upgrade consent finalization', () => {
 
     const applied = await applyUpgradeFinalizationResult(
       degradedAttempt,
-      { verifiedTenantId: TENANT_ID, result: successResult(REQUIRED_V3) as never },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: successResult(REQUIRED_V3) as never },
     );
 
     expect(applied.failureCode).toBeNull();
@@ -1119,7 +1128,7 @@ describe('upgrade consent finalization', () => {
 
     await applyUpgradeFinalizationResult(
       { ...ATTEMPT, status: 'degraded' as const },
-      { verifiedTenantId: TENANT_ID, result: successResult([...REQUIRED_V3, extra]) as never },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: successResult([...REQUIRED_V3, extra]) as never },
     );
 
     const set = dbMocks.updateSets[0]!;
@@ -1132,7 +1141,7 @@ describe('upgrade consent finalization', () => {
     dbMocks.selectResults.push([STORED]);
     dbMocks.updateResults.push((set) => [{ ...STORED, ...set }]);
 
-    const applied = await applyUpgradeFinalizationResult(ATTEMPT, { verifiedTenantId: TENANT_ID, result: successResult(partial) as never });
+    const applied = await applyUpgradeFinalizationResult(ATTEMPT, { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: successResult(partial) as never });
 
     expect(applied.failureCode).toBe('grant_missing');
     const set = dbMocks.updateSets[0]!;
@@ -1148,7 +1157,7 @@ describe('upgrade consent finalization', () => {
 
     const applied = await applyUpgradeFinalizationResult(
       ATTEMPT,
-      { verifiedTenantId: TENANT_ID, result: { success: false, errorCode: 'organization_probe_failed' } },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: { success: false, errorCode: 'organization_probe_failed' } },
     );
 
     expect(dbMocks.updateSets).toHaveLength(0);
@@ -1167,7 +1176,7 @@ describe('upgrade consent finalization', () => {
 
     const applied = await applyUpgradeFinalizationResult(
       ATTEMPT,
-      { verifiedTenantId: TENANT_ID, result: { ...successResult(REQUIRED_V3), tenantId: '99999999-9999-4999-8999-999999999999' } as never },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: { ...successResult(REQUIRED_V3), tenantId: '99999999-9999-4999-8999-999999999999' } as never },
     );
 
     expect(dbMocks.updateSets).toHaveLength(0);
@@ -1179,7 +1188,7 @@ describe('upgrade consent finalization', () => {
 
     const applied = await applyUpgradeFinalizationResult(
       ATTEMPT,
-      { verifiedTenantId: TENANT_B, result: { ...successResult(REQUIRED_V3), tenantId: TENANT_B } as never },
+      { verifiedTenantId: TENANT_B, actorId: ACTOR_ID, result: { ...successResult(REQUIRED_V3), tenantId: TENANT_B } as never },
     );
 
     expect(dbMocks.updateSets).toHaveLength(0);
@@ -1191,7 +1200,7 @@ describe('upgrade consent finalization', () => {
 
     const applied = await applyUpgradeFinalizationResult(
       ATTEMPT,
-      { verifiedTenantId: TENANT_ID, result: { ...successResult(REQUIRED_V3), applicationId: '99999999-9999-4999-8999-999999999999' } as never },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: { ...successResult(REQUIRED_V3), applicationId: '99999999-9999-4999-8999-999999999999' } as never },
     );
 
     expect(dbMocks.updateSets).toHaveLength(0);
@@ -1203,7 +1212,7 @@ describe('upgrade consent finalization', () => {
 
     const applied = await applyUpgradeFinalizationResult(
       ATTEMPT,
-      { verifiedTenantId: TENANT_ID, result: { ...successResult(REQUIRED_V3), grantReconciliation: 'unavailable' } as never },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: { ...successResult(REQUIRED_V3), grantReconciliation: 'unavailable' } as never },
     );
 
     expect(dbMocks.updateSets).toHaveLength(0);
@@ -1213,7 +1222,7 @@ describe('upgrade consent finalization', () => {
   it('rejects an attempt whose connection is not executable', async () => {
     await expect(applyUpgradeFinalizationResult(
       { ...ATTEMPT, status: 'pending-consent' },
-      { verifiedTenantId: TENANT_ID, result: successResult(REQUIRED_V3) as never },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: successResult(REQUIRED_V3) as never },
     )).rejects.toMatchObject({ code: 'stale_attempt' });
   });
 });
@@ -1324,6 +1333,7 @@ describe.each([
     consentMocks.validStates.clear();
     consentMocks.stateCounter = 0;
     consentMocks.consumedPurpose = 'initial';
+    authorityMocks.holds.mockResolvedValue(true);
   });
 
   it('initial connect starts at the organizations authority and writes an identity session', async () => {
@@ -1663,10 +1673,112 @@ describe.each([
     expect(dbMocks.updateSets).toHaveLength(0);
   });
 
+  describe('the user who started consent must still hold authority', () => {
+    it('identity → consent re-checks the initiating user and continues when they still qualify', async () => {
+      dbMocks.selectResults.push([profileRow({ status: 'pending-consent', tenantId: null })]);
+
+      await expect(service().transitionIdentityToConsent({
+        attempt: profileAttempt('pending-consent'), purpose: 'initial', actorId: ACTOR_ID,
+        verified: verifiedIdentity(TENANT_ID), nextPhase: 'admin_consent',
+      })).resolves.toMatchObject({ verifiedTenantId: TENANT_ID });
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+    });
+
+    it.each(['initial', 'upgrade'] as const)('identity → consent (%s) refuses a user who lost authority and mints nothing', async (purpose) => {
+      const status = purpose === 'upgrade' ? 'active' : 'pending-consent';
+      dbMocks.selectResults.push([profileRow({ status, tenantId: TENANT_ID })]);
+      authorityMocks.holds.mockResolvedValue(false);
+
+      await expect(service().transitionIdentityToConsent({
+        attempt: profileAttempt(status), purpose, actorId: ACTOR_ID,
+        verified: verifiedIdentity(TENANT_ID), nextPhase: 'admin_consent',
+      })).rejects.toMatchObject({ code: 'initiator_not_authorized', actorId: ACTOR_ID });
+      expect(consentMocks.insertVerified).not.toHaveBeenCalled();
+      expect(dbMocks.updateSets).toHaveLength(0);
+    });
+
+    it('finalization start re-checks the session user before moving to verifying', async () => {
+      consentMocks.validStates.add('s2');
+      dbMocks.updateResults.push((set) => [profileRow({ status: 'pending-consent', tenantId: null, ...set })]);
+
+      await service().beginConsentFinalization({ attempt: profileAttempt('pending-consent'), rawConsentState: 's2' });
+
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+      expect(dbMocks.updateSets[0]).toMatchObject({ status: 'verifying' });
+    });
+
+    it('finalization start refuses a first-time consent whose user lost authority, leaving the row pending', async () => {
+      consentMocks.validStates.add('s2');
+      authorityMocks.holds.mockResolvedValue(false);
+
+      await expect(service().beginConsentFinalization({ attempt: profileAttempt('pending-consent'), rawConsentState: 's2' }))
+        .rejects.toMatchObject({ code: 'initiator_not_authorized', actorId: ACTOR_ID });
+      expect(dbMocks.updateSets).toHaveLength(0);
+    });
+
+    it('upgrade finalization start refuses a session user who lost authority', async () => {
+      consentMocks.validStates.add('s2');
+      consentMocks.consumedPurpose = 'upgrade';
+      dbMocks.selectResults.push([profileRow({ status: 'active' })]);
+      authorityMocks.holds.mockResolvedValue(false);
+
+      await expect(service().beginConsentFinalization({ attempt: profileAttempt('active'), rawConsentState: 's2' }))
+        .rejects.toMatchObject({ code: 'initiator_not_authorized', actorId: ACTOR_ID });
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+      expect(dbMocks.updateSets).toHaveLength(0);
+    });
+
+    it('binding re-checks the initiating user before it binds the verified tenant', async () => {
+      dbMocks.updateResults.push((set) => [profileRow({ tenantId: null, status: 'verifying', ...set })]);
+
+      const applied = await service().applyConsentFinalizationResult(profileAttempt('verifying'), {
+        verifiedTenantId: TENANT_ID, result: okFor(TENANT_ID), actorId: ACTOR_ID,
+      });
+
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+      expect(applied).toMatchObject({ tenantId: TENANT_ID, status: 'active' });
+    });
+
+    it('binding refuses a first-time consent whose user lost authority during the application proof, and binds nothing', async () => {
+      dbMocks.updateResults.push((set) => [profileRow({ tenantId: null, status: 'verifying', ...set })]);
+      authorityMocks.holds.mockResolvedValueOnce(false);
+
+      await expect(service().applyConsentFinalizationResult(profileAttempt('verifying'), {
+        verifiedTenantId: TENANT_ID, result: okFor(TENANT_ID), actorId: ACTOR_ID,
+      })).rejects.toMatchObject({ code: 'initiator_not_authorized', actorId: ACTOR_ID });
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+      expect(dbMocks.updateSets).toHaveLength(0);
+    });
+
+    it('upgrade binding re-checks the initiating user before it promotes the connection', async () => {
+      dbMocks.selectResults.push([profileRow({ status: 'active', tenantId: TENANT_ID })]);
+      dbMocks.updateResults.push((set) => [profileRow({ status: 'active', tenantId: TENANT_ID, ...set })]);
+
+      const applied = await service().applyUpgradeFinalizationResult(profileAttempt('active'), {
+        verifiedTenantId: TENANT_ID, result: okFor(TENANT_ID), actorId: ACTOR_ID,
+      });
+
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+      expect(applied.failureCode).toBeNull();
+    });
+
+    it('upgrade binding refuses a user who lost authority during the application proof, and writes nothing', async () => {
+      dbMocks.selectResults.push([profileRow({ status: 'active', tenantId: TENANT_ID })]);
+      dbMocks.updateResults.push((set) => [profileRow({ status: 'active', tenantId: TENANT_ID, ...set })]);
+      authorityMocks.holds.mockResolvedValueOnce(false);
+
+      await expect(service().applyUpgradeFinalizationResult(profileAttempt('active'), {
+        verifiedTenantId: TENANT_ID, result: okFor(TENANT_ID), actorId: ACTOR_ID,
+      })).rejects.toMatchObject({ code: 'initiator_not_authorized', actorId: ACTOR_ID });
+      expect(authorityMocks.holds).toHaveBeenCalledWith({ userId: ACTOR_ID, orgId: ORG_ID });
+      expect(dbMocks.updateSets).toHaveLength(0);
+    });
+  });
+
   it('binds the VERIFIED tenant only after a successful application proof', async () => {
     dbMocks.updateResults.push((set) => [profileRow({ tenantId: null, status: 'verifying', ...set })]);
 
-    const applied = await service().applyConsentFinalizationResult(profileAttempt('verifying'), { verifiedTenantId: TENANT_ID, result: okFor(TENANT_ID) });
+    const applied = await service().applyConsentFinalizationResult(profileAttempt('verifying'), { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: okFor(TENANT_ID) });
 
     expect(dbMocks.updateSets[0]).toMatchObject({ tenantId: TENANT_ID, status: 'active' });
     expect(applied.status).toBe('active');
@@ -1676,7 +1788,7 @@ describe.each([
   it('refuses to bind when the application proof reports a different tenant', async () => {
     dbMocks.updateResults.push((set) => [profileRow({ tenantId: null, status: 'verifying', ...set })]);
 
-    await service().applyConsentFinalizationResult(profileAttempt('verifying'), { verifiedTenantId: TENANT_ID, result: okFor(TENANT_B) });
+    await service().applyConsentFinalizationResult(profileAttempt('verifying'), { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: okFor(TENANT_B) });
 
     expect(dbMocks.updateSets[0]).toMatchObject({ status: 'pending-consent', lastErrorCode: 'tenant_mismatch' });
     expect(dbMocks.updateSets[0]).not.toHaveProperty('tenantId');
@@ -1690,7 +1802,7 @@ describe.each([
     dbMocks.updateResults.push((set) => [profileRow({ tenantId: null, status: 'verifying', ...set })]);
 
     await service().applyConsentFinalizationResult(profileAttempt('verifying'), {
-      verifiedTenantId: TENANT_ID, result: { success: false, errorCode: code },
+      verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: { success: false, errorCode: code },
     });
 
     expect(dbMocks.updateSets[0]).toMatchObject({ status: 'pending-consent', lastErrorCode: code });
@@ -1698,7 +1810,7 @@ describe.each([
   });
 
   it('only applies a finalization to a verifying attempt', async () => {
-    await expect(service().applyConsentFinalizationResult(profileAttempt('pending-consent'), { verifiedTenantId: TENANT_ID, result: okFor(TENANT_ID) }))
+    await expect(service().applyConsentFinalizationResult(profileAttempt('pending-consent'), { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: okFor(TENANT_ID) }))
       .rejects.toMatchObject({ code: 'stale_attempt' });
     expect(dbMocks.updateSets).toHaveLength(0);
   });
@@ -1998,6 +2110,7 @@ describe('grant reconciliation mode (#12085)', () => {
     dbMocks.updateResults.push((set) => [actionsRow({ ...set })]);
     const applied = await actionsService().applyUpgradeFinalizationResult(actionsAttempt('active'), {
       verifiedTenantId: TENANT_ID,
+      actorId: ACTOR_ID,
       result: tokenOnly(),
     });
     expect(applied.failureCode).toBeNull();
@@ -2021,7 +2134,7 @@ describe('grant reconciliation mode (#12085)', () => {
     dbMocks.selectResults.push([row({ permissionManifestVersion: 2 })]);
     const upgraded = await applyUpgradeFinalizationResult(
       { id: CONNECTION_ID, orgId: ORG_ID, profile: 'customer-graph-read', consentAttemptId: ATTEMPT_ID, status: 'active' },
-      { verifiedTenantId: TENANT_ID, result: retestOk({ grantReconciliationMode: 'graph_token_only' } as never) },
+      { verifiedTenantId: TENANT_ID, actorId: ACTOR_ID, result: retestOk({ grantReconciliationMode: 'graph_token_only' } as never) },
     );
     expect(upgraded.failureCode).toBe('grant_reconciliation_unavailable');
     expect(dbMocks.updateSets).toHaveLength(2);

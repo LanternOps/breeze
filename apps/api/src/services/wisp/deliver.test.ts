@@ -98,7 +98,10 @@ describe('deliverInApp', () => {
 });
 
 describe('the single post write site (W02a)', () => {
-  it('recordThreadPost( is called under services/ only from deliver.ts and notifyUser.ts', () => {
+  // W03b (#12956, plan D12): the after-action report writes its post with an
+  // EXPLICIT org (the intent's) in the same transaction as its phase claim and
+  // audit row, which notifyUser (it derives the org) cannot do.
+  it('recordThreadPost( is called under services/ only from actionReports.ts, deliver.ts and notifyUser.ts', () => {
     const services = join(__dirname, '..');
     const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
       const p = join(dir, name);
@@ -109,7 +112,7 @@ describe('the single post write site (W02a)', () => {
       .filter((p) => /(?<!function\s)\brecordThreadPost\s*\(/.test(readFileSync(p, 'utf8')))
       .map((p) => relative(services, p))
       .sort();
-    expect(callers).toEqual(['wisp/deliver.ts', 'wisp/notifyUser.ts']);
+    expect(callers).toEqual(['wisp/actionReports.ts', 'wisp/deliver.ts', 'wisp/notifyUser.ts']);
   });
 });
 

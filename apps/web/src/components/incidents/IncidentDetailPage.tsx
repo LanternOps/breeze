@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import MaturityBadge from '../shared/MaturityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -198,7 +199,9 @@ export default function IncidentDetailPage({ incidentId }: IncidentDetailProps) 
 
       {/* Header */}
       <div className="space-y-2">
-        <h1 className="text-xl font-semibold tracking-tight">{incident.title}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          {incident.title} <MaturityBadge feature="security_incidents" />
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${severityColors[incident.severity]}`}>
             {incident.severity.toUpperCase()}

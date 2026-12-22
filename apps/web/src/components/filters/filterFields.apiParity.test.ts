@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { FILTER_FIELDS } from './filterFields';
 
 // The web catalog is a hand mirror of the API's built-in FILTER_FIELDS
-// (`apps/api/src/services/filterEngine.ts`, the source of truth that
+// (`apps/api/src/services/filterFieldCatalog.ts`, the source of truth that
 // `validateFilter` enforces). Importing the API module here would drag in its
 // DB layer, so the API side is read as source, the same way
 // `lib/executionRefusedFields.test.ts` pins the refused-field list (#8611).
 function apiCatalog(): Map<string, string> {
-  const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterEngine.ts'), 'utf8');
+  const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterFieldCatalog.ts'), 'utf8');
   const block = source.match(/export const FILTER_FIELDS: FilterFieldDefinition\[\] = \[([\s\S]*?)\n\];/);
   expect(block).not.toBeNull();
   const fields = new Map<string, string>();
@@ -49,15 +49,15 @@ describe('web filter catalog mirrors the API built-in catalog', () => {
     expect(FILTER_FIELDS.find((f) => f.key === 'logShippingFailing')?.type).toBe('boolean');
   });
 
-  it('offers group exclusion operators on Device Group only (#9179)', () => {
+  it('offers exclusion operators on Device Group and Site, never Organization (#9179)', () => {
     const group = FILTER_FIELDS.find((f) => f.key === 'groupId')!;
     expect(group.operators).toEqual(expect.arrayContaining(['equals', 'notEquals', 'in', 'notIn']));
-    for (const key of ['orgId', 'siteId']) {
-      const ops = FILTER_FIELDS.find((f) => f.key === key)!.operators;
-      expect(ops).not.toContain('notEquals');
-      expect(ops).not.toContain('notIn');
-    }
-    const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterEngine.ts'), 'utf8');
+    // Site joined once the API accepted it (#14666).
+    expect(FILTER_FIELDS.find((f) => f.key === 'siteId')!.operators).toEqual(['equals', 'notEquals', 'in', 'notIn']);
+    const orgOps = FILTER_FIELDS.find((f) => f.key === 'orgId')!.operators;
+    expect(orgOps).not.toContain('notEquals');
+    expect(orgOps).not.toContain('notIn');
+    const source = readFileSync(resolve(__dirname, '../../../../api/src/services/filterFieldCatalog.ts'), 'utf8');
     const apiLine = source.split('\n').find((l) => l.includes("key: 'groupId'"))!;
     expect(apiLine).toContain("'notEquals'");
     expect(apiLine).toContain("'notIn'");

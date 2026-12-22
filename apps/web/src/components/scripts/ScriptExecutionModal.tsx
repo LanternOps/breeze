@@ -15,6 +15,7 @@ import ScriptParametersForm, { validateParameters as validateParamsHelper } from
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
+import { launchRunContextFor } from '../common/RunContext';
 import {
   MAX_SCRIPT_RUN_TARGETS,
   describeScriptExecuteError,
@@ -274,7 +275,7 @@ export default function ScriptExecutionModal({
   }, [script.parameters]);
 
   useEffect(() => {
-    setRunAs(script.runAs === 'user' ? 'user' : 'system');
+    setRunAs(launchRunContextFor(script.runAs));
   }, [script.id, script.runAs, isOpen]);
 
   // #5270 — the success path schedules a 1.5s auto-close. Left untracked it
@@ -801,7 +802,7 @@ export default function ScriptExecutionModal({
               disabled={
                 executionState !== 'idle'
                 || selectedTargetCount === 0
-                || (groupMode ? overGroupCap : !deviceOptions.canSubmit)
+                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : !deviceOptions.canSubmit)
               }
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',

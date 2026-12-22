@@ -16,6 +16,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
+import MaturityBadge from "../shared/MaturityBadge";
 
 type Connection = {
   connected: boolean;
@@ -233,6 +234,7 @@ export default function M365Integration({
           <div>
             <h2 className="text-lg font-semibold">
               {t("m365Integration.microsoft365")}
+              <MaturityBadge feature="m365" className="ml-2 align-middle" />
             </h2>
             <p className="text-sm text-muted-foreground">
               {t("m365Integration.connectAnEntraAzureADAppRegistrationSo")}
@@ -269,6 +271,7 @@ export default function M365Integration({
               {orgName
                 ? t("m365Integration.legacyHeadingForOrg", { orgName })
                 : t("m365Integration.legacyHeading")}
+              <MaturityBadge feature="m365" className="ml-2 align-middle" />
             </h2>
             {legacyBadge && (
               <span

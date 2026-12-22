@@ -36,6 +36,22 @@ export const SENTRY_EVENT_CODES = [
   /** A mobile caller's device id resolved to no `mobile_devices` row. */
   'mobile_device_unresolved',
 
+  // --- AI agent ---------------------------------------------------------
+  /** The Agent SDK reported `session_writes_lost` for a transcript it was resuming; the session is rebuilt fresh (#11818). */
+  'ai_sdk_session_writes_lost',
+  /**
+   * The one read-only proof read reserved for a held Wisp restart was
+   * refused before it was sent (a send that throws is reported through
+   * `captureException` instead). Not retried, so the watch is left without
+   * proof (#12956 W03a).
+   */
+  'wisp_proof_read_not_sent',
+  /**
+   * The proof read was sent but no agent answer was recorded for it (a server
+   * timeout or cancellation). Not retried; the watch is left without proof.
+   */
+  'wisp_proof_read_not_answered',
+
   // --- background workers -----------------------------------------------
   /**
    * A metric-anomaly detection stage has been skipped (advisory-lock contention
@@ -86,6 +102,8 @@ export const SENTRY_EVENT_CODES = [
   'redis_memory_high',
   /** Redis memory watchdog itself threw while evaluating (e.g. Redis down). */
   'redis_memory_check_failed',
+  /** Redis lost this process's job schedulers and they were registered again (#13592). */
+  'job_schedulers_restored',
   /** A compare-and-set write that expected rows affected zero (BREEZE-X). */
   'db_write_expecting_rows_zero',
 
@@ -98,6 +116,8 @@ export const SENTRY_EVENT_CODES = [
   'nvd_pagination_truncated',
   /** NVD pagination finished without the feed ever reporting a total. */
   'nvd_pagination_no_total',
+  /** A queued NVD re-import by CVE id failed; the CVE stays queued (#14475). */
+  'nvd_reimport_failed',
   /** A CVE feed sync skipped an abnormal share of its entries. */
   'cve_feed_high_skip_rate',
   /** The FX provider returned rows the sync could not use. */
@@ -175,6 +195,10 @@ export const SENTRY_EVENT_CODES = [
   'inbound_email_sender_auth_unverified',
   /** Inbound mail lost the message-id claim race and duplicated a ticket. */
   'inbound_email_claim_race_lost',
+  /** W07 (#4176): a published AI reply's email was withheld (recipient changed, or an unpinned M365 lane). */
+  'ticket_ai_reply_email_withheld',
+  /** W07 (#4176): an AI reply event named an intent for another ticket; no email. */
+  'ticket_ai_reply_intent_mismatch',
   /**
    * The email-domain provider reported a domain state this build does not know.
    * It is treated as `pending` (which cannot send), so mail is safe — but an
@@ -362,6 +386,8 @@ export const SENTRY_EVENT_CODES = [
   'tenant_erasure_refused_legal_hold',
   /** An unresolved isolation prevents erasing its recovery records. */
   'tenant_erasure_refused_isolation',
+  /** An AI sandbox could not be destroyed during erasure; its row is kept and the erasure stopped partway. */
+  'tenant_erasure_refused_sandbox_pending',
   /** Forced credential suspension leaves isolation recovery to expiry and the offline code. */
   'network_isolation_forced_token_suspension',
   /**
@@ -529,6 +555,17 @@ export const SENTRY_EVENT_CODES = [
    *  applied without removing members (a stale member lingers until the next
    *  reconcile). Frequent events mean writers are contending for the epoch. */
   'trust_serving_reconcile_fallback',
+
+  // --- audit chain anchor ------------------------------------------------
+  /** A chain that held rows at its last anchor is now empty. Retention can
+   *  do this for an org with no activity in its window, so it is not raised
+   *  as tamper, but an operator should confirm it. */
+  'audit_chain_emptied',
+
+  // --- AI workspace reaper -------------------------------------------------
+  /** The reaper gave up destroying a sandbox after its attempt ceiling; the
+   *  provider deadline still stops it. */
+  'workspace_destroy_abandoned',
 ] as const;
 
 /**

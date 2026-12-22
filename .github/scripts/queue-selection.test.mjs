@@ -353,7 +353,7 @@ test('shadow catches each git/gh failure and the explicit delta failure cases', 
 });
 test('all changes-gated job expressions parse and evaluate with true/false flags', () => {
   const jobs = Object.values(queue.workflowJobs(workflow)).filter(j => j.condition?.includes('needs.changes.outputs.'));
-  assert.equal(jobs.length, 48);
+  assert.equal(jobs.length, 49);
   const keys = [...workflow.matchAll(/needs.changes.outputs.(\w+)/g)].map(m => m[1]);
   for (const { condition } of jobs) for (const value of ['true', 'false']) {
     assert.equal(queue.evaluateIf(queue.parseIfExpression(condition), Object.fromEntries(keys.map(k => [k, value]))), value === 'true', condition);
@@ -368,7 +368,7 @@ test('JOB_CLASSES covers each changes-gated job exactly once with the right area
   assert.equal(entries.length, new Set(entries).size);
   assert.deepEqual(entries.sort(), gated.sort());
   for (const [name, area] of Object.entries({ ...queue.JOB_CLASSES.build, ...queue.JOB_CLASSES.unit })) {
-    const pathArea = { viewer: 'apps/viewer', mobile: 'apps/mobile', shared: '@breeze/shared', document_ui: '@breeze/document-ui' }[area];
+    const pathArea = { viewer: 'apps/viewer', helper: 'apps/helper', mobile: 'apps/mobile', shared: '@breeze/shared', document_ui: '@breeze/document-ui' }[area];
     if (pathArea) assert.ok(jobs[name].body.includes(pathArea), name);
     else assert.ok(jobs[name].condition.includes(`needs.changes.outputs.${area} == 'true'`), name);
   }
@@ -478,8 +478,8 @@ test('provenance-record runs only after PR CI Success with exact permissions and
   assert.doesNotMatch(job('ci-success').match(/needs: \[([^\]]+)\]/)[1], /provenance-record/);
 });
 test('lint registers queue-selection next to W3', () => {
-  assert.match(job('lint'), /^        run: node --test \.github\/scripts\/queue-selection\.test\.mjs$/mu);
-  assert.match(job('lint'), /Test PR selection contract \(W3\)\n        run: node --test \.github\/scripts\/ci-pr-selection\.test\.mjs\n        timeout-minutes: 10\n\n      - name: Test queue selection contract \(W4\)/);
+  assert.match(job('lint'), /^        run: node --test --test-timeout=\d+ \.github\/scripts\/queue-selection\.test\.mjs$/mu);
+  assert.match(job('lint'), /Test PR selection contract \(W3\)\n        run: node --test --test-timeout=\d+ \.github\/scripts\/ci-pr-selection\.test\.mjs\n        timeout-minutes: 10\n\n      - name: Test queue selection contract \(W4\)/);
 });
 test('record drops advisory outputs from the 15-key classifier selection', () => {
   const io = recordIO(), input = recordInput();
@@ -777,7 +777,7 @@ test('shadowCore: io.recordSource replaces io.records and its record goes throug
   assert.equal(queue.shadowCore(io, input).reason, 'entry_outside_p');
 });
 
-for (const reason of ['no_anchor', 'anchor_not_pinned', 'anchor_policy_in_p', 'no_verified_pr_run']) {
+for (const reason of ['no_anchor', 'anchor_not_pinned', 'anchor_policy_in_p', 'anchor_base_not_on_main', 'no_verified_pr_run']) {
   test(`shadowCore: a source that reports ${reason} means full, under that reason`, () => {
     const { io, input } = shadowIO();
     io.recordSource = () => ({ records: [], stats: { runs: 2 }, reason });
@@ -1088,7 +1088,7 @@ test('consume mirrors the gate: producer names, selection keys, value format and
 
 const THIN_JOBS = ['build-api', 'build-web', 'build-portal', 'build-agent', 'build-m365-graph-read-executor',
   'build-m365-graph-actions-executor', 'build-m365-communications-executor', 'rust-check',
-  'test-api', 'test-web', 'test-portal', 'test-mobile', 'test-viewer', 'test-shared', 'test-document-ui',
+  'test-api', 'test-web', 'test-portal', 'test-mobile', 'test-viewer', 'test-helper', 'test-shared', 'test-document-ui',
   'test-office-addin-core', 'test-excel-addin', 'test-word-addin', 'test-powerpoint-addin', 'test-outlook-addin',
   'test-m365-graph-read-executor', 'test-m365-graph-actions-executor', 'test-m365-communications-executor',
   'test-agent', 'test-agent-windows', 'integration-test', 'path-read-contracts'];
@@ -1100,7 +1100,7 @@ const needsOf = body => {
   return list ? [...list.matchAll(/^      - ([\w-]+)/gm)].map(m => m[1]) : [];
 };
 
-test('B2: THINNABLE is the plan\'s 27 jobs, and exactly the jobs CI Success can count as satisfied', () => {
+test('B2: THINNABLE lists exactly the jobs CI Success can count as satisfied', () => {
   assert.deepEqual([...thin.THINNABLE].sort(), [...THIN_JOBS].sort());
   assert.deepEqual(thin.thinnableAtBase(extractAggregator(workflow)), [...thin.THINNABLE]);
 });

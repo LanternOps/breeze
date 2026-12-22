@@ -16,12 +16,14 @@ vi.mock('./orgPortalSettingsService', async () => {
   const actual = await vi.importActual<typeof import('./orgPortalSettingsService')>('./orgPortalSettingsService');
   return { ...actual, findPortalSettingsOrg: h.findOrg, getOrgPortalSettings: h.getSettings, applyOrgPortalSettings: h.apply };
 });
+vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('./aiToolsSecurityPolicyShared', async () => {
   const actual = await vi.importActual<typeof import('./aiToolsSecurityPolicyShared')>('./aiToolsSecurityPolicyShared');
   return { ...actual, auditToolWrite: h.audit };
 });
 
 import type { AuthContext } from '../middleware/auth';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import type { AiTool } from './aiTools';
 import { registerOrgPortalSettingsTool } from './aiToolsOrgPortalSettings';
 import { orgAdminWriteToolSchemas, portalSettingsToolUpdateSchema } from './aiToolSchemasOrgAdminWrites';
@@ -129,6 +131,16 @@ describe('manage_org_portal_settings handler (#6789)', () => {
     expect(h.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       orgId: ORG, action: 'organization.portal_settings.update', details: expect.objectContaining({ changedFields: ['enableReports', 'welcomeMessage'] }),
     }));
+  });
+
+  it('update and set_sensitive_access refuse the partner\'s Quick Support org without writing', async () => {
+    const refusal = { error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' } as const;
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+    const upd = parse(await run({ action: 'update', orgId: ORG, settings: { enableReports: true } }, auth()));
+    const sens = parse(await run({ action: 'set_sensitive_access', orgId: ORG, flags: { enablePatchDetail: false } }, auth()));
+    expect(upd.code).toBe('ORG_PROTECTED');
+    expect(sens.code).toBe('ORG_PROTECTED');
+    expect(h.apply).not.toHaveBeenCalled();
   });
 
   it('update refuses a parent enable that activates a sensitive child, naming the child', async () => {

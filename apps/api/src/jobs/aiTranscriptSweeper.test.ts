@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   add: vi.fn(),
+  upsert: vi.fn(),
   getRepeatableJobs: vi.fn(),
   removeRepeatableByKey: vi.fn(),
   attach: vi.fn(),
@@ -27,6 +28,7 @@ const m = vi.hoisted(() => ({
 vi.mock('bullmq', () => ({
   Queue: class {
     constructor(n: string) { m.queueNames.push(n); }
+    upsertJobScheduler = (...a: unknown[]) => m.upsert(...a);
     add = (...a: unknown[]) => m.add(...a);
     getRepeatableJobs = () => m.getRepeatableJobs();
     removeRepeatableByKey = (...a: unknown[]) => m.removeRepeatableByKey(...a);
@@ -68,6 +70,7 @@ vi.mock('./workerObservability', () => ({ attachWorkerObservability: (...a: unkn
 vi.mock('./aiToolOutputRetention', () => ({ deleteSdkTranscript: vi.fn() }));
 
 import {
+  __testOnly,
   initializeAiTranscriptSweeper,
   shutdownAiTranscriptSweeper,
   sweeperEnabled,
@@ -194,8 +197,25 @@ describe('initializeAiTranscriptSweeper wiring', () => {
   it('runs a worker that attaches under the stable manifest name and schedules the nightly job', async () => {
     await initializeAiTranscriptSweeper();
     expect(m.attach).toHaveBeenCalledWith(expect.anything(), 'aiTranscriptSweeper');
-    expect(m.add).toHaveBeenCalledTimes(1);
-    expect(m.add.mock.calls[0]![2]).toMatchObject({ repeat: { pattern: '38 4 * * *' } });
+    expect(m.upsert).toHaveBeenCalledTimes(1);
+    expect(m.upsert.mock.calls[0]!.slice(0, 2)).toEqual(['ai-transcript-sweeper', { pattern: '38 4 * * *' }]);
+  });
+
+  it('uses one queue for every process only when the transcript directory is declared shared (#14253)', () => {
+    vi.stubEnv('CLAUDE_CONFIG_DIR', '/srv/claude');
+    expect(__testOnly.sweeperQueueName()).toBe(__testOnly.queueNameForHost());
+    vi.stubEnv('AI_TRANSCRIPT_DIR_SHARED', 'true');
+    expect(__testOnly.sweeperQueueName()).toBe('ai-transcript-sweeper-shared');
+    vi.unstubAllEnvs();
+  });
+
+  it('counts a transcript another sweeper deleted first as gone, not failed (#14253)', async () => {
+    const file = transcript(ID(9), 48 * HOUR);
+    const s = await sweepOrphanTranscripts({
+      projectsDir: dir, now: NOW, graceMs: 24 * HOUR,
+      deleteTranscript: async () => { rmSync(file); return 'failed'; },
+    });
+    expect(s).toMatchObject({ orphans: 1, deleted: 0, notFound: 1, failed: 0 });
   });
 
   it('uses a per-host queue so every API container sweeps its OWN disk', async () => {

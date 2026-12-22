@@ -622,7 +622,8 @@ describe('PsaConnectionsPage round-trip contract', () => {
     expect(screen.queryByLabelText(/enable sync/i)).toBeNull();
     expect(screen.queryByLabelText(/sync interval/i)).toBeNull();
     expect(screen.queryByLabelText(/sync direction/i)).toBeNull();
-    expect(screen.getByTestId('psa-ticket-sync-unavailable')).toBeTruthy();
+    expect(screen.queryByTestId('psa-ticket-sync-unavailable')).toBeNull();
+    expect(screen.queryByRole('heading', { name: /ticket sync/i })).toBeNull();
   });
 
   it('titles the ticket card for what it shows, not as synced tickets (#9947)', async () => {

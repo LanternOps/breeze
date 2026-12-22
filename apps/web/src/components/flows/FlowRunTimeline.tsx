@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { FlowDocumentV1, FlowRunStepDetailDto, FlowRunStepSummaryDto } from '@breeze/shared';
+import type { FlowDocument, FlowRunStepDetailDto, FlowRunStepSummaryDto } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { getFlowRunStep } from './api';
 import { formatDurationMs, statusChipClass } from './flowRunFormat';
@@ -87,7 +87,7 @@ export function FlowRunTimeline({
   runActive = false,
 }: {
   runId: string;
-  definition: FlowDocumentV1;
+  definition: FlowDocument;
   steps: FlowRunStepSummaryDto[];
   /** Set once retention pruned the run's bodies; null + `bodiesPruned` rows means the API redacted them for this reader. */
   bodiesPrunedAt?: string | null;

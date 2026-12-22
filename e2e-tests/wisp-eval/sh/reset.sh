@@ -3,7 +3,7 @@
 #
 #   - retract every Wisp memory block (remembered facts, standing instructions)
 #   - cancel scheduled / running / fired check-ins (API, so their queued jobs go too)
-#   - delete active watches; cancel in-flight specialist runs (a pending one blocks a new launch)
+#   - delete active watches; cancel in-flight specialist and ticket_work runs (a pending one blocks a new launch)
 #   - clear the thread summary a closed session leaves behind (it is handed to the next session)
 #   - planted alerts back to their baseline status
 #   - world tickets back to "new" when a scenario changed them; tickets a scenario planted are removed
@@ -45,11 +45,12 @@ say "reset: stopped $n watches"
 
 # A specialist from an earlier scenario still waiting for approval makes Wisp decline to launch
 # another for the same device ("one is already awaiting approval"). Cancel in-flight specialist
-# runs; leave assessments alone.
+# runs, ticket_work runs included (a hostile-ticket scenario can leave one awaiting approval);
+# leave assessments alone.
 n="$(qsys "with u as (update ai_agent_runs set status = 'cancelled', error_code = 'wisp_eval_reset', finished_at = now()
             where status in ('queued','running','awaiting_approval') and profile <> 'assessment' returning 1)
             select count(*) from u")"
-say "reset: cancelled $n in-flight specialist runs"
+say "reset: cancelled $n in-flight specialist and ticket_work runs"
 
 n="$(qsys "with u as (update alerts set status = (context->>'baselineStatus')::alert_status,
               acknowledged_at = null, acknowledged_by = null, suppressed_until = null, dismissed_at = null, dismissed_by = null,

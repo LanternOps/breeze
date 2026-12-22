@@ -1,0 +1,76 @@
+{
+  "spec": "5.2 never_accepted",
+  "why": "store intact, not degraded, id absent, and a disowned line for this request is durable before the answer",
+  "store": {
+    "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+    "lineage": [
+      "c2a7e8d4-3b16-4f09-9a5d-6e4c1b8f7022"
+    ],
+    "degraded": false,
+    "disownFails": false,
+    "commands": []
+  },
+  "request": {
+    "type": "reconcile_request",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "commands": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory"
+      }
+    ]
+  },
+  "answer": {
+    "type": "reconcile_answer",
+    "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+    "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+    "answers": [
+      {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "state": "never_accepted"
+      }
+    ]
+  },
+  "replays": [],
+  "storeAfter": [
+    {
+      "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+      "state": "disowned",
+      "disownedFor": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+    }
+  ],
+  "then": [
+    {
+      "command": {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory",
+        "redeliveryOf": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+      },
+      "runs": true,
+      "why": "5.2: the re-send bound to this request runs"
+    },
+    {
+      "command": {
+        "id": "11111111-aaaa-4aaa-8aaa-111111111111",
+        "type": "collect_inventory",
+        "redeliveryOf": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44"
+      },
+      "runs": false,
+      "why": "4.2 step 1: a second copy of the re-send is a duplicate"
+    }
+  ],
+  "server": {
+    "deliveries": {
+      "11111111-aaaa-4aaa-8aaa-111111111111": [
+        {
+          "session": "c2a7e8d4-3b16-4f09-9a5d-6e4c1b8f7022",
+          "connectionEnded": false,
+          "secondsAgo": 60
+        }
+      ]
+    },
+    "believes": [
+      "11111111-aaaa-4aaa-8aaa-111111111111"
+    ]
+  }
+}

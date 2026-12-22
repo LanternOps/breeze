@@ -1,6 +1,6 @@
 /**
  * Portal registration W10 (#11387) PR-B: drop the legacy portal_users Entra
- * objects (2027-01-28-220000-portal-users-drop-entra-columns.sql).
+ * objects (2027-02-28-120000-portal-users-drop-entra-columns.sql).
  *
  * Every case runs inside ONE superuser postgres.js transaction that is always
  * rolled back. It puts the legacy objects back (fixtures/
@@ -26,7 +26,7 @@ import { describe, expect, it } from 'vitest';
 import { createOrganization, createPartner } from './db-utils';
 import { RESTORE_PORTAL_USERS_FILL_TRIGGER_SQL, RESTORE_PORTAL_USERS_LEGACY_ENTRA_SQL } from './fixtures/portalUsersLegacyEntraColumns';
 
-const MIGRATION = '2027-01-28-220000-portal-users-drop-entra-columns.sql';
+const MIGRATION = '2027-02-28-120000-portal-users-drop-entra-columns.sql';
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test';
 type Tx = postgres.TransactionSql<Record<string, unknown>>;
 class Rollback extends Error { constructor() { super('intentional rollback'); } }

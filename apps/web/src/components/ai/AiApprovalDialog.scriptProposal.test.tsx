@@ -87,7 +87,7 @@ describe('AiApprovalDialog + script proposals', () => {
         'approve',
         undefined,
         undefined,
-        { acknowledgedPatterns: ['PowerShell HKLM write'] },
+        { acknowledgedPatterns: ['PowerShell HKLM write'], reauthRequiredMessage: expect.stringMatching(/critical request/i) },
       ),
     );
   });

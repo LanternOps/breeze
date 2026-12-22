@@ -170,6 +170,16 @@ describe('generateTicketSlaPerformanceReport', () => {
     expect(s.breaches.rows[0]!.subject).toBe('Printer down');
   });
 
+  it('#12865: a breach row names the ticket by the number the customer sees (T-number, else the code)', async () => {
+    stubDb({ decided: [
+      decidedRow(1, { ticket_number: 'KQ04YOHZ-N', internal_number: 'T-2026-0007' }),
+      decidedRow(2, { ticket_number: 'LEGACYAB12', internal_number: null }),
+    ] });
+    const s = summaryOf(await generateTicketSlaPerformanceReport(orgScope, { period: OCTOBER }, authority));
+    expect(s.breaches.rows.map((r) => r.ticketNumber)).toEqual(['T-2026-0007', 'LEGACYAB12']);
+    expect(JSON.stringify(s)).not.toContain('KQ04YOHZ-N');
+  });
+
   it('clips the decided window at generatedAt for the current month', async () => {
     const now = new Date('2026-11-15T12:00:00.000Z');
     vi.useFakeTimers({ now, toFake: ['Date'] });

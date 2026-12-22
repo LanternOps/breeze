@@ -170,7 +170,7 @@ function pageContext(overrides: Record<string, unknown> = {}): Record<string, un
   return {
     contractVersion: 1,
     extensionName: 'workspace',
-    path: '/extensions/workspace/dashboard',
+    path: '/dashboard',
     organizationId: ORG_ID,
     ...overrides,
   };
@@ -276,5 +276,18 @@ describe('workspace-dashboard element', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     const alert = element.shadowRoot?.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('Knowledge received an invalid host context');
+  });
+});
+
+describe('DASHBOARD_STYLES theming (#12383)', () => {
+  it('uses app theme tokens, no raw hex colours', async () => {
+    const { DASHBOARD_STYLES } = await import('./dashboard');
+    expect(DASHBOARD_STYLES).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(DASHBOARD_STYLES).not.toMatch(/\b(?:rgb|rgba|hsla?|oklch|hwb)\(\s*(?!var\()/);
+    expect(DASHBOARD_STYLES).not.toMatch(/:\s*(?:white|black)\b/);
+    expect(DASHBOARD_STYLES).toContain('var(--card)');
+    expect(DASHBOARD_STYLES).toContain('var(--border)');
+    expect(DASHBOARD_STYLES).toContain('var(--muted-foreground)');
+    expect(DASHBOARD_STYLES).toContain('var(--warning');
   });
 });

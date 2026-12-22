@@ -12,6 +12,7 @@ import { assertNoUnresolvedIsolation } from './networkIsolation/lifecycle';
 import { extractRowCount } from '../db/rowCount';
 import { resolveAlertsForRemovedComponents } from './hardwareHealth/retire';
 import { detachOriginDeviceTopologyAlerts } from './siteOwnedAlerts';
+import { lockLinkedDiscoveredAssets } from './deviceAssetLockOrder';
 import { deleteDeviceFixOutcomes } from './fixMemory/store';
 import {
   DEVICE_DETACH_DEVICE_ID_TABLES,
@@ -317,6 +318,11 @@ export async function deleteDeviceCascade(
   // null the source" would still transit the forbidden state and fail
   // identically. See DEVICE_LINK_DEPENDENT_COLUMNS for why the registry is
   // per-table rather than a flat column list.
+  //
+  // The discovered assets are locked first, in ascending id, so the detach
+  // below takes them in the server's one device-then-assets order
+  // (services/deviceAssetLockOrder.ts); the device row is already held.
+  await lockLinkedDiscoveredAssets(tx, deviceId);
   for (const linkedTable of DEVICE_LINKED_DEVICE_ID_TABLES) {
     const cleared = ['linked_device_id', ...(DEVICE_LINK_DEPENDENT_COLUMNS[linkedTable] ?? [])];
     const assignments = sql.join(
@@ -466,6 +472,21 @@ export async function deleteDeviceCascade(
   await tx.execute(sql`UPDATE edr_endpoints
     SET breeze_device_id = NULL, device_match_source = NULL
     WHERE breeze_device_id = ${deviceId}`);
+
+  // Configuration policies assigned directly to this device (#12293).
+  // `config_policy_assignments` targets are polymorphic (`level` + `target_id`,
+  // no FK and no device_id column), so neither the device_id cascade above nor
+  // an FK reclaims them, and the `ab_config_policy_assignment_device_owner_delete`
+  // statement trigger on `devices` refuses the row delete below with 23503
+  // `config_policy_assignments_target_owner_fk` while one still names the
+  // device. Same shape as the `device_group` clears in deviceGroupDelete.ts
+  // and tenantCascade.ts: clear only the deleted target's own level, so a
+  // group, site, organization or partner assignment is never matched here.
+  // No new assignment for this device can commit before the row delete: an
+  // assignment insert's integrity trigger takes FOR KEY SHARE on its target
+  // device, which waits on the FOR UPDATE held since the top of this function.
+  await tx.execute(sql`DELETE FROM config_policy_assignments
+    WHERE level = 'device' AND target_id = ${deviceId}`);
 
   await tx.delete(devices).where(eq(devices.id, deviceId));
 

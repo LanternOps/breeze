@@ -132,6 +132,19 @@ function partnerAuth(orgAccess: 'all' | 'selected'): AuthState {
 describe('backup profiles routes', () => {
   let app: Hono;
 
+  it.each([
+    ['GET', '/backup/profiles/0c1fc9b7-', 'id'],
+    ['PATCH', '/backup/profiles/0c1fc9b7-', 'id'],
+    ['DELETE', '/backup/profiles/0c1fc9b7-', 'id'],
+  ])('rejects a malformed path ID on %s %s', async (method, path, field) => {
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { [field]: [expect.any(String)] } },
+    });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();

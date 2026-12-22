@@ -17,6 +17,8 @@ import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { scrollErrorIntoView } from "@/lib/scrollToError";
 import { i18n } from "@/lib/i18n";
+import type { HypervBackupMethod } from "@breeze/shared";
+import { useHypervCheckpointAvailability } from "../../hooks/useHypervCheckpointAvailability";
 import {
   ToggleRow,
   FieldError,
@@ -55,7 +57,16 @@ type DraftSelections = {
     excludes: string[];
   };
   mssql: { enabled: boolean; backupType: string; excludeDatabases: string[] };
-  hyperv: { enabled: boolean; consistencyType: string; excludeVms: string[] };
+  hyperv: {
+    enabled: boolean;
+    consistencyType: string;
+    // #13125: `checkpoint` uploads a production checkpoint's disks in place.
+    method: HypervBackupMethod;
+    // Stored by the API but not editable here: carried through load → save
+    // untouched so saving a profile never drops it. The UI never sets it.
+    crashConsistentFallback?: true;
+    excludeVms: string[];
+  };
 };
 
 type Draft = {
@@ -70,7 +81,7 @@ const emptySelections = (): DraftSelections => ({
   file: { enabled: false, paths: [], excludes: [] },
   system_image: { enabled: false, includeSystemState: true, wholeMachine: false, excludes: [] },
   mssql: { enabled: false, backupType: "full", excludeDatabases: [] },
-  hyperv: { enabled: false, consistencyType: "application", excludeVms: [] },
+  hyperv: { enabled: false, consistencyType: "application", method: "export", excludeVms: [] },
 });
 
 function inflateSelections(stored: Record<string, unknown> | null | undefined): DraftSelections {
@@ -108,6 +119,8 @@ function inflateSelections(stored: Record<string, unknown> | null | undefined): 
       enabled: s.hyperv.enabled === true,
       consistencyType:
         typeof s.hyperv.consistencyType === "string" ? s.hyperv.consistencyType : "application",
+      method: s.hyperv.method === "checkpoint" ? "checkpoint" : "export",
+      ...(s.hyperv.crashConsistentFallback === true ? { crashConsistentFallback: true as const } : {}),
       excludeVms: Array.isArray(s.hyperv.excludeVms) ? (s.hyperv.excludeVms as string[]) : [],
     };
   }
@@ -261,6 +274,12 @@ function buildSelectionsPayload(selections: DraftSelections): Record<string, unk
     hyperv: {
       enabled: selections.hyperv.enabled,
       consistencyType: selections.hyperv.consistencyType,
+      // Export is the server default: leave it off the wire so a profile that
+      // never had a method is saved exactly as before.
+      ...(selections.hyperv.method === "checkpoint" ? { method: "checkpoint" } : {}),
+      ...(selections.hyperv.crashConsistentFallback === true
+        ? { crashConsistentFallback: true }
+        : {}),
       excludeVms: selections.hyperv.excludeVms,
     },
   };
@@ -304,6 +323,107 @@ function SourceSection({
         <div className="space-y-4 border-t px-4 py-4">{children}</div>
       )}
     </div>
+  );
+}
+
+// Backup method and consistency selects of the Hyper-V section. Its own
+// component so the availability request is made only while the Hyper-V
+// section is open, for the profile's own org (a partner-wide or new profile
+// asks without one, i.e. for the ambient scope).
+//
+// While the server does not offer the checkpoint method for the org the select
+// is hidden, but a stored `checkpoint` value is shown as a note and is not
+// touched: saving the profile keeps it.
+function HypervMethodFields({
+  orgId,
+  method,
+  consistencyType,
+  onChange,
+}: {
+  orgId: string | null;
+  method: HypervBackupMethod;
+  consistencyType: string;
+  onChange: (patch: { method?: HypervBackupMethod; consistencyType?: string }) => void;
+}) {
+  const status = useHypervCheckpointAvailability(orgId);
+  const checkpointSelected = status === "available" && method === "checkpoint";
+  return (
+    <>
+      {status === "available" ? (
+        <div>
+          <label
+            htmlFor="backup-profile-hyperv-method"
+            className="text-xs font-medium text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervMethodLabel")}
+          </label>
+          <select
+            id="backup-profile-hyperv-method"
+            data-testid="backup-profile-hyperv-method"
+            value={method}
+            aria-describedby="backup-profile-hyperv-method-help"
+            onChange={(e) =>
+              onChange({ method: e.target.value === "checkpoint" ? "checkpoint" : "export" })
+            }
+            className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+          >
+            <option value="export">{i18n.t("backup:profiles.hypervMethodExport")}</option>
+            <option value="checkpoint">{i18n.t("backup:profiles.hypervMethodCheckpoint")}</option>
+          </select>
+          <p
+            id="backup-profile-hyperv-method-help"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervMethodHelp")}
+          </p>
+        </div>
+      ) : method === "checkpoint" && status === "unavailable" ? (
+        <p
+          data-testid="backup-profile-hyperv-method-off-note"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+        >
+          {i18n.t("backup:profiles.hypervMethodOffNote")}
+        </p>
+      ) : method === "checkpoint" && status === "error" ? (
+        <p
+          data-testid="backup-profile-hyperv-method-check-failed-note"
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+        >
+          {i18n.t("backup:profiles.hypervMethodCheckFailedNote")}
+        </p>
+      ) : null}
+      <div>
+        <label
+          htmlFor="backup-profile-hyperv-consistency"
+          className="text-xs font-medium text-muted-foreground"
+        >
+          {i18n.t("backup:profiles.hypervConsistencyLabel")}
+        </label>
+        <select
+          id="backup-profile-hyperv-consistency"
+          data-testid="backup-profile-hyperv-consistency"
+          disabled={checkpointSelected}
+          value={consistencyType}
+          onChange={(e) => onChange({ consistencyType: e.target.value })}
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+        >
+          <option value="application">{i18n.t("backup:profiles.hypervConsistencyApp")}</option>
+          <option value="crash">{i18n.t("backup:profiles.hypervConsistencyCrash")}</option>
+        </select>
+        {checkpointSelected ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {i18n.t("backup:profiles.hypervConsistencyCheckpointNote")}
+          </p>
+        ) : (
+          <p
+            data-testid="backup-profile-hyperv-consistency-export-help"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervConsistencyExportHelp")}
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -950,25 +1070,12 @@ export default function BackupProfilesTab() {
           enabled={draft.selections.hyperv.enabled}
           onToggle={(v) => updateSelections("hyperv", { enabled: v })}
         >
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.hypervConsistencyLabel")}
-            </label>
-            <select
-              value={draft.selections.hyperv.consistencyType}
-              onChange={(e) =>
-                updateSelections("hyperv", { consistencyType: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="application">
-                {i18n.t("backup:profiles.hypervConsistencyApp")}
-              </option>
-              <option value="crash">
-                {i18n.t("backup:profiles.hypervConsistencyCrash")}
-              </option>
-            </select>
-          </div>
+          <HypervMethodFields
+            orgId={profiles.find((p) => p.id === editingId)?.orgId ?? null}
+            method={draft.selections.hyperv.method}
+            consistencyType={draft.selections.hyperv.consistencyType}
+            onChange={(patch) => updateSelections("hyperv", patch)}
+          />
           <div>
             <label className="text-xs font-medium text-muted-foreground">
               {i18n.t("backup:profiles.hypervExcludeVmsLabel")}

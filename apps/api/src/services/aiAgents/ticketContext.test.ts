@@ -36,6 +36,7 @@ vi.mock('../../db', () => ({
       const rows = selectQueue.shift() ?? [];
       const chain: Record<string, unknown> = {
         from: vi.fn(() => chain),
+        innerJoin: vi.fn(() => chain),
         where: vi.fn(() => chain),
         orderBy: vi.fn(() => chain),
         limit: vi.fn(() => Promise.resolve(rows)),
@@ -223,7 +224,7 @@ describe('assembleTicketContext — HTML stripping (hostile-input trust boundary
   it('strips tags from comment content and preserves the text', () => {
     const ctx = assembleTicketContext({
       ticket: baseTicket(),
-      comments: [{ authorType: 'portal', content: 'Still <i>broken</i> after reboot.', createdAt: '2026-08-27T00:00:00Z' }],
+      comments: [{ authorRole: 'requester' as const, content: 'Still <i>broken</i> after reboot.', createdAt: '2026-08-27T00:00:00Z' }],
     });
     expect(ctx.comments[0]!.content).toBe('Still broken after reboot.');
     expect(ctx.comments[0]!.content).not.toMatch(/[<>]/);
@@ -231,14 +232,14 @@ describe('assembleTicketContext — HTML stripping (hostile-input trust boundary
 });
 
 describe('assembleTicketContext — PII exclusion (requester identity trust boundary)', () => {
-  it('never carries an author name — only the non-identifying authorType role label', () => {
+  it('never carries an author name — only the non-identifying authorRole label', () => {
     const ctx = assembleTicketContext({
       ticket: baseTicket(),
       // A raw row that (incorrectly) also carried authorName must not leak
       // it through — the assembler's output type has no such field at all.
-      comments: [{ authorType: 'portal', authorName: 'Jane Doe', content: 'Still broken.', createdAt: '2026-08-27T00:00:00Z' } as never],
+      comments: [{ authorRole: 'requester' as const, authorName: 'Jane Doe', content: 'Still broken.', createdAt: '2026-08-27T00:00:00Z' } as never],
     });
-    expect(ctx.comments[0]).toEqual({ authorType: 'portal', content: 'Still broken.', createdAt: '2026-08-27T00:00:00Z' });
+    expect(ctx.comments[0]).toEqual({ authorRole: 'requester' as const, content: 'Still broken.', createdAt: '2026-08-27T00:00:00Z' });
     expect(ctx.comments[0]).not.toHaveProperty('authorName');
     expect(JSON.stringify(ctx)).not.toContain('Jane Doe');
   });
@@ -249,9 +250,9 @@ describe('assembleTicketContext — comment ordering', () => {
     const ctx = assembleTicketContext({
       ticket: baseTicket(),
       comments: [
-        { authorType: 'portal', content: 'third', createdAt: '2026-08-27T03:00:00Z' },
-        { authorType: 'internal', content: 'second', createdAt: '2026-08-27T02:00:00Z' },
-        { authorType: 'portal', content: 'first', createdAt: '2026-08-27T01:00:00Z' },
+        { authorRole: 'requester' as const, content: 'third', createdAt: '2026-08-27T03:00:00Z' },
+        { authorRole: 'technician' as const, content: 'second', createdAt: '2026-08-27T02:00:00Z' },
+        { authorRole: 'requester' as const, content: 'first', createdAt: '2026-08-27T01:00:00Z' },
       ],
     });
     expect(ctx.comments.map((c) => c.content)).toEqual(['first', 'second', 'third']);
@@ -261,7 +262,7 @@ describe('assembleTicketContext — comment ordering', () => {
 describe('assembleTicketContext — size ceiling and truncation', () => {
   it('never exceeds the hard byte ceiling regardless of input size', () => {
     const hugeComments = Array.from({ length: 10 }, (_, i) => ({
-      authorType: 'portal',
+      authorRole: 'requester' as const,
       content: 'x'.repeat(5000),
       createdAt: `2026-08-2${i % 8}T00:00:00Z`,
     }));
@@ -282,10 +283,10 @@ describe('assembleTicketContext — size ceiling and truncation', () => {
     // NEWEST-FIRST, matching the `ORDER BY created_at DESC` shape
     // `loadTicketContext` actually queries with (see the function's header).
     const comments = [
-      { authorType: 'internal', content: 'd'.repeat(4000), createdAt: '2026-08-27T04:00:00Z' }, // newest
-      { authorType: 'portal', content: 'c'.repeat(4000), createdAt: '2026-08-27T03:00:00Z' },
-      { authorType: 'internal', content: 'b'.repeat(4000), createdAt: '2026-08-27T02:00:00Z' },
-      { authorType: 'portal', content: 'a'.repeat(4000), createdAt: '2026-08-27T01:00:00Z' }, // oldest
+      { authorRole: 'technician' as const, content: 'd'.repeat(4000), createdAt: '2026-08-27T04:00:00Z' }, // newest
+      { authorRole: 'requester' as const, content: 'c'.repeat(4000), createdAt: '2026-08-27T03:00:00Z' },
+      { authorRole: 'technician' as const, content: 'b'.repeat(4000), createdAt: '2026-08-27T02:00:00Z' },
+      { authorRole: 'requester' as const, content: 'a'.repeat(4000), createdAt: '2026-08-27T01:00:00Z' }, // oldest
     ];
     const ctx = assembleTicketContext({ ticket: baseTicket({ description: 'short' }), comments });
     expect(ctx.truncated).toBe(true);
@@ -307,7 +308,7 @@ describe('assembleTicketContext — size ceiling and truncation', () => {
   it('does not mark truncated for ordinary small content', () => {
     const ctx: TicketRunContext = assembleTicketContext({
       ticket: baseTicket(),
-      comments: [{ authorType: 'portal', content: 'All good now, thanks!', createdAt: '2026-08-27T00:00:00Z' }],
+      comments: [{ authorRole: 'requester' as const, content: 'All good now, thanks!', createdAt: '2026-08-27T00:00:00Z' }],
     });
     expect(ctx.truncated).toBe(false);
     expect(ctx.description).not.toMatch(/truncated/);
@@ -509,7 +510,7 @@ describe('assembleTicketContext — linkedDeviceUnavailable / similarResolvedTic
 
   it('is never dropped by the whole-context byte-budget trim', () => {
     const hugeComments = Array.from({ length: 10 }, (_, i) => ({
-      authorType: 'portal', content: 'c'.repeat(5000), createdAt: `2026-08-2${i % 8}T00:00:00Z`,
+      authorRole: 'requester' as const, content: 'c'.repeat(5000), createdAt: `2026-08-2${i % 8}T00:00:00Z`,
     }));
     const ctx = assembleTicketContext({
       ticket: baseTicket({ deviceId: DEVICE_ID, categoryId: CATEGORY_ID, description: 'y'.repeat(20000) }),
@@ -605,8 +606,8 @@ describe('assembleTicketContext — deterministic whole-context truncation order
       count: i,
     }));
     const comments = [
-      { authorType: 'portal', content: 'NEWEST_' + 'c'.repeat(300), createdAt: '2026-08-27T02:00:00Z' },
-      { authorType: 'internal', content: 'OLDEST_' + 'c'.repeat(300), createdAt: '2026-08-27T01:00:00Z' },
+      { authorRole: 'requester' as const, content: 'NEWEST_' + 'c'.repeat(300), createdAt: '2026-08-27T02:00:00Z' },
+      { authorRole: 'technician' as const, content: 'OLDEST_' + 'c'.repeat(300), createdAt: '2026-08-27T01:00:00Z' },
     ];
 
     const ctx = assembleTicketContext({
@@ -628,7 +629,7 @@ describe('assembleTicketContext — deterministic whole-context truncation order
     const hugeSweeps = Array.from({ length: 10 }, (_, i) => ({ kind: 'disk_pressure', severity: 'high', title: `${i}-` + 'z'.repeat(250) }));
     const hugeSimilar: RawSimilarResolvedTicket[] = Array.from({ length: 3 }, (_, i) => ({ title: `${i}-` + 'x'.repeat(250), resolutionNote: 'y'.repeat(500) }));
     const hugeComments = Array.from({ length: 10 }, (_, i) => ({
-      authorType: 'portal',
+      authorRole: 'requester' as const,
       content: 'c'.repeat(5000),
       createdAt: `2026-08-2${i % 8}T00:00:00Z`,
     }));

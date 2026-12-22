@@ -1,7 +1,9 @@
 package backup
 
 import (
+	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -28,8 +30,7 @@ func setWindowForecastMinElapsedForTest(d time.Duration) (restore func()) {
 // It is checked when an upload completes, so a run made of a few very large
 // files is first judged when the first of them lands.
 //
-// Not safe for concurrent use; the snapshot file pass drives it from one
-// goroutine.
+// The file pass owns the plan and warnings. Workers share the transfer clock.
 type windowForecast struct {
 	// timeLeft reports how long the session can still authorize writes; nil
 	// means the destination has no session deadline (no forecast).
@@ -40,8 +41,12 @@ type windowForecast struct {
 	resumable bool
 
 	planned int64
-	start   time.Time
 	warned  bool
+
+	mu      sync.Mutex
+	active  int
+	since   time.Time
+	elapsed time.Duration
 }
 
 // newWindowForecast builds the forecast for provider: active only for a
@@ -54,11 +59,53 @@ func newWindowForecast(provider providers.BackupProvider, resumable bool) *windo
 	return f
 }
 
-// begin starts the clock on the file pass, which plans to upload planned
+// begin records the file pass plan to upload planned
 // bytes (files neither resumed nor referenced from the dedupe base).
 func (f *windowForecast) begin(planned int64) {
 	f.planned = planned
-	f.start = f.now()
+}
+
+type forecastKey struct{}
+
+func (f *windowForecast) track(ctx context.Context, provider providers.BackupProvider) context.Context {
+	if f.timeLeft == nil || f.planned <= 0 {
+		return ctx
+	}
+	if p, ok := unwrapProvider(provider).(interface {
+		WithPutActivity(context.Context, func(bool)) context.Context
+	}); ok {
+		return p.WithPutActivity(ctx, f.putActivity)
+	}
+	// A writer without separate transfer instrumentation reports only
+	// the enclosing upload attempt. Fence waits and retries are outside it.
+	return context.WithValue(ctx, forecastKey{}, f)
+}
+
+// Count the union of concurrent PUT intervals, leaving out verification,
+// authorization and backoff while every worker is idle.
+func (f *windowForecast) putActivity(start bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if start {
+		if f.active == 0 {
+			f.since = f.now()
+		}
+		f.active++
+		return
+	}
+	f.active--
+	if f.active == 0 {
+		f.elapsed += f.now().Sub(f.since)
+	}
+}
+
+func (f *windowForecast) uploadTime() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.active > 0 {
+		return f.elapsed + f.now().Sub(f.since)
+	}
+	return f.elapsed
 }
 
 // check returns the warning the first time the rest of the plan projects past
@@ -69,7 +116,7 @@ func (f *windowForecast) check(moved, failed int64) string {
 	if f.warned || f.timeLeft == nil || f.planned <= 0 || moved <= 0 {
 		return ""
 	}
-	elapsed := f.now().Sub(f.start)
+	elapsed := f.uploadTime()
 	if elapsed < windowForecastMinElapsed {
 		return ""
 	}

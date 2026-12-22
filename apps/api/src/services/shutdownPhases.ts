@@ -18,6 +18,20 @@ export interface ShutdownPhase {
   timeoutMs?: number;
 }
 
+/**
+ * Budget for the `workers` phase, where every BullMQ worker closes and waits
+ * for its running jobs. The shipped Compose files give the api and worker
+ * containers a 90 s stop grace; the HTTP drain (5 s), the drain phase (5 s)
+ * and the Sentry flush (5 s) also fit inside it, leaving time for the queue,
+ * Redis and database phases. The 20 s default cut jobs off mid-run and then
+ * closed Redis and the pool under them.
+ */
+export const WORKERS_PHASE_TIMEOUT_MS = 60_000;
+
+export function workersShutdownPhase(tasks: ShutdownPhase['tasks']): ShutdownPhase {
+  return { name: 'workers', tasks, timeoutMs: WORKERS_PHASE_TIMEOUT_MS };
+}
+
 export interface ShutdownReport {
   failures: Array<{ phase: string; index: number; error: unknown }>;
   timedOutPhases: string[];

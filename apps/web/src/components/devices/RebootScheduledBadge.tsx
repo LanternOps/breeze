@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { RotateCcw } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 
 /**
  * Console visibility for a scheduled end-user restart (#3207 W5).

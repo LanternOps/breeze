@@ -3,6 +3,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BINARY="/usr/local/bin/breeze-agent"
+WATCHDOG_BINARY="/usr/local/bin/breeze-watchdog"
+BACKUP_BINARY="/usr/local/bin/breeze-backup"
 SERVICE_SRC="$SCRIPT_DIR/../../service/systemd/breeze-agent.service"
 SERVICE_DST="/etc/systemd/system/breeze-agent.service"
 CONFIG_DIR="/etc/breeze"
@@ -17,73 +19,183 @@ fi
 
 echo "Installing Breeze Agent..."
 
-# Stop existing service before replacing binary (safe for upgrades).
+# Whether the agent is RUNNING is sampled before anything changes: this script
+# decides at the end whether to (re)start it. Asking after a stop only ever
+# reports the state the stop produced — that inversion stranded a remote host
+# in #5252 (the installer stopped the agent, printed "Next steps: 1. Start",
+# and left the box offline with no management path back in).
 #
-# Whether it was RUNNING is sampled BEFORE the stop: this script decides at the
-# end whether to start it again, and asking afterwards only ever reports the
-# state this stop produced. That inversion stranded a remote host in #5252 —
-# the installer stopped the agent, printed "Next steps: 1. Start", and left the
-# box offline with no management path back in.
+# The agent is deliberately NOT stopped here any more (#13234). Binaries are
+# renamed into place, which works while the old ones are running, so the old
+# agent keeps running until the `systemctl restart` at the very end. If this
+# script dies anywhere in between, the host still has a running agent and a
+# complete binary on disk, never a stopped service.
 AGENT_WAS_RUNNING=0
-if [ -f "$SERVICE_DST" ]; then
-    if systemctl is-active --quiet breeze-agent; then
-        AGENT_WAS_RUNNING=1
-    fi
-    if systemctl stop breeze-agent 2>&1; then
-        echo "Stopped existing Breeze Agent service."
-    else
-        echo "Warning: failed to stop existing service cleanly — continuing anyway" >&2
-    fi
+if [ -f "$SERVICE_DST" ] && systemctl is-active --quiet breeze-agent; then
+    AGENT_WAS_RUNNING=1
 fi
+
+# Replace installed executables without ever writing into them (#13234).
+#
+# `cp new /usr/local/bin/breeze-agent` opens the installed file for writing.
+# While any process is executing it — a signed-in user's autostarted
+# `breeze-agent user-helper`, which no service stop reaches — Linux refuses
+# with ETXTBSY ("Text file busy") and `set -e` aborts the install part-way.
+# Instead each new binary is copied to a temporary file in the SAME directory
+# (same filesystem, so the rename is atomic) and renamed over the target. A
+# running process keeps the old inode; the next start uses the new file.
+#
+# All binaries are staged before any is replaced, so the likely failures (a
+# missing or unreadable source, a full disk) change nothing on the host.
+# BEGIN BREEZE BINARY INSTALL
+STAGED_BINARIES=""
+STAGED_PATH=""
+
+# Removes staged copies that were never renamed into place. Runs from the
+# EXIT trap; after a successful commit the name no longer exists.
+cleanup_staged_binaries() {
+    for _staged in $STAGED_BINARIES; do
+        rm -f "$_staged"
+    done
+    STAGED_BINARIES=""
+}
+
+# stage_binary SRC DST: copy SRC to a new temporary file beside DST, mode 755.
+# Sets STAGED_PATH. Every step is checked by hand: a caller's `if !` turns
+# errexit off inside the function.
+stage_binary() {
+    _src="$1"
+    _dst="$2"
+    STAGED_PATH=""
+    if ! _tmp="$(mktemp "$(dirname "$_dst")/.$(basename "$_dst").XXXXXX")"; then
+        echo "Error: could not create a temporary file beside $_dst" >&2
+        return 1
+    fi
+    STAGED_BINARIES="$STAGED_BINARIES $_tmp"
+    if ! cp "$_src" "$_tmp" || ! chmod 755 "$_tmp"; then
+        rm -f "$_tmp"
+        echo "Error: could not stage $_src for $_dst" >&2
+        return 1
+    fi
+    STAGED_PATH="$_tmp"
+}
+
+# commit_staged_binary TMP DST: rename the staged copy over DST.
+commit_staged_binary() {
+    _tmp="$1"
+    _dst="$2"
+    if ! mv -f "$_tmp" "$_dst"; then
+        echo "Error: could not move the new binary into place at $_dst" >&2
+        return 1
+    fi
+    # The temporary file was created in the target's own directory, so it
+    # already carries that directory's default SELinux type; restore the
+    # path's context anyway, as the server-generated installer does. A no-op
+    # where SELinux tooling is absent or disabled.
+    if command -v restorecon >/dev/null 2>&1 && command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; then
+        restorecon "$_dst" || echo "Warning: restorecon failed for $_dst; check its SELinux context" >&2
+    fi
+}
+# END BREEZE BINARY INSTALL
+
+trap cleanup_staged_binaries EXIT
+# Make an interrupt run the EXIT trap too, so no staged copy is left behind.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Create directories
 mkdir -p "$CONFIG_DIR" "$DATA_DIR" "$LOG_DIR"
 chmod 700 "$CONFIG_DIR"
 chmod 755 "$DATA_DIR" "$LOG_DIR"
 
-# Copy binary
+# Locate the binaries to install.
 if [ -f bin/breeze-agent ]; then
-    cp bin/breeze-agent "$BINARY"
+    AGENT_SRC="bin/breeze-agent"
 elif [ -f breeze-agent ]; then
-    cp breeze-agent "$BINARY"
+    AGENT_SRC="breeze-agent"
 else
     echo "Error: breeze-agent binary not found. Run 'make build' first." >&2
     exit 1
 fi
-chmod 755 "$BINARY"
 
-# Install watchdog
+WATCHDOG_SRC=""
 if [ -f "bin/breeze-watchdog" ]; then
-    echo "Installing watchdog..."
-    cp bin/breeze-watchdog /usr/local/bin/breeze-watchdog
-    chmod 755 /usr/local/bin/breeze-watchdog
+    WATCHDOG_SRC="bin/breeze-watchdog"
 elif [ -f "breeze-watchdog" ]; then
-    echo "Installing watchdog..."
-    cp breeze-watchdog /usr/local/bin/breeze-watchdog
-    chmod 755 /usr/local/bin/breeze-watchdog
-elif [ ! -f "/usr/local/bin/breeze-watchdog" ]; then
+    WATCHDOG_SRC="breeze-watchdog"
+elif [ ! -f "$WATCHDOG_BINARY" ]; then
     # Nothing bundled and nothing installed: say so instead of finishing
     # silently. The enrolled agent installs the watchdog itself (#8621).
     echo "Warning: no watchdog bundled; the agent installs one after enrollment when the control plane offers a watchdog build for this platform" >&2
 fi
 
-# Install backup helper. The agent spawns breeze-backup from its own directory
+# Backup helper. The agent spawns breeze-backup from its own directory
 # (os.Executable dir), and neither the updater nor the heartbeat delivers it, so
 # it MUST be on disk next to breeze-agent or every backup fails with
 # "backup binary not found at /usr/local/bin/breeze-backup". The macOS .pkg and
 # Windows MSI already bundle it; this shell-script install path is the Linux
 # install path, so it has to install it too.
+BACKUP_SRC=""
 if [ -f "bin/breeze-backup" ]; then
-    echo "Installing backup helper..."
-    cp bin/breeze-backup /usr/local/bin/breeze-backup
-    chmod 755 /usr/local/bin/breeze-backup
+    BACKUP_SRC="bin/breeze-backup"
 elif [ -f "breeze-backup" ]; then
-    echo "Installing backup helper..."
-    cp breeze-backup /usr/local/bin/breeze-backup
-    chmod 755 /usr/local/bin/breeze-backup
+    BACKUP_SRC="breeze-backup"
 else
     echo "Warning: breeze-backup binary not found — backups will fail with" \
          "'backup binary not found'. Run 'make build' (or 'make build-backup') first." >&2
+fi
+
+# Stage everything first; nothing on the host has changed if this fails.
+if ! stage_binary "$AGENT_SRC" "$BINARY"; then
+    echo "Error: nothing was changed; the existing agent keeps running." >&2
+    exit 1
+fi
+AGENT_STAGED="$STAGED_PATH"
+WATCHDOG_STAGED=""
+if [ -n "$WATCHDOG_SRC" ]; then
+    if ! stage_binary "$WATCHDOG_SRC" "$WATCHDOG_BINARY"; then
+        echo "Error: nothing was changed; the existing agent keeps running." >&2
+        exit 1
+    fi
+    WATCHDOG_STAGED="$STAGED_PATH"
+fi
+BACKUP_STAGED=""
+if [ -n "$BACKUP_SRC" ]; then
+    if ! stage_binary "$BACKUP_SRC" "$BACKUP_BINARY"; then
+        echo "Error: nothing was changed; the existing agent keeps running." >&2
+        exit 1
+    fi
+    BACKUP_STAGED="$STAGED_PATH"
+fi
+
+# The service unit is needed after the binaries are replaced; check it now,
+# while a missing file still changes nothing.
+if [ ! -f "$SERVICE_SRC" ]; then
+    echo "Error: systemd unit file not found at $SERVICE_SRC; nothing was changed." >&2
+    exit 1
+fi
+
+# Then rename each into place. The running agent, watchdog and any user
+# helper keep their old inodes until they restart below.
+if ! commit_staged_binary "$AGENT_STAGED" "$BINARY"; then
+    echo "Error: the agent binary was not replaced; the existing agent keeps running." >&2
+    exit 1
+fi
+if [ -n "$WATCHDOG_STAGED" ]; then
+    echo "Installing watchdog..."
+    if ! commit_staged_binary "$WATCHDOG_STAGED" "$WATCHDOG_BINARY"; then
+        echo "Error: the watchdog binary was not replaced. The new agent binary is installed and the" >&2
+        echo "       existing agent keeps running; re-run this installer to finish." >&2
+        exit 1
+    fi
+fi
+if [ -n "$BACKUP_STAGED" ]; then
+    echo "Installing backup helper..."
+    if ! commit_staged_binary "$BACKUP_STAGED" "$BACKUP_BINARY"; then
+        echo "Error: the backup helper was not replaced. The new agent binary is installed and the" >&2
+        echo "       existing agent keeps running; re-run this installer to finish." >&2
+        exit 1
+    fi
 fi
 
 # Install the network-isolation recovery binary. It runs from systemd timers when
@@ -164,9 +276,10 @@ fi
 # The call is GUARDED. Since #5252 `breeze-watchdog service install` exits
 # non-zero when it cannot restart the watchdog, and this script runs under
 # `set -e` — so a bare call would abort the installer here, long before the
-# breeze-agent restart at the bottom, and leave the agent stopped. That is the
-# very stranding this script is being changed to prevent, just reached through
-# the watchdog leg. A watchdog problem must never block the agent.
+# breeze-agent restart at the bottom. When the agent was still stopped at this
+# point (before #13234) that stranded the host; the old agent now keeps running
+# until that restart, but the new agent must still be started. A watchdog
+# problem must never block the agent.
 if [ -f "/usr/local/bin/breeze-watchdog" ]; then
     echo "Registering watchdog service..."
     if ! /usr/local/bin/breeze-watchdog service install; then
@@ -251,13 +364,10 @@ if [ ! -d "$IPC_DIR" ]; then
     exit 1
 fi
 
-# Add all logged-in users to the breeze group
-for user in $(who | awk '{print $1}' | sort -u); do
-    if ! id -nG "$user" 2>/dev/null | grep -qw breeze; then
-        usermod -aG breeze "$user" 2>/dev/null || true
-        echo "  Added $user to breeze group"
-    fi
-done
+# Membership of the breeze group is left to the agent: it adds an account
+# only while systemd-logind reports that the account owns a graphical login
+# session, and removes accounts it added once they no longer have one. SSH
+# and text-console logins never qualify, so the installer adds nobody.
 
 echo "Breeze Agent installed."
 echo ""
@@ -268,27 +378,247 @@ if [ -f "$CONFIG_DIR/agent.yaml" ] && grep -q 'agent_id:' "$CONFIG_DIR/agent.yam
     AGENT_ENROLLED=1
 fi
 
+# Restart signed-in users' helpers onto the new binary (#13234).
+#
+# A desktop user's `breeze-agent user-helper` (started by the XDG autostart
+# entry, or by the breeze-agent-user systemd user unit) keeps executing the
+# replaced inode. Once the agent restarts it reconnects, is refused (its
+# /proc/<pid>/exe now reads "... (deleted)", which matches no allowed helper
+# path) and exits, so without this step the user is left with no helper until
+# they next sign in. Nothing here logs anyone out, and nothing here can fail
+# the install.
+#
+# The helpers are recorded BEFORE the agent restart (pid, user, owning unit,
+# session environment) and acted on after it, so a helper that is refused and
+# exits in between is still brought back.
+# BEGIN BREEZE STALE USER HELPER SCAN
+# stale_user_helper_pids BINARY: PIDs of `BINARY user-helper` processes still
+# executing a copy of BINARY that has since been replaced on disk.
+stale_user_helper_pids() {
+    for _proc in /proc/[0-9]*; do
+        _exe="$(readlink "$_proc/exe" 2>/dev/null)" || continue
+        [ "$_exe" = "$1 (deleted)" ] || continue
+        _arg1="$({ tr '\0' '\n' < "$_proc/cmdline" | sed -n 2p; } 2>/dev/null)" || continue
+        [ "$_arg1" = "user-helper" ] || continue
+        echo "${_proc#/proc/}"
+    done
+}
+# END BREEZE STALE USER HELPER SCAN
+
+# BEGIN BREEZE USER HELPER RESTART
+# is_stale_helper PID: still the same stale helper (guards against the PID
+# being reused, and treats a zombie, whose exe is unreadable, as gone).
+is_stale_helper() {
+    [ "$(readlink "/proc/$1/exe" 2>/dev/null)" = "$BINARY (deleted)" ]
+}
+
+# live_helper_on_new_binary UID: UID already has a `breeze-agent user-helper`
+# running the new binary (the agent relaunched it, or a user unit restarted it).
+live_helper_on_new_binary() {
+    for _proc in /proc/[0-9]*; do
+        [ "$(readlink "$_proc/exe" 2>/dev/null)" = "$BINARY" ] || continue
+        [ "$(stat -c %u "$_proc" 2>/dev/null)" = "$1" ] || continue
+        _arg1="$({ tr '\0' '\n' < "$_proc/cmdline" | sed -n 2p; } 2>/dev/null)" || continue
+        [ "$_arg1" = "user-helper" ] && return 0
+    done
+    return 1
+}
+
+HELPER_PIDS=()
+HELPER_UIDS=()
+HELPER_USERS=()
+HELPER_UNITS=()
+HELPER_ENVS=()
+
+# plan_user_helper_restarts: record every stale helper. HELPER_UNITS holds the
+# Breeze-owned systemd user service to restart, or "" to stop the helper and
+# start it again in the user's systemd manager.
+plan_user_helper_restarts() {
+    _pids="$(stale_user_helper_pids "$BINARY")" || _pids=""
+    for _pid in $_pids; do
+        _uid="$(stat -c %u "/proc/$_pid" 2>/dev/null)" || continue
+        _user="$(id -nu "$_uid" 2>/dev/null)" || continue
+        _cgroup="$({ sed -n 's/^0::\(.*\)$/\1/p; s/^[0-9]*:name=systemd:\(.*\)$/\1/p' "/proc/$_pid/cgroup" | head -n 1; } 2>/dev/null)" || _cgroup=""
+        _unit=""
+        case "$_cgroup" in
+            */user@"$_uid".service/*.service)
+                # Only units that exist to run the helper: the shipped unit, a
+                # unit this script started earlier, or the one
+                # systemd-xdg-autostart-generator made from the autostart entry.
+                # Never a session or compositor service that happens to hold it.
+                case "${_cgroup##*/}" in
+                    breeze-agent-user.service | breeze-agent-user-relaunch-*.service | app-*breeze*agent*user*@autostart.service)
+                        _unit="${_cgroup##*/}"
+                        ;;
+                esac
+                ;;
+        esac
+        # The same variables, and the same filter, as the agent's relaunch
+        # (#13367): first occurrence only; no empty, over-long (>1024) or
+        # control-character values.
+        _env=""
+        _seen=" "
+        while IFS= read -r _kv; do
+            _key="${_kv%%=*}"
+            _val="${_kv#*=}"
+            case "$_key" in
+                DISPLAY | WAYLAND_DISPLAY | XAUTHORITY | DBUS_SESSION_BUS_ADDRESS | XDG_SESSION_TYPE | XDG_CURRENT_DESKTOP | XDG_SESSION_ID) ;;
+                *) continue ;;
+            esac
+            [ "$_kv" != "$_key" ] && [ -n "$_val" ] && [ "${#_val}" -le 1024 ] || continue
+            case "$_val" in *[[:cntrl:]]*) continue ;; esac
+            case "$_seen" in *" $_key "*) continue ;; esac
+            _seen="$_seen$_key "
+            _env="$_env$_kv"$'\n'
+        done < <({ tr '\0' '\n' < "/proc/$_pid/environ"; } 2>/dev/null)
+        HELPER_PIDS+=("$_pid")
+        HELPER_UIDS+=("$_uid")
+        HELPER_USERS+=("$_user")
+        HELPER_UNITS+=("$_unit")
+        HELPER_ENVS+=("$_env")
+    done
+}
+
+# restart_user_helper INDEX: move one recorded helper onto the new binary.
+#  - Owned by a Breeze user unit: restart that unit, the mechanism that
+#    already manages it.
+#  - Otherwise (a desktop's own autostart scope): stop it if it is still
+#    running and start the new binary in the same user's systemd manager, the
+#    way the agent launches Linux desktop helpers, with the old helper's display
+#    and session bus so notifications and prompts keep working. It returns to
+#    its usual autostart at the next sign-in.
+#  - No reachable user manager: leave it and say so.
+RESTARTED_HELPER_UNITS=""
+restart_user_helper() {
+    _pid="${HELPER_PIDS[$1]}"
+    _uid="${HELPER_UIDS[$1]}"
+    _user="${HELPER_USERS[$1]}"
+    _unit="${HELPER_UNITS[$1]}"
+    _env="${HELPER_ENVS[$1]}"
+
+    if [ -n "$_unit" ]; then
+        case " $RESTARTED_HELPER_UNITS " in
+            *" $_user:$_unit "*) return 0 ;;
+        esac
+        RESTARTED_HELPER_UNITS="$RESTARTED_HELPER_UNITS $_user:$_unit"
+        if systemctl -M "$_user@" --user restart "$_unit"; then
+            echo "  Restarted the user helper for $_user ($_unit) on the new version."
+        else
+            echo "Warning: could not restart the user helper for $_user ($_unit). It picks up the new version" >&2
+            echo "         when $_user signs out and back in, or with: systemctl --user restart $_unit" >&2
+        fi
+        return 0
+    fi
+
+    if ! command -v systemd-run >/dev/null 2>&1 || ! systemctl -M "$_user@" --user show-environment >/dev/null 2>&1; then
+        if is_stale_helper "$_pid"; then
+            echo "Notice: the user helper for $_user (pid $_pid) still runs the previous version and cannot be restarted" >&2
+            echo "        from here (no reachable systemd user manager). It picks up the new version when $_user" >&2
+            echo "        signs out and back in." >&2
+        else
+            echo "Notice: the user helper for $_user stopped and cannot be started from here (no reachable systemd" >&2
+            echo "        user manager). It returns when $_user signs out and back in." >&2
+        fi
+        return 0
+    fi
+
+    if is_stale_helper "$_pid"; then
+        kill -TERM "$_pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            is_stale_helper "$_pid" || break
+            sleep 0.5
+        done
+        if is_stale_helper "$_pid"; then
+            echo "Warning: the user helper for $_user (pid $_pid) did not exit; it keeps running the previous version" >&2
+            echo "         until $_user signs out and back in." >&2
+            return 0
+        fi
+    fi
+
+    # The agent (#13367) relaunches stale helpers at its own startup, under
+    # the same unit name, and may have got here first. Do not start a second
+    # helper, and do not report its existing unit as a failure.
+    _relaunch_unit="breeze-agent-user-relaunch-$_pid.service"
+    if live_helper_on_new_binary "$_uid"; then
+        echo "  The user helper for $_user already runs the new version; not starting another."
+        return 0
+    fi
+    if [ "$(systemctl -M "$_user@" --user show -p LoadState --value "$_relaunch_unit" 2>/dev/null)" = loaded ]; then
+        echo "  The user helper for $_user was already restarted on the new version ($_relaunch_unit)."
+        return 0
+    fi
+
+    _env_args=()
+    while IFS= read -r _kv; do
+        [ -n "$_kv" ] && _env_args+=("--setenv=$_kv")
+    done <<< "$_env"
+    # Same argv as the agent's relaunch (#13367). --service-type=exec:
+    # systemd-run fails if the binary cannot be executed. Exit 2 is the
+    # helper's permanent-refusal code (policy, platform, identity); never
+    # restart it, or a refused helper loops every 10 s forever.
+    if systemd-run -M "$_user@" --user --collect --quiet \
+        --unit="$_relaunch_unit" --service-type=exec \
+        --property=Restart=on-failure --property=RestartSec=10 \
+        --property=RestartPreventExitStatus=2 \
+        ${_env_args[@]+"${_env_args[@]}"} \
+        -- "$BINARY" user-helper; then
+        echo "  Started the user helper for $_user on the new version (unit $_relaunch_unit)."
+    else
+        echo "Warning: the user helper for $_user was stopped but could not be started again; it returns when" >&2
+        echo "         $_user signs out and back in." >&2
+    fi
+}
+
+restart_user_helpers() {
+    _i=0
+    while [ "$_i" -lt "${#HELPER_PIDS[@]}" ]; do
+        restart_user_helper "$_i" || true
+        _i=$((_i + 1))
+    done
+}
+
+# END BREEZE USER HELPER RESTART
+
+plan_user_helper_restarts || echo "Warning: could not check signed-in users' helpers; they pick up the new version at their next sign-in." >&2
+
 # Start the agent when it was running before this install, or when the host is
 # already enrolled. Deliberately AFTER the breeze group, /run/breeze and the
 # tmpfiles snippet above: the agent inherits its group list and opens its IPC
 # socket at startup. A fresh un-enrolled host is left stopped — there is
-# nothing for it to talk to yet.
+# nothing for it to talk to yet. `restart` stops the old agent (still running
+# the previous binary until now) and starts the new one.
+AGENT_START=skipped
 if [ "$AGENT_WAS_RUNNING" -eq 1 ] || [ "$AGENT_ENROLLED" -eq 1 ]; then
     echo "Starting Breeze Agent service..."
     if systemctl restart breeze-agent; then
+        AGENT_START=ok
         echo "Breeze Agent service started."
-        echo ""
-        echo "Helpful commands:"
-        echo "  Status:  sudo systemctl status breeze-agent"
-        echo "  Logs:    journalctl -u breeze-agent -f"
-        echo "  User helper: systemctl --user enable breeze-agent-user (per-user)"
-        exit 0
+    else
+        AGENT_START=failed
     fi
-    echo "ERROR: the Breeze Agent service was stopped for this install and could NOT be started again." >&2
+fi
+
+if [ "$AGENT_START" = failed ]; then
+    if [ "${#HELPER_PIDS[@]}" -gt 0 ]; then
+        echo "Signed-in users' helpers were left alone: there is no running agent for them to connect to." >&2
+    fi
+    echo "ERROR: the Breeze Agent service could NOT be started on the new version." >&2
     echo "       This host is not being managed until it starts. Recover with:" >&2
     echo "         sudo systemctl start breeze-agent" >&2
     echo "         sudo journalctl -u breeze-agent -n 100 --no-pager" >&2
     exit 1
+fi
+
+# After the agent, so a restarted helper connects to the new agent.
+restart_user_helpers || echo "Warning: could not restart every signed-in user's helper; the rest pick up the new version at their next sign-in." >&2
+
+if [ "$AGENT_START" = ok ]; then
+    echo ""
+    echo "Helpful commands:"
+    echo "  Status:  sudo systemctl status breeze-agent"
+    echo "  Logs:    journalctl -u breeze-agent -f"
+    echo "  User helper: systemctl --user enable breeze-agent-user (per-user)"
+    exit 0
 fi
 
 echo "Next steps:"

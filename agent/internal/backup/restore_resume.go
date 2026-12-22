@@ -3,6 +3,7 @@ package backup
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,18 +63,23 @@ func LoadResumeState(stagingDir string) (*ResumeState, error) {
 
 // SaveResumeState writes resume state atomically (write temp, fsync, rename).
 func SaveResumeState(stagingDir string, state *ResumeState) error {
-	data, err := json.Marshal(state)
-	if err != nil {
-		return fmt.Errorf("encode resume state: %w", err)
-	}
+	return writeResumeSnapshot(stagingDir, func(w *bufio.Writer) error {
+		return json.NewEncoder(w).Encode(state)
+	})
+}
 
+func writeResumeSnapshot(stagingDir string, encode func(*bufio.Writer) error) error {
 	tmpFile, err := os.CreateTemp(stagingDir, "resume-state-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temp resume state: %w", err)
 	}
 	tmpPath := tmpFile.Name()
 
-	if _, err := tmpFile.Write(data); err != nil {
+	w := bufio.NewWriterSize(tmpFile, 64<<10)
+	if err = encode(w); err == nil {
+		err = w.Flush()
+	}
+	if err != nil {
 		_ = tmpFile.Close()
 		os.Remove(tmpPath)
 		return fmt.Errorf("write resume state: %w", err)
@@ -132,8 +138,14 @@ type resumeJournalRecord struct {
 // that one file, which the restore already treats as idempotent (a completed
 // entry is honoured only when the target exists at the manifest size).
 type resumeTracker struct {
-	stagingDir string
-	state      *ResumeState
+	ctx         context.Context
+	scratch     string
+	stagingDir  string
+	state       *ResumeState
+	index       *restoreIndex
+	indexFailed bool
+	activity    func(string, string)
+	records     int
 
 	journal         *os.File
 	journalDisabled bool // opening the journal failed; warned once
@@ -151,21 +163,24 @@ type resumeTracker struct {
 // left, then compacts the two so this run starts from a single file. Every
 // failure degrades toward "re-restore more files", never toward an error.
 func openResumeTracker(stagingDir, snapshotID string) *resumeTracker {
-	t := &resumeTracker{stagingDir: stagingDir, lastSync: time.Now()}
+	return openResumeTrackerWithProgress(context.Background(), stagingDir, snapshotID, stagingDir, nil)
+}
 
-	state, err := LoadResumeState(stagingDir)
-	if err != nil {
+func openResumeTrackerWithProgress(ctx context.Context, stagingDir, snapshotID, scratch string, activity func(string, string)) *resumeTracker {
+	t := &resumeTracker{ctx: ctx, scratch: scratch, stagingDir: stagingDir, lastSync: time.Now(), activity: activity}
+	t.state = &ResumeState{SnapshotID: snapshotID, CompletedFiles: make(map[string]bool)}
+	if err := t.readSnapshot(); err != nil {
+		if ctx.Err() != nil {
+			return t
+		}
 		slog.Warn("failed to load resume state, starting fresh", "error", err.Error())
+		t.closeIndex()
+		t.state = &ResumeState{SnapshotID: snapshotID, CompletedFiles: make(map[string]bool)}
 	}
-	if state == nil {
-		state = &ResumeState{SnapshotID: snapshotID}
+	journalPresent, cleanEnd, err := replayResumeJournal(t.journalPath(), t)
+	if ctx.Err() != nil {
+		return t
 	}
-	if state.CompletedFiles == nil {
-		state.CompletedFiles = make(map[string]bool)
-	}
-	t.state = state
-
-	journalPresent, cleanEnd, err := replayResumeJournal(t.journalPath(), state)
 	if err != nil {
 		slog.Warn("failed to read resume journal; files it recorded will be restored again", "error", err.Error())
 	}
@@ -181,16 +196,161 @@ func (t *resumeTracker) journalPath() string {
 	return filepath.Join(t.stagingDir, resumeJournalFile)
 }
 
+// Only the tracker needs a bounded representation. LoadResumeState remains
+// the map-returning API for callers explicitly requesting a complete snapshot.
+const resumeMemoryPaths = 4096
+
+func (t *resumeTracker) progress() {
+	t.records++
+	if t.activity != nil && t.records%resumeMemoryPaths == 0 {
+		t.activity("resume", "Processing saved restore progress")
+	}
+}
+
+func (t *resumeTracker) readSnapshot() error {
+	f, err := os.Open(filepath.Join(t.stagingDir, resumeStateFile))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }() // Read-only snapshot, no writes to flush.
+	d := json.NewDecoder(f)
+	begin, err := d.Token()
+	if err != nil {
+		return err
+	}
+	if begin != json.Delim('{') {
+		return errors.New("expected restore state object")
+	}
+	for d.More() {
+		field, err := d.Token()
+		if err != nil {
+			return err
+		}
+		switch field {
+		case "snapshotId":
+			err = d.Decode(&t.state.SnapshotID)
+		case "bytesRestored":
+			err = d.Decode(&t.state.BytesRestored)
+		case "completedFiles":
+			err = t.readCompleted(d)
+		default:
+			err = d.Decode(new(json.RawMessage))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err = d.Token(); err != nil {
+		return err
+	}
+	if _, err = d.Token(); err != io.EOF {
+		return errors.New("unexpected data after restore state")
+	}
+	return nil
+}
+
+func (t *resumeTracker) readCompleted(d *json.Decoder) error {
+	begin, err := d.Token()
+	if err != nil || begin == nil {
+		return err
+	}
+	if begin != json.Delim('{') {
+		return errors.New("expected completed file map")
+	}
+	for d.More() {
+		if err := t.ctx.Err(); err != nil {
+			return err
+		}
+		path, err := d.Token()
+		if err != nil {
+			return err
+		}
+		var done bool
+		if err := d.Decode(&done); err != nil {
+			return err
+		}
+		t.setCompleted(path.(string), done)
+		t.progress()
+	}
+	_, err = d.Token()
+	return err
+}
+
+func (t *resumeTracker) closeIndex() {
+	if t.index != nil {
+		t.index.close()
+		t.index = nil
+	}
+}
+
+// A failed index is never used to skip files or replace persisted state.
+// Keep appending to the journal so a later run can recover the progress.
+func (t *resumeTracker) failIndex(err error) {
+	t.indexFailed = true
+	t.closeIndex()
+	slog.Warn("Could not use the restore progress index. Continuing without skipping files. Check free space in the restore work folder.", "error", err)
+}
+
 func (t *resumeTracker) completed(backupPath string) bool {
-	return t.state.CompletedFiles[backupPath]
+	if t.indexFailed {
+		return false
+	}
+	if t.index == nil {
+		return t.state.CompletedFiles[backupPath]
+	}
+	v, err := t.index.get(backupPath)
+	if err != nil {
+		t.failIndex(err)
+		return false
+	}
+	return v == "1"
+}
+
+func (t *resumeTracker) setCompleted(path string, done bool) {
+	if t.indexFailed {
+		return
+	}
+	if t.index == nil {
+		if !done {
+			delete(t.state.CompletedFiles, path)
+			return
+		}
+		if len(t.state.CompletedFiles) < resumeMemoryPaths {
+			t.state.CompletedFiles[path] = true
+			return
+		}
+		idx, err := newRestoreIndex(t.scratch)
+		if err != nil {
+			t.failIndex(err)
+			return
+		}
+		t.index = idx
+		for k := range t.state.CompletedFiles {
+			if err := idx.put(k, "1"); err != nil {
+				t.failIndex(err)
+				return
+			}
+		}
+		t.state.CompletedFiles = nil
+	}
+	value := ""
+	if done {
+		value = "1"
+	}
+	if err := t.index.put(path, value); err != nil {
+		t.failIndex(err)
+	}
 }
 
 // forget drops a completed entry whose target no longer matches, so it is
 // restored again. Persisted by the next compaction; until then the stale
 // entry on disk is harmless because resume re-checks the target anyway.
 func (t *resumeTracker) forget(backupPath string) {
-	if _, ok := t.state.CompletedFiles[backupPath]; ok {
-		delete(t.state.CompletedFiles, backupPath)
+	if t.completed(backupPath) {
+		t.setCompleted(backupPath, false)
 		t.dirty = true
 	}
 }
@@ -199,7 +359,7 @@ func (t *resumeTracker) forget(backupPath string) {
 // Failures are logged, not returned: resume state is an optimisation, and the
 // restore it describes has already succeeded.
 func (t *resumeTracker) markCompleted(backupPath string, size int64) {
-	t.state.CompletedFiles[backupPath] = true
+	t.setCompleted(backupPath, true)
 	t.state.BytesRestored += size
 	t.dirty = true
 
@@ -270,13 +430,53 @@ func (t *resumeTracker) syncJournal() {
 	t.lastSync = time.Now()
 }
 
+func (t *resumeTracker) saveSnapshot() error {
+	if t.index == nil {
+		return saveResumeStateFn(t.stagingDir, t.state)
+	}
+	return writeResumeSnapshot(t.stagingDir, func(w *bufio.Writer) error {
+		id, err := json.Marshal(t.state.SnapshotID)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, `{"snapshotId":%s,"bytesRestored":%d,"completedFiles":{`, id, t.state.BytesRestored); err != nil {
+			return err
+		}
+		sep := ""
+		err = t.index.each(t.ctx, func(path, value string) error {
+			t.progress()
+			if err := t.ctx.Err(); err != nil {
+				return err
+			}
+			if value != "1" {
+				return nil
+			}
+			key, err := json.Marshal(path)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(w, "%s%s:true", sep, key)
+			sep = ","
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		_, err = w.WriteString("}}")
+		return err
+	})
+}
+
 // compact writes the full state as the snapshot, then removes the journal it
 // now subsumes. On failure the journal stays and remains authoritative.
 func (t *resumeTracker) compact() {
-	if !t.dirty {
+	if !t.dirty || t.indexFailed || (t.ctx != nil && t.ctx.Err() != nil && t.index != nil) {
 		return
 	}
-	if err := saveResumeStateFn(t.stagingDir, t.state); err != nil {
+	if err := t.saveSnapshot(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
 		slog.Warn("failed to save resume state", "error", err.Error())
 		return
 	}
@@ -304,6 +504,7 @@ func (t *resumeTracker) close() {
 	}
 	t.syncJournal()
 	t.compact()
+	t.closeIndex()
 	t.closed = true
 	if t.journal != nil {
 		_ = t.journal.Close()
@@ -315,6 +516,7 @@ func (t *resumeTracker) close() {
 // is about to delete the staging directory (a handle held open would block
 // that on Windows). Idempotent, and a no-op after close.
 func (t *resumeTracker) discard() {
+	t.closeIndex()
 	t.closed = true
 	if t.journal != nil {
 		_ = t.journal.Close()
@@ -325,7 +527,7 @@ func (t *resumeTracker) discard() {
 // replayResumeJournal applies every readable journal record to state.
 // present reports whether a journal file existed; cleanEnd whether it ended
 // on a line boundary (so an append can follow without a separator).
-func replayResumeJournal(path string, state *ResumeState) (present, cleanEnd bool, err error) {
+func replayResumeJournal(path string, tracker *resumeTracker) (present, cleanEnd bool, err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -343,14 +545,18 @@ func replayResumeJournal(path string, state *ResumeState) (present, cleanEnd boo
 	for {
 		line, readErr := r.ReadBytes('\n')
 		if len(line) > 0 {
+			tracker.progress()
+			if tracker.ctx != nil && tracker.ctx.Err() != nil {
+				return true, false, tracker.ctx.Err()
+			}
 			cleanEnd = line[len(line)-1] == '\n'
 			if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 				var rec resumeJournalRecord
 				if json.Unmarshal(trimmed, &rec) != nil || rec.Path == "" {
 					skipped++
-				} else if !state.CompletedFiles[rec.Path] {
-					state.CompletedFiles[rec.Path] = true
-					state.BytesRestored += rec.Size
+				} else if !tracker.completed(rec.Path) {
+					tracker.setCompleted(rec.Path, true)
+					tracker.state.BytesRestored += rec.Size
 				}
 			}
 		}

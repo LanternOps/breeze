@@ -39,6 +39,7 @@ import { LEGACY_DRAIN_MIN_MS } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { isFlowEventDeliveryDurable } from '../services/flowValidator';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
+import { hasEventTrigger } from '../services/flows/definitionSql';
 import { TERMINAL_FLOW_RUN_STATUSES } from '../services/flows/runStore';
 import { pauseFlow } from '../services/flows/versions';
 import { getBullMQConnection } from '../services/redis';
@@ -148,7 +149,7 @@ const waitingOverdue = (): SQL => sql`
 /** (e) */
 const enabledEventFlows = (): SQL => sql`
   SELECT id, org_id, partner_id FROM flows
-  WHERE status = 'enabled' AND definition->'trigger'->>'type' = 'event'
+  WHERE status = 'enabled' AND ${hasEventTrigger(sql`definition`)}
   LIMIT ${LIMIT} FOR UPDATE SKIP LOCKED`;
 
 /** The intent statuses after which nothing more happens (clause b's list). */

@@ -154,7 +154,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
 
   /** Minimal-but-valid calls: each one reaches `fetch` and then meets the 400 fault. */
   const CALLS: Record<string, (p: QuickbooksProvider) => Promise<unknown>> = {
-    exchangeCode: (p) => p.exchangeCode('code', 'realm123'),
+    exchangeCode: (p) => p.exchangeCode('code', '9130000000000123'),
     refresh: (p) => p.refresh('rt'),
     listRemoteCustomers: (p) => p.listRemoteCustomers(conn()),
     listRemoteItems: (p) => p.listRemoteItems(conn()),

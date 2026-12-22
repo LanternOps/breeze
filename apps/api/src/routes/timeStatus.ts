@@ -12,6 +12,7 @@ import {
   runOutsideDbContext,
   withDbAccessContext,
 } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import {
   fleetScope,
   fleetTimeFiltersSchema,
@@ -49,9 +50,10 @@ timeStatusRoutes.onError((error, c) => {
  * the start (bad range re-parse, RLS denial, DB outage) is a real 500 through
  * onError instead of a 200 followed by a reset. Later pages run after the
  * request transaction has ended, each in a fresh context carrying the caller's
- * access; a failure there can no longer change the status, so it errors the
- * stream (the client must not keep a truncated evidence file as complete) and
- * is logged and reported here, because nothing downstream does either.
+ * access and the request's statement limit; a failure there can no longer
+ * change the status, so it errors the stream (the client must not keep a
+ * truncated evidence file as complete) and is logged and reported here,
+ * because nothing downstream does either.
  */
 async function csvResponse(
   c: Context,
@@ -61,6 +63,10 @@ async function csvResponse(
   const context = getCurrentDbAccessContext();
   if (!context)
     throw new Error('Time export requires a database access context');
+  // Later pages are pulled by the client's reads, outside this request's
+  // async context, so the request's default per-statement limit (`0`
+  // included) is captured now and passed explicitly to every page's context.
+  const statementTimeoutMs = getRequestStatementBudgetMs();
   const primed: string[] = [];
   let exhausted = false;
   try {
@@ -88,7 +94,9 @@ async function csvResponse(
       }
       try {
         const next = await runOutsideDbContext(() =>
-          withDbAccessContext(context, () => iterator.next()),
+          withDbAccessContext(context, () => iterator.next(), {
+            statementTimeoutMs,
+          }),
         );
         if (cancelled) return;
         if (next.done) {

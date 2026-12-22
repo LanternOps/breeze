@@ -22,7 +22,7 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 | **Grafana** | 3000 (localhost) | Dashboards and visualization |
 | **Alertmanager** | 9093 (localhost) | Alert routing and notifications |
 | **Loki** | 3100 (localhost) | Log aggregation and querying |
-| **Promtail** | 9080 (localhost) | Log shipping from Docker containers to Loki |
+| **Alloy** | none | Log shipping from Docker log files to Loki |
 | **Redis Exporter** | 9121 (internal) | Exports Redis metrics for Prometheus |
 | **Postgres Exporter** | 9187 (internal) | Exports PostgreSQL metrics for Prometheus |
 
@@ -30,9 +30,22 @@ docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
   All monitoring ports bind to `127.0.0.1` by default. Access Grafana and Prometheus via SSH tunnel or VPN -- they should not be exposed to the public internet.
 </Aside>
 
+### Redis exporter credentials
+
+The Redis exporter reads metrics as its own Redis user, `breeze-metrics`, and the full Redis password is not mounted into its container. That user has no access to keys and may run only the read-only commands the exporter needs (`PING`, `INFO`, `SLOWLOG LEN`, `LATENCY LATEST`/`HISTOGRAM`, `CLUSTER INFO`, `CLIENT SETNAME`/`GETNAME`). `CONFIG` is not among them, so the exporter's configuration scrape is off for this user; memory limits still come from `INFO`. `SLOWLOG GET` is not among them either, because slow-log entries carry command arguments, so the exporter's last-slow-execution metric is not reported.
+
+Guided setup generates `REDIS_METRICS_PASSWORD` on install and adds it to an existing `.env` on `--upgrade`. To turn it on for a deployment you run by hand:
+
+1. Add `REDIS_METRICS_PASSWORD` to `.env` (for example `openssl rand -hex 32`).
+2. Recreate Redis and the exporter so both read the new value: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --force-recreate redis redis-exporter` (use your production Compose file in place of `docker-compose.yml` if that is what you run).
+
+Recreating Redis briefly interrupts the API and workers while it restarts; queued jobs are kept (append-only file).
+
+If `REDIS_METRICS_PASSWORD` is unset or empty, Redis and the rest of the stack start as before and no metrics user is created; the exporter stops with a message naming the setting. To keep the earlier behaviour until you set it, add the override `-f docker-compose.monitoring.legacy-redis.yml` after `docker-compose.monitoring.yml`: it mounts the Redis password into the exporter, which then reads metrics with `REDIS_PASSWORD` and prints a warning at start. Do not use whitespace, quotes or backslashes in the value: Redis then logs a message and creates no metrics user, and the exporter cannot authenticate until the value is fixed.
+
 ### Image versions
 
-From v0.128.0 every image in `docker-compose.monitoring.yml` is pinned by digest, and each can be overridden with its own variable: `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `PROMTAIL_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF` and `POSTGRES_EXPORTER_IMAGE_REF`. Leave them empty to use the pinned defaults.
+From v0.128.0 every image in `docker-compose.monitoring.yml` is pinned by digest, and each can be overridden with its own variable: `PROMETHEUS_IMAGE_REF`, `GRAFANA_IMAGE_REF`, `ALERTMANAGER_IMAGE_REF`, `LOKI_IMAGE_REF`, `ALLOY_IMAGE_REF`, `REDIS_EXPORTER_IMAGE_REF` and `POSTGRES_EXPORTER_IMAGE_REF`. Leave them empty to use the pinned defaults.
 
 <Aside type="caution" title="v0.128.0 moves the overlay up one to three major versions">
   The v0.128.0 monitoring file moves Prometheus from 2 to 3, Grafana from 10 to 13, and Loki and Promtail from 2.9 to 3.6, and updates Alertmanager and both exporters. `docker compose pull` does not change your monitoring file, so this applies only when you take the new one. Before you do, read the upstream upgrade notes for Prometheus, Grafana and Loki and back up their volumes. To stay on the images you run now, set the `*_IMAGE_REF` variables to them.
@@ -169,6 +182,8 @@ Rules are evaluated every 30 seconds (API and infrastructure groups) or every 60
 | `breeze:agent_enrollments:increase10m` | Agent enrollments over the last 10 minutes, by result and tenant |
 | `breeze:commands_dispatched:increase5m` | Commands dispatched over the last 5 minutes, by type, actor, and tenant |
 
+The database storage recording rules (`breeze:db_size_bytes:region` and related) are listed on [Database Storage](/monitoring/database-storage/#metrics).
+
 ## Key Metrics
 
 ### HTTP Metrics (from the API)
@@ -202,6 +217,9 @@ Rules are evaluated every 30 seconds (API and infrastructure groups) or every 60
 | `pg_stat_activity_count` | Gauge | PostgreSQL active connections |
 | `pg_database_size_bytes` | Gauge | Database size in bytes |
 | `pg_settings_max_connections` | Gauge | PostgreSQL max allowed connections |
+| `breeze_db_connection_budget_ratio` (v0.133.0) | Gauge | Database connections opened by the Breeze API and worker (`breeze-api` backends in `pg_stat_activity`) divided by `max_connections`. Refreshed at most every 5 minutes. The value is cluster-wide, so every process that reports it shows the same figure. Absent, not `0`, while the read fails. `BreezeDbConnectionBudgetHigh` warns above 0.8 |
+| `breeze_db_connection_budget_read_failures_total` (v0.133.0) | Counter | Reads of the connection budget that failed |
+| `breeze_backup_gc_units_total{outcome,reason}` (v0.133.0) | Counter | Storage locations handled by the backup storage sweep, by `outcome` (`swept`, `blocked`, `deferred`) and `reason`. See [Backup Storage Cleanup Alerts](/monitoring/alerts/#backup-storage-cleanup-alerts) |
 
 Since v0.117.0 the API also publishes its own view of Redis memory —
 `breeze_redis_used_memory_bytes`, `breeze_redis_maxmemory_bytes` and
@@ -252,6 +270,7 @@ publishes its state and every refusal.
 | `breeze_admission_signal_lag_seconds` | Gauge | Median event-loop lag the controller used (`-1` when the lag monitor is off) |
 | `breeze_admission_signal_db_wait_seconds` | Gauge | How long requests wait for a database connection (the pool's own series are `breeze_db_pool_admission_*`) |
 | `breeze_admission_db_saturation_responses_total{error}` | Counter | Requests answered `503` because the database pool (`pool_acquire_timeout`) or the RLS prologue (`prologue_timeout`) timed out |
+| `breeze_db_statement_timeout_responses_total` | Counter | API requests answered `503` with code `DB_STATEMENT_TIMEOUT` because a statement timeout cancelled a database statement in a user-facing request (its request-long transaction or a transaction the route opened itself): the request limit `DB_REQUEST_STATEMENT_TIMEOUT_MS`, or a shorter limit the route set itself. Each also logs one `[db-statement-timeout]` line naming the method and route pattern |
 | `breeze_admission_ws_bucket_tokens` / `breeze_admission_ws_setups_in_flight` | Gauge | WebSocket pacing state |
 | `breeze_admission_bulk_in_flight` | Gauge | Inventory-type uploads being processed |
 | `breeze_admission_tick_failures_total` | Counter | Admission controller ticks that threw. Five in a row fail open: the level is forced to 0 so shedding cannot persist on a stuck controller |
@@ -264,52 +283,32 @@ protected traffic and needs capacity. In `observe` mode, compare
 
 ## Log Aggregation with Loki
 
-Promtail scrapes Docker container logs and ships them to Loki. Loki stores logs for 14 days by default (configurable via `retention_period` in `monitoring/loki-config.yml`).
+Grafana Alloy tails the Docker JSON log files under `/var/lib/docker/containers` and ships them to Loki. It does not use the Docker socket. Loki stores logs for 14 days by default (configurable via `retention_period` in `monitoring/loki-config.yml`).
+
+Every stream has three labels: `job="docker"`, `stream` (`stdout` or `stderr`), and `filename`, the container's log file, which contains the container ID. There is no container-name label.
 
 ### Querying Logs in Grafana
 
 Open the **Explore** page in Grafana, select the **Loki** data source, and enter LogQL queries.
 
-#### Basic Queries
-
 ```logql
-# All API logs
-{container="breeze-api"}
+# All container logs
+{job="docker"}
 
-# API errors only
-{container="breeze-api"} |= "error"
+# Errors written to stderr
+{job="docker", stream="stderr"} |= "error"
 
-# Structured JSON logs — filter by level
-{container="breeze-api"} | json | level = "error"
+# Structured JSON logs, filtered by level
+{job="docker"} | json | level = "error"
 
-# Logs from a specific container
-{container="breeze-web"}
-```
-
-#### Filtering and Searching
-
-```logql
-# Search for a specific device ID
-{container="breeze-api"} |= "device_id=abc123"
+# One container, by ID (docker inspect --format '{{.Id}}' breeze-api)
+{job="docker", filename=~".*/<container-id>/.*"}
 
 # Exclude health check noise
-{container="breeze-api"} != "/health"
+{job="docker"} != "/health"
 
-# Filter by HTTP status code in structured logs
-{container="breeze-api"} | json | status >= 500
-
-# Rate of errors over time (useful for dashboards)
-rate({container="breeze-api"} |= "error" [5m])
-```
-
-#### Time-Based Queries
-
-```logql
-# Logs from the last hour containing "timeout"
-{container="breeze-api"} |= "timeout"
-
-# Count log lines per minute
-sum(rate({container="breeze-api"} [1m])) by (container)
+# Error rate over time
+sum(rate({job="docker"} |= "error" [5m]))
 ```
 
 <Aside type="tip">
@@ -390,7 +389,7 @@ To change retention, edit the relevant configuration and restart the container.
 <Steps>
 
 1. Narrow the time range. Loki performs best with shorter ranges (last 1 hour vs. last 7 days).
-2. Add label matchers. `{container="breeze-api"} |= "error"` is much faster than `{job="varlogs"} |= "error"` because the label narrows the search before the text filter runs.
+2. Add label matchers. `{job="docker", stream="stderr"} |= "error"` is much faster than `{job="docker"} |= "error"` because the label narrows the search before the text filter runs.
 3. Check Loki's compactor. If it has fallen behind, compaction can slow queries: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml logs loki --tail 50`
 4. Increase Loki resources if needed. In the compose file, add memory limits and CPU limits that match your server capacity.
 
@@ -404,7 +403,7 @@ To change retention, edit the relevant configuration and restart the container.
 
 1. Confirm Alertmanager is receiving alerts: visit `http://localhost:9093/#/alerts` and check for active alerts.
 2. If no alerts appear, verify Prometheus is configured to send to Alertmanager. Check `alerting.alertmanagers` in `monitoring/prometheus.yml`.
-3. If alerts appear but notifications are not sent, check the receiver configuration in `monitoring/alertmanager.yml`. Look for commented-out sections that need to be enabled.
+3. If alerts appear but notifications are not sent, check the receiver configuration in `monitoring/alertmanager.yml`. **The stock config has no notification integration at all**: every receiver is empty until you uncomment and fill in an email, Slack, PagerDuty or webhook block. See [Configuring Infrastructure Notification Channels](/monitoring/alerts/#configuring-infrastructure-notification-channels), then confirm delivery with the `Watchdog` alert and an `amtool alert add` test ([Check that a notification arrives](/monitoring/alerts/#check-that-a-notification-arrives)).
 4. Check Alertmanager logs for delivery errors: `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml logs alertmanager --tail 50`
 5. Verify webhook URLs, API keys, and SMTP credentials are correct. Test Slack webhooks with `curl` to rule out network issues.
 

@@ -4,7 +4,7 @@
  * connects as the unprivileged `breeze_app` role, where `automations` is
  * FORCE ROW LEVEL SECURITY and `breeze_current_scope()` defaults to 'none': a
  * contextless lookup sees zero rows and every correctly signed webhook
- * answered `404 Automation not found`.
+ * was refused as if the automation did not exist.
  *
  * These drive the real router against real Postgres (as `breeze_app`) and real
  * Redis (replay nonces). Only the BullMQ enqueue is stubbed, and it asserts the
@@ -161,14 +161,22 @@ describe('automation webhook route under breeze_app (#7363)', () => {
     expect(enqueueAutomationRun).not.toHaveBeenCalled();
   });
 
-  it('404s an unknown or disabled automation', async () => {
+  it('answers an unknown or disabled automation with the same 401 as a bad signature', async () => {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner!.id });
+    const live = await seedWebhookAutomation({ orgId: org!.id });
     const disabled = await seedWebhookAutomation({ orgId: org!.id });
     await getTestDb().update(automations).set({ enabled: false }).where(eq(automations.id, disabled.id));
 
-    expect((await signedPost(randomUUID(), {})).status).toBe(404);
-    expect((await signedPost(disabled.id, {})).status).toBe(404);
+    const answers = await Promise.all([
+      signedPost(randomUUID(), {}),
+      signedPost(disabled.id, {}),
+      signedPost(live.id, {}, 'wrong-secret'),
+    ].map(async (pending) => {
+      const res = await pending;
+      return { status: res.status, body: await res.json() };
+    }));
+    expect(answers).toEqual(Array(3).fill({ status: 401, body: { error: 'Unauthorized' } }));
     expect(enqueueAutomationRun).not.toHaveBeenCalled();
   });
 

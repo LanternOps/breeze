@@ -542,6 +542,42 @@ describe('agent event log routes', () => {
     expect(values).not.toHaveBeenCalled();
   });
 
+  it('a device past its own daily byte budget charges nothing to the org budget', async () => {
+    mockDeviceLookup();
+    const values = mockInsertSuccess();
+    mocks.checkAndConsumeIngestQuota.mockResolvedValueOnce({
+      allowed: false,
+      rowsUsed: 1,
+      bytesUsed: 3 * 1024 * 1024 * 1024,
+    });
+
+    const res = await app.request(`/agents/${AGENT_ID}/eventlogs`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [makeEvent()] }),
+    });
+
+    expect(res.status).toBe(429);
+    expect(values).not.toHaveBeenCalled();
+    const scopes = mocks.checkAndConsumeIngestQuota.mock.calls.map((args: unknown[]) => (args[0] as { scope: string }).scope);
+    expect(scopes).toEqual(['device']);
+  });
+
+  it('a device within its own daily byte budget is charged to the org budget as well', async () => {
+    mockDeviceLookup();
+    mockInsertSuccess();
+
+    const res = await app.request(`/agents/${AGENT_ID}/eventlogs`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [makeEvent()] }),
+    });
+
+    expect(res.status).toBe(200);
+    const scopes = mocks.checkAndConsumeIngestQuota.mock.calls.map((args: unknown[]) => (args[0] as { scope: string }).scope);
+    expect(scopes).toEqual(['device', 'org']);
+  });
+
   it('drops the batch with 429 once the per-org daily row/byte budget is exceeded', async () => {
     mockDeviceLookup();
     const values = mockInsertSuccess();

@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock the db layer with chainable select/insert/update builders.
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -47,6 +56,7 @@ import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { executeScriptOnDevices } from './scriptExecution';
+import { TrustDeniedError } from './partnerTrust.commands';
 
 // db.select() is used twice per call: first the script (.limit chain), then the
 // devices (.where chain, no limit). Return a script-shaped chain first, then a
@@ -303,6 +313,23 @@ describe('executeScriptOnDevices — per-device dispatch failures (#3409 PR2 Tas
       expect.objectContaining({ requestedDeviceId: 'device-b', admission: 'excluded', reasonCode: 'unresolved_variables' }),
       expect.objectContaining({ requestedDeviceId: 'device-c', admission: 'admitted' }),
     ]);
+  });
+
+  it('refuses the run with 403 and the trust reason when the partner trust gate denies it (#13482)', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelectChain([baseScript({ orgId: 'org-b' })]) as any)
+      .mockReturnValueOnce(devicesSelectChain([baseDevice({ id: 'device-a', orgId: 'org-b' })]) as any);
+    vi.mocked(dispatchScriptToDevice).mockRejectedValueOnce(
+      new TrustDeniedError('TRUST_RESTRICTED', 'Partner access is restricted.', 'device-a', 'script'),
+    );
+
+    const result = await executeScriptOnDevices({
+      scriptId: 'script-1',
+      deviceIds: ['device-a'],
+      auth: multiOrgAuth,
+    });
+
+    expect(result).toEqual({ ok: false, status: 403, code: 'TRUST_RESTRICTED', error: 'Partner access is restricted.' });
   });
 
   it('writes a failed script_executions row for the failed device, not nothing', async () => {

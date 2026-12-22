@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Policy state reads (bounded per device) are their own module; its SQL is
+// compiled and checked in devicePolicyState.test.ts.
+vi.mock('./devicePolicyState', () => ({
+  loadDeviceRegistryStateRows: vi.fn(async () => []),
+  loadDeviceConfigStateRows: vi.fn(async () => []),
+}));
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 /**
@@ -45,6 +52,7 @@ vi.mock('./auditEvents', () => ({
 }));
 
 import { __resolveTargetDevices, evaluatePolicy } from './policyEvaluationService';
+import { loadDeviceConfigStateRows, loadDeviceRegistryStateRows } from './devicePolicyState';
 
 const dialect = new PgDialect();
 
@@ -94,7 +102,11 @@ function queueSelects(...results: unknown[][]) {
   });
 }
 
-/** The selects evaluatePolicy issues for one org-owned policy, one device and a script remediation. */
+/**
+ * The selects evaluatePolicy issues for one org-owned policy, one device and a
+ * script remediation. Registry and config state come from the mocked
+ * ./devicePolicyState readers, not from these selects.
+ */
 function queueEvaluatePolicySelects() {
   queueSelects(
     [DEVICE],                // resolveTargetDevices
@@ -102,8 +114,6 @@ function queueEvaluatePolicySelects() {
     [],                      // disks
     [],                      // installed software
     [],                      // software inventory
-    [],                      // registry
-    [],                      // config
     [{ partnerId: null }],   // org lookup (remediation automation resolver)
     [{ id: AUTOMATION_ID, actions: [{ scriptId: SCRIPT_ID }], orgId: DEVICE.orgId, partnerId: null }],
     [{ partnerId: null }],   // org lookup (triggerRemediationAutomation)
@@ -163,6 +173,17 @@ describe('evaluatePolicy — tag-targeted results are observe-only (#8857)', () 
       'policy.evaluated', 'policy.violation', 'policy.remediation.triggered',
     ]);
     expect(writeAuditEventMock).not.toHaveBeenCalled();
+  });
+
+  it('reads registry and config state through the per-device bounded readers', async () => {
+    queueEvaluatePolicySelects();
+    vi.mocked(loadDeviceRegistryStateRows).mockClear();
+    vi.mocked(loadDeviceConfigStateRows).mockClear();
+
+    await evaluatePolicy(policyWithTargets({ deviceIds: [DEVICE.id] }), { requestRemediation: false });
+
+    expect(loadDeviceRegistryStateRows).toHaveBeenCalledWith([DEVICE.id]);
+    expect(loadDeviceConfigStateRows).toHaveBeenCalledWith([DEVICE.id]);
   });
 
   it('a tag-targeted enforce policy records non-compliance but dispatches nothing and publishes nothing', async () => {

@@ -381,6 +381,21 @@ export async function casRunToRunning(runId: string, token: string): Promise<boo
   return rows.length > 0;
 }
 
+/** Which of `tokens` (dedupe keys) name a run of this flow, in this org, that has not ended (quietPeriod.ts). */
+export async function activeRunTokens(flowId: string, orgId: string, tokens: readonly string[]): Promise<Set<string>> {
+  if (tokens.length === 0) return new Set();
+  const rows = await db
+    .select({ token: flowRuns.dedupeKey })
+    .from(flowRuns)
+    .where(and(
+      eq(flowRuns.flowId, flowId),
+      eq(flowRuns.orgId, orgId),
+      inArray(flowRuns.dedupeKey, [...tokens]),
+      inArray(flowRuns.status, [...ACTIVE_FLOW_RUN_STATUSES]),
+    ));
+  return new Set(rows.map((r) => r.token));
+}
+
 /** queued + running + waiting + awaiting_approval runs of the owner's flows
  *  (for a partner-wide flow, in `runOrgId` only). */
 export async function countActiveRunsForOwner(owner: ToolOwnerRef, runOrgId: string): Promise<number> {

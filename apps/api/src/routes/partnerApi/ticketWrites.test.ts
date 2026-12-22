@@ -97,6 +97,7 @@ vi.mock('./idempotency', async (importOriginal) => {
 });
 
 import { partnerApiRoutes } from './index';
+import { partnerCreateTicketSchema, partnerUpdateTicketSchema } from './ticketWrites';
 import { partnerTicketCommentWriteResponseSchema, partnerTicketWriteResponseSchema } from './schemas';
 
 type QueryResult = unknown[] | Error;
@@ -182,6 +183,18 @@ describe('partner tickets write surface', () => {
     mocks.ticketExternalRefsFor.mockResolvedValue(new Map());
     app = new Hono();
     app.route('/', partnerApiRoutes);
+  });
+
+  it('W03: a create stamps api as the device-link source; the schemas refuse provenance keys', async () => {
+    const res = await send('/tickets', 'POST', createBody);
+    expect(res.status).toBe(201);
+    const input = mocks.createTicket.mock.calls[0]![0];
+    expect(input.deviceLinkSource).toBe('api');
+    expect(input).not.toHaveProperty('requesterVerification');
+    expect(partnerCreateTicketSchema.safeParse({ ...createBody, deviceLinkSource: 'technician' }).success).toBe(false);
+    expect(partnerCreateTicketSchema.safeParse({ ...createBody, requesterVerification: 'matched_contact' }).success).toBe(false);
+    expect(partnerUpdateTicketSchema.safeParse({ subject: 'x', deviceLinkSource: 'technician' }).success).toBe(false);
+    expect(partnerUpdateTicketSchema.safeParse({ subject: 'x', requesterVerification: 'portal_user' }).success).toBe(false);
   });
 
   it('links an in-org alert after creating the ticket as the principal', async () => {
@@ -404,7 +417,7 @@ describe('partner tickets write surface', () => {
     selectResults = [[foundRow()]];
     const ok = await send(`/tickets/${TICKET_ID}`, 'PATCH', { subject: 'Renamed', tags: ['a'] });
     expect(ok.status, await ok.clone().text()).toBe(200);
-    expect(mocks.updateTicketFields).toHaveBeenCalledWith(TICKET_ID, { subject: 'Renamed', tags: ['a'] }, ACTOR);
+    expect(mocks.updateTicketFields).toHaveBeenCalledWith(TICKET_ID, { subject: 'Renamed', tags: ['a'] }, ACTOR, undefined, { deviceLinkSource: 'api' });
     expect(mocks.upsertTicketExternalRef).not.toHaveBeenCalled();
     expect(partnerTicketWriteResponseSchema.parse(await ok.json()).data?.subject).toBe('Renamed');
   });
@@ -428,7 +441,7 @@ describe('partner tickets write surface', () => {
     selectResults = [[foundRow()]];
     mocks.ticketExternalRefsFor.mockResolvedValueOnce(new Map([[TICKET_ID, ref('PSA-10', 'https://psa.example/9')]]));
     expect((await send(`/tickets/${TICKET_ID}`, 'PATCH', { subject: 'Renamed', externalTicketUrl: 'https://psa.example/10' })).status).toBe(200);
-    expect(mocks.updateTicketFields).toHaveBeenCalledWith(TICKET_ID, { subject: 'Renamed' }, ACTOR);
+    expect(mocks.updateTicketFields).toHaveBeenCalledWith(TICKET_ID, { subject: 'Renamed' }, ACTOR, undefined, { deviceLinkSource: 'api' });
     expect(mocks.upsertTicketExternalRef).toHaveBeenLastCalledWith(expect.objectContaining({ externalId: 'PSA-10', externalUrl: 'https://psa.example/10' }));
     // …and is a 400 when there is none to update.
     selectResults = [[foundRow()]];
@@ -601,7 +614,7 @@ describe('partner tickets write surface', () => {
     mocks.updateTicketFields.mockResolvedValueOnce(ticketRow({ ticketType: 'problem' }));
     const ok = await send(`/tickets/${TICKET_ID}`, 'PATCH', { ticketType: 'problem' });
     expect(ok.status, await ok.clone().text()).toBe(200);
-    expect(mocks.updateTicketFields).toHaveBeenCalledWith(TICKET_ID, { ticketType: 'problem' }, ACTOR);
+    expect(mocks.updateTicketFields).toHaveBeenCalledWith(TICKET_ID, { ticketType: 'problem' }, ACTOR, undefined, { deviceLinkSource: 'api' });
     expect(partnerTicketWriteResponseSchema.parse(await ok.json()).data?.ticketType).toBe('problem');
 
     mocks.updateTicketFields.mockClear();

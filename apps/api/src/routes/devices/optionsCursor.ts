@@ -11,6 +11,8 @@ export type DeviceOptionsCursor = {
 export type DeviceOptionsFingerprintInput = {
   search?: string;
   status?: string;
+  /** A status the options leave out (#14388); absent from the fingerprint when not given. */
+  excludeStatus?: string;
   siteId?: string;
   osType?: string;
   orgId?: string;
@@ -32,6 +34,7 @@ export function buildDeviceOptionsFingerprint(input: DeviceOptionsFingerprintInp
     v: 1,
     search: input.search?.trim().toLocaleLowerCase('en-US') || null,
     status: input.status ?? null,
+    ...(input.excludeStatus ? { excludeStatus: input.excludeStatus } : {}),
     siteId: input.siteId ?? null,
     osType: input.osType ?? null,
     orgId: input.orgId ?? null,

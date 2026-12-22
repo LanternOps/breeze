@@ -268,7 +268,10 @@ describe('AuthOverlay #ssoCode exchange bootstrap (#3700)', () => {
     });
 
     expect(window.location.hash).toBe('');
-    expect(fetchCalls).toHaveLength(0);
+    // No exchange. The live session's partner preview features read (#13604) is the only request.
+    expect(fetchCalls.map((c) => new URL(c.url, 'http://localhost').pathname)).toEqual([
+      '/api/v1/config/preview-features',
+    ]);
     expect(useAuthStore.getState().tokens?.accessToken).toBe('live-token');
   });
 });

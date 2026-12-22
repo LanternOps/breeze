@@ -11,8 +11,14 @@ export const GATEWAY_MAX_TOOLS = 512;
 export const GATEWAY_MAX_TOOL_CALLS = 64;
 export const GATEWAY_MAX_TOOL_ARGS_BYTES = 256 * 1024;
 export const GATEWAY_ERROR_TEXT_MAX = 600;
+/**
+ * Characters of a scrubbed upstream reason kept for a caller that shows it in full
+ * (the saved verification result, #14453). Log lines and chat-turn notes stay at
+ * the short caps.
+ */
+export const GATEWAY_UPSTREAM_DETAIL_MAX = 2000;
 /** Bytes of an upstream error body the gateway reads before scrubbing (the rest is discarded unread). */
-export const GATEWAY_UPSTREAM_ERROR_READ_BYTES = 4 * 1024;
+export const GATEWAY_UPSTREAM_ERROR_READ_BYTES = 8 * 1024;
 export const DISCOVERY_MAX_RESPONSE_BYTES = 1024 * 1024;
 export const DISCOVERY_MAX_MODELS = 500;
 /** Whole-request deadline for one model listing (DNS through the last body byte). */

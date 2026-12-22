@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef, useLayoutEffect, type KeyboardEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { FeatureKey } from '@breeze/shared';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import MaturityBadge from './MaturityBadge';
 
 export type OverflowTab = {
   /** Override the interactive test id without changing tab or panel IDs. */
@@ -23,7 +25,14 @@ export type OverflowTab = {
   /** "Needs attention" count rendered as a badge; 0/undefined renders nothing.
    *  Hidden tabs' counts are summed onto the "More" trigger. */
   count?: number;
+  /** Feature maturity registry key: a beta feature shows the Beta tag after the
+   *  label. Hiding a hidden feature's tab stays the caller's job. */
+  feature?: FeatureKey;
 };
+
+function TabMaturityTag({ feature }: { feature?: FeatureKey }) {
+  return feature ? <MaturityBadge feature={feature} variant="tag" /> : null;
+}
 
 // "Needs attention" count. Deliberately the warning token, not `primary`:
 // primary is the selection colour on this strip (active underline, active
@@ -69,10 +78,15 @@ export function overflowPanelId(id: string, testIdPrefix?: string): string {
 /** How long the container's width must hold still before the strip reflows. */
 const RESIZE_SETTLE_MS = 120;
 
-export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobileMode }: {
+export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobileMode, ariaLabel, alwaysScroll, disabled }: {
   tabs: OverflowTab[];
   activeTab: string;
   onTabChange: (id: string) => void;
+  ariaLabel?: string;
+  /** Keep all primary tabs visible in a scroll strip even in a narrow desktop dock. */
+  alwaysScroll?: boolean;
+  /** Prevent a second selection during an async switch without losing focus. */
+  disabled?: boolean;
   /** When set, each tab button (visible or inside "More") gets
    *  `data-testid={testIdPrefix + tab.id}`. Omitted by default so existing
    *  consumers are unaffected. */
@@ -85,7 +99,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
 }) {
   const { t } = useTranslation('common');
   const narrow = useMediaQuery('(max-width: 767px)');
-  const scrollMode = mobileMode === 'scroll' && narrow;
+  const scrollMode = alwaysScroll || (mobileMode === 'scroll' && narrow);
   const containerRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const tabWidths = useRef<number[]>([]);
@@ -352,6 +366,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
+      if (disabled) return;
       const count = visibleTabs.length;
       let nextIndex = index;
       if (event.key === 'ArrowRight') nextIndex = (index + 1) % count;
@@ -363,7 +378,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
       onTabChange(nextTab.id);
       tabButtonRefs.current[nextTab.id]?.focus();
     },
-    [visibleTabs, onTabChange],
+    [visibleTabs, onTabChange, disabled],
   );
 
   const tabClass = (isActive: boolean) =>
@@ -383,6 +398,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
         <nav
           ref={navRef as React.RefObject<HTMLElement>}
           role="tablist"
+          aria-label={ariaLabel}
           className={
             scrollMode
               ? 'flex min-w-0 flex-1 snap-x snap-mandatory items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
@@ -400,6 +416,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   id={tabId}
                   role="tab"
                   aria-selected={isActive}
+                  aria-disabled={disabled || undefined}
                   // Consumers mount only the ACTIVE tab's panel (a hash-driven
                   // `activeTab === id && <div role="tabpanel" .../>` per tab,
                   // e.g. ConfigPolicyDetailPage / NetworkDeviceDetailPage) — an
@@ -412,12 +429,13 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   title={tab.title}
                   data-testid={tab.testId ?? (testIdPrefix ? `${testIdPrefix}${tab.id}` : undefined)}
                   ref={(el) => { tabButtonRefs.current[tab.id] = el; }}
-                  onClick={() => onTabChange(tab.id)}
+                  onClick={() => { if (!disabled) onTabChange(tab.id); }}
                   onKeyDown={(e) => handleTabKeyDown(e, index)}
                   className={`${tabClass(isActive)} ${scrollMode ? 'shrink-0 snap-start focus-visible:ring-inset' : ''} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
                 >
                   {tab.icon}
                   {tab.label}
+                  <TabMaturityTag feature={tab.feature} />
                   <CountBadge count={tab.count} testId={testIdPrefix ? `${testIdPrefix}${tab.id}-count` : undefined} />
                   {tab.dot && <span className="h-2 w-2 rounded-full bg-green-500" />}
                 </button>
@@ -444,7 +462,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               className={`${tabClass(activeInOverflow)} focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
             >
               {activeInOverflow && activeOverflowTab ? (
-                <>{activeOverflowTab.icon} {activeOverflowTab.label}<CountBadge count={activeOverflowTab.count} /></>
+                <>{activeOverflowTab.icon} {activeOverflowTab.label}<TabMaturityTag feature={activeOverflowTab.feature} /><CountBadge count={activeOverflowTab.count} /></>
               ) : (
                 <>{t('shared.more')}</>
               )}
@@ -475,10 +493,15 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                     ref={(el) => { if (el) menuItemRefs.current[index] = el; else delete menuItemRefs.current[index]; }}
                     type="button"
                     role="menuitem"
+                    aria-disabled={disabled || undefined}
                     tabIndex={-1}
                     title={tab.title}
                     data-testid={tab.testId ?? (testIdPrefix ? `${testIdPrefix}${tab.id}` : undefined)}
-                    onClick={() => { onTabChange(tab.id); closeMenu(true); }}
+                    onClick={() => {
+                      if (disabled) return;
+                      onTabChange(tab.id);
+                      closeMenu(true);
+                    }}
                     className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
                       activeTab === tab.id
                         ? 'bg-primary/10 text-primary'
@@ -487,6 +510,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
                   >
                     {tab.icon}
                     {tab.label}
+                    <TabMaturityTag feature={tab.feature} />
                     <CountBadge count={tab.count} testId={testIdPrefix ? `${testIdPrefix}${tab.id}-count` : undefined} />
                     {tab.dot && <span className="h-2 w-2 rounded-full bg-green-500" />}
                   </button>
@@ -512,6 +536,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
               <button type="button" tabIndex={-1} className={tabClass(activeTab === tab.id)}>
                 {tab.icon}
                 {tab.label}
+                <TabMaturityTag feature={tab.feature} />
                 <CountBadge count={tab.count} />
                 {tab.dot && <span className="h-2 w-2 rounded-full bg-green-500" />}
               </button>

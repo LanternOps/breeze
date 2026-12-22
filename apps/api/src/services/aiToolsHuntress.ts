@@ -28,6 +28,7 @@ import {
 import { scheduleHuntressSync } from '../jobs/huntressSync';
 import { resolveReadableToolOrgScope } from './aiToolWriteOrg';
 import { offlineStatusSqlList, resolvedStatusSqlList } from './huntressConstants';
+import { activeIntegrationIds } from './securityIntegrationDisconnect';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -46,6 +47,16 @@ function previewText(text: string | null): { text: string | null; truncated: boo
   if (codePoints.length <= INCIDENT_DESCRIPTION_PREVIEW_CHARS) return { text, truncated: false };
   return { text: `${codePoints.slice(0, INCIDENT_DESCRIPTION_PREVIEW_CHARS).join('').trimEnd()}…`, truncated: true };
 }
+
+/**
+ * An incident keeps the device id it was reported against. The device is
+ * joined only while it is still in the incident's organization: after a move
+ * the stored id would otherwise pick up another organization's device.
+ */
+const incidentDeviceJoin = and(
+  eq(huntressIncidents.deviceId, devices.id),
+  eq(devices.orgId, huntressIncidents.orgId),
+)!;
 
 export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
   function registerTool(tool: AiTool): void {
@@ -181,14 +192,26 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
           })
           .from(huntressAgents)
           .innerJoin(huntressIntegrations, eq(huntressAgents.integrationId, huntressIntegrations.id))
-          .where(and(...agentScopedConditions, ...(conditions.length > 0 ? conditions : []))),
+          // #12726: the summary is the current state, so a disconnected
+          // integration's agents and open incidents are left out of it. The
+          // integration's own entry in `integrations` still reports them,
+          // labelled by isActive.
+          .where(and(
+            ...agentScopedConditions,
+            ...(conditions.length > 0 ? conditions : []),
+            eq(huntressIntegrations.isActive, true),
+          )),
         db
           .select({
             openIncidents: sql<number>`coalesce(sum(case when coalesce(lower(${huntressIncidents.status}), '') not in (${sql.raw(resolvedStatusSqlList())}) then 1 else 0 end), 0)::int`,
           })
           .from(huntressIncidents)
           .innerJoin(huntressIntegrations, eq(huntressIncidents.integrationId, huntressIntegrations.id))
-          .where(and(...incidentScopedConditions, ...(conditions.length > 0 ? conditions : []))),
+          .where(and(
+            ...incidentScopedConditions,
+            ...(conditions.length > 0 ? conditions : []),
+            eq(huntressIntegrations.isActive, true),
+          )),
         db
           .select({
             integrationId: huntressAgents.integrationId,
@@ -355,7 +378,9 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             id: huntressIncidents.id,
             orgId: huntressIncidents.orgId,
             integrationId: huntressIncidents.integrationId,
-            deviceId: huntressIncidents.deviceId,
+            // The joined device: a link to a device that has left the
+            // incident's organization reads as none.
+            deviceId: devices.id,
             huntressIncidentId: huntressIncidents.huntressIncidentId,
             severity: huntressIncidents.severity,
             category: huntressIncidents.category,
@@ -371,7 +396,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             deviceHostname: devices.hostname,
           })
           .from(huntressIncidents)
-          .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+          .leftJoin(devices, incidentDeviceJoin)
           .where(and(...scopeConditions, eq(huntressIncidents.id, incidentId)))
           .limit(1);
         if (!incident) {
@@ -384,7 +409,11 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
       if (typeof input.integrationId === 'string') conditions.push(eq(huntressIncidents.integrationId, input.integrationId));
       if (typeof input.status === 'string') conditions.push(eq(huntressIncidents.status, input.status));
       if (typeof input.severity === 'string') conditions.push(eq(huntressIncidents.severity, input.severity));
-      if (typeof input.deviceId === 'string') conditions.push(eq(huntressIncidents.deviceId, input.deviceId));
+      if (typeof input.deviceId === 'string') {
+        // Only a device still in the incident's organization matches.
+        conditions.push(eq(huntressIncidents.deviceId, input.deviceId));
+        conditions.push(sql`exists (select 1 from ${devices} where ${devices.id} = ${huntressIncidents.deviceId} and ${devices.orgId} = ${huntressIncidents.orgId})`);
+      }
       if (typeof input.search === 'string' && input.search.trim()) {
         const searchPattern = '%' + escapeLike(input.search.trim()) + '%';
         conditions.push(ilike(huntressIncidents.title, searchPattern));
@@ -399,7 +428,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
           .select({
             id: huntressIncidents.id,
             orgId: huntressIncidents.orgId,
-            deviceId: huntressIncidents.deviceId,
+            deviceId: devices.id,
             deviceHostname: devices.hostname,
             severity: huntressIncidents.severity,
             category: huntressIncidents.category,
@@ -410,7 +439,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             resolvedAt: huntressIncidents.resolvedAt,
           })
           .from(huntressIncidents)
-          .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+          .leftJoin(devices, incidentDeviceJoin)
           .where(where)
           .orderBy(desc(huntressIncidents.reportedAt), desc(huntressIncidents.createdAt), desc(huntressIncidents.id))
           .limit(limit)
@@ -523,6 +552,7 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
             lastSeenAt: huntressAgents.lastSeenAt,
             deviceId: huntressAgents.deviceId,
             deviceHostname: devices.hostname,
+            integrationId: huntressAgents.integrationId,
           })
           .from(huntressAgents)
           .leftJoin(devices, eq(huntressAgents.deviceId, devices.id))
@@ -536,8 +566,16 @@ export function registerHuntressTools(aiTools: Map<string, AiTool>): void {
           .where(where),
       ]);
 
+      // #12726: an agent synced from a disconnected integration is history,
+      // not current coverage. The lookup answers only for the integration ids
+      // on the rows just read (an org-scope caller cannot read that table).
+      const active = await activeIntegrationIds('huntress', rows.map((row) => row.integrationId));
       return JSON.stringify({
-        agents: rows.map((row) => ({ ...row, mapped: row.deviceId !== null })),
+        agents: rows.map(({ integrationId, ...row }) => ({
+          ...row,
+          mapped: row.deviceId !== null,
+          integrationDisconnected: !active.has(integrationId),
+        })),
         total: Number(countRow?.count ?? 0),
         limit,
         offset,

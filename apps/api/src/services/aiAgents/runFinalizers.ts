@@ -13,7 +13,7 @@
  * file without a cycle.
  */
 import { and, eq } from 'drizzle-orm';
-import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import { AI_AGENT_LIMIT_DEFAULTS, type StoredTicketTriageProposal } from '@breeze/shared';
 import {
   db,
   getCurrentDbAccessContext,
@@ -41,6 +41,7 @@ import { persistSweepFindings } from './sweepFindings';
 import { isSweepProfile } from './sweepProfile';
 import { persistTicketTriage } from './ticketTriageFindings';
 import { isTriageProfile } from './triageProfile';
+import { applyFindingsEvidence, isTicketWorkProfile } from './ticketWorkProfile';
 import { isVerdictProfile } from './verdictProfile';
 import type { LoopResult, RunContext } from './runLoopTypes';
 
@@ -73,7 +74,7 @@ function inSystemDbContext<T>(fn: () => Promise<T>): Promise<T> {
  *
  * Returns an errorCode override. The caller applies it ONLY to the
  * normal-finish `finishRun` call — the `result.failure`/ceiling branches
- * already carry a real, more specific code (`llm_unavailable`,
+ * already carry a real, more specific code (`sdk_error`,
  * `max_turns_exceeded`, …) that must not be clobbered with the generic
  * `verdict_missing`/`verdict_persist_failed`, and `classifyTerminal`
  * (agentCircuit.ts) still needs that real code to classify a genuine
@@ -574,6 +575,11 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
     return null;
   }
 
+  // AI-run helpdesk loop W04 (#4176): a proposal that marks diagnosis as
+  // warranted starts the ticket's first ticket_work run BEFORE the note is
+  // written, so the note can say what happened. Never fails the triage run.
+  const diagnosis = await launchDiagnosisFromTriage(ctx, outcome.ticketProposal);
+
   try {
     const { intentIds, approvedIntentIds, skipped } = await persistTicketTriage(
       {
@@ -594,6 +600,7 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
       },
       outcome.ticketProposal,
       result.agentAuth,
+      diagnosis,
     );
     for (const intentId of intentIds) result.intentIds.push(intentId);
     // GROUND TRUTH, not the call-level `autonomous` advisory flag (review
@@ -622,6 +629,69 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
     console.error('[aiAgentRunLoop] failed to persist the ticket-triage proposal', { runId: ctx.run.id, error });
     return 'ticket_triage_persist_failed';
   }
+}
+
+/**
+ * AI-run helpdesk loop W04 (#4176) — when the triage proposal says diagnosis
+ * is warranted (with a goal), launch the ticket's first ticket_work run and
+ * return the note's fixed diagnosis line (null: nothing to say, e.g. the org
+ * has not opted in). `undefined` when the proposal does not ask for one: the
+ * note then carries no line. A launch that throws is reported and becomes
+ * `TRIAGE_LAUNCH_FAILED_LINE`. Runs the launcher outside any DB context
+ * (`runOutsideDbContext`); the launcher opens its own system contexts.
+ * Lazy, so the launcher graph stays off every other finalizer's import path.
+ */
+async function launchDiagnosisFromTriage(
+  ctx: RunContext,
+  proposal: StoredTicketTriageProposal,
+): Promise<{ diagnosisLine: string | null } | undefined> {
+  const deviceWork = 'deviceWork' in proposal ? proposal.deviceWork : undefined;
+  if (deviceWork?.warranted !== true || !deviceWork.goal || !ctx.run.ticketId) return undefined;
+  const ticketId = ctx.run.ticketId;
+  const goal = deviceWork.goal;
+  try {
+    const { diagnosisLineFor, launchTicketWorkRun } = await import('./ticketWorkLauncher');
+    const launched = await runOutsideDbContext(() => launchTicketWorkRun({
+      orgId: ctx.run.orgId,
+      ticketId,
+      trigger: { kind: 'triage', triageRunId: ctx.run.id, goal },
+    }));
+    if (!launched.launched) {
+      console.info('[aiAgentRunLoop] triage did not start a ticket_work run', { runId: ctx.run.id, reason: launched.reason });
+    }
+    return { diagnosisLine: diagnosisLineFor(launched) };
+  } catch (error) {
+    console.error('[aiAgentRunLoop] ticket_work launch from triage failed (non-fatal)', { runId: ctx.run.id, error });
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      op: 'aiAgents.ticketWorkLauncher.triage', runId: ctx.run.id,
+    });
+    return { diagnosisLine: TRIAGE_LAUNCH_FAILED_LINE };
+  }
+}
+
+/** Fixed text for a launch that threw: the proposal asked for diagnosis, so say it did not start. */
+export const TRIAGE_LAUNCH_FAILED_LINE = 'No device diagnosis ran this time: it could not be started. Press Diagnose to try again.';
+
+/**
+ * AI-run helpdesk loop W04 (#4176) — a ticket_work run must end with its
+ * findings (`ticket_findings_missing` otherwise; its note then says it ended
+ * without findings). An `observed` claim whose evidence tool this run never
+ * called successfully is downgraded to `inferred`, in place, before
+ * `finishRun` serializes the outcome. No DB: the note is written by the
+ * finish hook once the final status has committed (ticketWorkNotes.ts).
+ */
+export async function finalizeTicketWork(ctx: RunContext, result: LoopResult): Promise<string | null> {
+  if (!isTicketWorkProfile(ctx.run)) return null;
+  const findings = result.outcome.ticketWorkFindings;
+  if (!findings) return 'ticket_findings_missing';
+  const checked = applyFindingsEvidence(findings, result.outcome.ticketWorkReadTools ?? []);
+  result.outcome.ticketWorkFindings = checked.findings;
+  if (checked.downgraded > 0) {
+    console.warn('[aiAgentRunLoop] ticket_work findings: observed claims without a matching read were marked inferred', {
+      runId: ctx.run.id, downgraded: checked.downgraded,
+    });
+  }
+  return null;
 }
 
 /** IMPORTANT 4 helper — see `finalizeVerdict`. System-scoped: this runs from

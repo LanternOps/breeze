@@ -54,6 +54,7 @@ vi.mock('../aiTools', () => ({
 }));
 vi.mock('../aiToolsSiteScope', () => ({
   scopeDeviceIdsToCaller: async () => null,
+  siteAllowlistOf: () => undefined,
   deviceScopeCondition: vi.fn(), siteScopeCondition: vi.fn(),
 }));
 vi.mock('../aiDispatch', () => ({ aiQueueCommandForExecution: vi.fn() }));

@@ -24,7 +24,7 @@ import {
   type VerifyConsentIdentityResult,
 } from '@breeze/shared/m365';
 import { db, withSystemDbAccessContext } from '../../db';
-import { m365Connections, m365ConsentSessions } from '../../db/schema';
+import { m365Connections, m365ConsentSessions, users } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import {
   deriveGrantHealth,
@@ -408,6 +408,10 @@ describe('customer Graph-actions consent lifecycle integration', () => {
     await withSystemDbAccessContext(() => db.update(m365Connections).set({
       status: 'verifying',
     }).where(eq(m365Connections.id, readInitiated.connection.id)));
+    // The binding re-checks the initiator's authority; this case is about the
+    // profile mismatch, so the initiator is one who always qualifies.
+    await withSystemDbAccessContext(() => db.update(users).set({ isPlatformAdmin: true })
+      .where(eq(users.id, owner.actorId)));
 
     const tenantId = randomUUID();
     await expect(actionsConnectionService.applyConsentFinalizationResult({
@@ -418,6 +422,7 @@ describe('customer Graph-actions consent lifecycle integration', () => {
       status: 'verifying',
     }, {
       verifiedTenantId: tenantId,
+      actorId: owner.actorId,
       result: retestResultFor({ tenantId, observedGrants: [GRANT_USER_RW, GRANT_PASSWORD_RW] }),
     })).rejects.toMatchObject({ code: 'stale_attempt' });
 

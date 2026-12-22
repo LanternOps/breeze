@@ -34,6 +34,7 @@
  * A small in-process memo in front of Redis keeps a fleet of heartbeats from
  * pulling the same ~350 KB entry out of Redis on every device-cache miss.
  */
+import { imageDimensions } from './imageDimensions';
 import { createHash } from 'node:crypto';
 import { PROMPT_LOGO_MAX_BYTES, PROMPT_LOGO_MIMES } from '@breeze/shared/promptHost';
 import { checkSsrfSafe } from './ssrfGuard';
@@ -77,92 +78,6 @@ export interface PromptLogo extends PromptLogoInfo {
 // Header parsing (no image library: magic bytes and dimensions only)
 // ---------------------------------------------------------------------------
 
-function u16be(b: Uint8Array, o: number): number {
-  return (b[o]! << 8) | b[o + 1]!;
-}
-function u32be(b: Uint8Array, o: number): number {
-  return ((b[o]! << 24) >>> 0) + (b[o + 1]! << 16) + (b[o + 2]! << 8) + b[o + 3]!;
-}
-function u16le(b: Uint8Array, o: number): number {
-  return b[o]! | (b[o + 1]! << 8);
-}
-function u24le(b: Uint8Array, o: number): number {
-  return b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16);
-}
-function u32le(b: Uint8Array, o: number): number {
-  return (b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16) | (b[o + 3]! << 24)) >>> 0;
-}
-function asciiAt(b: Uint8Array, o: number, s: string): boolean {
-  if (b.length < o + s.length) return false;
-  for (let i = 0; i < s.length; i++) if (b[o + i] !== s.charCodeAt(i)) return false;
-  return true;
-}
-
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-function parsePng(b: Uint8Array): { width: number; height: number } | null {
-  // Signature, then the first chunk must be IHDR (length 13).
-  if (b.length < 24 || !PNG_MAGIC.every((v, i) => b[i] === v)) return null;
-  if (u32be(b, 8) !== 13 || !asciiAt(b, 12, 'IHDR')) return null;
-  return { width: u32be(b, 16), height: u32be(b, 20) };
-}
-
-/** SOF0–SOF15 except DHT (C4), JPG (C8) and DAC (CC), which share the range. */
-function isSofMarker(m: number): boolean {
-  return m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
-}
-
-function parseJpeg(b: Uint8Array): { width: number; height: number } | null {
-  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) return null;
-  let o = 2;
-  while (o + 4 <= b.length) {
-    if (b[o] !== 0xff) return null;
-    let m = b[o + 1]!;
-    // Fill bytes: any number of 0xFF before a marker.
-    while (m === 0xff && o + 2 < b.length) {
-      o += 1;
-      m = b[o + 1]!;
-    }
-    o += 2;
-    // Standalone markers carry no length.
-    if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) continue;
-    // End of image or start of scan before any frame header: no dimensions.
-    if (m === 0xd9 || m === 0xda) return null;
-    if (o + 2 > b.length) return null;
-    const len = u16be(b, o);
-    if (len < 2) return null;
-    if (isSofMarker(m)) {
-      if (len < 7 || o + 7 > b.length) return null;
-      return { height: u16be(b, o + 3), width: u16be(b, o + 5) };
-    }
-    o += len;
-  }
-  return null;
-}
-
-function parseWebp(b: Uint8Array): { width: number; height: number } | null {
-  if (b.length < 20 || !asciiAt(b, 0, 'RIFF') || !asciiAt(b, 8, 'WEBP')) return null;
-  const chunk = 12;
-  const data = chunk + 8;
-  if (asciiAt(b, chunk, 'VP8 ')) {
-    // Frame tag (3 bytes), start code 9D 01 2A, then 14-bit width / height.
-    if (b.length < data + 10 || b[data + 3] !== 0x9d || b[data + 4] !== 0x01 || b[data + 5] !== 0x2a) return null;
-    return { width: u16le(b, data + 6) & 0x3fff, height: u16le(b, data + 8) & 0x3fff };
-  }
-  if (asciiAt(b, chunk, 'VP8L')) {
-    // Signature 0x2F, then 14 bits (width - 1) and 14 bits (height - 1), LSB first.
-    if (b.length < data + 5 || b[data] !== 0x2f) return null;
-    const bits = u32le(b, data + 1);
-    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
-  }
-  if (asciiAt(b, chunk, 'VP8X')) {
-    // Flags (1), reserved (3), then 24-bit (canvas width - 1) and (height - 1).
-    if (b.length < data + 10) return null;
-    return { width: u24le(b, data + 4) + 1, height: u24le(b, data + 7) + 1 };
-  }
-  return null;
-}
-
 /** Why a buffer is not a prompt logo. */
 type ImageRefusal = 'too_large' | 'invalid_image' | 'too_many_pixels';
 
@@ -170,19 +85,16 @@ function inspectPromptLogo(buf: Uint8Array): { ok: true; info: PromptLogoInfo } 
   if (buf.length === 0) return { ok: false, reason: 'invalid_image' };
   if (buf.length > PROMPT_LOGO_MAX_BYTES) return { ok: false, reason: 'too_large' };
   let mime: PromptLogoMime;
-  let dims: { width: number; height: number } | null;
   if (buf[0] === 0x89) {
     mime = 'image/png';
-    dims = parsePng(buf);
   } else if (buf[0] === 0xff) {
     mime = 'image/jpeg';
-    dims = parseJpeg(buf);
   } else if (buf[0] === 0x52) {
     mime = 'image/webp';
-    dims = parseWebp(buf);
   } else {
     return { ok: false, reason: 'invalid_image' };
   }
+  const dims = imageDimensions(mime, buf);
   if (!dims) return { ok: false, reason: 'invalid_image' };
   const { width, height } = dims;
   if (!(width >= 1 && height >= 1)) return { ok: false, reason: 'invalid_image' };

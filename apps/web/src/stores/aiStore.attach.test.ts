@@ -310,6 +310,20 @@ describe('a send refused because another turn is running (Gate B #7)', () => {
     expect(s.messages.find((m) => m.id === 'a9')?.content).toBe('other tab reply');
   });
 
+  it.each([
+    ['another turn is running', 409, { error: 'busy', code: 'turn_in_progress' }],
+    ['a server error', 503, { error: 'not configured', code: 'ai_not_configured' }],
+  ])('%s: the refused text joins what was typed meanwhile, and replaces none of it', async (_label, status, body) => {
+    bind();
+    on('/ai/sessions/s1/messages', () => {
+      useAiStore.setState({ composerDraft: 'typed meanwhile' });
+      return json(body, status);
+    });
+    on('/ai/sessions/s1/stream', () => liveSse().res);
+    await useAiStore.getState().sendMessage('the text');
+    await vi.waitFor(() => expect(useAiStore.getState().composerDraft).toBe('the text\ntyped meanwhile'));
+  });
+
   it('continuation_required, model codes and credits keep today\'s behaviour (no attach)', async () => {
     bind();
     on('/ai/sessions/s1/messages', () => json({ error: 'model gone', code: 'model_unavailable' }, 409));

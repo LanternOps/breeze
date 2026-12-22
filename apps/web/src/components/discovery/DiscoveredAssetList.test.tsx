@@ -239,3 +239,23 @@ it('preserves agent-reported BMC provenance through both asset transforms', () =
   expect(mapped.linkSource).toBe('agent_report');
   expect(toDetail(mapped).linkSource).toBe('agent_report');
 });
+
+describe('DiscoveredAssetList — site filter (#14519)', () => {
+  const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
+  });
+
+  it('with siteId it requests /discovery/assets?siteId=', async () => {
+    render(<DiscoveredAssetList siteId={SITE} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`/discovery/assets?siteId=${SITE}`]);
+  });
+
+  it('without siteId it requests the whole list', async () => {
+    render(<DiscoveredAssetList />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/discovery/assets']);
+  });
+});

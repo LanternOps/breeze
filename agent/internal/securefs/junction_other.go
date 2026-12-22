@@ -33,7 +33,7 @@ func ensureNoReparsePointsAlong(base, relative string) error {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("path component %q is a symlink", component)
+			return &reparseAlongError{msg: fmt.Sprintf("path component %q is a symlink", component)}
 		}
 		if !info.IsDir() {
 			return nil

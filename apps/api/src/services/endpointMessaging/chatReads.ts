@@ -154,10 +154,19 @@ export async function listDeviceConversations(args: {
   auth: Auth;
   permissions?: ChatSitePerms;
   deviceId: string;
-}): Promise<ConversationView[]> {
+}): Promise<Array<ConversationView & { hasText: boolean }>> {
   const opener = alias(users, 'opener');
   const rows = await db
-    .select({ conversation: endpointConversations, openedByName: opener.name })
+    .select({
+      conversation: endpointConversations,
+      openedByName: opener.name,
+      hasText: sql<boolean>`exists (
+        select 1 from ${endpointConversationMessages}
+        where ${endpointConversationMessages.conversationId} = ${endpointConversations.id}
+          and ${endpointConversationMessages.body} is not null
+          and ${endpointConversationMessages.body} <> ''
+      )`,
+    })
     .from(endpointConversations)
     .innerJoin(devices, eq(devices.id, endpointConversations.deviceId))
     .leftJoin(opener, eq(opener.id, endpointConversations.openedBy))
@@ -168,5 +177,5 @@ export async function listDeviceConversations(args: {
     ))
     .orderBy(desc(endpointConversations.createdAt), desc(endpointConversations.id))
     .limit(DEVICE_CONVERSATION_LIST_LIMIT);
-  return rows.map((r) => conversationView(r.conversation, r.openedByName ?? null));
+  return rows.map((r) => ({ ...conversationView(r.conversation, r.openedByName ?? null), hasText: r.hasText }));
 }

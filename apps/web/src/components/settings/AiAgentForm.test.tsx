@@ -34,15 +34,23 @@ vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
 }));
 
+// #13113: the cap refusal must reach the toast as the sentence, not zod's text.
+vi.mock('../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/Toast')>()),
+  showToast: vi.fn(),
+}));
+
 vi.mock('./aiAgents/AgentModelSelect', () => ({
   default: ({ onChange }: { onChange: (id: string | null) => void }) => (
     <button type="button" data-testid="ai-agent-model" onClick={() => onChange('opus')}>stub</button>
   ),
 }));
 
-import { type AgentToolCatalogDto } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentToolCatalogDto } from '@breeze/shared';
 import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
+import { buildCapFixtureCatalog, CAP_FIXTURE_CAPABILITIES, CAP_FIXTURE_OPS_PER_CAPABILITY, capFixtureKeys } from './aiAgents/allowlistCap.fixtures';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -87,6 +95,7 @@ function makeAgent(overrides: Partial<AiAgentDto> = {}): AiAgentDto {
     allOrgs: false,
     supportedModes: ['off', 'shadow', 'act'],
     toolAllowlist: [],
+    toolCapabilitiesChosen: [],
     protectedResources: {},
     limits: {},
     triggers: { alertSeverities: ['critical'], respectMaintenanceWindows: true },
@@ -141,10 +150,14 @@ const CATALOG: AgentToolCatalogDto = {
   unreachableTools: ['manage_ai_agents'],
 };
 
-function mockEndpoints(registry: RegistryRow[] = []): void {
-  fetchMock.mockImplementation((url: string) => {
+function mockEndpoints(
+  registry: RegistryRow[] = [],
+  opts: { catalog?: AgentToolCatalogDto; patch?: () => Response } = {},
+): void {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (url === '/ai/agents/policy-decidable-keys') return Promise.resolve(json({ data: registry }));
-    if (url === '/ai/agents/tool-catalog') return Promise.resolve(json({ data: CATALOG }));
+    if (url === '/ai/agents/tool-catalog') return Promise.resolve(json({ data: opts.catalog ?? CATALOG }));
+    if (opts.patch && init?.method === 'PATCH') return Promise.resolve(opts.patch());
     if (url.startsWith('/ai/agents/ceiling')) return Promise.resolve(json({ data: null }));
     // The single-org shape AiAgentGraduationPanel's `normalize` accepts — a
     // body it rejects renders the panel's error state and floods the run with
@@ -183,6 +196,7 @@ function writeBody(): Record<string, unknown> {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(showToast).mockClear();
   getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
   orgState.current = {
     currentOrgId: 'org-1',
@@ -514,9 +528,10 @@ describe('AiAgentForm — renders the create flow\'s step components (#5063)', (
     expect(within(does).getByTestId('ai-agent-respect-maintenance')).toBeInTheDocument();
     expect(within(safety).getByTestId('ai-agent-services')).toBeInTheDocument();
     expect(within(safety).getByTestId('ai-agent-policy-decide')).toBeInTheDocument();
-    expect(within(safety).getByTestId('ai-agent-limit-devices')).toBeInTheDocument();
+    expect(within(safety).getByTestId('ai-agent-limit-runs')).toBeInTheDocument();
+    expect(within(safety).queryByTestId('ai-agent-limit-devices')).toBeNull(); // #12955
     expect(await within(safety).findByTestId('ai-agent-role-r-1')).toBeInTheDocument();
-    for (const id of ['ai-agent-permissions', 'ai-agent-services', 'ai-agent-policy-decide', 'ai-agent-limit-devices', 'ai-agent-role-r-1']) {
+    for (const id of ['ai-agent-permissions', 'ai-agent-services', 'ai-agent-policy-decide', 'ai-agent-limit-runs', 'ai-agent-role-r-1']) {
       expect(screen.getAllByTestId(id)).toHaveLength(1);
     }
 
@@ -669,9 +684,9 @@ describe('AiAgentForm — numeric limits', () => {
     // which IS finite, so the guard never fired and a cleared limit silently
     // stored 0 rather than falling back at all.
     mockEndpoints();
-    renderForm({ agent: makeAgent() });
+    renderForm({ agent: makeAgent({ limits: { maxDevicesPerRun: 42 } as AiAgentDto['limits'] }) });
 
-    const input = await screen.findByTestId('ai-agent-limit-devices');
+    const input = await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.change(input, { target: { value: '' } });
     expect(input).toHaveValue(1); // this field's min
 
@@ -680,7 +695,11 @@ describe('AiAgentForm — numeric limits', () => {
       expect(fetchMock.mock.calls.some(([, init]) =>
         (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
 
-    expect((writeBody().limits as { maxDevicesPerRun: number }).maxDevicesPerRun).toBe(1);
+    const limits = writeBody().limits as { maxRunsPerHour: number; maxDevicesPerRun: number };
+    expect(limits.maxRunsPerHour).toBe(1);
+    // #12955: the input is gone, the saved payload still carries the key.
+    expect(screen.queryByTestId('ai-agent-limit-devices')).toBeNull();
+    expect(limits.maxDevicesPerRun).toBe(42); // the stored value, not the default
   });
 });
 
@@ -712,6 +731,16 @@ describe('AiAgentForm — disable confirmation', () => {
     expect(dialog).not.toBeNull();
     expect((dialog as HTMLElement).innerHTML).toContain('bg-warning/10');
     expect((dialog as HTMLElement).innerHTML).not.toContain('bg-destructive/10');
+  });
+
+  it('says queued and running runs stop, as switching an agent off does (#13286)', async () => {
+    mockEndpoints();
+    renderForm({ agent: makeAgent() });
+
+    fireEvent.click(await screen.findByTestId('ai-agent-disable'));
+    const dialog = (await screen.findByTestId('ai-agent-disable-confirm')).closest('[role="dialog"]') as HTMLElement;
+    expect(dialog).toHaveTextContent('Queued and running runs are stopped.');
+    expect(dialog).not.toHaveTextContent('continues to its time limit');
   });
 });
 
@@ -787,5 +816,149 @@ describe('AiAgentForm — Enabled help follows the mode control', () => {
     const hint = screen.getByTestId('ai-agent-enabled-hint').textContent ?? '';
     expect(hint).not.toMatch(/mode/i);
     expect(hint.length).toBeGreaterThan(0);
+  });
+});
+
+// #13113 — the API caps toolAllowlist at AI_AGENT_TOOL_ALLOWLIST_MAX. Against
+// a catalog with more in-ceiling mutating operations than that, the form must
+// stop the selection before save, and a refusal that still comes back from
+// the server must read as a sentence rather than zod's text.
+describe('AiAgentForm — tool permission cap (#13113)', () => {
+  const writes = () => fetchMock.mock.calls.filter(([, init]) =>
+    ['POST', 'PATCH'].includes((init as RequestInit | undefined)?.method ?? ''));
+
+  it('blocks ticking every capability before save: no request is sent while ticking, and the save carries exactly the bound', async () => {
+    mockEndpoints([], { catalog: buildCapFixtureCatalog() });
+    renderForm({ agent: makeAgent() });
+    await screen.findByTestId('capability-picker');
+
+    expect(CAP_FIXTURE_CAPABILITIES).toHaveLength(5);
+    for (const id of CAP_FIXTURE_CAPABILITIES) fireEvent.click(screen.getByTestId(`capability-checkbox-${id}`));
+
+    expect(screen.getByTestId('capability-picker-allowlist-refused').textContent).toBe(
+      `That would add ${CAP_FIXTURE_OPS_PER_CAPABILITY} tool permissions, and this agent has room for 0 more. An agent can have at most ${AI_AGENT_TOOL_ALLOWLIST_MAX} tool permissions. Untick capabilities it doesn't need first.`,
+    );
+    expect(writes()).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('ai-agent-save'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writeBody().toolAllowlist).toEqual([
+      ...capFixtureKeys('cap_a'),
+      ...capFixtureKeys('cap_b'),
+      ...capFixtureKeys('cap_c'),
+      ...capFixtureKeys('cap_d'),
+    ]);
+    expect((writeBody().toolAllowlist as string[]).length).toBe(AI_AGENT_TOOL_ALLOWLIST_MAX);
+  });
+
+  it('renders the cap sentence, not the zod text, when the server still refuses the list', async () => {
+    const MAX = AI_AGENT_TOOL_ALLOWLIST_MAX;
+    // Four full capabilities reach the bound exactly; cap_e's first operation passes it.
+    const over = [
+      ...capFixtureKeys('cap_a'),
+      ...capFixtureKeys('cap_b'),
+      ...capFixtureKeys('cap_c'),
+      ...capFixtureKeys('cap_d'),
+      capFixtureKeys('cap_e')[0]!,
+    ];
+    expect(over).toHaveLength(MAX + 1);
+    const zodTooBig = `Too big: expected array to have <=${MAX} items`;
+    mockEndpoints([], {
+      catalog: buildCapFixtureCatalog(),
+      patch: () => json({
+        error: `toolAllowlist: ${zodTooBig}`,
+        details: { formErrors: [], fieldErrors: { toolAllowlist: [zodTooBig] } },
+      }, false, 400),
+    });
+    renderForm({ agent: makeAgent({ toolAllowlist: over }) });
+    await screen.findByTestId('capability-picker');
+
+    fireEvent.click(screen.getByTestId('ai-agent-save'));
+
+    const sentence = `This agent can have at most ${MAX} tool permissions. You selected ${MAX + 1}. Untick capabilities this agent doesn't need.`;
+    expect(await screen.findByTestId('ai-agent-issues')).toHaveTextContent(sentence);
+    expect(screen.queryByText(/Too big/)).toBeNull();
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: sentence }));
+    expect(JSON.stringify(vi.mocked(showToast).mock.calls)).not.toContain('Too big');
+  });
+});
+
+// #13236 W2 (T2.12, option b) — the drawer sends `toolCapabilitiesChosen` only
+// when the picker could judge it: the catalog is loaded and the ceiling
+// question is settled. Then it sends the live set, which an unrelated edit
+// does not change. Fixture: `services_startup` is chosen and its `stop`
+// operation is not granted.
+describe('AiAgentForm — toolCapabilitiesChosen in the save body (#13236 W2)', () => {
+  type CeilingReply = 'pending' | 'fail' | null | { toolAllowlist: string[]; supervisedActionKeys: string[]; scriptIds: string[] };
+  const holdsAll = { toolAllowlist: ['manage_services', 'run_script'], supervisedActionKeys: [], scriptIds: [] };
+  const chosenAgent = (overrides: Partial<AiAgentDto> = {}) =>
+    makeAgent({ toolAllowlist: ['manage_services:restart'], toolCapabilitiesChosen: ['services_startup'], ...overrides });
+
+  function mockPicker(opts: { ceiling: CeilingReply; catalog?: 'ok' | 'fail' }): void {
+    mockEndpoints(REGISTRY);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/ai/agents/tool-catalog' && opts.catalog === 'fail') return Promise.resolve(json({}, false, 500));
+      if (url.startsWith('/ai/agents/ceiling')) {
+        if (opts.ceiling === 'pending') return new Promise(() => {});
+        if (opts.ceiling === 'fail') return Promise.resolve(json({}, false, 500));
+        return Promise.resolve(json({ data: opts.ceiling }));
+      }
+      return base(url, init);
+    });
+  }
+
+  async function editInstructionsAndSave(): Promise<Record<string, unknown>> {
+    fireEvent.change(screen.getByTestId('ai-agent-instructions'), { target: { value: 'Prefer restarts.' } });
+    fireEvent.click(screen.getByTestId('ai-agent-save'));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
+    const body = writeBody();
+    expect(body.instructions).toBe('Prefer restarts.');
+    return body;
+  }
+
+  it('catalog not loaded: the PATCH body has no toolCapabilitiesChosen key', async () => {
+    mockPicker({ ceiling: holdsAll, catalog: 'fail' });
+    renderForm({ agent: chosenAgent() });
+    await screen.findByTestId('ai-agent-catalog-unavailable');
+    expect(await editInstructionsAndSave()).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  it.each([
+    ['loading', 'pending' as const],
+    ['failed', 'fail' as const],
+    ['resolved with no baseline', null],
+  ])('organization row, ceiling %s: the PATCH body has no toolCapabilitiesChosen key', async (_label, ceiling) => {
+    mockPicker({ ceiling });
+    renderForm({ agent: chosenAgent() });
+    await screen.findByTestId('capability-picker');
+    expect(await editInstructionsAndSave()).not.toHaveProperty('toolCapabilitiesChosen');
+  });
+
+  it('organization row, ceiling resolved: an instructions-only save sends the stored list unchanged, with the review row still standing', async () => {
+    mockPicker({ ceiling: holdsAll });
+    renderForm({ agent: chosenAgent() });
+    expect((await screen.findByTestId('capability-ungranted-ops-services_startup')).textContent).toBe('1 ungranted operation to review');
+    const body = await editInstructionsAndSave();
+    expect(body.toolCapabilitiesChosen).toEqual(['services_startup']);
+    expect(body.toolAllowlist).toEqual(['manage_services:restart']);
+  });
+
+  it('partner row: an instructions-only save sends the stored list unchanged', async () => {
+    mockPicker({ ceiling: null });
+    renderForm({ agent: chosenAgent({ ownerScope: 'partner', orgId: null, partnerId: 'p-1', allOrgs: true }) });
+    await screen.findByTestId('capability-ungranted-ops-services_startup');
+    expect((await editInstructionsAndSave()).toolCapabilitiesChosen).toEqual(['services_startup']);
+  });
+
+  it('Stop tracking then save sends the list without the id, and the same grant', async () => {
+    mockPicker({ ceiling: holdsAll });
+    renderForm({ agent: chosenAgent() });
+    fireEvent.click(await screen.findByTestId('capability-ungranted-ops-stop-services_startup'));
+    expect(screen.queryByTestId('capability-ungranted-ops-services_startup')).toBeNull();
+    const body = await editInstructionsAndSave();
+    expect(body.toolCapabilitiesChosen).toEqual([]);
+    expect(body.toolAllowlist).toEqual(['manage_services:restart']);
   });
 });

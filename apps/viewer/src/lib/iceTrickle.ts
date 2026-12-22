@@ -54,8 +54,11 @@ export interface IceTrickle {
    * except any already in `offerSdp`.
    */
   markOfferSent(offerSdp?: string): void;
-  /** The answer has been applied: flush queued candidates and fetch the agent's. */
-  start(answerSdp: string): void;
+  /**
+   * The answer has been applied: flush queued candidates and fetch the agent's.
+   * `postApiUrl`: where late local candidates go; defaults to `params.apiUrl`.
+   */
+  start(answerSdp: string, postApiUrl?: string): void;
   /** Stop everything and detach from the peer connection. Idempotent. */
   stop(): void;
 }
@@ -97,6 +100,7 @@ function parseAgentEntries(raw: unknown): AgentIceEntry[] {
 export function createIceTrickle(pc: RTCPeerConnection, params: IceTrickleParams): IceTrickle {
   let offerSent = false;
   let offerSdp = '';
+  let postApiUrl = params.apiUrl;
   let started = false;
   let stopped = false;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -122,7 +126,7 @@ export function createIceTrickle(pc: RTCPeerConnection, params: IceTrickleParams
 
   const post = (candidate: RTCIceCandidateInit) => {
     void apiFetch(
-      params.apiUrl,
+      postApiUrl,
       `/api/v1/desktop-ws/${params.sessionId}/viewer/ice`,
       params.accessToken,
       { method: 'POST', body: JSON.stringify({ candidate }) },
@@ -229,9 +233,10 @@ export function createIceTrickle(pc: RTCPeerConnection, params: IceTrickleParams
       offerSent = true;
       offerSdp = sdp ?? '';
     },
-    start(answerSdp: string) {
+    start(answerSdp: string, apiUrlForPosts?: string) {
       if (stopped || started) return;
       started = true;
+      if (apiUrlForPosts) postApiUrl = apiUrlForPosts;
       for (const c of queued.splice(0)) post(c);
       if (/^a=end-of-candidates/m.test(answerSdp)) return;
       deadline = Date.now() + TRICKLE_MAX_DURATION_MS;

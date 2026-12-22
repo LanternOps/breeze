@@ -9,18 +9,34 @@ const mocks = vi.hoisted(() => ({
     },
   },
   resolveAllMlFeatureFlagsForOrg: vi.fn(),
+  previewKeysForGrants: vi.fn(),
+  partnerPreviewGrants: vi.fn(),
 }));
 
 vi.mock('../middleware/auth', () => ({
+  // A null session stands for a request with no credentials: answer as the real middleware does.
   authMiddleware: vi.fn((c: any, next: any) => {
+    if (mocks.authRef.current === null) return c.json({ error: 'Unauthorized' }, 401);
     c.set('auth', mocks.authRef.current);
     return next();
   }),
-  requireScope: vi.fn(() => async (_c: any, next: any) => next()),
+  requireScope: vi.fn((...scopes: string[]) => async (c: any, next: any) => {
+    const scope = c.get('auth')?.scope;
+    if (scope !== undefined && !scopes.includes(scope)) return c.json({ error: 'Forbidden' }, 403);
+    return next();
+  }),
 }));
 
 vi.mock('../services/mlFeatureFlags', () => ({
   resolveAllMlFeatureFlagsForOrg: mocks.resolveAllMlFeatureFlagsForOrg,
+}));
+
+vi.mock('../services/partnerFeaturePreviews', () => ({
+  previewKeysForGrants: mocks.previewKeysForGrants,
+  // Same rule as the real resolver: partner and organization scope use auth.partnerId; system gets none.
+  previewPartnerIdForAuth: vi.fn((auth: { scope: string; partnerId?: string | null }) =>
+    auth.scope === 'partner' || auth.scope === 'organization' ? auth.partnerId ?? null : null),
+  partnerPreviewGrants: mocks.partnerPreviewGrants,
 }));
 
 import { configRoutes } from './config';
@@ -80,14 +96,60 @@ describe('GET /config', () => {
   it('returns both flags false when BREEZE_BILLING_URL unset', async () => {
     const { status, body } = await request();
     expect(status).toBe(200);
-    expect(body.features).toEqual({ billing: false, support: false, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false });
+    expect(body.features).toEqual({ billing: false, support: false, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
   });
 
   it('returns both flags true when BREEZE_BILLING_URL is set', async () => {
     process.env.BREEZE_BILLING_URL = 'http://localhost:4000';
     const { status, body } = await request();
     expect(status).toBe(200);
-    expect(body.features).toEqual({ billing: true, support: true, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false });
+    expect(body.features).toEqual({ billing: true, support: true, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
+  });
+
+  // #13229: per-org canary availability must never leak through the public
+  // route; it is answered by the authenticated checkpoint-availability route.
+  it('previewFeatures is [] when BREEZE_PREVIEW_FEATURES is unset', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', undefined);
+    const { body } = await request();
+    expect(body.previewFeatures).toEqual([]);
+  });
+
+  it('previewFeatures lists only hidden keys this server un-hides', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits,dr_plans,nope');
+    const { body } = await request();
+    expect(body.previewFeatures).toEqual(['asset_circuits']);
+  });
+
+  it('adding previewFeatures leaves the features object keys unchanged', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
+    const { body } = await request();
+    expect(Object.keys(body.features)).toEqual([
+      'billing', 'support', 'aiOperatorTasks', 'toolSources', 'flows', 'aiAgentsSweepAct',
+      'aiAgentsPolicyDecide', 'callerVerification', 'preAssignmentEnrollment', 'sendingDomains',
+      'vendorUpdates', 'browserDesktop',
+    ]);
+  });
+
+  it.each(['on', 'canary'])('/config does not mention the checkpoint method (flag %s)', async (value) => {
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', value);
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '11111111-1111-4111-8111-111111111111');
+    const res = await new Hono().route('/config', configRoutes).request('/config');
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    expect(text.toLowerCase()).not.toContain('checkpoint');
+    expect(text).not.toContain('11111111-1111-4111-8111-111111111111');
+  });
+
+  it('config exposes features.browserDesktop false by default', async () => {
+    vi.stubEnv('BREEZE_BROWSER_DESKTOP_ENABLED', '');
+    const { body } = await request();
+    expect(body.features.browserDesktop).toBe(false);
+  });
+
+  it('config exposes true when BREEZE_BROWSER_DESKTOP_ENABLED=true', async () => {
+    vi.stubEnv('BREEZE_BROWSER_DESKTOP_ENABLED', 'true');
+    const { body } = await request();
+    expect(body.features.browserDesktop).toBe(true);
   });
 
   it.each(['true', 'false', '', 'garbage'])('returns caller verification readiness for %s', async (value) => {
@@ -278,5 +340,118 @@ describe('GET /config', () => {
 
     expect(res.status).toBe(403);
     expect(mocks.resolveAllMlFeatureFlagsForOrg).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /config/preview-features', () => {
+  const PARTNER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const PARTNER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const ORG_ID = '11111111-1111-4111-8111-111111111111';
+  const ENABLED_AT = new Date('2026-12-01T10:20:30.000Z');
+
+  const grantsFor = (partnerId: string) => [
+    { key: 'device_compare', reason: `private reason for ${partnerId}`, enabledBy: 'admin-user-id', enabledAt: ENABLED_AT },
+  ];
+
+  beforeEach(() => {
+    mocks.previewKeysForGrants.mockReset();
+    mocks.previewKeysForGrants.mockReturnValue(['asset_circuits', 'device_compare']);
+    mocks.partnerPreviewGrants.mockReset();
+    mocks.partnerPreviewGrants.mockImplementation(async (partnerId: string) => grantsFor(partnerId));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    mocks.authRef.current = {
+      orgId: ORG_ID,
+      canAccessOrg: (orgId: string) => orgId === ORG_ID,
+    };
+  });
+
+  const request = async (path = '/config/preview-features') => {
+    const app = new Hono().route('/config', configRoutes);
+    return app.request(path);
+  };
+
+  it('answers 401 without credentials', async () => {
+    (mocks.authRef as any).current = null;
+    const res = await request();
+    expect(res.status).toBe(401);
+    expect(mocks.previewKeysForGrants).not.toHaveBeenCalled();
+    expect(mocks.partnerPreviewGrants).not.toHaveBeenCalled();
+  });
+
+  it("a partner session gets the server-wide keys and its partner's grants; partnerPreviews carries enabledAt and no reason", async () => {
+    const auth = { scope: 'partner', partnerId: PARTNER_A, orgId: null, canAccessOrg: () => true };
+    (mocks.authRef as any).current = auth;
+    const res = await request();
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+
+    // previewFeatures is computed from the same grants partnerPreviews lists (one read).
+    expect(mocks.previewKeysForGrants).toHaveBeenCalledWith(grantsFor(PARTNER_A));
+    expect(mocks.partnerPreviewGrants).toHaveBeenCalledTimes(1);
+    expect(mocks.partnerPreviewGrants).toHaveBeenCalledWith(PARTNER_A);
+    expect(body).toEqual({
+      previewFeatures: ['asset_circuits', 'device_compare'],
+      partnerPreviews: [{ key: 'device_compare', enabledAt: '2026-12-01T10:20:30.000Z' }],
+    });
+    for (const entry of body.partnerPreviews) {
+      expect(Object.keys(entry).sort()).toEqual(['enabledAt', 'key']);
+      expect(entry).not.toHaveProperty('reason');
+      expect(entry).not.toHaveProperty('enabledBy');
+    }
+    const text = JSON.stringify(body);
+    expect(text).not.toContain('private reason');
+    expect(text).not.toContain('admin-user-id');
+  });
+
+  it("an organization session gets its owning partner's previews from auth.partnerId", async () => {
+    const auth = { scope: 'organization', partnerId: PARTNER_B, orgId: ORG_ID, canAccessOrg: (id: string) => id === ORG_ID };
+    (mocks.authRef as any).current = auth;
+    const res = await request();
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+
+    expect(mocks.previewKeysForGrants).toHaveBeenCalledWith(grantsFor(PARTNER_B));
+    expect(mocks.partnerPreviewGrants).toHaveBeenCalledTimes(1);
+    expect(mocks.partnerPreviewGrants).toHaveBeenCalledWith(PARTNER_B);
+    expect(mocks.partnerPreviewGrants).not.toHaveBeenCalledWith(ORG_ID);
+    expect(body.partnerPreviews).toEqual([{ key: 'device_compare', enabledAt: '2026-12-01T10:20:30.000Z' }]);
+  });
+
+  it('a system session gets the server-wide keys and an empty partnerPreviews', async () => {
+    mocks.previewKeysForGrants.mockReturnValue(['asset_circuits']);
+    // A partner id on a system session is ignored: scope decides, not the claim.
+    const auth = { scope: 'system', partnerId: PARTNER_A, orgId: null, canAccessOrg: () => true };
+    (mocks.authRef as any).current = auth;
+    const res = await request();
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+
+    expect(mocks.previewKeysForGrants).toHaveBeenCalledWith([]);
+    expect(mocks.partnerPreviewGrants).not.toHaveBeenCalled();
+    expect(body).toEqual({ previewFeatures: ['asset_circuits'], partnerPreviews: [] });
+  });
+
+  it('answers Cache-Control: private, no-store', async () => {
+    (mocks.authRef as any).current = { scope: 'partner', partnerId: PARTNER_A, orgId: null, canAccessOrg: () => true };
+    const res = await request();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+
+  it('GET /config still answers the env-only previewFeatures', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
+    (mocks.authRef as any).current = { scope: 'partner', partnerId: PARTNER_A, orgId: null, canAccessOrg: () => true };
+    mocks.previewKeysForGrants.mockReturnValue(['asset_circuits', 'device_compare', 'session_recording']);
+    const res = await request('/config');
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+
+    expect(body.previewFeatures).toEqual(['asset_circuits']);
+    expect(body).not.toHaveProperty('partnerPreviews');
+    expect(mocks.previewKeysForGrants).not.toHaveBeenCalled();
+    expect(mocks.partnerPreviewGrants).not.toHaveBeenCalled();
   });
 });

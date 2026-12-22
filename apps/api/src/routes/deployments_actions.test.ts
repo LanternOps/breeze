@@ -185,7 +185,9 @@ describe('deployment routes', () => {
       const returning = vi.fn().mockResolvedValue([makeDeployment()]);
       const values = vi.fn(() => ({ returning }));
       vi.mocked(db.insert).mockReturnValue({ values } as any);
-      vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => Promise.resolve([]) }) } as any);
+      // The shared ownership check reads devices before inserting; the org
+      // owns the listed device, so the create succeeds.
+      vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => Promise.resolve([{ id: DEVICE_ID }]) }) } as any);
       const res = await app.request('/deployments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(validCreatePayload),
       });

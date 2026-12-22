@@ -16,6 +16,11 @@
  * `holdApplicationName` (default 'breeze-api') are ever held, so the
  * reclaimer's side clients pass straight through.
  *
+ * With `recordFrontend` (#13884) it also logs every extended-protocol message
+ * a client sends (Parse, Describe, Flush, Bind, Execute, Sync) with the SQL
+ * text of the statement it names, so a test can count how many Parse/Describe
+ * round trips a statement costs on one connection.
+ *
  * Plaintext only: TLS is unsupported. An SSLRequest is forwarded untouched, so
  * if the upstream answers 'S' the stream becomes encrypted and the parser can
  * no longer see Parse/Bind/Execute. Point it at a non-TLS test Postgres
@@ -34,9 +39,24 @@ export interface PgWireProxyStats {
   prologueExecutes: number;
 }
 
+/** One extended-protocol message a client sent (#13884). */
+export interface FrontendLogEntry {
+  /** Proxy-assigned id of the client connection, in accept order from 1. */
+  connectionId: number;
+  applicationName: string | null;
+  /** 'P' Parse, 'D' Describe, 'H' Flush, 'B' Bind, 'E' Execute, 'S' Sync. */
+  type: 'P' | 'D' | 'H' | 'B' | 'E' | 'S';
+  /** The prepared statement the message names ('' = unnamed); null for H/E/S. */
+  statementName: string | null;
+  /** That statement's SQL text as last parsed on this connection; null for H/E/S. */
+  query: string | null;
+}
+
 export interface PgWireProxy {
   readonly port: number;
   readonly stats: PgWireProxyStats;
+  /** Empty unless the proxy was started with `recordFrontend: true`. */
+  readonly frontendLog: FrontendLogEntry[];
   urlFor(url: string): string;
   armWedgeOnNextPrologue(): void;
   armHoldResponsesAfterNextPrologue(): void;
@@ -106,6 +126,7 @@ class FrontendParser {
 }
 
 interface ProxiedConnection {
+  id: number;
   client: net.Socket;
   upstream: net.Socket;
   applicationName: string | null;
@@ -118,10 +139,32 @@ interface ProxiedConnection {
 
 export async function startPgWireProxy(
   target: { host: string; port: number },
-  options: { holdApplicationName?: string } = {},
+  options: { holdApplicationName?: string; recordFrontend?: boolean } = {},
 ): Promise<PgWireProxy> {
   const holdApplicationName = options.holdApplicationName ?? 'breeze-api';
   const stats: PgWireProxyStats = { connections: 0, begins: 0, prologueExecutes: 0 };
+  const frontendLog: FrontendLogEntry[] = [];
+
+  function record(conn: ProxiedConnection, message: FrontendMessage): void {
+    const type = message.type;
+    if (type !== 'P' && type !== 'D' && type !== 'H' && type !== 'B' && type !== 'E' && type !== 'S') return;
+    let statementName: string | null = null;
+    if (type === 'P') {
+      [statementName] = readCString(message.body, 0);
+    } else if (type === 'B') {
+      const [, next] = readCString(message.body, 0); // portal name
+      [statementName] = readCString(message.body, next);
+    } else if (type === 'D' && message.body[0] === 0x53 /* 'S' */) {
+      [statementName] = readCString(message.body, 1);
+    }
+    frontendLog.push({
+      connectionId: conn.id,
+      applicationName: conn.applicationName,
+      type,
+      statementName,
+      query: statementName === null ? null : (conn.statements.get(statementName) ?? null),
+    });
+  }
   const connections = new Set<ProxiedConnection>();
   let wedgeArmed = false;
   let holdResponsesArmed = false;
@@ -143,11 +186,14 @@ export async function startPgWireProxy(
       const [name, next] = readCString(message.body, 0);
       const [query] = readCString(message.body, next);
       conn.statements.set(name, query);
+      if (options.recordFrontend) record(conn, message);
     } else if (message.type === 'B') {
       const [, next] = readCString(message.body, 0);
       const [statement] = readCString(message.body, next);
       conn.lastBindIsPrologue = (conn.statements.get(statement) ?? '').startsWith(PROLOGUE_PREFIX);
-    } else if (message.type === 'E' && conn.lastBindIsPrologue) {
+    }
+    if (options.recordFrontend && message.type !== 'P') record(conn, message);
+    if (message.type === 'E' && conn.lastBindIsPrologue) {
       stats.prologueExecutes += 1;
       if (conn.applicationName === holdApplicationName) {
         if (wedgeArmed) {
@@ -178,6 +224,7 @@ export async function startPgWireProxy(
   const server = net.createServer((client) => {
     const upstream = net.connect(target.port, target.host);
     const conn: ProxiedConnection = {
+      id: stats.connections + 1,
       client,
       upstream,
       applicationName: null,
@@ -215,6 +262,7 @@ export async function startPgWireProxy(
   return {
     port,
     stats,
+    frontendLog,
     urlFor(url: string): string {
       const parsed = new URL(url);
       parsed.hostname = '127.0.0.1';

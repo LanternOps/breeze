@@ -1,6 +1,6 @@
 /**
  * Portal registration W10 (#11387) PR-A, plan D3: the final identity backfill
- * at the release-N boundary (2027-01-28-210000-portal-identity-final-backfill.sql).
+ * at the release-N boundary (2027-01-30-140000-portal-identity-final-backfill.sql).
  *
  * Every case runs inside ONE superuser postgres.js transaction that is always
  * rolled back (template: portalAccessPolicyMigration.integration.test.ts), so
@@ -33,7 +33,7 @@ import { describe, expect, it } from 'vitest';
 import { createOrganization, createPartner } from './db-utils';
 import { RESTORE_PORTAL_USERS_LEGACY_ENTRA_SQL } from './fixtures/portalUsersLegacyEntraColumns';
 
-const MIGRATION = '2027-01-28-210000-portal-identity-final-backfill.sql';
+const MIGRATION = '2027-01-30-140000-portal-identity-final-backfill.sql';
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgresql://breeze_test:breeze_test@localhost:5433/breeze_test';
 type Tx = postgres.TransactionSql<Record<string, unknown>>;
 class Rollback extends Error { constructor() { super('intentional rollback'); } }
@@ -185,6 +185,67 @@ describe(MIGRATION, () => {
       await tx.unsafe('ALTER TABLE public.portal_users DROP COLUMN entra_oid, DROP COLUMN entra_tenant_id');
       await tx.unsafe(await loadMigration());
       expect(notices.some((n) => /final backfill skipped \(portal_users\.entra_\* already dropped\)/.test(n))).toBe(true);
+    });
+  });
+
+  describe('as the unprivileged application role under forced RLS', () => {
+    // The cases above run as a superuser, which bypasses RLS, so they prove
+    // only that the system-scope line is TEXT. These apply the same file as
+    // breeze_app (NOBYPASSRLS, subject to FORCE ROW LEVEL SECURITY) with the
+    // scope still unelected ('none') when the file starts. Seeding happens
+    // first, as the superuser; the role switch comes after.
+    const SCOPE_LINE = "SELECT set_config('breeze.scope', 'system', true);";
+
+    async function asAppRole(tx: Tx) {
+      await tx.unsafe('SET LOCAL ROLE breeze_app');
+      const [who] = await tx<{ u: string; bypass: boolean; scope: string }[]>`
+        SELECT current_user AS u,
+               (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS bypass,
+               public.breeze_current_scope() AS scope`;
+      // Guards against a vacuous pass: a BYPASSRLS role, or a scope already
+      // elected by the fixtures, would make both cases below meaningless.
+      expect(who).toEqual({ u: 'breeze_app', bypass: false, scope: 'none' });
+    }
+
+    const identityCount = async (tx: Tx, userId: string) =>
+      (await tx<{ n: number }[]>`SELECT count(*)::int AS n FROM portal_user_identities WHERE portal_user_id = ${userId}`)[0]!.n;
+
+    it('with the system-scope line the backfill writes the identity rows', async () => {
+      const orgId = await newOrg();
+      const tid = randomUUID();
+      const oid = randomUUID();
+      await inRolledBackTx(async (tx, notices) => {
+        const original = await seedLegacyLogin(tx, orgId, { tid, oid, status: 'disabled' });
+        await asAppRole(tx);
+
+        await tx.unsafe(await loadMigration());
+
+        expect(notices.some((n) => /final backfill inserted 1 identit/.test(n))).toBe(true);
+        expect(await identityCount(tx, original)).toBe(1);
+      });
+    });
+
+    it('CONTROL: the same file without the system-scope line writes zero rows, silently', async () => {
+      const orgId = await newOrg();
+      await inRolledBackTx(async (tx, notices) => {
+        const original = await seedLegacyLogin(tx, orgId, { tid: randomUUID(), oid: randomUUID() });
+        await asAppRole(tx);
+
+        const text = await loadMigration();
+        const withoutScope = text.replace(SCOPE_LINE, '');
+        // The mutation must have landed, or this control proves nothing.
+        expect(withoutScope).not.toBe(text);
+        expect(withoutScope).not.toContain("set_config('breeze.scope'");
+
+        await tx.unsafe(withoutScope);
+
+        // Forced RLS hides every portal_users row, so the INSERT ... SELECT
+        // matches nothing and the refusal check counts nothing: no error.
+        expect(notices.some((n) => /final backfill inserted 0 identities/.test(n))).toBe(true);
+        // Read back as the superuser again: the row exists and still has no identity.
+        await tx.unsafe('RESET ROLE');
+        expect(await identityCount(tx, original)).toBe(0);
+      });
     });
   });
 

@@ -253,6 +253,46 @@ export async function resolveActiveConnectionRef(
 }
 
 /**
+ * Where the partner's ONE active connection writes to, non-decrypting: the row
+ * id and status, plus the columns that say which company the writes land in
+ * (`provider`, `environment`, `realmIdFingerprint`). A same-provider reconnect
+ * updates the row in place (`upsertConnection`), so the id alone cannot tell a
+ * reconnect to another company apart; these columns can. Same predicate as
+ * `resolveActiveConnectionRef` (pending_tenant excluded).
+ */
+export async function resolveActiveConnectionDestination(
+  dbc: DbExecutor,
+  partnerId: string,
+): Promise<{
+  id: string;
+  provider: AccountingProviderId;
+  status: AccountingConnectionStatus;
+  environment: AccountingEnvironment;
+  realmIdFingerprint: string | null;
+} | null> {
+  const [row] = await dbc
+    .select({
+      id: accountingConnections.id,
+      provider: accountingConnections.provider,
+      status: accountingConnections.status,
+      environment: accountingConnections.environment,
+      realmIdFingerprint: accountingConnections.realmIdFingerprint,
+    })
+    .from(accountingConnections)
+    .where(activeConnectionWhere(partnerId))
+    .limit(1);
+  return row
+    ? {
+      id: row.id,
+      provider: row.provider as AccountingProviderId,
+      status: row.status as AccountingConnectionStatus,
+      environment: row.environment as AccountingEnvironment,
+      realmIdFingerprint: row.realmIdFingerprint ?? null,
+    }
+    : null;
+}
+
+/**
  * The partner's row in ANY status (pending_tenant included), non-decrypting.
  * For the one-provider CONFLICT checks only: upsertConnection's no-row branch,
  * the /connect pre-check and GET /accounting/providers. Those must see a

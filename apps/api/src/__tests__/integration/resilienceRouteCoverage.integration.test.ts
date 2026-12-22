@@ -2,7 +2,7 @@ import './setup';
 
 import { Hono } from 'hono';
 import { and, count, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTestDb } from './setup';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import {
@@ -318,6 +318,15 @@ function deniedRouteCases(f: Fixture): MountedRouteCase[] {
   ];
 }
 
+// Instant boot and the Hyper-V engine of restore-as-VM are hidden features (feature maturity
+// registry); these cases preview them so they keep testing site authorization.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('mounted recovery route site authorization against real PostgreSQL', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -370,6 +379,19 @@ describe('mounted recovery route site authorization against real PostgreSQL', ()
       const body = await response.json() as { data: Array<{ id: string }> };
       expect(body.data.every((row) => row.id !== f.sourceB && row.id !== f.targetB), path).toBe(true);
     }
+  });
+
+  runDb('returns checkpoint coverage without an open series on the same-site list and detail', async () => {
+    const f = await seedFixture();
+    allowedSiteIds = [f.siteA];
+    const app = makeApp(f);
+    await getTestDb().update(backupSnapshots).set({ coverageKind: 'seed_checkpoint' })
+      .where(eq(backupSnapshots.id, f.snapshotA));
+    const list = await request(app, { name: 'snapshots', method: 'GET', path: '/snapshots' });
+    const detail = await request(app, { name: 'snapshot', method: 'GET', path: `/snapshots/${f.snapshotA}` });
+    const checkpoint = { id: f.snapshotA, coverageKind: 'seed_checkpoint' };
+    expect(await list.json()).toMatchObject({ data: [checkpoint] });
+    expect(await detail.json()).toMatchObject(checkpoint);
   });
 
   runDb('allows same-site controls, requires an explicit cross-site grant, and fixes cancel device/site resolution', async () => {

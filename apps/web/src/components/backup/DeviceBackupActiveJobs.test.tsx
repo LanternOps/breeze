@@ -6,7 +6,8 @@ import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
 
 const NOW = new Date('2026-11-05T12:00:00.000Z');
 
-const job = (overrides: Partial<ActiveBackupJob> = {}): ActiveBackupJob => ({
+type Job = ActiveBackupJob & { seedSeriesId?: string | null };
+const job = (overrides: Partial<Job> = {}): Job => ({
   id: 'job-running',
   status: 'running',
   backupMode: 'file',
@@ -24,6 +25,59 @@ const job = (overrides: Partial<ActiveBackupJob> = {}): ActiveBackupJob => ({
 });
 
 describe('DeviceBackupActiveJobs', () => {
+  it('shows logical progress when all completed files were reused', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase: 'uploading', transferredSize: 0, bytesProcessed: 3000000, verifiedSize: 100 })]} />);
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
+    // Speed is measured from bytes worked through, so a run that only reuses
+    // files still gets a time estimate.
+    expect(screen.getByTestId('device-backup-active-job-eta')).toBeVisible();
+  });
+
+  it.each([
+    ['scanning', 'Files scanned: 1,234'],
+    ['checking', 'Files checked: 1,234'],
+  ] as const)('labels the independent %s count', (phase, label) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase, phaseFiles: 1234, verifiedSize: phase === 'checking' ? 1024 : null, fileCount: null, transferredSize: 0 })]} />);
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+  });
+
+  it.each([
+    ['preparing', 'Downloading the previous backup’s file list'],
+    ['inventorying', 'Counting files'],
+    ['scanning', 'Scanning files'],
+    ['checking', 'Checking files'],
+    ['recovering', 'Checking data already uploaded'],
+    ['uploading', 'Uploading'],
+    ['publishing', 'Publishing backup'],
+  ] as const)('prefers %s over inferred resume progress', (phase, label) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase, seedSeriesId: 's', transferredSize: 0, totalSize: null, resumedAt: NOW.toISOString() })]} />);
+    expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(label);
+  });
+
+  it.each([
+    ['scanning', null],
+    ['checking', 5000],
+  ] as const)('shows a file count without an upload percentage while %s', (phase, totalFiles) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase, transferredSize: 0, fileCount: 1234, totalFiles })]} />);
+    expect(screen.getByText('Files: 1,234')).toBeVisible();
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+    expect(screen.queryByText(/0 B of/)).toBeNull();
+  });
+
+  it('shows the reported wait and minutes left', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({
+      phase: 'waiting_for_previous_writer', writerWaitUntil: '2026-11-05T12:05:00.000Z',
+    })]} />);
+    expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(/session to end/);
+    expect(screen.getByTestId('device-backup-active-job-wait')).toHaveTextContent('up to 5 min left');
+  });
+
+  it('shows the reported writer wait without an estimated time', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({writerPhase:'waiting_for_previous_writer'})]} />);
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -31,6 +85,27 @@ describe('DeviceBackupActiveJobs', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('shows uploads separately without a percentage or ETA for only the job linked to a series', () => {
+    render(<DeviceBackupActiveJobs jobs={[
+      job({ seedSeriesId: 'series' }),
+      job({ id: 'ordinary', seedSeriesId: null }),
+      job({ id: 'image', backupMode: 'system_image' }),
+    ]} />);
+    const [seed, ordinary, image] = screen.getAllByTestId('device-backup-active-job');
+    expect(within(seed!).getByText('Uploading')).toBeTruthy();
+    expect(seed!.textContent).not.toContain('%');
+    expect(within(seed!).queryByTestId('device-backup-active-job-eta')).toBeNull();
+    expect(ordinary!.textContent).toContain('25%');
+    expect(within(ordinary!).getByTestId('device-backup-active-job-eta')).toBeTruthy();
+    expect(within(image!).getByTestId('device-backup-active-job-eta')).toBeTruthy();
+  });
+
+  it('distinguishes a seed upload from a scan before the total is known', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ seedSeriesId: 'series', totalSize: null })]} />);
+    expect(screen.getByText('Uploading')).toBeTruthy();
+    expect(screen.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
   });
 
   it('renders nothing without jobs', () => {
@@ -72,6 +147,26 @@ describe('DeviceBackupActiveJobs', () => {
     expect(within(cards[1]!).getByText('Waiting for another backup on this device to finish')).toBeTruthy();
     expect(within(cards[1]!).getByTestId('device-backup-active-job-progress').getAttribute('data-indeterminate')).toBe('true');
     expect(within(cards[1]!).queryByTestId('device-backup-active-job-eta')).toBeNull();
+  });
+
+  it('says why a run sits at 0 bytes while an interrupted run is released, with the time left (#12693)', () => {
+    render(
+      <DeviceBackupActiveJobs
+        jobs={[job({ totalSize: null, totalFiles: null, transferredSize: 0, writerWaitUntil: '2026-11-05T12:03:10.000Z' })]}
+      />,
+    );
+    const card = screen.getByTestId('device-backup-active-job');
+    expect(card.getAttribute('data-phase')).toBe('waiting_for_previous_run');
+    expect(within(card).getByText('Waiting for an interrupted run to be released')).toBeTruthy();
+    expect(within(card).getByTestId('device-backup-active-job-wait').textContent).toBe('starts in about 3m');
+    expect(within(card).queryByTestId('device-backup-active-job-eta')).toBeNull();
+  });
+
+  it('shows no wait message once the wait time has passed', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ writerWaitUntil: '2026-11-05T11:59:00.000Z' })]} />);
+    const card = screen.getByTestId('device-backup-active-job');
+    expect(card.getAttribute('data-phase')).toBe('backing_up');
+    expect(within(card).queryByTestId('device-backup-active-job-wait')).toBeNull();
   });
 
   it('labels a pending job the device has not picked up yet', () => {
@@ -160,5 +255,57 @@ describe('DeviceBackupActiveJobs', () => {
     vi.setSystemTime(new Date(NOW.getTime() + 15_000));
     rerender(<DeviceBackupActiveJobs jobs={[job({ transferredSize: 1_100_000 })]} />);
     expect(screen.queryByTestId('device-backup-active-job-eta')).toBeNull();
+  });
+  describe('check pass (#13805)', () => {
+    const GIB = 1024 ** 3;
+    const checking = (overrides: Partial<ActiveBackupJob> = {}) =>
+      job({
+        startedAt: '2026-11-04T19:00:00.000Z',
+        totalSize: 1.78 * 1024 * 1024 * GIB,
+        transferredSize: 0,
+        verifiedSize: 120 * GIB,
+        verifiedFiles: 48_210,
+        fileCount: 0,
+        totalFiles: 900_000,
+        resumedAt: '2026-11-04T19:00:10.000Z',
+        ...overrides,
+      });
+
+    it.each([
+      ['uploading', 'checking', 'Checking files'],
+      ['publishing', 'publishing', 'Publishing backup'],
+    ])('shows the check pass unless %s is more specific', (phase, displayed, label) => {
+      render(<DeviceBackupActiveJobs jobs={[checking({ phase })]} />);
+      expect(screen.getByTestId('device-backup-active-job')).toHaveAttribute('data-phase', displayed);
+      expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(label);
+    });
+
+    it('says the run is checking uploaded data and shows the checked amount, with no 0% or 0 B processed', () => {
+      render(<DeviceBackupActiveJobs jobs={[checking()]} />);
+
+      const card = screen.getByTestId('device-backup-active-job');
+      expect(card.getAttribute('data-phase')).toBe('checking');
+      expect(within(card).getByText('Checking data already uploaded')).toBeTruthy();
+      expect(within(card).getByTestId('device-backup-active-job-checked').textContent).toBe('120 GB checked · 48,210 files');
+      expect(card.textContent).not.toContain('0%');
+      expect(card.textContent).not.toContain('0 B');
+      expect(card.textContent).not.toContain('processed');
+      expect(card.textContent).not.toMatch(/0 of 900,000 files/);
+      // No total for the check pass exists, so the bar must not claim one.
+      const bar = within(card).getByTestId('device-backup-active-job-progress');
+      expect(bar.getAttribute('data-indeterminate')).toBe('true');
+      expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    });
+
+    it('omits the file count when the agent sent none', () => {
+      render(<DeviceBackupActiveJobs jobs={[checking({ verifiedFiles: null })]} />);
+      expect(screen.getByTestId('device-backup-active-job-checked').textContent).toBe('120 GB checked');
+    });
+
+    it('goes back to bytes processed once the upload starts', () => {
+      render(<DeviceBackupActiveJobs jobs={[checking({ transferredSize: 2 * GIB })]} />);
+      expect(screen.queryByTestId('device-backup-active-job-checked')).toBeNull();
+      expect(screen.getByTestId('device-backup-active-job').textContent).toContain('2.00 GB of');
+    });
   });
 });

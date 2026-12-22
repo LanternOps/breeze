@@ -563,7 +563,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         properties: {
           id: { type: 'string', format: 'uuid' },
           deviceId: { type: 'string', format: 'uuid' },
-          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
+          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
           status: { type: 'string', enum: ['pending', 'sent', 'completed', 'failed', 'cancelled'] },
           payload: { type: 'object' },
           result: { type: 'object', nullable: true },
@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           id: { type: 'string', format: 'uuid' },
           automationId: { type: 'string', format: 'uuid' },
           triggeredBy: { type: 'string' },
-          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] },
+          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] },
           devicesTargeted: { type: 'integer' },
           devicesSucceeded: { type: 'integer' },
           devicesFailed: { type: 'integer' },
@@ -909,6 +909,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatRequest: {
         type: 'object',
         properties: {
+          securityCapabilities: {
+            type: 'object',
+            description: 'Partial listing of the protocol versions an agent can advertise on this check-in.',
+            properties: {
+              assistPrincipalProtocolVersion: { type: 'integer', description: 'Advertise version 1 to deliver per-person Assist credentials.' },
+              assistRevisionsProtocolVersion: { type: 'integer', description: 'Advertise version 1 to receive Assist owner revisions.' }
+            }
+          },
           metrics: {
             type: 'object',
             properties: {
@@ -941,6 +949,19 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       HeartbeatResponse: {
         type: 'object',
         properties: {
+          assistRevisions: {
+            type: 'array',
+            maxItems: 64,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                ownerKey: { type: 'string' },
+                revision: { type: 'string', pattern: '^[0-9a-f]{32}$' }
+              },
+              required: ['ownerKey', 'revision']
+            }
+          },
           commands: {
             type: 'array',
             items: {
@@ -953,7 +974,15 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           configUpdate: { type: 'object', nullable: true },
-          upgradeTo: { type: 'string', nullable: true }
+          upgradeTo: { type: 'string', nullable: true },
+          parked: {
+            type: 'boolean',
+            enum: [true],
+            description:
+              'Present (true) only on the minimal beat of a device parked in its partner\'s holding area awaiting assignment; '
+              + 'every agent route outside the parked allow-list answers 403 device_pending_assignment meanwhile. '
+              + 'The full heartbeat never carries it, so a successful beat without it means the device is assigned.'
+          }
         }
       },
 
@@ -1230,7 +1259,16 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
             }
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
-          '403': { description: 'CSRF validation failed' }
+          '403': { description: 'CSRF validation failed' },
+          '503': {
+            description: 'Service temporarily unavailable. Retry with the same session cookie.',
+            headers: {
+              'Retry-After': {
+                description: 'Seconds to wait before retrying when the session store is unavailable.',
+                schema: { type: 'integer', example: 1 }
+              }
+            }
+          }
         }
       }
     },
@@ -2666,6 +2704,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 type: 'object',
                 additionalProperties: false,
                 properties: {
+                  bitLockerChoice: { type: 'string', enum: ['policy', 'none'], description: 'Optional. `policy` (the default) follows the device\'s patch policy; `none` sends this one force reboot without suspending BitLocker. It needs no extra permission, and the step-up grant is still required. Any other value is refused with 400. Echoed at the top level of the response when sent, and recorded as `bitLockerChoice: "none"` in the `agent.command.force_reboot` audit entry.' },
                   stepUpGrant: { type: 'string', format: 'uuid', description: 'Step-up grant id from POST /auth/mfa/step-up (operation device_force_reboot, resource { deviceId }). Required when two-factor authentication is enabled.' },
                 },
               },
@@ -2706,7 +2745,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'getDeviceReinstallCandidates',
         tags: ['Devices'],
         summary: 'Reattach candidates of a newly enrolled device',
-        description: 'For a SOURCE device (a new install), the older, silent device records it is probably a reinstall of, ranked by evidence (SMBIOS system UUID, then serial + manufacturer, then hostname within the same org), each with the side-by-side comparison fields and the values a `device_reattach` step-up binds. Every identifier is reported by the device itself and is not verified. Candidates are listed only to partner users, and only in organizations and sites they can reach; any other viewer learns only `reviewPending: true`. A parked source (in the holding area) is visible only to full partner admins; anyone else gets 404, as for a device that does not exist. Requires partner or organization scope and devices:read.',
+        description: 'For a SOURCE device (a new install), the older, silent device records it is probably a reinstall of, ranked by evidence (a proven TPM endorsement key the record also proved, then SMBIOS system UUID, then serial + manufacturer, then hostname within the same org), each with the side-by-side comparison fields and the values a `device_reattach` step-up binds. Every identifier is reported by the device itself and is not verified. Candidates are listed only to partner users, and only in organizations and sites they can reach; any other viewer learns only `reviewPending: true`. A parked source (in the holding area) is visible only to full partner admins; anyone else gets 404, as for a device that does not exist. Requires partner or organization scope and devices:read.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         responses: {
           '200': {
@@ -2716,7 +2755,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 schema: {
                   type: 'object',
                   properties: {
-                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
+                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, keyParked (a deploy key parked the source, now or before it was assigned out: a technician\'s hint-only reattach of it needs a full partner admin), and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
                     candidates: {
                       type: 'array',
                       items: {
@@ -2725,9 +2764,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                           deviceId: { type: 'string', format: 'uuid' },
                           orgId: { type: 'string', format: 'uuid' },
                           siteId: { type: 'string', format: 'uuid' },
-                          evidence: { type: 'string', enum: ['system_uuid', 'serial', 'hostname'] },
-                          reason: { type: 'string', enum: ['hardware', 'hostname'] },
-                          evidenceLevel: { type: 'string', enum: ['hint'] },
+                          evidence: { type: 'string', enum: ['tpm_ek', 'system_uuid', 'serial', 'hostname'] },
+                          reason: { type: 'string', enum: ['tpm', 'hardware', 'hostname'] },
+                          evidenceLevel: { type: 'string', enum: ['hint', 'tpm_continuity'], description: 'tpm_continuity: the new install proved the same TPM endorsement key this record proved (key continuity, not a check that the TPM is genuine hardware). Send it back as expectedEvidenceLevel' },
+                          evidenceGap: { type: 'string', enum: ['source_no_key', 'source_key_changed', 'source_key_not_proven_by_install', 'target_no_key', 'target_key_changed', 'keys_differ', 'key_shared'], description: 'Present for hint only: why the key evidence falls short' },
                           flagged: { type: 'boolean', description: 'The candidate the source is flagged as a possible replacement of' },
                           osChanged: { type: 'boolean', description: 'The request needs acknowledgeOsChange' },
                           requiresRestore: { type: 'boolean', description: 'The record is removed; the request needs restoreDecommissioned' },
@@ -2737,7 +2777,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                     },
                     reviewPending: { type: 'boolean', description: 'A possible reinstall exists that this caller is not shown' },
                     openIntent: { type: 'object', nullable: true, description: 'The source\'s open reattach, when its target is in an org the caller reaches' },
-                    evidenceNotice: { type: 'string' },
+                    evidenceNotice: { type: 'string', description: 'Wording shown beside a hint candidate' },
+                    tpmEvidenceNotice: { type: 'string', description: 'Wording shown beside a tpm_continuity candidate' },
                   },
                 },
               },
@@ -2754,7 +2795,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'reattachReinstalledDevice',
         tags: ['Devices'],
         summary: 'Reattach a reinstalled machine to its existing device record',
-        description: 'Requests the reattach of SOURCE device {id} (a new install) onto `targetDeviceId` (the older record of the same machine). The answer is the `requested` intent; the source agent then stages its own new credentials and confirms (the bounded rebind), after which the target record carries the new install and the source record is retired. Only partner users reattach: full partner admins anywhere in the partner; technicians limited to selected orgs when both orgs are theirs (a parked source needs a full partner admin). Requires partner scope, an interactive user session (API keys, MCP grants and AI agents are refused), devices:write + devices:delete, an MFA-assured session, and, while two-factor authentication is enabled, a single-use step-up grant minted by POST /auth/mfa/step-up for operation `device_reattach` bound to { sourceDeviceId, targetDeviceId, targetVersion, evidenceLevel, restoreDecommissioned }, with targetVersion and evidenceLevel as GET /devices/{id}/reinstall-candidates returned them. A device that does not exist, is in another partner or is outside the caller\'s reach is one 404. The grant is consumed only once every check has passed, so a refusal leaves it spendable. Audited in both organizations.',
+        description: 'Requests the reattach of SOURCE device {id} (a new install) onto `targetDeviceId` (the older record of the same machine). The answer is the `requested` intent; the source agent then stages its own new credentials and confirms (the bounded rebind), after which the target record carries the new install and the source record is retired. Only partner users reattach: full partner admins anywhere in the partner; technicians limited to selected orgs when both orgs are theirs (a parked source needs a full partner admin). Requires partner scope, an interactive user session (API keys, MCP grants and AI agents are refused), devices:write + devices:delete, an MFA-assured session, and, while two-factor authentication is enabled, a single-use step-up grant minted by POST /auth/mfa/step-up for operation `device_reattach` bound to { sourceDeviceId, targetDeviceId, targetVersion, evidenceLevel, restoreDecommissioned }, with targetVersion and evidenceLevel as GET /devices/{id}/reinstall-candidates returned them (evidenceLevel is the body\'s expectedEvidenceLevel). The server computes the evidence level itself under the row locks and never records more than expectedEvidenceLevel: a pair that now has TPM evidence still proceeds as hint for a hint request. A device that does not exist, is in another partner or is outside the caller\'s reach is one 404. The grant is consumed only once every check has passed, so a refusal leaves it spendable. Audited in both organizations.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -2768,7 +2809,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   targetDeviceId: { type: 'string', format: 'uuid' },
                   targetVersion: { type: 'string', description: 'The candidate\'s targetVersion from GET /devices/{id}/reinstall-candidates' },
                   possessionConfirmed: { type: 'boolean', enum: [true], description: 'The operator confirmed out of band that the new install runs on the machine the record describes' },
-                  confirmTargetName: { type: 'string', maxLength: 255, description: 'The target\'s hostname, typed. Required for hint evidence (every reattach until TPM evidence ships); compared trimmed and case-insensitively' },
+                  confirmTargetName: { type: 'string', maxLength: 255, description: 'The target\'s hostname, typed. Required for hint evidence; compared trimmed and case-insensitively' },
+                  expectedEvidenceLevel: { type: 'string', enum: ['hint', 'tpm_continuity'], default: 'hint', description: 'The candidate\'s evidenceLevel as GET /devices/{id}/reinstall-candidates returned it; bound by the step-up' },
                   restoreDecommissioned: { type: 'boolean', default: false, description: 'Required to reattach onto a removed record' },
                   acknowledgeOsChange: { type: 'boolean', default: false, description: 'Required when the two installs report different operating systems' },
                   stepUpGrant: { type: 'string', format: 'uuid', description: 'Step-up grant id (operation device_reattach). Required when two-factor authentication is enabled.' },
@@ -2806,8 +2848,79 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '400': { description: 'Invalid body; `same_device`; `confirm_target_name_required` / `confirm_target_name_mismatch` (the typed name does not match the target)' },
           '403': { description: 'Scope, interactive-session, permission or MFA gate; `STEP_UP_REQUIRED` (grant missing, stale, bound to another pair or install, or consumed); `not_partner_user`, `user_inactive`, `permission_denied`, `org_access_denied`, `full_admin_required` (a parked source needs a full partner admin)' },
           '404': { description: '`device_not_found`: the device does not exist, or is not one the caller may reach (the same answer)' },
-          '409': { description: 'A refusal, each with a code: `target_changed` (the target re-enrolled since targetVersion was read), `target_alive`, `liveness_unknown`, `device_quarantined`, `device_suspended`, `target_ephemeral`, `target_retired` (the target was the source of a confirmed reattach), `target_decommissioned` (without restoreDecommissioned), `target_ineligible`, `source_decommissioned`, `source_ineligible`, `org_draining`, `os_changed` (without acknowledgeOsChange), `rebind_unsupported` (the source agent lacks the rebind protocol), `device_in_open_intent`, `partner_mismatch` (a device moved partner during the request)' },
+          '409': { description: 'A refusal, each with a code: `target_changed` (the target re-enrolled since targetVersion was read), `target_alive`, `liveness_unknown`, `device_quarantined`, `device_suspended`, `target_ephemeral`, `target_retired` (the target was the source of a confirmed reattach), `target_decommissioned` (without restoreDecommissioned), `target_ineligible`, `source_decommissioned`, `source_ineligible`, `org_draining`, `os_changed` (without acknowledgeOsChange), `rebind_unsupported` (the source agent lacks the rebind protocol), `device_in_open_intent`, `partner_mismatch` (a device moved partner during the request), `evidence_changed` (expectedEvidenceLevel tpm_continuity, but the key evidence no longer holds; reload)' },
           '503': { description: 'Step-up binding could not be established (auth state or session id unavailable); retry' },
+        },
+      },
+    },
+    '/devices/{id}/tpm-baseline': {
+      get: {
+        operationId: 'getDeviceTpmBaseline',
+        tags: ['Devices'],
+        summary: 'TPM endorsement-key baseline of a device',
+        description: 'Whether the device has proven a TPM endorsement key, when, and whether a different proven key is held for review (with the opaque version to review it by). No key hash is returned. The baseline is key continuity, not a check that the TPM is genuine hardware. Requires partner or organization scope, devices:read, and access to the device\'s organization and site.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The key state',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    tpmAvailable: { type: 'boolean', nullable: true, description: 'What the hardware report says; null if never reported' },
+                    attested: { type: 'boolean' },
+                    attestedAt: { type: 'string', format: 'date-time', nullable: true, description: 'When the baseline key was last proven' },
+                    mismatch: {
+                      type: 'object',
+                      nullable: true,
+                      properties: {
+                        heldAt: { type: 'string', format: 'date-time' },
+                        version: { type: 'string', description: 'Send back to POST /devices/{id}/tpm-baseline/mismatch and bind it in the device_tpm_baseline_accept step-up' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { description: 'Invalid device id' },
+          '403': { description: 'Scope, permission or site denied' },
+          '404': { description: 'Device not found' },
+        },
+      },
+    },
+    '/devices/{id}/tpm-baseline/mismatch': {
+      post: {
+        operationId: 'reviewDeviceTpmKeyMismatch',
+        tags: ['Devices'],
+        summary: 'Accept or dismiss a held TPM key change',
+        description: '`accept` makes the held key the device\'s baseline (what every later reattach compares against); `dismiss` clears the hold and keeps the baseline. The reattach gates apply: partner scope, an interactive user session, devices:write + devices:delete, an MFA-assured session, and the reattach access rule on this device (technicians only in their organizations; a parked device needs a full partner admin). `accept` also needs, while two-factor authentication is enabled, a single-use step-up grant for operation `device_tpm_baseline_accept` bound to { deviceId, baselineVersion }. A device outside the caller\'s reach is a 404. Audited.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['action', 'version'],
+                properties: {
+                  action: { type: 'string', enum: ['accept', 'dismiss'] },
+                  version: { type: 'string', description: 'mismatch.version from GET /devices/{id}/tpm-baseline' },
+                  stepUpGrant: { type: 'string', format: 'uuid', description: 'Step-up grant id (operation device_tpm_baseline_accept), for accept when two-factor authentication is enabled' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Done', content: { 'application/json': { schema: { type: 'object', properties: { action: { type: 'string', enum: ['accept', 'dismiss'] } } } } } },
+          '400': { description: 'Invalid body' },
+          '403': { description: 'Scope, interactive-session, permission or MFA gate; `STEP_UP_REQUIRED`; `not_partner_user`, `user_inactive`, `permission_denied`, `org_access_denied`, `full_admin_required`' },
+          '404': { description: '`device_not_found`: the device does not exist, or is not one the caller may reach' },
+          '409': { description: '`mismatch_changed` (no hold, or not the one reviewed; reload), `reattach_in_progress` (the device is in an open reattach), `org_draining`, `partner_mismatch`' },
+          '503': { description: 'Step-up binding could not be established; retry' },
         },
       },
     },
@@ -2816,7 +2929,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'runDeviceVendorUpdates',
         tags: ['Devices'],
         summary: 'Run vendor updates on a device now',
-        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. Closed by default: the deployment flag and the per-vendor gates must be open.",
+        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. On a Dell every category needs one (the Dell tool restarts the device by itself when nobody is signed in), so `leave_to_me` on a Dell is refused with 409 `no_open_categories`. Closed by default: the deployment flag and the per-vendor gates must be open.",
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -2875,6 +2988,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                     lane: { type: 'string', enum: ['dell', 'surface', 'hp', 'lenovo'], nullable: true },
                     status: { type: 'object', nullable: true, additionalProperties: true, description: 'The last run; null when none has been recorded' },
                     gates: { type: 'object', additionalProperties: { type: 'string', enum: ['open', 'closed'] } },
+                    notRunReason: { type: 'string', enum: ['restart_never', 'window_too_short'], nullable: true, description: 'Why a policy that reaches the device and turns this vendor on still sends it no scheduled run, whether or not its categories are open. `restart_never`: the policy never restarts, and every category it asks for needs a restart. `window_too_short`: no run of this vendor fits the window (Dell needs at least 3 hours). Null otherwise' },
                   },
                 },
               },
@@ -3024,12 +3138,12 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listParkedDevices',
         tags: ['Devices'],
         summary: 'List devices waiting for assignment',
-        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. The response carries `access` ({ fullAdmin, technicianAccess }). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         responses: {
           '200': { description: 'Parked devices, the list of device-reported fields, and a verification notice' },
           '400': { description: 'System scope without partnerId' },
-          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or not a full partner admin' },
+          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or neither a full partner admin nor a technician with technician triage on' },
         },
       },
     },
@@ -3038,7 +3152,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevice',
         tags: ['Devices'],
         summary: 'Assign a parked device to an organization and site',
-        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
+        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician may assign only into an organization they reach (403 `TARGET_ORG_ACCESS_DENIED`). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
         parameters: [
           { $ref: '#/components/parameters/idParam' },
           { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
@@ -3075,7 +3189,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevicesBulk',
         tags: ['Devices'],
         summary: 'Assign up to 50 parked devices',
-        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
+        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician\'s item into an organization they do not reach is refused with `TARGET_ORG_ACCESS_DENIED`. System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         requestBody: {
           required: true,
@@ -3117,7 +3231,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'setPreAssignmentSwitch',
         tags: ['Devices'],
         summary: 'Turn deploy-key enrollment on or off for a partner',
-        description: 'Sets the partner\'s deploy-key enrollment switch (default off). Enrollment into the holding area also requires the platform switch PRE_ASSIGNMENT_ENROLLMENT_ENABLED. Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `pre_assignment_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Sets the partner\'s deploy-key enrollment switch (default off). Enrollment into the holding area also requires the platform switch PRE_ASSIGNMENT_ENROLLMENT_ENABLED, and turning the partner switch ON is refused with 409 `PRE_ASSIGNMENT_PLATFORM_DISABLED` while it is off (turning it OFF never needs it). Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `pre_assignment_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         requestBody: {
           required: true,
@@ -3127,6 +3241,142 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '200': { description: '{ enabled, previous }' },
           '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
           '404': { description: 'Partner not found' },
+          '409': { description: '`PRE_ASSIGNMENT_PLATFORM_DISABLED`: turning it on while the platform flag is off' },
+        },
+      },
+    },
+    '/pre-assignment/technician-access': {
+      post: {
+        operationId: 'setHoldingAreaTechnicianAccess',
+        tags: ['Devices'],
+        summary: 'Turn holding-area triage by technicians on or off for a partner',
+        description: 'Sets the partner\'s technician-triage switch (default off, #8318 §9). With it on, partner users limited to selected organizations may list the partner\'s parked devices and assign or reattach them into organizations they reach, except a hint-only reattach of a device a deploy key parked; expiry, deploy keys and both switches stay with full partner admins. Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `holding_area_technician_access_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' }, stepUpGrant: { type: 'string', format: 'uuid', description: 'Required to turn it on while two-factor authentication is enabled' } } } } },
+        },
+        responses: {
+          '200': { description: '{ enabled, previous }' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
+          '404': { description: 'Partner not found' },
+        },
+      },
+    },
+    '/pre-assignment/access': {
+      get: {
+        operationId: 'getHoldingAreaAccess',
+        tags: ['Devices'],
+        summary: 'What the caller may do in the holding area',
+        description: 'Returns { fullAdmin, technicianAccess, canTriage } for the caller: whether they are a full partner admin, whether the partner\'s technician-triage switch is on, and whether they may list and assign parked devices. Never returns a device or a count. Requires partner or system scope, devices:write and an interactive user session; no MFA, so a client can explain an MFA refusal of the holding-area routes. System scope may name the partner with ?partnerId=.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'For system scope' }],
+        responses: {
+          '200': { description: '{ fullAdmin, technicianAccess, canTriage }' },
+          '403': { description: 'Gate refusal, or another partner' },
+        },
+      },
+    },
+    '/pre-assignment/deploy-keys': {
+      get: {
+        operationId: 'listDeployKeys',
+        tags: ['Devices'],
+        summary: 'List the partner\'s holding-area deploy keys',
+        description: 'Every deploy key of the partner, active and unexpired keys first, then the rest, each group newest first (at most 500 rows; every working key is always included), with its limits, use count, last use, optional source CIDRs and `parkedCount` (live devices whose latest enrollment used it). The response also carries the resolved `partnerId`, `holdingArea` (`parkedCount`, `parkedCap`), `enrollment` (`switchEnabled`, `eligible`, and the `reason` mint and rotate would be refused with, as on `DEPLOY_KEY_NOT_ELIGIBLE`) and the platform `limits` (`maxTtlDays`, `maxUsage`, `maxParked`, `maxActivePerImage`, `maxActivePerPartner`). Never returns the key or its hash. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        responses: {
+          '200': { description: '{ partnerId, deployKeys: [...], holdingArea, enrollment, limits }' },
+          '403': { description: 'Gate refusal' },
+        },
+      },
+      post: {
+        operationId: 'mintDeployKey',
+        tags: ['Devices'],
+        summary: 'Mint a deploy key for an image',
+        description: 'Mints a `bdk_`-prefixed deploy key that parks enrolling devices in the partner\'s holding area. The plaintext key is returned once, in this response, and only its peppered hash is stored. The partner must be eligible (the platform flag PRE_ASSIGNMENT_ENROLLMENT_ENABLED on, trust state `trusted` and the deploy-key enrollment switch on; where billing is configured, a payment method on file and no contradicting subscription status). At most two active, unexpired keys per image label (case-insensitive): a third is refused with 409 `ACTIVE_KEY_LIMIT_REACHED`; at most 50 across the partner: a 51st is refused with 409 `PARTNER_ACTIVE_KEY_LIMIT_REACHED`. Lifetime at most 365 days, at most 1000 uses, at most 20 devices parked at once. Creates the holding org on first use. While two-factor authentication is enabled, needs a single-use step-up grant for operation `deploy_key_mint` bound to { partnerId, imageLabel, expiresInDays, maxUsage, maxParked, sourceCidrs }. Audited (no key material). Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['name', 'imageLabel', 'expiresInDays', 'maxUsage', 'maxParked'],
+                properties: {
+                  name: { type: 'string', minLength: 1, maxLength: 255 },
+                  imageLabel: { type: 'string', minLength: 1, maxLength: 100, description: 'The image this key is baked into; trimmed' },
+                  expiresInDays: { type: 'integer', minimum: 1, maximum: 365 },
+                  maxUsage: { type: 'integer', minimum: 1, maximum: 1000 },
+                  maxParked: { type: 'integer', minimum: 1, maximum: 20 },
+                  sourceCidrs: { type: 'array', nullable: true, minItems: 1, maxItems: 20, items: { type: 'string' }, description: 'Optional IPv4/IPv6 addresses or CIDRs enrollment must come from; host bits are cleared' },
+                  stepUpGrant: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: '{ deployKey, key (plaintext, shown once), notice }' },
+          '400': { description: 'Invalid body' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED`' },
+          '404': { description: 'Partner not found' },
+          '409': { description: '`DEPLOY_KEY_NOT_ELIGIBLE` (with `reason`), `ACTIVE_KEY_LIMIT_REACHED` or `PARTNER_ACTIVE_KEY_LIMIT_REACHED`' },
+        },
+      },
+    },
+    '/pre-assignment/deploy-keys/{deployKeyId}/rotate': {
+      post: {
+        operationId: 'rotateDeployKey',
+        tags: ['Devices'],
+        summary: 'Mint the rotation successor of a deploy key',
+        description: 'Mints a new key for the same image label, linked by `rotatedFromId`. The old key stays active until it is revoked, so images already in the field keep enrolling. Name, maxUsage, maxParked and sourceCidrs are inherited unless given (sourceCidrs: null clears the list); the lifetime is chosen again and starts now. Same eligibility and two-active-keys-per-image rule as mint; a revoked key cannot be rotated (409 `DEPLOY_KEY_REVOKED`). The plaintext key is returned once. While two-factor authentication is enabled, needs a single-use step-up grant for operation `deploy_key_rotate` bound to { partnerId, deployKeyId, expiresInDays, maxUsage, maxParked, sourceCidrs } (an omitted limit is bound as inherited). Audited (no key material). Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [
+          { name: 'deployKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['expiresInDays'],
+                properties: {
+                  name: { type: 'string', minLength: 1, maxLength: 255 },
+                  expiresInDays: { type: 'integer', minimum: 1, maximum: 365 },
+                  maxUsage: { type: 'integer', minimum: 1, maximum: 1000 },
+                  maxParked: { type: 'integer', minimum: 1, maximum: 20 },
+                  sourceCidrs: { type: 'array', nullable: true, minItems: 1, maxItems: 20, items: { type: 'string' } },
+                  stepUpGrant: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: '{ deployKey, rotatedFrom, key (plaintext, shown once), notice }' },
+          '400': { description: 'Invalid body' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED`' },
+          '404': { description: 'Partner or deploy key not found' },
+          '409': { description: '`DEPLOY_KEY_NOT_ELIGIBLE`, `ACTIVE_KEY_LIMIT_REACHED`, `PARTNER_ACTIVE_KEY_LIMIT_REACHED` or `DEPLOY_KEY_REVOKED`' },
+        },
+      },
+    },
+    '/pre-assignment/deploy-keys/{deployKeyId}/revoke': {
+      post: {
+        operationId: 'revokeDeployKey',
+        tags: ['Devices'],
+        summary: 'Revoke a deploy key and expire everything it parked',
+        description: 'Marks the key revoked and, in the same request, expires every still-parked device it enrolled (cancelling any open reattach intent of those devices first). There is no option to skip the expiry. Revoking an already revoked key runs the expiry again (`alreadyRevoked: true`). No step-up: revoking only closes. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [
+          { name: 'deployKeyId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
+        ],
+        responses: {
+          '200': { description: '{ deployKey, alreadyRevoked, expiry: { matched, expired, skipped, failed } }' },
+          '403': { description: 'Gate refusal' },
+          '404': { description: 'Deploy key not found' },
         },
       },
     },
@@ -3280,8 +3530,9 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               schema: {
                 type: 'object',
                 properties: {
-                  type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
-                  payload: { type: 'object' }
+                  type: { type: 'string', enum: ['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'lock', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory', 'time_resync', 'time_set_timezone', 'time_apply_policy'] },
+                  payload: { type: 'object' },
+                  bitLockerChoice: { type: 'string', enum: ['policy', 'none'], description: 'Optional, top level only (not inside `payload`), and only for `reboot` and `reboot_safe_mode`; any other command type is refused with 400. `policy` (the default, the same as leaving it out) follows the device\'s patch policy. `none` sends this one restart without suspending BitLocker, even when the policy has "suspend BitLocker before restart" on; it needs no extra permission, and the delay and agent-version refusals that exist only for suspension do not apply. Any other value, a misspelt key, or the field inside `payload` is refused with 400. Echoed at the top level of the response when sent, and recorded as `bitLockerChoice: "none"` in the `device.command.queue` audit entry.' }
                 },
                 required: ['type']
               }
@@ -4523,7 +4774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { $ref: '#/components/parameters/idParam' },
           { $ref: '#/components/parameters/pageParam' },
           { $ref: '#/components/parameters/limitParam' },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] } }
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] } }
         ],
         responses: {
           '200': {
@@ -5492,7 +5743,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'approveQuarantinedDevice',
         tags: ['Agents'],
         summary: 'Approve quarantined device',
-        description: 'Approve a quarantined device. Issues a new mTLS certificate and sets status to online.',
+        description: 'Approve a quarantined device. Sets status to online and asks the device to renew its own mTLS certificate; no certificate or key is returned.',
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' }, description: 'Device UUID' }
         ],
@@ -5505,10 +5756,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   type: 'object',
                   properties: {
                     success: { type: 'boolean', example: true },
-                    mtls: {
-                      nullable: true,
-                      allOf: [{ $ref: '#/components/schemas/MtlsCertificate' }],
-                      description: 'New mTLS certificate if mTLS is enabled, null otherwise'
+                    certificateRenewalRequested: {
+                      type: 'boolean',
+                      example: true,
+                      description: 'The device replaces its certificate through its own renewal'
                     }
                   }
                 }

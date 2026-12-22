@@ -93,11 +93,6 @@ async function chatLimit(key: string, limit: number): Promise<LimitDecision> {
   return toDecision(await rateLimiter(getRedis(), key, limit, HOUR_SECONDS, 1, { refundOnReject: true }));
 }
 
-/** Conversations one actor may open per hour. */
-export function checkChatOpenLimit(actorId: string, limit: number): Promise<LimitDecision> {
-  return chatLimit(`endpoint-chat:open:${actorId}`, limit);
-}
-
 /** Technician messages per conversation per hour (the opening message included). */
 export function checkChatMessageLimit(conversationId: string, limit: number): Promise<LimitDecision> {
   return chatLimit(`endpoint-chat:msg:${conversationId}`, limit);

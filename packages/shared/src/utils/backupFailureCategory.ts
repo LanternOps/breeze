@@ -17,6 +17,8 @@ export const BACKUP_FAILURE_CATEGORIES = [
   'device_offline',
   'timeout',
   'storage',
+  'staging_volume_low',
+  'device_disk_low',
   'agent',
   'configuration',
   'source_access',
@@ -31,11 +33,13 @@ export type BackupFailureCategory = (typeof BACKUP_FAILURE_CATEGORIES)[number];
 // with no matching cause keeps its category alone.
 export const BACKUP_FAILURE_CAUSES = [
   'storage_access_denied',
+  'storage_cap_exceeded',
   'storage_not_found',
   'storage_clock_skew',
   'storage_operation_failed',
   'storage_session_expired',
   'helper_stopped',
+  'agent_restarted',
   'run_cancelled_on_device',
   'never_started',
   'no_agent_signal',
@@ -43,10 +47,33 @@ export const BACKUP_FAILURE_CAUSES = [
 
 export type BackupFailureCause = (typeof BACKUP_FAILURE_CAUSES)[number];
 
+// A synchronous command loses its reply when the backup helper exits.
+// Keep the command prefix to distinguish this from a storage session.
+const CLOSED_HELPER_SESSION = /^backup command failed: session closed(?: while waiting for response)?(?:$|;)/i;
+
 // Tried in this order against one line; the first match wins. The order is what
 // lets the failing error of an "error; warning" join outrank a VSS warning, and
 // a storage upload error outrank the file-access wording inside it.
 const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }> = [
+  {
+    // #13126: the Hyper-V helper's fixed token for a staging volume that is too
+    // small or ran low (agent/cmd/breeze-backup/exec_hyperv_preflight.go,
+    // exec_hyperv_guard.go). First, so it outranks storage's "no space left on
+    // device" and the "Access is denied." an unreadable volume can quote.
+    // Not storage: that is the backup destination, this is the host's own disk.
+    category: 'staging_volume_low',
+    pattern: /\bstaging_volume_low\b/,
+  },
+  {
+    // A spool write can also quote storage's "no space left on device".
+    category: 'device_disk_low',
+    pattern: /\bdisk_full: /,
+  },
+  {
+    // A publish or helper error can wrap the server's manifest size limit.
+    category: 'configuration',
+    pattern: /\bmanifest_over_server_cap\b/i,
+  },
   {
     category: 'device_offline',
     // "dispatch outcome" is the non-offline send failure: the socket was there,
@@ -68,14 +95,23 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
       /\bstorage session\b|\bsession is no longer usable\b|\brenew rejected\b|\bfailed to upload file to\b|\bfailed to (?:create backup directory|create destination file|close destination file|store backup file)\b|\bbase_retired\b|\bstorage provider\b|\bbackups to s3 storage require\b|\bstorage location\b|\bkey prefix is invalid\b|\bbackup destination can no longer be used\b|\bpublish failed\b|\bstorage answered status\b|\bbackup destination refused\b|\bresume check failed\b|\bmanifest could not be read\b|\bno space left on device\b/i,
   },
   {
+    category: 'agent', pattern: CLOSED_HELPER_SESSION,
+  },
+  {
     category: 'agent',
     pattern:
       /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
   },
   {
+    // #13128: the Hyper-V helper's refusal of a policy staging location it
+    // cannot use (agent/cmd/breeze-backup/exec_hyperv_staging_policy.go). Before
+    // source_access, whose "Access is denied." the creation failure can quote.
+    // #13218: hyperv_export_consistency is the export method's refusal of an
+    // application-consistent backup it cannot take
+    // (agent/internal/backup/hyperv/export_consistency.go).
     category: 'configuration',
     pattern:
-      /\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
+      /\bhyperv_(?:checkpoint_(?:unsupported|consistency)|export_consistency)\b|\bhyper-v staging location ".*?" on this device's backup policy\b|\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
   },
   {
     category: 'source_access',
@@ -117,9 +153,16 @@ const STORE_CODE_CAUSES: ReadonlyArray<{ cause: BackupFailureCause; pattern: Reg
   { cause: 'storage_clock_skew', pattern: /\bRequestTimeTooSkewed\b/ },
 ];
 
+// #12623: the agent saw the store name an account cap or quota and added its
+// fixed token (storagesession/store_refusal.go) after the code, if any. A store
+// may say so under AccessDenied, so this outranks both the code and the status.
+// Anchored to the store's answer: a file path in the same line cannot match.
+const STORE_CAP_EXCEEDED = /\bstorage answered status \d{3} \((?:[A-Za-z0-9]{1,64}, )?provider_cap_exceeded\)/;
+
 const STORE_STATUS = /\bstorage answered status (\d{3})\b/i;
 
 function storeRefusalCause(text: string): BackupFailureCause | null {
+  if (STORE_CAP_EXCEEDED.test(text)) return 'storage_cap_exceeded';
   const byCode = STORE_CODE_CAUSES.find((rule) => rule.pattern.test(text));
   if (byCode) return byCode.cause;
   const status = Number(STORE_STATUS.exec(text)?.[1]);
@@ -136,6 +179,11 @@ const CAUSE_RULES: ReadonlyArray<{ cause: BackupFailureCause; pattern: RegExp }>
   // #12193: a run lost from the helper's queue before it started. Ahead of
   // helper_stopped because its text can quote why re-sending it failed.
   { cause: 'never_started', pattern: /\bbackup run never started\b/i },
+  // #13804: the agent stopped the helper itself (update, service stop,
+  // shutdown). Category cancelled, from the `^backup stopped` rule; an older
+  // agent reported this case as the crash text below.
+  { cause: 'agent_restarted', pattern: /^backup stopped because the agent was updated or restarted\b/i },
+  { cause: 'helper_stopped', pattern: CLOSED_HELPER_SESSION },
   // The second form (#11044) is the agent closing the helper's session itself,
   // which the agent used to report as the first.
   {
@@ -169,8 +217,12 @@ export interface BackupFailureDetail {
 export function classifyBackupFailureDetail(input: {
   status: string;
   errorLog: string | null | undefined;
+  agentRestarted?: boolean;
 }): BackupFailureDetail {
   const { status, errorLog } = input;
+  if (status === 'failed' && input.agentRestarted === true) {
+    return { category: 'cancelled', cause: 'agent_restarted' };
+  }
   if (status === 'cancelled') return { category: 'cancelled', cause: null };
   if (status !== 'failed' && status !== 'partial' && status !== 'completed_with_errors') {
     return { category: null, cause: null };
@@ -197,6 +249,7 @@ export function classifyBackupFailureDetail(input: {
 export function classifyBackupFailure(input: {
   status: string;
   errorLog: string | null | undefined;
+  agentRestarted?: boolean;
 }): BackupFailureCategory | null {
   return classifyBackupFailureDetail(input).category;
 }

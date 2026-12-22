@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import { randomBytes } from 'node:crypto';
-import { hasPortalSessionCookie } from './lib/session';
+import { hasPortalSessionCookie, redirectToLoginAfter401 } from './lib/session';
+import { rememberSsrClientPeer } from './lib/ssrClient';
 import { isOutsideBase, stripBase, withBase } from './lib/basePath';
 import { buildFallbackCspDirectives, resolvePortalCspHeader, withFrameAncestors } from './lib/csp';
 import { prefixDevAssetUrls, shouldPrefixDevAssetUrls } from './lib/devAssetBase';
@@ -29,6 +30,14 @@ async function authenticatedLanding(request: Request): Promise<'/dashboard' | '/
   return resolveAuthenticatedLanding({ accountDisabled, branding });
 }
 
+function readClientAddress(context: { clientAddress?: string }): string | undefined {
+  try {
+    return context.clientAddress;
+  } catch {
+    return undefined;
+  }
+}
+
 /** True for env flags set to `1`/`true`. Mirrors apps/web/src/middleware.ts. */
 function readFlag(name: string): boolean {
   const raw = process.env[name]?.trim().toLowerCase();
@@ -54,6 +63,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (isOutsideBase(rawPathname)) {
     return new Response('Not Found', { status: 404 });
   }
+
+  // Record the socket peer before any API call, so the server-side calls made
+  // for this request carry the end client (lib/ssrClient.ts). Astro throws when
+  // the adapter has no client address; the calls then simply carry none.
+  rememberSsrClientPeer(context.request, readClientAddress(context));
 
   // context.url.pathname includes the configured base (e.g. /portal/login); strip it
   // so the route checks below stay base-agnostic, and re-apply withBase on redirect.
@@ -97,9 +111,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
     // "Account disabled" during a branding blip, which is the worse lie.
     // middleware.test.ts locks both halves of that choice in.
     if (requiresAccountStatusGuard(pathname)) {
-      const { accountDisabled } = await loadPortalBrandingWithStatus(context.request);
+      const { accountDisabled, sessionRejected } = await loadPortalBrandingWithStatus(context.request);
       if (accountDisabled) {
         return redirectToAccountDisabled(context);
+      }
+      // The API already refused this cookie as a session. Every page would get
+      // the same 401 on its own calls and then redirect here anyway, so stop
+      // now: one refused cookie costs one round of API calls, not one per call
+      // the page makes.
+      if (sessionRejected) {
+        return redirectToLoginAfter401(context);
       }
     }
   }

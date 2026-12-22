@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   errorCardFor,
+  handleVncAgentMoved,
   parseSessionEndingMessage,
   serverEndReasonText,
   sessionEndedCardMessage,
@@ -124,5 +125,35 @@ describe('errorCardFor', () => {
 
   it('keeps Retry for a transient connection error', () => {
     expect(errorCardFor('error')).toEqual({ title: 'Connection Error', showRetry: true });
+  });
+});
+
+// #14258: the agent moved while a VNC session was up (or still being set up).
+describe('handleVncAgentMoved', () => {
+  const make = (sessionThere: boolean) => {
+    const calls: string[] = [];
+    const actions = {
+      endSession: () => calls.push('card'),
+      clearCredentialsPrompt: () => calls.push('prompt'),
+      retire: () => calls.push('retire'),
+      closeSession: () => {
+        calls.push('close');
+        return sessionThere;
+      },
+    };
+    return { calls, actions };
+  };
+
+  it('shows the card, clears the prompt, retires the attempt, then closes the old transport', () => {
+    const { calls, actions } = make(true);
+    expect(handleVncAgentMoved(actions)).toBe(false);
+    // Retired before the close: the disconnect noVNC reports for it is ignored.
+    expect(calls).toEqual(['card', 'prompt', 'retire', 'close']);
+  });
+
+  it('says the close is still owed when the wrapper does not exist yet', () => {
+    const { calls, actions } = make(false);
+    expect(handleVncAgentMoved(actions)).toBe(true);
+    expect(calls).toEqual(['card', 'prompt', 'retire', 'close']);
   });
 });

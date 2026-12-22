@@ -152,6 +152,12 @@ describe('metrics', () => {
     expect(params).toContain(expected);
   });
 
+  it('binds an upper bound a day ahead, so samples stored while the export runs are included (#14216)', async () => {
+    const { sql, params } = await firstQuery(metricsAdapter, req());
+    const upper = /"device_metrics"\."timestamp" < \$(\d+)/.exec(sql);
+    expect(params[Number(upper![1]) - 1]).toBe(new Date(NOW.getTime() + 24 * 3_600_000).toISOString());
+  });
+
   it('row shape: exact key order, ISO timestamp, hostname from the scope', async () => {
     const [row] = await allRows(metricsAdapter, [sample(D1, 't')]);
     expect(Object.keys(row!)).toEqual([

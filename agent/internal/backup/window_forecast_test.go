@@ -2,9 +2,12 @@ package backup
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 )
 
 // #11014 item 3: a selection the storage session cannot carry at the rate the
@@ -55,6 +58,7 @@ func TestWindowForecast(t *testing.T) {
 				f.timeLeft = func() time.Duration { return c.left }
 			}
 			f.begin(c.planned)
+			f.putActivity(true)
 			now = start.Add(c.elapsed)
 			msg := f.check(c.uploaded, c.failed)
 			if c.wantWarn != (msg != "") {
@@ -107,5 +111,82 @@ func TestRunBackup_WindowForecastWarningReachesJob(t *testing.T) {
 	}
 	if n := strings.Count(job.Warning, "unlikely to finish"); n != 1 {
 		t.Fatalf("forecast warned %d times, want once: %q", n, job.Warning)
+	}
+}
+
+func TestWindowForecastSeedSlice(t *testing.T) {
+	defer setWindowForecastMinElapsedForTest(0)()
+	// The seed state, inventory, and manifest all reserve the greater of
+	// 1 GiB or 2% of the volume. Give every probe the same test volume.
+	oldCheck, oldParent, oldSpool := checkSeedSpace, seedParentFreeSpace, fileSpoolFreeSpace
+	t.Cleanup(func() { checkSeedSpace, seedParentFreeSpace, fileSpoolFreeSpace = oldCheck, oldParent, oldSpool })
+	free := func(string) (uint64, uint64, error) { return 8 << 30, 100 << 30, nil }
+	seedParentFreeSpace, fileSpoolFreeSpace = free, free
+	checkSeedSpace = func(dir *os.Root, need uint64) error {
+		return extsort.CheckSpace(dir.Name(), need, free)
+	}
+	s := newSeriesServer(t, 1)
+	settledFile(t, s.root, "large", strings.Repeat("x", 4<<20))
+	job, err := s.run(t, 1, "paced")
+	if err != nil || job.Snapshot == nil || job.FilesBackedUp != 1 {
+		t.Fatalf("expected one file checkpointed: %v, %v", job, err)
+	}
+	if strings.Contains(job.Warning, "unlikely to finish") {
+		t.Fatalf("warning for normal slice end: %q", job.Warning)
+	}
+}
+
+func TestWindowForecastActiveTime(t *testing.T) {
+	now := time.Now()
+	f := &windowForecast{now: func() time.Time { return now }, timeLeft: func() time.Duration { return time.Hour }}
+	f.begin(100 << 20)
+	now = now.Add(time.Hour)
+	f.putActivity(true)
+	now = now.Add(5 * time.Minute)
+	f.putActivity(true)
+	now = now.Add(5 * time.Minute)
+	f.putActivity(false)
+	f.putActivity(false)
+	now = now.Add(time.Hour)
+	if msg := f.check(1<<20, 0); msg != "" {
+		t.Fatalf("early warning: %s", msg)
+	}
+	f.putActivity(true)
+	now = now.Add(5 * time.Minute)
+	if msg := f.check(25<<20, 0); msg != "" {
+		t.Fatalf("should fit: %s", msg)
+	}
+	f.putActivity(false)
+	f.timeLeft = func() time.Duration { return 44 * time.Minute }
+	if msg := f.check(25<<20, 0); !strings.Contains(msg, "45m0s") {
+		t.Fatalf("want 45 minutes, got %s", msg)
+	}
+}
+
+func TestWindowForecastConcurrentPuts(t *testing.T) {
+	now := time.Now()
+	f := &windowForecast{now: func() time.Time { return now }}
+	started, done := make(chan struct{}, 64), make(chan struct{}, 64)
+	stop := make(chan struct{})
+	for range 64 {
+		go func() {
+			f.putActivity(true)
+			started <- struct{}{}
+			<-stop
+			_ = f.uploadTime()
+			f.putActivity(false)
+			done <- struct{}{}
+		}()
+	}
+	for range 64 {
+		<-started
+	}
+	now = now.Add(time.Minute)
+	close(stop)
+	for range 64 {
+		<-done
+	}
+	if f.active != 0 || f.elapsed != time.Minute {
+		t.Fatalf("active=%d elapsed=%v", f.active, f.elapsed)
 	}
 }

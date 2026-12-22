@@ -98,7 +98,7 @@ export async function formatRange(input: Record<string, unknown>): Promise<unkno
   }
 
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, address);
+    const sheet = await resolveSheet(context, sheetName, address, optionalString(input, 'sheetId'));
     const range = sheet.getRange(stripSheet(address));
     const applied: string[] = [];
 

@@ -16,6 +16,9 @@ import {
   PARKED_DEVICE_CANCEL_REASON,
 } from '../services/unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
+import { deviceTenantAcceptsCommand } from '../services/tenantWorkEligibility';
+
+const TENANT_INACTIVE_FAILURE_CODE = 'tenant_inactive';
 
 const PAM_QUEUE_NAME = 'pam-actuation';
 
@@ -173,6 +176,18 @@ export async function processPamActuationEvent(input: PamActuationJobData): Prom
         await tx.execute(sql`
           UPDATE pam_actuations SET observed_state = 'failed',
             failure_code = ${PARKED_DEVICE_CANCEL_REASON}, updated_at = now()
+          WHERE id = ${actuation.id} AND generation = ${actuation.generation}
+        `);
+        return 'blocked';
+      }
+
+      // A device of a tenant that is not active receives removal and teardown
+      // only (an elevation cleanup still goes out; a new elevation does not).
+      // Fails terminally like the parked branch: no retry, no command row.
+      if (!(await deviceTenantAcceptsCommand({ deviceId: actuation.device_id, commandType: built.commandType }))) {
+        await tx.execute(sql`
+          UPDATE pam_actuations SET observed_state = 'failed',
+            failure_code = ${TENANT_INACTIVE_FAILURE_CODE}, updated_at = now()
           WHERE id = ${actuation.id} AND generation = ${actuation.generation}
         `);
         return 'blocked';

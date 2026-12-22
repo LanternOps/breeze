@@ -85,9 +85,12 @@ describe('shared connection controls', () => {
     await withTicketingControls('mapping', f.deps, controls, f.now());
     expect(f.adapter.createAlertTicket).toHaveBeenCalledTimes(1);
   });
-  it('cap Redis failure after claim stays safely retryable with no remote call', async () => {
+  it.each([
+    Object.assign(new Error('Redis lost'), { code: 'ECONNRESET' }),
+    new Error('Command timed out'),
+  ])('retains a retryable mapping when the shared cap returns %s', async failure => {
     const r = redisFake();
-    r.redis.eval.mockRejectedValueOnce(Object.assign(new Error('Redis lost'), { code: 'ECONNRESET' }));
+    r.redis.eval.mockRejectedValueOnce(failure);
     const f = harness();
     await withTicketingControls(
       'mapping',

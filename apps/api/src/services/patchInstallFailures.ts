@@ -8,6 +8,7 @@ import {
   patchJobResults,
   OUTSTANDING_DEVICE_PATCH_STATUSES,
 } from '../db/schema';
+import { INSTALL_COMMAND_LOOKBACK_DAYS, latestInstallAttemptFailedSql } from './patchInstallAttemptSql';
 
 /**
  * The deployment axis of a patch, as opposed to its approval axis (#4223).
@@ -66,7 +67,7 @@ type Scope = {
  * patch list; job attempts in `patch_job_results` are not bounded.
  */
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DEVICE_INSTALL_LOOKBACK_MS = 90 * DAY_MS;
+const DEVICE_INSTALL_LOOKBACK_MS = INSTALL_COMMAND_LOOKBACK_DAYS * DAY_MS;
 
 /**
  * The same lookback in days. `device_commands` retention (#4342 W1) never runs
@@ -112,30 +113,34 @@ export async function loadPatchInstallFailures(
  * The (device, patch) pairs, among `deviceIds`, whose patch is still outstanding
  * and whose LATEST install attempt failed (#7214). The /patches Compliance
  * view uses it to count failed installs as failed rather than as "pending
- * approval". Same "latest attempt wins" semantics as loadPatchInstallFailures.
+ * approval".
+ *
+ * One statement through `latestInstallAttemptFailedSql`, the rule the device
+ * list's `patch` projection also uses, so the two count the same failures.
+ * Unlike the overlays above, it counts only attempts of the device's current
+ * organization (a job of a previous organization, or a command whose
+ * submitting organization was erased, is not this one's history).
+ *
+ * Runs in the caller's request DB context: `device_patches`, `devices`,
+ * `patch_jobs` and `patch_job_results` are under row security, and the
+ * builder reads `device_commands` only correlated to a device read here.
  */
 export async function loadFailedInstallPairs(
   deviceIds: readonly string[],
 ): Promise<Array<{ deviceId: string; patchId: string }>> {
   if (deviceIds.length === 0) return [];
-  const rows = await db
-    .selectDistinct({ patchId: devicePatches.patchId })
+  return db
+    .select({ deviceId: devicePatches.deviceId, patchId: devicePatches.patchId })
     .from(devicePatches)
+    .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
     .where(
       and(
-        inArray(devicePatches.deviceId, [...deviceIds]),
+        // One jsonb bind regardless of list size (Postgres caps a statement at 65,535 binds).
+        sql`${devicePatches.deviceId} IN (SELECT jsonb_array_elements_text(${JSON.stringify(deviceIds)}::jsonb)::uuid)`,
         inArray(devicePatches.status, [...OUTSTANDING_DEVICE_PATCH_STATUSES]),
+        latestInstallAttemptFailedSql(sql`${devicePatches.deviceId}`, sql`${devicePatches.patchId}`, sql`${devices.orgId}`),
       ),
     );
-  const attempts = await loadLatestAttempts(
-    rows.map((r) => r.patchId),
-    { deviceIds },
-    { allJobAttempts: false },
-  );
-  const wanted = new Set(deviceIds);
-  return attempts
-    .filter((a) => a.outcome === 'failed' && wanted.has(a.deviceId))
-    .map((a) => ({ deviceId: a.deviceId, patchId: a.patchId }));
 }
 
 /**

@@ -31,7 +31,7 @@ export async function sortRange(input: Record<string, unknown>): Promise<unknown
     ascending: c.ascending !== false,
   }));
   return Excel.run(async (context) => {
-    const sheet = await resolveSheet(context, sheetName, address);
+    const sheet = await resolveSheet(context, sheetName, address, optionalString(input, 'sheetId'));
     const range = sheet.getRange(stripSheet(address));
     range.sort.apply(fields, /* matchCase */ false, hasHeaders);
     range.load('address');

@@ -11,9 +11,14 @@
  *
  *  1. Locks in the order every writer of these rows uses (switch.ts): the Job
  *     `FOR NO KEY UPDATE`, then the flow, then the ledger row; re-reads all three.
- *  2. The ledger becomes `reverted` with `revert_at = now()` (the immutability
+ *  2. Turning the Job on is judged like every other door that turns a Job on
+ *     (configPolicyCodeAuthoring.ts): a Job whose actions run a script or a
+ *     command needs the caller's `scripts:execute` and access to every script
+ *     named, one that installs software their `devices:execute` and MFA. Judged
+ *     on the actions read under the Job's lock, before anything is written.
+ *  3. The ledger becomes `reverted` with `revert_at = now()` (the immutability
  *     trigger admits only switched → reverted; switch_at stays).
- *  3. The Job is re-enabled exactly as the switch found it (only an enabled Job
+ *  4. The Job is re-enabled exactly as the switch found it (only an enabled Job
  *     switches): `enabled = true`,
  *     `retired_at` / `retired_reason` / `converted_to_flow_id` NULL. The Job
  *     could not be edited while switched, so its source is the converted one.
@@ -38,6 +43,13 @@ import { isInteractiveUserSession, type AuthContext } from '../../../middleware/
 import { requestLikeFromSnapshot, writeAuditEvent } from '../../auditEvents';
 import { canManagePartnerWidePolicies } from '../../partnerWideAccess';
 import { getUserPermissions } from '../../permissions';
+import {
+  assertAutomationScriptAuthority,
+  assertAutomationSoftwareDeployAuthority,
+  codeAuthorityFor,
+  ConfigPolicyCodeAuthoringError,
+  type ConfigPolicyCodeAuthoringCode,
+} from '../../configPolicyCodeAuthoring';
 import { captureException } from '../../sentry';
 import { hasSiteCeiling } from '../../siteCeilingAccess';
 import { ownerForFlowRow } from '../repository';
@@ -57,7 +69,9 @@ export type RevertConversionResult =
       ok: false;
       error: 'conversion_not_found' | 'interactive_session_required' | 'partner_wide_forbidden' | 'delegation_scope_restricted'
         | 'not_switched' | 'revert_closed';
-    };
+    }
+  /** The Job's actions run code the caller may not turn on (configPolicyCodeAuthoring.ts). */
+  | { ok: false; error: ConfigPolicyCodeAuthoringCode; message: string };
 
 type RevertRefusal = Extract<RevertConversionResult, { ok: false }>;
 
@@ -140,6 +154,20 @@ export async function revertConversion(auth: AuthContext, conversionId: string):
       const [ledger] = await db.select().from(flowAutomationConversions).where(byId).for('update').limit(1);
       if (!ledger) return refuse({ ok: false, error: 'conversion_not_found' });
       if (ledger.state !== 'switched') return refuse({ ok: false, error: 'not_switched' });
+
+      // Turning the Job on: the rule the automation routes and the AI enable
+      // apply, on the actions read under the Job's lock.
+      const authority = () => codeAuthorityFor(auth, perms);
+      const change = { actions: job.actions, turnsOffOnly: false };
+      try {
+        await assertAutomationSoftwareDeployAuthority(authority, change);
+        await assertAutomationScriptAuthority(db, authority, change);
+      } catch (error) {
+        if (error instanceof ConfigPolicyCodeAuthoringError) {
+          return refuse({ ok: false, error: error.code, message: error.body.error });
+        }
+        throw error;
+      }
 
       const revertedAt = new Date();
       const [reverted] = await db

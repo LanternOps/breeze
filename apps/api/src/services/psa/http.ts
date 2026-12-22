@@ -1,6 +1,7 @@
 import { isHosted } from '../../config/env';
 import { checkSsrfSafe, type SsrfMode } from '../ssrfGuard';
 import { safeFetch, SsrfBlockedError, type SafeFetchInit } from '../urlSafety';
+import { callerSafeOutboundError } from '../outboundFailureMessage';
 
 const DEFAULT_PSA_TIMEOUT_MS = 20_000;
 
@@ -45,6 +46,14 @@ export function validatePsaBaseUrl(rawUrl: string): string | null {
   return result.ok ? null : result.reason ?? 'URL is not safe';
 }
 
+function urlHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return '(unparsable URL)';
+  }
+}
+
 export async function psaFetch(input: string | URL, init: SafeFetchInit = {}): Promise<Response> {
   const rawUrl = String(input);
   const staticError = validatePsaBaseUrl(rawUrl);
@@ -52,12 +61,28 @@ export async function psaFetch(input: string | URL, init: SafeFetchInit = {}): P
     throw new SsrfBlockedError(`PSA URL rejected: ${staticError}`);
   }
 
-  return safeFetch(rawUrl, {
-    timeoutMs: DEFAULT_PSA_TIMEOUT_MS,
-    maxBytes: MAX_PSA_RESPONSE_BYTES,
-    // Self-hosters may legitimately reach RFC1918/ULA PSAs; metadata/loopback/
-    // link-local/CGNAT stay blocked even when this is true. Hosted SaaS: strict.
-    allowPrivateNetwork: psaAllowsPrivateNetwork(),
-    ...init,
-  });
+  try {
+    return await safeFetch(rawUrl, {
+      timeoutMs: DEFAULT_PSA_TIMEOUT_MS,
+      maxBytes: MAX_PSA_RESPONSE_BYTES,
+      // Self-hosters may legitimately reach RFC1918/ULA PSAs; metadata/loopback/
+      // link-local/CGNAT stay blocked even when this is true. Hosted SaaS: strict.
+      allowPrivateNetwork: psaAllowsPrivateNetwork(),
+      ...init,
+    });
+  } catch (error) {
+    if (error instanceof SsrfBlockedError) throw error;
+    // Adapters put a thrown error's message into results shown to the tenant,
+    // so the error leaving here carries caller-safe text. The original stays
+    // as `cause` for logging, and its errno `code` stays readable for callers
+    // that classify retries by it.
+    console.warn('[psa] outbound request failed', { host: urlHost(rawUrl), error });
+    const safe = callerSafeOutboundError(error);
+    if (safe !== error) {
+      const e = error as { code?: unknown; cause?: { code?: unknown } } | null;
+      const code = typeof e?.code === 'string' ? e.code : e?.cause?.code;
+      if (typeof code === 'string') Object.assign(safe, { code });
+    }
+    throw safe;
+  }
 }

@@ -176,6 +176,10 @@ describe('Xero invoice push and void — real Postgres (Xero W04)', () => {
       .mockResolvedValueOnce(json({ Invoices: [remote(invoiceId)] }));
     await pushInvoiceToAccounting(invoiceId, fx.partnerId, runner(fx));
     vi.restoreAllMocks();
+    // A void job follows a void in Breeze: the accounting void refuses otherwise.
+    await withSystemDbAccessContext(() => db.update(invoices)
+      .set({ status: 'void', voidedAt: new Date(), voidReason: 'duplicate' })
+      .where(eq(invoices.id, invoiceId)));
 
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ Invoices: [remote(invoiceId)] }))

@@ -6,6 +6,7 @@ import {
   formatEta,
   nextSpeedSample,
   stallState,
+  writerWaitRemainingMs,
 } from './backupJobProgress';
 
 const NOW = Date.parse('2026-11-05T12:00:00.000Z');
@@ -106,6 +107,22 @@ describe('deriveActivePhase', () => {
     expect(deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: null })).toBe('resuming');
   });
 
+  it('checking (#13805): a running job with nothing transferred but data checked', () => {
+    expect(
+      deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: 0, totalSize: 4000, verifiedSize: 1024 }),
+    ).toBe('checking');
+    // Continued from another job: no resume of its own, still checking.
+    expect(deriveActivePhase({ ...base, status: 'running', transferredSize: 0, totalSize: 4000, verifiedSize: 1024 })).toBe('checking');
+    // Once bytes move it is backing up, whatever was checked.
+    expect(
+      deriveActivePhase({ ...base, status: 'running', transferredSize: 10, totalSize: 4000, verifiedSize: 1024 }),
+    ).toBe('backing_up');
+    // Nothing checked yet: still resuming.
+    expect(
+      deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: 0, verifiedSize: 0 }),
+    ).toBe('resuming');
+  });
+
   it('a resumed run that has moved bytes is backing up again', () => {
     expect(
       deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), transferredSize: 10, totalSize: 4000 }),
@@ -122,6 +139,38 @@ describe('deriveActivePhase', () => {
   });
 });
 
+describe('writer wait (#12693)', () => {
+  const base = { lastKeepaliveAt: iso(1000), resumedAt: null, transferredSize: 0, totalSize: null };
+  const until = (msAhead: number) => new Date(NOW + msAhead).toISOString();
+
+  it('deriveActivePhase: a pending job keeps its queue phase even with a wait time', () => {
+    expect(deriveActivePhase({ ...base, status: 'pending', lastKeepaliveAt: null, writerWaitUntil: until(60_000) }, NOW)).toBe('waiting_for_device');
+  });
+
+  it('writerWaitRemainingMs: milliseconds left while a running job waits', () => {
+    expect(writerWaitRemainingMs({ status: 'running', writerWaitUntil: until(90_000) }, NOW)).toBe(90_000);
+  });
+
+  it('writerWaitRemainingMs: null when absent, past, unparsable or not running', () => {
+    expect(writerWaitRemainingMs({ status: 'running', writerWaitUntil: null }, NOW)).toBeNull();
+    expect(writerWaitRemainingMs({ status: 'running' }, NOW)).toBeNull();
+    expect(writerWaitRemainingMs({ status: 'running', writerWaitUntil: until(-1) }, NOW)).toBeNull();
+    expect(writerWaitRemainingMs({ status: 'running', writerWaitUntil: 'garbage' }, NOW)).toBeNull();
+    expect(writerWaitRemainingMs({ status: 'pending', writerWaitUntil: until(90_000) }, NOW)).toBeNull();
+  });
+
+  it('deriveActivePhase: waiting_for_previous_run wins over scanning and resuming while the wait is live', () => {
+    expect(deriveActivePhase({ ...base, status: 'running', writerWaitUntil: until(60_000) }, NOW)).toBe('waiting_for_previous_run');
+    expect(
+      deriveActivePhase({ ...base, status: 'running', resumedAt: iso(1000), writerWaitUntil: until(60_000) }, NOW),
+    ).toBe('waiting_for_previous_run');
+  });
+
+  it('deriveActivePhase: falls back once the wait has passed', () => {
+    expect(deriveActivePhase({ ...base, status: 'running', writerWaitUntil: until(-1000) }, NOW)).toBe('scanning');
+  });
+});
+
 describe('formatEta', () => {
   it('formatEta boundaries', () => {
     expect(formatEta(0)).toBe('<1m');
@@ -135,5 +184,28 @@ describe('formatEta', () => {
     expect(formatEta(86_400_000)).toBe('1d 0h');
     expect(formatEta(90_000_000)).toBe('1d 1h');
     expect(formatEta(2 * 86_400_000 + 4 * 3_600_000)).toBe('2d 4h');
+  });
+});
+
+describe('uploaded bytes are not processed bytes', () => {
+  it('measures speed from processed bytes so the estimate uses one unit', () => {
+    const prev = { bytes: 1_000_000, at: NOW - 10_000 };
+    const { bps, sample } = nextSpeedSample(prev, { transferredSize: 5_000, bytesProcessed: 3_000_000, startedAt: null }, NOW);
+    expect(bps).toBe(200_000);
+    expect(sample?.bytes).toBe(3_000_000);
+  });
+
+  it('falls back to transferred bytes for an agent that reports no processed bytes', () => {
+    const prev = { bytes: 1_000, at: NOW - 10_000 };
+    expect(nextSpeedSample(prev, { transferredSize: 21_000, startedAt: null }, NOW).bps).toBe(2_000);
+  });
+
+  it('does not keep saying resuming once a resumed run is working through reused files', () => {
+    const job = {
+      status: 'running', lastKeepaliveAt: null, resumedAt: '2026-11-05T11:59:00.000Z', transferredSize: 0,
+      bytesProcessed: 2_000, totalSize: 4_000, writerWaitUntil: null, writerPhase: null, verifiedSize: null,
+    } as unknown as Parameters<typeof deriveActivePhase>[0];
+    expect(deriveActivePhase(job, NOW)).toBe('backing_up');
+    expect(deriveActivePhase({ ...job, bytesProcessed: 0 }, NOW)).toBe('resuming');
   });
 });

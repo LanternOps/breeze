@@ -18,6 +18,7 @@ const { dbState, mocks } = vi.hoisted(() => ({
     getTicketTimeEntryDefaults: vi.fn(),
     loadCardsForOrg: vi.fn(),
     createActionIntent: vi.fn(),
+    expireTicketWorkCards: vi.fn(async () => [] as string[]),
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
     withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
   },
@@ -41,6 +42,9 @@ vi.mock('../db', () => ({
 }));
 vi.mock('./billingProfileService', () => ({ loadCardsForOrg: mocks.loadCardsForOrg }));
 vi.mock('./aiAgents/runService', () => ({ createAndEnqueueAgentRun: vi.fn() }));
+// The resolved handler also expires the ticket's pending diagnosis cards
+// (#12388); that write has its own unit and integration suites.
+vi.mock('./aiAgents/ticketWorkCards', () => ({ expireTicketWorkCards: mocks.expireTicketWorkCards }));
 vi.mock('./timeEntryService', () => ({
   getTicketTimeEntryDefaults: mocks.getTicketTimeEntryDefaults,
 }));
@@ -268,6 +272,7 @@ describe('proposeTimeEntryFromOutboxClaim (#4177) — the outbox claim is a poin
     } as BreezeEvent));
 
     expect(mocks.loadCardsForOrg).toHaveBeenCalledWith(ORG_ID, PARTNER_ID, 'USD');
+    expect(mocks.expireTicketWorkCards).toHaveBeenCalledWith({ orgId: ORG_ID, ticketId: TICKET_ID, cause: 'ticket_resolved' });
     expect(created).toHaveLength(1);
     expect(created[0]!.input.input).toMatchObject({ isBillable: false });
     const block = created[0]!.input.input as Record<string, unknown>;

@@ -4,13 +4,16 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ store: new Map<string, string>(), redisUp: true }));
+const h = vi.hoisted(() => {
+  const store = new Map<string, string>();
+  return { store, redisUp: true, get: vi.fn(async (key: string) => store.get(key) ?? null) };
+});
 
 vi.mock('../redis', () => ({
   getRedis: () => (h.redisUp
     ? {
       set: vi.fn(async (key: string, value: string) => { h.store.set(key, value); return 'OK'; }),
-      get: vi.fn(async (key: string) => h.store.get(key) ?? null),
+      get: h.get,
     }
     : null),
 }));
@@ -45,6 +48,14 @@ describe('instruction capture status', () => {
   it('an unknown or expired capture stays unknown', async () => {
     await finishInstructionCapture('c-9', 'failed');
     expect(await readInstructionCapture('c-9')).toBeNull();
+  });
+
+  it('reads an unavailable capture status as a miss', async ({ onTestFinished }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => { warn.mockRestore(); });
+    h.get.mockRejectedValueOnce(new Error('Command timed out'));
+    await expect(readInstructionCapture('c-1')).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[wisp] Instruction capture status lookup failed', 'Command timed out');
   });
 
   it('a malformed value reads as unknown', async () => {

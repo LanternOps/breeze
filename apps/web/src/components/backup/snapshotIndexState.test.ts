@@ -62,6 +62,8 @@ describe('indexNoticeKind', () => {
     ['integrity, attestation failed: no retry', unavailable('attestation_failed', true), { message: 'integrity', canRetry: false }],
     ['integrity, other bytes: no retry', unavailable('manifest_differs_from_attestation'), { message: 'integrity', canRetry: false }],
     ['device-local missing manifest: no retry', unavailable('manifest_missing', true, true), { message: 'deviceLocal', canRetry: false }],
+    ['device-local provider error: no retry (#13645)', unavailable('provider_error', true, true), { message: 'deviceLocal', canRetry: false }],
+    ['provider error on a readable destination keeps its retry', unavailable('provider_error', true, false), { message: 'unavailable', canRetry: true }],
     ['a retryable failure offers retry', unavailable('provider_error', true), { message: 'unavailable', canRetry: true }],
     ['an S3 missing manifest offers retry', unavailable('manifest_missing', true), { message: 'unavailable', canRetry: true }],
     ['a terminal failure offers no retry', unavailable('manifest_invalid'), { message: 'unavailable', canRetry: false }],

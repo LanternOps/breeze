@@ -10,6 +10,7 @@ import {
 import type { ActionPlanStep } from "@breeze/shared";
 import { cn, formatToolName, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
+import { approvalsPageHref, type ChatApprovalPolicyRefusal } from "@/lib/chatToolApproval";
 
 const AUTO_REJECT_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -28,12 +29,15 @@ interface AiPlanReviewCardProps {
   steps: ActionPlanStep[];
   onApprove: () => void;
   onReject: () => void;
+  /** The organization's approval policy refused the approve; finish it on the Approvals page. */
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 export default function AiPlanReviewCard({
   steps,
   onApprove,
   onReject,
+  policyRefusal,
 }: AiPlanReviewCardProps) {
   const { t } = useTranslation("ai");
   const [remainingMs, setRemainingMs] = useState(AUTO_REJECT_MS);
@@ -128,6 +132,23 @@ export default function AiPlanReviewCard({
           );
         })}
       </div>
+
+      {policyRefusal && (
+        <div
+          role="alert"
+          data-testid="ai-plan-policy-refused"
+          className="mt-3 rounded-md border border-amber-500/50 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <p>{t("aiPlanReviewCard.policyRefused")}</p>
+          <a
+            href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            data-testid="ai-plan-open-approvals"
+            className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
+          >
+            {t("aiApprovalDialog.openInApprovals")}
+          </a>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="mt-3 flex gap-2">

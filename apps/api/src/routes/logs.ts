@@ -29,6 +29,7 @@ import {
   correlationResultWithinCurrentDeviceCeiling,
   currentLogReadSiteCeiling,
   intersectLogReadSiteCeilings,
+  isLogReadAuthorityCurrent,
   LogReadAuthorityDeniedError,
   resolveCurrentLogReadDeviceIds,
   revalidateLogReadAuthority,
@@ -261,6 +262,16 @@ logsRoutes.get(
 
       if (job.data.authority?.requesterId !== auth.user.id || !auth.canAccessOrg(job.data.orgId)) {
         return c.json({ error: 'Detection job not found' }, 404);
+      }
+      // A job queued under an envelope this server cannot verify (the format
+      // issued before keyed fingerprints, or a key since removed from the
+      // keyring) cannot be read back: tell its requester to run it again.
+      // Nothing of the job is returned.
+      if (!isLogReadAuthorityCurrent(job.data.authority)) {
+        return c.json({
+          error: 'This detection job has expired. Run the detection again.',
+          code: 'detection_job_expired',
+        }, 410);
       }
       const live = await revalidateLogReadAuthority(job.data.authority);
       const requestSiteIds = currentLogReadSiteCeiling(auth, job.data.orgId);

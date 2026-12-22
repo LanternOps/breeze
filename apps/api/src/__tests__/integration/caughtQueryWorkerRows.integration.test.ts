@@ -60,6 +60,18 @@ vi.mock('../../services/c2cM365', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/ticketMailbox/microsoftIdentity', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/ticketMailbox/microsoftIdentity')>();
+  // The code exchange and the ID token check are Microsoft's; the token names the consented tenant
+  // and a signer holding Global Administrator there (the callback links only a directory admin's sign-in).
+  return {
+    ...actual,
+    exchangeMicrosoftAuthorizationCode: async () => ({ idToken: 'id-token', accessToken: null }),
+    verifyMicrosoftAdminIdToken: async (_idToken: string, expected: { tenantHint: string }) =>
+      ({ tid: expected.tenantHint, oid: 'rows-admin-oid', wids: [actual.GLOBAL_ADMIN_ROLE_ID] }) as never,
+  };
+});
+
 vi.mock('../../services/email', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/email')>();
   // The SMTP round trip is the stub; templates are real.
@@ -78,7 +90,7 @@ import { db } from '../../db';
 import { executeBuiltInPlaybookForRun } from '../../services/aiAgents/playbookActExecutor';
 import { handleTicketCreatedEvent } from '../../services/aiAgents/ticketHelpdeskSubscriber';
 import { applySyncData } from '../../services/unifi/unifiSyncService';
-import { createSite, createUser } from './db-utils';
+import { assignUserToPartner, createRole, createSite, createUser, grantRolePermissions } from './db-utils';
 import { deliverRunEvent, watchRunForSession } from '../../services/workspace/chatRunBridge';
 import { streamingSessionManager } from '../../services/streamingSessionManager';
 import {
@@ -125,6 +137,15 @@ afterEach(async () => {
   stubPurge.fail = false;
   generatorFault.fail = false;
   await clearStatementFaults();
+});
+
+// Cloud Backup is a hidden feature (feature maturity registry); the consent-callback case
+// previews it so it keeps testing the failed insert.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'c2c_backup');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('read-only gates and lookups degrade inside a held system context', () => {
@@ -309,6 +330,10 @@ describe('quoteOutcomeNotify.notifyQuoteOutcome: a failed draft-contract count s
   runDb('the accept email goes to the quote creator', async () => {
     const t = await tenant();
     const creator = await createUser({ partnerId: t.partnerId, orgId: t.orgId, email: `creator-${randomUUID()}@example.test` });
+    // The creator is mailed only while they can still open the quote: partner staff who can read quotes.
+    const role = await createRole({ scope: 'partner', partnerId: t.partnerId });
+    await grantRolePermissions(role.id, [{ resource: 'quotes', action: 'read' }]);
+    await assignUserToPartner(creator.id, t.partnerId, role.id, 'all');
     const [quote] = await getTestDb().insert(quotes).values({
       partnerId: t.partnerId, orgId: t.orgId, siteId: t.siteId, title: 'Rows quote', status: 'sent', currencyCode: 'USD',
       quoteNumber: `Q-${randomUUID().slice(0, 8)}`, sentAt: new Date(), createdBy: creator.id,
@@ -334,14 +359,16 @@ describe('routes/c2c/m365Auth consent callback: a failed connection insert answe
     process.env.C2C_M365_CLIENT_ID = '77777777-7777-4777-8777-777777777777';
     process.env.C2C_M365_CLIENT_SECRET = 'rows-platform-secret';
     const state = randomUUID().replace(/-/g, '');
+    const tenantGuid = '88888888-8888-4888-8888-888888888888';
+    // The connection is written on the sign-in leg, once Microsoft's signed ID token confirms the consented tenant.
     await getTestDb().insert(c2cConsentSessions).values({
-      orgId: t.orgId, state, provider: 'microsoft_365', displayName: 'Rows', expiresAt: new Date(Date.now() + 600_000),
+      orgId: t.orgId, state, provider: 'microsoft_365_identity', displayName: 'Rows', expiresAt: new Date(Date.now() + 600_000),
     });
-    const cookie = createHmac('sha256', 'rows-platform-secret').update(`c2c-m365-consent:${state}`).digest('hex');
+    const signature = createHmac('sha256', 'rows-platform-secret').update(`c2c-m365-identity:${state}:${tenantGuid}`).digest('hex');
+    const cookie = `identity.${tenantGuid}.${signature}`;
     await failWritesOn('c2c_connections', { ops: 'INSERT' });
     const logged = errorLog();
-    const tenantGuid = '88888888-8888-4888-8888-888888888888';
-    const res = await m365CallbackRoute.request(`/c2c/m365/callback?state=${state}&tenant=${tenantGuid}&admin_consent=True`, {
+    const res = await m365CallbackRoute.request(`/c2c/m365/callback?state=${state}&code=rows-code`, {
       headers: { cookie: `breeze_c2c_m365_consent=${encodeURIComponent(cookie)}` },
     });
     expectLogged(logged, '[c2c/m365/callback] Consent callback failed');
@@ -488,6 +515,10 @@ describe('unifiSyncService.applySyncData: one site failing keeps the other site'
         [failing!.id, { mappingId: failing!.id, devices: [deviceFor(1)] }],
         [healthy!.id, { mappingId: healthy!.id, devices: [deviceFor(2)] }],
       ]),
+      keyResults: [],
+      uncertainHostIds: new Set<string>(),
+      protectedDeviceIds: new Set<string>(),
+      allKeysSucceeded: true,
     };
     await failWritesOn('unifi_devices', { ops: 'INSERT', when: `NEW.mapping_id = '${failing!.id}'` });
     const result = await inHeldSystemContext(t, () => applySyncData(db as never, { id: integration!.id, partnerId: t.partnerId }, 'manual', mappings, collected as never));

@@ -5,6 +5,7 @@
 // pass in drExecutionService); every function here takes an already-authorized
 // `orgId` and scopes every read and write by it. See
 // docs/superpowers/plans/backup/2026-09-18-bare-metal-w05-restore-as-vm-dr-plans.md Task 4.
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { and, eq, notInArray } from 'drizzle-orm';
 import { db } from '../db';
 import {
@@ -44,6 +45,7 @@ export type DrDb = typeof db | DbTransaction;
 export type BareMetalRecoverySource = 'route' | 'dr' | 'vm_restore';
 
 export type BareMetalRecoveryErrorCode =
+  | 'checkpoint_selective_only'
   | 'snapshot_not_found'
   | 'snapshot_not_bare_metal_restorable'
   | 'snapshot_storage_identity_unknown'
@@ -257,6 +259,7 @@ export async function createBareMetalRecovery(input: {
     .select({
       id: backupSnapshots.id,
       deviceId: backupSnapshots.deviceId,
+      coverageKind: backupSnapshots.coverageKind,
       bareMetalRestorable: backupSnapshots.bareMetalRestorable,
       bareMetalReasons: backupSnapshots.bareMetalReasons,
       referencedFiles: backupJobs.referencedFiles,
@@ -269,6 +272,10 @@ export async function createBareMetalRecovery(input: {
     .limit(1);
   if (!snapshot) {
     throw new BareMetalRecoveryError('snapshot_not_found', 404);
+  }
+  if (snapshot.coverageKind === 'seed_checkpoint') {
+    const refusal = checkpointRestoreRefusal(snapshot, 'full');
+    throw new BareMetalRecoveryError(refusal.code, 409, { reasons: [refusal.error] });
   }
   if (snapshot.bareMetalRestorable !== true) {
     throw new BareMetalRecoveryError('snapshot_not_bare_metal_restorable', 409, {

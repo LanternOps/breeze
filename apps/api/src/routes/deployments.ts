@@ -2,6 +2,7 @@ import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
+import { withFilterBounds } from '@breeze/shared';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { deployments, deploymentDevices, devices } from '../db/schema';
@@ -16,7 +17,17 @@ import {
 } from '../services/deploymentEngine';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
-import { createDraftDeployment } from '../services/deploymentWrites';
+import {
+  assertOwnTargetDevices,
+  BrokenTargetGroupsError,
+  checkedTargetConfig,
+  checkTargetGroups,
+  createDraftDeployment,
+  ForeignTargetDeviceIdsError,
+  foreignTargetDeviceRefusal,
+  InvalidTargetFilterError,
+  MAX_TARGET_DEVICE_IDS
+} from '../services/deploymentWrites';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 export const deploymentRoutes = new Hono();
@@ -88,9 +99,12 @@ const rolloutConfigSchema = z.object({
 
 const targetConfigSchema = z.object({
   type: z.enum(['devices', 'groups', 'filter', 'all']),
-  deviceIds: z.array(z.string().guid()).optional(),
+  // Bounded because the list feeds an `inArray` when the draft is created or
+  // updated, and an unbounded array would build an unbounded SQL statement.
+  deviceIds: z.array(z.string().guid()).max(MAX_TARGET_DEVICE_IDS).optional(),
   groupIds: z.array(z.string().guid()).optional(),
-  filter: z.any().optional()
+  // Within the filter limits (MAX_FILTER_CONDITIONS, MAX_FILTER_DEPTH).
+  filter: withFilterBounds(z.any()).optional()
 });
 
 const scheduleSchema = z.object({
@@ -392,18 +406,40 @@ deploymentRoutes.post(
       return c.json({ error: 'orgId is required' }, 400);
     }
 
-    const deployment = await createDraftDeployment(auth, {
-      orgId: orgId!,
-      name: payload.name,
-      type: payload.type,
-      payload: payload.payload,
-      targetType: payload.targetType,
-      targetConfig: payload.targetConfig,
-      schedule: payload.schedule ?? null,
-      rolloutConfig: payload.rolloutConfig,
-      createdBy: auth.user.id
-    });
+    // The target-ownership check lives in the shared writer
+    // (services/deploymentWrites.ts), so POST, PUT and the AI tool all agree:
+    // a foreign or non-existent device id is refused before the draft is
+    // persisted. It surfaces here as a 400 with a code, matching the
+    // partner-group refusal above — nothing about the caller's entitlements
+    // is in question, only the ids they listed.
+    let created: Awaited<ReturnType<typeof createDraftDeployment>>;
+    try {
+      created = await createDraftDeployment(auth, {
+        orgId: orgId!,
+        name: payload.name,
+        type: payload.type,
+        payload: payload.payload,
+        targetType: payload.targetType,
+        targetConfig: payload.targetConfig,
+        schedule: payload.schedule ?? null,
+        rolloutConfig: payload.rolloutConfig,
+        createdBy: auth.user.id
+      });
+    } catch (err) {
+      if (err instanceof ForeignTargetDeviceIdsError) {
+        return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+      }
+      if (err instanceof InvalidTargetFilterError) {
+        return c.json(err.body, 400);
+      }
+      // A target group whose definition is broken never selects a device.
+      if (err instanceof BrokenTargetGroupsError) {
+        return c.json(err.body, 400);
+      }
+      throw err;
+    }
 
+    const { deployment, warnings } = created;
     if (!deployment) {
       return c.json({ error: 'Failed to create deployment' }, 500);
     }
@@ -420,7 +456,7 @@ deploymentRoutes.post(
       }
     });
 
-    return c.json({ data: mapDeploymentRow(deployment) }, 201);
+    return c.json({ data: mapDeploymentRow(deployment), ...(warnings.length > 0 ? { warnings } : {}) }, 201);
   }
 );
 
@@ -494,17 +530,48 @@ deploymentRoutes.put(
       return c.json({ error: 'Only deployments in draft status can be updated' }, 400);
     }
 
+    // A filter target is checked as sent and stored in the form the check
+    // returns; one sent back unchanged against the stored target is stored as
+    // sent (#14387).
+    let targetConfig = payload.targetConfig;
+    try {
+      targetConfig = checkedTargetConfig(targetConfig, { stored: deployment.targetConfig });
+    } catch (err) {
+      if (err instanceof InvalidTargetFilterError) return c.json(err.body, 400);
+      throw err;
+    }
+
     const updates: Record<string, unknown> = {};
     if (payload.name !== undefined) updates.name = payload.name;
     if (payload.type !== undefined) updates.type = payload.type;
     if (payload.payload !== undefined) updates.payload = payload.payload;
     if (payload.targetType !== undefined) updates.targetType = payload.targetType;
-    if (payload.targetConfig !== undefined) updates.targetConfig = payload.targetConfig;
+    if (targetConfig !== undefined) updates.targetConfig = targetConfig;
     if (payload.schedule !== undefined) updates.schedule = payload.schedule;
     if (payload.rolloutConfig !== undefined) updates.rolloutConfig = payload.rolloutConfig;
 
     if (Object.keys(updates).length === 0) {
       return c.json({ data: mapDeploymentRow(deployment) });
+    }
+
+    // PUT replaces `targetConfig` wholesale, so the same ownership check as
+    // create applies — the shared writer already covers `POST /deployments`
+    // and the AI tool; this is the third write path. The org the ids must
+    // belong to is the deployment's, not the caller's choice.
+    let warnings: string[] = [];
+    if (targetConfig !== undefined) {
+      try {
+        await assertOwnTargetDevices(deployment.orgId, targetConfig);
+        warnings = await checkTargetGroups(deployment.orgId, targetConfig, auth);
+      } catch (err) {
+        if (err instanceof ForeignTargetDeviceIdsError) {
+          return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+        }
+        if (err instanceof BrokenTargetGroupsError) {
+          return c.json(err.body, 400);
+        }
+        throw err;
+      }
     }
 
     const [updated] = await db
@@ -528,7 +595,7 @@ deploymentRoutes.put(
       }
     });
 
-    return c.json({ data: mapDeploymentRow(updated) });
+    return c.json({ data: mapDeploymentRow(updated), ...(warnings.length > 0 ? { warnings } : {}) });
   }
 );
 

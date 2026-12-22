@@ -69,6 +69,7 @@ import {
 import {
   buildPortalUrl,
   checkRateLimit,
+  capabilityRequestMeta,
   getClientIp,
   getCookieValue,
   sweepPortalState,
@@ -214,7 +215,7 @@ export async function startSignIn(
 
   let purpose: PortalOidcPurpose;
   if (body.purpose === 'invite') {
-    const peeked = await peekPortalCapabilityToken('invite', body.inviteToken);
+    const peeked = await peekPortalCapabilityToken('invite', body.inviteToken, capabilityRequestMeta(c));
     const check = peeked ? await validatePortalCapability('invite', peeked, { requirePasswordMethod: false }) : null;
     if (!check?.ok) return c.json({ error: INVALID_INVITE }, 400);
     if (opts.inviteAllowed && !(await opts.inviteAllowed(check.user))) return c.json({ error: INVALID_INVITE }, 400);

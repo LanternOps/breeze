@@ -67,7 +67,14 @@ export function serviceObservationKey(name: string): string {
   return `service:${name.toLowerCase()}`;
 }
 
-type ServiceRule = { name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string };
+type ServiceRule = {
+  name: string;
+  catalogId?: string;
+  vendor?: string;
+  minVersion?: string;
+  maxVersion?: string;
+  permittedOnly?: boolean;
+};
 
 /**
  * The `service_running` names a catalog version declares for a device OS.
@@ -140,6 +147,8 @@ export function applyServiceRules(input: {
 
   for (const rule of input.rules) {
     if (!rule.catalogId) continue;
+    // #7947: a permitted title is not required, so its service is not either.
+    if (rule.permittedOnly === true) continue;
     const names = input.serviceNamesByCatalogId.get(rule.catalogId) ?? [];
     if (names.length === 0) continue;
 

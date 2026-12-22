@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 
 let canManageBilling = true;
@@ -9,7 +9,15 @@ vi.mock('../../lib/permissions', () => ({
 }));
 beforeEach(() => { canManageBilling = true; canWriteTime = true; });
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const authToken = vi.hoisted(() => ({ value: null as string | null }));
+const tokenFor = (scope: string) => `h.${btoa(JSON.stringify({ scope }))}.s`;
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  useAuthStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ tokens: authToken.value ? { accessToken: authToken.value } : null }),
+    { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
+  ),
+}));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -875,5 +883,51 @@ describe('read-only (merged tombstone)', () => {
     rerender(<TicketTimeBilling ticketId="tk-1" readOnly />);
     await waitFor(() => expect(screen.queryByTestId('ticket-billing-delete-confirm')).toBeNull());
     expect(fetchWithAuth.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
+  });
+});
+
+// A role that reads tickets but not time entries gets 403 from both time
+// routes: the panel says so instead of rendering an unexplained empty block.
+describe('caller without time-entry read', () => {
+  const forbidden = { ok: false, status: 403, json: async () => ({ error: 'Permission denied' }) } as Response;
+
+  it('shows a no-access note, no totals or entries, and no error toast', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/tickets/tk-1/billing-summary') || url.startsWith('/tickets/tk-1/time-entries')) return forbidden;
+      return route(url);
+    });
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect((await screen.findByTestId('ticket-billing-no-access')).textContent).toBe("You don't have permission to view time entries on this ticket.");
+    expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
+    expect(screen.queryByTestId('ticket-billing-entries')).toBeNull();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('shows no note for a caller who can read time', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-time-total');
+    expect(screen.queryByTestId('ticket-billing-no-access')).toBeNull();
+  });
+});
+
+describe('TicketTimeBilling scope gating (#13578)', () => {
+  afterEach(() => { authToken.value = null; });
+
+  it('organization scope: requests nothing and renders nothing', async () => {
+    authToken.value = tokenFor('organization');
+    const { container } = render(<TicketTimeBilling ticketId="tk-1" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ticket-time-billing"]')).toBeNull();
+  });
+
+  it('partner scope: still requests billing summary and time entries', async () => {
+    authToken.value = tokenFor('partner');
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await waitFor(() => {
+      const urls = fetchWithAuth.mock.calls.map((c) => String(c[0]));
+      expect(urls).toContain('/tickets/tk-1/billing-summary');
+      expect(urls.some((u) => u.startsWith('/tickets/tk-1/time-entries'))).toBe(true);
+    });
   });
 });

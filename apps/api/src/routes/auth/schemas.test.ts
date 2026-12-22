@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource } from './schemas';
+import { mfaVerifySchema, mfaStepUpSchema, unattestedRestoreStepUpResource, callerVerificationAdministrativeStepUpResource, forceRebootStepUpResource, deviceReattachStepUpResource, recoveryKeyRevealStepUpResource, recoveryCredentialMintStepUpResource } from './schemas';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 
 // SR2-09: mfaVerifySchema must accept a 6-digit TOTP/SMS code OR the
@@ -102,6 +102,40 @@ describe('mfaStepUpSchema operation field', () => {
       code: '123456',
       operation: 'delete_passkey',
       passkeyId: 'not-a-uuid',
+    })).toThrow();
+  });
+
+  // #12956 W02 (R9): acknowledging Wisp failures needs a proven second factor
+  // bound to the exact attempts shown, so it is client-requestable with a
+  // resource binding (the strict schema is tested in mfaStepUpGrant.test.ts).
+  it('accepts wisp_acknowledge_failures with its attempts resource', () => {
+    const resource = {
+      orgId: '00000000-0000-4000-8000-000000000041',
+      opKey: 'manage_services:restart',
+      attempts: [{ intentId: '00000000-0000-4000-8000-000000000042', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+      reason: 'Restarted it by hand',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures', resource });
+    expect(parsed.operation).toBe('wisp_acknowledge_failures');
+    expect(parsed.resource).toEqual(resource);
+    const operation: StepUpOperation = 'wisp_acknowledge_failures';
+    expect(operation).toBe('wisp_acknowledge_failures');
+  });
+
+  // #12956 W03b (B22): a policy-authorised attempt that could not be
+  // confirmed is acknowledged through the same step-up with kind `unconfirmed`.
+  it('accepts an unconfirmed attempt in the wisp_acknowledge_failures resource, and no other kind', () => {
+    const resource = {
+      orgId: '00000000-0000-4000-8000-000000000041',
+      opKey: 'manage_services:restart',
+      attempts: [{ intentId: '00000000-0000-4000-8000-000000000043', kind: 'unconfirmed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+      reason: 'Checked the device by hand',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures', resource });
+    expect(parsed.resource).toEqual(resource);
+    expect(() => mfaStepUpSchema.parse({
+      method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures',
+      resource: { ...resource, attempts: [{ ...resource.attempts[0], kind: 'withdrawn' }] },
     })).toThrow();
   });
 
@@ -336,5 +370,38 @@ describe('caller verification administrative step-up', () => {
   });
   it('trims the reason before measuring it', () => {
     expect(callerVerificationAdministrativeStepUpResource.safeParse({ ...resource, reason: `   ${'a'.repeat(10)}   ` }).success).toBe(false);
+  });
+});
+
+describe('recovery secret step-ups', () => {
+  const reveal = { deviceId: '00000000-0000-4000-8000-000000000070', keyId: '00000000-0000-4000-8000-000000000071' };
+  const mints = [
+    { kind: 'bmr_token', snapshotId: '00000000-0000-4000-8000-000000000072' },
+    { kind: 'bmr_recovery', snapshotId: '00000000-0000-4000-8000-000000000072' },
+    { kind: 'bmr_recovery_code', recoveryId: '00000000-0000-4000-8000-000000000073' },
+  ] as const;
+
+  it('accepts recovery_key_reveal with its { deviceId, keyId } binding, unchanged', () => {
+    const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'recovery_key_reveal', resource: reveal });
+    expect(parsed.operation).toBe('recovery_key_reveal');
+    expect(parsed.resource).toEqual(reveal);
+  });
+
+  it.each(mints)('accepts recovery_credential_mint with a %o binding, unchanged', (resource) => {
+    const parsed = mfaStepUpSchema.parse({ method: 'sms', code: '123456', operation: 'recovery_credential_mint', resource });
+    expect(parsed.operation).toBe('recovery_credential_mint');
+    expect(parsed.resource).toEqual(resource);
+  });
+
+  it('rejects a reveal binding with an extra key or a non-uuid id', () => {
+    expect(recoveryKeyRevealStepUpResource.safeParse(reveal).success).toBe(true);
+    expect(recoveryKeyRevealStepUpResource.safeParse({ ...reveal, extra: 1 }).success).toBe(false);
+    expect(recoveryKeyRevealStepUpResource.safeParse({ ...reveal, keyId: 'nope' }).success).toBe(false);
+  });
+
+  it('rejects a mint binding with an unknown kind, a mismatched target or an extra key', () => {
+    expect(recoveryCredentialMintStepUpResource.safeParse({ kind: 'bmr_media', snapshotId: mints[0].snapshotId }).success).toBe(false);
+    expect(recoveryCredentialMintStepUpResource.safeParse({ kind: 'bmr_token', recoveryId: mints[2].recoveryId }).success).toBe(false);
+    expect(recoveryCredentialMintStepUpResource.safeParse({ ...mints[0], extra: 1 }).success).toBe(false);
   });
 });

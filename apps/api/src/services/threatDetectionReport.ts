@@ -74,6 +74,7 @@ import {
 } from './reportGenerationService';
 import type { OrgReportGenerationAuthority } from './siteScope';
 import { resolveAdHocEvidenceWindow } from './reportDateRange';
+import { activeAgentIntegrationIdsForOrg, agentOfActiveIntegration } from './securityIntegrationDisconnect';
 
 /** A sync older than this makes the source `stale`: the artifact still prints
  *  what it holds, but says plainly that anything after the last sync is not in
@@ -245,7 +246,8 @@ async function loadEdrCoverage(orgId: string, filter: SiteFilter): Promise<EdrCo
  * Each query joins `devices` and pushes the managed-fleet conditions and its
  * OWN site predicates, like every other branch here. An s1 row the console no
  * longer returns has its `device_id` nulled by the sync, so the INNER JOIN
- * drops it.
+ * drops it. An s1 row of a disconnected integration is not an agent the
+ * device carries today (#12726).
  */
 async function otherDetectionAgentDeviceIds(
   orgId: string,
@@ -254,11 +256,17 @@ async function otherDetectionAgentDeviceIds(
 ): Promise<{ sentinelone: string[]; edr: string[] }> {
   const ids = (rows: Array<{ deviceId: string | null }>) =>
     rows.map((r) => r.deviceId).filter((id): id is string => typeof id === 'string');
+  const activeS1 = (await activeAgentIntegrationIdsForOrg(orgId, ['sentinelone'])).sentinelone;
   const s1Rows = await db
     .select({ deviceId: s1Agents.deviceId })
     .from(s1Agents)
     .innerJoin(devices, eq(s1Agents.deviceId, devices.id))
-    .where(and(eq(s1Agents.orgId, orgId), ...managedDeviceConditions(orgId), ...sitePredicates(filter)));
+    .where(and(
+      eq(s1Agents.orgId, orgId),
+      agentOfActiveIntegration(s1Agents.integrationId, activeS1),
+      ...managedDeviceConditions(orgId),
+      ...sitePredicates(filter),
+    ));
   const edrRows = includeEdr
     ? await db
       .select({ deviceId: edrEndpoints.breezeDeviceId })
@@ -337,6 +345,16 @@ function withEdr<T extends ThreatDetectionSummary>(summary: T, edr: EdrCoverage 
     edrDetections: edr.edrDetections,
   };
 }
+
+/**
+ * An incident keeps the device id it was reported against. The device is
+ * joined only while it is still in the incident's organization: after a move
+ * the stored id would otherwise pick up another organization's device.
+ */
+const incidentDeviceJoin = and(
+  eq(huntressIncidents.deviceId, devices.id),
+  eq(devices.orgId, huntressIncidents.orgId),
+)!;
 
 type WindowIncident = {
   id: string;
@@ -536,7 +554,9 @@ export async function generateThreatDetectionReport(
   // Its OWN site predicates, joined through devices. A Huntress agent with no
   // matched Breeze device cannot be site-scoped, so under a restricted
   // authority it is not counted — the same unattributable rule as incidents.
-  const agentConditions = [eq(huntressAgents.orgId, orgId)];
+  // Huntress: only the connected integration's agents (#12726). Rows left by
+  // an older, disconnected integration are not current coverage.
+  const agentConditions = [eq(huntressAgents.orgId, orgId), eq(huntressAgents.integrationId, integration.id)];
   // A retired (decommissioned) Breeze device is not part of the managed fleet;
   // an agent with no matched Breeze device stays countable (unattributable).
   agentConditions.push(or(isNull(devices.id), ne(devices.status, 'decommissioned'))!);
@@ -583,7 +603,7 @@ export async function generateThreatDetectionReport(
       resolvedAt: huntressIncidents.resolvedAt,
     })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...windowConditions))) as WindowIncident[];
 
   // Every row that survived the query above is attributable by construction:
@@ -596,8 +616,9 @@ export async function generateThreatDetectionReport(
   // `windowRows`: the rows it is meant to count were removed by the database
   // before any of this ran, so filtering the result set would report 0 forever
   // and the disclosure sentence would never print — the silent drop this field
-  // exists to prevent. Count them with their own query that does not join
-  // devices at all.
+  // exists to prevent. Count them with their own query, which carries no site
+  // predicate: an incident with no device, or whose device has since left this
+  // organization, is counted here.
   //
   // It applies whenever site predicates are in play, not only under a
   // restricted authority: an unrestricted run that narrowed by `cfg.sites`
@@ -609,11 +630,13 @@ export async function generateThreatDetectionReport(
     const [unattributableRow] = await db
       .select({ total: count() })
       .from(huntressIncidents)
+      .leftJoin(devices, incidentDeviceJoin)
       .where(and(
         eq(huntressIncidents.orgId, orgId),
         gte(huntressIncidents.reportedAt, window.start),
         lte(huntressIncidents.reportedAt, window.end),
-        isNull(huntressIncidents.deviceId),
+        // No device, or a device that has since left this organization.
+        isNull(devices.id),
       ));
     unattributableExcluded = Number(unattributableRow?.total ?? 0);
   }
@@ -634,7 +657,7 @@ export async function generateThreatDetectionReport(
   const detailRows = (await db
     .select({
       id: huntressIncidents.id,
-      deviceId: huntressIncidents.deviceId,
+      deviceId: devices.id,
       hostname: devices.hostname,
       severity: huntressIncidents.severity,
       category: huntressIncidents.category,
@@ -646,7 +669,7 @@ export async function generateThreatDetectionReport(
       recommendation: huntressIncidents.recommendation,
     })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...detailConditions))
     .orderBy(desc(huntressIncidents.reportedAt))
     .limit(cfg.topIncidents)) as DetailIncident[];
@@ -674,7 +697,7 @@ export async function generateThreatDetectionReport(
     const carried = (await db
       .select({
         id: huntressIncidents.id,
-        deviceId: huntressIncidents.deviceId,
+        deviceId: devices.id,
         hostname: devices.hostname,
         severity: huntressIncidents.severity,
         category: huntressIncidents.category,
@@ -685,7 +708,7 @@ export async function generateThreatDetectionReport(
         recommendation: huntressIncidents.recommendation,
       })
       .from(huntressIncidents)
-      .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+      .leftJoin(devices, incidentDeviceJoin)
       .where(and(...carriedConditions))
       .orderBy(desc(huntressIncidents.reportedAt))
       .limit(cfg.topIncidents)) as DetailIncident[];
@@ -700,7 +723,7 @@ export async function generateThreatDetectionReport(
   const [earliestRow] = await db
     .select({ earliest: min(huntressIncidents.reportedAt) })
     .from(huntressIncidents)
-    .leftJoin(devices, eq(huntressIncidents.deviceId, devices.id))
+    .leftJoin(devices, incidentDeviceJoin)
     .where(and(...earliestConditions));
 
   // `MIN(reported_at)` is the earliest thing we HOLD — but an org with no

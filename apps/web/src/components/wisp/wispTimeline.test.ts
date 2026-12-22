@@ -62,7 +62,7 @@ describe('fetchWispTimeline', () => {
     const good = msg('m-1', '2026-10-26T08:00:00.000Z');
     fetchMock.mockResolvedValue(ok({
       data: {
-        items: [good, { source: 'post', id: 'p-x', kind: 'mystery', title: 't', createdAt: '2026-10-26T08:00:00.000Z' }, { source: 'other', id: 'z' }],
+        items: [good, { source: 'post', id: 'p-x', kind: 'nudge', createdAt: '2026-10-26T08:00:00.000Z' }, { source: 'other', id: 'z' }],
         nextCursor: null,
       },
     }));

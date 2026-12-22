@@ -10,10 +10,35 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
 import { endReasonLabelKey } from './sessionEndReason';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
 type SessionHistoryPageProps = {
   limit?: number;
 };
+
+/** The recording link, shown only while the server previews session_recording. `href` is already sanitised. */
+function RecordingSection({ href }: { href: string }) {
+  const { t } = useTranslation('remote');
+  return (
+    <FeatureGate feature="session_recording">
+      <div>
+        <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+          {t('sessionHistoryPage.sections.recording')}{' '}
+          <MaturityBadge feature="session_recording" />
+        </h4>
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('sessionHistoryPage.viewRecording')}
+        </a>
+      </div>
+    </FeatureGate>
+  );
+}
 
 export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
   const { t } = useTranslation('remote');
@@ -255,22 +280,8 @@ export default function SessionHistoryPage({ limit }: SessionHistoryPageProps) {
                 </dl>
               </div>
 
-              {/* Recording */}
-              {safeRecordingUrl && (
-                <div>
-                  <h4 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                    {t('sessionHistoryPage.sections.recording')}
-                  </h4>
-                  <a
-                    href={safeRecordingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                  >
-                    {t('sessionHistoryPage.viewRecording')}
-                  </a>
-                </div>
-              )}
+              {/* Recording: a hidden feature (session_recording) */}
+              {safeRecordingUrl && <RecordingSection href={safeRecordingUrl} />}
             </div>
 
             <div className="flex justify-end gap-3 border-t p-4">

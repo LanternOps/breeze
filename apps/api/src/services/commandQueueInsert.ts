@@ -1,6 +1,8 @@
 import { deviceCommands } from '../db/schema';
 import { aiOriginColumns } from './aiOriginColumns';
 import { assertCommandDeliverable } from './unassignedPool/deliveryEligibility';
+import { assertNoRestartSuspendKey } from './restartSuspendFence';
+import { assertDeviceTenantAcceptsCommand } from './tenantWorkEligibility';
 import type { AiOriginRef } from '@breeze/shared';
 // TYPE-ONLY, and load-bearing that it stays that way: `commandQueue.ts` is the
 // heavy command-queue hub (and re-exports this module), and a RUNTIME edge from
@@ -8,6 +10,7 @@ import type { AiOriginRef } from '@breeze/shared';
 // exists to avoid. Type imports are erased, so this is inert at runtime — see the header
 // below and `workerEntrypointClosure.contract.test.ts`.
 import type { CommandPayload, CommandQueueTx, CommandType, QueuedCommand } from './commandQueue';
+import { assertNotProtectedSoftwareUninstall } from './softwareProtectedTitles';
 
 /**
  * Persist a command inside a caller-owned transaction, with no dispatch side
@@ -63,9 +66,14 @@ export async function insertQueuedCommandInTransaction(
     submittedOrgId?: string;
   },
 ): Promise<QueuedCommand> {
+  // #12321: the BitLocker-suspend key is server-only; refused before any read.
+  assertNoRestartSuspendKey(input.payload);
+  // #8959: no caller may uninstall the Breeze agent or Breeze Assist.
+  assertNotProtectedSoftwareUninstall(input.type, input.payload);
   // A device parked in a holding org receives lifecycle removal only. Read on
   // the caller's transaction, so the check and the insert share a snapshot.
   await assertCommandDeliverable(tx, { deviceId: input.deviceId, commandType: input.type });
+  await assertDeviceTenantAcceptsCommand({ deviceId: input.deviceId, commandType: input.type });
   const [command] = await tx
     .insert(deviceCommands)
     .values({

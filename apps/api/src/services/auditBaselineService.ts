@@ -1,4 +1,5 @@
 import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { testRegexBounded } from '@breeze/shared/validators';
 import { db } from '../db';
 import {
   auditBaselines,
@@ -10,6 +11,37 @@ import {
 import { publishEvent } from './eventBus';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 
+/** Hard stop for one `regex` rule match (see matchesExpected). */
+const AUDIT_REGEX_TIMEOUT_MS = 100;
+/**
+ * Total match time all `regex` rules of one comparison may use. Once spent,
+ * the remaining regex rules are reported as not evaluated without running,
+ * so a baseline with many slow rules cannot multiply the per-rule stop.
+ * Only time spent matching is charged (helper start-up is not), so a cold
+ * helper does not take turns away from ordinary rules.
+ */
+const AUDIT_REGEX_BUDGET_PER_COMPARISON_MS = 250;
+/**
+ * Upper bound on the wall-clock time one comparison spends in `regex` rules,
+ * start-up included, so a helper that keeps restarting slowly cannot hold
+ * the thread either. Generous: a cold start takes tens of milliseconds.
+ */
+const AUDIT_REGEX_WALL_CAP_PER_COMPARISON_MS = 1_000;
+
+/** State shared by the `regex` rules of one comparison. */
+interface RegexBudget {
+  remainingMs: number;
+  /** performance.now() after which no further regex rule is started. */
+  wallDeadline: number;
+  /** The matcher answered `unavailable`; do not call it again this comparison. */
+  matcherUnavailable: boolean;
+  /** Rules that could not run, by cause; logged once per comparison. */
+  notEvaluated: Record<'timeout' | 'budget' | 'unavailable', number>;
+}
+
+/** A rule outcome: matched, did not match, or could not be evaluated. */
+type RuleOutcome = boolean | 'not_evaluated';
+
 export type AuditBaselineOsType = 'windows' | 'macos' | 'linux';
 export type AuditBaselineProfile = 'cis_l1' | 'cis_l2' | 'custom';
 
@@ -17,7 +49,12 @@ export interface AuditDeviation {
   setting: string;
   expected: unknown;
   actual: unknown;
-  reason: 'missing' | 'mismatch';
+  /**
+   * `not_evaluated`: the rule could not run this time (a `regex` rule that hit
+   * its stop, the comparison's time budget was spent, or the matcher was
+   * unavailable). It is listed for visibility but is not a drift.
+   */
+  reason: 'missing' | 'mismatch' | 'not_evaluated';
 }
 
 interface RuleExpected {
@@ -27,9 +64,13 @@ interface RuleExpected {
 }
 
 interface AuditComparisonResult {
+  /** No `missing` or `mismatch` deviation among the rules that ran. */
   compliant: boolean;
+  /** Share of the rules that ran which matched (100 when none ran). */
   score: number;
   deviations: AuditDeviation[];
+  /** Rules reported as `not_evaluated`. */
+  notEvaluated: number;
 }
 
 type BaselineTemplate = {
@@ -175,7 +216,7 @@ function asRuleExpected(value: unknown): RuleExpected | null {
   return candidate as RuleExpected;
 }
 
-function matchesExpected(actual: unknown, expected: unknown): boolean {
+function matchesExpected(actual: unknown, expected: unknown, regexBudget: RegexBudget): RuleOutcome {
   const rule = asRuleExpected(expected);
   if (!rule) {
     return deepEquals(actual, expected);
@@ -211,11 +252,36 @@ function matchesExpected(actual: unknown, expected: unknown): boolean {
       if (typeof actual !== 'string' || typeof rule.value !== 'string') {
         return false;
       }
-      try {
-        return new RegExp(rule.value, 'i').test(actual);
-      } catch (err) {
-        console.warn(`[auditBaseline] invalid regex in rule value "${rule.value}":`, err);
-        return false;
+      // The pattern is written by the tenant and the subject is reported by a
+      // device, and this runs on threads that serve every organisation (the
+      // drift evaluator, the command-result route). The match therefore runs
+      // on a helper thread that is stopped at the deadline. A rule that could
+      // not run is reported as not evaluated rather than as a drift; an
+      // invalid pattern is still a mismatch.
+      if (regexBudget.matcherUnavailable) {
+        regexBudget.notEvaluated.unavailable += 1;
+        return 'not_evaluated';
+      }
+      const timeoutMs = Math.min(AUDIT_REGEX_TIMEOUT_MS, regexBudget.remainingMs);
+      if (timeoutMs <= 0 || performance.now() >= regexBudget.wallDeadline) {
+        regexBudget.notEvaluated.budget += 1;
+        return 'not_evaluated';
+      }
+      const outcome = testRegexBounded(rule.value, 'i', [actual], timeoutMs);
+      switch (outcome.status) {
+        case 'done':
+          regexBudget.remainingMs -= Math.max(outcome.elapsedMs, 0);
+          return outcome.matches[0] === true;
+        case 'timeout':
+          regexBudget.remainingMs -= timeoutMs;
+          regexBudget.notEvaluated.timeout += 1;
+          return 'not_evaluated';
+        case 'invalid':
+          return false;
+        default:
+          regexBudget.matcherUnavailable = true;
+          regexBudget.notEvaluated.unavailable += 1;
+          return 'not_evaluated';
       }
     }
     default:
@@ -232,6 +298,13 @@ export function compareAuditPolicySettings(
 
   const deviations: AuditDeviation[] = [];
   const expectedEntries = Object.entries(expected);
+  const regexBudget: RegexBudget = {
+    remainingMs: AUDIT_REGEX_BUDGET_PER_COMPARISON_MS,
+    wallDeadline: performance.now() + AUDIT_REGEX_WALL_CAP_PER_COMPARISON_MS,
+    matcherUnavailable: false,
+    notEvaluated: { timeout: 0, budget: 0, unavailable: 0 },
+  };
+  let notEvaluated = 0;
 
   for (const [setting, expectedValue] of expectedEntries) {
     if (!(setting in actual)) {
@@ -245,31 +318,36 @@ export function compareAuditPolicySettings(
     }
 
     const actualValue = actual[setting];
-    if (!matchesExpected(actualValue, expectedValue)) {
+    const outcome = matchesExpected(actualValue, expectedValue, regexBudget);
+    if (outcome !== true) {
+      if (outcome === 'not_evaluated') notEvaluated += 1;
       deviations.push({
         setting,
         expected: expectedValue,
         actual: actualValue,
-        reason: 'mismatch',
+        reason: outcome === 'not_evaluated' ? 'not_evaluated' : 'mismatch',
       });
     }
   }
 
-  if (expectedEntries.length === 0) {
-    return {
-      compliant: true,
-      score: 100,
-      deviations,
-    };
+  if (notEvaluated > 0) {
+    const { timeout, budget, unavailable } = regexBudget.notEvaluated;
+    console.warn(
+      `[auditBaseline] ${notEvaluated} regex rule(s) not evaluated in one comparison (stopped: ${timeout}, budget spent: ${budget}, matcher unavailable: ${unavailable})`,
+    );
   }
 
-  const passed = expectedEntries.length - deviations.length;
-  const score = Math.max(0, Math.round((passed / expectedEntries.length) * 100));
+  const evaluated = expectedEntries.length - notEvaluated;
+  const drifted = deviations.length - notEvaluated;
+  const score = evaluated === 0
+    ? 100
+    : Math.max(0, Math.round(((evaluated - drifted) / evaluated) * 100));
 
   return {
-    compliant: deviations.length === 0,
+    compliant: drifted === 0,
     score,
     deviations,
+    notEvaluated,
   };
 }
 
@@ -385,6 +463,48 @@ export async function insertAuditPolicyState(
   return state;
 }
 
+/** Whether stored deviations include a rule that ran and drifted (not only rules that could not run). */
+function hasObservedDrift(deviations: unknown): boolean {
+  return Array.isArray(deviations) && deviations.some((deviation) => (
+    (deviation as { reason?: unknown } | null)?.reason !== 'not_evaluated'
+  ));
+}
+
+/**
+ * The latest result is non-compliant. True when that verdict rests on drift
+ * a pass observed: the latest result itself recorded drift, or it carried the
+ * verdict forward from a pass in which a rule could not run, and the latest
+ * earlier result that was not carried forward (one recording drift, or a
+ * compliant one) recorded drift.
+ */
+async function driftPrecedesNonCompliantVerdict(
+  deviceId: string,
+  baselineId: string,
+  previousDeviations: unknown,
+): Promise<boolean> {
+  if (hasObservedDrift(previousDeviations)) return true;
+  const [conclusive] = await db
+    .select({
+      compliant: auditBaselineResults.compliant,
+      deviations: auditBaselineResults.deviations,
+    })
+    .from(auditBaselineResults)
+    .where(and(
+      eq(auditBaselineResults.deviceId, deviceId),
+      eq(auditBaselineResults.baselineId, baselineId),
+      sql`(${auditBaselineResults.compliant} OR (
+        jsonb_typeof(${auditBaselineResults.deviations}) = 'array'
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(${auditBaselineResults.deviations}) AS d
+          WHERE d->>'reason' IS DISTINCT FROM 'not_evaluated'
+        )
+      ))`,
+    ))
+    .orderBy(desc(auditBaselineResults.checkedAt))
+    .limit(1);
+  return Boolean(conclusive && !conclusive.compliant && hasObservedDrift(conclusive.deviations));
+}
+
 async function evaluatePolicyStateAgainstBaseline(
   state: typeof auditPolicyStates.$inferSelect,
   baseline: typeof auditBaselines.$inferSelect
@@ -395,6 +515,8 @@ async function evaluatePolicyStateAgainstBaseline(
   const [previous] = await db
     .select({
       compliant: auditBaselineResults.compliant,
+      score: auditBaselineResults.score,
+      deviations: auditBaselineResults.deviations,
       checkedAt: auditBaselineResults.checkedAt,
     })
     .from(auditBaselineResults)
@@ -405,17 +527,44 @@ async function evaluatePolicyStateAgainstBaseline(
     .orderBy(desc(auditBaselineResults.checkedAt))
     .limit(1);
 
+  // A pass in which some rule could not run, and no rule that ran drifted,
+  // proves neither drift nor remediation: keep the previous verdict and score
+  // and publish nothing. A first pass has nothing to keep, and compliance it
+  // has not shown is not recorded: it is non-compliant, scored by the share
+  // of all rules that ran and matched.
+  const inconclusive = comparison.compliant && comparison.notEvaluated > 0;
+  let compliant = comparison.compliant;
+  let score = comparison.score;
+  if (inconclusive) {
+    if (previous) {
+      compliant = previous.compliant;
+      score = previous.score;
+    } else {
+      const totalRules = Object.keys(normalizeSettings(baseline.settings)).length;
+      compliant = false;
+      score = totalRules === 0
+        ? 0
+        : Math.round(((totalRules - comparison.notEvaluated) / totalRules) * 100);
+    }
+  }
+  // Remediation needs evidence that drift was seen: a first pass in which a
+  // rule could not run is stored non-compliant without any drift.
+  const remediated = !inconclusive
+    && comparison.compliant
+    && Boolean(previous && !previous.compliant)
+    && await driftPrecedesNonCompliantVerdict(state.deviceId, baseline.id, previous!.deviations);
+
   const [result] = await db
     .insert(auditBaselineResults)
     .values({
       orgId: state.orgId,
       deviceId: state.deviceId,
       baselineId: baseline.id,
-      compliant: comparison.compliant,
-      score: comparison.score,
+      compliant,
+      score,
       deviations: comparison.deviations,
       checkedAt,
-      remediatedAt: previous && !previous.compliant && comparison.compliant ? checkedAt : null,
+      remediatedAt: remediated ? checkedAt : null,
     })
     .returning();
 
@@ -436,7 +585,7 @@ async function evaluatePolicyStateAgainstBaseline(
         },
         'audit-baseline-evaluator'
       );
-    } else if (previous && !previous.compliant) {
+    } else if (remediated) {
       await publishEvent(
         'compliance.audit_remediated',
         state.orgId,

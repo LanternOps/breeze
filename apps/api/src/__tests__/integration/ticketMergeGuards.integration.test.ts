@@ -101,7 +101,7 @@ const writers: Array<[string, (s: Seed) => Promise<unknown>]> = [
     ticketId: s.src, orgId: s.org.id, partnerId: s.partner.id, messageId: '<late@mail.example>', origin: 'inbound', visibility: 'public',
   } as never))],
   ['insertEmailAuthoredComment (inbound reply)', (s) => withSystemDbAccessContext(() => insertEmailAuthoredComment({
-    ticketId: s.src, orgId: s.org.id, authorName: 'Customer', content: 'reply', emitEvent: false,
+    ticketId: s.src, authorName: 'Customer', content: 'reply', emitEvent: false,
   } as never))],
 ];
 

@@ -101,38 +101,43 @@ vi.mock('../services/mfaStepUpGrant', async (importOriginal) => {
   };
 });
 
-vi.mock('../db', () => ({
-  db: {
-    select: vi.fn(() => ({
-      from: vi.fn(() => ({
-        where: vi.fn(() => Object.assign(Promise.resolve([]), {
-          limit: vi.fn(() => Promise.resolve([]))
+vi.mock('../db', () => {
+  const dbMock = {
+    db: {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => Object.assign(Promise.resolve([]), {
+            limit: vi.fn(() => Promise.resolve([]))
+          }))
         }))
-      }))
-    })),
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        returning: vi.fn(() => Promise.resolve([]))
-      }))
-    })),
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn(() => ({
+      })),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({
           returning: vi.fn(() => Promise.resolve([]))
         }))
-      }))
-    })),
-    // RMM-QA-176: the maintenance route now writes through db.transaction
-    // (services/deviceMaintenanceLease). Without this key the route 500s with
-    // "db.transaction is not a function" — which is how the pre-Task-9 RED
-    // presented for the exit case.
-    transaction: vi.fn()
-  },
-  withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
-  runOutsideDbContext: vi.fn((fn: any) => fn()),
-  SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
-}));
+      })),
+      update: vi.fn(() => ({
+        set: vi.fn(() => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(() => Promise.resolve([]))
+          }))
+        }))
+      })),
+      // RMM-QA-176: the maintenance route now writes through db.transaction
+      // (services/deviceMaintenanceLease). Without this key the route 500s with
+      // "db.transaction is not a function" — which is how the pre-Task-9 RED
+      // presented for the exit case.
+      transaction: vi.fn()
+    },
+    withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
+    runOutsideDbContext: vi.fn((fn: any) => fn()),
+    // The maintenance lease registers a dynamic-group re-evaluation for after commit.
+    runAfterDbContextCommit: vi.fn(),
+    SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('../db/schema', () => ({
   deviceReliability: { deviceId: 'deviceId', details: 'details', reliabilityScore: 'reliabilityScore', trendDirection: 'trendDirection' },

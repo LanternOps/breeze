@@ -568,6 +568,10 @@
       "everythingElse": "Everything else",
       "everythingElseHint": "Catches every alert no row above matches. Empty its channels for inbox only.",
       "inboxOnly": "Inbox only",
+      "deletedChannel": "Deleted channel",
+      "noLiveChannels": "No live channels",
+      "noChannels": "No channels",
+      "noChannelsHint": "Skipped: matching alerts go to the next rule",
       "partnerRowHint": "Owned by your partner; read-only here.",
       "customizeForOrg": "Customize for this organization",
       "matchAll": "All alerts",
@@ -795,9 +799,9 @@
     "syntaxForDynamicValues": "syntax for dynamic values:",
     "leaveBlankToUseDefaults": ". Leave blank to use defaults.",
     "alertTriggeredTemplate": "Alert Triggered Template",
-    "alertValueValueIsValueThresholdValue": "Alert: {{deviceName}} - {{metric}} is {{actualValue}} (threshold: {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Alert: {{alertName}} on {{deviceName}} ({{severity}}): {{message}}",
     "alertResolvedTemplate": "Alert Resolved Template",
-    "resolvedValueValueHasReturnedToNormal": "Resolved: {{deviceName}} - {{metric}} has returned to normal",
+    "resolvedValueValueHasReturnedToNormal": "Resolved: {{alertName}} on {{deviceName}}",
     "cancel": "Cancel",
     "saveChannel": "Save channel",
     "channelTypeOption": {
@@ -835,6 +839,8 @@
       "userKeyTooLong": "User key must be 30 characters or fewer",
       "tokenTooLong": "Token must be 30 characters or fewer",
       "deviceNameTooLong": "Device name must be 25 characters or fewer",
+      "emailRequired": "At least one email recipient is required",
+      "allEmailFormat": "All email recipients must be valid email addresses (e.g. name@example.com)",
       "phoneRequired": "At least one phone number is required",
       "phoneFormat": "Phone number must be in E.164 format (e.g. +1234567890)",
       "allPhoneFormat": "All SMS phone numbers must use E.164 format (e.g. +1234567890)",
@@ -953,6 +959,11 @@
     "editNotificationChannel": "Edit Notification Channel",
     "createChannel": "Create Channel",
     "deleteChannelConfirm": "Delete channel “{{name}}”? Alerts routed only to it will stop being delivered.",
+    "deleteEmptiesRoutingRules_one": "Leaves {{count}} routing rule with no channels: {{names}}",
+    "deleteEmptiesRoutingRules_other": "Leaves {{count}} routing rules with no channels: {{names}}",
+    "deleteReducesRoutingRules_one": "Also removed from {{count}} routing rule: {{names}}",
+    "deleteReducesRoutingRules_other": "Also removed from {{count}} routing rules: {{names}}",
+    "deleteRoutingImpactFailed": "Could not check which routing rules use this channel. Deleting it may leave some rules with no channels.",
     "deleting": "Deleting",
     "editRoutingRule": "Edit Routing Rule",
     "newRoutingRule": "New Routing Rule",
@@ -988,5 +999,13 @@
     "label": "Subject",
     "backupWorkload": "Backup workload",
     "topologySite": "Topology site"
+  },
+  "alertResolution": {
+    "automatically": "Automatically",
+    "reason": {
+      "condition_cleared": "The condition cleared.",
+      "source_retired": "The monitor no longer applies to this device.",
+      "expired": "The alert expired."
+    }
   }
 }

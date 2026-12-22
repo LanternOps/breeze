@@ -179,7 +179,7 @@ it.each([false, true])('preserves unrelated attachments and carries open alerts,
     { scope: 'organization', user: { id: 'actor' }, canAccessOrg: () => true } as never);
   expect(result).toEqual({ conversionIds: ['conversion'], retired: 1, monitorsCreated: reuse ? 0 : 1 });
   if (reuse) expect(createMonitorDefinition).not.toHaveBeenCalled();
-  else expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization', orgId: 'org' }), expect.anything(), {}, tx);
+  else expect(createMonitorDefinition).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization', orgId: 'org' }), expect.anything(), { heldDeliveryChannelIds: expect.any(Array) }, tx);
   expect(writes.find((w) => w.table === configPolicyFeatureLinks)?.values.inlineSettings.items).toEqual([
     { monitorId: 'keep-monitor', enabled: false, overrides: { value: 90 }, sortOrder: 5 },
     { monitorId: 'new-monitor', enabled: true, overrides: null, sortOrder: 6 },

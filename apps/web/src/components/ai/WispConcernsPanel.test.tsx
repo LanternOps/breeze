@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CONCERN_PROPOSAL_STATES, PROPOSAL_VERIFICATION_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
+import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const api = vi.hoisted(() => ({
   listWispConcerns: vi.fn(),
@@ -8,7 +10,19 @@ const api = vi.hoisted(() => ({
   resolveWispConcern: vi.fn(),
   feedbackWispConcern: vi.fn(),
 }));
-vi.mock('../../lib/wispConcernsApi', () => api);
+const wire = vi.hoisted(() => ({ needsYouCount: null as unknown }));
+// The panel reads through loadWispConcerns (concerns + the server's count, #12946); these cases drive the list.
+vi.mock('../../lib/wispConcernsApi', () => ({
+  ...api,
+  loadWispConcerns: async (...a: unknown[]) => ({ concerns: await api.listWispConcerns(...a), needsYouCount: wire.needsYouCount }),
+}));
+// The real button is covered by WispTalkButton.test.tsx; here only what the card hands it.
+vi.mock('../wisp/WispTalkButton', () => ({
+  default: (props: Record<string, unknown>) => <button type="button" data-testid="wisp-concern-discuss" data-props={JSON.stringify(props)} />,
+}));
+// Discuss is offered only while the chat beside the cards is live on this grant.
+const chat = vi.hoisted(() => ({ wisp: null as null | { grantId: string; status: string } }));
+vi.mock('@/stores/aiStore', () => ({ useAiStore: (sel: (s: unknown) => unknown) => sel({ wisp: chat.wisp }) }));
 const showToast = vi.fn();
 vi.mock('@/components/shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -22,9 +36,18 @@ const concern = (id: string, severity: string, extra: Record<string, unknown> = 
   updatedAt: '2026-10-01T00:00:00Z', resolvedAt: null, ...extra,
 });
 
+const INT1 = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
+/** A proposal as the concern wire carries it (#12956 wave map C8). */
+const proposal = (extra: Record<string, unknown> = {}) => ({
+  intentId: INT1, state: 'awaiting_approval', actionName: 'manage_services', targetSummary: 'KIOSK-01',
+  decidedBy: null, refusal: null, at: '2026-12-01T08:00:00.000Z', ...extra,
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
+  wire.needsYouCount = null;
+  chat.wisp = { grantId: 'g1', status: 'active' };
   api.listWispConcerns.mockResolvedValue([]);
   api.snoozeWispConcern.mockResolvedValue(undefined);
   api.dismissWispConcern.mockResolvedValue(undefined);
@@ -36,6 +59,71 @@ const mountWith = async (list: unknown[]) => {
   render(<WispConcernsPanel grantId="g1" threadId="t1" />);
   await screen.findAllByTestId('wisp-concern-row');
 };
+
+const discussProps = (row: HTMLElement) => {
+  const el = row.querySelector('[data-testid="wisp-concern-discuss"]');
+  return el ? (JSON.parse(el.getAttribute('data-props') ?? '{}') as Record<string, unknown>) : null;
+};
+
+describe('WispConcernsPanel: Discuss brings a concern into the chat', () => {
+  it("a live concern offers Discuss, aimed at the concern's subject with the concern as the draft", async () => {
+    await mountWith([concern('a', 'high', { orgId: 'o-9', subject: { kind: 'device', id: 'dev-1' }, summary: 'FS-01: disk   almost\nfull' })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toEqual({
+      kind: 'device',
+      id: 'dev-1',
+      orgId: 'o-9',
+      label: 'FS-01: disk almost full',
+      draft: "Let's work on this concern: FS-01: disk almost full",
+      text: 'Discuss',
+      size: 'xs',
+      align: 'left',
+      // The panel offers Discuss only beside a chat live on this grant, and says so.
+      grantLive: true,
+      testId: 'wisp-concern-discuss-a',
+    });
+  });
+
+  it('a customer concern targets the organization entity', async () => {
+    await mountWith([concern('a', 'high', { subject: { kind: 'org', id: 'o-1' } })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toMatchObject({ kind: 'organization', id: 'o-1' });
+  });
+
+  it('a long summary is cut at a word so the draft stays readable', async () => {
+    const summary = `${'word '.repeat(100)}end`;
+    await mountWith([concern('a', 'high', { summary })]);
+    const label = discussProps(screen.getByTestId('wisp-concern-row'))!.label as string;
+    expect(label.length).toBeLessThanOrEqual(241);
+    expect(label.endsWith('word…')).toBe(true);
+  });
+
+  it('a summary with no spaces is cut between characters, never through one', async () => {
+    await mountWith([concern('a', 'high', { summary: '😀'.repeat(300) })]);
+    const label = discussProps(screen.getByTestId('wisp-concern-row'))!.label as string;
+    expect(label).toBe(`${'😀'.repeat(240)}…`);
+  });
+
+  it.each([
+    ['the chat is not in Wisp mode', null],
+    ['the chat is on another grant', { grantId: 'g2', status: 'active' }],
+    ['the grant is paused (no composer to bring it into)', { grantId: 'g1', status: 'paused' }],
+  ])('no Discuss while %s', async (_why, wisp) => {
+    chat.wisp = wisp;
+    await mountWith([concern('a', 'high', { subject: { kind: 'device', id: 'dev-1' } })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toBeNull();
+  });
+
+  it.each(['incident', 'integration', 'readiness'])('a %s concern has nothing to link, so no Discuss', async (kind) => {
+    await mountWith([concern('a', 'high', { subject: { kind, id: 'x-1' } })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toBeNull();
+  });
+
+  it.each(['resolved', 'dismissed'])('a %s concern offers no Discuss', async (status) => {
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high', { status })]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" />);
+    fireEvent.click(await screen.findByTestId('wisp-concerns-filter'));
+    expect(discussProps(await screen.findByTestId('wisp-concern-row'))).toBeNull();
+  });
+});
 
 describe('WispConcernsPanel', () => {
   it('fetches live concerns and groups rows high to info', async () => {
@@ -201,10 +289,27 @@ describe('WispConcernsPanel', () => {
     for (const id of ['b', 'c', 'd', 'e', 'f', 'g']) expect(screen.queryByTestId(`wisp-concern-link-${id}`)).toBeNull();
   });
 
-  it('W06 T7: a concern with an approval intent links to its approval card', async () => {
-    await mountWith([concern('a', 'high', { approvalIntentId: 'int-1' }), concern('b', 'low')]);
-    expect(screen.getByTestId('wisp-concern-approval-a').getAttribute('href')).toBe('/approvals#intent-int-1');
+  it('W06 T7: a concern whose proposal waits on a person links to its approval card', async () => {
+    await mountWith([concern('a', 'high', { approvalIntentId: INT1, proposal: proposal({ state: 'awaiting_approval' }) }), concern('b', 'low')]);
+    expect(screen.getByTestId('wisp-concern-approval-a').getAttribute('href')).toBe(`/approvals#intent-${INT1}`);
     expect(screen.queryByTestId('wisp-concern-approval-b')).toBeNull();
+  });
+
+  it('#12476: clicking the approval link while on /approvals fires hashchange', async () => {
+    window.history.pushState({}, '', '/approvals#intent-other');
+    const standIn = installAstroClientRouterStandIn();
+    const onHashChange = vi.fn();
+    window.addEventListener('hashchange', onHashChange);
+    try {
+      await mountWith([concern('a', 'high', { approvalIntentId: INT1, proposal: proposal({ state: 'awaiting_approval' }) })]);
+      fireEvent.click(screen.getByTestId('wisp-concern-approval-a'));
+      expect(window.location.hash).toBe(`#intent-${INT1}`);
+      await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
+      standIn.uninstall();
+      window.history.pushState({}, '', '/');
+    }
   });
 
   describe('W06 T16 nudge feedback (w00 A34)', () => {
@@ -277,5 +382,345 @@ describe('WispConcernsPanel', () => {
     api.listWispConcerns.mockRejectedValue(new Error('x'));
     render(<WispConcernsPanel grantId="g1" threadId="t1" />);
     expect((await screen.findByTestId('wisp-concerns-load-error')).textContent).toContain("Couldn't load concerns");
+  });
+});
+
+describe('WispConcernsPanel: what became of the proposal (#12956)', () => {
+  const card = () => screen.getByTestId('wisp-concern-proposal-a');
+
+  it.each(CONCERN_PROPOSAL_STATES)('renders the %s state, with "review approval" only while it waits on a person', async (state) => {
+    const pending = state === 'awaiting_approval';
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state, refusal: state === 'refused' ? 'target_not_in_org' : null }),
+      approvalIntentId: pending ? INT1 : null,
+    })]);
+    expect(card()).toHaveAttribute('data-state', state);
+    expect(card()).toHaveTextContent('KIOSK-01');
+    // Every state has its own words: a missing label would show the raw key.
+    expect(card().textContent).not.toMatch(/wispConcerns\./);
+    expect(screen.queryByTestId('wisp-concern-approval-a') !== null).toBe(pending);
+  });
+
+  it('every state reads differently', async () => {
+    const texts = new Set<string>();
+    for (const state of CONCERN_PROPOSAL_STATES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state, refusal: state === 'refused' ? 'create_refused' : null }) })]);
+      texts.add(card().getAttribute('data-state') + ':' + (screen.getByTestId('wisp-concern-proposal-text-a').textContent ?? ''));
+      cleanup();
+    }
+    expect(new Set([...texts].map((t) => t.split(':').slice(1).join(':'))).size).toBe(CONCERN_PROPOSAL_STATES.length);
+  });
+
+  it.each(WISP_PROPOSAL_REFUSAL_CODES)('a refusal %s shows its own reason, never a raw key', async (code) => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: code }) })]);
+    const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
+    expect(reason.textContent ?? '').not.toMatch(/wispConcerns\./);
+    expect((reason.textContent ?? '').trim()).not.toBe('');
+    expect(reason.textContent).not.toContain(code);
+  });
+
+  it('every refusal code reads differently', async () => {
+    const reasons = new Set<string>();
+    for (const code of WISP_PROPOSAL_REFUSAL_CODES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: code }) })]);
+      reasons.add(screen.getByTestId('wisp-concern-proposal-reason-a').textContent ?? '');
+      cleanup();
+    }
+    expect(reasons.size).toBe(WISP_PROPOSAL_REFUSAL_CODES.length);
+  });
+
+  it('shows the refusal reason from its code', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: 'target_not_in_org' }) })]);
+    expect(screen.getByTestId('wisp-concern-proposal-reason-a')).toHaveTextContent(/organization/i);
+  });
+
+  it('a refusal code this build does not know shows the catch-all reason, never the server text', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: 'quantum_veto' }) })]);
+    const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
+    expect(reason).toHaveTextContent('Breeze would not create the approval card.');
+    expect(reason.textContent).not.toContain('quantum_veto');
+  });
+
+  it('only a refused proposal shows a reason', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do' }) })]);
+    expect(screen.queryByTestId('wisp-concern-proposal-reason-a')).toBeNull();
+  });
+
+  it('a decided proposal never offers "review approval", even if an approval id is still on the wire', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'declined' }), approvalIntentId: INT1 })]);
+    expect(screen.queryByTestId('wisp-concern-approval-a')).toBeNull();
+  });
+
+  it('a pending proposal without an approval id offers no link (the server withholds it: another org, a partner concern)', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'awaiting_approval' }), approvalIntentId: null })]);
+    expect(card()).toHaveAttribute('data-state', 'awaiting_approval');
+    expect(screen.queryByTestId('wisp-concern-approval-a')).toBeNull();
+  });
+
+  it('an approval id with no proposal offers no link', async () => {
+    await mountWith([concern('a', 'high', { approvalIntentId: INT1 })]);
+    expect(screen.queryByTestId('wisp-concern-approval-a')).toBeNull();
+  });
+
+  it('treats a malformed proposal as none', async () => {
+    await mountWith([concern('a', 'high', { proposal: { state: 'teleported' } })]);
+    expect(screen.queryByTestId('wisp-concern-proposal-a')).toBeNull();
+  });
+
+  // #12978: the card describes the proposal in a person's words.
+  const SIGNATURE = 'manage_services(deviceId=6eae0f70-0000-4000-8000-000000000000, action=restart, serviceName=Spooler)';
+
+  it.each(CONCERN_PROPOSAL_STATES)('the %s card shows the action label, never the audit signature', async (state) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({
+        state, refusal: state === 'refused' ? 'unknown_arguments' : null,
+        targetSummary: SIGNATURE, actionLabel: 'Restart service "Spooler" on KIOSK-01',
+      }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-text-a')).toHaveTextContent('Restart service "Spooler" on KIOSK-01');
+    expect(card().textContent).not.toContain('manage_services(');
+  });
+
+  it('an older API that sends no action label still renders the card, from the target summary', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', targetSummary: SIGNATURE }) })]);
+    expect(screen.getByTestId('wisp-concern-proposal-text-a')).toHaveTextContent(SIGNATURE);
+  });
+
+  it('a refused card says what Wisp wanted, then why it was not sent; never "Target not resolved"', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({
+        state: 'refused', refusal: 'unknown_arguments',
+        targetSummary: 'Target not resolved', actionLabel: 'Manage services: restart',
+      }),
+    })]);
+    const text = screen.getByTestId('wisp-concern-proposal-text-a');
+    const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
+    expect(text).toHaveTextContent('Wisp wanted to do this: Manage services: restart');
+    // The sentence before the target never says "not sent", so the target
+    // cannot read as the reason.
+    expect(text.textContent).not.toMatch(/not sent/i);
+    expect(reason).toHaveTextContent('Not sent: The proposal had settings this action does not take.');
+    // What Wisp wanted comes first, then why.
+    expect(text.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card().textContent).not.toContain('Target not resolved');
+  });
+
+  it('server text in the action label renders as text, never as markup', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', actionLabel: '<img src=x onerror="alert(1)">' }) })]);
+    expect(card().querySelector('img')).toBeNull();
+    expect(card()).toHaveTextContent('<img src=x onerror="alert(1)">');
+  });
+
+  it('server text in the target renders as text, never as markup', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', targetSummary: '<img src=x onerror="alert(1)">' }) })]);
+    expect(card().querySelector('img')).toBeNull();
+    expect(card()).toHaveTextContent('<img src=x onerror="alert(1)">');
+  });
+});
+
+describe('WispConcernsPanel: whether the fix held, and why an approved fix was not run (#12956 W02)', () => {
+  const LABEL = 'Restart service "Spooler" on KIOSK-01';
+  const SIGNATURE = 'manage_services(deviceId=6eae0f70-0000-4000-8000-000000000000, action=restart, serviceName=Spooler)';
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const text = () => screen.getByTestId('wisp-concern-proposal-text-a').textContent ?? '';
+  /** No key, no op key, no uuid, no `snake_case` code: text for a person. */
+  const expectPersonText = (s: string) => {
+    expect(s).not.toMatch(/wispConcerns\./);
+    expect(s).not.toMatch(/manage_services|restart\b:/);
+    expect(s).not.toMatch(UUID);
+    expect(s).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+  };
+
+  it.each(PROPOSAL_VERIFICATION_STATES)('a done card with verification %s says so in words, with the action label', async (verification) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'done', verification, targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    const line = screen.getByTestId('wisp-concern-verification-a');
+    expect(line).toHaveAttribute('data-verification', verification);
+    expect(text()).toContain(LABEL);
+    expect(text()).not.toContain(SIGNATURE);
+    expectPersonText(text());
+  });
+
+  it('every verification state reads differently', async () => {
+    const seen = new Set<string>();
+    for (const verification of PROPOSAL_VERIFICATION_STATES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', verification, actionLabel: LABEL }) })]);
+      seen.add(text());
+      cleanup();
+    }
+    expect(seen.size).toBe(PROPOSAL_VERIFICATION_STATES.length);
+  });
+
+  it('held, did not hold and could not tell are each stated plainly', async () => {
+    const said = async (verification: string) => {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', verification, actionLabel: LABEL }) })]);
+      const s = text();
+      cleanup();
+      return s;
+    };
+    expect(await said('held')).toMatch(/It held\./);
+    expect(await said('did_not_hold')).toMatch(/did not hold/);
+    expect(await said('unknown')).toMatch(/could not tell/);
+  });
+
+  it('a done card from an older API (no verification) shows no verification line', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', actionLabel: LABEL }) })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).toContain(LABEL);
+  });
+
+  it.each(CONCERN_PROPOSAL_STATES.filter((s) => s !== 'done'))('a %s card never shows a verification line, whatever the wire says', async (state) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state, verification: 'held', refusal: state === 'refused' ? 'create_refused' : null, actionLabel: LABEL }),
+    })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).not.toMatch(/held/i);
+  });
+
+  it('service running: the card says the approved restart was not run because the service was running', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'not_run', notRun: 'service_running', targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-a')).toHaveAttribute('data-not-run', 'service_running');
+    expect(text()).toBe(`Not run: ${LABEL}. The service was running when it was approved.`);
+    expectPersonText(text());
+  });
+
+  it('unconfirmed: the card says monitoring could not confirm the service was down', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'not_run', notRun: 'unconfirmed', targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-a')).toHaveAttribute('data-not-run', 'unconfirmed');
+    expect(text()).toBe(`Not run: ${LABEL}. Monitoring could not confirm the service was down at release.`);
+    expectPersonText(text());
+  });
+
+  it('a not-run card whose reason this build does not know still says it was not run, and nothing was sent', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun: 'cosmic_rays', actionLabel: LABEL }) })]);
+    expect(text()).toMatch(/^Not run: /);
+    expect(text()).toMatch(/nothing was sent/i);
+    expect(text()).not.toContain('cosmic_rays');
+    expectPersonText(text());
+  });
+
+  it('the not-run reasons and the fallback each read differently', async () => {
+    const seen = new Set<string>();
+    for (const notRun of ['service_running', 'unconfirmed', null]) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun, actionLabel: LABEL }) })]);
+      seen.add(text());
+      cleanup();
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('a not-run card never claims the fix ran or held', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun: 'unconfirmed', verification: 'held', actionLabel: LABEL }) })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).not.toMatch(/Wisp did|held/i);
+  });
+});
+
+describe('WispConcernsPanel: a digest review lists the concerns behind it first (#12956)', () => {
+  it('lists the reviewed concerns first, in the digest order, under their own heading, each with its proposal state', async () => {
+    api.listWispConcerns.mockResolvedValue([
+      concern('a', 'high'),
+      concern('b', 'low', { proposal: proposal({ state: 'would_do' }) }),
+      concern('x', 'high'),
+    ]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['b', 'a']} />);
+    const rows = await screen.findAllByTestId('wisp-concern-row');
+    expect(rows.map((r) => r.getAttribute('data-concern-id'))).toEqual(['b', 'a', 'x']);
+    const review = screen.getByTestId('wisp-concerns-review');
+    expect(within(review).getByTestId('wisp-concerns-review-heading')).toHaveTextContent('From this digest');
+    expect(within(review).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['b', 'a']);
+    expect(within(review).getByTestId('wisp-concern-proposal-b')).toHaveAttribute('data-state', 'would_do');
+    expect(screen.getByTestId('wisp-concerns-review-see-all')).toHaveAttribute('href', '#needs-you');
+  });
+
+  it('ids the server did not return are ignored: the review only filters what the grant can already see', async () => {
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['a', 'zz']} />);
+    const review = await screen.findByTestId('wisp-concerns-review');
+    expect(within(review).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['a']);
+  });
+
+  it('a reviewed concern resolved since the digest widens the list once so it still shows', async () => {
+    api.listWispConcerns.mockImplementation(async (_g: string, statuses: string[]) =>
+      statuses.includes('resolved') ? [concern('a', 'high'), concern('gone', 'low', { status: 'resolved' })] : [concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['gone']} />);
+    await waitFor(() => expect(within(screen.getByTestId('wisp-concerns-review')).getAllByTestId('wisp-concern-row')
+      .map((r) => r.getAttribute('data-concern-id'))).toEqual(['gone']));
+    expect(api.listWispConcerns).toHaveBeenLastCalledWith('g1', ['open', 'snoozed', 'resolved', 'dismissed']);
+  });
+
+  it('a review naming ids in no list widens once and does not loop', async () => {
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['nope']} />);
+    await waitFor(() => expect(api.listWispConcerns).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(api.listWispConcerns).toHaveBeenCalledTimes(2);
+  });
+
+  it('without a review, or when none of its concerns is listed, there is no review section', async () => {
+    await mountWith([concern('a', 'high')]);
+    expect(screen.queryByTestId('wisp-concerns-review')).toBeNull();
+    cleanup();
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={[]} />);
+    await screen.findAllByTestId('wisp-concern-row');
+    expect(screen.queryByTestId('wisp-concerns-review')).toBeNull();
+  });
+
+  it('"See everything" leaves the review on this page with a real hashchange', async () => {
+    window.history.pushState({}, '', '/ai/wisp/thread/t1#review=a');
+    const standIn = installAstroClientRouterStandIn();
+    const onHashChange = vi.fn();
+    window.addEventListener('hashchange', onHashChange);
+    try {
+      api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+      render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['a']} />);
+      fireEvent.click(await screen.findByTestId('wisp-concerns-review-see-all'));
+      expect(window.location.hash).toBe('#needs-you');
+      await waitFor(() => expect(onHashChange).toHaveBeenCalled());
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
+      standIn.uninstall();
+      window.history.pushState({}, '', '/');
+    }
+  });
+});
+
+describe('WispConcernsPanel: rolled-up concerns and the count (#12946)', () => {
+  const kid = (id: string) => concern(id, 'low', { subject: { kind: 'device', id: 'dev-' + id } });
+  const parent = (extra: Record<string, unknown> = {}) => concern('P', 'low', {
+    subject: { kind: 'incident', id: 'inc-1' }, summary: '3 devices: defender signatures stale',
+    evidence: { rollup: 'device_pattern' }, childConcernIds: ['k1', 'k2', 'k3'], ...extra,
+  });
+  const topLevelIds = (group: HTMLElement) =>
+    [...group.querySelectorAll(':scope > ul > [data-testid="wisp-concern-row"]')].map((r) => r.getAttribute('data-concern-id'));
+
+  it("a rollup parent's children are listed under it, not beside it", async () => {
+    await mountWith([parent(), kid('k1'), kid('k2'), kid('k3'), concern('solo', 'low')]);
+    expect(topLevelIds(screen.getByTestId('wisp-concerns-group-low'))).toEqual(['P', 'solo']);
+    const children = screen.getByTestId('wisp-concern-children-P');
+    expect(within(children).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['k1', 'k2', 'k3']);
+    // Every row is still on the page, once.
+    expect(screen.getAllByTestId('wisp-concern-row')).toHaveLength(5);
+  });
+
+  it('a snoozed parent folds nothing, as in the brief: its children stand on their own', async () => {
+    await mountWith([parent({ status: 'snoozed' }), kid('k1'), kid('k2'), kid('k3')]);
+    expect(topLevelIds(screen.getByTestId('wisp-concerns-group-low'))).toEqual(['P', 'k1', 'k2', 'k3']);
+    expect(screen.queryByTestId('wisp-concern-children-P')).toBeNull();
+  });
+
+  it("hands the host each load's concerns with the server's count", async () => {
+    const count = { total: 250, bySeverity: { high: 0, medium: 0, low: 250, info: 0 } };
+    wire.needsYouCount = count;
+    api.listWispConcerns.mockResolvedValue([concern('a', 'low')]);
+    const onLoaded = vi.fn();
+    render(<WispConcernsPanel grantId="g1" threadId="t1" onLoaded={onLoaded} />);
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })], count));
   });
 });

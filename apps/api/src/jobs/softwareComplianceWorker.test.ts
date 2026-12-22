@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { addMock } = vi.hoisted(() => ({
+const { addMock, addBulkMock } = vi.hoisted(() => ({
   addMock: vi.fn(async () => ({ id: 'queued-job-1' })),
+  addBulkMock: vi.fn(async () => []),
 }));
 
 vi.mock('bullmq', () => ({
   Queue: class {
     add = addMock;
+    addBulk = addBulkMock;
   },
   Worker: class {
     on = vi.fn();
@@ -32,9 +34,13 @@ vi.mock('../db', () => ({
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
+vi.mock('../services/securityAgents/managedPolicyGenerator', () => ({
+  repairManagedSoftwarePolicies: vi.fn(async () => ({ links: 0, changed: 0, failed: 0 })),
+}));
 
 import {
   processCheckPolicy,
+  processScanPolicies,
   readEarliestViolationDetection,
   scheduleSoftwareComplianceCheck,
   shouldQueueAutoRemediation,
@@ -72,13 +78,71 @@ describe('processCheckPolicy — approval_generation mismatch (site-ceiling gate
     expect(resolveDeviceIdsMock).toHaveBeenCalledWith(POLICY_ID);
   });
 
-  it('proceeds when the job carries no generation (existing behavior, opt-in only)', async () => {
+  // Every producer stamps the generation (the slot sweep and
+  // scheduleSoftwareComplianceCheck), so a job without a numeric one cannot
+  // show that its premise still holds and is skipped like a superseded one.
+  it.each([
+    ['no generation', undefined],
+    ['a non-numeric generation', '3'],
+  ])('skips a job that carries %s', async (_label, generation) => {
     mockPolicyReload({ id: POLICY_ID, isActive: true, approvalGeneration: 3 });
-    resolveDeviceIdsMock.mockRejectedValueOnce(new Error('stop-here-marker'));
 
-    await expect(
-      processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID })
-    ).rejects.toThrow('stop-here-marker');
+    const result = await processCheckPolicy(
+      { type: 'check-policy', policyId: POLICY_ID, generation } as Parameters<typeof processCheckPolicy>[0],
+    );
+
+    expect(result.devicesEvaluated).toBe(0);
+    expect(resolveDeviceIdsMock).not.toHaveBeenCalled();
+  });
+
+  // A job queued before generations were stamped is not superseded: its log
+  // line says what happened and that the next sweep checks the policy again.
+  it('logs a job without a generation as unstamped, not as superseded', async () => {
+    mockPolicyReload({ id: POLICY_ID, isActive: true, approvalGeneration: 3 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID } as Parameters<typeof processCheckPolicy>[0]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0]?.[0]);
+      expect(message).toContain('carries no approval generation');
+      expect(message).toContain('next policy sweep');
+      expect(message).not.toContain('superseded');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('logs a generation mismatch as a superseded job', async () => {
+    mockPolicyReload({ id: POLICY_ID, isActive: true, approvalGeneration: 3 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 2 });
+      expect(String(warn.mock.calls[0]?.[0])).toContain('generation mismatch (job=2, current=3)');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('processScanPolicies — the slot sweep stamps each policy\'s generation', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('queues every active policy with its current approval generation', async () => {
+    dbSelectMock.mockReturnValueOnce({
+      from: () => ({ where: async () => [
+        { id: 'policy-a', approvalGeneration: 4 },
+        { id: 'policy-b', approvalGeneration: 9 },
+      ] }),
+    });
+
+    const result = await processScanPolicies();
+
+    expect(result).toEqual({ queued: 2 });
+    const [jobs] = addBulkMock.mock.calls[0] as unknown as [Array<{ data: { policyId: string; generation?: number } }>];
+    expect(jobs.map((job) => [job.data.policyId, job.data.generation])).toEqual([
+      ['policy-a', 4],
+      ['policy-b', 9],
+    ]);
   });
 });
 

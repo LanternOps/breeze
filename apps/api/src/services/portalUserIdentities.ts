@@ -16,9 +16,9 @@
  * Release C (W10 #11387): the legacy `portal_users.entra_*` columns are gone.
  * PR-A stopped every read and write (the W3 D4 writer fence, the legacy
  * refusals and the daily drift report), and its final backfill
- * (2027-01-28-210000-portal-identity-final-backfill.sql) gave every legacy pair
+ * (2027-01-30-140000-portal-identity-final-backfill.sql) gave every legacy pair
  * its identity row. PR-B dropped them one release later
- * (2027-01-28-220000-portal-users-drop-entra-columns.sql).
+ * (2027-02-28-120000-portal-users-drop-entra-columns.sql).
  *
  * W8 (#11385, plan D1/D3): an identity can be DISABLED (blockers), never
  * deleted, so its `(issuer, subject)` stays reserved. The readers return its

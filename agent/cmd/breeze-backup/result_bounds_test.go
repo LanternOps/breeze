@@ -12,6 +12,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backupipc"
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/logging"
 )
 
 const (
@@ -355,7 +356,7 @@ func TestSendBackupResultDeliversOversizeRun(t *testing.T) {
 	result := oversizeRunResult(t)
 
 	sendErr := make(chan error, 1)
-	go func() { sendErr <- sendBackupResult(sender, "env-1", result) }()
+	go func() { sendErr <- sendBackupResult(sender, "env-1", "backup_run", result) }()
 
 	if err := receiver.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatalf("set read deadline: %v", err)
@@ -684,13 +685,20 @@ func TestSendBackupResultReportsSendFailure(t *testing.T) {
 		t.Fatalf("close sender: %v", err)
 	}
 
-	err := sendBackupResult(ipc.NewConn(clientNC), "env-dead", backupipc.BackupCommandResult{
+	var logs strings.Builder
+	logging.Init("text", "info", &logs)
+	defer logging.Init("text", "info", nil)
+	err := sendBackupResult(ipc.NewConn(clientNC), "env-dead", "backup_run", backupipc.BackupCommandResult{
 		CommandID: "cmd-dead",
 		Success:   true,
 		Stdout:    `{"status":"completed","snapshot":{"id":"snapshot-1"}}`,
 	})
 	if err == nil {
 		t.Fatal("expected a send over a closed connection to return an error, not be swallowed")
+	}
+	if !strings.Contains(logs.String(), "agent restarts") || !strings.Contains(logs.String(), "marks the job failed") ||
+		!strings.Contains(logs.String(), "times out") || strings.Contains(logs.String(), "no terminal status") {
+		t.Fatalf("expected restart and timeout guidance, got %s", logs.String())
 	}
 }
 

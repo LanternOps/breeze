@@ -42,6 +42,7 @@ import {
   reserveAiBudget,
 } from '../../aiBudgetReservations';
 import { checkGuardrails } from '../../aiGuardrails';
+import { sanitizeUntrustedToolText } from '../../aiInputSanitizer';
 import {
   anthropicClientFor,
   attemptsOf,
@@ -58,8 +59,9 @@ import { costEstimator, settleInvocation } from '../../aiModels/settleInvocation
 import { turnBindingFrom, type TurnBinding } from '../../aiModels/turnBinding';
 import { legacyThinksWhenOmitted } from '../../aiModel';
 import { aiTools, executeTool, toolManagesDbContext } from '../../aiTools';
+import { fenceRegisteredRawTextFields, RAW_TEXT_FIELDS_BY_TOOL } from '../../aiToolOutput';
 import { stripPageResumeJson } from '../../aiToolPageResume';
-import { redactSecretsFromOutput } from '../../secretRedaction';
+import { redactSecretsDeep, redactSecretsFromOutput } from '../../secretRedaction';
 import { captureException } from '../../sentry';
 import { executeTenantToolDetailed } from '../../toolSources/execute';
 import { guardrailCheckForTenantTool } from '../../toolSources/guardrails';
@@ -120,18 +122,32 @@ function report(err: unknown, ctx: BuiltinContext, site: string): void {
     { fingerprint: ['flow', site] });
 }
 
-/** A tool's text as data for the model: parsed JSON or `{ text }`, redacted, wrapped, ≤ 16 KB. */
-function asToolData(text: string): string {
-  const redacted = redactSecretsFromOutput(text);
+/**
+ * A tool's text as data for the model: parsed JSON or `{ text }`, redacted, wrapped, ≤ 16 KB.
+ * `coreTool` fences the machine-authored fields registered for that tool, as chat and MCP results do.
+ */
+function asToolData(text: string, coreTool?: string): string {
+  const fenced = coreTool !== undefined && Object.hasOwn(RAW_TEXT_FIELDS_BY_TOOL, coreTool);
   let data: unknown;
+  let preview: string;
   try {
-    data = JSON.parse(redacted);
+    // Parse first: redacting the raw JSON can eat a closing quote, and the
+    // fence matches field names, so it would miss text that no longer parses.
+    data = JSON.parse(text);
+    if (fenced) data = fenceRegisteredRawTextFields(coreTool, data);
+    data = redactSecretsDeep(data);
+    preview = JSON.stringify(data);
   } catch {
-    data = { text: redacted };
+    preview = redactSecretsFromOutput(fenced ? sanitizeUntrustedToolText(text) : text);
+    data = { text: preview };
   }
   const wrapped = JSON.stringify({ tool_result_data: data });
   if (wrapped.length <= TOOL_RESULT_MAX_CHARS) return wrapped;
-  return JSON.stringify({ tool_result_data: { truncated: true, preview: redacted.slice(0, TOOL_RESULT_MAX_CHARS - 200) } });
+  // Escaping the preview can grow it, so shrink until the wrapped text fits.
+  for (let chars = TOOL_RESULT_MAX_CHARS - 200; ; chars = Math.floor(chars * 0.8)) {
+    const capped = JSON.stringify({ tool_result_data: { truncated: true, preview: preview.slice(0, chars) } });
+    if (capped.length <= TOOL_RESULT_MAX_CHARS) return capped;
+  }
 }
 
 /** The tools this step may call, resolved against the owner's LIVE catalog (Tier 1 only). */
@@ -245,7 +261,7 @@ export async function executeAiStep(input: AiStepInput, ctx: BuiltinContext): Pr
         isError = result.isError;
       }
       toolCalls.push({ tool: tool.name, ok: !isError });
-      return { type: 'tool_result', tool_use_id: tu.id, content: asToolData(text), ...(isError ? { is_error: true } : {}) };
+      return { type: 'tool_result', tool_use_id: tu.id, content: asToolData(text, tool.source === 'core' ? tool.name : undefined), ...(isError ? { is_error: true } : {}) };
     } catch (err) {
       // The model gets an error result; operators get the throw.
       report(err, ctx, 'flows.aiStep.tool');

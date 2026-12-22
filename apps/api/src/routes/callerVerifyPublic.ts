@@ -6,10 +6,13 @@
  * Guards, in order:
  *   1. flag off → 404 before ANY Redis or DB work;
  *   2. per-IP request limit (fails closed when Redis is down);
- *   3. per-source + global miss budget in the `caller-verification` namespace
- *      (isolated from Quick Support);
+ *   3. per-source miss budget in the `caller-verification` namespace
+ *      (isolated from Quick Support; no deployment-wide tier, so no set of
+ *      sources can switch the check off for every partner), reserved before
+ *      the lookup;
  *   4. per-token limit, keyed by the token DIGEST so the clear token never
- *      reaches Redis or a log line;
+ *      reaches Redis or a log line. Refusals by 2, 3 or 4 are counted and
+ *      logged (at most one line a minute);
  *   5. hash lookup in one short `withSystemDbAccessContext`.
  *
  * Opacity: unknown, malformed, used, rejected and expired tokens all answer
@@ -29,7 +32,7 @@ import { CallerVerificationValidationError } from '../services/callerVerificatio
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
-import { isSupportCodeMissBudgetExhausted, recordSupportCodeMiss } from '../services/supportCodeMissBudget';
+import { noteCallerVerificationRefusal, reserveSupportCodeMissSlot, type MissBudgetSlot } from '../services/supportCodeMissBudget';
 
 const IP_LIMIT = 30;
 const IP_WINDOW_SECONDS = 60;
@@ -52,16 +55,27 @@ callerVerifyPublicRoutes.use('*', async (c, next) => {
   if (!isCallerVerificationEnabled()) return c.json({ error: 'Not found' }, 404);
   const ip = getTrustedClientIp(c, 'unknown');
   const limit = await rateLimiter(getRedis(), `caller-verification:public:${rateLimitIpKey(ip)}`, IP_LIMIT, IP_WINDOW_SECONDS);
-  if (!limit.allowed) return c.json(RATE_LIMITED, 429);
+  if (!limit.allowed) {
+    noteCallerVerificationRefusal(ip, 'source_limit');
+    return c.json(RATE_LIMITED, 429);
+  }
   return next();
 });
 
-/** Budgets shared by GET and POST for a well-formed token. True = refuse (429). */
-async function budgetRefusal(ip: string, tokenHash: string): Promise<boolean> {
+/**
+ * Budgets shared by GET and POST for a well-formed token. Null = refuse (429);
+ * otherwise the miss slot reserved before the lookup, kept for an unknown
+ * token and given back for a real one.
+ */
+async function admitLookup(ip: string, tokenHash: string): Promise<MissBudgetSlot | null> {
   const redis = getRedis();
-  if (await isSupportCodeMissBudgetExhausted(redis, ip, NAMESPACE)) return true;
+  const slot = await reserveSupportCodeMissSlot(redis, ip, NAMESPACE);
+  if (slot.refused) return null;
   const perToken = await rateLimiter(redis, `caller-verification:token:${tokenHash}`, TOKEN_LIMIT, TOKEN_WINDOW_SECONDS);
-  return !perToken.allowed;
+  if (perToken.allowed) return slot;
+  await slot.release();
+  noteCallerVerificationRefusal(ip, 'link_limit');
+  return null;
 }
 
 callerVerifyPublicRoutes.get('/:token', async (c) => {
@@ -69,13 +83,15 @@ callerVerifyPublicRoutes.get('/:token', async (c) => {
   if (!LINK_TOKEN_RE.test(token)) return c.json(EXPIRED);
   const ip = getTrustedClientIp(c, 'unknown');
   const tokenHash = hashLinkToken(token);
-  if (await budgetRefusal(ip, tokenHash)) return c.json(RATE_LIMITED, 429);
+  const slot = await admitLookup(ip, tokenHash);
+  if (!slot) return c.json(RATE_LIMITED, 429);
 
   const row = await runOutsideDbContext(() => withSystemDbAccessContext(
     () => lookupPublicToken(tokenHash), 'callerVerification.public.lookup',
   ));
   // Only an unknown token is a guess; a real-but-spent link is not.
-  if (!row) await recordSupportCodeMiss(getRedis(), ip, NAMESPACE);
+  if (!row) slot.keepAsMiss();
+  else await slot.release();
   if (!isLiveCard(row)) return c.json(EXPIRED);
   return c.json(toPublicCard(row));
 });
@@ -87,7 +103,8 @@ callerVerifyPublicRoutes.post('/:token', async (c) => {
   if (!LINK_TOKEN_RE.test(token)) return c.json(RECEIVED);
   const ip = getTrustedClientIp(c, 'unknown');
   const tokenHash = hashLinkToken(token);
-  if (await budgetRefusal(ip, tokenHash)) return c.json(RATE_LIMITED, 429);
+  const slot = await admitLookup(ip, tokenHash);
+  if (!slot) return c.json(RATE_LIMITED, 429);
 
   const choice = parsed.data.choice;
   // Lookup and decision share one short system transaction; applyDecision
@@ -107,6 +124,7 @@ callerVerifyPublicRoutes.post('/:token', async (c) => {
     }
     return true;
   }, 'callerVerification.public.decide'));
-  if (!found) await recordSupportCodeMiss(getRedis(), ip, NAMESPACE);
+  if (!found) slot.keepAsMiss();
+  else await slot.release();
   return c.json(RECEIVED);
 });

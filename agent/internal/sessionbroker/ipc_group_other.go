@@ -5,8 +5,8 @@ package sessionbroker
 import "errors"
 
 // errIPCGroupUnsupported is returned by the non-darwin EnsureIPCGroupMember
-// stub. Linux establishes breeze-group membership in
-// scripts/install/install-linux.sh instead.
+// stub. On Linux the agent manages breeze-group membership through
+// ReconcileLinuxIPCGroupMembers instead.
 var errIPCGroupUnsupported = errors.New("sessionbroker: breeze group membership management is not supported on this platform")
 
 // EnsureIPCGroup is a no-op off macOS.
@@ -21,8 +21,8 @@ func EnsureIPCGroup() error { return nil }
 //
 // It returns errIPCGroupUnsupported rather than silently reporting success so a
 // caller that reaches it on the wrong platform learns about it. The only caller
-// is macOS-gated; Linux establishes membership in install-linux.sh, which adds
-// every logged-in user to the breeze group.
+// is macOS-gated; on Linux, ReconcileLinuxIPCGroupMembers adds the owners of
+// graphical login sessions that systemd-logind reports.
 func EnsureIPCGroupMember(username string) (bool, error) {
 	return false, errIPCGroupUnsupported
 }

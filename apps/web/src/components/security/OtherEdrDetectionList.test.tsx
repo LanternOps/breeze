@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 const showToast = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -176,5 +178,37 @@ describe('OtherEdrDetectionList', () => {
     fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId('other-edr-promote-d1')).toBeInTheDocument();
+  });
+});
+
+describe('OtherEdrDetectionList device cell', () => {
+  it('uses the shared device link, and keeps plain text with no Breeze device', async () => {
+    route(page([det(), det({ id: 'd2', breezeDeviceId: null, deviceName: 'UNLINKED-1' })]));
+    render(<OtherEdrDetectionList status={status()} />);
+
+    const link = await screen.findByRole('link', { name: 'PC-1' });
+    expect(link).toHaveAttribute('href', '/devices/dev-1');
+    expect(link).toHaveAttribute('data-testid', 'device-record-link');
+    expect(screen.getByTestId('other-edr-device-link-d1')).toContainElement(link);
+    expect(screen.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
+  });
+});
+
+describe('OtherEdrDetectionList device display name (#14589)', () => {
+  it('shows the display name, the hostname when none is set, and the snapshot text for a detached row', async () => {
+    route(page([
+      det({ deviceDisplayName: 'Front desk' }),
+      det({ id: 'd2', breezeDeviceId: 'dev-2', deviceName: 'PC-2', deviceDisplayName: null }),
+      det({ id: 'd3', breezeDeviceId: null, deviceName: null, deviceDisplayName: null, detached: true }),
+    ]));
+    render(<OtherEdrDetectionList status={status()} />);
+
+    const first = await screen.findByTestId('other-edr-row-d1');
+    expect(first.querySelector('a[href="/devices/dev-1"]')).toHaveTextContent('Front desk');
+    expect(first).not.toHaveTextContent('PC-1');
+    expect(screen.getByTestId('other-edr-row-d2').querySelector('a[href="/devices/dev-2"]')).toHaveTextContent('PC-2');
+    const gone = screen.getByTestId('other-edr-row-d3');
+    expect(gone.querySelector('a[href^="/devices/"]')).toBeNull();
+    expect(gone).toHaveTextContent('-');
   });
 });

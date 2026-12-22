@@ -11,7 +11,7 @@ import { partnerAbuseSignals, abuseScriptHosts } from '../../db/schema/abuseSign
 import { automations, automationRuns } from '../../db/schema/automations';
 import { configurationPolicies } from '../../db/schema/configurationPolicies';
 import { scripts, scriptExecutionBatches, scriptTags, scriptToTags, scriptVersions } from '../../db/schema/scripts';
-import { unifiIntegrations, unifiDevices } from '../../db/schema/unifi';
+import { unifiIntegrations, unifiIntegrationKeys, unifiDevices } from '../../db/schema/unifi';
 import { oauthRevocationRetries } from '../../db/schema/oauth';
 import { portalUsers, portalUserIdentities } from '../../db/schema/portal';
 import { portalDirectoryActions, portalDirectoryRuns } from '../../db/schema/portalDirectory';
@@ -70,6 +70,7 @@ const EXEMPT_TABLES: ReadonlySet<string> = new Set<string>([
   'partner_abuse_signals',
   'abuse_script_hosts',
   'abuse_sweep_state',
+  'system_one_time_tasks',
   'abuse_endpoint_fingerprints',
   'partner_billing_fraud_flags',
   'ai_kill_state',
@@ -96,6 +97,7 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'device_commands', // Agent WS path: system-scoped command queue, no tenant isolation needed.
   'container_image_upstream_cache', // Workload image currency W05 (#8194, spec §9.3): global cache of what PUBLIC registries serve per registry/repository:tag — no tenant column by design (fleet-wide dedup, D13). Forced RLS, single system-only policy, NO permissive SELECT (keys are derived from what tenants run). Written only by the imageCurrencyWorker for anonymous lookups that succeeded; private/failed results land only on the tenant's own device_workloads rows. No org_id/device_id, so no cascade, merge or export registration applies.
   'pam_epoch_transfer_config', // PAM ownership epochs W6 (#8208): one-row deployment switch the device-move guard trusts over the forgeable breeze.* GUCs. No tenant column. Forced RLS, single system-only policy, AND no breeze_app privilege at all (migration + ensureAppRole.ts REVOKE ALL) — a breeze_app session can claim system scope, so the grant, not RLS, is the barrier. Read only through SECURITY DEFINER breeze_pam_epoch_transfer_enabled(); written only by the table owner. No org_id/device_id, so no cascade, merge or export registration.
+  'breeze_policy_predicate_ledger', // owner-only record of policy text changes; no tenant column; breeze_app holds no privilege
   'pam_ledger_retirements', // PAM ownership epochs (#8203, spec §4.5): identifier-only markers (device_id, actuation_id, epoch) — no org, no evidence. Forced RLS, single system-only policy; written only by the SECURITY DEFINER devices org-change trigger, read only by system-scope lineage lookups. Lives with the device (FK ON DELETE CASCADE + CORE_DEVICE_CASCADE_DELETE_TABLES).
   'intent_outbox', // Generalized transactional outbox: system-scoped workers-only queue. Its XOR parent FK cascades from either action_intents or pam_actuations (both direct-org, forced RLS). Mirrors device_commands.
   'manifest_signing_keys', // System-scoped: per-deployment agent-update signing key. Forced RLS, no policies → only system context.
@@ -117,10 +119,13 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'third_party_release_tests', // System-wide release test results; references catalog (unscoped) and is platform-admin-only at the route layer.
   'supported_currencies', // Global ISO-4217 allowlist (multi-currency spec §4). No tenant axis. Forced RLS: permissive USING (true) SELECT (org-scoped request contexts read it), system-only writes. Mirrors winget_package_index.
   'exchange_rates', // Global reporting-only FX reference data (multi-currency spec §8). No tenant axis. Forced RLS: permissive USING (true) SELECT (org-scoped request contexts read rates to render an approximate total), system-only writes. Mirrors supported_currencies. Proven by exchangeRates.integration.test.ts.
+  'patch_advisories', // Instance advisories for third-party patch versions (#14135; spec docs/superpowers/specs/vuln-patch/2026-12-14-third-party-patch-outcome-intelligence-design.md §9, §11). Instance-level by design: no org_id, no partner_id, no counts, no device text — a public winget package id (must be in winget_package_index), a version, a severity and a failure class. Forced RLS: SELECT of `active`/`withdrawn` rows from any context (enforcement reads them through breeze_patch_held_versions), `candidate`/`expired` rows and every write system-only. No tenant column, so no cascade, merge or export registration applies.
+  'signed_feed_cursors', // Cursors for signed feeds the API pulls, one row per feed namespace (#14137; spec docs/superpowers/specs/vuln-patch/2026-12-14-third-party-patch-outcome-intelligence-design.md §10.3, §10.4). Instance-level by design: the last applied sequence, the last manifest hash and the last check / error of a public feed, no tenant data. Forced RLS with one system-only FOR ALL policy (ai_kill_state shape): only the sync job and the platform-admin feed routes, both in system context, read or write it. No tenant column, so no cascade, merge or export registration applies.
   'winget_package_index', // Platform-global mirror of the public microsoft/winget-pkgs manifest tree (no tenant axis, no tenant data). Forced RLS with a permissive `USING (true)` SELECT policy — the /software/package-search route reads it from an ordinary org-scoped request context — plus a system-only FOR ALL policy so only the winget-index-sync worker can write.
   'partner_abuse_signals', // Operator abuse signals ABOUT partners. Forced RLS, system-only policy — partners must never see their own risk signals.
   'abuse_script_hosts', // Cross-partner download-host corpus for the script-content abuse detector. Carries partner_id but is deliberately operator-only (mirrors partner_abuse_signals). Forced RLS, system-only policy.
   'abuse_sweep_state', // Abuse-sweep scan state (incremental execution-scan high-water mark). No tenant column. Forced RLS, system-only policy.
+  'system_one_time_tasks', // One row per finished one-time maintenance step (first: sealing cached invites). No tenant column, so no cascade, merge or export registration. Forced RLS, system-only policy, mirrors abuse_sweep_state.
   'abuse_endpoint_fingerprints', // Cross-partner endpoint-fingerprint corpus for the recidivist-endpoint abuse detector. Carries partner_id but is deliberately operator-only (mirrors abuse_script_hosts). Forced RLS, system-only policy.
   'partner_billing_fraud_flags', // Core's ledger of billing fraud flags it acted on (billing#51). Carries partner_id but is operator-only (mirrors partner_abuse_signals): partners must never read why they were restricted. Forced RLS, system-only policy; lockout forged in partnerTrustFraudFlags.integration.test.ts. No org_id, so no org cascade/merge/export registration; partner_id cascades on partner delete.
   'ai_kill_state', // Wave 5 Part A (#3827): system-scoped, single-row (id='global'), epoch'd AI-agent kill switch. Mirrors abuse_sweep_state verbatim — no tenant column, forced RLS, single system-only policy. Flipped only via SQL by ops (or a future admin route); no org/partner/user axis applies.
@@ -133,6 +138,7 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'backup_erasure_manifests', // Org-erasure backup fence record (2026-12-11-100000): one row per erased org. Platform evidence that must OUTLIVE the org, so deliberately no org_id column and no FK to organizations (subject_org_id / subject_partner_id instead) — no tenant axis, no cascade/merge/export registration applies. Forced RLS, single system-only policy; breeze_app holds SELECT/INSERT only (UPDATE/DELETE/TRUNCATE revoked, re-revoked at boot by ensureAppRole). Written by cascadeDeleteOrg in system scope.
   'backup_erasure_targets', // Org-erasure backup fence targets (2026-12-11-100000): one row per snapshot prefix / recovery-media object key an erased org owned; storage GC never reclaims a fenced target. Same shape as backup_erasure_manifests: no org_id, no tenant axis, forced RLS + single system-only policy, append-only for breeze_app (re-revoked by ensureAppRole). Written by cascadeDeleteOrg, read by storage GC, both in system scope.
   'backup_erasure_fence_refs', // Cache of the keys an erasure-fenced snapshot's manifest references outside its own prefix, per storage identity (2026-12-11-100000). snapshot id / identity / object keys / retry state only — no org_id, no tenant axis, no cascade/merge/export registration. Forced RLS, single system-only policy; breeze_app SELECT/INSERT/UPDATE (a cache: a lost row only means a re-read), DELETE/TRUNCATE revoked and re-revoked by ensureAppRole. Read and written by storage GC in system scope.
+  'org_job_requests', // Request records for organization erasure and merge jobs (2027-02-15-120000): the producer writes one after its own checks, the worker claims it before any destructive step. Must OUTLIVE the org the erasure deletes, so deliberately no org_id column and no FK to organizations/partners (subject_org_id / survivor_org_id / subject_partner_id instead) — no tenant axis, no cascade/merge/export registration. Forced RLS, single system-only policy; breeze_app SELECT/INSERT/UPDATE (the claim is an UPDATE), DELETE/TRUNCATE revoked and re-revoked by ensureAppRole. Proven by orgJobRequests.integration.test.ts.
   'portal_session_revocations', // Customer-portal sessions ended at logout (2026-11-11-110000). SHA-256 token digest, portal_user_id (FK ON DELETE CASCADE, so org erasure removes rows through portal_users), timestamps — no org_id, so no cascade/merge/export registration applies. Written by portal logout and read by the pre-auth portal session lookup, both in system scope. Forced RLS, single system-only policy → tenant contexts can neither read nor forge records.
   'email_provider_domain_releases', // Provider-side "delete this domain" outbox (spec 2026-09-17 partner sending domains §3.3). Deliberately carries NO partner_id: cascadeDeletePartner deletes from every table that has one, which would erase the provider handle this table exists to keep across the partner's deletion. No tenant axis. Forced RLS, single system-only policy → only system context. Not in EXEMPT_TABLES: with no org_id and no shape-list entry, no offender scan reaches it.
 ]);
@@ -308,6 +314,8 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // partner_entitlements (Partner Entitlements W1, Wisp W01 #9907): shape 3,
   // no org_id — partner-axis only, so this is its ONLY registration list.
   ['partner_entitlements', 'partner_id'],
+  // partner_feature_previews (#13604): shape 3, no org_id — this is its ONLY registration list.
+  ['partner_feature_previews', 'partner_id'],
   // ai_memory_blocks (Wisp W03 #9909): partner-axis anchor (tenant_partner_id)
   // with owner sub-axes — owner_kind user | org | partner, each owner bound to
   // the anchor by a DEFERRABLE composite FK (users / organizations (id,
@@ -436,6 +444,10 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // Functional cross-partner forge proof: update-rings-partner-scope.integration.test.ts.
   ['patch_policies', 'partner_id'],
   ['patch_approvals', 'partner_id'],
+  // patch_version_holds (#14133, 2027-02-23-100300): partner axis + the separate SELECT-only
+  // breeze_own_partner_select branch; no org_id, so no org cascade / merge / export entry (the
+  // partner FK cascades). Functional forge proof: patchVersionHoldsRls.integration.test.ts.
+  ['patch_version_holds', 'partner_id'],
   // SentinelOne (partner-wide re-key, #1735): credentials + site mappings are
   // partner-axis (Shape 3). org_id is denormalized/nullable metadata only.
   // Also listed in ORG_AXIS_POLICY_EXCLUDED_TABLES (dual-list trap).
@@ -446,6 +458,9 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // partner_id for fast filtering. unifi_site_mappings and unifi_devices
   // are direct org_id (Shape 1) and are auto-discovered — not listed here.
   ['unifi_integrations', 'partner_id'],
+  // One encrypted Site Manager API key per row (#11808); partner_id is
+  // denormalized and pinned to the integration's by a composite FK.
+  ['unifi_integration_keys', 'partner_id'],
   ['unifi_sync_runs', 'partner_id'],
   // partner_login_branding (#2183): login-page branding for the MSP's own
   // technician login. Deliberately partner-ONLY (no org axis) — see
@@ -488,6 +503,14 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // scope on top of the partner-axis policy asserted here.
   // Functional proof: devicePoolAssignmentEventsRls.integration.test.ts.
   ['device_pool_assignment_events', 'partner_id'],
+  // partner_deploy_keys (#8318 wave D-1, 2027-02-02-110000): holding-area
+  // deploy keys, managed by full partner admins only. Partner-axis (Shape 3),
+  // no org_id column, so no cascade / export / merge registration. Same
+  // RESTRICTIVE system-only policy as the ledger above on top of the
+  // partner-axis policy asserted here. GRANT includes DELETE for
+  // cascadeDeletePartner's dynamic partner_id sweep.
+  // Functional proof: partnerDeployKeysRls.integration.test.ts.
+  ['partner_deploy_keys', 'partner_id'],
   // #8318 wave 1b (reattach, spec §4.3/§4.4). Both partner-axis (Shape 3) with
   // no org_id column — source/target org ids are authorization snapshots, not
   // tenancy keys — so no cascade / export / merge registration; the intents'
@@ -1273,6 +1296,8 @@ const PARENT_FK_JOIN_POLICY_TABLES: ReadonlyMap<string, readonly string[]> = new
   ['config_policy_monitors', ['configuration_policies']],
   ['ai_messages', ['ai_sessions']],
   ['ai_tool_executions', ['ai_sessions']],
+  // #12421 W01: tool-discovery telemetry, session-keyed like ai_tool_executions.
+  ['ai_tool_search_events', ['ai_sessions']],
   // NOTE: script_execution_batches is NOT here — it carries a denormalized
   // org_id column (2026-05-31 migration) and is auto-discovered as an ordinary
   // org-tenant table, because a nested-RLS join through its nullable-org parent
@@ -1336,6 +1361,10 @@ const PARENT_FK_JOIN_POLICY_TABLES: ReadonlyMap<string, readonly string[]> = new
   ['config_policy_assignments', ['configuration_policies']],
   ['config_policy_alert_rules', ['configuration_policies']],
   ['config_policy_automations', ['configuration_policies']],
+  // #13837: an automation item's triggers. feature_link_id is the item's own
+  // (composite FK), so the predicate reaches configuration_policies through the
+  // link like the sibling children, plus the SELECT-only partner-wide branch.
+  ['config_policy_automation_triggers', ['configuration_policies']],
   ['config_policy_compliance_rules', ['configuration_policies']],
   ['config_policy_patch_settings', ['configuration_policies']],
   ['config_policy_maintenance_settings', ['configuration_policies']],
@@ -1346,6 +1375,8 @@ const PARENT_FK_JOIN_POLICY_TABLES: ReadonlyMap<string, readonly string[]> = new
   ['dashboard_widgets', ['analytics_dashboards']],
   ['backup_snapshot_files', ['backup_snapshots']],
   ['backup_snapshot_origins', ['backup_snapshots']],
+  // #11736 step 2: snapshot file index checkpoint entries, under their header.
+  ['backup_tree_checkpoint_entries', ['backup_tree_checkpoints']],
   // psa_ticket_mappings already shipped a correct single-table-join policy
   // (2026-04-11-bucket-c-dead-cleanup-rls.sql) but had no org_id column and was
   // never allowlisted, so the contract test couldn't see it. Register it so a
@@ -4924,6 +4955,128 @@ describe('unifi_integrations RLS — cross-partner forge enforcement (Shape 3)',
       expect(message).toMatch(/row-level security/i);
     },
   );
+});
+
+// ===========================================================================
+// unifi_integration_keys — partner-axis forge test (Shape 3, #11808)
+//
+// Each row holds one encrypted UniFi Site Manager API key. Partner A's context
+// must not insert, select, update or delete partner B's keys. Fixtures are
+// seeded in system context and torn down in afterAll (no TRUNCATE dependency).
+// ===========================================================================
+describe('unifi_integration_keys RLS: cross-partner forge enforcement (Shape 3)', () => {
+  const runSuffix = Math.random().toString(36).slice(2, 8);
+  let partnerAId = '';
+  let partnerBId = '';
+  let integrationAId = '';
+  let integrationBId = '';
+  let keyBId = '';
+
+  function partnerContext(partnerId: string) {
+    return { scope: 'partner' as const, orgId: null, accessibleOrgIds: [], accessiblePartnerIds: [partnerId], userId: null };
+  }
+
+  async function ensureFixtures(): Promise<void> {
+    if (partnerAId) return;
+    await withSystemDbAccessContext(async () => {
+      const [a, b] = await db.insert(partners).values([
+        { name: `RLS UniFi Keys A ${runSuffix}`, slug: `rls-unifi-keys-a-${runSuffix}`, type: 'msp', plan: 'pro', status: 'active' },
+        { name: `RLS UniFi Keys B ${runSuffix}`, slug: `rls-unifi-keys-b-${runSuffix}`, type: 'msp', plan: 'pro', status: 'active' },
+      ]).returning({ id: partners.id });
+      if (!a || !b) throw new Error('failed to seed partners for unifi_integration_keys forge test');
+      partnerAId = a.id;
+      partnerBId = b.id;
+      const [ia, ib] = await db.insert(unifiIntegrations).values([
+        { partnerId: partnerAId, apiKeyEncrypted: 'rls-forge-not-a-real-key' },
+        { partnerId: partnerBId, apiKeyEncrypted: 'rls-forge-not-a-real-key' },
+      ]).returning({ id: unifiIntegrations.id });
+      integrationAId = ia!.id;
+      integrationBId = ib!.id;
+      const [kb] = await db.insert(unifiIntegrationKeys).values({
+        integrationId: integrationBId,
+        partnerId: partnerBId,
+        label: 'B key',
+        apiKeyEncrypted: 'rls-forge-not-a-real-key',
+      }).returning({ id: unifiIntegrationKeys.id });
+      keyBId = kb!.id;
+    });
+  }
+
+  afterAll(async () => {
+    await withSystemDbAccessContext(async () => {
+      for (const id of [partnerAId, partnerBId].filter(Boolean)) {
+        await db.delete(unifiIntegrations).where(eq(unifiIntegrations.partnerId, id));
+        await db.delete(partners).where(eq(partners.id, id));
+      }
+    });
+  });
+
+  function rlsMessage(err: unknown): string {
+    const e = err as { cause?: { message?: string }; message?: string } | undefined;
+    return e?.cause?.message ?? e?.message ?? '';
+  }
+
+  it.runIf(!!process.env.DATABASE_URL)('partner A INSERT of a key with partner_id=B is rejected by RLS', async () => {
+    await ensureFixtures();
+    let caught: unknown;
+    try {
+      await withDbAccessContext(partnerContext(partnerAId), () =>
+        db.insert(unifiIntegrationKeys).values({
+          integrationId: integrationBId,
+          partnerId: partnerBId,
+          label: 'forged',
+          apiKeyEncrypted: 'rls-forge-not-a-real-key',
+        }),
+      );
+    } catch (err) { caught = err; }
+    expect(caught).toBeDefined();
+    expect(rlsMessage(caught)).toMatch(/row-level security/i);
+  });
+
+  it.runIf(!!process.env.DATABASE_URL)("partner A cannot SELECT, UPDATE or DELETE partner B's key", async () => {
+    await ensureFixtures();
+    const visible = await withDbAccessContext(partnerContext(partnerAId), () =>
+      db.select({ id: unifiIntegrationKeys.id }).from(unifiIntegrationKeys).where(eq(unifiIntegrationKeys.id, keyBId)),
+    );
+    expect(visible).toHaveLength(0);
+
+    const updated = await withDbAccessContext(partnerContext(partnerAId), () =>
+      db.update(unifiIntegrationKeys).set({ label: 'hijacked' }).where(eq(unifiIntegrationKeys.id, keyBId))
+        .returning({ id: unifiIntegrationKeys.id }),
+    );
+    expect(updated).toHaveLength(0);
+
+    const deleted = await withDbAccessContext(partnerContext(partnerAId), () =>
+      db.delete(unifiIntegrationKeys).where(eq(unifiIntegrationKeys.id, keyBId)).returning({ id: unifiIntegrationKeys.id }),
+    );
+    expect(deleted).toHaveLength(0);
+
+    const [still] = await withSystemDbAccessContext(() =>
+      db.select({ label: unifiIntegrationKeys.label }).from(unifiIntegrationKeys).where(eq(unifiIntegrationKeys.id, keyBId)),
+    );
+    expect(still?.label).toBe('B key');
+  });
+
+  it.runIf(!!process.env.DATABASE_URL)('partner A cannot move its own key onto partner B', async () => {
+    await ensureFixtures();
+    const [keyA] = await withSystemDbAccessContext(() =>
+      db.insert(unifiIntegrationKeys).values({
+        integrationId: integrationAId,
+        partnerId: partnerAId,
+        label: 'A key',
+        apiKeyEncrypted: 'rls-forge-not-a-real-key',
+      }).returning({ id: unifiIntegrationKeys.id }),
+    );
+    let caught: unknown;
+    try {
+      await withDbAccessContext(partnerContext(partnerAId), () =>
+        db.update(unifiIntegrationKeys).set({ partnerId: partnerBId, integrationId: integrationBId })
+          .where(eq(unifiIntegrationKeys.id, keyA!.id)),
+      );
+    } catch (err) { caught = err; }
+    expect(caught).toBeDefined();
+    expect(rlsMessage(caught)).toMatch(/row-level security/i);
+  });
 });
 
 // ===========================================================================

@@ -58,6 +58,12 @@ vi.mock('../services/permissions', () => ({
 import { softwarePoliciesRoutes } from './softwarePolicies';
 import { db } from '../db';
 
+// A policy lookup result that can be awaited directly or through the PATCH
+// handler's `.for('update')` row lock.
+function lockableRows<T>(rows: T[]) {
+  return Object.assign(Promise.resolve(rows), { for: vi.fn(() => Promise.resolve(rows)) });
+}
+
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const POLICY_ID = '22222222-2222-4222-8222-222222222222';
 
@@ -87,7 +93,7 @@ describe('PATCH /software-policies/:id bumps approval_generation', () => {
     authRef.current = orgAuth();
     updateSetArg = undefined;
     (db.select as any).mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: POLICY_ID, orgId: ORG_ID, isActive: true }]) }) }),
+      from: () => ({ where: () => ({ limit: () => lockableRows([{ id: POLICY_ID, orgId: ORG_ID, isActive: true }]) }) }),
     });
     (db.transaction as any).mockImplementation(async (fn: (tx: unknown) => unknown) => {
       const tx = {

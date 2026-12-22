@@ -7,6 +7,7 @@
 
 import { Hono } from 'hono';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
+import { requireFeature } from '../../middleware/requireFeature';
 import { PERMISSIONS } from '../../services/permissions';
 import { respondAssetCircuits } from '../assetCircuitsResponse';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
@@ -20,6 +21,8 @@ const requireDevicesRead = requirePermission(PERMISSIONS.DEVICES_READ.resource, 
 deviceCircuitsRoutes.get(
   '/:id/circuits',
   requireScope('organization', 'partner', 'system'),
+  // Inline, never use('*'): this router shares its mount prefix with sibling routes.
+  requireFeature('asset_circuits'),
   requireDevicesRead,
   async (c) => {
     const auth = c.get('auth');

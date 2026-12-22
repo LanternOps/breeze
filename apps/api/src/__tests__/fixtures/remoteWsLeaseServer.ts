@@ -59,7 +59,7 @@ import {
 /** One boot UUID per OS process — the same shape production uses. */
 const INSTANCE_ID = randomUUID();
 
-const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6380', {
+const redis = new Redis(process.env.REDIS_URL ?? 'redis://:breeze_test@localhost:6380', {
   ...REDIS_CLIENT_BASE_OPTIONS,
   maxRetriesPerRequest: 2,
   // The partition scenario calls `redis.disconnect()`; without this ioredis

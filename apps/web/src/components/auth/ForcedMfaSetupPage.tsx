@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import MFASetupForm from './MFASetupForm';
 import {
   AuthSessionExpiredError,
+  AuthRefreshUnavailableError,
   AuthThrottledError,
   apiEnableSmsMfa,
   apiEnableTotpMfa,
@@ -91,12 +92,13 @@ export default function ForcedMfaSetupPage() {
 
   // NOTE: AuthLayout mounts no AuthOverlay, so the refresh-throttle mask that
   // covers the dashboard (#3696) does NOT appear here. This page therefore has
-  // to recognise AuthThrottledError itself — see the catch blocks below.
+  // to recognise AuthThrottledError and AuthRefreshUnavailableError itself —
+  // see the catch blocks below.
   //
-  // This page renders under AuthLayout (no AuthGuard/DashboardWrapper), and it
+  // This page renders under AuthLayout, not the dashboard shell, and it
   // is always reached via a full-page navigation, so the in-memory access token
   // is gone on mount. Proactively trade the refresh cookie for a fresh access
-  // token now — mirroring AuthGuard — so the Bearer is in place before the user
+  // token now so the Bearer is in place before the user
   // submits their password (rather than discovering a dead session only at
   // submit time). If recovery fails, fetchWithAuth/AuthSessionExpiredError will
   // bounce the user to /login on their first action.
@@ -150,6 +152,14 @@ export default function ForcedMfaSetupPage() {
         }));
         return;
       }
+      // No verdict from the refresh (#13507): the session stays; the server
+      // just could not be reached. Same reasoning as the throttled case.
+      if (err instanceof AuthRefreshUnavailableError) {
+        setError(t('common.refreshUnavailableError', {
+          defaultValue: "Couldn't reach the server — you are still signed in. Please wait a moment and try again."
+        }));
+        return;
+      }
       setError(t('common.networkError', { defaultValue: 'Network error' }));
     } finally {
       setLoading(false);
@@ -172,6 +182,14 @@ export default function ForcedMfaSetupPage() {
       if (err instanceof AuthThrottledError) {
         setError(t('common.refreshThrottledError', {
           defaultValue: 'Too many requests — you are still signed in. Please wait a moment and try again.'
+        }));
+        return;
+      }
+      // No verdict from the refresh (#13507): the session stays; the server
+      // just could not be reached. Same reasoning as the throttled case.
+      if (err instanceof AuthRefreshUnavailableError) {
+        setError(t('common.refreshUnavailableError', {
+          defaultValue: "Couldn't reach the server — you are still signed in. Please wait a moment and try again."
         }));
         return;
       }

@@ -77,3 +77,68 @@ it('missing partner group fails before export locks or deletes', async () => {
   expect(execute).not.toHaveBeenCalled();
   expect(del).not.toHaveBeenCalled();
 });
+
+const ORG = '30000000-0000-4000-8000-000000000001';
+
+/** An org-owned group's delete transaction: the selects answer in order. */
+function orgDeleteTx(assignmentPolicyIds: string[]) {
+  const events: string[] = [];
+  const rows: unknown[][] = [
+    [{ id: GROUP, name: 'Org group', orgId: ORG, partnerId: null }], // group FOR UPDATE
+    [], // child groups
+    [], // contracts billing the group
+    [], // quotes pricing the group
+    [{ deviceId: 'device-1' }], // members
+  ];
+  const tx = {
+    select: () => {
+      const result = rows.shift();
+      const chain: Record<string, unknown> = {};
+      for (const m of ['from', 'where', 'innerJoin', 'groupBy', 'orderBy']) chain[m] = () => chain;
+      chain.for = async () => result;
+      chain.limit = async () => result;
+      chain.then = (resolve: (value: unknown) => unknown) => resolve(result);
+      return chain;
+    },
+    execute: async () => [],
+    delete: (table: Parameters<typeof getTableName>[0]) => ({
+      where: () => {
+        const name = getTableName(table);
+        events.push(`delete:${name}`);
+        return Object.assign(Promise.resolve(undefined), {
+          returning: async () => {
+            events.push(`returning:${name}`);
+            return name === 'config_policy_assignments'
+              ? assignmentPolicyIds.map((configPolicyId) => ({ configPolicyId }))
+              : [];
+          },
+        });
+      },
+    }),
+  };
+  return { tx, events };
+}
+
+it('refuses, inside the delete, when the group carries an assignment of a policy outside the allowed set', async () => {
+  const { tx, events } = orgDeleteTx(['p-own', 'p-other']);
+  mocks.transaction.mockImplementation((fn) => fn(tx));
+
+  await expect(deleteDeviceGroup(GROUP, { orgId: ORG }, { allowAssignmentsOf: new Set(['p-own']) }))
+    .rejects.toMatchObject({ name: 'DeviceGroupDeleteError', code: 'HAS_OTHER_ASSIGNMENTS' });
+  // The assignment delete itself is the check: nothing after it runs, and the
+  // thrown error rolls the transaction back.
+  expect(events).toEqual(['delete:config_policy_assignments', 'returning:config_policy_assignments']);
+});
+
+it('deletes a group whose assignments are all of allowed policies', async () => {
+  const { tx, events } = orgDeleteTx(['p-own']);
+  mocks.transaction.mockImplementation((fn) => fn(tx));
+
+  const result = await deleteDeviceGroup(GROUP, { orgId: ORG }, { allowAssignmentsOf: new Set(['p-own']) });
+
+  expect(result.affectedDeviceIds).toEqual(['device-1']);
+  expect(events).toEqual([
+    'delete:config_policy_assignments', 'returning:config_policy_assignments',
+    'delete:group_membership_log', 'delete:device_group_memberships', 'delete:device_groups',
+  ]);
+});

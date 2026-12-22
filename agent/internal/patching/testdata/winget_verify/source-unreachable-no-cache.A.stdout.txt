@@ -1,0 +1,4 @@
+Failed in attempting to update the source: winget
+Name                      Id        Version    Available
+--------------------------------------------------------
+7-Zip 24.09 (x64 edition) 7zip.7zip 24.09.00.0 26.06

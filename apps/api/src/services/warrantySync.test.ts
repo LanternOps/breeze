@@ -571,6 +571,7 @@ describe('a sync with nothing better never erases imported or agent data (#9862)
     const patch = set.mock.calls[0]![0] as Record<string, unknown>;
     expect(patch).toMatchObject({ lastSyncError: 'vendor 503' });
     expect(patch.lastSyncAt).toBeInstanceOf(Date);
+    expect(Number(patch.nextSyncAt) - Number(patch.lastSyncAt)).toBe(86_400_000);
     expect(patch).not.toHaveProperty('warrantyEndDate');
   });
 
@@ -741,5 +742,79 @@ describe('a status change re-evaluates warranty.status dynamic groups (#10804)',
     });
     await syncWarrantyForSubject({ orgId: ORG_ID, manufacturer: 'Dell', serialNumber: 'SN1', subject: { kind: 'manualAsset', manualAssetId: 'ma-1' } });
     expect(reevaluate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed vendor lookup keeps the coverage already on record', () => {
+  // A vendor outage or a rejected credential says nothing about the device's
+  // warranty. Overwriting the stored dates with "unknown" turned one expired
+  // OAuth secret into a fleet-wide loss of warranty data until each row's next
+  // weekly sync.
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    providerMock.mockReset();
+    selectMock.mockImplementation(() => ({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ dataSource: 'provider', status: 'expired' }]) }) }),
+    }));
+  });
+  const subject = {
+    orgId: ORG_ID,
+    manufacturer: 'Dell Inc.',
+    serialNumber: 'ABC1234',
+    subject: { kind: 'device' as const, deviceId: DEVICE_ID },
+  };
+  it.each([
+    ['the lookup throws', 'Dell OAuth failed: 401 Unauthorized', () => Promise.reject(new Error('Dell OAuth failed: 401 Unauthorized'))],
+    ['the thrown error has no message', '', () => Promise.reject(new Error())],
+    ['the lookup returns a per-serial error', 'Dell API 503: unavailable', () => Promise.resolve(new Map([['ABC1234', {
+      found: false, entitlements: [], warrantyStartDate: null, warrantyEndDate: null,
+      error: 'Dell API 503: unavailable',
+    }]]))],
+  ])('when %s', async (_name, error, lookup) => {
+    providerMock.mockReturnValue({ lookup });
+    const { values, onConflictDoUpdate } = captureUpsert();
+    await syncWarrantyForSubject(subject);
+    const set = onConflictDoUpdate.mock.calls[0]![0].set as Record<string, unknown>;
+    // Only bookkeeping changes on a conflict. A first failure inserts unknown.
+    expect(set).toEqual({
+      lastSyncAt: expect.any(Date), lastSyncError: error,
+      nextSyncAt: expect.any(Date), updatedAt: expect.any(Date),
+    });
+    expect(Number(set.nextSyncAt) - Number(set.lastSyncAt)).toBe(86_400_000);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({
+      deviceId: DEVICE_ID, orgId: ORG_ID, status: 'unknown', lastSyncError: set.lastSyncError, nextSyncAt: set.nextSyncAt,
+    }));
+    expect(requestDeviceGroupReevaluationAfterCommit).not.toHaveBeenCalled();
+  });
+
+  it('an explicit vendor miss still clears provider coverage and triggers group reconciliation', async () => {
+    providerMock.mockReturnValue({
+      lookup: async () => new Map([['ABC1234', {
+        found: false, entitlements: [], warrantyStartDate: null, warrantyEndDate: null,
+      }]]),
+    });
+    const { onConflictDoUpdate } = captureUpsert();
+    await syncWarrantyForSubject(subject);
+    const set = onConflictDoUpdate.mock.calls[0]![0].set;
+    expect(set).toMatchObject({ status: 'unknown', warrantyEndDate: null, entitlements: [], lastSyncError: null });
+    expect(Number(set.nextSyncAt) - Number(set.lastSyncAt)).toBe(7 * 86_400_000);
+    expect(requestDeviceGroupReevaluationAfterCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('still overwrites coverage when the vendor answers', async () => {
+    providerMock.mockReturnValue({
+      lookup: () => Promise.resolve(new Map([['ABC1234', {
+        found: true, entitlements: [], warrantyStartDate: '2024-01-01', warrantyEndDate: inDays(400),
+      }]])),
+    });
+    const { onConflictDoUpdate } = captureUpsert();
+    captureUpdate();
+    await syncWarrantyForSubject(subject);
+    const set = onConflictDoUpdate.mock.calls[0]![0].set as Record<string, unknown>;
+    expect(set).toMatchObject({ status: 'active', warrantyStartDate: '2024-01-01', lastSyncError: null });
+    expect(requestDeviceGroupReevaluationAfterCommit).toHaveBeenCalledWith(expect.objectContaining({
+      deviceId: DEVICE_ID, orgId: ORG_ID, changedFields: ['warranty.status'],
+    }));
   });
 });

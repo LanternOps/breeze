@@ -86,6 +86,30 @@ On Windows, file backups automatically use Volume Shadow Copy (VSS) to capture a
 
 `**` matches zero or more path segments, a pattern that matches a folder skips the whole subtree, and matching is case-insensitive on Windows only. A trailing `/` carries no special meaning (`foo/` is the same as `foo`). Invalid patterns are logged and ignored rather than failing the backup.
 
+### Skip application caches
+
+File backups skip folders that applications rebuild by themselves. The setting is **Skip application caches** on the policy's **Backup** tab, under the exclusion patterns for a custom file selection, or under the profile picker when the linked profile backs up files. It is **on by default**, and a policy saved before the setting existed counts as on.
+
+When it is on, the server adds a built-in list of patterns to the exclusions it sends with every file backup, after the policy's own patterns (a built-in pattern the policy already lists is sent once). Nothing changes on the agent, and your own exclusion patterns stay as they are. Turn it off to back these folders up again. Snapshots already taken are not changed.
+
+The list holds only data an application rebuilds or downloads again. It never includes documents, `.pst` files, cloud-synced folders such as OneDrive, browser bookmarks, saved passwords, history or preferences, or `AppData/Roaming` as a whole.
+
+| Group | Patterns |
+|---|---|
+| Windows temporary files and web cache | `**/AppData/Local/Temp/**`, `**/AppData/Local/Microsoft/Windows/INetCache/**` |
+| Google Chrome caches | `Cache`, `Code Cache`, `GPUCache`, `Service Worker/CacheStorage` and `Service Worker/ScriptCache` in each profile under `**/AppData/Local/Google/Chrome/User Data/*/` |
+| Microsoft Edge caches | The same five folders in each profile under `**/AppData/Local/Microsoft/Edge/User Data/*/` |
+| Firefox caches | `**/AppData/Local/Mozilla/Firefox/Profiles/*/cache2/**`, `**/AppData/Local/Mozilla/Firefox/Profiles/*/startupCache/**` (the local profile folder only; bookmarks and history live in the roaming profile) |
+| New Outlook local store | `**/AppData/Local/Microsoft/Olk/EBWebView/**` (synced again from the mail server) |
+| Microsoft Teams cache | `**/AppData/Local/Packages/MSTeams_8wekyb3d8bbwe/LocalCache/**` |
+| Spotify cache | `**/AppData/Local/Spotify/Storage/**`, `**/AppData/Local/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/**` |
+| Desktop app caches | `**/AppData/*/*/Cache/**`, `**/AppData/*/*/Code Cache/**`, `**/AppData/*/*/GPUCache/**` (a folder with that name directly under an app folder in `AppData`) |
+| VS Code extensions | `**/.vscode/extensions/**` (installed again from the marketplace) |
+| macOS caches | `**/Library/Caches/**` |
+| Linux caches | `**/.cache/**` |
+
+The whole list is sent to every device; a pattern for another operating system matches nothing there. The tab's **What is skipped** list shows the same patterns. Over the API, the setting is `skipAppCaches` (`true` or `false`) at the top level of the backup link's `inlineSettings`.
+
 **What a file backup preserves** (agent v0.112.0 and later): regular files, symbolic links (as links, never followed), empty and specially-permissioned directories, owner and group, and the full permission bits including setuid/setgid/sticky. Sockets, FIFOs and device nodes are skipped. Ownership and the special bits are reapplied on restore only when the restore runs as root (never on Windows); otherwise the restore prints one summary warning and keeps the files. A snapshot that records any of these extras is written in a newer manifest format that **older agents cannot restore correctly** — restore it with a v0.112.0 or later agent. Snapshots containing only plain files are unchanged.
 
 ### Hyper-V Backup
@@ -93,8 +117,8 @@ On Windows, file backups automatically use Volume Shadow Copy (VSS) to capture a
 Targets Hyper-V virtual machines. Uses **all-by-default targeting** — newly discovered VMs are automatically included on the next scheduled run. You can configure exclude lists to skip specific VMs.
 
 Two consistency modes:
-- **Application-consistent** (default) — uses Hyper-V's VSS integration for clean VM snapshots
-- **Crash-consistent** — saves VM state before export, faster but less clean
+- **Application-consistent** (default) — the guest is quiesced through its backup integration service (VSS in Windows, `hv_vss_daemon` in Linux) and the VM is copied without its memory. When the guest cannot be quiesced, or the VM is Saved or Paused, the backup fails with the reason; it does not fall back. See [Hyper-V](/backup/hyperv/)
+- **Crash-consistent** — saves a running VM before export, then starts it again
 
 ### SQL Server Backup
 
@@ -128,6 +152,12 @@ If the device stays offline for that whole window, the job fails with `Missed: d
 A waiting job is cancelled when it comes to run if the policy no longer applies to the device, or if its destination was edited in the meantime.
 
 To fail the job immediately instead, set `runMissedBackupsOnConnect` to `false` in the policy's schedule. This setting is API-only for now. Manual backups are not affected: they fail at once with `Agent not connected` if the device is offline.
+
+### When the previous backup is still running
+
+A scheduled backup is skipped if the previous backup of the same selection on that device is still queued or running at the scheduled time. This can happen with a large first backup that takes longer than the schedule interval. The skipped run appears in the job list as **Cancelled**, with a message starting `Skipped: the previous backup of this selection was still running`. The running backup continues, and the next scheduled backup runs as usual.
+
+A manual backup works the same way: if that selection already has a job queued or running, no second job is started.
 
 ---
 

@@ -207,3 +207,123 @@ describe('useEventStream ticket permission denial', () => {
     warn.mockRestore();
   });
 });
+
+describe('useEventStream ticket failure handling', () => {
+  const failure = (status: number) => ({ ok: false, status, json: async () => ({}) } as Response);
+
+  it.each([503, 429, 500])(
+    'keeps retrying with backoff after more than five consecutive %i ticket answers, then connects',
+    async (status) => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      for (let i = 0; i < 7; i++) fetchMock.mockResolvedValueOnce(failure(status));
+
+      renderHook(() => useEventStream({ onEvent: vi.fn() }));
+      await act(async () => {});
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 7; i++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      }
+
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      expect(sockets).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalledWith('[useEventStream] Giving up after', expect.anything(), 'ticket failures');
+      warn.mockRestore();
+    },
+  );
+
+  it('does not count 503s toward the give-up limit alongside four 401s', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Four 401s plus three 503s: the 503s add nothing to the count (4 < 5), so retries continue.
+    for (let i = 0; i < 4; i++) fetchMock.mockResolvedValueOnce(failure(401));
+    for (let i = 0; i < 3; i++) fetchMock.mockResolvedValueOnce(failure(503));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    for (let i = 0; i < 7; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(sockets).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  // Jitter at its top: each delay is the whole backoff step.
+  it('backs off exponentially between 503 retries and caps the delay at 30 s', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
+    fetchMock.mockResolvedValue(failure(503));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    let calls = 1;
+    let already = 100; // time elapsed since the last request
+    for (const delay of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay - 100 - already); });
+      already = 0;
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      calls++;
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+    }
+    warn.mockRestore();
+    random.mockRestore();
+  });
+
+  // Many hooks, on one page or many, failing at once must not retry in step.
+  it('spreads each retry over the upper half of its backoff step', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const random = vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.5).mockReturnValue(0);
+    fetchMock.mockResolvedValue(failure(503));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Step 1 s, lowest draw: half of it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Step 2 s, middle draw: three quarters of it.
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_499); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
+    random.mockRestore();
+  });
+
+  it.each([401, 400, 404])('gives up after five consecutive %i ticket answers', async (status) => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockResolvedValue(failure(status));
+
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    for (let i = 0; i < 10; i++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(sockets).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('stops at once on a 403 without any retry timer', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(failure(403));
+    renderHook(() => useEventStream({ onEvent: vi.fn() }));
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

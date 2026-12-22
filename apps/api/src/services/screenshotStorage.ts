@@ -20,7 +20,7 @@
 
 import { db, withSystemDbAccessContext } from '../db';
 import { aiScreenshots } from '../db/schema/ai';
-import { eq, and, gt, inArray, lte, sql } from 'drizzle-orm';
+import { asc, eq, and, gt, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { writeFile, mkdir, unlink, readFile, readdir, stat, rmdir } from 'fs/promises';
 import { join } from 'path';
@@ -246,13 +246,63 @@ export async function getScreenshot(id: string, orgId: string): Promise<{ data: 
  * contextless read matches no rows at all. Each statement gets its own short
  * transaction; the file I/O happens outside any of them.
  */
+const EXPIRED_SCAN_PAGE_SIZE = 500;
+/** Pages per run (10,000 rows); a larger backlog is finished by later runs. */
+const EXPIRED_SCAN_MAX_PAGES = 20;
+/**
+ * Where the next run starts: after the last id a run that stopped at the page
+ * bound read, so rows kept for retry at the front cannot hold later expired
+ * rows back forever. Null (the first id) once a run reaches the end. Per
+ * process; a restart starts from the first id again.
+ */
+let expiredScanResumeAfter: string | null = null;
+
 export async function deleteExpiredScreenshots(): Promise<number> {
   const now = new Date();
-  const expired = await withSystemDbAccessContext(
-    () => db.select().from(aiScreenshots).where(lte(aiScreenshots.expiresAt, now)),
-    'screenshotStorage.expiredScan',
-  );
+  let deleted = 0;
+  let keptForRetry = 0;
+  // Keyset pages by id: a row kept for retry is never read twice in one run,
+  // and no run loads the whole expired set into memory.
+  let afterId: string | null = expiredScanResumeAfter;
+  let reachedEnd = false;
+  for (let pageNo = 0; pageNo < EXPIRED_SCAN_MAX_PAGES; pageNo++) {
+    const cursor: string | null = afterId;
+    const expired: Array<typeof aiScreenshots.$inferSelect> = await withSystemDbAccessContext(
+      () => db
+        .select()
+        .from(aiScreenshots)
+        .where(and(lte(aiScreenshots.expiresAt, now), cursor ? gt(aiScreenshots.id, cursor) : undefined))
+        .orderBy(asc(aiScreenshots.id))
+        .limit(EXPIRED_SCAN_PAGE_SIZE),
+      'screenshotStorage.expiredScan',
+    );
+    const result = await deleteExpiredPage(expired);
+    deleted += result.deleted;
+    keptForRetry += result.keptForRetry;
+    if (expired.length < EXPIRED_SCAN_PAGE_SIZE) {
+      reachedEnd = true;
+      break;
+    }
+    afterId = expired[expired.length - 1]!.id;
+  }
+  expiredScanResumeAfter = reachedEnd ? null : afterId;
 
+  if (keptForRetry > 0) {
+    // Each run retries these, but a permanent fault (EACCES, EROFS, EIO) would
+    // otherwise only ever surface as a log line per run while rows pile up.
+    console.error(`[ScreenshotStorage] expiry sweep: ${keptForRetry} expired screenshot file(s) could not be removed; rows kept for retry`);
+    captureMessage('[ScreenshotStorage] expired screenshot files could not be removed', {
+      eventCode: 'screenshot_file_removal_failed',
+      level: 'error',
+    });
+  }
+
+  return deleted;
+}
+
+async function deleteExpiredPage(
+  expired: Array<typeof aiScreenshots.$inferSelect>,
+): Promise<{ deleted: number; keptForRetry: number }> {
   let deleted = 0;
   let keptForRetry = 0;
   for (const record of expired) {
@@ -283,19 +333,16 @@ export async function deleteExpiredScreenshots(): Promise<number> {
     );
     deleted++;
   }
-
-  if (keptForRetry > 0) {
-    // Each run retries these, but a permanent fault (EACCES, EROFS, EIO) would
-    // otherwise only ever surface as a log line per run while rows pile up.
-    console.error(`[ScreenshotStorage] expiry sweep:  expired screenshot file(s) could not be removed; rows kept for retry`);
-    captureMessage('[ScreenshotStorage] expired screenshot files could not be removed', {
-      eventCode: 'screenshot_file_removal_failed',
-      level: 'error',
-    });
-  }
-
-  return deleted;
+  return { deleted, keptForRetry };
 }
+
+export const __screenshotStorageTestOnly = {
+  EXPIRED_SCAN_PAGE_SIZE,
+  EXPIRED_SCAN_MAX_PAGES,
+  resetExpiredScanCursor(): void {
+    expiredScanResumeAfter = null;
+  },
+};
 
 /**
  * `removeScreenshotFiles` for callers that cannot tell whether their delete

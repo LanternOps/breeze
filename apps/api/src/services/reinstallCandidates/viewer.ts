@@ -13,8 +13,9 @@
  *  - the SOURCE itself must be visible to the viewer, or the answer is a 404:
  *      - a parked source (the holding org, which no user's accessible orgs
  *        hold) only to holding-area viewers: full partner admins of its
- *        partner (§9; wave H adds technicians when the partner turns on
- *        technician triage);
+ *        partner, and technicians limited to selected orgs while the partner's
+ *        technician-triage switch is on (§9, wave H), who are then shown only
+ *        the candidates in their own orgs (§7.3);
  *      - a source in a real org to a viewer with that org, its site and (for a
  *        device-bound AI run) the device itself;
  *  - a CANDIDATE is listed only to a partner user whose accessible orgs hold
@@ -35,7 +36,9 @@ import { siteAccessCheck, type AuthContext } from '../../middleware/auth';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { OPEN_REATTACH_INTENT_STATES } from '../deviceReattach/protocol';
 import { reattachTargetVersion } from '../deviceReattach/targetVersion';
+import { readTpmEvidence, type ReattachEvidenceLevel, type TpmEvidenceGap } from '../deviceReattach/evidence';
 import { isUnassignedPoolOrgType } from '../unassignedPool/orgType';
+import { isSelectedOrgTechnician, readHoldingAreaTechnicianAccess, readParkProvenance } from '../unassignedPool/holdingAreaAccess';
 import { rankReinstallCandidatesFor, readReinstallSource } from './index';
 import type { RankedCandidate } from './ranking';
 
@@ -46,6 +49,14 @@ export type CandidatesViewer = Pick<
 
 /** The evidence wording the dialog shows beside every candidate (§8 "Confirmation"). */
 export const HINT_EVIDENCE_NOTICE = 'Hardware identifiers reported by the device. Not verified.';
+
+/**
+ * The wording beside a `tpm_continuity` candidate (wave T2): key continuity,
+ * never "the same TPM" or "a genuine TPM" (§12.2; the EK certificate is not
+ * validated until wave T3).
+ */
+export const TPM_EVIDENCE_NOTICE = 'The new install proved the same TPM endorsement key this record proved before. '
+  + 'This shows key continuity, not that the TPM is genuine hardware: a cloned virtual TPM carries its keys.';
 
 /** The comparison fields of one side, all reported by the device itself. */
 export interface ReattachComparisonFields {
@@ -71,12 +82,18 @@ export interface ReattachCandidateView extends ReattachComparisonFields {
   orgName: string | null;
   siteId: string;
   siteName: string | null;
-  /** What matched, strongest first: `system_uuid` > `serial` > `hostname`. */
+  /** What matched, strongest first: `tpm_ek` > `system_uuid` > `serial` > `hostname`. */
   evidence: RankedCandidate['evidence'];
-  /** The flag reason the evidence records (`hardware` | `hostname`). */
+  /** The flag reason the evidence records (`tpm` | `hardware` | `hostname`). */
   reason: RankedCandidate['reason'];
-  /** The §4.3 evidence level a reattach onto this candidate is requested with. */
-  evidenceLevel: 'hint';
+  /**
+   * The §4.3 evidence level a reattach onto this candidate is requested with
+   * (deviceReattach/evidence.ts, read now; the request re-reads it under the
+   * row locks). Sent back as `expectedEvidenceLevel`.
+   */
+  evidenceLevel: ReattachEvidenceLevel;
+  /** Why it is `hint` when the key evidence falls short; never which key. Absent for `tpm_continuity`. */
+  evidenceGap?: TpmEvidenceGap;
   /** The candidate the source's `possible_replacement_of_device_id` names. */
   flagged: boolean;
   /** The two installs report different operating systems: the request needs `acknowledgeOsChange`. */
@@ -96,6 +113,13 @@ export interface ReinstallCandidatesView {
     parked: boolean;
     /** The source agent speaks the rebind protocol; without it every request is refused (§8). */
     rebindSupported: boolean;
+    /**
+     * A deploy key parked the source, now or before it was assigned out of
+     * the holding area, by the rule the request applies (`readParkProvenance`).
+     * A hint-only reattach of such a source is held to full partner admins
+     * (§9.3), so the console shows that up front instead of assuming it.
+     */
+    keyParked: boolean;
   };
   candidates: ReattachCandidateView[];
   /** A possible reinstall exists that this viewer is not shown: it awaits partner review. */
@@ -103,6 +127,8 @@ export interface ReinstallCandidatesView {
   /** The source's open reattach, when its target is in an org this viewer reaches. */
   openIntent: { intentId: string; state: string; targetDeviceId: string; expiresAt: string } | null;
   evidenceNotice: string;
+  /** Shown beside a `tpm_continuity` candidate instead of `evidenceNotice`. */
+  tpmEvidenceNotice: string;
 }
 
 /** The same site rule as `routes/devices/helpers.ts` (#11729): the auth
@@ -116,16 +142,24 @@ function deviceVisible(viewer: CandidatesViewer, deviceId: string): boolean {
   return !viewer.allowedDeviceIds || viewer.allowedDeviceIds.includes(deviceId);
 }
 
-/** Whether `viewer` may see the source at all (a 404 otherwise). */
+/**
+ * Whether `viewer` may see the source at all (a 404 otherwise).
+ * `technicianAccess` is the source partner's technician-triage switch (§9);
+ * it matters only for a parked source and a technician limited to selected
+ * orgs, and defaults to off.
+ */
 export function canViewReattachSource(
   viewer: CandidatesViewer,
   source: { id: string; orgId: string; siteId: string; orgType: string | null; partnerId: string },
+  technicianAccess = false,
 ): boolean {
   if (isUnassignedPoolOrgType(source.orgType)) {
-    // §9: the holding area is a full-partner-admin surface until wave H.
+    // §9: the holding area is a full-partner-admin surface, and a
+    // technicians' one too while the partner's switch is on.
     return viewer.scope === 'partner'
       && viewer.partnerId === source.partnerId
-      && canManagePartnerWidePolicies({ scope: 'partner', partnerOrgAccess: viewer.partnerOrgAccess })
+      && (canManagePartnerWidePolicies({ scope: 'partner', partnerOrgAccess: viewer.partnerOrgAccess })
+        || (technicianAccess && isSelectedOrgTechnician(viewer)))
       && deviceVisible(viewer, source.id);
   }
   return viewer.canAccessOrg(source.orgId) && siteVisible(viewer, source.siteId) && deviceVisible(viewer, source.id);
@@ -240,7 +274,14 @@ export async function readReinstallCandidatesForViewer(input: {
     // not-found path.
     const source = await readReinstallSource(input.sourceDeviceId);
     if (!source) return null;
-    if (!canViewReattachSource(viewer, source)) return null;
+    // The switch is read only where it can change the answer.
+    const technicianAccess = isUnassignedPoolOrgType(source.orgType)
+      && viewer.scope === 'partner'
+      && viewer.partnerId === source.partnerId
+      && isSelectedOrgTechnician(viewer)
+      ? await readHoldingAreaTechnicianAccess(source.partnerId, db)
+      : false;
+    if (!canViewReattachSource(viewer, source, technicianAccess)) return null;
     const ranked = await rankReinstallCandidatesFor(source);
 
     const visible = ranked.filter((candidate) => canViewReattachCandidate(viewer, candidate.target));
@@ -248,11 +289,19 @@ export async function readReinstallCandidatesForViewer(input: {
     const rows = await readComparisonRows([source.id, ...visible.map((candidate) => candidate.target.id)]);
     const sourceRow = rows.get(source.id);
     if (!sourceRow) return null;
+    const parked = isUnassignedPoolOrgType(source.orgType);
+    const { keyParked } = await readParkProvenance(db, source.id, parked);
 
     const candidates: ReattachCandidateView[] = [];
     for (const candidate of visible) {
       const row = rows.get(candidate.target.id);
       if (!row || !row.agentId || row.installIncarnation === null) continue;
+      const evidence = await readTpmEvidence(db, {
+        partnerId: source.partnerId,
+        sourceDeviceId: source.id,
+        sourceInstallStartedAt: source.installStartedAt,
+        targetDeviceId: candidate.target.id,
+      });
       candidates.push({
         deviceId: candidate.target.id,
         orgId: candidate.target.orgId,
@@ -262,7 +311,8 @@ export async function readReinstallCandidatesForViewer(input: {
         ...comparisonFields(row),
         evidence: candidate.evidence,
         reason: candidate.reason,
-        evidenceLevel: 'hint',
+        evidenceLevel: evidence.level,
+        ...(evidence.level === 'hint' ? { evidenceGap: evidence.gap } : {}),
         flagged: source.storedTargetId === candidate.target.id,
         osChanged: row.osType !== sourceRow.osType,
         requiresRestore: row.status === 'decommissioned',
@@ -289,8 +339,9 @@ export async function readReinstallCandidatesForViewer(input: {
       source: {
         deviceId: source.id,
         ...comparisonFields(sourceRow),
-        parked: isUnassignedPoolOrgType(source.orgType),
+        parked,
         rebindSupported: (sourceRow.rebindProtocolVersion ?? 0) >= 1,
+        keyParked,
       },
       candidates,
       // Only candidates HIDDEN by visibility make a review pending; a row
@@ -298,6 +349,7 @@ export async function readReinstallCandidatesForViewer(input: {
       reviewPending: visible.length < ranked.length,
       openIntent,
       evidenceNotice: HINT_EVIDENCE_NOTICE,
+      tpmEvidenceNotice: TPM_EVIDENCE_NOTICE,
     };
   }));
 }

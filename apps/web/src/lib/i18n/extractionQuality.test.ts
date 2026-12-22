@@ -48,6 +48,10 @@ const REVIEWED_ADJACENCIES = new Map<string, string>([
     'value closes on an opening curly quote that wraps the alert title; no space wanted (the raw entity is #3964)',
   ],
   [
+    'components/backup/SeedSeriesRow.tsx: seedSeries.outstanding',
+    'followed by a template literal that starts with its own space: ` (12)`',
+  ],
+  [
     'components/billing/InvoiceDetail.tsx: invoiceDetail.summary.tax',
     'followed by a template literal that starts with its own space: ` (12%)`',
   ],

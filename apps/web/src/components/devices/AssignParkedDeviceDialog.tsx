@@ -21,6 +21,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import ReattachDeviceForm from './ReattachDeviceForm';
 import { useReinstallCandidates } from './useReinstallCandidates';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
+import { preAssignmentPath } from '../../lib/preAssignmentPath';
 
 /** The device-reported identity the dialog shows (all unverified). */
 export interface ParkedDeviceSummary {
@@ -44,8 +45,12 @@ export interface AssignParkedDeviceDialogProps {
   open: boolean;
   /** One device = single assignment; more = one batch under one step-up grant. */
   devices: ParkedDeviceSummary[];
+  /** The partner a system-scope caller acts on (`?partnerId=`); null or absent for partner scope. */
+  partnerId?: string | null;
   passkeyCount?: number;
   mfaMethod?: string | null;
+  /** Whether an authenticator app is enrolled (`GET /users/me`), as primary or backup. */
+  totpEnrolled?: boolean;
   onClose: () => void;
   onCompleted: () => void;
   /**
@@ -53,6 +58,12 @@ export interface AssignParkedDeviceDialogProps {
    * (#8318 §8): reads the device's reattach candidates when the dialog opens.
    */
   offerReattach?: boolean;
+  /**
+   * False for a technician (#8318 §9): a hint-only reattach of a device a
+   * deploy key parked needs a full partner admin (§9.3), so the reattach form
+   * says so instead of offering a request the server refuses.
+   */
+  fullAdmin?: boolean;
 }
 
 type Phase = 'form' | 'stepUp' | 'done';
@@ -71,11 +82,14 @@ const HIDDEN_TARGET_TYPES = new Set(['quick_support', 'unassigned_pool']);
 export default function AssignParkedDeviceDialog({
   open,
   devices,
+  partnerId,
   passkeyCount,
   mfaMethod,
+  totpEnrolled,
   onClose,
   onCompleted,
   offerReattach = false,
+  fullAdmin = true,
 }: AssignParkedDeviceDialogProps) {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t);
@@ -117,7 +131,18 @@ export default function AssignParkedDeviceDialog({
   const canReattach = useCanReattachDevice();
   const reattach = useReinstallCandidates(open && offerReattach && !bulk && single ? single.id : null);
 
-  const { tier, ensureTier, resetTier } = useReauthTier(passkeyCount, mfaMethod);
+  const { tier, ensureTier, resetTier } = useReauthTier(passkeyCount, mfaMethod, totpEnrolled);
+
+  // Our words for the refusals a person can act on. A technician's
+  // destination outside their orgs, and technician triage turned off while
+  // the dialog was open (#8318 §9), come from the same routes.
+  const assignRefusal = (refusalCode: string | undefined): string | undefined => {
+    if (refusalCode === 'STEP_UP_REQUIRED') return t('assignParkedDialog.stepUpIntro');
+    if (refusalCode === 'TARGET_ORG_ACCESS_DENIED' || refusalCode === 'PARTNER_WIDE_WRITE_DENIED') {
+      return t(/* i18n-dynamic */ `assignParkedDialog.refusals.${refusalCode}`);
+    }
+    return undefined;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -198,12 +223,12 @@ export default function AssignParkedDeviceDialog({
     try {
       if (bulk) {
         const data = await runAction<{ results: BulkItemResult[] }>({
-          request: () => fetchWithAuth('/pre-assignment/devices/assign-bulk', {
+          request: () => fetchWithAuth(preAssignmentPath('/pre-assignment/devices/assign-bulk', partnerId), {
             method: 'POST',
             body: JSON.stringify(parkedBulkAssignRequestBody(resources, stepUpGrant)),
           }),
           errorFallback: t('assignParkedDialog.genericError'),
-          friendly: (c) => (c === 'STEP_UP_REQUIRED' ? t('assignParkedDialog.stepUpIntro') : undefined),
+          friendly: assignRefusal,
           successMessage: (d) => t('assignParkedDialog.bulkSummary', {
             ok: d.results.filter((r) => r.ok).length,
             total: d.results.length,
@@ -215,12 +240,12 @@ export default function AssignParkedDeviceDialog({
         return;
       }
       await runAction({
-        request: () => fetchWithAuth(`/pre-assignment/devices/${resources[0]!.deviceId}/assign`, {
+        request: () => fetchWithAuth(preAssignmentPath(`/pre-assignment/devices/${resources[0]!.deviceId}/assign`, partnerId), {
           method: 'POST',
           body: JSON.stringify(parkedAssignRequestBody(resources[0]!, { stepUpGrant, acceptIdentityCollision: acceptCollision })),
         }),
         errorFallback: t('assignParkedDialog.genericError'),
-        friendly: (c) => (c === 'STEP_UP_REQUIRED' ? t('assignParkedDialog.stepUpIntro') : undefined),
+        friendly: assignRefusal,
         successMessage: t('assignParkedDialog.successSingle', { hostname: single?.hostname ?? '', orgName }),
       });
       onCompleted();
@@ -257,7 +282,7 @@ export default function AssignParkedDeviceDialog({
       }
       setError(err.message);
     }
-  }, [devices, targetOrgId, targetSiteId, phase, heldGrant, bulk, tier, code, targets, acceptCollision, single, onCompleted, onClose, discoverTier, t]);
+  }, [devices, targetOrgId, targetSiteId, phase, heldGrant, bulk, tier, code, targets, acceptCollision, single, partnerId, onCompleted, onClose, discoverTier, t]);
 
   const handleSubmit = useCallback(() => {
     if (submitting) return;
@@ -361,12 +386,18 @@ export default function AssignParkedDeviceDialog({
           candidate={reattachCandidate}
           passkeyCount={passkeyCount}
           mfaMethod={mfaMethod}
+          totpEnrolled={totpEnrolled}
           onClose={onClose}
           onRequested={() => { setReattachRequested(true); onCompleted(); }}
           // Any 409: re-read, and the form follows the current rows (a
           // re-enrolled target arrives with a new version and restarts it).
           onConflict={() => { void reattach.reload(); }}
           onBusyChange={setReattachBusy}
+          // A hint-only reattach of a key-parked source needs a full partner
+          // admin (§9.3). The candidates read says whether the ledger counts
+          // this source as key-parked; without the field, assume it is, which
+          // only hides a submit the server would allow, never the reverse.
+          fullAdminRequiredForHint={!fullAdmin && (reattachView.source.keyParked ?? true)}
         />
       ) : (
       <>

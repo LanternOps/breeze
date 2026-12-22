@@ -17,6 +17,7 @@ export type TicketSlaPushScope = 'off' | 'owned' | 'any';
 
 export interface TicketPushPreferences {
   assignedEnabled: boolean;
+  repliesEnabled: boolean;
   slaScope: TicketSlaPushScope;
 }
 
@@ -26,19 +27,21 @@ export interface TicketPushPreferences {
  * `updateTicketPushPrefs({})` typecheck and then 400 at runtime.
  */
 export type UpdateTicketPushPreferences =
-  | { assignedEnabled: boolean; slaScope?: TicketSlaPushScope }
-  | { assignedEnabled?: boolean; slaScope: TicketSlaPushScope };
+  | { assignedEnabled: boolean; repliesEnabled?: boolean; slaScope?: TicketSlaPushScope }
+  | { assignedEnabled?: boolean; repliesEnabled: boolean; slaScope?: TicketSlaPushScope }
+  | { assignedEnabled?: boolean; repliesEnabled?: boolean; slaScope: TicketSlaPushScope };
 
 /** Mirrors TICKET_PUSH_PREFERENCE_DEFAULTS in packages/shared. */
 export const TICKET_PUSH_PREFERENCE_DEFAULTS: TicketPushPreferences = {
   assignedEnabled: true,
+  repliesEnabled: true,
   slaScope: 'owned',
 };
 
 const SLA_SCOPES: readonly TicketSlaPushScope[] = ['off', 'owned', 'any'];
 
 /**
- * Normalise whatever came back onto the two settings the UI renders.
+ * Normalise whatever came back onto the settings the UI renders.
  *
  * The server normalises too (`resolveTicketPushPrefs`), so this is defence
  * against a truncated or older-shaped body — without it a missing field
@@ -52,6 +55,10 @@ function normalize(raw: unknown): TicketPushPreferences {
       typeof settings.assignedEnabled === 'boolean'
         ? settings.assignedEnabled
         : TICKET_PUSH_PREFERENCE_DEFAULTS.assignedEnabled,
+    repliesEnabled:
+      typeof settings.repliesEnabled === 'boolean'
+        ? settings.repliesEnabled
+        : TICKET_PUSH_PREFERENCE_DEFAULTS.repliesEnabled,
     slaScope:
       typeof settings.slaScope === 'string' && SLA_SCOPES.includes(settings.slaScope)
         ? settings.slaScope

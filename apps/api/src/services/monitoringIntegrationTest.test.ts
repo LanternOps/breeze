@@ -223,7 +223,21 @@ describe('testMonitoringProvider', () => {
         { provider: 'prometheus', config: { endpointUrl: 'http://prom.example.com' }, allowPrivateNetwork: false },
         { fetch }
       );
-      expect(result).toEqual({ ok: false, kind: 'unreachable', message: 'Could not reach prom.example.com: network down' });
+      expect(result).toEqual({ ok: false, kind: 'unreachable', message: 'Could not reach prom.example.com: the request could not be completed' });
+    });
+
+    it('names a refused connection by kind only, without the address or port', async () => {
+      const fetch = vi.fn().mockRejectedValue(
+        Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' })
+      );
+      const result = await testMonitoringProvider(
+        { provider: 'prometheus', config: { endpointUrl: 'http://prom.example.com' }, allowPrivateNetwork: false },
+        { fetch }
+      );
+      expect(result).toMatchObject({ ok: false, kind: 'unreachable' });
+      const message = (result as { message: string }).message;
+      expect(message).toBe('Could not reach prom.example.com: the connection was refused');
+      expect(message).not.toContain('203.0.113.9');
     });
 
     it('returns invalid for malformed URL without calling fetch', async () => {

@@ -17,9 +17,10 @@ import type {
   SendingDomainsCapabilityDto,
   SecurityLimitKey,
 } from '@breeze/shared';
-import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS } from '@breeze/shared';
+import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { isTrayIconErrorCode } from '@/lib/logoDataUrl';
 import { i18n } from '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { normalizeLocale } from '@/lib/appearance';
@@ -58,7 +59,7 @@ export type Partner = {
 export type PartnersMeState = {
   companyName: string;
   emailSignature: string;
-  contact: { name: string; email: string; phone: string; website: string };
+  contact: NonNullable<PartnerSettings['contact']>;
   address: NonNullable<PartnerSettings['address']>;
   timezone: string;
   dateFormat: DateFormat;
@@ -89,6 +90,9 @@ export const PARTNERS_ME_FIELD_IDS = {
   website: 'contact-website',
   maintenanceWindow: 'partner-defaults-maintenance-window',
   aiBudgetThresholds: 'partner-ai-budget-thresholds',
+  brandingPrimaryColor: 'partner-branding-primary-color',
+  brandingSecondaryColor: 'partner-branding-secondary-color',
+  brandingLogoUrl: 'logo-url-input',
 } as const;
 
 export function stateFromPartner(data: Partner): PartnersMeState {
@@ -103,6 +107,8 @@ export function stateFromPartner(data: Partner): PartnersMeState {
       email: settings.contact?.email || '',
       phone: settings.contact?.phone || '',
       website: settings.contact?.website || '',
+      supportPhone: settings.contact?.supportPhone,
+      supportEmail: settings.contact?.supportEmail,
     },
     address: settings.address || {},
     // Prefer the legacy JSONB key the UI has always written, then the
@@ -138,7 +144,9 @@ export function buildPartnersMePayload(state: PartnersMeState): Record<string, u
       phone: contact.phone || undefined,
       // Trimmed to match the validity check, so a whitespace-only entry never
       // passes the client and then fails server-side.
-      website: contact.website.trim() || undefined,
+      website: contact.website?.trim() || undefined,
+      supportPhone: contact.supportPhone?.trim(),
+      supportEmail: contact.supportEmail?.trim(),
     },
     address: {
       street1: address.street1 || undefined,
@@ -265,13 +273,26 @@ function tabValidity(invalidFieldIds: string[]): TabValidity {
 export function partnersMeValidity(
   state: PartnersMeState,
   serverErrors: SecurityServerErrors = {},
+  baseline?: PartnersMeState | null,
 ): Partial<Record<TabKey, TabValidity>> {
-  const website = state.contact.website.trim();
+  const website = state.contact.website?.trim() || '';
   const mw = state.defaults.maintenanceWindow;
   const raw = state.aiBudgetsThresholdsRaw;
   const rejected = activeSecurityServerErrors(state.security, serverErrors);
   const invalidLimits = new Set([...invalidSecurityLimits(state.security), ...(Object.keys(rejected) as SecurityLimitKey[])]);
+  // #11823: same rules as the API, applied only to a value the user changed; a legacy
+  // stored value must not block saving an unrelated tab (the API likewise accepts it).
+  const b = state.branding;
+  const was = baseline?.branding ?? {};
+  const bad = (v: string | undefined, prev: string | undefined, ok: (x: string) => boolean) => !!v && v !== prev && !ok(v);
+  const isHex = (x: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(x);
+  const brandingInvalid = [
+    ...(bad(b.primaryColor, was.primaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingPrimaryColor] : []),
+    ...(bad(b.secondaryColor, was.secondaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingSecondaryColor] : []),
+    ...(bad(b.logoUrl, was.logoUrl, isPortalLogoUrl) ? [PARTNERS_ME_FIELD_IDS.brandingLogoUrl] : []),
+  ];
   return {
+    branding: tabValidity(brandingInvalid),
     company: tabValidity(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
     defaults: tabValidity(typeof mw === 'string' && mw.trim() !== '' && !isValidMaintenanceWindow(mw) ? [PARTNERS_ME_FIELD_IDS.maintenanceWindow] : []),
     // The box always renders (#9666: the caps no longer hide behind the AI switch).
@@ -319,7 +340,11 @@ export async function runPartnerSave(
     errorFallback: i18n.t('settings:partnerSettingsPage.saveFailed'),
     // A 400 whose every problem is shown on its field gets a plain toast; the
     // field and the status line say what to fix (#10081).
-    friendly: (_code, _message, body) => (deps.shownOnFields?.(body) ? i18n.t('settings:partnerSettingsPage.fieldRejected') : undefined),
+    // A refused tray icon (#13240) names its reason.
+    friendly: (code, _message, body) => {
+      if (isTrayIconErrorCode(code)) return i18n.t(/* i18n-dynamic */ `settings:partnerBranding.trayIconErrors.${code}`);
+      return deps.shownOnFields?.(body) ? i18n.t('settings:partnerSettingsPage.fieldRejected') : undefined;
+    },
     onUnauthorized: deps.onUnauthorized,
   });
 }
@@ -478,7 +503,7 @@ export function usePartnersMeUnit() {
     return dirty;
   }, [state, baseline]);
 
-  const validity = useMemo(() => (state ? partnersMeValidity(state, serverErrors) : {}), [state, serverErrors]);
+  const validity = useMemo(() => (state ? partnersMeValidity(state, serverErrors, baseline) : {}), [state, serverErrors, baseline]);
   const securityServerErrors = useMemo(
     () => (state ? activeSecurityServerErrors(state.security, serverErrors) : {}),
     [state, serverErrors],
