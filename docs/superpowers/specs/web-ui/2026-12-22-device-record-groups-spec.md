@@ -39,15 +39,14 @@ added (`manual`, `dynamic_rule` or `policy`, `routes/groups.ts:126`), not a pers
 
 | Admission state | In `groups[]` today | Jobs on the group run on it |
 |---|---|---|
-| Admitted | yes, while the rule matches or a person keeps the membership | yes |
+| Admitted | yes while the rule matches; **no** when a person kept it after the rule dropped it | yes |
 | Proposal (`proposed`) | yes, with nothing to say it waits | no |
-| Proposed for removal (`removal_proposed`) | normally **no**: the rule dropped the membership | **yes**, until a person removes it |
-| Dismissed | yes, while the rule matches | no |
+| Proposed for removal (`removal_proposed`) | normally **no**: the rule dropped the membership (yes if it is pinned) | **yes**, until a person removes it |
+| Dismissed | yes while the rule matches or it is pinned | no |
 | Pinned, not matched (`pinned_unmatched`) | yes | no |
 
 States: `packages/shared/src/types/deviceGroupExecution.ts:77-91`; the function that decides them is
-`admissionStateOf` (`services/groupAdmissions.ts:334-339`). An admitted device that a person chose to **keep**
-stays Admitted with no membership, so `groups[]` omits it too.
+`admissionStateOf` (`services/groupAdmissions.ts:336-341`).
 
 **Who reads `groups[]`.**
 
@@ -68,8 +67,12 @@ Readers outside the repository are unknown.
 
 - Access: `canListGroupMembers`, `canReadGroup` (`services/deviceGroupReadAccess.ts:33-59`) and `groupSiteAllowed`
   (`services/groupSiteAccess.ts:13-19`).
-- Reviewed or not: `isReviewableGroup` answers for one group (`services/groupAdmissions.ts:120-129`);
-  `reviewableGroupIds` takes a list (`services/executionGroupMembers.ts:232-235`).
+- Do jobs run: `executionGroupsForDevice` (`services/executionGroupMembers.ts:357-359`, result at `:84-97`). It
+  returns the device's groups that run, the ones it is not admitted to, and the refused ones. Policies and
+  features already use it, so the card would say what the platform does.
+- The state: `isReviewableGroup` (`services/groupAdmissions.ts:118-129`) says whether people review the group, and
+  `admissionStateOf` gives the word. The Devices list, which the card links to, has the same table in SQL
+  (`services/deviceListQuery/projections/admission.ts:82-107`).
 - State words: `admissionStateLabel` (`devices/admissions/AdmissionCell.tsx:8-16`).
 - Links: `devicesListHref` with the group reference and an `admission=<state>` key. The policy "applies to" rows
   already build this link (`apps/web/src/components/configurationPolicies/appliesTo/useAssignmentPreview.ts:102`).
@@ -82,7 +85,7 @@ Readers outside the repository are unknown.
 ### 3.1 In one paragraph
 
 Add a read-only **Device groups** card to the Details tab. It reads a new endpoint, `GET /devices/:id/groups`,
-which returns each group the viewer may see, with its type, owner and admission state. The group's name links to
+which returns each group the viewer may see, with its type, its owner, whether jobs run on this device, and its admission state. The group's name links to
 the Devices list filtered to that group, and to the device's admission state when it has one. That list is
 where Admit and Dismiss already live. No table, column or migration.
 
@@ -93,20 +96,27 @@ One row per group:
 - **Name**, a link (rule 2).
 - **Static** or **Dynamic**.
 - The **All orgs** badge for a partner-wide group (`devices/AllOrgsBadge.tsx:7-10`), as on the Device groups page.
-- For a reviewed group, the **admission state** and one line that says what it means for jobs.
+- For a reviewed group, the **admission state**.
+- One line that says whether jobs run on this device.
 
-| State shown | Line under it |
-|---|---|
-| Admitted | Jobs on this group run on this device. |
-| Proposal | Waiting for a person to review. Jobs on this group do not run on this device. |
-| Proposed for removal | The rule no longer matches. Jobs on this group still run on this device until a person removes it. |
-| Dismissed | A person dismissed it. Jobs on this group do not run on this device. |
-| Pinned, not matched | Added by hand and not reviewed. Jobs on this group do not run on this device. |
+The state and the line come from two fields of the answer (3.4). The state says what people decided. The line says what
+the platform does.
 
-A group that is not reviewed shows no state. The card does not say "jobs run" there: a group can also be refused as a
-job target for other reasons (`deviceGroupExecution.ts:17-29`), and the Device groups page explains those.
+| Group | State shown | Line |
+|---|---|---|
+| Runs | none | Jobs on this group run on this device. |
+| Reviewed | Admitted | Jobs on this group run on this device. |
+| Reviewed | Proposal | Waiting for a person to review. Jobs on this group do not run on this device. |
+| Reviewed | Proposed for removal | The rule no longer matches. Jobs on this group still run on this device until a person removes it. |
+| Reviewed | Dismissed | A person dismissed it. Jobs on this group do not run on this device. |
+| Reviewed | Pinned, not matched | Pinned to the group, but the rule does not match. Jobs on this group do not run on this device until a person admits it. |
+| Refused as a job target (`deviceGroupExecution.ts:17-29`) | none | Jobs do not run on this group because of how it is set up. |
+| Partner-wide, for an organization user | none | Managed by your service provider, who decides whether its jobs run on this device. |
 
-**Order:** Proposed for removal, Proposal, Pinned not matched, then all others; by name inside each part.
+If the group left review and its evaluation is not finished, the device can be "not admitted" with no state.
+The line is then "Jobs on this group do not run on this device."
+
+**Order:** Proposed for removal, Proposal, Pinned not matched, Refused, then all others; by name inside each part.
 
 **Place:** the Details tab's Asset record, after contacts and before placement (`devices/DeviceAssetRecord.tsx:31-40`). A
 guard test fixes the list of Overview blocks and sends new records to this section
@@ -118,8 +128,10 @@ guard test fixes the list of Overview blocks and sends new records to this secti
 - `orgId` is the device's organization, only for an organization's group and only when the viewer is working in another
   organization (`devices/DeviceDetails.tsx:379-380` already works this out). Otherwise the link leaves the
   switcher alone.
-- A reviewed partner-wide group needs **All organizations** selected. The list already says so
-  (`devices/admissions/AdmissionReviewBar.tsx:20-30`).
+- The review list of a partner-wide group needs **All organizations** selected
+  (`devices/admissions/AdmissionReviewBar.tsx:20-30`). With one organization selected the list ignores the state
+  key (`devices/list/useDeviceListReview.tsx:222-227`), so a device proposed for removal would be missing from it.
+  The row then says "Select All organizations to review this group", next to the link.
 - When the device group record exists, the link moves to it.
 
 ### 3.3 States of the card
@@ -127,12 +139,12 @@ guard test fixes the list of Overview blocks and sends new records to this secti
 | State | What it shows |
 |---|---|
 | Loading | a skeleton in the card's shape |
-| Empty | "This device is not in any device group", and a link to Device groups |
-| Empty or not, viewer limited to sites | also: "Only groups for your sites are shown." In the empty case the title is "No device groups to show". |
-| Many | the first 10 rows, then "Show all N". Rows that need a decision sort first, so they are never hidden behind the rest unless there are more than 10. |
+| Empty | "No device groups to show", and a link to Device groups. The words are the same for every viewer, so they never claim the device is in no group when the viewer cannot see one. |
+| Viewer limited to sites | also: "Only groups for your sites are shown." |
+| Many | the first 10 rows, then "Show all N". Rows that need a decision come first. |
 | Error | "The device groups could not be loaded" and Retry. Never the empty text. |
 | No permission | the whole record needs `devices:read`, and so does the card. If the card's own read answers 403, it says the viewer has no access and offers no Retry. |
-| Removed device | the card is not drawn. A decommission ends every admission (`services/deviceDecommission.ts:31-34`). |
+| Removed device | the card is not drawn, and the route returns an empty list. Its admissions have ended (`services/deviceDecommission.ts:31-34`), but some memberships can remain. |
 
 The card loads when the Details tab opens. It does not delay the header or the Overview.
 
@@ -148,10 +160,10 @@ export interface DeviceGroupStanding {
   name: string;
   type: 'static' | 'dynamic';
   ownerScope: 'organization' | 'partner';
-  /** Null: the group is not reviewed, or `reviewHidden` is true. */
+  /** Whether jobs aimed at the group run on this device. Null: not told to this viewer. */
+  jobs: 'run' | 'not_admitted' | 'refused' | null;
+  /** Null: the group is not reviewed, or not told to this viewer. */
   admissionState: GroupAdmissionState | null;
-  /** The viewer is not told whether this group is reviewed (an organization user, any partner-wide group). */
-  reviewHidden: boolean;
 }
 // 200: { data: DeviceGroupStanding[]; siteLimited: boolean }
 ```
@@ -159,32 +171,36 @@ export interface DeviceGroupStanding {
 `siteLimited` is true when the viewer has a site restriction. It describes the viewer, not the groups, so it does
 not reveal that a hidden group exists.
 
-The service (`services/deviceGroupStanding.ts`) does this, in the request's database context:
+The service (`services/deviceGroupStanding.ts`) runs in the request's database context:
 
-1. Read the device's membership rows and admission rows. Both tables have an index that starts with, or is on,
-   `device_id` (`db/schema/devices.ts:847`, `:890`).
-2. Read those groups. Keep the ones that pass **both** `canListGroupMembers` and `groupSiteAllowed`.
-3. Set `reviewHidden` when `canReadGroup` is false. Such a row is returned only if the device has a stored
-   membership.
-4. For the remaining **dynamic** groups, ask which are reviewed. A static group is never reviewed: its own rule and
-   field list decide nothing, and it has no references to follow (`services/deviceGroupTargetJudge.ts:221-232`).
-5. For each reviewed group, get the state from `admissionStateOf`. A row the rule added matches by construction.
-   Only a pinned or hand-added row needs the rule evaluated, for this one device, as `ruleMatchingDevices`
-   does (`services/groupAdmissions.ts:346-381`).
-6. Drop a group with no membership and no state. This covers a leftover decision in a group that is no longer
-   reviewed, and a dismissed device is still listed.
+1. A removed device: return an empty list.
+2. Read the ids of the groups the device has a membership or an admission in, then those groups. Both tables
+   have an index for a read by device (`db/schema/devices.ts:847`, `:890`).
+3. Keep the groups that pass **both** `canListGroupMembers` and `groupSiteAllowed`.
+4. Where `canReadGroup` is false, the viewer is an organization user and the group is partner-wide. Return it only if
+   the device has a membership, with `jobs` and `admissionState` null.
+5. Pass the ids of the other groups to `executionGroupsForDevice` as `candidateGroupIds`, with `scope: 'group'`: the
+   check a job aimed at the group gets. The result gives `jobs`. A group in none of its lists is not returned.
+6. For a group that is `not_admitted`, or that has a decision row for this device, ask `isReviewableGroup`. If it is
+   reviewed, get the state for this one device from `admissionStateOf`.
 
-**One answer in two places.** The card and the group's review list must agree. So the pull request turns the body of
-`isReviewableGroup` into a function that takes a list, keeps the one-group function as a call to it, and reuses
-`admissionStateOf` and `ruleMatchingDevices`. It does not write a second state table. Groups whose rule was
-settled by a save are judged by their rule alone (`services/groupAdmissions.ts:121-128`), so the list
-version makes two judge calls: one for those groups and one for the others.
+**One answer everywhere.** The service adds no rule of its own. `jobs` comes from the reader that jobs use. The state comes
+from the function behind the review list. That function needs to know whether the rule matches: a row the rule added
+does, and a row added by hand or pinned is evaluated for this device (`ruleMatchingDevices`,
+`services/groupAdmissions.ts:356-380`, to be exported in a one-device form).
 
-**Cost.** One read of rows, one of groups, and up to two judge calls. A judge call reads the asked groups in one
-statement, plus one per level of references (`services/executionTargetGating.ts:244-246`). A referenced static
-group has its members checked. The reviewed membership spec reports about 265 ms for a group-wide check at 20,000
-members (reported, not measured here). This is a reason to keep the work out of `GET /devices/:id`, which
-the page also polls after a wake (`apps/web/src/services/deviceActions.ts:223-250`).
+**One difference from the review list.** A dismissed device that the rule no longer matches has no membership. The review
+list still shows it. The card does not, because the group has no effect on the device (OD-6).
+
+**Cost.** A few reads by device, one check of all the groups together, and one more check for each reviewed group, usually
+none or one. A device can be in many reviewed groups; if that is slow, a list form of `isReviewableGroup` is the next
+step. The reviewed membership spec reports about 265 ms for a group-wide check at 20,000 members (reported, not
+measured here). This is a reason to keep the work out of `GET /devices/:id`, which the page also polls after a
+wake (`apps/web/src/services/deviceActions.ts:223-250`).
+
+**Two limits, accepted.** After a partner-wide group's rule changes, the members come from the old rule until the queued
+evaluation ends; the Device groups page shows that status, the card does not. The Devices list leaves out Quick
+Support devices (`services/deviceListQuery/scope.ts:44`), so a link from one opens a list without it.
 
 `groups[]` on `GET /devices/:id` does not change. The same pull request corrects its item shape in the OpenAPI
 document, says there that it lists stored memberships only, and points to the new route.
@@ -194,19 +210,15 @@ document, says there that it lists stored memberships only, and points to the ne
 1. **Device first.** `getDeviceWithOrgAndSiteCheck` runs before any group read, behind `requireScope` and
    `requirePermission(devices:read)`, as `routes/devices/placement.ts:38-46` does. Another tenant's device answers
    404. A device outside the viewer's sites answers 403.
-2. **Then each group.** Access to a device is not access to its groups. A viewer limited to sites sees only groups
-   bound to one of those sites. Organization-wide and partner-wide groups are left out, as on the group routes
-   (`services/groupSiteAccess.ts:3-19`). The site rule lives in the app layer, so the service applies it.
-3. **Organization user, partner-wide group.** They see the name, type and All orgs badge if the device is a stored
-   member. They do not see a state. Their review belongs to the partner: the review route answers them 403
+2. **Then each group.** The new route returns a group only if the viewer may see it by the same checks as the group
+   routes: owner (`canListGroupMembers`) and site (`groupSiteAllowed`, `services/groupSiteAccess.ts:3-19`). A viewer
+   limited to sites gets the groups bound to one of those sites.
+3. **Organization user, partner-wide group.** They get the name, type and owner if the device has a membership.
+   `jobs` and `admissionState` are null. The review belongs to the partner: the review route answers them 403
    (`services/groupAdmissionAccess.ts:36-44`), and the group read hides the rule and the execution summary
-   (`services/deviceGroupReadAccess.ts:61-69`). Three details follow:
-   - `reviewHidden` is true for **every** partner-wide group they see, reviewed or not. The flag tells them nothing.
+   (`services/deviceGroupReadAccess.ts:61-69`). Two details follow:
+   - The row is the same for **every** partner-wide group, reviewed or not, and sorts with "all others".
    - A partner-wide group that holds the device only through an admission is left out for them.
-   - The line reads "Managed by your service provider." It does not mention review.
-   The service applies this rule itself, as the review route does. Row-level security on admissions answers a
-   different question: whose device it is
-   (`apps/api/migrations/2027-02-17-110000-device-group-admissions.sql:82-83`).
 4. **How an organization session reads partner-wide groups.** Use `resolveOrgSessionPartnerId` and
    `readPartnerGroupsForOrgSession` (`services/deviceGroupOwnership.ts:272-295`), as the group list does
    (`routes/groups.ts:445-450`), then keep the groups this device is a member of. They return no rule or
@@ -224,15 +236,19 @@ response shape.
 
 **API integration, real database as `breeze_app`** (extend the `deviceGroupAdmissions*` suites and their fixtures):
 
-- Each of the five states gives the same state as `GET /groups/:id/admissions` for the same device. This is the
-  main test. Include an admitted device with no membership, both kept and not kept, and a pinned device
-  that does and does not match.
+- Each of the five states is the same on the new route, on `GET /groups/:id/admissions`, and in the Devices list's
+  `admission` projection (`deviceListAdmissionProjection.integration.test.ts` has the cases). This is the main test.
+  Include an admitted device with no membership, both kept and not kept, and a pinned device that does and does
+  not match.
+- `jobs` agrees with `executionGroupsForDevice` for each state, and for a group refused for another reason.
+- A dismissed device with no membership: not listed.
+- A removed device that still has a pinned or static membership: empty list.
 - Static group, ordinary dynamic group, and a group that is reviewed only because it references a reviewed group.
 - A leftover decision in a group that is no longer reviewed: not listed without a membership; listed with
   no state with one.
-- A partner-wide group whose save settled its review state but whose field list is not narrowed yet.
-- Organization user: another organization's group never appears. A partner-wide group appears with `reviewHidden`
-  and no state, the same for a reviewed and an ordinary group. An admission without a membership does not appear.
+- A partner-wide group that left review and whose evaluation has not finished: `not_admitted`, no state.
+- Organization user: another organization's group never appears. A partner-wide group appears with null
+  `jobs` and state, the same for a reviewed and an ordinary group. An admission without a membership does not appear.
 - Site-limited user: only groups bound to their sites, and `siteLimited` is true with and without hidden groups.
 - Partner user with selected organizations: a state for a device in reach, 404 for one out of reach.
 
@@ -250,10 +266,10 @@ read-only card.
 
 - **Strings** in all eight locales under `apps/web/src/locales/`. State words come from `admissionStateLabel`.
 - **User docs:** `apps/docs/src/content/docs/features/device-groups.mdx`, a short "On the device record" part and the new
-  route. Its review table says "Removal proposed"; change it to "Proposed for removal", the glossary's term.
+  route. Its review table and the text below it say "Removal proposed" (`:326`, `:332`); change both to "Proposed for removal", the glossary's term.
 - **Release note** in `docs/release-notes/next-release-draft.md`: "The device record's Details tab lists the device
-  groups the device is in. For a group that needs review, it says whether the device is admitted and whether
-  jobs run on it. API: `GET /devices/:id/groups`. `groups` on `GET /devices/:id` is unchanged."
+  groups the device is in. It says whether jobs on each group run on the device and, for a group that
+  needs review, the device's admission state. API: `GET /devices/:id/groups`. `groups` on `GET /devices/:id` is unchanged."
 - **UI statement** for that pull request (`ui-coherence.md` section 6): page type Record; one card; no table, search
   box, tab strip, overlay or date formatter added.
 
@@ -262,7 +278,7 @@ read-only card.
 - Admit, Dismiss, Remove, Keep, pin, or adding the device to a group from the record (OD-1).
 - The device group record page (layout spec, OD-6).
 - Which policies and flows reach the device through a group. The Effective config tab covers policies.
-- Why a group is refused as a job target.
+- The reason a group is refused as a job target. The card says only that jobs do not run.
 - Groups in the mobile app, the assistant's device tool, the MCP resource or the Partner API. None reads the new
   route. Each can adopt it later.
 - Membership history.
@@ -297,7 +313,8 @@ can be collapsed (`devices/DeviceDetails.tsx:1104-1121`). The record already has
 there ("Device groups: 4") that opens this card.
 
 **OD-3. New route, or more fields on `GET /devices/:id`?**
-Context: the card needs rows that `groups[]` does not hold, and a judge call.
+Context: `groups[]` on the device read lists stored memberships. The card needs groups that are not in it (a device proposed
+for removal has lost its membership), and a check of whether jobs run, which costs more than a simple read.
 
 - A: new route `GET /devices/:id/groups`; `groups[]` unchanged. Pro: additive; the device read gets no slower; a
   failure stays inside the card. Con: one more request, and two lists of groups with different meanings.
@@ -311,15 +328,16 @@ Context: the card needs rows that `groups[]` does not hold, and a judge call.
 **OD-4. What does an organization user see of a partner-wide group?**
 Context: they may see the group's name, but its review belongs to the partner.
 
-- A: name, type, badge and "Managed by your service provider", with no state. Pro: matches the Device groups page.
-  Con: they cannot tell whether the partner's jobs run on the device.
+- A: name, type, badge and a line that says the service provider decides whether jobs run, with no state. Pro: matches
+  the Device groups page. Con: they cannot tell whether the partner's jobs run on the device, and a group that
+  holds the device only through an admission is not shown to them at all.
 - B: leave partner-wide groups out. Pro: simplest. Con: the card then disagrees with the Device groups page.
 - C: show the state. Pro: complete. Con: reverses the ruling that the partner reviews these groups.
 
 **Recommend A**, because it shows what they can already see and reveals nothing new.
 
 **OD-5. Does the card say why the device is in the group?**
-Context: a dynamic group's rule decides. Breeze stores the rule and the result, not which condition matched. The rule
+Context: a dynamic group has a rule that picks its devices. Breeze stores the rule and the result, not which condition matched. The rule
 can have changed since the last evaluation, and organization users may not see a partner-wide group's rule.
 
 - A: no. Show Static or Dynamic, and link to the group. Pro: nothing can mislead. Con: one more step to read the rule.
@@ -330,14 +348,17 @@ can have changed since the last evaluation, and organization users may not see a
 **Recommend A**, because the rule's home is the group, and the planned group record has a Rule tab.
 
 **OD-6. Are dismissed devices listed?**
-Context: a dismissed device is still a stored member while the rule matches. Jobs do not run on it, but
-restrictive features still apply (`services/executionGroupMembers.ts:23-27`).
+Context: in a reviewed group, a person can dismiss a device the rule proposed. Jobs do not run on it. While the rule still
+matches, the device keeps its membership, and policies that restrict or protect still apply through the group
+(`services/executionGroupMembers.ts:23-27`). When the rule stops matching, the membership ends and only the decision
+is left.
 
-- A: list it with its state. Pro: explains a restriction that comes from the group. Con: a row for a group
-  someone said no to.
-- B: hide it. Pro: shorter. Con: hides a group that still affects the device.
+- A: list it while it has a membership. Pro: explains a restriction that comes from the group. Con: the card and the
+  review list differ for a dismissed device the rule no longer matches.
+- B: always list it. Pro: the same as the review list. Con: shows a group that has no effect on the device.
+- C: never list it. Pro: shortest. Con: hides a group that can still restrict the device.
 
-**Recommend A**, because the group can still restrict the device.
+**Recommend A**, because it lists a group exactly when the group can affect the device.
 
 **OD-7. "Proposal" or "Proposed"?**
 Context: the glossary's term is **Proposal** (`docs/agents/ui-coherence.md:245`). The console's shared label says
