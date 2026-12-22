@@ -2590,7 +2590,20 @@
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
         "pageCount": "Sayfa {{page}} / {{totalPages}}",
         "currentPage": "Sayfa {{page}}",
-        "previous": "Önceki"
+        "previous": "Önceki",
+        "timeRange": "Zaman aralığı",
+        "endIsNow": "Siz bir bitiş belirleyene kadar şimdi",
+        "ranges": {
+          "lastHour": "Son 1 saat",
+          "last24Hours": "Son 24 saat",
+          "last7Days": "Son 7 gün",
+          "last30Days": "Son 30 gün",
+          "custom": "Özel"
+        },
+        "resultsCountEstimate": "Yaklaşık {{total}} kayıttan {{shown}} gösteriliyor (tahmini)",
+        "pageCountEstimate": "Sayfa {{page}} / yaklaşık {{totalPages}}",
+        "exportShown_one": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)",
+        "exportShown_other": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)"
       }
     },
     "oauth": {

@@ -106,7 +106,15 @@ const savedSearchCreateSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   isShared: z.boolean().optional(),
-  filters: logSearchSchema.omit({ savedQueryId: true, cursor: true }),
+  filters: logSearchSchema.omit({ savedQueryId: true, cursor: true }).extend({
+    // Without an end the search runs up to the moment it is used.
+    timeRange: timeRangeSchema.partial({ end: true }).optional(),
+    // "The last N hours", up to a year.
+    lastHours: z.number().int().min(1).max(8_760).optional(),
+  }).refine((filters) => filters.lastHours === undefined || filters.timeRange === undefined, {
+    message: 'Use either lastHours or timeRange',
+    path: ['lastHours'],
+  }),
 });
 
 const ALLOWED_LEVELS = new Set(levelSchema.options);
@@ -230,7 +238,9 @@ logsRoutes.post(
         await updateSavedSearchRunStats(savedQueryId);
       }
 
-      return c.json(result);
+      // The caller sends the range back for the next page, so that the pages of a
+      // search that moves with the clock all cover the same time.
+      return c.json(savedQueryId ? { ...result, timeRange: filters.timeRange } : result);
     } catch (error) {
       if (error instanceof SensitiveEventLogAccessError) {
         return c.json({ error: error.message }, 403);
