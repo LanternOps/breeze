@@ -37,6 +37,11 @@ export async function pushesSettled(): Promise<void> {
   await Promise.all(waiting);
 }
 
+/** Stops waiting for the pushes registered so far. For a test whose transaction was rolled back: they never run, so waiting for them never ends. */
+export function forgetPushes(): void {
+  running = [];
+}
+
 /** The response, once the pushes its request registered have ended. */
 export async function afterPushes(response: Response | Promise<Response>): Promise<Response> {
   const res = await response;

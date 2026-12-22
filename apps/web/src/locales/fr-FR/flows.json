@@ -83,6 +83,10 @@
     "deleteHasHistory": "Ce flux a été activé ou déplacé depuis une tâche, il ne peut donc plus être supprimé. Désactivez-le à la place.",
     "deleteHasHistoryLink": "Ouvrir la tâche"
   },
+  "flowRecord": {
+    "object": "flux",
+    "slug": "Identifiant"
+  },
   "step": {
     "tool": "Outil",
     "tier": "Niveau {{tier}}",
