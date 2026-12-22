@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -26,6 +26,7 @@ import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
 import { targetFilterError } from '../filters/targetFilterCompleteness';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import ActionsEditor, {
+  UnlistedOption,
   type Script,
   type NotificationChannel,
   type SoftwareCatalogItem,
@@ -150,6 +151,9 @@ type AutomationFormProps = {
   groups?: Group[];
   scripts?: Script[];
   notificationChannels?: NotificationChannel[];
+  /** See `ActionsEditorProps`. */
+  channelsLoaded?: boolean;
+  channelsNotice?: ReactNode;
   softwareCatalog?: SoftwareCatalogItem[];
   /** Show the ownership-scope selector (create-only, partner-scope users). */
   showOwnerScope?: boolean;
@@ -223,6 +227,8 @@ export default function AutomationForm({
   groups = [],
   scripts = [],
   notificationChannels = [],
+  channelsLoaded = false,
+  channelsNotice,
   softwareCatalog = [],
   showOwnerScope = false,
   ownerOrgId
@@ -795,6 +801,8 @@ export default function AutomationForm({
           minItems={1}
           scripts={scripts}
           notificationChannels={notificationChannels}
+          channelsLoaded={channelsLoaded}
+          channelsNotice={channelsNotice}
           softwareCatalog={softwareCatalog}
         />
       </div>
@@ -829,18 +837,33 @@ export default function AutomationForm({
 
         {watchOnFailure === 'notify' && (
           <div className="mt-4 space-y-2">
-            <label className="text-sm font-medium">{t('automationForm.fields.failureNotificationChannel')}</label>
-            <select
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('notifyOnFailureChannelId')}
-            >
-              <option value="">{t('automationForm.placeholders.selectChannel')}</option>
-              {notificationChannels.map(channel => (
-                <option key={channel.id} value={channel.id}>
-                  {channel.name} ({channelTypeLabel(channel.type)})
-                </option>
-              ))}
-            </select>
+            <label htmlFor="automation-failure-channel" className="text-sm font-medium">{t('automationForm.fields.failureNotificationChannel')}</label>
+            <Controller
+              name="notifyOnFailureChannelId"
+              control={control}
+              render={({ field }) => (
+                <select
+                  {...field}
+                  id="automation-failure-channel"
+                  data-testid="automation-failure-channel"
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  value={field.value ?? ''}
+                >
+                  <option value="">{t('automationForm.placeholders.selectChannel')}</option>
+                  <UnlistedOption
+                    value={field.value}
+                    items={notificationChannels}
+                    label={channelsLoaded ? t('automationForm.channels.unknown', { id: field.value }) : undefined}
+                  />
+                  {notificationChannels.map(channel => (
+                    <option key={channel.id} value={channel.id}>
+                      {channel.name} ({channelTypeLabel(channel.type)})
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
+            {channelsNotice}
           </div>
         )}
       </div>

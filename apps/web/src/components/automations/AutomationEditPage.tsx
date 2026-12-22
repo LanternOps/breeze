@@ -4,6 +4,9 @@ import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
 import AutomationForm, { type ActionFormValues, type AutomationFormValues } from './AutomationForm';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
+import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
+import ListLoadNotice from '../monitoring/ListLoadNotice';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import type { DeploymentTargetConfig } from '@breeze/shared';
@@ -30,6 +33,18 @@ type Group = { id: string; name: string };
 type Script = { id: string; name: string; runAs?: 'system' | 'user' | 'elevated' };
 type NotificationChannel = { id: string; name: string; type: string };
 type SoftwareCatalogItem = { id: string; name: string; vendor?: string };
+
+/** Every page of the notification channels; a page that fails fails the whole read. */
+async function loadChannels(): Promise<ListLoadResult<NotificationChannel>> {
+  let truncated = false;
+  const data = await fetchAllPages<NotificationChannel>(async (page, limit) => {
+    const response = await fetchWithAuth(`/alerts/channels?page=${page}&limit=${limit}`);
+    if (!response.ok) throw new ListFetchError(response.status, `Channels read failed (status ${response.status})`);
+    return response.json();
+  }, { aliasKeys: ['channels'], strictShape: true, onTruncated: () => { truncated = true; } });
+  if (!data) throw new Error('Channels response has no list');
+  return { data, truncated };
+}
 
 type AutomationEditPageProps = {
   automationId?: string;
@@ -190,7 +205,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [scripts, setScripts] = useState<Script[]>([]);
-  const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>([]);
+  const channels = useListLoad(loadChannels);
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
   // #13871: a save answered with warnings (a chosen group runs on no device)
   // stays on the page to show them instead of returning to the list.
@@ -320,18 +335,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     }
   }, []);
 
-  const fetchChannels = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/alerts/channels');
-      if (response.ok) {
-        const data = await response.json();
-        setNotificationChannels(data.data ?? data.channels ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
   const fetchSoftwareCatalog = useCallback(async () => {
     try {
       const response = await fetchWithAuth('/software/catalog');
@@ -349,9 +352,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     fetchSites();
     fetchGroups();
     fetchScripts();
-    fetchChannels();
     fetchSoftwareCatalog();
-  }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchChannels, fetchSoftwareCatalog]);
+  }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchSoftwareCatalog]);
 
   const handleSubmit = async (values: AutomationFormValues) => {
     setSaving(true);
@@ -583,7 +585,11 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           sites={sites}
           groups={groups}
           scripts={scripts}
-          notificationChannels={notificationChannels}
+          notificationChannels={channels.data}
+          channelsLoaded={channels.status === 'success' && !channels.truncated}
+          channelsNotice={
+            <ListLoadNotice list={channels} failedText={t('automationForm.channels.loadFailed')} testId="automation-channels" />
+          }
           softwareCatalog={softwareCatalog}
         />
       )}

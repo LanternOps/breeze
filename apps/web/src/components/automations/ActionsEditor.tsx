@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { useFormContext, useFieldArray, type FieldValues } from 'react-hook-form';
+import { Controller, useFormContext, useFieldArray, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from './channelTypeLabel';
 import type { TFunction } from 'i18next';
@@ -45,9 +45,12 @@ export interface ActionsEditorProps {
   scripts?: Script[];
   notificationChannels?: NotificationChannel[];
   softwareCatalog?: SoftwareCatalogItem[];
-  /** Shown under the script / software select, e.g. that its list could not be read. */
+  /** The channel list was read, so a stored channel it lacks is called unknown. */
+  channelsLoaded?: boolean;
+  /** Shown under the script / software / channel select, e.g. that its list could not be read. */
   scriptsNotice?: ReactNode;
   softwareNotice?: ReactNode;
+  channelsNotice?: ReactNode;
 }
 
 /**
@@ -55,9 +58,9 @@ export interface ActionsEditorProps {
  * the entry is not listed). Without an option of its own the select would look
  * empty while the form still held the value.
  */
-function UnlistedOption({ value, items }: { value: unknown; items: Array<{ id: string }> }) {
+export function UnlistedOption({ value, items, label }: { value: unknown; items: Array<{ id: string }>; label?: string }) {
   if (typeof value !== 'string' || !value || items.some((item) => item.id === value)) return null;
-  return <option value={value}>{value}</option>;
+  return <option value={value}>{label ?? value}</option>;
 }
 
 /**
@@ -74,8 +77,10 @@ export default function ActionsEditor({
   scripts = [],
   notificationChannels = [],
   softwareCatalog = [],
+  channelsLoaded = false,
   scriptsNotice,
   softwareNotice,
+  channelsNotice,
 }: ActionsEditorProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -217,18 +222,31 @@ export default function ActionsEditor({
                       >
                         {t('automationForm.fields.notificationChannel')}
                       </label>
-                      <select
-                        id={`action-${index}-notification-channel`}
-                        className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                        {...register(`${name}.${index}.notificationChannelId`)}
-                      >
-                        <option value="">{t('automationForm.placeholders.selectChannel')}</option>
-                        {notificationChannels.map((channel) => (
-                          <option key={channel.id} value={channel.id}>
-                            {channel.name} ({channelTypeLabel(channel.type)})
-                          </option>
-                        ))}
-                      </select>
+                      <Controller
+                        control={control}
+                        name={`${name}.${index}.notificationChannelId`}
+                        render={({ field: channelField }) => (
+                          <select
+                            {...channelField}
+                            id={`action-${index}-notification-channel`}
+                            className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                            value={channelField.value ?? ''}
+                          >
+                            <option value="">{t('automationForm.placeholders.selectChannel')}</option>
+                            <UnlistedOption
+                              value={channelField.value}
+                              items={notificationChannels}
+                              label={channelsLoaded ? t('automationForm.channels.unknown', { id: channelField.value }) : undefined}
+                            />
+                            {notificationChannels.map((channel) => (
+                              <option key={channel.id} value={channel.id}>
+                                {channel.name} ({channelTypeLabel(channel.type)})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      />
+                      {channelsNotice}
                     </div>
                   )}
 
