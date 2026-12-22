@@ -5794,7 +5794,7 @@
       "expectedOffline": "Se espera fuera de línea",
       "lastSeen": "Visto por última vez {{time}}",
       "agentVersion": "Agente v{{version}}",
-      "allOffline": "Perfil de arranque múltiple vinculado: todos los perfiles de arranque de esta máquina están fuera de línea.",
+      "allOffline": "Perfil de arranque múltiple vinculado: todos los perfiles de arranque que puede ver de esta máquina están fuera de línea.",
       "profileOf": "Perfil de arranque vinculado de {{name}}",
       "show_one": "Mostrar el perfil de {{name}} que se espera fuera de línea",
       "show_other": "Mostrar los {{count}} perfiles de {{name}} que se esperan fuera de línea",

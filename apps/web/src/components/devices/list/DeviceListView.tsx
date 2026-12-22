@@ -472,6 +472,13 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // Live changes to rows on the page, by device id, until the page is read again.
   const [livePatches, setLivePatches] = useState<Record<string, LivePatch>>({});
+  const liveRow = useMemo(() => {
+    if (Object.keys(livePatches).length === 0) return undefined;
+    return (row: DeviceRow): DeviceRow => {
+      const patch = row.class === 'agent' ? livePatches[row.id] : undefined;
+      return patch ? { ...row, ...patch } : row;
+    };
+  }, [livePatches]);
   // A live event that can move rows: offer a refresh rather than reflowing.
   const [listChanged, setListChanged] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -493,7 +500,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   const [loadedRows, setLoadedRows] = useState<DeviceRow[] | null>(null);
   // Link groups drawn together within the page: guest VMs under their VM host
   // (#14460), the boot profiles of a multi-boot machine (#14464).
-  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups, rows: staticRows ?? loadedRows });
+  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups, rows: staticRows ?? loadedRows, liveRow });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -845,14 +852,6 @@ export function DeviceListView(props: DeviceListViewProps) {
       }
     });
   }, [liveEvents]);
-
-  const liveRow = useMemo(() => {
-    if (Object.keys(livePatches).length === 0) return undefined;
-    return (row: DeviceRow): DeviceRow => {
-      const patch = row.class === 'agent' ? livePatches[row.id] : undefined;
-      return patch ? { ...row, ...patch } : row;
-    };
-  }, [livePatches]);
 
   // One export at a time: a second click while one downloads does nothing.
   const [exporting, setExporting] = useState(false);

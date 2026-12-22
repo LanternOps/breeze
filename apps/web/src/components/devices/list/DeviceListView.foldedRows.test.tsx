@@ -2,8 +2,8 @@
  * What the Devices list says and covers when a link group is only partly in
  * the result (#14316), and how selection and "This page" export treat rows
  * the list folds out of view:
- * - a multi-boot pair is marked "all boot profiles offline" only when every
- *   profile of the machine is offline, read from the link group itself;
+ * - an all-offline multi-boot group is drawn together at once, and marked
+ *   offline only when no profile the link group's read returns is online;
  * - a guest whose VM host is not in the result names its host;
  * - "select page" covers only the rows drawn, and a ticked row that is folded
  *   away leaves the selection;
@@ -12,7 +12,7 @@
  *   are on the page;
  * - Export "This page" says how many of its rows are folded out of view.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceListQuery, DeviceSummary, FilterConditionGroup } from '@breeze/shared';
 
@@ -21,7 +21,7 @@ import { writeLinkedProfileCollapsePreference } from '../../../lib/appearance';
 import { downloadBlob } from '../../../lib/downloadBlob';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
-import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
+import { DeviceListView, type DeviceListViewProps, type DeviceLiveEvent } from './DeviceListView';
 import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
@@ -53,7 +53,7 @@ const MB = 'multiboot-group-1';
 const MB2 = 'multiboot-group-2';
 const VM = 'vm-group-1';
 const EDGE = 'border-l-primary/40';
-const ALL_OFFLINE = 'Linked multi-boot profile — all boot profiles of this machine are offline.';
+const ALL_OFFLINE = 'Linked multi-boot profile — all boot profiles you can see for this machine are offline.';
 
 const plain = (n: number) => summary(n, { hostname: `pc-${n}` });
 const profile = (n: number, status: string) => summary(n, { hostname: `mb-${n}`, linkGroupId: MB, status });
@@ -170,6 +170,167 @@ describe('DeviceListView: multi-boot profiles whose active profile is not in the
     expect(memberReads(server)).toContain(`/devices/link-groups/${MB}`);
     expect(offlineMark(6)).toBeNull();
     expect(offlineMark(7)).toBeNull();
+  });
+});
+
+describe('DeviceListView: the link group reads never move a row (#14316)', () => {
+  const groupUrl = (id: string) => `/devices/link-groups/${id}`;
+  const answer = (members: unknown) => json({ kind: 'multiboot', members });
+  const drawnIds = () =>
+    Array.from(table().querySelectorAll('tbody tr[data-row-index]')).map((tr) =>
+      Number(tr.getAttribute('data-testid')!.slice(-12)),
+    );
+
+  /** The list with each group read held until the test answers it: `reads[n]` in the order sent. */
+  function serveHeld(pageFor: (q: DeviceListQuery) => { rows: DeviceSummary[]; total: number }) {
+    const reads: Array<{ url: string; signal: AbortSignal | undefined; land: (res: Response) => Promise<void> }> = [];
+    const server = serveDeviceList(fetchMock, pageFor);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.startsWith('/devices/link-groups/')) return base(url, init);
+      return new Promise<Response>((resolve) => {
+        reads.push({ url, signal: init?.signal ?? undefined, land: (res) => act(async () => { resolve(res); }) });
+      });
+    });
+    return { server, reads };
+  }
+
+  function liveSource() {
+    const listeners = new Set<(event: DeviceLiveEvent) => void>();
+    return {
+      source: { subscribe: (l: (event: DeviceLiveEvent) => void) => { listeners.add(l); return () => listeners.delete(l); } },
+      status: (n: number, status: 'online' | 'offline') =>
+        act(async () => listeners.forEach((l) => l({ type: `device.${status}`, payload: { deviceId: uuid(n), status } }))),
+    };
+  }
+
+  const page = () => [plain(1), profile(6, 'offline'), plain(4), profile(7, 'offline'), plain(5)];
+
+  it.each([
+    ['the read lands', () => answer([member(6, 'offline'), member(7, 'offline')]), true],
+    ['the read says a profile off the page is online', () => answer([member(3, 'online'), member(6, 'offline'), member(7, 'offline')]), false],
+    ['the read fails', () => json({ error: 'no' }, 500), false],
+  ])('the group is drawn together at once, unmarked, and the order is the same after %s', async (_name, res, marked) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { reads } = serveHeld(() => ({ rows: page(), total: 5 }));
+    renderView();
+    await shown();
+    expect(drawnIds()).toEqual([1, 6, 7, 4, 5]);
+    expect(offlineMark(6)).toBeNull();
+    for (const n of [6, 7]) expect(rowOf(n).className).not.toContain(EDGE);
+    expect(reads.map((r) => r.url)).toEqual([groupUrl(MB)]);
+
+    await reads[0]!.land(res());
+    expect(drawnIds()).toEqual([1, 6, 7, 4, 5]);
+    for (const n of [6, 7]) {
+      expect(offlineMark(n) !== null).toBe(marked);
+      expect(rowOf(n).className.includes(EDGE)).toBe(marked);
+    }
+  });
+
+  it('a read that hangs holds back only its own group', async () => {
+    const other = [8, 9].map((n) => summary(n, { hostname: `mb-${n}`, linkGroupId: MB2, status: 'offline' }));
+    const { reads } = serveHeld(() => ({ rows: [...page(), ...other], total: 7 }));
+    renderView();
+    await shown();
+    expect(reads.map((r) => r.url)).toEqual([groupUrl(MB), groupUrl(MB2)]);
+    await reads[1]!.land(answer([member(8, 'offline'), member(9, 'offline')]));
+    expect(offlineMark(8)).not.toBeNull();
+    expect(offlineMark(6)).toBeNull();
+  });
+
+  it('the last online profile going offline live reads that group only; the mark appears when the read lands', async () => {
+    const other = [8, 9].map((n) => summary(n, { hostname: `mb-${n}`, linkGroupId: MB2, status: 'offline' }));
+    const live = liveSource();
+    const { server, reads } = serveHeld(() => ({ rows: [plain(1), profile(3, 'online'), plain(4), profile(6, 'offline'), ...other], total: 6 }));
+    renderView({ liveEvents: live.source });
+    await shown();
+    expect(reads.map((r) => r.url)).toEqual([groupUrl(MB2)]);
+    await reads[0]!.land(answer([member(8, 'offline'), member(9, 'offline')]));
+    expect(offlineMark(8)).not.toBeNull();
+
+    await live.status(3, 'offline');
+    expect(drawnIds()).toEqual([1, 3, 6, 4, 8, 9]);
+    expect(reads.map((r) => r.url)).toEqual([groupUrl(MB2), groupUrl(MB)]);
+    expect(offlineMark(3)).toBeNull();
+    expect(offlineMark(8)).not.toBeNull();
+    // The read may still have the old status of the profile on the page: the event is newer.
+    await reads[1]!.land(answer([member(3, 'online'), member(6, 'offline')]));
+    for (const n of [3, 6]) expect(offlineMark(n)).toHaveAttribute('title', ALL_OFFLINE);
+    expect(drawnIds()).toEqual([1, 3, 6, 4, 8, 9]);
+    expect(server.queries).toHaveLength(1);
+
+    // An answer from before the machine was online again is not used after it: the group is read anew.
+    await live.status(3, 'online');
+    await live.status(3, 'offline');
+    expect(offlineMark(3)).toBeNull();
+    expect(reads.map((r) => r.url)).toEqual([groupUrl(MB2), groupUrl(MB), groupUrl(MB)]);
+  });
+
+  it('no mark after a live offline event when a profile off the page is online', async () => {
+    const live = liveSource();
+    const { reads } = serveHeld(() => ({ rows: [profile(3, 'online'), profile(6, 'offline'), plain(4)], total: 60 }));
+    renderView({ liveEvents: live.source });
+    await shown();
+    await live.status(3, 'offline');
+    await reads[0]!.land(answer([member(3, 'offline'), member(6, 'offline'), member(7, 'online')]));
+    expect(offlineMark(3)).toBeNull();
+    expect(offlineMark(6)).toBeNull();
+    expect(drawnIds()).toEqual([3, 6, 4]);
+  });
+
+  it('a page turn while reads are in flight drops them: a late answer changes nothing on the new page', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { reads } = serveHeld((q) => q.page === 1
+      ? { rows: page(), total: 60 }
+      : { rows: [plain(21), summary(8, { hostname: 'mb-8', linkGroupId: MB2, status: 'offline' }), plain(22), summary(9, { hostname: 'mb-9', linkGroupId: MB2, status: 'offline' })], total: 60 });
+    renderView();
+    await shown();
+    fireEvent.click(screen.getByTestId(`${LIST}-pager-next`));
+    await waitFor(() => expect(drawnIds()).toEqual([21, 8, 9, 22]));
+    expect(reads.map((r) => r.url)).toEqual([groupUrl(MB), groupUrl(MB2)]);
+    expect(reads[0]!.signal!.aborted).toBe(true);
+    await reads[0]!.land(answer([member(6, 'offline'), member(7, 'offline')]));
+    expect(drawnIds()).toEqual([21, 8, 9, 22]);
+    expect(offlineMark(8)).toBeNull();
+    await reads[1]!.land(answer([member(8, 'offline'), member(9, 'offline')]));
+    expect(offlineMark(8)).not.toBeNull();
+    expect(drawnIds()).toEqual([21, 8, 9, 22]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no member list', undefined],
+    ['an empty member list', []],
+    ['a malformed member', [member(6, 'offline'), { deviceId: uuid(7) }]],
+  ])('an answer with %s claims nothing and is logged once', async (_name, members) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { reads } = serveHeld(() => ({ rows: page(), total: 5 }));
+    renderView();
+    await shown();
+    await reads[0]!.land(answer(members));
+    for (const n of [6, 7]) {
+      expect(offlineMark(n)).toBeNull();
+      expect(rowOf(n).className).not.toContain(EDGE);
+    }
+    expect(drawnIds()).toEqual([1, 6, 7, 4, 5]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('in the grid, the captions keep their line while the reads are in flight', async () => {
+    const { reads } = serveHeld(() => ({ rows: [...page(), guest(2)], total: 6 }));
+    renderView({ gridCard: (row) => <div key={row.id} data-testid={`card-${row.id}`} /> });
+    const card = await screen.findByTestId(`card-${uuid(2)}`);
+    const linesAbove = () => card.parentElement!.children.length;
+    expect(screen.getByTestId(`${LIST}-grid-multiboot-member-${uuid(7)}`)).toHaveTextContent('Linked boot profile of mb-6');
+    expect(linesAbove()).toBe(2);
+    await waitFor(() => expect(reads.map((r) => r.url).sort()).toEqual([groupUrl(MB), groupUrl(VM)]));
+    const vm = reads.find((r) => r.url === groupUrl(VM))!;
+    await vm.land(answer([member(3, 'online', { role: 'host', hostname: 'hv-3' }), member(2, 'online', { role: 'guest' })]));
+    expect(screen.getByTestId(`${LIST}-grid-vm-guest-${uuid(2)}`)).toHaveTextContent('Guest VM of hv-3');
+    // The same card, not one drawn anew in another wrapper.
+    expect(screen.getByTestId(`card-${uuid(2)}`)).toBe(card);
+    expect(linesAbove()).toBe(2);
   });
 });
 

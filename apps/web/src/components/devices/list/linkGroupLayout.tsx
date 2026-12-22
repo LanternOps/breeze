@@ -14,8 +14,9 @@
  * - exactly one profile online: it leads, in its sorted place; its offline
  *   profiles are folded into "expected offline" lines under it. The line, and
  *   a toggle on the active profile, unfold them into rows under it.
- * - every profile offline: the profiles are drawn one after another, at the
- *   first one's place, each with the group's left edge and a mark.
+ * - no profile on the page online: the profiles are drawn one after another, at
+ *   the first one's place; the group's left edge and a mark come with the read
+ *   of the link group, below.
  * - two or more online: plain rows, as before.
  * With the setting off, the profiles are plain rows in the server's order.
  *
@@ -26,9 +27,10 @@
  * A group whose members are on different pages is drawn ungrouped. What the
  * page alone cannot tell is read from the link group (#14316,
  * `linkGroupMembers.ts`): an all-offline group is marked only when no profile
- * of the machine is online, also one filtered out or on another page (until
- * that is known, and when it cannot be read, its profiles are plain rows); a
- * guest whose host is not on the page names its host.
+ * the read returns is online, also one filtered out or on another page; a guest
+ * whose host is not on the page names its host. The rows and their order come
+ * from the page alone, so a read that lands, fails or runs again never moves a
+ * row under the pointer: it only adds or takes away a mark.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -58,12 +60,14 @@ export type LinkGroupEntry =
   | { kind: 'plain'; row: DeviceRow }
   | { kind: 'vmHost'; row: DeviceRow; groupId: string; guestCount: number }
   | { kind: 'vmGuest'; row: DeviceRow; groupId: string; lead: DeviceRow }
-  /** A guest whose host is not on the page (#14316): drawn in its place, naming the host. */
-  | { kind: 'vmGuestOf'; row: DeviceRow; host: LinkGroupMember }
-  /** The active profile, or the first profile of an all-offline group (`folded` empty). */
+  /** A guest whose host is not on the page (#14316): drawn in its place, naming the host once it is known. */
+  | { kind: 'vmGuestOf'; row: DeviceRow; host: LinkGroupMember | null }
+  /** The active profile, with the expected offline profiles that follow it. */
   | { kind: 'profileLead'; row: DeviceRow; groupId: string; folded: DeviceRow[] }
-  /** Another profile: `foldable` when it is an expected offline profile of an active one. */
-  | { kind: 'profile'; row: DeviceRow; groupId: string; lead: DeviceRow; foldable: boolean };
+  /** An expected offline profile of an active one. */
+  | { kind: 'profile'; row: DeviceRow; groupId: string; lead: DeviceRow }
+  /** A profile of a group with none online on the page; `lead` is its first (null for that one). `marked`: the read bears it out. */
+  | { kind: 'offlineProfile'; row: DeviceRow; lead: DeviceRow | null; marked: boolean };
 
 /**
  * The page in drawing order, every member of a group next to the others.
@@ -104,30 +108,25 @@ export function planLinkGroups(
     if (groupId && r.inactiveSiblings.length > 0) {
       out.push({ kind: 'profileLead', row: device, groupId, folded: r.inactiveSiblings });
       for (const sibling of r.inactiveSiblings) {
-        out.push({ kind: 'profile', row: sibling, groupId, lead: device, foldable: true });
+        out.push({ kind: 'profile', row: sibling, groupId, lead: device });
       }
       continue;
     }
     if (groupId && r.offlineGroup) {
       if (placed.has(device.id)) continue;
-      // "All boot profiles offline" only when it holds for the machine, not just the page.
+      // Marked only when it holds beyond the page; drawn together either way.
       const group = members.get(groupId);
-      if (!group || !noMemberOnline(group, rows)) {
-        out.push({ kind: 'plain', row: device });
-        continue;
-      }
-      out.push({ kind: 'profileLead', row: device, groupId, folded: [] });
+      const marked = group !== undefined && noMemberOnline(group, rows);
+      out.push({ kind: 'offlineProfile', row: device, lead: null, marked });
       for (const member of offlineByGroup.get(groupId) ?? []) {
         if (member.id === device.id) continue;
         placed.add(member.id);
-        out.push({ kind: 'profile', row: member, groupId, lead: device, foldable: false });
+        out.push({ kind: 'offlineProfile', row: member, lead: device, marked });
       }
       continue;
     }
-    const hostMember =
-      groupId && device.linkGroupRole === 'guest' ? members.get(groupId)?.find((m) => m.role === 'host') : undefined;
-    if (hostMember) {
-      out.push({ kind: 'vmGuestOf', row: device, host: hostMember });
+    if (groupId && device.linkGroupRole === 'guest') {
+      out.push({ kind: 'vmGuestOf', row: device, host: members.get(groupId)?.find((m) => m.role === 'host') ?? null });
       continue;
     }
     out.push({ kind: 'plain', row: device });
@@ -168,14 +167,17 @@ export function useLinkGroupLayout({
   grid,
   multiboot = false,
   rows = null,
+  liveRow,
 }: {
   testId: string;
   /** The grid view is shown (the list was handed a `gridCard`). */
   grid: boolean;
   /** Off (the default): multi-boot profiles are plain rows whatever the setting says. */
   multiboot?: boolean;
-  /** The page as last read, for the link groups it does not settle (#14316). */
+  /** The page as last read: reading it again reads its link groups again (#14316). */
   rows?: readonly DeviceRow[] | null;
+  /** The live changes drawn over `rows`: a group they leave with no profile online is read too. */
+  liveRow?: (row: DeviceRow) => DeviceRow;
 }): LinkGroupLayout {
   const { t } = useTranslation('devices');
   const [collapseSetting, setCollapseSetting] = useState(() => readLinkedProfileCollapsePreference() === 'on');
@@ -187,7 +189,10 @@ export function useLinkGroupLayout({
   const toggleProfiles = useCallback((groupId: string) => setExpandedProfiles((prev) => toggled(prev, groupId)), []);
   const gridPartsRef = useRef<ReadonlyMap<string, GridParts>>(new Map());
   const hiddenRef = useRef(0);
-  const toRead = useMemo(() => linkGroupsToRead(rows ?? [], collapseProfiles), [rows, collapseProfiles]);
+  const toRead = useMemo(
+    () => linkGroupsToRead(liveRow ? (rows ?? []).map(liveRow) : (rows ?? []), collapseProfiles),
+    [rows, liveRow, collapseProfiles],
+  );
   const members = useLinkGroupMembers(toRead, rows);
 
   const arrangeRows = useCallback(
@@ -261,6 +266,12 @@ export function useLinkGroupLayout({
           }
           case 'vmGuestOf': {
             // The host is filtered out or on another page: named here, not drawn.
+            if (!entry.host) {
+              // Unknown yet, or unreadable. The grid keeps the caption's line, so the name moves no card.
+              if (grid) parts.set(row.id, { above: <p className="h-4" aria-hidden="true" /> });
+              out.push({ row });
+              break;
+            }
             const hostName = entry.host.displayName || entry.host.hostname;
             if (grid) parts.set(row.id, { above: gridCaption(row, hostName, true) });
             const guestOf = t('deviceListV2.vmHost.guestOf', { host: hostName });
@@ -330,10 +341,6 @@ export function useLinkGroupLayout({
           }
           case 'profileLead': {
             const { groupId, folded } = entry;
-            if (folded.length === 0) {
-              out.push({ row, grouped: true, lead: offlineMark(row) });
-              break;
-            }
             const closed = !grid && !expandedProfiles.has(groupId);
             const count = folded.length;
             const name = rowLabel(row);
@@ -405,12 +412,12 @@ export function useLinkGroupLayout({
             });
             break;
           }
+          case 'offlineProfile':
+            if (grid && entry.lead) parts.set(row.id, { above: gridCaption(row, rowLabel(entry.lead), false) });
+            out.push(entry.marked ? { row, grouped: true, lead: offlineMark(row) } : { row });
+            break;
           case 'profile': {
             if (grid) parts.set(row.id, { above: gridCaption(row, rowLabel(entry.lead), false) });
-            if (!entry.foldable) {
-              out.push({ row, grouped: true, lead: offlineMark(row) });
-              break;
-            }
             if (!grid && !expandedProfiles.has(entry.groupId)) break;
             const profileOf = t('deviceListV2.multiboot.profileOf', { name: rowLabel(entry.lead) });
             out.push({

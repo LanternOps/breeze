@@ -5794,7 +5794,7 @@
       "expectedOffline": "Offline previsto",
       "lastSeen": "Ultimo contatto {{time}}",
       "agentVersion": "Versione dell'agent {{version}}",
-      "allOffline": "Profilo multi-boot collegato — tutti i profili di avvio di questa macchina sono offline.",
+      "allOffline": "Profilo multi-boot collegato — tutti i profili di avvio che puoi vedere per questa macchina sono offline.",
       "profileOf": "Profilo di avvio collegato di {{name}}",
       "show_one": "Mostra il profilo di {{name}} previsto offline",
       "show_other": "Mostra i {{count}} profili di {{name}} previsti offline",

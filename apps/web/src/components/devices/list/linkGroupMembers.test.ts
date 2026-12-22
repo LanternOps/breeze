@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchWithAuth } from '../../../stores/auth';
 import { json, summary, uuid } from './deviceListTestKit';
@@ -11,6 +11,8 @@ vi.mock('../../../stores/auth', async (importOriginal) => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+
+afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -78,5 +80,38 @@ describe('useLinkGroupMembers (#14316)', () => {
     const none: string[] = [];
     renderHook(() => useLinkGroupMembers(none, none as never[]));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a read that gets no answer is given up after 30 seconds, logged once, and its place goes to the next group', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/g4')) {
+        return Promise.resolve(json({ members: [{ deviceId: 'a', hostname: 'a', displayName: null, status: 'offline', role: null }] }));
+      }
+      return new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+      });
+    });
+    const ids = ['g0', 'g1', 'g2', 'g3', 'g4'];
+    const page: never[] = [];
+    const { result } = renderHook(() => useLinkGroupMembers(ids, page));
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(1_500));
+    expect([...result.current.keys()]).toEqual(['g4']);
+    expect(console.warn).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads every group again when the page is read again, and a group that then fails is unknown', async () => {
+    let fail = false;
+    fetchMock.mockImplementation(async () =>
+      fail ? json({ error: 'no' }, 500) : json({ members: [{ deviceId: 'a', hostname: 'a', displayName: null, status: 'offline', role: null }] }));
+    const ids = ['g0', 'g1'];
+    const { result, rerender } = renderHook(({ page }) => useLinkGroupMembers(ids, page), { initialProps: { page: [] as never[] } });
+    await waitFor(() => expect(result.current.size).toBe(2));
+    fail = true;
+    rerender({ page: [] });
+    await waitFor(() => expect(result.current.size).toBe(0));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
