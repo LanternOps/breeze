@@ -98,6 +98,22 @@ describe('FileManager checks the target folder first', () => {
     expect(screen.queryByTestId('folder-picker-refusal')).toBeNull();
   });
 
+  it.each(['Copy to', 'Move to'] as const)('%s: sends nothing when the target has become the folder of the items since it was chosen', async (label) => {
+    // The picker reads "Target"; when it is read again before the write, the
+    // device follows an alias back to the opened folder.
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => answer({ results: [{ status: 'success' }] }));
+    const read = mockFetchWithAuth.getMockImplementation()!;
+    mockFetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      const query = new URL(url, 'http://x').searchParams;
+      return query.get('path') === '/srv/Target' && query.has('limit') ? answer({ path: '/srv', data: [] }) : read(url, init);
+    });
+    await pick('a.txt');
+    await run(label);
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(/already in this folder/);
+    expect(posts()).toHaveLength(0);
+  });
+
   it('sends nothing when the device says the target is the folder of the items', async () => {
     target = () => answer({ path: '/srv/', data: [] });
     open('/srv', opened('/srv', ['a.txt']), done);

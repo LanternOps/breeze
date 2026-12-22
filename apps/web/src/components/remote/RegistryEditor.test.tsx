@@ -308,6 +308,19 @@ describe('RegistryEditor changes', () => {
     await waitFor(() => expect(screen.queryByText('Edit Value')).toBeNull());
   });
 
+  it('sends one write at a time, also for two clicks before the page is drawn again', async () => {
+    const write = Promise.withResolvers<void>();
+    const onSetValue = vi.fn(() => write.promise);
+    setup({ onSetValue });
+    fireEvent.doubleClick(await screen.findByText('ofRoot'));
+    const save = button('Save');
+    // In one step: at the second click the button is not yet locked.
+    act(() => { save.click(); save.click(); });
+    expect(onSetValue).toHaveBeenCalledTimes(1);
+    write.resolve();
+    await waitFor(() => expect(screen.queryByText('Edit Value')).toBeNull());
+  });
+
   it('refuses a new value whose name the key has already, whatever its case', async () => {
     const onSetValue = vi.fn();
     setup({ onSetValue });
