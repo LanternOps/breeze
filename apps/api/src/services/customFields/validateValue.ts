@@ -11,8 +11,7 @@
  * form).
  */
 
-import type { RE2 } from 're2-wasm';
-import { compileRe2 } from '../dlpRegexEngine';
+import { compiledPattern } from './patternEngine';
 
 export type CustomFieldValueRejection =
   | 'invalid_type'
@@ -64,23 +63,6 @@ function readChoices(options: unknown): string[] | null {
     }
   }
   return values.length > 0 ? values : null;
-}
-
-/**
- * Compiled patterns, kept because an import checks one definition's pattern
- * once per row. `null` marks a pattern the engine cannot compile.
- */
-const compiledPatterns = new Map<string, RE2 | null>();
-const MAX_COMPILED_PATTERNS = 200;
-
-function compiledPattern(pattern: string): RE2 | null {
-  const cached = compiledPatterns.get(pattern);
-  if (cached !== undefined) return cached;
-  if (compiledPatterns.size >= MAX_COMPILED_PATTERNS) compiledPatterns.clear();
-  const result = compileRe2(pattern);
-  const re = result.ok ? result.re : null;
-  compiledPatterns.set(pattern, re);
-  return re;
 }
 
 /** A pattern that no value write could check is refused instead of saved. */
