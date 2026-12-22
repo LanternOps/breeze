@@ -462,6 +462,10 @@ suite software sources apps/api/src/services/fleetDeployment*
 suite software sources apps/api/src/services/aiToolsCompliance.ts
 suite software sources apps/api/src/services/aiToolsPolicyPrereqs.ts
 suite software sources apps/api/src/routes/agentWs.ts
+# softwareRemovalHeldAutomatic.integration.test.ts reads the drawer's list through it
+suite software sources apps/api/src/routes/devices.ts
+# softwareRemovalAtomicity.integration.test.ts records the pushes there
+suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts

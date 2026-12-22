@@ -1,7 +1,11 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
+
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
@@ -17,6 +21,7 @@ import {
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
 import { getTestDb } from './setup';
+import { afterPushes } from './softwareRemovalPushes.fixtures';
 import { createOrganization, createPartner, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 
 /**
@@ -32,11 +37,11 @@ const permissions = [
 function call(env: TestEnvironment, path: string, body: unknown) {
   const app = new Hono();
   app.route('/software-inventory', softwareInventoryRemovalRoutes);
-  return app.request(`/software-inventory${path}`, {
+  return afterPushes(app.request(`/software-inventory${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }));
 }
 
 async function setSiteCeiling(env: TestEnvironment, siteIds: string[] | null): Promise<void> {

@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_TITLE_BULK_MAX,
   type BulkItemsResult,
+  type SoftwareTitleApproval,
+  type SoftwareTitleApprovalCounts,
   type SoftwareTitleBulkCode,
+  type SoftwareTitleCoveringRule,
+  type SoftwareTitleStillCovered,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -30,12 +34,18 @@ type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 interface ListWriteResult {
   overrides?: SoftwarePolicyCompetitor[];
   defaultConfigPolicyLink?: { linked: boolean; error?: string };
-  /** Clear: the queued automatic uninstalls it cancelled (#14794). */
+  /** Clear and Approve: the queued automatic uninstalls it cancelled (#14794). */
   uninstallsCancelled?: number;
 }
 
 /** `POST /software-inventory/bulk`: the per-title outcomes plus the row action's notes. */
-type BulkWriteResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode> & ListWriteResult;
+type BulkWriteResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode> &
+  ListWriteResult & {
+    /** Approve: the titles now allowed, and the ones only taken off the Default Blocklist (#14797). */
+    approval?: SoftwareTitleApprovalCounts;
+    /** Approve: the titles other rules of the Default Blocklist still cover. */
+    stillCovered?: SoftwareTitleStillCovered[];
+  };
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
 
@@ -79,7 +89,20 @@ function noteListWrite(action: ListWrite, result: ListWriteResult | undefined, t
   }
 }
 
-/** #14794: the toast detail for the automatic uninstalls a Clear cancelled, or null when it cancelled none. */
+/** The rules as the toast names them, each once: `Zoom*, Zoom (Zoom Inc)`. */
+function ruleNames(rules: SoftwareTitleCoveringRule[]): string {
+  return [...new Set(rules.map((rule) => (rule.vendor ? `${rule.name} (${rule.vendor})` : rule.name)))].join(', ');
+}
+
+/** The rules that uninstall the title now, and the ones that only mark it as blocked, each with its message. */
+function coverMessages(rules: SoftwareTitleCoveringRule[]): Array<['stillCovered' | 'stillBlocked', SoftwareTitleCoveringRule[]]> {
+  return [
+    ['stillCovered', rules.filter((rule) => rule.removes)],
+    ['stillBlocked', rules.filter((rule) => !rule.removes)],
+  ];
+}
+
+/** #14794: the toast detail for the automatic uninstalls a Clear or an Approve cancelled, or null when it cancelled none. */
 function cancelledDetail(result: ListWriteResult | undefined, t: Translate): string | null {
   const cancelled = result?.uninstallsCancelled ?? 0;
   return cancelled > 0 ? t('software.titleRemoval.cancelled', { formatted: formatNumber(cancelled) }) : null;
@@ -90,31 +113,36 @@ function cancelledDetail(result: ListWriteResult | undefined, t: Translate): str
  * Blocklist; Clear takes it off both. #9635: the API refuses Approve and Deny
  * (409 SOFTWARE_POLICY_WOULD_NOT_APPLY) when that list would govern no device
  * because another software policy wins them; runAction toasts the refusal,
- * naming the winner.
+ * naming the winner. Except (#14797): an Approve still takes a denied title
+ * off the Default Blocklist, and the toast says that is all it did.
  */
 async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: Translate) {
-  const successMessage =
-    action === 'approve'
-      ? t('software.softwareInventory.addedToAllowlist', { name: title.name })
-      : action === 'deny'
-        ? t('software.softwareInventory.addedToBlocklist', { name: title.name })
-        : t('software.softwareInventory.statusCleared', { name: title.name });
-  const result = await runAction<ListWriteResult>({
+  const result = await runAction<ListWriteResult & { approval?: SoftwareTitleApproval; stillCoveredBy?: SoftwareTitleCoveringRule[] }>({
     request: () =>
       fetchWithAuth(`/software-inventory/${action}`, {
         method: 'POST',
         body: JSON.stringify({ softwareName: title.name, vendor: title.vendor || undefined }),
       }),
     errorFallback: failedText(action, t),
-    // Clear toasts below, with what it cancelled.
-    successMessage: action === 'clear' ? undefined : successMessage,
+    // The success is toasted below: its words depend on the answer.
     friendly,
   });
-  if (action === 'clear') {
-    const detail = cancelledDetail(result, t);
-    showToast(detail ? { type: 'success', message: successMessage, detail } : { type: 'success', message: successMessage });
-  }
+  const message =
+    action === 'approve'
+      ? result?.approval === 'taken_off_blocklist'
+        ? t('software.softwareInventory.takenOffBlocklist', { name: title.name })
+        : t('software.softwareInventory.addedToAllowlist', { name: title.name })
+      : action === 'deny'
+        ? t('software.softwareInventory.addedToBlocklist', { name: title.name })
+        : t('software.softwareInventory.statusCleared', { name: title.name });
+  const detail = cancelledDetail(result, t);
+  showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
   noteListWrite(action, result, t);
+  const covering = result?.stillCoveredBy ?? [];
+  for (const [key, rules] of coverMessages(covering)) {
+    if (rules.length === 0) continue;
+    showToast({ type: 'warning', message: t(/* i18n-dynamic */ `software.softwareInventory.${key}`, { name: title.name, rules: ruleNames(rules) }) });
+  }
 }
 
 /** The bulk answer as one toast: counts, each skip reason, and the titles another policy still governs. */
@@ -123,13 +151,22 @@ function showBulkWriteResult(action: ListWrite, result: BulkWriteResult, t: Tran
     NOT_FOUND: t('software.softwareInventory.bulk.codeNotFound'),
     GOVERNED_BY_OTHER_POLICY: t('software.softwareInventory.bulk.codeGovernedByOtherPolicy'),
     MOVED_FROM_OTHER_LIST: t('software.softwareInventory.bulk.codeMovedFromOtherList'),
+    TAKEN_OFF_BLOCKLIST: t('software.softwareInventory.bulk.codeTakenOffBlocklist'),
+    ALLOWLIST_WOULD_NOT_APPLY: t('software.softwareInventory.bulk.codeAllowlistWouldNotApply'),
   };
   const { type, message, details } = bulkResultMessage(result, labels);
-  // These two codes ride on titles that changed or were already set: they are
+  // These codes ride on titles that changed or were already set: they are
   // not skips, so the shared message does not list them.
   const results = Array.isArray(result.results) ? result.results : [];
   const changedWith = (code: SoftwareTitleBulkCode) =>
     results.filter((r) => r.code === code && (r.outcome === 'succeeded' || r.outcome === 'unchanged')).length;
+  const { allowed = 0, takenOffBlocklist = 0 } = result.approval ?? {};
+  if (allowed > 0) {
+    details.push(t('software.softwareInventory.bulk.allowedDetail', { formatted: formatNumber(allowed) }));
+  }
+  if (takenOffBlocklist > 0) {
+    details.push(t('software.softwareInventory.bulk.takenOffBlocklistDetail', { formatted: formatNumber(takenOffBlocklist) }));
+  }
   const governed = changedWith('GOVERNED_BY_OTHER_POLICY');
   if (governed > 0) {
     details.push(t('software.softwareInventory.bulk.governedDetail', { formatted: formatNumber(governed) }));
@@ -165,6 +202,15 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
   try {
     showBulkWriteResult(action, result, t);
     noteListWrite(action, result, t);
+    const covered = result.stillCovered ?? [];
+    for (const [key, rules] of coverMessages(covered.flatMap((title) => title.rules))) {
+      if (rules.length === 0) continue;
+      const titles = covered.filter((title) => title.rules.some((rule) => rules.includes(rule))).length;
+      showToast({
+        type: 'warning',
+        message: t(/* i18n-dynamic */ `software.softwareInventory.bulk.${key}`, { formatted: formatNumber(titles), rules: ruleNames(rules) }),
+      });
+    }
   } catch (err) {
     console.error(`[software] the "${action}" bulk result could not be shown`, err);
     showToast({ type: 'success', message: t('software.softwareInventory.bulk.savedNoSummary') });

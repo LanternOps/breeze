@@ -9,6 +9,7 @@
  * exclusions, filter and search all apply first), and its filter fields compile
  * to conditions on that same device.
  */
+import type { DeviceListQueryInput } from '@breeze/shared';
 import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
@@ -127,7 +128,7 @@ export interface DeviceListProjection {
    * when the caller may not read what the args name, the projection compiles to
    * its empty value and its filter fields to FALSE.
    */
-  resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
+  resolveArgs?(args: unknown, auth: DeviceListAuth, permissions: DeviceListPermissions, scope: DeviceListQueryInput['scope']): Promise<unknown>;
   /** The review list this projection reads, for the group decisions of the targets endpoint. */
   review?(args: unknown): DeviceListReview;
   /**
