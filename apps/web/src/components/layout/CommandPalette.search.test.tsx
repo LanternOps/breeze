@@ -9,6 +9,8 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn(async () => 'soft' as const) }));
 
 import CommandPalette from './CommandPalette';
+import { navigateTo } from '@/lib/navigation';
+import { useAuthStore } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { useUiStore } from '../../stores/uiStore';
 import { i18n, loadLocale } from '../../lib/i18n';
@@ -243,5 +245,104 @@ describe('CommandPalette — each result names its customer (#11803)', () => {
     await screen.findByText('srv-02 cleanup');
     expect(screen.getByText('Nur dieser Kunde')).toBeInTheDocument();
     expect(orgLabels()).toEqual(['Partnerweit']);
+  });
+});
+
+describe('CommandPalette — tickets as results (#12752)', () => {
+  const TICKET = {
+    id: 'ticket-1', type: 'tickets', title: 'T-2026-0004 · Printer jam', description: 'Waiting on vendor',
+    orgId: ORG_A, orgName: 'Acme', href: '/tickets/ticket-1',
+  };
+  const DEVICE = { id: 'dev-1', type: 'devices', title: 'printer-pc', orgId: ORG_B, orgName: 'Vega Corp' };
+  const ALERT = { id: 'alert-1', type: 'alerts', title: 'Printer offline', orgId: ORG_B, orgName: 'Vega Corp' };
+
+  function setPermissions(permissions: Array<{ resource: string; action: string }>) {
+    useAuthStore.setState({
+      user: { id: 'u1', email: 'a@b.c', name: 'A', isPlatformAdmin: false, permissions },
+    } as never);
+  }
+
+  beforeEach(() => {
+    vi.mocked(navigateTo).mockClear();
+    setPermissions([{ resource: '*', action: '*' }]);
+    useOrgStore.setState({ serviceManagementMode: 'native' });
+  });
+
+  afterEach(() => {
+    useAuthStore.setState({ user: null } as never);
+    useOrgStore.setState({ serviceManagementMode: 'native' });
+  });
+
+  it('shows a Tickets section after Alerts, with the status and the customer', async () => {
+    respondWith([TICKET, ALERT, DEVICE]);
+    open();
+    search('printer');
+
+    const section = await screen.findByTestId('palette-section-tickets');
+    expect(within(section).getByTestId('palette-section-heading')).toHaveTextContent('Tickets');
+    expect(within(section).getByTestId('palette-item-title')).toHaveTextContent('T-2026-0004 · Printer jam');
+    expect(section).toHaveTextContent('Waiting on vendor');
+    expect(within(section).getByTestId('palette-item-org')).toHaveTextContent('Acme');
+    const sectionIds = screen.getAllByTestId(/^palette-section-(devices|alerts|tickets)$/).map((el) => el.dataset.testid);
+    expect(sectionIds).toEqual(['palette-section-devices', 'palette-section-alerts', 'palette-section-tickets']);
+  });
+
+  it.each([
+    ['the link the API sends', TICKET],
+    ['the ticket page when the API sends no link', { ...TICKET, href: undefined }],
+  ])('opens %s', async (_name, row) => {
+    respondWith([row]);
+    open();
+    search('printer');
+
+    fireEvent.click(await screen.findByText(TICKET.title));
+
+    expect(navigateTo).toHaveBeenCalledWith('/tickets/ticket-1');
+  });
+
+  it('names the section in the user\'s language', async () => {
+    await loadLocale('pt-BR');
+    await i18n.changeLanguage('pt-BR');
+    respondWith([TICKET]);
+    open();
+    search('printer');
+
+    const section = await screen.findByTestId('palette-section-tickets');
+    expect(within(section).getByTestId('palette-section-heading')).toHaveTextContent('Chamados');
+  });
+
+  it('says a bare status code in the user\'s language, as the ticket list does', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    respondWith([{ ...TICKET, description: 'on_hold' }]);
+    open();
+    search('printer');
+
+    const section = await screen.findByTestId('palette-section-tickets');
+    expect(section).not.toHaveTextContent('on_hold');
+    expect(section).toHaveTextContent(i18n.t('ticketQueueList.status.on_hold', { ns: 'tickets', lng: 'de-DE' }));
+  });
+
+  it.each([
+    ['the user has no tickets:read', () => setPermissions([{ resource: 'devices', action: 'read' }])],
+    ['the partner does not run native service management', () => useOrgStore.setState({ serviceManagementMode: 'external' })],
+  ])('hides tickets, as the nav does, when %s', async (_name, arrange) => {
+    arrange();
+    respondWith([TICKET, DEVICE]);
+    open();
+    search('printer');
+
+    expect(await screen.findByText('printer-pc')).toBeInTheDocument();
+    expect(screen.queryByTestId('palette-section-tickets')).toBeNull();
+    expect(screen.queryByText(TICKET.title)).toBeNull();
+  });
+
+  it('ignores a result type it does not know (newer API) and keeps the rest', async () => {
+    respondWith([{ id: 'x-1', type: 'invoices', title: 'printer invoice' }, DEVICE]);
+    open();
+    search('printer');
+
+    expect(await screen.findByText('printer-pc')).toBeInTheDocument();
+    expect(screen.queryByText('printer invoice')).toBeNull();
   });
 });
