@@ -148,20 +148,25 @@ func (r *streamRun) selected(path string, paths []string) bool {
 	}) && !r.seed.excluded(r.seed.names.liveKey(livePathForVSS(path, r.shadows)), "")
 }
 
-// leafAbove returns the file or link at path, or at the nearest name above
-// it that exists. It is empty if that is a folder.
+// leafAbove returns the file or link at path. If there is nothing, it returns
+// the file in place of a folder above it. A link there can lead to a volume
+// that is not available, and ordinary backups hold it beside the content.
 func leafAbove(path string) string {
-	for {
-		info, err := os.Lstat(path)
-		if err == nil && !info.IsDir() {
-			return path
-		}
-		parent := filepath.Dir(path)
-		if err == nil || parent == path {
+	if info, err := os.Lstat(path); err == nil {
+		if info.IsDir() {
 			return ""
 		}
-		path = parent
+		return path
 	}
+	for parent := filepath.Dir(path); parent != path; path, parent = parent, filepath.Dir(parent) {
+		if info, err := os.Lstat(parent); err == nil {
+			if info.Mode().IsRegular() {
+				return parent
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 // The walk names a file as on disk, which can differ from a selection in case.

@@ -525,6 +525,24 @@ func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
 	}
 }
 
+// A link above the selected folder can lead to a volume that is not
+// available. An ordinary backup holds the link and the content behind it.
+func TestSeedRootBehindLink(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	target := t.TempDir()
+	newFolder(t, filepath.Join(target, "inner"), "child", "data")
+	link := filepath.Join(s.root, "outer")
+	linkKind(t, target, link)
+	s.extraRoots = []string{filepath.Join(link, "inner")}
+	s.startKind(t, false)
+	mustKind(t, os.RemoveAll(target))
+	j, err := s.run(t, 100, "")
+	names := autoNames(autoManifest(t, s, j, err))
+	if j.ErrorCount != 1 || !slices.Contains(names, "symlink:"+link) || !slices.Contains(names, ":"+filepath.Join(link, "inner", "child")) {
+		t.Errorf("errors %d files %q", j.ErrorCount, names)
+	}
+}
+
 // The folder can come back during the scan. Its walk then counts.
 func TestSeedRootFolderReturnsDuringScan(t *testing.T) {
 	s := kindSeries(t, "", true, true)
