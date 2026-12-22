@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SLADashboard from './SLADashboard';
@@ -158,6 +158,50 @@ describe('SLADashboard', () => {
     expect(screen.getByTestId('sla-avg-rpo-value').textContent).toBe('Not measured');
     expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
     expect(screen.queryByText(/100/)).toBeNull();
+  });
+});
+
+describe('SLADashboard failed reads (F2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (failing: string[], reject = false) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (failing.some((part) => url.endsWith(part))) {
+        if (reject) throw new Error('Failed to fetch');
+        return makeJsonResponse({ error: 'boom' }, false, 500);
+      }
+      if (url.endsWith('dashboard')) return makeJsonResponse({ data: { activeConfigs: 1, compliancePercent: 99, activeBreaches: 0 } });
+      if (url.endsWith('configs')) return makeJsonResponse({ data: [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true, targetDevices: ['a'] }] });
+      return makeJsonResponse({ data: [] });
+    });
+
+  it.each([false, true])('shows no zeros, no green check and no empty lists when every read failed (rejects: %s)', async (reject) => {
+    serve(['dashboard', 'configs', 'events'], reject);
+    render(<SLADashboard />);
+    expect(await screen.findByTestId('sla-figures-error')).toBeTruthy();
+    expect(screen.getByTestId('sla-configs-error')).toBeTruthy();
+    expect(screen.getByTestId('sla-events-error')).toBeTruthy();
+    for (const id of ['sla-compliance-value', 'sla-active-breaches-value', 'sla-avg-rpo-value', 'sla-avg-rto-value']) {
+      expect(screen.getByTestId(id).textContent).toBe('--');
+    }
+    expect(screen.queryByText('No breach events recorded.')).toBeNull();
+    expect(screen.queryByText('No SLA configurations defined.')).toBeNull();
+    expect(screen.queryByTestId('sla-not-measured-prompt')).toBeNull();
+  });
+
+  it('fails only the part that could not be read, and Retry reads it again', async () => {
+    serve(['events']);
+    render(<SLADashboard />);
+    const error = await screen.findByTestId('sla-events-error');
+    expect(screen.getByText('Gold')).toBeTruthy();
+    expect(screen.getByTestId('sla-compliance-value').textContent).toMatch(/99/);
+    serve([]);
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No breach events recorded.')).toBeTruthy();
+    expect(screen.queryByTestId('sla-events-error')).toBeNull();
   });
 });
 

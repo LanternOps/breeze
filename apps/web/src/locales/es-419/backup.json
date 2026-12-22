@@ -236,7 +236,12 @@
     "estRpo": "RPO est.",
     "riskFactors": "Factores de riesgo",
     "reason": "Motivo",
-    "noDevicesScoredYet": "Aún ningún dispositivo tiene una puntuación de preparación."
+    "noDevicesScoredYet": "Aún ningún dispositivo tiene una puntuación de preparación.",
+    "neverVerified": "Todavía no se ha verificado ninguna copia de seguridad, por lo que no se sabe si se pueden restaurar.",
+    "failuresNotListed": "Fallaron {{count}} verificaciones en las últimas 24 horas, pero sus detalles no están disponibles.",
+    "failuresNotListed_one": "Falló {{count}} verificación en las últimas 24 horas, pero sus detalles no están disponibles.",
+    "failuresNotListed_other": "Fallaron {{count}} verificaciones en las últimas 24 horas, pero sus detalles no están disponibles.",
+    "healthUnknown": "Breeze no pudo determinar el estado de verificación. Las cifras que se muestran pueden ser inferiores a las reales."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Cargando datos de verificación...",
@@ -731,7 +736,9 @@
     "active": "Activo",
     "enableSlaMonitoring": "Habilitar monitoreo SLA",
     "cancel": "Cancelar",
-    "scopeRequired": "Elija al menos un dispositivo o grupo de dispositivos."
+    "scopeRequired": "Elija al menos un dispositivo o grupo de dispositivos.",
+    "deviceGroupsFailed": "No se pudieron cargar los grupos de dispositivos.",
+    "deviceGroupsLoading": "Cargando grupos de dispositivos..."
   },
   "sLADashboard": {
     "rpoBreach": "Incumplimiento del RPO",
@@ -765,7 +772,11 @@
     "noSlaConfiguredPrompt": "No hay un SLA configurado. Agregue una configuración de SLA para empezar a medir el cumplimiento de los respaldos.",
     "noTargetedConfigsPrompt": "Ninguna configuración de SLA activa apunta a un dispositivo o grupo, por lo que no se está midiendo nada.",
     "unscopedConfigsWarning": "{{count}} configuración(es) de SLA no apuntan a ningún dispositivo ni grupo. No se miden y no cuentan para el cumplimiento. Edítelas para elegir un alcance.",
-    "noTargets": "Sin destinos"
+    "noTargets": "Sin destinos",
+    "figuresFailed": "No se pudieron cargar las cifras del SLA.",
+    "configsFailed": "No se pudieron cargar las configuraciones de SLA.",
+    "eventsFailed": "No se pudieron cargar los eventos de incumplimiento.",
+    "updateFailed": "No se pudo cambiar la configuración de SLA. Inténtelo de nuevo."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",

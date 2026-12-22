@@ -236,7 +236,12 @@
     "estRpo": "Est. RPO",
     "riskFactors": "Risk Factors",
     "reason": "Reason",
-    "noDevicesScoredYet": "No devices have a readiness score yet."
+    "noDevicesScoredYet": "No devices have a readiness score yet.",
+    "neverVerified": "No backup has been verified yet, so it is not known whether these backups can be restored.",
+    "failuresNotListed": "{{count}} verification checks failed in the last 24 hours, but their details are not available.",
+    "failuresNotListed_one": "{{count}} verification check failed in the last 24 hours, but its details are not available.",
+    "failuresNotListed_other": "{{count}} verification checks failed in the last 24 hours, but their details are not available.",
+    "healthUnknown": "Breeze could not work out the verification state. The figures here may be too low."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Loading verification data...",
@@ -731,7 +736,9 @@
     "active": "Active",
     "enableSlaMonitoring": "Enable SLA monitoring",
     "cancel": "Cancel",
-    "scopeRequired": "Choose at least one device or device group."
+    "scopeRequired": "Choose at least one device or device group.",
+    "deviceGroupsFailed": "The device groups could not be loaded.",
+    "deviceGroupsLoading": "Loading device groups..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO Breach",
@@ -765,7 +772,11 @@
     "noSlaConfiguredPrompt": "No SLA configured. Add an SLA config to start measuring backup compliance.",
     "noTargetedConfigsPrompt": "No active SLA config targets a device or group, so nothing is being measured.",
     "unscopedConfigsWarning": "{{count}} SLA config(s) target no devices or groups. They are not measured and do not count toward compliance. Edit them to choose a scope.",
-    "noTargets": "No targets"
+    "noTargets": "No targets",
+    "figuresFailed": "The SLA figures could not be loaded.",
+    "configsFailed": "The SLA configurations could not be loaded.",
+    "eventsFailed": "The breach events could not be loaded.",
+    "updateFailed": "Could not change the SLA configuration. Please try again."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Loading snapshots...",

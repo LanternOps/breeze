@@ -236,7 +236,12 @@
     "estRpo": "RPO estimé",
     "riskFactors": "Facteurs de risque",
     "reason": "Motif",
-    "noDevicesScoredYet": "Aucun appareil n’a encore de score de préparation."
+    "noDevicesScoredYet": "Aucun appareil n’a encore de score de préparation.",
+    "neverVerified": "Aucune sauvegarde n'a encore été vérifiée : on ne sait donc pas si ces sauvegardes peuvent être restaurées.",
+    "failuresNotListed": "{{count}} vérifications ont échoué au cours des dernières 24 heures, mais leurs détails ne sont pas disponibles.",
+    "failuresNotListed_one": "{{count}} vérification a échoué au cours des dernières 24 heures, mais ses détails ne sont pas disponibles.",
+    "failuresNotListed_other": "{{count}} vérifications ont échoué au cours des dernières 24 heures, mais leurs détails ne sont pas disponibles.",
+    "healthUnknown": "Breeze n'a pas pu déterminer l'état de vérification. Les chiffres affichés peuvent être trop bas."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Chargement des données de vérification...",
@@ -731,7 +736,9 @@
     "active": "Active",
     "enableSlaMonitoring": "Activez la surveillance SLA",
     "cancel": "Annuler",
-    "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils."
+    "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils.",
+    "deviceGroupsFailed": "Impossible de charger les groupes d'appareils.",
+    "deviceGroupsLoading": "Chargement des groupes d'appareils..."
   },
   "sLADashboard": {
     "rpoBreach": "Dépassement du RPO",
@@ -765,7 +772,11 @@
     "noSlaConfiguredPrompt": "Aucun SLA configuré. Ajoutez une configuration SLA pour commencer à mesurer la conformité des sauvegardes.",
     "noTargetedConfigsPrompt": "Aucune configuration SLA active ne cible un appareil ou un groupe : rien n'est mesuré.",
     "unscopedConfigsWarning": "{{count}} configuration(s) SLA ne ciblent aucun appareil ni groupe. Elles ne sont pas mesurées et ne comptent pas dans la conformité. Modifiez-les pour choisir une portée.",
-    "noTargets": "Aucune cible"
+    "noTargets": "Aucune cible",
+    "figuresFailed": "Impossible de charger les chiffres du SLA.",
+    "configsFailed": "Impossible de charger les configurations SLA.",
+    "eventsFailed": "Impossible de charger les événements de violation.",
+    "updateFailed": "Impossible de modifier la configuration SLA. Veuillez réessayer."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Chargement des instantanés...",

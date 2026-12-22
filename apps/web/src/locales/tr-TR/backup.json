@@ -236,7 +236,12 @@
     "estRpo": "Tah. RPO",
     "riskFactors": "Risk Faktörleri",
     "reason": "Neden",
-    "noDevicesScoredYet": "Henüz hiçbir cihazın hazırlık puanı yok."
+    "noDevicesScoredYet": "Henüz hiçbir cihazın hazırlık puanı yok.",
+    "neverVerified": "Henüz hiçbir yedekleme doğrulanmadı; bu nedenle bu yedeklemelerin geri yüklenip yüklenemeyeceği bilinmiyor.",
+    "failuresNotListed": "Son 24 saatte {{count}} doğrulama başarısız oldu, ancak ayrıntıları kullanılamıyor.",
+    "failuresNotListed_one": "Son 24 saatte {{count}} doğrulama başarısız oldu, ancak ayrıntıları kullanılamıyor.",
+    "failuresNotListed_other": "Son 24 saatte {{count}} doğrulama başarısız oldu, ancak ayrıntıları kullanılamıyor.",
+    "healthUnknown": "Breeze doğrulama durumunu belirleyemedi. Buradaki değerler gerçekte olduğundan düşük olabilir."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Doğrulama verileri yükleniyor...",
@@ -731,7 +736,9 @@
     "active": "Aktif",
     "enableSlaMonitoring": "SLA izlemeyi etkinleştir",
     "cancel": "İptal",
-    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
+    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin.",
+    "deviceGroupsFailed": "Cihaz grupları yüklenemedi.",
+    "deviceGroupsLoading": "Cihaz grupları yükleniyor..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO ihlali",
@@ -765,7 +772,11 @@
     "noSlaConfiguredPrompt": "Yapılandırılmış SLA yok. Yedekleme uyumluluğunu ölçmeye başlamak için bir SLA yapılandırması ekleyin.",
     "noTargetedConfigsPrompt": "Etkin hiçbir SLA yapılandırması bir cihazı veya grubu hedeflemiyor, bu nedenle hiçbir şey ölçülmüyor.",
     "unscopedConfigsWarning": "{{count}} SLA yapılandırması hiçbir cihazı veya grubu hedeflemiyor. Ölçülmezler ve uyumluluğa dahil edilmezler. Kapsam seçmek için düzenleyin.",
-    "noTargets": "Hedef yok"
+    "noTargets": "Hedef yok",
+    "figuresFailed": "SLA değerleri yüklenemedi.",
+    "configsFailed": "SLA yapılandırmaları yüklenemedi.",
+    "eventsFailed": "İhlal olayları yüklenemedi.",
+    "updateFailed": "SLA yapılandırması değiştirilemedi. Lütfen yeniden deneyin."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",

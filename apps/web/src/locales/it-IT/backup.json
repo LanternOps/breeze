@@ -236,7 +236,12 @@
     "estRpo": "RPO stim.",
     "riskFactors": "Fattori di rischio",
     "reason": "Motivo",
-    "noDevicesScoredYet": "Nessun dispositivo ha ancora un punteggio di prontezza."
+    "noDevicesScoredYet": "Nessun dispositivo ha ancora un punteggio di prontezza.",
+    "neverVerified": "Nessun backup è stato ancora verificato, quindi non si sa se questi backup possono essere ripristinati.",
+    "failuresNotListed": "{{count}} verifiche non riuscite nelle ultime 24 ore, ma i dettagli non sono disponibili.",
+    "failuresNotListed_one": "{{count}} verifica non riuscita nelle ultime 24 ore, ma i dettagli non sono disponibili.",
+    "failuresNotListed_other": "{{count}} verifiche non riuscite nelle ultime 24 ore, ma i dettagli non sono disponibili.",
+    "healthUnknown": "Breeze non ha potuto determinare lo stato di verifica. I valori qui possono essere inferiori a quelli reali."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Caricamento dati di verifica...",
@@ -731,7 +736,9 @@
     "active": "Attivo",
     "enableSlaMonitoring": "Abilita monitoraggio SLA",
     "cancel": "Annulla",
-    "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi."
+    "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi.",
+    "deviceGroupsFailed": "Impossibile caricare i gruppi di dispositivi.",
+    "deviceGroupsLoading": "Caricamento dei gruppi di dispositivi..."
   },
   "sLADashboard": {
     "rpoBreach": "Violazione RPO",
@@ -765,7 +772,11 @@
     "noSlaConfiguredPrompt": "Nessun SLA configurato. Aggiungi una configurazione SLA per iniziare a misurare la conformità dei backup.",
     "noTargetedConfigsPrompt": "Nessuna configurazione SLA attiva ha come destinazione un dispositivo o un gruppo, quindi non viene misurato nulla.",
     "unscopedConfigsWarning": "{{count}} configurazione/i SLA non hanno come destinazione alcun dispositivo o gruppo. Non vengono misurate e non contano per la conformità. Modificale per scegliere un ambito.",
-    "noTargets": "Nessuna destinazione"
+    "noTargets": "Nessuna destinazione",
+    "figuresFailed": "Impossibile caricare i dati SLA.",
+    "configsFailed": "Impossibile caricare le configurazioni SLA.",
+    "eventsFailed": "Impossibile caricare gli eventi di violazione.",
+    "updateFailed": "Impossibile modificare la configurazione SLA. Riprova."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Caricamento snapshot...",
