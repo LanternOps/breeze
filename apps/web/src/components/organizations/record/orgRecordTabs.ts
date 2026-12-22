@@ -1,5 +1,5 @@
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
-import { hasPermission } from '@/lib/permissions';
+import { permittedTabs, recordTabInHash } from '@/components/shared/record/recordTabHash';
 import type { Permission } from '@/stores/auth';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 
@@ -96,24 +96,27 @@ const MODE_HIDDEN_TABS: Record<ServiceManagementMode, ReadonlySet<OrgRecordTab>>
   external: new Set<OrgRecordTab>([...SERVICE_MANAGEMENT_TABS].filter((tab) => tab !== 'tickets')),
 };
 
-const TAB_IDS = new Set<string>(ORG_RECORD_TABS);
-
 /**
  * `'#tickets'` / `'tickets'` → `'tickets'`; a nested in-tab deep link such
  * as `#contacts/<id>/verification` keeps its owning tab (so does a list's own `&key=value` hash keys); anything else →
- * undefined.
+ * undefined. The record page reads its hash with the same function.
  */
 export function tabFromHash(hash: string): OrgRecordTab | undefined {
-  const raw = hash.replace(/^#/, '').split(/[/&]/)[0] ?? '';
-  return TAB_IDS.has(raw) ? (raw as OrgRecordTab) : undefined;
+  return recordTabInHash(hash, ORG_RECORD_TABS);
+}
+
+/** The tabs the record has in a Service Management mode, whoever looks at it. */
+export function tabsInMode(mode: ServiceManagementMode): OrgRecordTab[] {
+  const hidden = MODE_HIDDEN_TABS[mode] ?? MODE_HIDDEN_TABS.native;
+  return ORG_RECORD_TABS.filter((tab) => !hidden.has(tab));
 }
 
 /**
- * Which tabs this user sees, in declaration order.
+ * Which tabs this user sees, in declaration order, by the record layout's own
+ * rule.
  *
- * `permissions` is `undefined` while `/users/me` is in flight; `hasPermission`
- * answers false for that, so gated tabs stay hidden until the grants are known
- * rather than appearing and then vanishing.
+ * `permissions` is `undefined` while `/users/me` is in flight; gated tabs stay
+ * hidden until the grants are known rather than appearing and then vanishing.
  *
  * `mode` defaults to `'native'` — the shell is correct before W04 wires the
  * partner's stored mode, and a failed mode fetch fails open rather than hiding
@@ -123,11 +126,8 @@ export function visibleTabs(
   permissions: Permission[] | undefined,
   mode: ServiceManagementMode = 'native',
 ): OrgRecordTab[] {
-  const hidden = MODE_HIDDEN_TABS[mode] ?? MODE_HIDDEN_TABS.native;
-  return ORG_RECORD_TABS.filter((tab) => {
-    if (hidden.has(tab)) return false;
-    const grants = TAB_PERMISSION[tab];
-    if (grants.length === 0) return true;
-    return grants.some((g) => hasPermission(permissions, g.resource, g.action));
-  });
+  return permittedTabs(
+    tabsInMode(mode).map((id) => ({ id, permission: TAB_PERMISSION[id] })),
+    permissions,
+  ).map(({ id }) => id);
 }
