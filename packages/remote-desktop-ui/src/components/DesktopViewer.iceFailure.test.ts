@@ -63,11 +63,11 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     expect(stop.slice(step)).toContain('lastUserTransportChoiceAtRef.current');
     const handoff = stop.slice(stop.indexOf("'handoff_to_vnc'"));
     const handoffBranch = handoff.slice(0, handoff.indexOf('return;'));
-    expect(handoffBranch).toContain("switchTransportRef.current('vnc', 'auto')");
+    expect(handoffBranch).toContain("switchTransportRef.current('vnc', 'auto', decision)");
     // Recorded before the switch, so the VNC poll cannot hand straight back.
     expect(handoffBranch).toContain('iceBudgetRef.current.handedOffToVnc()');
     expect(handoffBranch.indexOf('iceBudgetRef.current.handedOffToVnc()'))
-      .toBeLessThan(handoffBranch.indexOf("switchTransportRef.current('vnc', 'auto')"));
+      .toBeLessThan(handoffBranch.indexOf("switchTransportRef.current('vnc', 'auto', decision)"));
     // The error card comes only after the handoff check.
     expect(stop.indexOf("setStatus('error')")).toBeGreaterThan(stop.indexOf("'handoff_to_vnc'"));
     // The loop is stopped either way.

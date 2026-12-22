@@ -1,7 +1,7 @@
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  authorized, connected, deepLink, fakeHost, nextSessionId, renderViewer, stubWebRTC, type FakePeer, type Log,
+  API_URL, authorized, connected, deepLink, fakeHost, nextSessionId, press, renderViewer, stubWebRTC, type FakePeer, type Log,
 } from '../__tests__/viewerHarness';
 
 // Behaviour of the reconnect limit, the switch between WebRTC and VNC, and the
@@ -68,6 +68,7 @@ function serve(routes: Record<string, Route>) {
   });
 }
 const requests = (part: string) => log.filter((l) => l.includes(part));
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 async function desktop(osType: 'macos' | 'windows', hostOverrides: Parameters<typeof fakeHost>[0] = NATIVE) {
@@ -82,6 +83,321 @@ async function desktop(osType: 'macos' | 'windows', hostOverrides: Parameters<ty
   log.length = 0;
   return { ...view, peers, host, track, closeWindow, sessionId };
 }
+
+type VncDeps = Parameters<typeof import('../transports/vnc').connectVnc>[1];
+
+/** noVNC reports its own close as a clean disconnect, as the real wrapper does. */
+function stubVnc() {
+  const sessions: Array<{ url: string; deps: VncDeps; close: ReturnType<typeof vi.fn>; setViewOnly: ReturnType<typeof vi.fn> }> = [];
+  mocks.connectVnc.mockImplementation(async (info: { wsUrl: string }, deps: VncDeps) => {
+    const close = vi.fn(() => { log.push('vnc close'); deps.onStatus('disconnected'); });
+    const session = { url: info.wsUrl, deps, close, setViewOnly: vi.fn() };
+    sessions.push(session);
+    return { kind: 'vnc', close, setViewOnly: session.setViewOnly, setScaling: vi.fn(), clipboard: null };
+  });
+  return sessions;
+}
+
+/** A Mac opened over VNC: the viewer holds a tunnel and its token, no desktop session. */
+async function vnc(hostOverrides: Parameters<typeof fakeHost>[0] = NATIVE) {
+  mocks.exchangeVnc.mockResolvedValue({ accessToken: 'vnc-token', tunnelId: 'tun-1', wsUrl: 'wss://x/tun-1', deviceId: 'd1' });
+  const sessions = stubVnc();
+  const peers = stubWebRTC(mocks.connectWebRTC, log);
+  const { host, closeWindow } = fakeHost(hostOverrides);
+  const track = vi.fn();
+  host.sessionEnd.track = (auth) => { track(auth); if (auth) log.push(`track ${auth.sessionId || 'tunnel'}`); return auth; };
+  const view = await renderViewer(DesktopViewer, {
+    connection: { kind: 'deepLink', params: { mode: 'vnc', tunnelId: 'tun-1', deviceId: 'd1', apiUrl: API_URL, code: 'c' } },
+    host,
+  });
+  await act(async () => { await vi.waitFor(() => expect(sessions).toHaveLength(1)); });
+  await act(async () => { sessions[0].deps.onStatus('connected'); });
+  log.length = 0;
+  return { ...view, sessions, peers, host, track, closeWindow };
+}
+
+async function pick(name: 'WebRTC' | 'VNC') {
+  await act(async () => { fireEvent.click(screen.getByTitle('Switch transport')); });
+  await act(async () => { const options = screen.getAllByText(name); fireEvent.click(options[options.length - 1]); });
+}
+const GRANT_WEBRTC = { body: { sessionId: 'desk-2', accessToken: 'desk-2-token' } };
+const GRANT_VNC = { body: { tunnelId: 'tun-2', wsUrl: 'wss://x/tun-2', accessToken: 'tun-2-token' } };
+const LOGIN_WINDOW = { type: 'desktop_state', state: 'loginwindow' };
+/** What the server and the peers saw, without the polls. */
+const steps = () => log.filter((l) => !/desktop-access|revocation-lease|lease|control:/.test(l));
+
+function pending() {
+  let resolve!: (r: Reply) => void;
+  const promise = new Promise<Reply>((r) => { resolve = r; });
+  return { promise, answer: async (r: Reply) => { await act(async () => { resolve(r); }); await settle(); } };
+}
+
+describe('a switch gets the new session before it closes the old one (#14990)', () => {
+  it('VNC to WebRTC: upgrade, adopt, then close the tunnel', async () => {
+    const s = await vnc();
+    serve({ 'upgrade-to-webrtc': GRANT_WEBRTC, 'tunnels/': {} });
+    await pick('WebRTC');
+    await settle();
+    expect(steps()).toEqual(['POST /vnc-viewer/upgrade-to-webrtc', 'track desk-2', 'vnc close', 'DELETE /tunnels/tun-1']);
+    expect(s.peers).toHaveLength(1);
+    expect(mocks.connectWebRTC.mock.calls[0][0]).toMatchObject({ sessionId: 'desk-2', accessToken: 'desk-2-token' });
+    const del = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'DELETE')!;
+    expect(JSON.stringify(del[1])).toContain('vnc-token');
+  });
+
+  it('closing the old VNC does not start a reconnect under the new session', async () => {
+    const s = await vnc();
+    serve({ 'upgrade-to-webrtc': GRANT_WEBRTC });
+    vi.useFakeTimers();
+    await pick('WebRTC');
+    await wait(100);
+    await act(async () => { s.peers[0].callbacks.onConnected(); });
+    await wait(60_000);
+    expect(s.peers).toHaveLength(1);
+    expect(s.peers[0].close).not.toHaveBeenCalled();
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
+  });
+
+  it('WebRTC to VNC: downgrade, adopt, then end and close the desktop session', async () => {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    serve({ 'downgrade-to-vnc': GRANT_VNC });
+    await pick('VNC');
+    await settle();
+    expect(steps()).toEqual(['POST /vnc-viewer/downgrade-to-vnc', `end ${s.sessionId}`, 'close']);
+    expect(mocks.endDesktopSession.mock.calls[0].slice(1, 3)).toEqual(['desktop-token', s.sessionId]);
+    expect(sessions.map((v) => v.url)).toEqual(['wss://x/tun-2']);
+    expect(s.track).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: '', accessToken: 'tun-2-token' }));
+  });
+
+  it.each([401, 500])('VNC to WebRTC refused with %i: VNC stays connected and usable', async (status) => {
+    const s = await vnc();
+    serve({ 'upgrade-to-webrtc': { status, body: { error: 'not now' } } });
+    await pick('WebRTC');
+    await settle();
+    expect(s.sessions[0].close).not.toHaveBeenCalled();
+    expect(requests('DELETE')).toHaveLength(0);
+    expect(requests('track')).toHaveLength(0);
+    expect(s.peers).toHaveLength(0);
+    expect(screen.queryByText('Connection Error')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('not now');
+
+    // A second try is a real one, and its success clears the notice.
+    serve({ 'upgrade-to-webrtc': GRANT_WEBRTC });
+    await pick('WebRTC');
+    await settle();
+    expect(s.peers).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('WebRTC to VNC refused: the desktop session stays connected and takes input', async () => {
+    const s = await desktop('macos');
+    s.track.mockClear();
+    serve({ 'downgrade-to-vnc': { status: 403, body: { error: 'VNC relay is disabled by policy' } } });
+    await pick('VNC');
+    await settle();
+    expect(s.peers[0].close).not.toHaveBeenCalled();
+    expect(mocks.endDesktopSession).not.toHaveBeenCalled();
+    expect(s.track).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('VNC relay is disabled by policy');
+    press(s.video(), 'a');
+    expect(s.peers[0].input.sent).toHaveLength(1);
+  });
+
+  it('a granted WebRTC session that does not come up is retried under its own id', async () => {
+    const s = await vnc();
+    serve({ 'upgrade-to-webrtc': GRANT_WEBRTC });
+    mocks.connectWebRTC.mockResolvedValue(null);
+    await pick('WebRTC');
+    await settle();
+    expect(screen.getByText('Connection Error')).toBeTruthy();
+    expect(s.sessions[0].close).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(screen.getByText('Retry')); });
+    expect(mocks.connectWebRTC.mock.calls.map(([auth]) => auth.sessionId)).toEqual(['desk-2', 'desk-2']);
+  });
+
+  it('a granted tunnel that does not come up never leads to an offer without a session id', async () => {
+    const s = await desktop('macos');
+    mocks.connectVnc.mockRejectedValue(new Error('no VNC here'));
+    serve({ 'downgrade-to-vnc': GRANT_VNC });
+    await pick('VNC');
+    await settle();
+    expect(s.peers[0].close).toHaveBeenCalledTimes(1);
+    const del = vi.mocked(fetch).mock.calls.find(([url, init]) => init?.method === 'DELETE' && String(url).endsWith('tun-2'))!;
+    expect(JSON.stringify(del[1])).toContain('tun-2-token');
+    await act(async () => { fireEvent.click(screen.getByText('Retry')); });
+    await settle();
+    expect(mocks.connectWebRTC).toHaveBeenCalledTimes(1);
+    expect(requests('desktop-ws//')).toHaveLength(0);
+    expect(mocks.connectWebSocket).not.toHaveBeenCalled();
+  });
+
+  it('view-only stays on in both directions', async () => {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    await act(async () => { fireEvent.click(screen.getByTitle('More options')); });
+    await act(async () => { fireEvent.click(screen.getByText(/^View only/i)); });
+    expect(screen.getByTestId('view-only-indicator')).toBeTruthy();
+    serve({ 'downgrade-to-vnc': GRANT_VNC, 'upgrade-to-webrtc': GRANT_WEBRTC });
+    await pick('VNC');
+    await settle();
+    expect(sessions[0].setViewOnly).toHaveBeenLastCalledWith(true);
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    await pick('WebRTC');
+    await settle();
+    await connected(s.peers[1]);
+    press(s.video(), 'a');
+    expect(s.peers[1].input.sent).toEqual([]);
+    expect(screen.getByTestId('view-only-indicator')).toBeTruthy();
+  });
+
+  describe('while the request is under way', () => {
+    it.each(['closes', 'unmounts'] as const)('the window %s, VNC to WebRTC: both sessions are ended', async (how) => {
+      const s = await vnc();
+      const grant = pending();
+      serve({ 'upgrade-to-webrtc': grant.promise });
+      await pick('WebRTC');
+      expect(s.sessions[0].close).not.toHaveBeenCalled();
+      if (how === 'closes') await s.closeWindow(); else await s.unmount();
+      await grant.answer(GRANT_WEBRTC);
+      expect(requests('end desk-2')).toHaveLength(1);
+      expect(requests('track')).toHaveLength(0);
+      expect(s.peers).toHaveLength(0);
+      if (how === 'closes') await s.unmount();
+      expect(s.sessions[0].close).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['closes', 'unmounts'] as const)('the window %s, WebRTC to VNC: both sessions are closed', async (how) => {
+      const s = await desktop('macos');
+      const grant = pending();
+      serve({ 'downgrade-to-vnc': grant.promise });
+      await pick('VNC');
+      s.track.mockClear();
+      if (how === 'closes') await s.closeWindow(); else await s.unmount();
+      await grant.answer(GRANT_VNC);
+      expect(requests('DELETE /tunnels/tun-2')).toHaveLength(1);
+      expect(mocks.connectVnc).not.toHaveBeenCalled();
+      // The native close hook still holds the old session.
+      expect(s.track).not.toHaveBeenCalled();
+      if (how === 'closes') await s.unmount();
+      expect(s.peers[0].close).toHaveBeenCalledTimes(1);
+    });
+
+    it('a window reused for another device is left alone', async () => {
+      const s = await vnc();
+      const grant = pending();
+      serve({ 'upgrade-to-webrtc': grant.promise });
+      await pick('WebRTC');
+      mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'tok', hostname: 'PC-9', osType: 'windows' });
+      await s.rerender({ connection: deepLink() });
+      await connected(s.peers[0]);
+      s.track.mockClear();
+      await grant.answer(GRANT_WEBRTC);
+      expect(requests('end desk-2')).toHaveLength(1);
+      expect(s.track).not.toHaveBeenCalled();
+      expect(s.peers).toHaveLength(1);
+      expect(s.peers[0].close).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Switching to/)).toBeNull();
+    });
+
+    it('the old connection drops and the switch is refused: it reconnects', async () => {
+      const s = await desktop('macos');
+      const grant = pending();
+      serve({ 'downgrade-to-vnc': grant.promise, 'ice-servers': {} });
+      await pick('VNC');
+      await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+      expect(s.peers).toHaveLength(1);
+      await grant.answer({ status: 400, body: { error: 'Agent is not connected' } });
+      expect(screen.getByText('Reconnecting...')).toBeTruthy();
+      expect(s.peers).toHaveLength(2);
+    });
+
+    it('a switch refused during an outage goes on with the same limit', async () => {
+      const s = await desktop('macos');
+      serve({ 'downgrade-to-vnc': { status: 400 }, 'ice-servers': {} });
+      vi.useFakeTimers();
+      await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+      await wait(20_000);
+      await pick('VNC');
+      await wait(100);
+      expect(screen.getByText('Reconnecting...')).toBeTruthy();
+      log.length = 0;
+      await wait(14_000);
+      expect(screen.queryByText('Reconnecting...')).toBeNull();
+      // The operator's own choice is less than a minute old: no automatic change.
+      expect(requests('downgrade')).toHaveLength(0);
+    });
+  });
+
+  it('the limit is reached and VNC is refused: one card with both reasons', async () => {
+    const s = await desktop('macos');
+    serve({ 'downgrade-to-vnc': { status: 403, body: { error: 'VNC relay is disabled by policy' } }, 'ice-servers': {} });
+    mocks.connectWebRTC.mockResolvedValue(null);
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await wait(40_000);
+    expect(requests('downgrade')).toHaveLength(1);
+    expect(screen.getByText('Connection Error')).toBeTruthy();
+    expect(screen.getByText(/could not be restored within 30 seconds.*VNC relay is disabled by policy/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the old session connects again while VNC is being refused: it stays', async () => {
+    const s = await desktop('macos');
+    const grant = pending();
+    serve({ 'downgrade-to-vnc': grant.promise, 'ice-servers': {} });
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await wait(33_000);
+    expect(requests('downgrade')).toHaveLength(1);
+    await act(async () => { s.peers[1].callbacks.onConnected(); });
+    vi.useRealTimers();
+    await grant.answer({ status: 500, body: { error: 'not now' } });
+    expect(s.peers[1].close).not.toHaveBeenCalled();
+    expect(screen.queryByText('Connection Error')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('not now');
+  });
+
+  it('a request nobody answers ends, and a grant after that is closed', async () => {
+    const s = await desktop('macos');
+    const grant = pending();
+    serve({ 'downgrade-to-vnc': grant.promise });
+    vi.useFakeTimers();
+    await pick('VNC');
+    expect(screen.getByText(/Switching to VNC/)).toBeTruthy();
+    await wait(31_000);
+    expect(screen.queryByText(/Switching to VNC/)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('did not answer');
+    vi.useRealTimers();
+    await grant.answer(GRANT_VNC);
+    expect(requests('DELETE /tunnels/tun-2')).toHaveLength(1);
+    expect(mocks.connectVnc).not.toHaveBeenCalled();
+    expect(s.peers[0].close).not.toHaveBeenCalled();
+  });
+
+  it('the session ends while the request is under way: the card stays, the grant is closed', async () => {
+    const s = await desktop('macos');
+    const grant = pending();
+    serve({ 'downgrade-to-vnc': grant.promise });
+    await pick('VNC');
+    await act(async () => { s.peers[0].control.receive({ type: 'session_ending', reason: 'idle_timeout_exceeded' }); });
+    expect(screen.queryByText(/Switching to/)).toBeNull();
+    await grant.answer(GRANT_VNC);
+    expect(screen.getByText('Session ended')).toBeTruthy();
+    expect(requests('DELETE /tunnels/tun-2')).toHaveLength(1);
+    expect(mocks.connectVnc).not.toHaveBeenCalled();
+  });
+
+  it('a browser host without VNC never asks for a switch', async () => {
+    const peers = stubWebRTC(mocks.connectWebRTC, log);
+    await renderViewer(DesktopViewer, { connection: { ...authorized(), osType: 'macos' }, host: fakeHost().host });
+    await connected(peers[0]);
+    serve({});
+    await act(async () => { peers[0].control.receive(LOGIN_WINDOW); });
+    expect(log.filter((l) => l.startsWith('POST'))).toEqual([]);
+    expect(peers[0].close).not.toHaveBeenCalled();
+  });
+});
 
 describe('one outage has one limit (#15056)', () => {
   const drop = (peer: FakePeer) => act(async () => { peer.callbacks.onDisconnected(); });
