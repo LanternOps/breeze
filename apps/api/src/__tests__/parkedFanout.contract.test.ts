@@ -362,6 +362,7 @@ const EXEMPT: Record<string, string> = {
   'jobs/removedDevicePurge.ts': 'lifecycle removal must reach every device',
   'jobs/s1Sync.ts': 'partner-scoped integration; devices are matched only inside orgs named by s1_org_mappings, which only a person sets through the SentinelOne mapping route',
   'jobs/staleCommandReaper.ts': 'lifecycle: reaps stale command rows',
+  'services/commandReconcile.ts': 'looks only at devices whose agent socket is open in this process, where a parked device is never admitted; a re-send also asks partitionClaimable again, which refuses its work (#14621)',
   'jobs/ticketNotifyWorker.ts': 'reads the name of the one device already linked to an existing ticket (by id, within the ticket org) for the assignee email; selects no targets',
   'jobs/topologyCollectionRetentionWorker.ts': 'retention, not target selection',
   'jobs/userRiskJobs.ts': 'scores users, not devices; the holding org has no users',
