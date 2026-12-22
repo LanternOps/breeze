@@ -1,7 +1,7 @@
 # `/organizations/[id]`: the organization record
 
 - Component: `components/organizations/record/OrganizationRecordPage.tsx`. Type: Record.
-- Marked in code at `059e574d530953e5bf9fa5b23495d54d43cb270a`, 2026-12-22. In the app: not run.
+- Marked in code at `12327764e1c0b3c3c779e61c9a8ff5bd3ea36647`, 2026-12-22. In the app: not run.
 - Not looked at: the sections of the Trust tab beyond their load states; the signed agreements and the billing dialogs on the Billing tab, whose lists belong to [billing](../billing/README.md); the caller-verification drawer; contact import; the deliverable forms; the send-message dialog; what each role sees; narrow screens.
 
 | # | Rule | Mark | Checked |
@@ -73,7 +73,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/organizations/record/OrgRecordHeader.tsx:180` draws `createdAt` with the text `orgRecord.header.created`, verified in code.
 - Cost: C. Size: S.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: name it for what it is, for example "Added on". Filed: . Fixed: .
 
 ### F6. Outstanding invoices on the Overview adds up amounts in different currencies and shows the sum in the organization's own currency.
@@ -87,7 +87,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/settings/ContactsCard.tsx:743-747` does not look at the filters at `:518-548`, verified in code.
 - Cost: A. Size: S.
-- Belongs to: wave S1.
+- Belongs to: S1.
 - Fix: `NoMatchState` with Clear. Filed: . Fixed: .
 
 ### F8. On the Contacts tab the site choice stops at 100 sites, and a contact at a later site reads "Site unavailable".
@@ -101,7 +101,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/settings/ContactsCard.tsx:518-548` holds the only two filters, verified in code.
 - Cost: B. Size: M.
-- Belongs to: wave F1.
+- Belongs to: F1.
 - Fix: the shared filter bar with a search, over a search the contacts API takes. Filed: . Fixed: .
 
 ### F10. The contract choice for a new deliverable stops at 100 contracts and does not say so.
@@ -122,21 +122,21 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/organizations/record/OrgDocumentsTab.tsx:360-364`, `components/organizations/record/OrgKeyDatesCard.tsx:319-320`, `components/organizations/record/OrgServiceTab.tsx:190-191`, `components/deliverables/DeliverableTable.tsx:222-225`, `components/organizations/record/OrgOverviewTab.tsx:429-433`, `components/trustCenter/TrustControlsSection.tsx:154-155`, verified in code.
 - Cost: B. Size: S.
-- Belongs to: wave S1.
+- Belongs to: S1.
 - Fix: `ErrorState` with Retry. Filed: . Fixed: .
 
 ### F13. When the check behind a missing record fails, for example on a server error, the page says "Organization not found" and offers no Retry.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/organizations/record/OrganizationRecordPage.tsx:214-216` counts every failure as not reachable; the text is drawn at `:391-399`, verified in code.
 - Cost: B. Size: S.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: keep a failed check apart from a refused one and show the error state. Filed: . Fixed: .
 
 ### F14. The Tickets tab has three status choices and no search or filter, and tickets beyond the newest 100 cannot be reached from it.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/organizations/record/OrgTicketsTab.tsx:30`, `:118-133` and `:170-174`, verified in code.
 - Cost: B. Size: M.
-- Belongs to: wave F3.
+- Belongs to: F3.
 - Fix: the filter of the Tickets page, and a link to that page narrowed to this organization. Filed: . Fixed: .
 
 ### F15. One click on a checkbox in the Documents list changes whether the customer sees the document in the portal, without asking and without Undo.
@@ -164,14 +164,14 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 5. Mark: Partial.
 - Evidence: `components/organizations/record/OrgRecordHeader.tsx:181-186`, verified in code.
 - Cost: C. Size: S.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: link it to the Sites tab. Filed: . Fixed: .
 
 ### F19. The status choice on Tickets, the filters on Billing, the filters and page on Contacts, the category on Documents, and the filters, page and sorting on Activity are lost on reload.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/organizations/record/OrgTicketsTab.tsx:52`, `components/settings/ContactsCard.tsx:167-169`, `components/organizations/record/OrgDocumentsTab.tsx:57-58`, `components/audit/AuditLogViewer.tsx:109-121`; the billing lists skip the hash inside the record at `components/billing/InvoicesPage.tsx:261`, `components/billing/quotes/QuotesPage.tsx:226` and `components/contracts/ContractsList.tsx:182`, verified in code.
 - Cost: B. Size: M.
-- Belongs to: wave F1.
+- Belongs to: F1.
 - Fix: keep them in the hash behind the tab name. Filed: . Fixed: .
 
 ### F20. The contacts and the documents are tables written by hand: no sorting and no choice of columns.
@@ -199,7 +199,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/audit/AuditLogViewer.tsx:316`, verified in code.
 - Cost: C. Size: S.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: no title when the viewer is inside a record. Filed: . Fixed: .
 
 ### F24. After a merge from the record the organization switcher in the header still lists the organization that is gone; after an archive it does not.
@@ -213,14 +213,14 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/organizations/record/OrganizationRecordPage.tsx:182-186` writes to the console only, verified in code.
 - Cost: B. Size: S.
-- Belongs to: wave S1.
+- Belongs to: S1.
 - Fix: a line with Retry beside the old values. Filed: . Fixed: .
 
 ### F26. A user whose role cannot read organizations sees "Something went wrong" and "Check your connection" on the record.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/organizations/record/OrganizationRecordPage.tsx:153` and `:323-334`, verified in code.
 - Cost: B. Size: S.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: the state for no access; C2 plans it. Filed: . Fixed: .
 
 ### F27. Reports of an inactive organization stop at 50 definitions and 25 runs without saying so, and a failed read has no Retry.
@@ -241,12 +241,12 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Rule: 13. Mark: Partial.
 - Evidence: `components/organizations/record/OrgRecordHeader.tsx:315-323` and `:324-330`, verified in code.
 - Cost: C. Size: M.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: the record shell; C2 plans it. Filed: . Fixed: .
 
 ### F30. Going to another tab and back loses the filter of the Devices tab.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/organizations/record/OrganizationRecordPage.tsx:232-237` replaces the whole hash; the list keeps its state there, `components/organizations/record/OrgDevicesTab.tsx:49`, verified in code.
 - Cost: B. Size: S.
-- Belongs to: wave C2.
+- Belongs to: C2.
 - Fix: keep the hash of the tab, as C1 plans for the site record. Filed: . Fixed: .

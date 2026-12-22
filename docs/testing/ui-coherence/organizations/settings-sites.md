@@ -1,7 +1,7 @@
 # `/settings/sites`: Sites
 
 - Component: `components/settings/SitesPage.tsx`. Type: List.
-- Marked in code at `059e574d530953e5bf9fa5b23495d54d43cb270a`, 2026-12-22. In the app: not run.
+- Marked in code at `12327764e1c0b3c3c779e61c9a8ff5bd3ea36647`, 2026-12-22. In the app: not run.
 - Not looked at: the add and edit forms field by field; whether the first read asks for every organization while the header's choice is still loading; what each role sees; narrow screens.
 
 | # | Rule | Mark | Checked |
@@ -28,7 +28,7 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/settings/SiteList.tsx:79` has one text for both cases, drawn at `:255-260` and `:283-288`; the page passes it at `components/settings/SitesPage.tsx:109`, verified in code.
 - Cost: A. Size: S.
-- Belongs to: wave S1.
+- Belongs to: S1.
 - Fix: `NoMatchState` with Clear. The Sites tab of an organization has the same list. Filed: . Fixed: .
 
 ### F2. Delete is offered for a site that still has removed devices, and is then refused.
@@ -42,14 +42,14 @@
 - Rule: 15. Mark: Partial.
 - Evidence: `components/settings/SitesPage.tsx:93`; the text is `organizationsPage.errors.loadSites` in `locales/en/settings.json`, verified in code.
 - Cost: C. Size: S.
-- Belongs to: wave S1.
+- Belongs to: S1.
 - Fix: `ErrorState` with a text for both views. Filed: . Fixed: .
 
 ### F4. Before the first read starts, the page says "No sites yet" for a moment.
 - Rule: 15. Mark: Partial.
 - Evidence: `sitesLoading` starts as false at `components/settings/useSiteCrud.ts:129`, and `components/settings/SitesPage.tsx:85-110` then draws the empty list, verified in code.
 - Cost: C. Size: S.
-- Belongs to: wave S1.
+- Belongs to: S1.
 - Fix: start in the loading state. Filed: . Fixed: .
 
 ### F5. The names of the site and the organization in a row are plain text, so neither opens in a new tab.
@@ -63,14 +63,14 @@
 - Rule: 6. Mark: Partial.
 - Evidence: `components/settings/SiteList.tsx:44`, `:78` and `:91-95`, verified in code.
 - Cost: B. Size: M.
-- Belongs to: wave F1.
+- Belongs to: F1.
 - Fix: the shared filter bar. Filed: . Fixed: .
 
 ### F7. The search is lost on reload and is not in a shared link.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/settings/SiteList.tsx:77`, verified in code.
 - Cost: B. Size: S.
-- Belongs to: wave F1.
+- Belongs to: F1.
 - Fix: keep it in the hash. Filed: . Fixed: .
 
 ### F8. The table is written by hand: no sorting, no paging and no choice of columns.

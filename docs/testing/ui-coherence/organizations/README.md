@@ -1,6 +1,6 @@
 # Organizations and sites
 
-Marked in code at: `059e574d530953e5bf9fa5b23495d54d43cb270a`, 2026-12-22. Checklist issue: not opened yet.
+Marked in code at: `12327764e1c0b3c3c779e61c9a8ff5bd3ea36647`, 2026-12-22. Checklist issue: not opened yet.
 
 How to mark: [index](../README.md). Page file: [template](../TEMPLATE.md).
 
@@ -68,19 +68,19 @@ Read from each component at `345ef930c0`. They match the types the plan inferred
 | 41 | [`/organizations/[id]`](organizations-id.md) F19 | 12 | The status choice on Tickets, the filters on Billing, the filters and page on Contacts, the category on Documents, and the filters, page and sorting on Activity are lost on reload. | B | M | |
 | 42 | [`/organizations`](organizations.md) F9 | 4 | The preview of a merge lists the names of database tables. | B | M | |
 | 43 | [`/organizations`](organizations.md) F14 | 6 | Search, filters and sorting are controls of this page alone, and two filters cannot be combined. | B | M | |
-| 44 | [`/settings/sites/[id]`](settings-sites-id.md) F2 | 13 | The Policies tab lists only policies assigned to the site itself; those that reach it from the organization or the partner are not listed, and only the title and a link hint at it. | B | M | |
-| 45 | [`/settings/sites`](settings-sites.md) F6 | 6 | The search finds only the name of the site or organization, not the address or the contact, and it is there only from six sites up. | B | M | |
-| 46 | [`/settings/sites`](settings-sites.md) F8 | 13 | The table is written by hand: no sorting, no paging and no choice of columns. | B | M | |
-| 47 | [`/settings/sites/[id]`](settings-sites-id.md) F6 | 10 | The site's custom fields cannot be reached from its record. | B | L | |
-| 48 | [`/organizations/[id]`](organizations-id.md) F5 | 4 | "Customer since" shows the day the record was created in Breeze, also for an internal organization. | C | S | |
-| 49 | [`/organizations/[id]`](organizations-id.md) F18 | 5 | The number of sites in the header is plain text. | C | S | |
-| 50 | [`/organizations/[id]`](organizations-id.md) F21 | 9 | After Restore the message is only "Restore", not that the organization was restored. | C | S | |
-| 51 | [`/organizations/[id]`](organizations-id.md) F22 | 14 | Deleting a contact or a document uses the browser's own confirmation. | C | S | |
-| 52 | [`/organizations/[id]`](organizations-id.md) F23 | 13 | The Activity tab shows a second page title inside the record. | C | S | |
-| 53 | [`/organizations/[id]`](organizations-id.md) F28 | 4 | The record says "Work in this org" and "org-level" instead of organization. | C | S | |
-| 54 | [`/organizations`](organizations.md) F11 | 15 | The archived organizations show a load error without Retry. | C | S | |
-| 55 | [`/organizations`](organizations.md) F17 | 4 | The page calls the same thing organization and account: "Accounts", "Account readiness", "active accounts". The row menu says "Work in this org". | C | S | |
-| 56 | [`/organizations`](organizations.md) F19 | 13 | The page header is written by hand instead of `PageHeader`. | C | S | |
+| 44 | [`/settings/sites`](settings-sites.md) F6 | 6 | The search finds only the name of the site or organization, not the address or the contact, and it is there only from six sites up. | B | M | |
+| 45 | [`/settings/sites`](settings-sites.md) F8 | 13 | The table is written by hand: no sorting, no paging and no choice of columns. | B | M | |
+| 46 | [`/settings/sites/[id]`](settings-sites-id.md) F6 | 10 | The site's custom fields cannot be reached from its record. | B | L | |
+| 47 | [`/organizations/[id]`](organizations-id.md) F5 | 4 | "Customer since" shows the day the record was created in Breeze, also for an internal organization. | C | S | |
+| 48 | [`/organizations/[id]`](organizations-id.md) F18 | 5 | The number of sites in the header is plain text. | C | S | |
+| 49 | [`/organizations/[id]`](organizations-id.md) F21 | 9 | After Restore the message is only "Restore", not that the organization was restored. | C | S | |
+| 50 | [`/organizations/[id]`](organizations-id.md) F22 | 14 | Deleting a contact or a document uses the browser's own confirmation. | C | S | |
+| 51 | [`/organizations/[id]`](organizations-id.md) F23 | 13 | The Activity tab shows a second page title inside the record. | C | S | |
+| 52 | [`/organizations/[id]`](organizations-id.md) F28 | 4 | The record says "Work in this org" and "org-level" instead of organization. | C | S | |
+| 53 | [`/organizations`](organizations.md) F11 | 15 | The archived organizations show a load error without Retry. | C | S | |
+| 54 | [`/organizations`](organizations.md) F17 | 4 | The page calls the same thing organization and account: "Accounts", "Account readiness", "active accounts". The row menu says "Work in this org". | C | S | |
+| 55 | [`/organizations`](organizations.md) F19 | 13 | The page header is written by hand instead of `PageHeader`. | C | S | |
+| 56 | [`/settings/sites/[id]`](settings-sites-id.md) F2 | 2 | In the list of policies that also apply at the site, the name of the device group is plain text. | C | S | |
 | 57 | [`/settings/sites/[id]`](settings-sites-id.md) F4 | 3 | The record has no Delete; only the lists of sites have it. | C | S | |
 | 58 | [`/settings/sites/[id]`](settings-sites-id.md) F5 | 2 | The contact's e-mail and phone on the Overview are plain text; the list of sites links the phone. | C | S | |
 | 59 | [`/settings/sites/[id]`](settings-sites-id.md) F8 | 4 | The time in "Saved at" ignores the language of the user: only the 12 or 24 hour choice is followed. | C | S | |
@@ -95,11 +95,11 @@ Read from each component at `345ef930c0`. They match the types the plan inferred
 | 68 | [`/organizations/[id]`](organizations-id.md) F29 | 13 | The header is written by hand, Settings is a button instead of a link, and the More menu is not the shared menu. | C | M | |
 | 69 | [`/organizations`](organizations.md) F5 | 5 | The number on the Archived filter is the number of loaded rows: during a search it counts only the matches, and it stops at the page limit. | C | M | |
 | 70 | [`/organizations`](organizations.md) F13 | 13 | The list is drawn by hand instead of `ObjectList`: only the name and the open tickets can be sorted, each in one direction, and there is no paging and no choice of columns. | C | M | |
-| 71 | [`/settings/sites/[id]`](settings-sites-id.md) F7 | 5 | Tickets, printers, network baselines, network changes and software have a link without a number on the Overview; the others, except the network map, have one. | C | M | |
+| 71 | [`/settings/sites/[id]`](settings-sites-id.md) F7 | 5 | Tickets, network monitoring, printers, network baselines, network changes and software have a link without a number on the Overview; the others, except the network map, have one. | C | M | |
 
 ## Shared faults
 
-Each is described once here. The page files name it in one line. S1, F1 to F4 and C1 to C4 after "wave" are the waves of the [shared parts plan](../../../superpowers/plans/web-ui/2026-12-22-shared-ui-parts.md); `ErrorState`, `NoMatchState`, `LoadingState`, `RecordFacts` and the record shell come with them and are not on `main` at the marked commit.
+Each is described once here. The page files name it in one line. In a "Belongs to" line, S1, F1 to F4 and C1 to C4 are the waves of the [shared parts plan](../../../superpowers/plans/web-ui/2026-12-22-shared-ui-parts.md), not findings. `ErrorState`, `NoMatchState` and `LoadingState` are in `components/shared/states/`; `RecordFacts`, the record shell and the shared filter bar are not on `main` at the marked commit.
 
 - **The page header is written by hand instead of `PageHeader` or the record shell:** [`/organizations/[id]`](organizations-id.md) F29, [`/organizations`](organizations.md) F19, [`/settings/sites/[id]`](settings-sites-id.md) F13, [`/settings/sites`](settings-sites.md) F9. The two records are part of waves C1 and C2.
 - **A load error has no Retry:** [`/organizations/[id]`](organizations-id.md) F12 and F27, [`/organizations`](organizations.md) F10 and F11, [`/settings/sites/[id]`](settings-sites-id.md) F12. The fix is `ErrorState` (wave S1).
@@ -112,5 +112,5 @@ Each is described once here. The page files name it in one line. S1, F1 to F4 an
 
 From `docs/agents/ui-coherence.md` §4. Read in code only; none was run in the app.
 
-- S2, from a site, open its policies, networks, software, alerts and custom fields without using the sidebar: partly, in code. The Overview of the site links its policies, network assets and map, software and alerts (`components/sites/record/SiteOverviewTab.tsx:110-204`); custom fields are missing ([site](settings-sites-id.md) F6)
-- S11, set up DNS security for some organizations and see on its page which organizations and sites it covers: fails in code. The page has four tabs and no statement of coverage (`components/dnsSecurity/DnsSecurityPage.tsx:51-54`), and its list of integrations has no column for the organization or site (`components/dnsSecurity/DnsSecurityIntegrationsTab.tsx:302-306`). The page belongs to [security](../security/README.md), so it has no finding here
+- S2, from a site, open its policies, networks, software, alerts and custom fields without using the sidebar: partly, in code. The Overview of the site links its policies, network assets and map, software and alerts (`components/sites/record/SiteOverviewTab.tsx:110-212`); custom fields are missing ([site](settings-sites-id.md) F6)
+- S11, set up DNS security for some organizations and see on its page which organizations and sites it covers: fails in code. The page has four tabs and no statement of coverage (`components/dnsSecurity/DnsSecurityPage.tsx:51-54`), and its list of integrations has no column for the organization or site (`components/dnsSecurity/DnsSecurityIntegrationsTab.tsx:302-306`). The page belongs to [security](../security/README.md), where it is [DNS Security](../security/dns-security.md) F3
