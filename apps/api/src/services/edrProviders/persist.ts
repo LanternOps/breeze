@@ -140,6 +140,7 @@ export async function upsertTenants(
       apiHost: host.ok ? clip(host.apiHost, 300) : null,
       lastSeenAt: now,
       vendorMissingSince: null,
+      vendorInactiveStatus: tenant.inactive ?? null,
       updatedAt: now,
     };
   });
@@ -158,6 +159,7 @@ export async function upsertTenants(
           apiHost: sql`excluded.api_host`,
           lastSeenAt: sql`excluded.last_seen_at`,
           vendorMissingSince: sql`NULL`,
+          vendorInactiveStatus: sql`excluded.vendor_inactive_status`,
           updatedAt: sql`excluded.updated_at`,
           // org_id / mapping_source / cursors / sync state are DELIBERATELY absent:
           // the mapping is a human decision and sync state belongs to the streams.
@@ -192,6 +194,7 @@ export async function upsertTenants(
       eq(edrTenants.connectionId, conn.id),
       isNull(edrTenants.orgId),
       isNull(edrTenants.vendorMissingSince),
+      isNull(edrTenants.vendorInactiveStatus),
     ));
 
   return { total: seen.size, unmapped: unmappedRow?.n ?? 0, newlyMissing };

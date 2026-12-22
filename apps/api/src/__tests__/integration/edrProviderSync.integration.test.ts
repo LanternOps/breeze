@@ -135,7 +135,7 @@ import { getTestDb } from './setup';
 import { replayMigration } from './replayMigration';
 import { remapEdrTenant } from '../../services/edrProviders/mapping';
 import { applyDetectionStatusUpdates, loadOpenDetectionRefs, persistDetections, persistInventory } from '../../services/edrProviders/persist';
-import { evaluateEdrAlerts, evaluateEdrEndpointHealth } from '../../services/edrProviders/alerts';
+import { defaultStaleTenantDeps, evaluateEdrAlerts, evaluateEdrEndpointHealth } from '../../services/edrProviders/alerts';
 import type { VendorEdrDetection } from '../../services/edrProviders/types';
 import { __testOnly as gzAdapterTestOnly, bitdefenderAdapter } from '../../services/edrProviders/bitdefender/adapter';
 import { FAKE_CREDS, GLOBAL, HOST_A, HOST_B, PARTNER_ID, fakeSophos, fixture as sophosFixture, page as sophosPage } from '../../services/edrProviders/sophos/__fixtures__/fakeSophos';
@@ -1717,6 +1717,43 @@ describe('edr sync — Sophos Central through the real jobs on real rows (W05.2,
     await syncEdrInventory(fx.connectionId);
     expect((await status()).get(second)).toEqual(['resolved', 'closed']);
     expect(published.filter((e) => e.type.startsWith('edr.detection_'))).toHaveLength(0);
+  });
+
+  runDb('a suspended tenant keeps its data, makes neither stream partial, raises no stale event, and resumes when active again', async () => {
+    const fx = await seedSophos();
+    const list = (status: string) => ({ body: { items: [
+      { id: fx.ta, name: 'Example Customer A', apiHost: HOST_A, status }, { id: fx.tb, name: 'Example Customer B', apiHost: HOST_B, status: 'active' },
+    ], pages: { total: 1 } } });
+    const TENANTS = `GET ${GLOBAL}/partner/v1/tenants`;
+    const [ep, det] = [randomUUID(), randomUUID()];
+    fx.vendor.routes[fx.eps(HOST_A)] = sophosPage([fx.endpoint(ep, fx.ta, `a-${sfx()}`)]);
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([fx.alert(det, fx.ta)]);
+    await syncEdrInventory(fx.connectionId);
+    await syncEdrDetections(fx.connectionId);
+    const before = { endpoints: await endpointsOf(fx.connectionId), detections: await fx.rows() };
+    expect(before.endpoints).toHaveLength(1);
+    expect(before.detections).toHaveLength(1);
+
+    fx.vendor.routes[TENANTS] = list('suspended');
+    fx.vendor.routes[fx.eps(HOST_A)] = fx.vendor.routes[fx.alerts(HOST_A)] = { status: 403 };
+    const callsToA = () => fx.vendor.calls.filter((c) => c.url.origin === HOST_A).length;
+    const soFar = callsToA();
+    await syncEdrInventory(fx.connectionId);
+    await syncEdrDetections(fx.connectionId);
+    expect(callsToA()).toBe(soFar);
+    expect(await connRow(fx.connectionId)).toMatchObject({ last_inventory_sync_status: 'success', last_detection_sync_status: 'success', last_inventory_sync_error: null });
+    expect((await endpointsOf(fx.connectionId)).map((r) => [r.vendor_endpoint_id, r.health, r.hostname])).toEqual(before.endpoints.map((r) => [r.vendor_endpoint_id, r.health, r.hostname]));
+    expect(await fx.rows()).toEqual(before.detections);
+    expect(await tenantRow(fx.connectionId, fx.ta)).toMatchObject({ vendor_inactive_status: 'suspended', vendor_missing_since: null, org_id: fx.orgA.id, endpoint_count: 1 });
+    const watched = async () => (await defaultStaleTenantDeps.loadMappedTenants()).map((t) => t.id).filter((id) => id === fx.tenantA || id === fx.tenantB);
+    expect(await watched()).toEqual([fx.tenantB]);
+
+    fx.vendor.routes[TENANTS] = list('active');
+    fx.vendor.routes[fx.eps(HOST_A)] = sophosPage([fx.endpoint(ep, fx.ta, `a-${sfx()}`)]);
+    await syncEdrInventory(fx.connectionId);
+    expect(callsToA()).toBeGreaterThan(soFar);
+    expect((await tenantRow(fx.connectionId, fx.ta)).vendor_inactive_status).toBeNull();
+    expect((await watched()).sort()).toEqual([fx.tenantA, fx.tenantB].sort());
   });
 
   runDb('a rejected host is stored as null, and the next detection run sends nothing for that tenant', async () => {

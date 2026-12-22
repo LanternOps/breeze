@@ -1488,6 +1488,10 @@
     "keepUnmapped": "Eşlenmemiş",
     "suggested": "Öneri: {{org}}",
     "missingSince": "{{date}} tarihinden beri yok",
+    "inactiveStatus": {
+      "suspended": "Sağlayıcıda askıya alınmış. Eşitlenmez, mevcut veriler korunur.",
+      "cancelled": "Sağlayıcıda iptal edilmiş. Eşitlenmez, mevcut veriler korunur."
+    },
     "mappingSource": {
       "manual": "Elle",
       "auto_external_code": "Otomatik",

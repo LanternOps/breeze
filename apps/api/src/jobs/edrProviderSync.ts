@@ -428,6 +428,7 @@ interface LoadedTenant {
   orgId: string | null;
   apiHost: string | null;
   detectionCursor: string | null;
+  vendorInactiveStatus: string | null;
   installerHasMaterial: boolean;
   installerFetchedAt: Date | null;
   installerExpiresAt: Date | null;
@@ -570,6 +571,7 @@ async function loadForSync(connectionId: string, stream: EdrSyncStream): Promise
         orgId: edrTenants.orgId,
         apiHost: edrTenants.apiHost,
         detectionCursor: edrTenants.detectionCursor,
+        vendorInactiveStatus: edrTenants.vendorInactiveStatus,
         ...installerStateSelect(),
       })
       .from(edrTenants)
@@ -852,8 +854,12 @@ export async function syncEdrInventory(
       // The host the vendor lists THIS run is the only one used: a tenant that moved region answers at
       // its new host, and a rejected host must not fall back to the one stored last time.
       const hosts = new Map(vendorTenants.map((t) => [t.vendorTenantId, checkTenantHost(t.apiHost, adapter.hostAllowlist)]));
+      // Listed but suspended or cancelled at the vendor: no call and no result, so nothing stored for it
+      // is touched and it is not a failure. The list alone decides, so it resumes when served again.
+      const served = vendorTenants.filter((t) => !t.inactive);
+      const servedIds = new Set(served.map((t) => t.vendorTenantId));
       const results = await mapWithConcurrency(
-        vendorTenants,
+        served,
         adapter.capabilities.tenantFetchConcurrency,
         async (t): Promise<InventoryResult> => {
           const known = byVendorId.get(t.vendorTenantId);
@@ -898,7 +904,7 @@ export async function syncEdrInventory(
       // Only tenants the vendor still lists this run, at a host it may be asked at; a tombstone is not worth a call.
       const reachable = loaded.tenants.flatMap((t) => {
         const host = hosts.get(t.vendorTenantId);
-        return host?.ok ? [{ ...t, apiHost: host.apiHost }] : [];
+        return host?.ok && servedIds.has(t.vendorTenantId) ? [{ ...t, apiHost: host.apiHost }] : [];
       });
       const now = new Date();
       const installerDue = installerProvider
@@ -1052,8 +1058,8 @@ export async function syncEdrDetections(
     const built = buildContext(adapter, loaded.row);
     const ctx = built.ctx;
     secrets = built.secrets;
-    // Unmapped tenants are not fetched.
-    const mappedTenants = loaded.tenants.filter((t) => t.orgId);
+    // Unmapped tenants are not fetched, nor ones the last inventory found suspended or cancelled.
+    const mappedTenants = loaded.tenants.filter((t) => t.orgId && !t.vendorInactiveStatus);
 
     // W03 PR-B: snapshot (never clear) the push hints BEFORE the vendor fetch,
     // so everything in the snapshot is covered by this run's window. Acked only

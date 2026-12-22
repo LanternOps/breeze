@@ -129,6 +129,14 @@ describe('upsertTenants', () => {
     expect(render(insert.conflict!.set!.vendorMissingSince)).toContain('NULL');
   });
 
+  it('stores why the vendor no longer serves a tenant, and clears it on the next list that does not say so', async () => {
+    const { tx, ops } = makeTx({ selects: [[], [{ n: 0 }]] });
+    await upsertTenants(tx, CONN, [{ ...vt('co1'), inactive: 'suspended' }, vt('co2')], NOW);
+    const insert = ops.find((o) => o.kind === 'insert')!;
+    expect((insert.values as Array<Record<string, unknown>>).map((v) => v.vendorInactiveStatus)).toEqual(['suspended', null]);
+    expect(render(insert.conflict!.set!.vendorInactiveStatus)).toContain('excluded.vendor_inactive_status');
+  });
+
   it('tombstones tenants absent from the list (coalesce, never delete) and counts only newly missing ones', async () => {
     const { tx, ops } = makeTx({
       selects: [

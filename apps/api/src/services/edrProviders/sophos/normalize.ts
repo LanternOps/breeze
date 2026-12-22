@@ -1,4 +1,4 @@
-import type { EdrDetectionStatus, EdrEndpointHealth, EdrEndpointType, EdrIsolationState, EdrOsPlatform, EdrSeverity } from '@breeze/shared';
+import type { EdrDetectionStatus, EdrEndpointHealth, EdrEndpointType, EdrIsolationState, EdrOsPlatform, EdrSeverity, EdrTenantInactiveStatus } from '@breeze/shared';
 import { normalizeMacs, parseVendorDate } from '../normalize';
 import type { EdrDetectionFullUpdate, VendorEdrDetection, VendorEdrEndpoint, VendorEdrTenant } from '../types';
 import { SOPHOS_TENANT_ORIGIN, type SophosAlert, type SophosEndpoint, type SophosTenant } from './client';
@@ -75,6 +75,9 @@ export function validTenantOrigin(host: string | null | undefined): string | nul
   return host != null && SOPHOS_TENANT_ORIGIN.test(host) ? host : null;
 }
 
+/** A status Sophos adds later is read as served: an unanswered call says more than a silent skip. */
+const INACTIVE: Readonly<Record<string, EdrTenantInactiveStatus>> = { suspended: 'suspended', cancelled: 'cancelled', canceled: 'cancelled' };
+
 export function toVendorTenant(t: SophosTenant, parentId: string | null): VendorEdrTenant {
   return {
     vendorTenantId: t.id,
@@ -83,6 +86,7 @@ export function toVendorTenant(t: SophosTenant, parentId: string | null): Vendor
     tenantType: 'tenant',
     externalCode: null, // Sophos has no such field: mapping is by name suggestion or by hand
     apiHost: validTenantOrigin(t.apiHost),
+    inactive: lookup(INACTIVE, t.status?.trim().toLowerCase()),
   };
 }
 

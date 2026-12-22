@@ -24,6 +24,15 @@ describe('toVendorTenant', () => {
     });
 });
 
+describe('toVendorTenant: a tenant Sophos no longer serves', () => {
+  it.each([
+    ['suspended', 'suspended'], ['Suspended', 'suspended'], ['cancelled', 'cancelled'], [' canceled ', 'cancelled'],
+    ['active', undefined], ['brandNew', undefined], ['constructor', undefined], ['', undefined], [null, undefined], [undefined, undefined],
+  ] as const)('status %j -> %s', (status, inactive) => {
+    expect(toVendorTenant(tenant({ status }), null).inactive).toBe(inactive);
+  });
+});
+
 describe('toVendorEndpoint', () => {
   it('maps the full record, projecting raw explicitly', () => {
     const v = toVendorEndpoint(ep(), TENANT_A);

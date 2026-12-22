@@ -71,7 +71,7 @@ edrTenantRoutes.get(
 
     // Endpoints of an unmapped tenant are counted, never stored (D5): without
     // this summary a partner-wide view silently implies complete coverage.
-    const unmapped = rows.filter((r) => r.orgId === null && r.vendorMissingSince === null);
+    const unmapped = rows.filter((r) => r.orgId === null && r.vendorMissingSince === null && !r.vendorInactiveStatus);
     return c.json({
       data: rows,
       suggestions,

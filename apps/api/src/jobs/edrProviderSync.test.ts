@@ -1343,6 +1343,23 @@ describe('Sophos Central through the real sync job (#8169)', () => {
     expect(lastConnectionUpdate()!.payload).toMatchObject({ status: 'connected', lastInventorySyncStatus: 'success' });
   });
 
+  it.each(['suspended', 'canceled'])('a tenant Sophos lists as %s is not asked for anything, and the run is a success', async (status) => {
+    const [a, b] = fixture('tenants-page.json').items;
+    vendor.routes[TENANTS] = { body: { items: [{ ...a, status }, b], pages: { total: 1 } } };
+    vendor.routes[eps(HOST_A)] = vendor.routes[alerts(HOST_A)] = { status: 403 };
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map([['t-a', [{ vendorDetectionId: uid(51), vendorKind: 'alert', vendorRef: null, groupKey: null }]]]));
+    await syncEdrInventory(CONNECTION_ID);
+    expect(m.upsertTenants.mock.calls[0]![2][0]).toMatchObject({ vendorTenantId: TENANT_A, inactive: status === 'suspended' ? 'suspended' : 'cancelled' });
+    expect([...inventory().keys()]).toEqual([TENANT_B]); // no result: its stored rows are not touched
+    expect(m.applyDetectionStatusUpdates).not.toHaveBeenCalled();
+    expect(lastConnectionUpdate()!.payload).toMatchObject({ lastInventorySyncStatus: 'success', lastSyncFailedTenants: 0 });
+
+    tenantRows = [{ ...TA, vendorInactiveStatus: 'suspended' }, TB];
+    await syncEdrDetections(CONNECTION_ID);
+    expect([...detections().keys()]).toEqual([TENANT_B]);
+    expect(vendor.calls.some((c) => c.url.origin === HOST_A)).toBe(false);
+  });
+
   it('access lost to one tenant (403) fails that tenant only', async () => {
     vendor.routes[eps(HOST_A)] = { status: 403, body: fixture('error-echo.json') };
     m.persistInventory.mockResolvedValue({ endpoints: 1, failedTenants: 1 });

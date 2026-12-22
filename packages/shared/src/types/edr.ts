@@ -25,6 +25,8 @@ export const EDR_ENDPOINT_TYPES = ['workstation', 'server', 'mobile', 'unknown']
 export const EDR_MAPPING_SOURCES = ['manual', 'auto_external_code', 'manual_unmapped'] as const;
 export const EDR_DEVICE_MATCH_SOURCES = ['auto_hostname', 'auto_mac', 'auto_serial', 'manual'] as const;
 export const EDR_CONNECTION_STATUSES = ['connected', 'error', 'reauth_required'] as const;
+/** Why a vendor still lists a tenant but no longer serves it. */
+export const EDR_TENANT_INACTIVE_STATUSES = ['suspended', 'cancelled'] as const;
 export const EDR_SYNC_STATUSES = ['running', 'success', 'partial', 'error'] as const;
 export const EDR_ACTION_STATUSES = ['queued', 'submitted', 'succeeded', 'failed'] as const;
 export const EDR_ACTION_REQUESTED_VIA = ['ui', 'ai', 'automation', 'api'] as const;
@@ -68,6 +70,7 @@ export type EdrEndpointType = (typeof EDR_ENDPOINT_TYPES)[number];
 export type EdrMappingSource = (typeof EDR_MAPPING_SOURCES)[number];
 export type EdrDeviceMatchSource = (typeof EDR_DEVICE_MATCH_SOURCES)[number];
 export type EdrConnectionStatus = (typeof EDR_CONNECTION_STATUSES)[number];
+export type EdrTenantInactiveStatus = (typeof EDR_TENANT_INACTIVE_STATUSES)[number];
 export type EdrSyncStatus = (typeof EDR_SYNC_STATUSES)[number];
 export type EdrInstallerFetchErrorCode = (typeof EDR_INSTALLER_FETCH_ERROR_CODES)[number];
 export type EdrActionStatus = (typeof EDR_ACTION_STATUSES)[number];
