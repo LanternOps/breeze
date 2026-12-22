@@ -5004,6 +5004,7 @@
       "v0.118.0 — coturn peer restrictions and API stop grace",
       "v0.95.0 — stable Caddy address and proxy trust",
       "Version-specific notes",
+      "Unreleased: old Microsoft sign-in columns removed from portal logins",
       "v0.133.0: new Devices list, device chat retired, reviewed device groups",
       "v0.133.0: device chat is retired",
       "v0.133.0: saved filters become device groups",
@@ -5297,6 +5298,11 @@
         "heading": "Version-specific notes",
         "anchor": "version-specific-notes",
         "text": ""
+      },
+      {
+        "heading": "Unreleased: old Microsoft sign-in columns removed from portal logins",
+        "anchor": "unreleased-old-microsoft-sign-in-columns-removed-from-portal-logins",
+        "text": "**Take a database backup before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).\n\n| Change | Required action |\n|---|---|\n| v0.130.0 and older instances still read and write the two columns, so they fail once the columns are gone. | Stop every API and `worker` instance on v0.130.0 or older before you upgrade. |\n| Rolling back to v0.130.0 or earlier fails after this upgrade, because that version still selects both columns. | To go back that far, restore the backup you took before the upgrade. |\n| A portal sign-in link that exists only in the old columns is lost. The migration does not copy it, because it can be a link that an administrator removed on purpose. If it finds any, the API start log shows `portal_users: dropping N legacy Entra pair(s) with no identity row` with up to 20 portal user ids. | Take the backup first: it is the only copy of those values. |\n| The migration waits at most 5 seconds for a lock on `portal_users`. If a long transaction, such as a database dump, holds the table for longer, nothing is changed and the API start fails with `canceling statement due to lock timeout`. The next start tries again; the shipped Compose files restart the API automatically. | Do not upgrade while a long dump or export is running. |\n| With `AUTO_MIGRATE=false`, organization export fails until the migration is applied, because the new release does not know the two columns. | Apply the file with your other migrations, in one transaction (`psql -1`), as the database owner. |"
       },
       {
         "heading": "v0.133.0: new Devices list, device chat retired, reviewed device groups",
