@@ -1606,7 +1606,7 @@
       {
         "heading": "Backup Jobs",
         "anchor": "backup-jobs",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/jobs` | List jobs (filter: `status`, `deviceId`, `date`, `from`, `to`) |\n| GET | `/backup/jobs/:id` | Get job details |\n| POST | `/backup/jobs/run/:deviceId` | Trigger manual backup |\n| POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |\n| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices |\n| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy. `notStarted` lists the devices that got no backup, or not all of theirs, each with a `reason` |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/jobs` | List jobs (filter: `status`, `deviceId`, `date`, `from`, `to`) |\n| GET | `/backup/jobs/:id` | Get job details |\n| POST | `/backup/jobs/run/:deviceId` | Trigger manual backup. A `409` carries a `code`: `offline`, `already_running` or `seed_not_due` |\n| POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |\n| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices |\n| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy. `notStarted` lists the devices that got no backup, or not all of theirs, each with a `reason` |\n\n---"
       },
       {
         "heading": "Snapshots",
@@ -1656,7 +1656,7 @@
       {
         "heading": "Verification & Recovery",
         "anchor": "verification--recovery",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |\n| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`) |\n| GET | `/backup/health` | Organization backup health summary (query: `refresh`) |\n| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`) |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |\n| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `readFailed: true` means the list could not be read in full |\n| GET | `/backup/health` | Organization backup health summary (query: `refresh`) |\n| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`). `readFailed: true` means the scores could not be read in full |\n\n---"
       },
       {
         "heading": "Local Vaults",
