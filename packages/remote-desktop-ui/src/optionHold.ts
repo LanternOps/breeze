@@ -1,7 +1,7 @@
 // The Option key of a Mac viewer in "Type what I see" (#15055).
 //
 // On a Mac, Option types: Option+E opens an accent, Option+S is ß. On a Windows
-// or Linux device Alt is a command key, and an Alt pressed and released with
+// device Alt is a command key, and an Alt pressed and released with
 // nothing in between moves the focus to a program's menu. So the key-down of
 // Option is held back until the next event shows what it was for: text (nothing
 // is sent), or a shortcut, click, drag or scroll (Alt goes down first).

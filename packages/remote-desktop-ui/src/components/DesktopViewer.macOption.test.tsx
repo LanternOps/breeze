@@ -37,12 +37,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function session({ osType = 'windows', mode = 'text', typeText = true } = {}) {
+async function session(
+  { osType = 'windows', mode = 'text', typeText = true }: { osType?: string | null; mode?: string; typeText?: boolean } = {},
+  Viewer = DesktopViewer,
+) {
   mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'tok', hostname: 'PC-1', osType });
   const log: Log = [];
   const peers = stubWebRTC(mocks.connectWebRTC, log);
   const prefs = { get: vi.fn(async () => ({ keyboardMode: mode })), set: vi.fn(async () => {}) };
-  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost({ ...NATIVE, prefs }).host });
+  const view = await renderViewer(Viewer, { connection: deepLink(), host: fakeHost({ ...NATIVE, prefs }).host });
   await connected(peers[0]);
   await act(async () => {
     peers[0].control.receive({ type: 'input_capabilities', typeText, keyCodes: true, releasesHeldInput: true });
@@ -142,6 +145,21 @@ describe('Option on a Mac viewer, "Type what I see" (#15055)', () => {
     up(target(), key, code, ALT);
     optionUp(target());
     expect(got()).toEqual(['key_down alt', `key_down ${name}`, `key_up ${name}`, 'key_up alt']);
+  });
+
+  it('Alt codes from the number pad: the digits go out under Alt, not as text', async () => {
+    const { got, target } = await session();
+    optionDown(target());
+    for (const digit of ['0', '2', '3', '3']) {
+      expect(down(target(), digit, `Numpad${digit}`, ALT)).toBe(false); // not left to the browser
+      up(target(), digit, `Numpad${digit}`, ALT);
+    }
+    optionUp(target());
+    expect(got()).toEqual([
+      'key_down alt',
+      ...['num0', 'num2', 'num3', 'num3'].flatMap((k) => [`key_down ${k}`, `key_up ${k}`]),
+      'key_up alt',
+    ]);
   });
 
   it('Alt+Tab, Tab under one Option: Alt goes down once and stays down', async () => {
@@ -248,6 +266,9 @@ describe('Option on a Mac viewer, "Type what I see" (#15055)', () => {
 describe('Option where nothing changes (#15055)', () => {
   it.each([
     ['a Mac device', { osType: 'macos' }],
+    // Its agent cannot type a character outside ASCII: the text would be lost, and the shortcut with it.
+    ['a Linux device', { osType: 'linux' }],
+    ['a device whose OS is unknown', { osType: null }],
     ['Physical keys', { mode: 'physical' }],
     ['an agent that cannot take text', { typeText: false }],
   ])('%s: Option goes down at once, and Option with a letter is a chord', async (_what, options) => {
@@ -260,5 +281,21 @@ describe('Option where nothing changes (#15055)', () => {
     expect(got().filter((g) => g.startsWith('type_text'))).toEqual([]);
     expect(got()[1]).toMatch(/^key_(down|press) s/);
     expect(got().slice(-1)).toEqual(['key_up alt']);
+  });
+
+  it('a viewer that is not a Mac: Alt+S is Alt+S', async () => {
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      platform: { value: 'Win32' }, userAgent: { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+    }));
+    vi.resetModules();
+    const { default: WindowsViewer } = await import('./DesktopViewer');
+    const { got, target } = await session({}, WindowsViewer);
+    expect(target().tagName).toBe('TEXTAREA'); // capture is on, as on the Mac
+    optionDown(target());
+    expect(got()).toEqual(['key_down alt']);
+    down(target(), 's', 'KeyS', ALT);
+    up(target(), 's', 'KeyS', ALT);
+    optionUp(target());
+    expect(got()).toEqual(['key_down alt', 'key_down s', 'key_up s', 'key_up alt']);
   });
 });

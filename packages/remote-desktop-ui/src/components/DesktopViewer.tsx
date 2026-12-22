@@ -440,9 +440,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // null = follow the viewer/remote OS default. Only a Mac on exactly one side
   // needs the swap; on Windows → Windows it turned a held Ctrl into the Win key.
   const [remapOverride, setRemapOverride] = useState<boolean | null>(null);
-  // On a Mac viewer Option types characters; on a Mac device it already does (#15055).
+  // On a Mac viewer Option types characters (#15055). Only for a Windows device:
+  // a Mac types them itself, and the Linux agent cannot type outside ASCII.
   const optionTypesRef = useRef(false);
-  optionTypesRef.current = VIEWER_OS === 'macos' && remoteOs !== 'macos';
+  optionTypesRef.current = VIEWER_OS === 'macos' && remoteOs === 'windows';
   const remapCmdCtrl = remapOverride ?? defaultRemapCmdCtrl(VIEWER_OS, remoteOs);
   // Transient toolbar notice for input that could not be delivered.
   const [inputNotice, setInputNotice] = useState<string | null>(null);

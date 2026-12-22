@@ -108,7 +108,9 @@ export class CompositionCapture {
       this.deadPending = false;
       if (isPrintable(e.key) && !e.ctrlKey && !e.metaKey) return this.suppress(e);
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && isVisible(e.key) && this.deps.optionTypesText?.()) {
+    // Alt with the number pad is an Alt code (Alt+0233), not text.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && isVisible(e.key) && !e.code.startsWith('Numpad')
+      && this.deps.optionTypesText?.()) {
       return this.suppress(e);
     }
     return this.forward(e);

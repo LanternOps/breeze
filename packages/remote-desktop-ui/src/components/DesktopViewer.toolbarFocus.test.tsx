@@ -2,10 +2,14 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connected, deepLink, fakeHost, press, renderViewer, stubWebRTC } from '../__tests__/viewerHarness';
 
-const mocks = vi.hoisted(() => ({ exchangeDesktop: vi.fn(), connectWebRTC: vi.fn(), connectWebSocket: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  exchangeDesktop: vi.fn(), exchangeVnc: vi.fn(), connectWebRTC: vi.fn(), connectWebSocket: vi.fn(), connectVnc: vi.fn(),
+}));
+vi.mock('../transports/vnc', () => ({ connectVnc: mocks.connectVnc }));
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   exchangeDesktopConnectCode: mocks.exchangeDesktop,
+  exchangeVncConnectCode: mocks.exchangeVnc,
   endDesktopSession: vi.fn(async () => 'ended'),
 }));
 vi.mock('../transports/webrtc', async (importOriginal) => ({
@@ -20,6 +24,8 @@ vi.mock('../transports/websocket', async (importOriginal) => ({
 import DesktopViewer from './DesktopViewer';
 
 type WsCallbacks = Parameters<typeof import('../transports/websocket').connectWebSocket>[1];
+
+type VncDeps = Parameters<typeof import('../transports/vnc').connectVnc>[1];
 
 const NATIVE = { kind: 'tauri', transports: { websocketFallback: true, vncSwitch: true } } as const;
 
@@ -169,6 +175,40 @@ describe('a click in the toolbar gives the keyboard back to the remote screen (#
     expect(document.activeElement).toBe(picture);
     await mouseClick(screen.getByLabelText('Dismiss WebRTC compatibility notice'));
     expect(document.activeElement).toBe(picture);
+  });
+
+  /** A VNC session; noVNC puts its own canvas into the container. */
+  async function vncSession() {
+    mocks.exchangeVnc.mockResolvedValue({ accessToken: 'tok', deviceId: 'd1', tunnelId: 't1', wsUrl: 'wss://api.example.test/t1' });
+    let deps!: VncDeps;
+    const picture = document.createElement('canvas');
+    picture.tabIndex = -1;
+    mocks.connectVnc.mockImplementation(async (_tunnel: unknown, d: VncDeps) => {
+      deps = d;
+      d.container.appendChild(picture);
+      return { kind: 'vnc', clipboard: null, setViewOnly: vi.fn(), setScaling: vi.fn(), captureFrame: vi.fn(), close: vi.fn() };
+    });
+    await renderViewer(DesktopViewer, {
+      connection: { kind: 'deepLink', params: { mode: 'vnc', tunnelId: 't1', code: 'c', apiUrl: 'https://api.example.test', deviceId: 'd1' } },
+      host: fakeHost(NATIVE).host,
+    });
+    await vi.waitFor(() => expect(mocks.connectVnc).toHaveBeenCalled());
+    await act(async () => { deps.onStatus('connected'); });
+    return { deps, picture };
+  }
+
+  it('over VNC it goes to the canvas noVNC draws on', async () => {
+    const { picture } = await vncSession();
+    await mouseClick(button('Paste Text'));
+    expect(document.activeElement).toBe(picture);
+  });
+
+  it('an open credentials dialog: a click in the toolbar does not send the keyboard to the remote', async () => {
+    const { deps, picture } = await vncSession();
+    await act(async () => { deps.onCredentialsRequired(false, vi.fn()); });
+    expect((document.activeElement as HTMLInputElement).type).toBe('password');
+    await mouseClick(button('Paste Text'));
+    expect(document.activeElement).not.toBe(picture);
   });
 
   it('an operator who works with the keyboard keeps the focus on the button they used', async () => {
