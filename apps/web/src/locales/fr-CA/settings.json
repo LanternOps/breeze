@@ -2022,7 +2022,6 @@
       "help": "Affiché dans le portail client de cette organisation ainsi que sur ses soumissions, factures et rapports. Laissez vide pour utiliser le logo du partenaire.",
       "inheritedSource": "Logo du partenaire",
       "remove": "Retirer",
-      "loadError": "Impossible de charger le logo enregistré. Le téléversement est désactivé jusqu'à son chargement.",
       "legacyNotice": "Ce logo a été enregistré auparavant, mais n'a jamais été montré aux clients. Enregistrez pour commencer à l'utiliser, ou retirez-le."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "Couleur de marque du partenaire",
       "primaryHelp": "Couleur d'accent des soumissions, factures et autres documents clients de cette organisation. Laissez vide pour utiliser la couleur de marque du partenaire.",
       "primaryInvalid": "Entrez une couleur hexadécimale, par exemple #2563eb.",
-      "primaryLoadError": "Impossible de charger la couleur primaire enregistrée. La modification est désactivée jusqu'à son chargement.",
       "secondaryInheritedSource": "Couleur secondaire du partenaire",
-      "secondaryHelp": "Couleur des titres dans les PDF de soumission de cette organisation, si elle est assez foncée pour être lisible, et couleur d'accent dans ses PDF de rapport. Laissez vide pour utiliser la couleur secondaire du partenaire.",
-      "secondaryLoadError": "Impossible de charger la couleur secondaire enregistrée. La modification est désactivée jusqu'à son chargement."
+      "secondaryHelp": "Couleur des titres dans les PDF de soumission de cette organisation, si elle est assez foncée pour être lisible, et couleur d'accent dans ses PDF de rapport. Laissez vide pour utiliser la couleur secondaire du partenaire."
     },
     "customCss": {
       "title": "Personnalisé CSS (avancé)",
-      "description": "Utilisez des styles personnalisés pour affiner l’espacement, la typographie ou la mise en page.",
-      "loadError": "Impossible de charger le CSS personnalisé actuellement enregistré. La modification est désactivée tant qu’il n’est pas chargé.",
-      "saveBlockedByLoadError": "Le CSS personnalisé n’a pas été enregistré : la valeur actuelle n’a pas pu être vérifiée. Rechargez la page et réessayez."
-    }
+      "description": "Utilisez des styles personnalisés pour affiner l’espacement, la typographie ou la mise en page."
+    },
+    "loadError": "Impossible de charger les paramètres d’image de marque"
   },
   "orgDefaultsEditor": {
     "title": "Réglages par défaut",
@@ -6180,7 +6176,8 @@
     "inheritedFromParentRole": "Hérité du rôle de parent",
     "waitingForPermissionCatalog": "En attente du chargement du catalogue des permissions",
     "summary": "{{filtered}} de {{total}} Rôles",
-    "typeFilterLabel": "Type de rôle"
+    "typeFilterLabel": "Type de rôle",
+    "inheritedLoadFailed": "Impossible de charger les autorisations du rôle parent"
   },
   "roleSelector": {
     "currentRole": "Rôle actuel",
@@ -6368,7 +6365,8 @@
     "providerUpdated": "Fournisseur mis à jour",
     "providerDeleted": "Fournisseur supprimé",
     "providerEnabled": "Fournisseur activé",
-    "providerDisabled": "Fournisseur désactivé"
+    "providerDisabled": "Fournisseur désactivé",
+    "loadDetailsFailed": "Impossible de charger la configuration de {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI de redirection",

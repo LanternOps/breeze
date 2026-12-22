@@ -42,6 +42,22 @@ vi.mock('./OrgDefaultsEditor', () => ({ default: (props: Record<string, unknown>
   return <div data-testid="defaults-editor" />;
 } }));
 vi.mock('./OrgNotificationSettings', () => ({ default: () => <div data-testid="notifications" /> }));
+// Keeps a draft of its own, as the real cards do, so a remount is visible.
+vi.mock('./OrgAiProcessingToggle', async () => {
+  const { useState } = await import('react');
+  return {
+    default: ({ onSaved }: { onSaved: () => void }) => {
+      const [draft, setDraft] = useState('');
+      return (
+        <>
+          <input data-testid="card-draft" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <button data-testid="toggle-saved" onClick={onSaved}>saved</button>
+        </>
+      );
+    },
+  };
+});
+vi.mock('./CallerVerificationPolicyForm', () => ({ default: () => null }));
 // Capture the props the Security and Event Logs tabs get: both issue their own
 // org-scoped requests, so each must be handed the PAGE's org rather than fall
 // back to the header switcher's (pre-release sweep, v0.118.2 → main).
@@ -1133,5 +1149,78 @@ describe('OrgSettingsPage — Domains tab (portal registration W5)', () => {
     expect(await screen.findByTestId('org-domains-pending')).toBeInTheDocument();
     expect(screen.queryByTestId('org-domains-tab-stub')).toBeNull();
     expect(screen.queryByTestId('org-settings-tab-domains')).toBeNull();
+  });
+});
+
+describe('OrgSettingsPage: saving one card keeps the drafts of the others', () => {
+  let settings: Record<string, unknown>;
+  let refreshFails: boolean;
+  const patches = () => fetchWithAuthMock.mock.calls
+    .filter(([, init]) => init?.method === 'PATCH')
+    .map(([, init]) => JSON.parse(String(init!.body)));
+  const reads = () => fetchWithAuthMock.mock.calls
+    .filter(([url, init]) => url === '/orgs/organizations/org-1' && !init?.method).length;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    settings = { notifications: { slackWebhookUrl: 'keep' } };
+    refreshFails = false;
+    useOrgStoreMock.mockReturnValue({ currentOrgId: 'org-1', organizations: [] } as never);
+    fetchWithAuthMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') return makeJsonResponse({ id: 'org-1' });
+      if (url === '/orgs/organizations/org-1') {
+        if (refreshFails && reads() > 1) return makeJsonResponse({ error: 'x' }, false, 500);
+        return makeJsonResponse({ id: 'org-1', name: 'Acme', type: 'customer', status: 'active', settings, createdAt: '2026-01-01' });
+      }
+      return makeJsonResponse({ locked: [], effective: {} });
+    });
+  });
+  afterEach(() => { window.location.hash = ''; });
+  // Long enough for a loading screen, had there been one, to come and go.
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+  it.each([
+    ['a section save', 'security'],
+    ['a card that saves itself', 'toggle-saved'],
+  ])('%s refreshes the page without a remount', async (_name, button) => {
+    window.location.hash = '#security';
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await user.type(await screen.findByTestId('card-draft'), 'typed');
+    await user.click(screen.getByTestId(button));
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(screen.getByTestId('card-draft')).toHaveValue('typed');
+  });
+
+  it('saving the name keeps the chosen, unsaved type, and the other way round', async () => {
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    const name = await screen.findByDisplayValue('Acme');
+    const type = screen.getAllByRole('combobox').find((el) => (el as HTMLSelectElement).value === 'customer')! as HTMLSelectElement;
+    const other = [...type.options].find((o) => o.value !== 'customer')!.value;
+    await user.selectOptions(type, other);
+    await user.clear(name);
+    await user.type(name, 'Acme Two{Enter}');
+    await waitFor(() => expect(reads()).toBe(2));
+    await settle();
+    expect(screen.getAllByRole('combobox').some((el) => (el as HTMLSelectElement).value === other)).toBe(true);
+  });
+
+  it('a second section save keeps the first one when the refresh in between failed', async () => {
+    window.location.hash = '#security';
+    refreshFails = true;
+    const user = userEvent.setup();
+    render(<OrgSettingsPage orgId="org-1" />);
+    await user.click(await screen.findByTestId('security'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await act(async () => { window.location.hash = '#ai'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await user.click(await screen.findByTestId('ai-approval-timeout'));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1].settings).toEqual({
+      notifications: { slackWebhookUrl: 'keep' },
+      security: { allowedMethods: { totp: false, sms: false } },
+      aiApprovals: { interactiveTimeoutMinutes: 30 },
+    });
   });
 });

@@ -2022,7 +2022,6 @@
       "help": "Wird im Kundenportal dieser Organisation sowie auf ihren Angeboten, Rechnungen und Berichten angezeigt. Leer lassen, um das Logo des Partners zu verwenden.",
       "inheritedSource": "Logo des Partners",
       "remove": "Entfernen",
-      "loadError": "Das gespeicherte Logo konnte nicht geladen werden. Das Hochladen ist deaktiviert, bis es geladen ist.",
       "legacyNotice": "Dieses Logo wurde früher gespeichert, Kunden aber nie angezeigt. Speichern Sie, um es zu verwenden, oder entfernen Sie es."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "Markenfarbe des Partners",
       "primaryHelp": "Akzentfarbe auf Angeboten, Rechnungen und anderen Kundendokumenten dieser Organisation. Leer lassen, um die Markenfarbe des Partners zu verwenden.",
       "primaryInvalid": "Geben Sie eine Hex-Farbe wie #2563eb ein.",
-      "primaryLoadError": "Die gespeicherte Primärfarbe konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis sie geladen ist.",
       "secondaryInheritedSource": "Sekundärfarbe des Partners",
-      "secondaryHelp": "Überschriftenfarbe in den Angebots-PDFs dieser Organisation, sofern dunkel genug zum Lesen, und Akzentfarbe in ihren Berichts-PDFs. Leer lassen, um die Sekundärfarbe des Partners zu verwenden.",
-      "secondaryLoadError": "Die gespeicherte Sekundärfarbe konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis sie geladen ist."
+      "secondaryHelp": "Überschriftenfarbe in den Angebots-PDFs dieser Organisation, sofern dunkel genug zum Lesen, und Akzentfarbe in ihren Berichts-PDFs. Leer lassen, um die Sekundärfarbe des Partners zu verwenden."
     },
     "customCss": {
       "title": "Benutzerdefiniertes CSS (erweitert)",
-      "description": "Verwenden Sie benutzerdefinierte Stile, um Abstände, Typografie oder Layout zu optimieren.",
-      "loadError": "Das aktuell gespeicherte benutzerdefinierte CSS konnte nicht geladen werden. Die Bearbeitung ist deaktiviert, bis dies geladen ist.",
-      "saveBlockedByLoadError": "Benutzerdefiniertes CSS wurde nicht gespeichert: Der aktuelle Wert konnte nicht überprüft werden. Laden Sie die Seite neu und versuchen Sie es erneut."
-    }
+      "description": "Verwenden Sie benutzerdefinierte Stile, um Abstände, Typografie oder Layout zu optimieren."
+    },
+    "loadError": "Die Branding-Einstellungen konnten nicht geladen werden"
   },
   "orgDefaultsEditor": {
     "title": "Standardeinstellungen",
@@ -6190,7 +6186,8 @@
     "inheritedFromParentRole": "Von der übergeordneten Rolle geerbt",
     "waitingForPermissionCatalog": "Warten auf das Laden des Berechtigungskatalogs",
     "summary": "{{filtered}} von {{total}} Rollen",
-    "typeFilterLabel": "Rollentyp"
+    "typeFilterLabel": "Rollentyp",
+    "inheritedLoadFailed": "Die Berechtigungen der übergeordneten Rolle konnten nicht geladen werden"
   },
   "roleSelector": {
     "currentRole": "Aktuelle Rolle",
@@ -6378,7 +6375,8 @@
     "providerUpdated": "Anbieter aktualisiert",
     "providerDeleted": "Anbieter gelöscht",
     "providerEnabled": "Anbieter aktiviert",
-    "providerDisabled": "Anbieter deaktiviert"
+    "providerDisabled": "Anbieter deaktiviert",
+    "loadDetailsFailed": "Die Einstellungen von {{name}} konnten nicht geladen werden"
   },
   "ssoCallbackAddress": {
     "title": "Weiterleitungs-URI",

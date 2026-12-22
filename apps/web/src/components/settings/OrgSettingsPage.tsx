@@ -381,12 +381,12 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
   }, [activeTab, effectiveOrgId]);
 
-  // `silent`: refresh after a tab saved through its OWN route (mTLS, log
-  // forwarding) — the page's copy of `settings` must pick that write up, since
-  // every section save re-posts the whole blob and the org PATCH replaces it
-  // wholesale. Silent skips the loading screen, so the open tab stays mounted
-  // with its drafts, and leaves the name/type drafts alone.
-  const fetchOrgDetails = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+  // `silent`: refresh after any save — the page's copy of `settings` must pick
+  // that write up, since every section save re-posts the whole blob and the org
+  // PATCH replaces it wholesale. Silent skips the loading screen, so every card
+  // of the open tab stays mounted with its drafts, and leaves the name/type
+  // drafts alone.
+  const fetchOrgDetails = useCallback(async ({ silent = false, savedName }: { silent?: boolean; savedName?: string } = {}) => {
     if (!effectiveOrgId) {
       setLoading(false);
       return;
@@ -403,11 +403,14 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         }
         throw new Error(stableT('orgSettingsPage.errors.fetchDetails'));
       }
-      const data = await response.json();
+      const data = (await response.json()) as OrgDetails;
       setOrgDetails(data);
       if (!silent) {
         setNameDraft(data.name ?? '');
         setTypeDraft(data.type ?? 'customer');
+      } else if (savedName !== undefined) {
+        // Show the name as the server stored it, unless it was edited again.
+        setNameDraft(draft => (draft.trim() === savedName ? data.name ?? '' : draft));
       }
 
       // Fetch effective settings to determine partner-locked fields
@@ -492,7 +495,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
 
-      await fetchOrgDetails();
+      // The page's copy holds this write even if the refresh below fails: the
+      // next section save re-posts the whole blob and would undo it otherwise.
+      setOrgDetails(prev => (prev ? { ...prev, settings: { ...prev.settings, [section]: data } } : prev));
+      await fetchOrgDetails({ silent: true });
       setSaveState({
         hasUnsavedChanges: false,
         lastSavedAt: formatTime(new Date())
@@ -541,7 +547,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         .getState()
         .fetchOrganizations()
         .catch((storeErr: unknown) => console.warn('[OrgSettingsPage] org store refresh failed after rename', storeErr));
-      await fetchOrgDetails();
+      await fetchOrgDetails({ silent: true, savedName: trimmed });
     } catch (err) {
       // runAction already toasts non-401 ActionErrors; only surface unexpected errors.
       if (!(err instanceof ActionError)) {
@@ -574,7 +580,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
 
-      await fetchOrgDetails();
+      await fetchOrgDetails({ silent: true });
     } catch (err) {
       if (!(err instanceof ActionError)) {
         setError(err instanceof Error ? err.message : t('orgSettingsPage.errors.saveType'));
@@ -728,7 +734,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               <OrgAiProcessingToggle
                 orgId={effectiveOrgId}
                 value={orgDetails?.aiExternalProcessing ?? false}
-                onSaved={() => void fetchOrgDetails()}
+                onSaved={() => void fetchOrgDetails({ silent: true })}
               />
             </div>
             {/* Caller verification (#6354): tighten-only override of the
@@ -769,7 +775,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <OrgMlFeaturesCard
               orgId={effectiveOrgId}
               settings={(orgDetails?.settings ?? {}) as Record<string, unknown>}
-              onSaved={() => void fetchOrgDetails()}
+              onSaved={() => void fetchOrgDetails({ silent: true })}
             />
             <OrgAiDataPolicyCard orgId={effectiveOrgId} />
           </>

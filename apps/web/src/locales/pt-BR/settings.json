@@ -2022,7 +2022,6 @@
       "help": "Exibido no portal do cliente desta organização e nos seus orçamentos, faturas e relatórios. Deixe vazio para usar o logotipo do parceiro.",
       "inheritedSource": "Logotipo do parceiro",
       "remove": "Remover",
-      "loadError": "Não foi possível carregar o logotipo salvo. O envio fica desativado até que ele seja carregado.",
       "legacyNotice": "Este logotipo foi salvo anteriormente, mas nunca foi mostrado aos clientes. Salve para começar a usá-lo ou remova-o."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "Cor da marca do parceiro",
       "primaryHelp": "Cor de destaque nos orçamentos, faturas e outros documentos para clientes desta organização. Deixe em branco para usar a cor da marca do parceiro.",
       "primaryInvalid": "Insira uma cor hexadecimal, como #2563eb.",
-      "primaryLoadError": "Não foi possível carregar a cor primária salva. A edição fica desativada até que ela seja carregada.",
       "secondaryInheritedSource": "Cor secundária do parceiro",
-      "secondaryHelp": "Cor dos títulos nos PDFs de orçamento desta organização, quando escura o bastante para leitura, e cor de destaque nos PDFs de relatório. Deixe em branco para usar a cor secundária do parceiro.",
-      "secondaryLoadError": "Não foi possível carregar a cor secundária salva. A edição fica desativada até que ela seja carregada."
+      "secondaryHelp": "Cor dos títulos nos PDFs de orçamento desta organização, quando escura o bastante para leitura, e cor de destaque nos PDFs de relatório. Deixe em branco para usar a cor secundária do parceiro."
     },
     "customCss": {
       "title": "CSS personalizado (avançado)",
-      "description": "Use estilos personalizados para ajustar espaçamento, tipografia ou layout.",
-      "loadError": "Não foi possível carregar o CSS personalizado salvo atualmente. A edição está desativada até que isso seja carregado.",
-      "saveBlockedByLoadError": "O CSS personalizado não foi salvo: não foi possível verificar o valor atual. Recarregue a página e tente novamente."
-    }
+      "description": "Use estilos personalizados para ajustar espaçamento, tipografia ou layout."
+    },
+    "loadError": "Não foi possível carregar as configurações de marca"
   },
   "orgDefaultsEditor": {
     "title": "Configurações padrão",
@@ -6190,7 +6186,8 @@
     "inheritedFromParentRole": "Herdado da função pai",
     "waitingForPermissionCatalog": "Aguardando o carregamento do catálogo de permissões",
     "summary": "{{filtered}} de {{total}} funções",
-    "typeFilterLabel": "Tipo de função"
+    "typeFilterLabel": "Tipo de função",
+    "inheritedLoadFailed": "Não foi possível carregar as permissões da função pai"
   },
   "roleSelector": {
     "currentRole": "Função atual",
@@ -6378,7 +6375,8 @@
     "providerUpdated": "Provedor atualizado",
     "providerDeleted": "Provedor excluído",
     "providerEnabled": "Provedor ativado",
-    "providerDisabled": "Provedor desativado"
+    "providerDisabled": "Provedor desativado",
+    "loadDetailsFailed": "Não foi possível carregar as configurações de {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI de redirecionamento",

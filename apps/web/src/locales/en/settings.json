@@ -2022,7 +2022,6 @@
       "help": "Shown in this organization's customer portal and on its quotes, invoices and reports. Leave empty to use the partner's logo.",
       "inheritedSource": "Partner logo",
       "remove": "Remove",
-      "loadError": "Could not load the saved logo. Uploading is disabled until this loads.",
       "legacyNotice": "This logo was saved earlier but was never shown to customers. Save to start using it, or remove it."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "Partner brand color",
       "primaryHelp": "Accent color on this organization's quotes, invoices and other customer documents. Leave blank to use the partner's brand color.",
       "primaryInvalid": "Enter a hex color such as #2563eb.",
-      "primaryLoadError": "Could not load the saved primary color. Editing is disabled until this loads.",
       "secondaryInheritedSource": "Partner secondary color",
-      "secondaryHelp": "Heading color on this organization's quote PDFs, when dark enough to read, and accent color on its report PDFs. Leave blank to use the partner's secondary color.",
-      "secondaryLoadError": "Could not load the saved secondary color. Editing is disabled until this loads."
+      "secondaryHelp": "Heading color on this organization's quote PDFs, when dark enough to read, and accent color on its report PDFs. Leave blank to use the partner's secondary color."
     },
     "customCss": {
       "title": "Custom CSS (advanced)",
-      "description": "Use custom styles to fine tune spacing, typography, or layout.",
-      "loadError": "Could not load your currently saved custom CSS. Editing is disabled until this loads.",
-      "saveBlockedByLoadError": "Custom CSS was not saved: the current value could not be verified. Reload the page and try again."
-    }
+      "description": "Use custom styles to fine tune spacing, typography, or layout."
+    },
+    "loadError": "The branding settings could not be loaded"
   },
   "orgDefaultsEditor": {
     "title": "Default settings",
@@ -6190,7 +6186,8 @@
     "inheritedFromParentRole": "Inherited from parent role",
     "waitingForPermissionCatalog": "Waiting for permission catalog to load",
     "summary": "{{filtered}} of {{total}} roles",
-    "typeFilterLabel": "Role type"
+    "typeFilterLabel": "Role type",
+    "inheritedLoadFailed": "The permissions from the parent role could not be loaded"
   },
   "roleSelector": {
     "currentRole": "Current role",
@@ -6378,7 +6375,8 @@
     "providerUpdated": "Provider updated",
     "providerDeleted": "Provider deleted",
     "providerEnabled": "Provider enabled",
-    "providerDisabled": "Provider disabled"
+    "providerDisabled": "Provider disabled",
+    "loadDetailsFailed": "The settings of {{name}} could not be loaded"
   },
   "ssoCallbackAddress": {
     "title": "Redirect URI",

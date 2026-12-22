@@ -2022,7 +2022,6 @@
       "help": "Viene mostrato nel portale clienti di questa organizzazione e su preventivi, fatture e report. Lascia vuoto per usare il logo del partner.",
       "inheritedSource": "Logo del partner",
       "remove": "Rimuovi",
-      "loadError": "Impossibile caricare il logo salvato. Il caricamento è disabilitato finché non viene caricato.",
       "legacyNotice": "Questo logo è stato salvato in precedenza, ma non è mai stato mostrato ai clienti. Salva per iniziare a usarlo oppure rimuovilo."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "Colore del brand del partner",
       "primaryHelp": "Colore di accento su preventivi, fatture e altri documenti per i clienti di questa organizzazione. Lascia vuoto per usare il colore del brand del partner.",
       "primaryInvalid": "Inserisci un colore esadecimale, ad esempio #2563eb.",
-      "primaryLoadError": "Impossibile caricare il colore primario salvato. La modifica è disabilitata finché non viene caricato.",
       "secondaryInheritedSource": "Colore secondario del partner",
-      "secondaryHelp": "Colore dei titoli nei PDF dei preventivi di questa organizzazione, se abbastanza scuro da essere leggibile, e colore di accento nei PDF dei report. Lascia vuoto per usare il colore secondario del partner.",
-      "secondaryLoadError": "Impossibile caricare il colore secondario salvato. La modifica è disabilitata finché non viene caricato."
+      "secondaryHelp": "Colore dei titoli nei PDF dei preventivi di questa organizzazione, se abbastanza scuro da essere leggibile, e colore di accento nei PDF dei report. Lascia vuoto per usare il colore secondario del partner."
     },
     "customCss": {
       "title": "CSS personalizzato (avanzato)",
-      "description": "Usa stili personalizzati per rifinire spaziatura, tipografia o layout.",
-      "loadError": "Impossibile caricare il CSS personalizzato attualmente salvato. La modifica è disabilitata finché non viene caricato.",
-      "saveBlockedByLoadError": "Il CSS personalizzato non è stato salvato: impossibile verificare il valore attuale. Ricarica la pagina e riprova."
-    }
+      "description": "Usa stili personalizzati per rifinire spaziatura, tipografia o layout."
+    },
+    "loadError": "Impossibile caricare le impostazioni del marchio"
   },
   "orgDefaultsEditor": {
     "title": "Impostazioni predefinite",
@@ -6180,7 +6176,8 @@
     "inheritedFromParentRole": "Ereditato dal ruolo padre",
     "waitingForPermissionCatalog": "In attesa del caricamento del catalogo autorizzazioni",
     "summary": "{{filtered}} di {{total}} ruoli",
-    "typeFilterLabel": "Tipo di ruolo"
+    "typeFilterLabel": "Tipo di ruolo",
+    "inheritedLoadFailed": "Impossibile caricare le autorizzazioni del ruolo padre"
   },
   "roleSelector": {
     "currentRole": "Ruolo attuale",
@@ -6368,7 +6365,8 @@
     "providerUpdated": "Provider aggiornato",
     "providerDeleted": "Provider eliminato",
     "providerEnabled": "Provider abilitato",
-    "providerDisabled": "Provider disabilitato"
+    "providerDisabled": "Provider disabilitato",
+    "loadDetailsFailed": "Impossibile caricare le impostazioni di {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI di reindirizzamento",

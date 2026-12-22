@@ -2022,7 +2022,6 @@
       "help": "Bu kuruluşun müşteri portalında ve tekliflerinde, faturalarında ve raporlarında gösterilir. İş ortağının logosunu kullanmak için boş bırakın.",
       "inheritedSource": "İş ortağı logosu",
       "remove": "Kaldır",
-      "loadError": "Kaydedilen logo yüklenemedi. Yüklenene kadar logo yükleme devre dışı.",
       "legacyNotice": "Bu logo daha önce kaydedildi ancak müşterilere hiç gösterilmedi. Kullanmaya başlamak için kaydedin veya kaldırın."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "İş ortağı marka rengi",
       "primaryHelp": "Bu kuruluşun tekliflerinde, faturalarında ve diğer müşteri belgelerinde kullanılan vurgu rengi. İş ortağının marka rengini kullanmak için boş bırakın.",
       "primaryInvalid": "#2563eb gibi bir onaltılık renk girin.",
-      "primaryLoadError": "Kaydedilen ana renk yüklenemedi. Yüklenene kadar düzenleme devre dışı.",
       "secondaryInheritedSource": "İş ortağı ikincil rengi",
-      "secondaryHelp": "Bu kuruluşun teklif PDF'lerinde, okunacak kadar koyuysa başlık rengi; rapor PDF'lerinde vurgu rengi. İş ortağının ikincil rengini kullanmak için boş bırakın.",
-      "secondaryLoadError": "Kaydedilen ikincil renk yüklenemedi. Yüklenene kadar düzenleme devre dışı."
+      "secondaryHelp": "Bu kuruluşun teklif PDF'lerinde, okunacak kadar koyuysa başlık rengi; rapor PDF'lerinde vurgu rengi. İş ortağının ikincil rengini kullanmak için boş bırakın."
     },
     "customCss": {
       "title": "Özel CSS (gelişmiş)",
-      "description": "Aralığa, tipografiye veya düzene ince ayar yapmak için özel stiller kullanın.",
-      "loadError": "Şu anda kayıtlı özel CSS yüklenemedi. Bu yüklenene kadar düzenleme devre dışı.",
-      "saveBlockedByLoadError": "Özel CSS kaydedilmedi: mevcut değer doğrulanamadı. Sayfayı yeniden yükleyip tekrar deneyin."
-    }
+      "description": "Aralığa, tipografiye veya düzene ince ayar yapmak için özel stiller kullanın."
+    },
+    "loadError": "Marka ayarları yüklenemedi"
   },
   "orgDefaultsEditor": {
     "title": "Varsayılan ayarlar",
@@ -6190,7 +6186,8 @@
     "inheritedFromParentRole": "Üst rolden devralındı",
     "waitingForPermissionCatalog": "İzin kataloğunun yüklenmesi bekleniyor",
     "summary": "{{filtered}} / {{total}} rol",
-    "typeFilterLabel": "Rol türü"
+    "typeFilterLabel": "Rol türü",
+    "inheritedLoadFailed": "Üst rolün izinleri yüklenemedi"
   },
   "roleSelector": {
     "currentRole": "Mevcut görev",
@@ -6378,7 +6375,8 @@
     "providerUpdated": "Sağlayıcı güncellendi",
     "providerDeleted": "Sağlayıcı silindi",
     "providerEnabled": "Sağlayıcı etkinleştirildi",
-    "providerDisabled": "Sağlayıcı devre dışı bırakıldı"
+    "providerDisabled": "Sağlayıcı devre dışı bırakıldı",
+    "loadDetailsFailed": "{{name}} ayarları yüklenemedi"
   },
   "ssoCallbackAddress": {
     "title": "Yönlendirme URI'si",

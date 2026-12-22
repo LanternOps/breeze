@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Database, Save, Key, Link, ScrollText, Info } from 'lucide-react';
@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { MASKED_SECRET, isMaskedSecret } from '@/lib/redactedSecret';
 
@@ -54,43 +56,50 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  // Set while the stored settings were not read. No form then: the PATCH writes
+  // the whole set-up, so Save over unread values would switch forwarding off.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeq = useRef(0);
+
+  const load = useCallback(async () => {
+    // An answer for the organization shown before must not fill this form.
+    const seq = ++loadSeq.current;
+    try {
+      setLoading(true);
+      setLoadError(null);
+      setError(undefined);
+      const response = await fetchWithAuth(`/agents/org/${orgId}/settings/log-forwarding`);
+      if (seq !== loadSeq.current) return;
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
+      }
+      const data = await response.json().catch(() => null);
+      if (seq !== loadSeq.current) return;
+      if (!response.ok) throw new Error(extractApiError(data, stableT('orgEventLogSettings.errors.load')));
+      if (!data?.settings) throw new Error(stableT('orgEventLogSettings.errors.load'));
+      const lf = data.settings.logForwarding as LogForwardingData | undefined;
+      setEnabled(lf?.enabled ?? false);
+      setElasticsearchUrl(lf?.elasticsearchUrl || '');
+      setIndexPrefix(lf?.indexPrefix || 'breeze-logs');
+      setHasSavedApiKey(isMaskedSecret(lf?.elasticsearchApiKey));
+      setHasSavedPassword(isMaskedSecret(lf?.elasticsearchPassword));
+      setElasticsearchApiKey('');
+      setElasticsearchPassword('');
+      setElasticsearchUsername(lf?.elasticsearchUsername || '');
+      setAuthMethod(lf?.elasticsearchUsername ? 'basic' : 'apiKey');
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      setLoadError(err instanceof Error ? err.message : stableT('orgEventLogSettings.errors.load'));
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
+  }, [orgId, stableT]);
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        const response = await fetchWithAuth(`/agents/org/${orgId}/settings/log-forwarding`);
-        if (!response.ok) {
-          if (response.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(stableT('orgEventLogSettings.errors.loadForwarding'));
-        }
-        const data = await response.json();
-        const lf = data.settings?.logForwarding as LogForwardingData | undefined;
-        if (lf) {
-          setEnabled(lf.enabled ?? false);
-          setElasticsearchUrl(lf.elasticsearchUrl || '');
-          setIndexPrefix(lf.indexPrefix || 'breeze-logs');
-          setHasSavedApiKey(isMaskedSecret(lf.elasticsearchApiKey));
-          setHasSavedPassword(isMaskedSecret(lf.elasticsearchPassword));
-          if (lf.elasticsearchUsername) {
-            setAuthMethod('basic');
-            setElasticsearchUsername(lf.elasticsearchUsername);
-          } else {
-            setAuthMethod('apiKey');
-          }
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : stableT('orgEventLogSettings.errors.load'));
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    load();
-  }, [orgId, stableT]);
+    void load();
+    return () => { loadSeq.current++; };
+  }, [load]);
 
   const markDirty = () => {
     onDirty?.();
@@ -142,16 +151,27 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
     }
   };
 
-  if (loading) {
+  if (loading || loadError !== null) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
+      <StateRegion key="region" label={t('orgEventLogSettings.title')}>
+        {loading ? (
+          <div className="flex items-center justify-center py-12" data-state-loading="">
+            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          </div>
+        ) : (
+          <ErrorState
+            title={t('orgEventLogSettings.errors.loadForwarding')}
+            message={loadError ?? undefined}
+            onRetry={() => void load()}
+            testId="org-log-forwarding-load-error"
+          />
+        )}
+      </StateRegion>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <StateRegion key="region" label={t('orgEventLogSettings.title')} className="space-y-6">
       {/* Log Forwarding Section */}
       <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -386,6 +406,6 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaved, locked }:
           </div>
         </div>
       </section>
-    </div>
+    </StateRegion>
   );
 }

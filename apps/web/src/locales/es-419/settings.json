@@ -2022,7 +2022,6 @@
       "help": "Se muestra en el portal de clientes de esta organización y en sus cotizaciones, facturas e informes. Déjelo vacío para usar el logotipo del socio.",
       "inheritedSource": "Logotipo del socio",
       "remove": "Eliminar",
-      "loadError": "No se pudo cargar el logotipo guardado. La carga está deshabilitada hasta que se cargue.",
       "legacyNotice": "Este logotipo se guardó anteriormente, pero nunca se mostró a los clientes. Guarde para empezar a usarlo o elimínelo."
     },
     "colors": {
@@ -2031,17 +2030,14 @@
       "primaryInheritedSource": "Color de marca del socio",
       "primaryHelp": "Color de acento en las cotizaciones, facturas y otros documentos para clientes de esta organización. Déjelo en blanco para usar el color de marca del socio.",
       "primaryInvalid": "Ingrese un color hexadecimal, como #2563eb.",
-      "primaryLoadError": "No se pudo cargar el color primario guardado. La edición está deshabilitada hasta que se cargue.",
       "secondaryInheritedSource": "Color secundario del socio",
-      "secondaryHelp": "Color de los encabezados en los PDF de cotizaciones de esta organización, si es lo bastante oscuro para leerse, y color de acento en sus PDF de informes. Déjelo en blanco para usar el color secundario del socio.",
-      "secondaryLoadError": "No se pudo cargar el color secundario guardado. La edición está deshabilitada hasta que se cargue."
+      "secondaryHelp": "Color de los encabezados en los PDF de cotizaciones de esta organización, si es lo bastante oscuro para leerse, y color de acento en sus PDF de informes. Déjelo en blanco para usar el color secundario del socio."
     },
     "customCss": {
       "title": "Personalizado CSS (avanzado)",
-      "description": "Utilice estilos personalizados para ajustar el espaciado, la tipografía o el diseño.",
-      "loadError": "No se pudo cargar el CSS personalizado guardado actualmente. La edición está deshabilitada hasta que esto se cargue.",
-      "saveBlockedByLoadError": "El CSS personalizado no se guardó: no se pudo verificar el valor actual. Vuelva a cargar la página e inténtelo de nuevo."
-    }
+      "description": "Utilice estilos personalizados para ajustar el espaciado, la tipografía o el diseño."
+    },
+    "loadError": "No se pudo cargar la configuración de marca"
   },
   "orgDefaultsEditor": {
     "title": "Configuración predeterminada",
@@ -6190,7 +6186,8 @@
     "inheritedFromParentRole": "Heredado del rol de padre",
     "waitingForPermissionCatalog": "Esperando a que se cargue el catálogo de permisos",
     "summary": "{{filtered}} de {{total}} roles",
-    "typeFilterLabel": "Tipo de rol"
+    "typeFilterLabel": "Tipo de rol",
+    "inheritedLoadFailed": "No se pudieron cargar los permisos del rol principal"
   },
   "roleSelector": {
     "currentRole": "Rol actual",
@@ -6378,7 +6375,8 @@
     "providerUpdated": "Proveedor actualizado",
     "providerDeleted": "Proveedor eliminado",
     "providerEnabled": "Proveedor habilitado",
-    "providerDisabled": "Proveedor deshabilitado"
+    "providerDisabled": "Proveedor deshabilitado",
+    "loadDetailsFailed": "No se pudo cargar la configuración de {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI de redirección",
