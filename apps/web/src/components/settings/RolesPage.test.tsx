@@ -354,3 +354,69 @@ describe('RolesPage — create/clone dialogs (#9603)', () => {
     expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ name: 'Dup', description: 'My own text' });
   });
 });
+
+describe('RolesPage: inherited permissions that were not read', () => {
+  const role = (id: string, name: string, parentRoleId: string | null) => ({ id, name, description: '', scope: 'organization', isSystem: false, userCount: 0, parentRoleId, createdAt: '2026-01-01', updatedAt: '2026-01-01' });
+  const PARENT = role('parent-id', 'Base', null);
+  const CHILD = role('child-id', 'Child', 'parent-id');
+  let answer: () => Promise<Response>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    answer = async () => json({ error: 'Boom' }, false, 500);
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/roles') return json({ data: [PARENT, CHILD] });
+      if (input === '/permissions/catalog') {
+        return json({ permissions: [{ resource: 'devices', action: 'read' }], resourceLabels: { devices: 'Devices' }, actionLabels: { read: 'Read' } });
+      }
+      if (input.endsWith('/effective-permissions')) return answer();
+      if (input === '/roles/child-id') return json({ ...CHILD, permissions: [] });
+      return json({}, false, 404);
+    });
+  });
+
+  const expectNoMatrix = async () => {
+    expect(await screen.findByTestId('role-inherited-load-error')).toBeInTheDocument();
+    expect(document.querySelector('td input[type="checkbox"]')).toBeNull();
+  };
+  const retryShowsThem = async () => {
+    answer = async () => json({ permissions: [{ resource: 'devices', action: 'read', inherited: true }] });
+    fireEvent.click(screen.getByTestId('role-inherited-load-error-retry'));
+    await waitFor(() => expect(document.querySelector('[title="Inherited"]')).not.toBeNull());
+    expect(screen.queryByTestId('role-inherited-load-error')).toBeNull();
+  };
+
+  it.each([
+    ['a refused answer', async () => json({ error: 'Boom' }, false, 500)],
+    ['a network error', async () => { throw new Error('down'); }],
+    ['an answer without the list', async () => json({})],
+  ])('Edit, %s: an error with Retry in place of the boxes, and no Save', async (_name, fail) => {
+    answer = fail;
+    render(<RolesPage />);
+    await screen.findByText('Child');
+    const edits = screen.getAllByRole('button', { name: /edit/i });
+    fireEvent.click(edits[edits.length - 1]!);
+    await expectNoMatrix();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    await retryShowsThem();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+  });
+
+  it('a newly picked parent: the same', async () => {
+    render(<RolesPage />);
+    await screen.findByText('Child');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Role' })[0]!);
+    const select = await screen.findByLabelText('Inherit From (Parent Role)');
+    fireEvent.change(select, { target: { value: PARENT.id } });
+    await expectNoMatrix();
+    await retryShowsThem();
+
+    // Without a parent there is nothing inherited to read.
+    answer = async () => json({}, false, 500);
+    fireEvent.change(select, { target: { value: CHILD.id } });
+    await expectNoMatrix();
+    fireEvent.change(select, { target: { value: '' } });
+    await waitFor(() => expect(screen.queryByTestId('role-inherited-load-error')).toBeNull());
+    expect(document.querySelector('td input[type="checkbox"]')).not.toBeNull();
+  });
+});

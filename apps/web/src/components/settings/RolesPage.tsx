@@ -38,6 +38,7 @@ export default function RolesPage() {
   const [roleUsers, setRoleUsers] = useState<RoleUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [inheritedPermissions, setInheritedPermissions] = useState<EffectivePermission[]>([]);
+  const [inheritedState, setInheritedState] = useState<'ready' | 'loading' | 'error'>('ready');
 
   const fetchRoles = useCallback(async () => {
     try {
@@ -108,50 +109,48 @@ export default function RolesPage() {
     }
   }, []);
 
-  const fetchEffectivePermissions = useCallback(async (roleId: string): Promise<EffectivePermission[]> => {
+  // The permissions the open dialog's role inherits: from its stored parent, or
+  // from a parent just picked in it (#9603), whose whole effective set is
+  // inherited from the child's side. A failed read is shown as such, never as
+  // an empty list.
+  const inheritedSeq = useRef(0);
+  const retryInherited = useRef<() => void>(() => {});
+  const loadInherited = useCallback(async (roleId: string, from: 'stored' | 'picked') => {
+    // Only the latest pick may write state: a slower response for an earlier
+    // parent (or one landing after the dialog closed) must be dropped.
+    const seq = ++inheritedSeq.current;
+    retryInherited.current = () => void loadInherited(roleId, from);
+    setInheritedPermissions([]);
+    setInheritedState('loading');
     try {
       const response = await fetchWithAuth(`/roles/${roleId}/effective-permissions`);
-      if (!response.ok) {
-        return [];
-      }
-      const data = await response.json();
-      return (data.permissions ?? []).filter((p: EffectivePermission) => p.inherited);
-    } catch {
-      return [];
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      const permissions = (await response.json())?.permissions as EffectivePermission[] | undefined;
+      if (!Array.isArray(permissions)) throw new Error('the answer held no permissions');
+      if (seq !== inheritedSeq.current) return;
+      setInheritedPermissions(
+        from === 'stored'
+          ? permissions.filter((p) => p.inherited)
+          : permissions.map((p) => ({ ...p, inherited: true }))
+      );
+      setInheritedState('ready');
+    } catch (err) {
+      if (seq !== inheritedSeq.current) return;
+      console.error('[RolesPage] could not load inherited permissions', err);
+      setInheritedState('error');
     }
   }, []);
 
-  // Picking a parent inside Create/Clone/Edit shows that parent's effective
-  // permissions as inherited (#9603). They are inherited by definition from the
-  // child's side, so every row is marked inherited.
-  const parentRequestSeq = useRef(0);
-  const handleParentChange = useCallback(async (parentRoleId: string | null) => {
-    // Only the latest pick may write state: a slower response for an earlier
-    // parent (or one landing after the dialog closed) must be dropped.
-    const seq = ++parentRequestSeq.current;
-    if (!parentRoleId) {
-      setInheritedPermissions([]);
-      return;
-    }
-    try {
-      const response = await fetchWithAuth(`/roles/${parentRoleId}/effective-permissions`);
-      if (seq !== parentRequestSeq.current) return;
-      if (!response.ok) {
-        console.error(`[RolesPage] could not load parent permissions (${response.status})`);
-        setInheritedPermissions([]);
-        return;
-      }
-      const data = await response.json();
-      if (seq !== parentRequestSeq.current) return;
-      setInheritedPermissions(
-        (data.permissions ?? []).map((p: EffectivePermission) => ({ ...p, inherited: true }))
-      );
-    } catch (err) {
-      if (seq !== parentRequestSeq.current) return;
-      console.error('[RolesPage] could not load parent permissions', err);
-      setInheritedPermissions([]);
-    }
+  const clearInherited = useCallback(() => {
+    inheritedSeq.current++;
+    setInheritedPermissions([]);
+    setInheritedState('ready');
   }, []);
+
+  const handleParentChange = useCallback((parentRoleId: string | null) => {
+    if (parentRoleId) void loadInherited(parentRoleId, 'picked');
+    else clearInherited();
+  }, [loadInherited, clearInherited]);
 
   // Compute available parent roles (system roles + custom roles, excluding descendants of selected role)
   const getAvailableParentRoles = useCallback(() => {
@@ -175,12 +174,8 @@ export default function RolesPage() {
     if (fullRole) {
       setSelectedRole(fullRole);
       // Fetch inherited permissions if role has a parent
-      if (fullRole.parentRoleId) {
-        const inherited = await fetchEffectivePermissions(fullRole.id);
-        setInheritedPermissions(inherited);
-      } else {
-        setInheritedPermissions([]);
-      }
+      if (fullRole.parentRoleId) await loadInherited(fullRole.id, 'stored');
+      else clearInherited();
       setModalMode('edit');
     }
   };
@@ -191,12 +186,8 @@ export default function RolesPage() {
     if (fullRole) {
       setSelectedRole(fullRole);
       // Fetch inherited permissions if role has a parent
-      if (fullRole.parentRoleId) {
-        const inherited = await fetchEffectivePermissions(fullRole.id);
-        setInheritedPermissions(inherited);
-      } else {
-        setInheritedPermissions([]);
-      }
+      if (fullRole.parentRoleId) await loadInherited(fullRole.id, 'stored');
+      else clearInherited();
       setModalMode('clone');
     }
   };
@@ -213,11 +204,10 @@ export default function RolesPage() {
   };
 
   const handleCloseModal = () => {
-    parentRequestSeq.current++;
+    clearInherited();
     setModalMode('closed');
     setSelectedRole(null);
     setRoleUsers([]);
-    setInheritedPermissions([]);
   };
 
   const handleCreateSubmit = async (data: RoleFormData) => {
@@ -438,6 +428,8 @@ export default function RolesPage() {
         role={null}
         availableParentRoles={getAvailableParentRoles()}
         inheritedPermissions={inheritedPermissions}
+        inheritedState={inheritedState}
+        onRetryInherited={() => retryInherited.current()}
         onParentChange={handleParentChange}
         onSubmit={handleCreateSubmit}
         onCancel={handleCloseModal}
@@ -451,6 +443,8 @@ export default function RolesPage() {
         role={selectedRole}
         availableParentRoles={getAvailableParentRoles()}
         inheritedPermissions={inheritedPermissions}
+        inheritedState={inheritedState}
+        onRetryInherited={() => retryInherited.current()}
         onParentChange={handleParentChange}
         onSubmit={handleEditSubmit}
         onCancel={handleCloseModal}
@@ -464,6 +458,8 @@ export default function RolesPage() {
         role={selectedRole}
         availableParentRoles={getAvailableParentRoles()}
         inheritedPermissions={inheritedPermissions}
+        inheritedState={inheritedState}
+        onRetryInherited={() => retryInherited.current()}
         onParentChange={handleParentChange}
         onSubmit={handleCloneSubmit}
         onCancel={handleCloseModal}

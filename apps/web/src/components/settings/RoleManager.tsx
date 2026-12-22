@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
@@ -705,6 +707,9 @@ type RoleFormModalProps = {
   role?: Role | null;
   availableParentRoles?: Role[];
   inheritedPermissions?: EffectivePermission[];
+  /** Whether the parent's permissions were read. Otherwise the boxes, which would show them as not granted, are not drawn. */
+  inheritedState?: 'ready' | 'loading' | 'error';
+  onRetryInherited?: () => void;
   /** Called when the user picks a different parent, so the page can load that parent's permissions (#9603). */
   onParentChange?: (parentRoleId: string | null) => void;
   onSubmit: (data: RoleFormData) => void;
@@ -718,6 +723,8 @@ export function RoleFormModal({
   role,
   availableParentRoles = [],
   inheritedPermissions = [],
+  inheritedState = 'ready',
+  onRetryInherited,
   onParentChange,
   onSubmit,
   onCancel,
@@ -985,12 +992,21 @@ export function RoleFormModal({
                   {i18n.t('settings:roleManager.checkboxesWith')}<span className="inline-block h-2 w-2 rounded-full bg-amber-400 align-middle" /> {i18n.t('settings:roleManager.areInheritedFromTheParentRole')}</span>
               )}
             </p>
-            <div className="rounded-md border">
+            <StateRegion label={i18n.t('settings:roleManager.permissions')} className="rounded-md border">
               {catalogError ? (
                 <div className="px-3 py-4">
                   <CatalogLoadError message={catalogError} onRetry={reloadCatalog} />
                 </div>
-              ) : catalog ? (
+              ) : inheritedState === 'error' ? (
+                <div className="p-3">
+                  <ErrorState
+                    size="sm"
+                    title={i18n.t('settings:roleManager.inheritedLoadFailed')}
+                    onRetry={onRetryInherited}
+                    testId="role-inherited-load-error"
+                  />
+                </div>
+              ) : catalog && inheritedState === 'ready' ? (
                 <PermissionMatrix
                   catalog={catalog}
                   permissions={permissions}
@@ -999,11 +1015,11 @@ export function RoleFormModal({
                   disabled={loading}
                 />
               ) : (
-                <div className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground">
+                <div className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground" data-state-loading="">
                   <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
                   {i18n.t('settings:roleManager.loadingPermissions')}</div>
               )}
-            </div>
+            </StateRegion>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t">
@@ -1016,7 +1032,7 @@ export function RoleFormModal({
               {i18n.t('settings:roleManager.cancel')}</button>
             <button
               type="submit"
-              disabled={loading || !name.trim() || !catalog || needsOwnerOrg || claimsPending}
+              disabled={loading || !name.trim() || !catalog || inheritedState !== 'ready' || needsOwnerOrg || claimsPending}
               title={!catalog ? i18n.t('settings:roleManager.waitingForPermissionCatalog') : undefined}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
             >
