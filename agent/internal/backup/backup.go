@@ -1520,7 +1520,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 					if f.kind != KindDir {
 						reconcileFiles++
 					}
-					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
+					if err := errors.Join(c.reconcile.mark(journalLookupKey(f), walkedPath), c.markInnerFile(f)); err != nil {
 						return err
 					}
 				}
@@ -2831,6 +2831,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 			}()
 			trial = r.seed.autoSlice()
+			r.seed.findInnerRoots()
 			if !trial {
 				var err error
 				checks, err = r.reconcileRoots(ctx, paths)
@@ -2908,7 +2909,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			if errors.Is(err, seedinventory.ErrVolumeChanged) {
 				report(fmt.Errorf("unverified root %s: %w", cleanRoot, err))
-				if err = unknown(cleanRoot); err != nil {
+				if err = rec.seed.volumeGap(livePathForVSS(cleanRoot, rec.shadows)); err != nil {
 					return skips, err
 				}
 				volumeGap = true
@@ -3235,7 +3236,11 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if len(streaming) > 0 {
 					r := streaming[0]
 					if r.seed != nil && r.seed.reconcile != nil {
-						return r.seed.reconcile.mark(livePathForVSS(path, r.shadows), implicitDir)
+						kind := implicitDir
+						if r.seed.reconcile.inner[rootLabel] {
+							kind = innerDir
+						}
+						return r.seed.reconcile.mark(livePathForVSS(path, r.shadows), kind)
 					}
 				}
 				return nil
@@ -3254,6 +3259,14 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			// Filesystem errors are handled by the callback. A spool failure
 			// cannot be downgraded to a partial scan.
 			return skips, err
+		}
+		if rec != nil && !directoryLink && rec.seed.reconcile.inner[rootLabel] {
+			if _, none := empty[idx]; !none {
+				// The walk reports what a selected folder holds, not the folder.
+				if err := rec.seed.reconcile.mark(livePathForVSS(cleanRoot, rec.shadows), innerDir); err != nil {
+					return skips, err
+				}
+			}
 		}
 	}
 	if emptyDirs != nil {

@@ -886,3 +886,67 @@ func TestSeedRootHeldForOuterFolderEmpty(t *testing.T) {
 		}
 	})
 }
+
+// The outer of two selected folders cannot be compared and keeps its old
+// content. What the walk of the inner one finds still counts there, so the
+// backup never holds a file and something below it.
+func TestSeedRootInsideKeptFolder(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, gap := range []string{"not listed", "link"} {
+			for _, mode := range []string{"file is a folder", "folder is a file", "selected file is a folder"} {
+				t.Run(gap+"/"+mode, func(t *testing.T) {
+					s := kindSeries(t, "", auto, true)
+					outer := filepath.Join(t.TempDir(), "outer")
+					other := newFolder(t, outer, "other", "kept")
+					inner := filepath.Join(outer, "inner")
+					item := filepath.Join(inner, "item")
+					child := filepath.Join(item, "child")
+					before, after := item, child
+					if mode == "folder is a file" {
+						before, after = child, item
+					}
+					newFolder(t, filepath.Dir(before), filepath.Base(before), "old")
+					twin := newFolder(t, inner, "item-2", "twin")
+					gone := settledFile(t, inner, "gone", "gone")
+					s.extraRoots = []string{outer, inner}
+					if mode == "selected file is a folder" {
+						s.extraRoots[1] = item
+					}
+					s.startKind(t, auto)
+					mustKind(t, os.RemoveAll(item), os.Remove(gone))
+					newFolder(t, filepath.Dir(after), filepath.Base(after), "current")
+					if gap == "link" {
+						moved := filepath.Join(t.TempDir(), "moved")
+						mustKind(t, os.Rename(outer, moved))
+						linkKind(t, moved, outer)
+					} else {
+						mustKind(t, os.Chmod(outer, 0300))
+						t.Cleanup(func() { _ = os.Chmod(outer, 0755) })
+						denyListing(t, outer)
+						if _, err := os.ReadDir(outer); err == nil {
+							t.Skip("requires unprivileged listing")
+						}
+					}
+					s.pendingPart(t, "part")
+					j, err := s.run(t, 100, "")
+					mustKind(t, err)
+					closed := s.promote(t, j)
+					if closed == nil || closed.CoverageKind != selectionComplete {
+						t.Fatalf("closing %+v", j.SeedResult)
+					}
+					assertRestorable(t, closed)
+					names := autoNames(closed)
+					if j.ErrorCount != 1 || entryFor(t, closed, after).Size != 7 || slices.Contains(names, ":"+before) {
+						t.Errorf("errors %d files %q", j.ErrorCount, names)
+					}
+					// Everything else of the outer folder stays, as far as it is known.
+					for _, name := range []string{other, twin, gone} {
+						if !slices.Contains(names, ":"+name) {
+							t.Errorf("lost %s", name)
+						}
+					}
+				})
+			}
+		}
+	})
+}

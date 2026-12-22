@@ -26,7 +26,7 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	checks, err := seedinventory.RootIdentities(ctx, r.seed.crashes.dir, paths, stat, func(path string, cause error) error {
 		live := livePathForVSS(path, r.shadows)
 		r.recordScan(fmt.Errorf("unverified seed mount %s: %w", live, cause))
-		return r.seed.unknownPath(live)
+		return r.seed.volumeGap(live)
 	})
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return nil, errBackupStopped
@@ -301,6 +301,42 @@ func foldPath(path string) string {
 	}, path)
 }
 
+// A selected folder can lie inside another one that could not be compared and
+// keeps its old content. What the walk of the inner one finds is certain, as
+// if it were selected alone. Old content that is above or below a file from
+// there cannot be restored beside it and does not stay.
+func (c *seedCheckpoint) findInnerRoots() {
+	c.reconcile.inner = map[string]bool{}
+	for i, root := range c.roots {
+		if slices.ContainsFunc(c.roots, func(other string) bool {
+			rel, err := c.names.relative(other, c.names.liveKey(root))
+			return err == nil && rel != "." && filepath.IsLocal(rel)
+		}) {
+			c.reconcile.inner[fmt.Sprintf("path_%d", i)] = true
+		}
+	}
+}
+
+// Behind a changed volume the walk finds other files, not newer ones.
+func (c *seedCheckpoint) volumeGap(name string) error {
+	for i, root := range c.roots {
+		if rel, err := c.names.relative(root, c.names.liveKey(name)); err == nil && filepath.IsLocal(rel) {
+			delete(c.reconcile.inner, fmt.Sprintf("path_%d", i))
+		}
+	}
+	return c.unknownPath(name)
+}
+
+func (c *seedCheckpoint) markInnerFile(f backupFile) error {
+	r := c.reconcile
+	label, _, _ := strings.Cut(f.snapshotPath, "/")
+	if f.kind != "" || r.folded == nil || !r.inner[label] {
+		return nil
+	}
+	key := c.names.liveKey(journalLookupKey(f))
+	return r.folded.Add(append(append(spoolKey(foldPath(key)), innerFile), key...))
+}
+
 // Folded order differs from live order. Only when there are gaps, sort
 // queries alongside the gaps, then feed hits back into the raw-key join.
 // Stable ties put all markers ahead of queries for the same key.
@@ -331,7 +367,7 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			return err
 		}
 	}
-	var prefix, exact, skipped, skippedTree string
+	var prefix, second, exact, skipped, skippedTree string // second is a gap inside prefix
 	return r.folded.Drain(func(row []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
@@ -346,7 +382,9 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			exact = name
 		case unknownPrefix:
 			if prefix == "" || !strings.HasPrefix(name, prefix) {
-				prefix = name
+				prefix, second = name, ""
+			} else if name != prefix && (second == "" || !strings.HasPrefix(name, second)) {
+				second = name
 			}
 		case skippedExact:
 			skipped = name
@@ -358,8 +396,16 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			if name == skipped || skippedTree != "" && strings.HasPrefix(name, skippedTree) {
 				return r.mark(string(row[5+len(key):]), skippedExact)
 			}
-			if name == exact || prefix != "" && strings.HasPrefix(name, prefix) {
+			if name == exact || second != "" && strings.HasPrefix(name, second) {
 				return r.mark(string(row[5+len(key):]), unknownExact)
+			}
+			if prefix != "" && strings.HasPrefix(name, prefix) {
+				return r.mark(string(row[5+len(key):]), keptPath)
+			}
+		case innerFile:
+			if name != exact && prefix != "" && strings.HasPrefix(name, prefix) {
+				// Not through mark, which would clean the separator away.
+				return r.evidence.Add(append(spoolKey(string(row[5+len(key):])+string(os.PathSeparator)), innerFile))
 			}
 		default:
 			return errInvalidWalkRecord
@@ -432,7 +478,7 @@ func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, o
 			return errBackupStopped
 		}
 		name := string(walkKey(row))
-		if row[len(row)-1] == implicitDir {
+		if kind := row[len(row)-1]; kind == implicitDir || kind == innerDir {
 			return hold(name, true)
 		}
 		return add(name, walked)
