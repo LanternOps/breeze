@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
 
@@ -27,8 +28,10 @@ type Report struct {
 	Routes    []RouteReport `json:"routes"`
 	WS        WSReport      `json:"ws"`
 	Commands  CommandReport `json:"commands"`
-	// Ledger is omitted when the run saw no command.
+	// Ledger is omitted when the run saw no command and was to queue none.
 	Ledger *LedgerReport `json:"ledger,omitempty"`
+	// Reconcile is omitted when the run had no hello, replay or stored command.
+	Reconcile *ReconcileReport `json:"reconcile,omitempty"`
 
 	// Storm sections (W06): additive, omitted in plain runs.
 	Timeline *TimelineReport `json:"timeline,omitempty"`
@@ -131,6 +134,68 @@ type CommandReport struct {
 	Duplicates       uint64            `json:"duplicates"`
 	Dropped          uint64            `json:"dropped"`
 	ResultsSent      map[string]uint64 `json:"resultsSent"`
+}
+
+type ReconcileReport struct {
+	Hellos        uint64            `json:"hellos"`
+	Requests      uint64            `json:"requests"`
+	Answered      uint64            `json:"answered"` // requests an answer was sent for
+	Answers       map[string]uint64 `json:"answers"`  // per command, always all four states, zero included
+	Resends       ResendReport      `json:"resends"`
+	FailFast      uint64            `json:"failFast"` // rows the server ended as not_received; read after the run
+	ResultReplays uint64            `json:"resultReplays"`
+	// ReconnectToResolutionMs runs to the server's acknowledgement of the result.
+	// UnresolvedAtRunEnd is how many it leaves out because none came: still owed
+	// when the run ended, lost with the store, or ended by the server alone
+	// (failFast, a timeout).
+	ReconnectToResolutionMs LatencyReport `json:"reconnectToResolutionMs"`
+	UnresolvedAtRunEnd      uint64        `json:"unresolvedAtRunEnd"`
+	Store                   StoreReport   `json:"store"`
+}
+
+type ResendReport struct {
+	Received uint64 `json:"received"`
+	Run      uint64 `json:"run"`
+	NotRun   uint64 `json:"notRun"` // ignored, a duplicate, or refused by a full queue
+}
+
+// StoreReport is modelled: nothing is written to disk. The two maxima are of
+// any one agent.
+type StoreReport struct {
+	Agents           uint64  `json:"agents"`
+	Commands         uint64  `json:"commands"`
+	MaxLogBytes      int64   `json:"maxLogBytes"`
+	MaxResultBytes   int64   `json:"maxResultBytes"`
+	Fsyncs           uint64  `json:"fsyncs"`
+	OpenFsyncs       uint64  `json:"openFsyncs"`       // of fsyncs, those that opened a store (start, restart)
+	FsyncsPerCommand float64 `json:"fsyncsPerCommand"` // without openFsyncs; 0 when no command
+}
+
+// reconcileReport is nil for a run with no hello, replay or stored command.
+func (r *Recorder) reconcileReport() *ReconcileReport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hellos := r.recFrames["hello"]
+	if hellos == 0 && r.resultReplays == 0 && r.store.Commands == 0 {
+		return nil
+	}
+	answers := map[string]uint64{}
+	for _, s := range []agentws.ReconcileState{
+		agentws.ReconcileRunning, agentws.ReconcileFinished, agentws.ReconcileNeverAccepted, agentws.ReconcileIndeterminate,
+	} {
+		answers[string(s)] = r.recAnswers[s]
+	}
+	store := r.store
+	if store.Commands > 0 { // never NaN, as in perAgentMinute
+		store.FsyncsPerCommand = float64(store.Fsyncs-store.OpenFsyncs) / float64(store.Commands)
+	}
+	return &ReconcileReport{
+		Hellos: hellos, Requests: r.recFrames["request"], Answered: r.recFrames["answer"], Answers: answers,
+		Resends:  ResendReport{Received: r.resendsRun + r.resendsNotRun, Run: r.resendsRun, NotRun: r.resendsNotRun},
+		FailFast: r.failFast, ResultReplays: r.resultReplays,
+		ReconnectToResolutionMs: latencyOf(r.reconnectResolution), UnresolvedAtRunEnd: r.unresolved,
+		Store: store,
+	}
 }
 
 func latencyOf(h *Histogram) LatencyReport {
@@ -280,9 +345,11 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		ResultsSent: copyCounts(rec.resVia),
 	}
 	rec.mu.Unlock()
-	if l := rec.Ledger().Report(); l.Commands > 0 || l.CommanderError != "" {
+	if l := rec.Ledger().Report(); l.Commands > 0 || cfg.Commander.PerMinute > 0 {
 		rep.Ledger = l
+		rec.setFailFast(l.Rows.NotReceived)
 	}
+	rep.Reconcile = rec.reconcileReport()
 	if cfg.Faults != (Faults{}) {
 		rep.Config.Faults = &cfg.Faults
 	}

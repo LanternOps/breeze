@@ -102,8 +102,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			Rec: rec, DeviceIDs: devices.snapshot}
 	}
 	if commander != nil && cfg.Commander.PerMinute > 0 {
-		drain := min(cfg.LedgerDrain, cfg.Duration/10)
-		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-drain))
+		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-cfg.commanderDrain()))
 		defer cmdCancel()
 		wg.Go(func() {
 			if err := commander.Run(cmdCtx); err != nil && cmdCtx.Err() == nil {
@@ -187,8 +186,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 				rec.Enrolled()
 			}
 			started.Add(1)
-			devices.add(id.DeviceID)
 			a := NewAgent(&cfg, rec, id, reenroll)
+			a.ready = devices.add // not before: a stale identity's device has no agent
 			a.hub = hub
 			a.Run(runCtx)
 		}(i)

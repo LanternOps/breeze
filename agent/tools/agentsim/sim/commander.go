@@ -31,6 +31,7 @@ type Commander struct {
 
 	unknownMu sync.Mutex
 	unknownBy map[string]uint64 // deviceId -> dispatches whose outcome is unknown
+	found     map[string]uint64 // of those, the ones the join has since found; used by the join only
 }
 
 func (c *Commander) currentToken() string {
@@ -95,7 +96,7 @@ func (c *Commander) Run(ctx context.Context) error {
 		switch {
 		case ok && commandID != "":
 			c.Rec.Ledger().Dispatched(commandID, deviceID)
-		case err != nil || status >= http.StatusInternalServerError || ok:
+		case err != nil || status >= http.StatusInternalServerError || status < http.StatusMultipleChoices:
 			// The row may exist: find it after the run.
 			c.unknownMu.Lock()
 			if c.unknownBy == nil {
