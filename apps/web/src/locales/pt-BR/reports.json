@@ -64,7 +64,9 @@
           "title": "Disponibilidade"
         }
       },
-      "dateRangeSelectLabel": "Intervalo de datas"
+      "dateRangeSelectLabel": "Intervalo de datas",
+      "valueNotLoaded": "Não foi possível carregar este número",
+      "nothingToMeasure": "Nenhum dispositivo inscrito para medir"
     },
     "chartWidget": {
       "noData": "Nenhum dado disponível"
@@ -88,12 +90,14 @@
       "operationalHealth": "Saúde operacional",
       "totalDevices": "Total de dispositivos",
       "uptime": "Disponibilidade",
-      "warnings": "Avisos",
       "weeklyTrend": "Tendência semanal"
     },
     "gaugeWidget": {
+      "criticalBelow": "Crítico abaixo de {{value}}",
       "criticalValue": "Crítico {{value}}",
+      "loadFailed": "Não foi possível carregar o índice de conformidade",
       "noData": "Nenhuma verificação de conformidade para avaliar",
+      "warnBelow": "Aviso abaixo de {{value}}",
       "warnValue": "Aviso {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +109,7 @@
         "sum": "Soma"
       },
       "coverageNote": "As consultas cobrem apenas os primeiros {{count}} dispositivos online. Dispositivos offline e o restante de uma frota maior não são incluídos.",
+      "customRangeIncomplete": "Escolha uma data de início e uma de término, início primeiro, para executar a consulta.",
       "description": "Escolha uma métrica e uma agregação para consultar seus dispositivos online",
       "errors": {
         "failedToExecuteQuery": "Falha ao executar consulta",
@@ -137,6 +142,12 @@
         "last7Days": "Últimos 7 dias"
       },
       "title": "Construtor de consultas"
+    },
+    "slaAgreements": {
+      "label": "Acordo",
+      "loadFailed": "Não foi possível carregar o número deste acordo",
+      "shown": "Mostrando 1 de {{total}} acordos",
+      "shownCut": "Mostrando 1 de {{total}} acordos. A lista oferece os {{shown}} alterados por último."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Últimos 30 dias",
@@ -515,6 +526,7 @@
         "deleteReport": "Falha ao excluir relatório",
         "downloadFailed": "Falha no download",
         "fetchReports": "Falha ao buscar relatórios",
+        "fetchRuns": "Não foi possível carregar as execuções recentes",
         "generateReport": "Falha ao gerar relatório",
         "generic": "Ocorreu um erro",
         "noCompletedRun": "Ainda não há execução concluída para abrir"
@@ -528,11 +540,12 @@
       "never": "Nunca",
       "notGeneratedYet": "Ainda não gerado",
       "success": {
-        "generated": "Relatório \"{{name}}\" gerado."
+        "generated": "Relatório \"{{name}}\" gerado.",
+        "deleted": "Relatório \"{{name}}\" excluído."
       },
       "visibleInPortal": "Visível no portal do cliente",
       "newReport": "Novo Relatório",
-      "nextOccurrence": "Proximo: {{next}}",
+      "nextOccurrence": "Próxima: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Projeto de Frota",
         "ai_org_narrative": "Narrativa Semanal de Operações com IA",
@@ -607,8 +620,15 @@
         "noRecipients": "Sem destinatários",
         "noRecipientsHint": "A última execução agendada não tinha ninguém para receber o e-mail. Adicione destinatários para entregar este relatório.",
         "partial": "Entregue parcialmente",
-        "failed": "E-mail não enviado"
-      }
+        "failed": "E-mail não enviado",
+        "partialHint": "O e-mail da última execução agendada chegou apenas a alguns destinatários.",
+        "failedHint": "O e-mail da última execução agendada não foi enviado."
+      },
+      "nextZoneUnknown": "A próxima execução não é mostrada: o fuso horário dela não está disponível para você.",
+      "shownOfTotal": "Mostrando {{shown}} de {{total}}.",
+      "loadMore": "Carregar mais",
+      "filterOnShown": "O filtro procura apenas nos relatórios mostrados.",
+      "runsAllOrganizations": "Execuções de todas as organizações, não apenas da selecionada no topo."
     },
     "reportBuilder": {
       "actions": {
