@@ -324,7 +324,7 @@ func TestHeartbeatRequestCarriesSessionHeader(t *testing.T) {
 
 	// Nor has an agent without a store.
 	h := newDeliveryHeartbeat(t, url, filepath.Join(t.TempDir(), "outbox"), nil)
-	h.SetWebSocketClient(p.wsClient)
+	h.wsClient = p.wsClient
 	if header, _ := beat(h); header != "" {
 		t.Fatalf("header %q without a store", header)
 	}

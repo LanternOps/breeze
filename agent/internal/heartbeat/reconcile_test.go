@@ -96,6 +96,28 @@ func TestNoHelloWithoutAStoreThatCanVouch(t *testing.T) {
 	}
 }
 
+// The store can take a new session in the moment between the welcome's check and
+// the hello. The server would drop such a hello: the reconnect brings the right one.
+func TestNoHelloUnderAnotherSessionThanTheUpgrade(t *testing.T) {
+	api := newSessionLog(t, false)
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	ws := newDeliveryClient(p.Heartbeat, api.URL)
+	first := true
+	ws.OnReconcileOffered = func(conn *websocket.ReconcileConn) { // on the read pump
+		if first {
+			first = false
+			p.commandJournal.store.call(func() { _ = p.store.Renew() })
+		}
+		p.sayHello(conn)
+	}
+	go ws.Start()
+	t.Cleanup(ws.Stop)
+	hello := api.awaitHello(t, 1)
+	if len(api.framesOf(t, 0, websocket.ReconcileHelloType)) != 0 || hello.SessionID != api.seen()[1] {
+		t.Fatalf("hello %+v; sessions of the upgrades: %v", hello, api.seen())
+	}
+}
+
 func TestHelloDegradedWhileStoreCannotWrite(t *testing.T) {
 	api := newFakeAPI(t, false, restStatus(403, `{}`))
 	api.capabilities = []string{websocket.CommandReconcileCapability}
@@ -463,7 +485,7 @@ func TestRedeliveryForThisRequestRunsOnce(t *testing.T) {
 // the connect, nor while the server has yet to answer for it.
 func TestOwedResultsAreSentOnceAndPaced(t *testing.T) {
 	root := t.TempDir()
-	early := newIDs(3)
+	early := newIDs(25)
 	seed := startIntakeProcess(t, "", root, nil)
 	for _, id := range early {
 		seed.deliver(websocket.Command{ID: id, Type: deliveryTestType})
@@ -496,6 +518,11 @@ func TestOwedResultsAreSentOnceAndPaced(t *testing.T) {
 			t.Fatalf("%s was sent twice", frame.CommandID)
 		}
 		seen[frame.CommandID] = api.wsAt[i]
+	}
+	for _, id := range late {
+		if seen[id].Before(seen[early[len(early)-1]]) {
+			t.Fatal("the results owed go out beside the replay of the connect, at twice the pace")
+		}
 	}
 	if took := seen[late[4]].Sub(seen[late[0]]); took < 4*replayInterval*8/10 {
 		t.Fatalf("five results in %v, want one in %v", took, replayInterval)
