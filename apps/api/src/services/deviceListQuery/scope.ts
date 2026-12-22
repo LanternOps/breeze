@@ -39,13 +39,15 @@ export function deviceListScopeConditions(
   auth: DeviceListAuth,
   permissions: DeviceListPermissions,
   query: ScopeQuery,
+  /** `devices`, or an alias of it (the guest count of a VM host, `rows.ts`), so both follow one rule. */
+  table: Record<'isEphemeral' | 'orgId' | 'siteId' | 'status', PgColumn> = devices,
 ): SQL[] {
   const conditions: SQL[] = [
-    eq(devices.isEphemeral, false),
-    notParkedDeviceCondition(),
-    ...orgAndSiteConditions(auth, permissions, query, { orgId: devices.orgId, siteId: devices.siteId }),
+    eq(table.isEphemeral, false),
+    notParkedDeviceCondition(table.orgId),
+    ...orgAndSiteConditions(auth, permissions, query, { orgId: table.orgId, siteId: table.siteId }),
   ];
-  if (query.includeDecommissioned !== true) conditions.push(ne(devices.status, 'decommissioned'));
+  if (query.includeDecommissioned !== true) conditions.push(ne(table.status, 'decommissioned'));
   return conditions;
 }
 

@@ -220,7 +220,10 @@
       "noActions": "No actions defined. Click \"Add Action\" to create one."
     },
     "partnerTargetBlocked": "This partner-wide automation targets specific devices or an organization's device groups, which is not supported. Remove them, or change the target to All Devices, the partner's device groups or an Advanced Filter, before saving.",
-    "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving."
+    "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving.",
+    "channels": {
+      "loadFailed": "The notification channels could not be loaded."
+    }
   },
   "automationList": {
     "elevated": "Elevated",
@@ -716,7 +719,10 @@
       "selectedOutside_one": "{{count}} selected device is outside the filters. It stays selected, and the script will run on it.",
       "selectedOutside_other": "{{count}} selected devices are outside the filters. They stay selected, and the script will run on them.",
       "listChanged": "The matching devices changed while they were loading. Try again.",
-      "tooLarge": "This filter has too many conditions or nested groups to apply here. Remove some of them."
+      "tooLarge": "This filter has too many conditions or nested groups to apply here. Remove some of them.",
+      "removedOutside_one": "{{count}} selected device outside the filters was removed from the selection.",
+      "removedOutside_other": "{{count}} selected devices outside the filters were removed from the selection.",
+      "tooManyConditions": "Advanced Filters can hold at most {{left}} conditions here. A filter has at most {{max}}, and the search, the status and the operating system use the others. Remove some conditions."
     },
     "matchCount": "{{count}} match",
     "empty": {
@@ -816,7 +822,8 @@
         "partnerGroupNeedsAllOrgs": "Running a script on a partner-wide device group requires access to all of the partner's organizations.",
         "partnerGroupNotForThisRun": "Partner-wide device groups cannot be used for this run."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} devices are selected, above the limit of {{max}} per run. Deselect devices or split the run."
   },
   "secretParameters": {
     "requiresSystemContext": "This script uses secret variables, which are only delivered to system-context runs with no session target. Devices will fail with \"not executed\" under Run as user, or when a specific session is targeted."
