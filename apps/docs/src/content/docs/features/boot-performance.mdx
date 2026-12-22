@@ -264,8 +264,9 @@ A read-only tool that analyzes boot performance history and startup items for a 
 | `deviceId` | string (UUID) | The device to analyze. Required. |
 | `bootsBack` | number | Number of recent boots to analyze (default: 10, max: 30). |
 | `triggerCollection` | boolean | If `true` and device is online, collect fresh boot data before analysis. |
+| `includePaths` | boolean | If `true`, include each item's program path. |
 
-The AI receives boot history, summary statistics, and the full startup item list with impact scores. It can identify trends, flag regressions, and recommend specific items to disable.
+The AI receives boot history, summary statistics, and the ten startup items with the highest impact. Each item has a name, a type and a key the AI uses to refer to it. The AI tools, the audit log details they read and the `boot_performance` dataset export show an item's program without its command arguments, or no path when the program is not certain. A cron job goes by the name of its program. The device page shows the full command. It can identify trends, flag regressions, and recommend specific items to disable.
 
 ### manage_startup_items (Tier 3)
 
@@ -274,11 +275,11 @@ A mutating tool that disables or enables startup items. Requires human approval 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `deviceId` | string (UUID) | The device to manage. Required. |
-| `itemName` | string | The exact name of the startup item. Required. |
+| `itemName` | string | The name of the startup item as the AI was shown it. Required. |
 | `action` | enum | `disable` or `enable`. Required. |
-| `itemId` | string | Computed identity key for precise matching. |
-| `itemType` | string | Startup item type for disambiguation. |
-| `itemPath` | string | Executable path for disambiguation. |
+| `itemId` | string | The key `analyze_boot_performance` gave the item. It is checked against the name, type and path given, because those are what the approval shows. |
+| `itemType` | string | Startup item type. Needed when two items share a name. |
+| `itemPath` | string | Program path. Needed when two items share a name and type. Leave it empty, and give `itemId`, for an item shown without a path. The AI cannot tell apart items that differ only in their arguments, so change those on the device itself. |
 | `reason` | string | Explanation for the change. |
 
 ### get_user_experience_metrics (Tier 1)

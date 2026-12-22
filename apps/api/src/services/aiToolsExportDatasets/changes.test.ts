@@ -25,7 +25,7 @@ vi.mock('../aiToolsExportShared', async (importOriginal) => {
   };
 });
 
-import { changeLogAdapter, USER_ACCOUNT_CHANGES_NOTE } from './changes';
+import { changeLogAdapter, SHORTENED_COMMANDS_NOTE, USER_ACCOUNT_CHANGES_NOTE } from './changes';
 import { EXPORT_DATASET_REQUIREMENTS } from '../aiToolsExportPermissions';
 import { TOOL_PERMISSIONS } from '../aiGuardrails';
 
@@ -219,6 +219,30 @@ describe('change_log', () => {
     expect(row!.subject).toBe('C:\\Users\\[REDACTED]\\AppData\\Roaming\\run.exe');
     expect(row!.afterValue).not.toMatch(/jdoe|sig=S|fs01/);
     expect(row!.details).not.toMatch(/u:p|token=t/);
+  });
+
+  it('a scheduled task or startup item shows its program', async () => {
+    const [task, start] = await allRows(changeLogAdapter, [
+      changeRow(1, { changeType: 'scheduled_task', subject: 'Sync', beforeValue: null, afterValue: { path: '\\\\', command: 'C:\\App\\sync.exe --mode example' } }),
+      changeRow(2, { changeType: 'startup', subject: 'Updater', beforeValue: { type: 'run_key', path: 'C:\\App\\up.exe --mode example' }, afterValue: null }),
+    ]);
+    expect(JSON.stringify([task, start])).not.toContain('example');
+    expect(task!.afterValue).toContain('sync.exe');
+    expect(start!.beforeValue).toContain('up.exe');
+  });
+
+  it('notes that commands are shortened, once, and only when one was', async () => {
+    const r = req({ timeRange: { start: '2026-11-01T00:00:00Z', end: '2026-11-13T00:00:00Z' } }, { exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: ['user_account_changes'] } });
+    await allRows(changeLogAdapter, [changeRow(1)], r);
+    expect(r.notes).toEqual([]);
+    const task = { changeType: 'scheduled_task', subject: 'Sync', beforeValue: null, afterValue: { path: '\\\\', command: 'C:\\App\\sync.exe x' } };
+    await allRows(changeLogAdapter, [changeRow(1, task), changeRow(2, task)], r);
+    expect(r.notes).toEqual([SHORTENED_COMMANDS_NOTE]);
+    // A changed command that is not shown at all needs the note too.
+    const changed = { ...r, notes: [] };
+    const value = (command: string) => ({ path: '\\\\', command: `C:\\Some Vendor\\a.exe ${command}` });
+    await allRows(changeLogAdapter, [changeRow(1, { ...task, beforeValue: value('x'), afterValue: value('y') })], changed);
+    expect(changed.notes).toEqual([SHORTENED_COMMANDS_NOTE]);
   });
 
   it('a jsonb value over 2000 characters is cut, after redaction', async () => {
