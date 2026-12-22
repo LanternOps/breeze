@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED, getPagination, asRecord, asString } from './helpers';
 import { deviceIdParamSchema, serviceNameParamSchema, paginationQuerySchema } from './schemas';
 import {
@@ -214,11 +214,11 @@ servicesRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.START_SERVICE, {
+    const result = await executeWrite(deviceId, CommandTypes.START_SERVICE, {
       name
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -262,11 +262,11 @@ servicesRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.STOP_SERVICE, {
+    const result = await executeWrite(deviceId, CommandTypes.STOP_SERVICE, {
       name
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -310,11 +310,11 @@ servicesRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.RESTART_SERVICE, {
+    const result = await executeWrite(deviceId, CommandTypes.RESTART_SERVICE, {
       name
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,

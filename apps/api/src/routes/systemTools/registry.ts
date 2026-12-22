@@ -2,8 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, requireDevicesExecute, SITE_ACCESS_DENIED, asRecord, asString, asNumber } from './helpers';
 import { isDeniedRegistryTarget } from './sensitiveTargets';
 import {
@@ -288,7 +288,7 @@ registryRoutes.put(
     if (commandData === null) {
       return c.json({ error: `The data is not a valid ${type} value`, code: 'invalid_registry_data' }, 400);
     }
-    const auditWrite = (outcome: { result: 'success' | 'failure'; errorMessage?: string }) => createAuditLog({
+    const auditWrite = (outcome: { result: 'success' | 'failure'; errorMessage?: string }) => auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -342,7 +342,7 @@ registryRoutes.put(
       }
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.REGISTRY_SET, {
+    const result = await executeWrite(deviceId, CommandTypes.REGISTRY_SET, {
       hive,
       path,
       name: normalizedName,
@@ -406,7 +406,7 @@ registryRoutes.delete(
     const { expected } = body.data;
 
     const normalizedName = normalizeRegistryValueName(name);
-    const auditDelete = (outcome: { result: 'success' | 'failure'; errorMessage?: string }) => createAuditLog({
+    const auditDelete = (outcome: { result: 'success' | 'failure'; errorMessage?: string }) => auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -446,7 +446,7 @@ registryRoutes.delete(
       }
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.REGISTRY_DELETE, {
+    const result = await executeWrite(deviceId, CommandTypes.REGISTRY_DELETE, {
       hive,
       path,
       name: normalizedName
@@ -500,14 +500,14 @@ registryRoutes.post(
       return c.json({ error: 'Access to this registry path is not permitted', code: 'sensitive_path_denied' }, 403);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.REGISTRY_KEY_CREATE, {
+    const result = await executeWrite(deviceId, CommandTypes.REGISTRY_KEY_CREATE, {
       hive,
       path: normalizedPath
     }, { userId: auth.user?.id, timeoutMs: 30000 });
     // Only a newer agent says it; without the word the key counts as created.
     const existed = !isCommandFailure(result) && parseAgentRecord(result.stdout)?.existed === true ? true : undefined;
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -571,12 +571,12 @@ registryRoutes.delete(
       return c.json({ error: 'Access to this registry path is not permitted', code: 'sensitive_path_denied' }, 403);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.REGISTRY_KEY_DELETE, {
+    const result = await executeWrite(deviceId, CommandTypes.REGISTRY_KEY_DELETE, {
       hive,
       path: normalizedPath
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,

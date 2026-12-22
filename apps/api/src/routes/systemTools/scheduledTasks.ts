@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED, getPagination, asRecord, asString, asOptionalNumber } from './helpers';
 import {
   deviceIdParamSchema,
@@ -328,11 +328,11 @@ scheduledTasksRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.TASK_RUN, {
+    const result = await executeWrite(deviceId, CommandTypes.TASK_RUN, {
       path
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -376,11 +376,11 @@ scheduledTasksRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.TASK_ENABLE, {
+    const result = await executeWrite(deviceId, CommandTypes.TASK_ENABLE, {
       path
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -424,11 +424,11 @@ scheduledTasksRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.TASK_DISABLE, {
+    const result = await executeWrite(deviceId, CommandTypes.TASK_DISABLE, {
       path
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,

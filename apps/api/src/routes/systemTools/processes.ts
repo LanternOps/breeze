@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED, getPagination } from './helpers';
 import { deviceIdParamSchema, pidParamSchema, paginationQuerySchema } from './schemas';
 import {
@@ -136,12 +136,12 @@ processesRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.KILL_PROCESS, {
+    const result = await executeWrite(deviceId, CommandTypes.KILL_PROCESS, {
       pid,
       force
     }, { userId: auth.user?.id, timeoutMs: 15000 });
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,

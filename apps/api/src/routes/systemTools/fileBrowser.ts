@@ -3,13 +3,13 @@ import { basename } from 'node:path';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
-import { executeCommand, CommandTypes, type CommandResult } from '../../services/commandQueue';
+import { executeCommand, CommandTypes } from '../../services/commandQueue';
 import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { auditSensitiveRead } from '../../services/sensitiveReadAudit';
 import { getDeviceWithOrgAndSiteCheck, requireDevicesExecute, SITE_ACCESS_DENIED } from './helpers';
 import { targetRefusal } from './devicePaths';
-import { captureException } from '../../services/sentry';
+import { executeWrite } from './deviceWrite';
 import { isAgentConfigPath } from './sensitiveTargets';
 import {
   isCommandFailure,
@@ -30,21 +30,6 @@ function skippedLinksOf(stdout: string | undefined): number | undefined {
     return Number.isInteger(skippedLinks) && skippedLinks > 0 ? skippedLinks : undefined;
   } catch {
     return undefined; // The copy was done all the same.
-  }
-}
-
-/**
- * Runs a command that changes something on the device. An exception does not say
- * whether the command was written before it, so it becomes an outcome that is
- * not known (`classifyCommandFailure`), never a plain failure.
- */
-async function executeWrite(...args: Parameters<typeof executeCommand>): Promise<CommandResult> {
-  try {
-    return await executeCommand(...args);
-  } catch (err) {
-    console.error(`[fileBrowser] ${args[1]} for device ${args[0]} ended without an answer:`, err instanceof Error ? err.message : err);
-    captureException(err);
-    return { status: 'failed', error: 'The answer of the device was lost', provenance: 'server_outcome' };
   }
 }
 

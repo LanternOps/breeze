@@ -357,6 +357,15 @@ describe('an action whose command was written but not answered', () => {
     expect(classifyCommandFailure({ ...unreachable, provenance }, { mutating: true }).message).toBe(DEVICE_UNREACHABLE_ERROR);
   });
 
+  it('is unverified when the device said that it was done and the server could not record it', () => {
+    const parked: CommandResult = { status: 'failed', error: 'The agent reported a result, but the server could not record it. Run the command again.', agentStatus: 'completed', provenance: 'agent_result' };
+    const failure = classifyCommandFailure(parked, { mutating: true });
+    expect(failure.unverified).toBe(true);
+    expect(failure.message).not.toMatch(/Run the command/);
+    expect(classifyCommandFailure({ ...parked, agentStatus: 'failed' }, { mutating: true }).unverified).toBeUndefined();
+    expect(classifyCommandFailure(parked).unverified).toBeUndefined();
+  });
+
   it('stays a failure for a read, which changes nothing', () => {
     expect(classifyCommandFailure(unreachable)).toEqual({
       kind: ERROR_CODES.DEVICE_UNREACHABLE, code: ERROR_CODES.DEVICE_UNREACHABLE, message: DEVICE_UNREACHABLE_ERROR, status: 503,

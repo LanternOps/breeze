@@ -243,7 +243,9 @@ function matchesAny(patterns: readonly RegExp[], raw: string): boolean {
  *   written (`provenance: 'server_outcome'`). When the push does not reach the
  *   device, the row waits again and the next heartbeat can still deliver it.
  *
- * Without that provenance nothing was written, or the agent answered: a plain
+ * - an answer of the agent that it was done, which the server could not record.
+ *
+ * Otherwise nothing was written, or the agent said that it failed: a plain
  * failure.
  */
 export function classifyCommandFailure(
@@ -290,6 +292,16 @@ export function classifyCommandFailure(
       status: 503,
       code: ERROR_CODES.AGENT_TIMEOUT,
       ...(opts.mutating ? { unverified: true as const } : {}),
+    };
+  }
+
+  if (opts.mutating === true && result.agentStatus === 'completed') {
+    return {
+      kind: ERROR_CODES.AGENT_EXECUTION_FAILED,
+      message: 'The device reported that it did this, but its answer could not be recorded — check before trying again.',
+      status: 503,
+      code: ERROR_CODES.AGENT_EXECUTION_FAILED,
+      unverified: true,
     };
   }
 

@@ -1867,6 +1867,46 @@ describe('system tools routes', () => {
     expect((vi.mocked(createAuditLog).mock.calls[0]![0].details as Record<string, unknown>).skippedLinks).toBe(skippedLinks);
   });
 
+  describe('a process, service, task or registry action whose answer is lost', () => {
+    const key = 'hive=HKEY_LOCAL_MACHINE&path=SOFTWARE';
+    const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const taskUrl = `/tasks/${encodeURIComponent('\\Backup')}`;
+    const ACTIONS: Array<[string, string, RequestInit]> = [
+      ['kill process', '/processes/7/kill', { method: 'POST' }],
+      ['start service', '/services/web/start', { method: 'POST' }],
+      ['stop service', '/services/web/stop', { method: 'POST' }],
+      ['restart service', '/services/web/restart', { method: 'POST' }],
+      ['run task', `${taskUrl}/run`, { method: 'POST' }],
+      ['enable task', `${taskUrl}/enable`, { method: 'POST' }],
+      ['disable task', `${taskUrl}/disable`, { method: 'POST' }],
+      ['set value', '/registry/value', json('PUT', { hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE', name: 'V', type: 'REG_SZ', data: 'a' })],
+      ['delete value', `/registry/value?${key}&name=V`, { method: 'DELETE' }],
+      ['create key', '/registry/key', json('POST', { hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\B' })],
+      ['delete key', `/registry/key?${key}\\B`, { method: 'DELETE' }],
+    ];
+    const act = (url: string, init: RequestInit) => {
+      mockDeviceSelect();
+      return app.request(`/system-tools/devices/${deviceId}${url}`, init);
+    };
+
+    it.each(ACTIONS)('%s: an exception after it was sent is unverified', async (_label, url, init) => {
+      mockExecuteCommand.mockRejectedValue(new Error('internal detail'));
+      const res = await act(url, init);
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body).toMatchObject({ unverified: true, code: 'AGENT_EXECUTION_FAILED' });
+      expect(JSON.stringify(body)).not.toContain('internal detail');
+    });
+
+    it.each(ACTIONS)('%s: what was done is told although the audit entry failed', async (_label, url, init) => {
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: '{}' });
+      vi.mocked(createAuditLog).mockRejectedValueOnce(new Error('audit down'));
+      const res = await act(url, init);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true });
+    });
+  });
+
   // The command may be on its way when something fails here.
   describe('a file action whose answer is lost', () => {
     const post = (path: string, body: unknown) => {
@@ -2038,14 +2078,14 @@ describe('system tools routes', () => {
         const src = readFileSync(join(__dirname, 'systemTools', `${name}.ts`), 'utf8');
 
         // Pair each dispatch with the text that FOLLOWS it, up to the next
-        // dispatch. Counting `executeCommand`s and `isCommandFailure`s
+        // dispatch. Counting `executeCommand`s, `executeWrite`s and `isCommandFailure`s
         // separately and comparing the totals would let one route grow a
         // second gate while another loses its only one — the totals still
         // balance and #4025 walks back in. Matching on a bare
         // `isCommandFailure(` reference rather than a full `if (…) {` also
         // keeps this from red-flagging the `!isCommandFailure(result)` idiom
         // fileBrowser.ts uses, which is equally correct.
-        const segments = src.split(/await executeCommand\(/).slice(1);
+        const segments = src.split(/await execute(?:Command|Write)\(/).slice(1);
         dispatchTotal += segments.length;
 
         segments.forEach((segment, index) => {
