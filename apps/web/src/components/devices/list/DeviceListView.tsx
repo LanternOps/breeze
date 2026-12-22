@@ -890,7 +890,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     }
   };
 
-  // Rows folded out of view (collapsed guests, folded profiles) are still the page's (#14316).
+  // Rows folded out of view (collapsed guests, folded profiles) are in "This page" exports and "all matching" (#14316).
   const foldedNote = (count: number): string => t('deviceListV2.foldedOutOfView', { count, formatted: formatNumber(count) });
 
   const exportItems = (api: ListToolbarApi): ActionMenuItem[] => {
@@ -1078,8 +1078,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       // Enter on a row opens the device, as clicking its name does (#13863), on every class (#14531).
       openRowOnEnter
       arrangeRows={linkGroups.arrangeRows}
-      // The fold is drawn here, so "all matching" (the server's) includes folded rows: "select page" does too.
-      hiddenSelectionNote={foldedNote}
+      // The fold is drawn here, so "all matching" (the server's) includes folded rows; "select page" does not.
+      hiddenMatchingNote={foldedNote}
       renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />

@@ -109,7 +109,7 @@ export interface BulkBarProps<Row, Q> {
   unavailable?: string | null;
   /** Shown beside the count when `actions` is empty: why the bar offers nothing. */
   emptyHint?: string;
-  /** Shown beside the count: what the selection holds that the list does not draw (#14316). */
+  /** Shown beside the count: what an "all matching" selection includes that the list does not draw (#14316). */
   note?: string;
   /** Actions shown as buttons; the rest go to the overflow menu. */
   inlineCount?: number;

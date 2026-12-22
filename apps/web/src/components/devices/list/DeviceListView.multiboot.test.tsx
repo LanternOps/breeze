@@ -214,7 +214,7 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     expect(drawn()).toEqual(['mb-1', 'pc-4']);
   });
 
-  it('folding keeps a ticked profile selected and the bar says it is out of view; "select page" covers folded profiles, shift ranges skip them (#14316)', async () => {
+  it('folding unticks the folded profiles, and "select page" and shift ranges skip them', async () => {
     await show([profile(3, 'online'), profile(6, 'offline'), plain(4), plain(5)]);
     fireEvent.click(within(lineOf(3)).getByTestId(`${LIST}-multiboot-expand-${uuid(3)}`));
     fireEvent.click(tickOf(6));
@@ -223,29 +223,27 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
 
     fireEvent.click(toggleOf(3));
     expect(drawn()).toEqual(['mb-3', 'pc-4', 'pc-5']);
-    expect(bulkCount()).toHaveTextContent('2 selected');
-    expect(screen.getByTestId(`${LIST}-bulk-note`)).toHaveTextContent('Includes 1 device folded out of view on this page');
+    expect(bulkCount()).toHaveTextContent('1 selected');
 
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
-    expect(bulkCount()).toHaveTextContent('4 selected');
+    expect(bulkCount()).toHaveTextContent('3 selected');
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
-    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
     fireEvent.click(tickOf(3));
     fireEvent.click(tickOf(5), { shiftKey: true });
     expect(bulkCount()).toHaveTextContent('3 selected');
-    expect(screen.queryByTestId(`${LIST}-bulk-note`)).toBeNull();
 
     fireEvent.click(toggleOf(3));
     expect(tickOf(6)).not.toBeChecked();
   });
 
-  it('"select page" ticks the folded profiles as it ticks them unfolded (#14316)', async () => {
+  it('expanded profiles are drawn rows again: "select page" ticks them', async () => {
     await show([profile(3, 'online'), profile(6, 'offline'), plain(4)]);
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
-    expect(bulkCount()).toHaveTextContent('3 selected');
+    expect(bulkCount()).toHaveTextContent('2 selected');
     fireEvent.click(toggleOf(3));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    expect(bulkCount()).toHaveTextContent('3 selected');
     expect(tickOf(6)).toBeChecked();
-    expect(screen.queryByTestId(`${LIST}-bulk-note`)).toBeNull();
   });
 
   it('arrow keys skip the folded profiles', async () => {

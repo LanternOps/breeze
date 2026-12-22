@@ -5,9 +5,11 @@
  * - a multi-boot pair is marked "all boot profiles offline" only when every
  *   profile of the machine is offline, read from the link group itself;
  * - a guest whose VM host is not in the result names its host;
- * - "select page" and "all matching" both cover the rows folded out of view
- *   (the fold is drawn in the browser, so the server's "all matching" cannot
- *   leave them out), and the bulk bar says how many of them are selected;
+ * - "select page" covers only the rows drawn, and a ticked row that is folded
+ *   away leaves the selection;
+ * - "all matching" is the server's set and includes the folded rows (the fold
+ *   is drawn in the browser): the offer and the bulk bar say how many of them
+ *   are on the page;
  * - Export "This page" says how many of its rows are folded out of view.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -190,42 +192,124 @@ describe('DeviceListView: a guest whose VM host is not in the result (#14316)', 
   });
 });
 
-describe('DeviceListView: rows folded out of view are part of the selection (#14316)', () => {
-  it('"select page" covers the folded profiles and the bar says so; with the whole result on the page there is no "all matching"', async () => {
-    const reboot = vi.fn();
-    serve([profile(3, 'online'), profile(6, 'offline'), plain(4)]);
-    renderView({ handlers: { reboot } });
+describe('DeviceListView: a page selection covers only the rows drawn (#14316)', () => {
+  const FOLDED_1 = 'Includes 1 device folded out of view on this page';
+  const FOLDED_2 = 'Includes 2 devices folded out of view on this page';
+  const tick = (n: number) => fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(n)}`));
+  const toggleHost = (n: number) => fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(n)}`));
+  const matchingNote = () => screen.queryByTestId(`${LIST}-matching-note`);
+  const idsGiven = (handler: ReturnType<typeof vi.fn>) => handler.mock.calls[0]![0].map((r: DeviceSummary) => r.id).sort();
+
+  /** A page with one folded profile (mb-6) and, once hv-10 is collapsed, two folded guests. */
+  const foldedPage = () => [profile(3, 'online'), profile(6, 'offline'), plain(4), host(10), guest(11), guest(12)];
+
+  it.each(['reboot', 'run-script'] as const)('"select page" hands %s exactly the drawn rows the bar counts', async (id) => {
+    const handler = vi.fn();
+    serve(foldedPage());
+    renderView({ handlers: { [id]: handler } });
     await shown();
+    toggleHost(10);
     selectPage();
     expect(bulkCount()).toHaveTextContent('3 selected');
-    expect(bulkNote()).toHaveTextContent('Includes 1 device folded out of view on this page');
-    expect(screen.queryByTestId(`${LIST}-select-all-matching`)).toBeNull();
+    expect(bulkNote()).toBeNull();
+    expect(screen.getByTestId(`${LIST}-table-select-page`)).toBeChecked();
 
-    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-reboot`));
-    await waitFor(() => expect(reboot).toHaveBeenCalledTimes(1));
-    expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id).sort()).toEqual([uuid(3), uuid(4), uuid(6)].sort());
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-${id}`));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    expect(idsGiven(handler)).toEqual([uuid(3), uuid(4), uuid(10)].sort());
   });
 
-  it('"all matching" counts what it targets, and the bar says the page\'s folded rows are in it', async () => {
+  it.each(['reboot', 'run-script'] as const)('collapsing a host unticks its guests at once, and %s does not get them', async (id) => {
+    const handler = vi.fn();
+    serve([host(3), guest(2), guest(5), plain(4)]);
+    renderView({ handlers: { [id]: handler } });
+    await shown();
+    selectPage();
+    expect(bulkCount()).toHaveTextContent('4 selected');
+    toggleHost(3);
+    expect(bulkCount()).toHaveTextContent('2 selected');
+    expect(bulkNote()).toBeNull();
+
+    fireEvent.click(screen.getByTestId(`${LIST}-bulk-action-${id}`));
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    expect(idsGiven(handler)).toEqual([uuid(3), uuid(4)].sort());
+  });
+
+  it('collapsing a host whose guest is the only ticked row leaves nothing selected', async () => {
+    serve([host(3), guest(2), plain(4)]);
+    renderView();
+    await shown();
+    tick(2);
+    expect(bulkCount()).toHaveTextContent('1 selected');
+    toggleHost(3);
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    toggleHost(3);
+    expect(screen.getByTestId(`${LIST}-table-select-agent:${uuid(2)}`)).not.toBeChecked();
+  });
+
+  it('the "all matching" offer, and the bar once chosen, say how many of its rows are folded on this page', async () => {
     serve([profile(3, 'online'), profile(6, 'offline'), plain(4)], { total: 60 });
     renderView();
     await shown();
     selectPage();
-    expect(screen.getByTestId(`${LIST}-page-selected`)).toHaveTextContent('All 3 on this page are selected.');
+    expect(screen.getByTestId(`${LIST}-page-selected`)).toHaveTextContent('All 2 on this page are selected.');
+    expect(screen.getByTestId(`${LIST}-select-all-matching`)).toHaveTextContent('Select all 60 matching');
+    expect(matchingNote()).toHaveTextContent(FOLDED_1);
+    expect(bulkNote()).toBeNull();
+
     fireEvent.click(screen.getByTestId(`${LIST}-select-all-matching`));
     expect(bulkCount()).toHaveTextContent('All 60 matching selected');
-    expect(bulkNote()).toHaveTextContent('Includes 1 device folded out of view on this page');
+    expect(bulkNote()).toHaveTextContent(FOLDED_1);
   });
 
-  it('collapsing a host keeps its ticked guests selected, and the bar says they are out of view', async () => {
+  it('with the whole result on the page, folded rows are still offered as "all matching", not taken by the page', async () => {
     serve([host(3), guest(2), guest(5), plain(4)]);
     renderView();
     await shown();
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-agent:${uuid(2)}`));
+    toggleHost(3);
+    selectPage();
+    expect(bulkCount()).toHaveTextContent('2 selected');
+    expect(screen.getByTestId(`${LIST}-select-all-matching`)).toHaveTextContent('Select all 4 matching');
+    expect(matchingNote()).toHaveTextContent(FOLDED_2);
+  });
+
+  it('"all matching" keeps the rows a collapse folds away; a row unticked before is not counted as included', async () => {
+    serve([host(3), guest(2), guest(5), plain(4)], { total: 60 });
+    renderView();
+    await shown();
+    selectPage();
+    expect(matchingNote()).toBeNull();
+    fireEvent.click(screen.getByTestId(`${LIST}-select-all-matching`));
     expect(bulkNote()).toBeNull();
-    fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`));
-    expect(bulkCount()).toHaveTextContent('1 selected');
-    expect(bulkNote()).toHaveTextContent('Includes 1 device folded out of view on this page');
+    tick(2);
+    toggleHost(3);
+    expect(bulkCount()).toHaveTextContent('All 59 matching selected');
+    expect(bulkNote()).toHaveTextContent(FOLDED_1);
+  });
+
+  it('"all matching" sends the query with no exclusion for a folded row, and the page gets every device the server resolved', async () => {
+    const onMatchingTargets = vi.fn();
+    const eligibleIds = [uuid(3), uuid(6), uuid(4)];
+    const targets: Array<{ countOnly?: boolean; excluded?: string[] }> = [];
+    serveDeviceList(fetchMock, () => ({ rows: [profile(3, 'online'), profile(6, 'offline'), plain(4)], total: 3 }), (url, body) => {
+      if (url !== '/devices/query/targets') return undefined;
+      targets.push(body as (typeof targets)[number]);
+      return (body as { countOnly?: boolean }).countOnly
+        ? json({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } } })
+        : json({ eligibleIds, eligibleCount: 3, maxTargets: 500, overCap: false, blockReason: null, skipped: {}, deviceReportedFields: [] });
+    });
+    renderView({ onMatchingTargets });
+    await shown();
+    selectPage();
+    fireEvent.click(screen.getByTestId(`${LIST}-select-all-matching`));
+    expect(bulkCount()).toHaveTextContent('All 3 matching selected');
+    const reboot = screen.getByTestId(`${LIST}-bulk-action-reboot`);
+    await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(reboot);
+    fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    expect(targets.find((b) => !b.countOnly)!.excluded ?? []).toEqual([]);
+    expect(onMatchingTargets.mock.calls[0]![1].deviceIds).toEqual(eligibleIds);
   });
 });
 
