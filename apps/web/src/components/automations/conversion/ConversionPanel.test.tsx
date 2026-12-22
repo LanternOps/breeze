@@ -243,6 +243,18 @@ describe('JobsMigrationBanner', () => {
     expect(toast.showToast).toHaveBeenCalledWith({ type: 'error', message: expect.stringMatching(/3 jobs failed/) });
   });
 
+  it('jobs left out because the partner stayed busy are named on the page', async () => {
+    toast.showToast.mockReset();
+    api.createConversionsBulk.mockResolvedValue({ created: 1, skipped: {}, failed: { busy: 3 }, notAttempted: 7 });
+    const onConverted = vi.fn();
+    render(<JobsMigrationBanner canWrite orgId="o-1" onConverted={onConverted} />);
+    fireEvent.click(screen.getByTestId('jobs-migration-convert-all'));
+    expect((await screen.findByTestId('jobs-migration-not-attempted')).textContent).toMatch(/7 jobs were not attempted/);
+    expect(screen.getByTestId('jobs-migration-failed').textContent).toMatch(/3 jobs failed/);
+    expect(toast.showToast).toHaveBeenCalledTimes(1);
+    expect(onConverted).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['a network failure toasts once and re-enables the button', new Error('net'), 1, 1],
     ['an ActionError (already toasted by runAction) is not toasted again', new ActionError('x', 500), 0, 1],

@@ -812,6 +812,8 @@
       "bulkSummary": "Avviate {{created}}, saltate {{skipped}}.",
       "bulkFailedJobs_one": "{{count}} attività non riuscita. Riprova.",
       "bulkFailedJobs_other": "{{count}} attività non riuscite. Riprova.",
+      "bulkNotAttempted_one": "{{count}} attività non è stata tentata perché i dati sono in uso. Riprova più tardi.",
+      "bulkNotAttempted_other": "{{count}} attività non sono state tentate perché i dati sono in uso. Riprova più tardi.",
       "newJobOpensFlows": "Nuovo flusso"
     }
   },

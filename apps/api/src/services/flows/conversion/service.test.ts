@@ -258,7 +258,7 @@ describe('createConversionsForOwner', () => {
       [c], [{ id: CONV }],                        // c: a live generation exists
     );
     const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
-    expect(r).toEqual({ ok: true, created: 1, skipped: { managed_row: 1, conversion_exists: 1 }, failed: {} });
+    expect(r).toEqual({ ok: true, created: 1, skipped: { managed_row: 1, conversion_exists: 1 }, failed: {}, notAttempted: 0 });
     // One caller-scoped transaction for the listing and one per Job, never one for the whole list (#12444).
     expect(dbh.contexts).toEqual(['organization', 'organization', 'organization', 'organization']);
   });
@@ -277,7 +277,7 @@ describe('createConversionsForOwner', () => {
       ...converts(d),
     );
     const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
-    expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1, busy: 1 } });
+    expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1, busy: 1 }, notAttempted: 0 });
     expect(JSON.stringify(r)).not.toContain('secret_table');
     expect(captureException).toHaveBeenCalledTimes(2);
     // Each conversion's audit waits for its own commit.
@@ -288,6 +288,22 @@ describe('createConversionsForOwner', () => {
         { org_id: ORG, automation_id: j.id, flow_site: 'conversion.bulk' }, { fingerprint: ['flow', 'conversion.bulk'] },
       );
     }
+  });
+
+  it('a Job cancelled by the statement limit is busy, and the list stops when the partner stays busy', async () => {
+    savedDraft();
+    const jobs = Array.from({ length: 6 }, (_, n) => row({ id: `1515151${n}-1515-4151-8151-151515151515` }));
+    const [first] = jobs;
+    const failure = (code: string) => Object.assign(new Error('canceling statement'), { code });
+    dbh.results.push(
+      jobs,
+      [first], [], [first], [], [ledgerRow({ automationId: first!.id })],
+      failure('57014'), failure('55P03'), failure('57014'), // three busy Jobs; the last two are never read
+    );
+    const r = await createConversionsForOwner(orgAuth(), { ownerScope: 'organization' });
+    expect(r).toEqual({ ok: true, created: 1, skipped: {}, failed: { busy: 3 }, notAttempted: 2 });
+    // The listing and four Jobs.
+    expect(dbh.contexts).toHaveLength(5);
   });
 
   it('a partner-wide bulk needs the partner-wide capability', async () => {

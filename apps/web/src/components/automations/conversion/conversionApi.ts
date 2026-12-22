@@ -177,6 +177,8 @@ export interface BulkConversionResult {
   skipped: Record<string, number>;
   /** Jobs that failed unexpectedly, by reason; the others are converted. */
   failed: Record<string, number>;
+  /** Jobs left out because the server stopped early on a busy partner. */
+  notAttempted?: number;
 }
 
 export const countOf = (reasons: Record<string, number> | undefined): number =>
@@ -189,7 +191,7 @@ export function createConversionsBulk(
     request: () => fetchWithAuth(`${BASE}/bulk`, postInit(body)),
     errorFallback: i18n.t('flows:conversion.errors.bulkFailed'),
     // Empty = no success toast: with failures the banner reports them instead.
-    successMessage: (r) => (countOf(r?.failed) > 0 ? '' : i18n.t('flows:conversion.toast.bulkCreated', { count: r?.created ?? 0 })),
+    successMessage: (r) => (countOf(r?.failed) > 0 || (r?.notAttempted ?? 0) > 0 ? '' : i18n.t('flows:conversion.toast.bulkCreated', { count: r?.created ?? 0 })),
     friendly,
   });
 }

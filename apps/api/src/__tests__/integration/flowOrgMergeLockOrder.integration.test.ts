@@ -6,16 +6,18 @@
 import './setup';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { automations, flowAutomationConversions, flows, scripts } from '../../db/schema';
+import { automations, flowAutomationConversions, flows, organizations, scripts } from '../../db/schema';
 import { automationSourceDigest } from '../../services/flows/conversion/convertAutomation';
 import { createConversion } from '../../services/flows/conversion/service';
+import { lockFlowSlugsForPartner, saveDraftFlow } from '../../services/flows/service';
 import { executeOrgMerge } from '../../services/orgMerge';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { interactiveOrgAuth, orgContext } from './helpers/flowRls';
 import { seedEnabledFlow } from './helpers/flowSeed';
 import { waitForLockWaiter } from './helpers/lockWaiters';
+import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const priorDrain = process.env.ORG_MERGE_FENCE_DRAIN_MS;
@@ -98,5 +100,70 @@ describe('org merge and flow writers (real Postgres, #12444)', () => {
     expect(ledger!.orgId).toBe(survivor.id);
     const [flow] = await withSystemDbAccessContext(() => db.select().from(flows).where(eq(flows.id, ledger!.flowId)));
     expect(flow!.orgId).toBe(survivor.id);
+  }, 90_000);
+
+  // A draft create in the SURVIVING org holds the partner's slug lock and an
+  // uncommitted slug, then waits for the export locks in its insert's trigger.
+  // The merge cannot see that slug, so moving a losing flow with the same slug
+  // waits for the create.
+  runDb('a merge and a draft create in the surviving org with the same slug never deadlock', async () => {
+    const partner = await createPartner();
+    const loser = await createOrganization({ partnerId: partner.id });
+    const survivor = await createOrganization({ partnerId: partner.id });
+    const actor = await createUser({ partnerId: partner.id, email: `merge-slug-${randomUUID()}@example.com` });
+    const member = await createUser({ partnerId: partner.id, orgId: survivor.id, email: `merge-draft-${randomUUID()}@example.com`, withMembership: true });
+    const document = { version: 1, name: 'Nightly tidy', trigger: { type: 'manual' }, inputs: [], steps: [{ id: 'a', tool: 'wait', input: { minutes: 1 } }] };
+    const { flowId: movedId } = await seedEnabledFlow({
+      partnerId: partner.id, orgId: loser.id, delegatorUserId: actor.id, pins: [], definition: document,
+    });
+    await withSystemDbAccessContext(() => db.update(flows).set({ slug: 'nightly_tidy' }).where(eq(flows.id, movedId)));
+
+    // Holds the merge right after its export locks: the survivor's org row is what it locks next.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let orgHeld!: () => void;
+    const orgIsHeld = new Promise<void>((resolve) => { orgHeld = resolve; });
+    const blocker = withSystemDbAccessContext(async () => {
+      await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, survivor.id)).for('no key update');
+      orgHeld();
+      await released;
+    });
+    await orgIsHeld;
+
+    let slugsLocked!: () => void;
+    const locked = new Promise<void>((resolve) => { slugsLocked = resolve; });
+    let createDone = false;
+    const create = withDbAccessContext(orgContext(survivor.id, partner.id, member.id), async () => {
+      // saveDraftFlow's own first lock, taken early so the merge meets it.
+      await lockFlowSlugsForPartner(partner.id);
+      slugsLocked();
+      await waitForLockWaiter('the merge');
+      return saveDraftFlow(interactiveOrgAuth(survivor.id, partner.id, member), { document, slug: 'nightly_tidy' });
+    }).finally(() => { createDone = true; });
+    await locked;
+    const merge = executeOrgMerge({
+      loserOrgId: loser.id, survivorOrgId: survivor.id, partnerId: partner.id,
+      performedBy: actor.id, performedByEmail: actor.email,
+    });
+    const settled = Promise.allSettled([create, merge]);
+    try {
+      // The create has either finished or joined the merge in waiting.
+      for (let i = 0; i < 1600 && !createDone; i += 1) {
+        const [row] = await getTestDb().execute(sql`SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted`) as unknown as Array<{ n: number }>;
+        if (row!.n >= 2) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    } finally {
+      release();
+      await blocker;
+    }
+    const [created, merged] = await settled;
+    const reason = (r: PromiseSettledResult<unknown>) => String((r as PromiseRejectedResult).reason?.cause ?? (r as PromiseRejectedResult).reason);
+    expect(created.status, reason(created)).toBe('fulfilled');
+    expect(merged.status, reason(merged)).toBe('fulfilled');
+    expect((created as PromiseFulfilledResult<unknown>).value).toMatchObject({ saved: true, flow: { slug: 'nightly_tidy' } });
+    // The merge saw the committed slug and renamed the flow it moved.
+    const [moved] = await withSystemDbAccessContext(() => db.select().from(flows).where(eq(flows.id, movedId)));
+    expect(moved).toMatchObject({ orgId: survivor.id, slug: 'nightly_tidy_m1' });
   }, 90_000);
 });

@@ -139,7 +139,7 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
     const [edited, converted] = await Promise.allSettled([edit, bulk]);
     expect(edited, JSON.stringify(edited)).toMatchObject({ status: 'fulfilled' });
     // The edit committed first, so the bulk run converted the Job as it now is.
-    expect(converted, JSON.stringify(converted)).toMatchObject({ status: 'fulfilled', value: { ok: true, created: 2, skipped: {}, failed: {} } });
+    expect(converted, JSON.stringify(converted)).toMatchObject({ status: 'fulfilled', value: { ok: true, created: 2, skipped: {}, failed: {}, notAttempted: 0 } });
     expect(await ledgerFor(first.id)).toHaveLength(1);
     expect((await flowById((await ledgerFor(second.id))[0]!.flowId))!.name).toContain('Edited meanwhile');
   });
@@ -161,7 +161,7 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
       FOR EACH ROW WHEN (position('${names[1]}' in NEW.name) > 0) EXECUTE FUNCTION public.it_12444_refuse_flow();`));
     try {
       const r = await createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' });
-      expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1 } });
+      expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1 }, notAttempted: 0 });
     } finally {
       await admin.execute(sql.raw('DROP TRIGGER it_12444_refuse_flow ON public.flows; DROP FUNCTION public.it_12444_refuse_flow();'));
     }
@@ -169,6 +169,33 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
     expect(await ledgerFor(rows[1]!.id)).toHaveLength(0);
     expect(await ledgerFor(rows[2]!.id)).toHaveLength(1);
   });
+
+  runDb('a list whose export locks stay held stops early and counts the rest as not attempted', async () => {
+    const t = await tenant();
+    const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];
+    for (let i = 0; i < 5; i += 1) await job({ orgId: t.orgId, actions });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locksHeld!: () => void;
+    const held = new Promise<void>((resolve) => { locksHeld = resolve; });
+    // What an org merge holds for as long as it runs.
+    const merge = withSystemDbAccessContext(async () => {
+      await db.execute(sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${t.orgId}]::uuid[])`);
+      locksHeld();
+      await released;
+    });
+    await held;
+    const bulk = createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' });
+    let r: Awaited<typeof bulk> | 'still waiting';
+    try {
+      r = await Promise.race([bulk, new Promise<'still waiting'>((resolve) => setTimeout(() => resolve('still waiting'), 30_000))]);
+    } finally {
+      release();
+      await merge;
+      await bulk;
+    }
+    expect(r).toEqual({ ok: true, created: 0, skipped: {}, failed: { busy: 3 }, notAttempted: 2 });
+  }, 90_000);
 
   runDb("draft is on the automation's axis", async () => {
     const t = await tenant();

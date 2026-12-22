@@ -26,9 +26,14 @@
  *      only retires the drained flow).
  *
  * Each clause runs in its own try/catch, so one failing clause never starves
- * the rest; any clause, enqueue or pause failure then fails the pass as a
+ * the rest; any clause, enqueue, pause or disable failure then fails the pass as a
  * whole (FlowRunReconcileError), so the job is visibly red rather than a
  * silent partial success.
+ *
+ * (e) and (f) write flows, and so wait for the partner-export locks of the
+ * flow's owner. That wait is bounded (FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS): on a
+ * timeout the owner's flows are left for the next pass and counted as
+ * deferred, which is not a failure.
  *
  * Enqueues are idempotent: `enqueueFlowRunSlice` keys the job by
  * (run, resume_seq) and reuses a pending job, so a reconcile racing a real
@@ -38,6 +43,7 @@ import { Job, Queue, Worker } from 'bullmq';
 import { sql, type SQL } from 'drizzle-orm';
 import { LEGACY_DRAIN_MIN_MS } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { tightenLockTimeout } from '../db/lockTimeout';
 import { isFlowEventDeliveryDurable } from '../services/flowValidator';
 import { requestLikeFromSnapshot, writeAuditEvent } from '../services/auditEvents';
 import { hasEventTrigger } from '../services/flows/definitionSql';
@@ -45,6 +51,7 @@ import { TERMINAL_FLOW_RUN_STATUSES } from '../services/flows/runStore';
 import { pauseFlow } from '../services/flows/versions';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
+import { pgErrorCode } from '../utils/pgErrors';
 import { enqueueFlowRunSlice } from './flowRunQueue';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -55,6 +62,8 @@ const REPEAT_JOB_ID = 'flow-run-reconcile';
 const EVERY_MS = 60_000;
 
 export const FLOW_RUN_RECONCILE_LIMIT = 500;
+/** How long (e) and (f) wait for one lock before they leave a flow for the next pass. */
+export const FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS = 2_000;
 
 export interface FlowRunReconcileSummary {
   queued: number;
@@ -68,6 +77,9 @@ export interface FlowRunReconcileSummary {
   pauseFailures: number;
   /** (f) flows that could not be disabled this pass. */
   disableFailures: number;
+  /** (e) and (f) flows left for the next pass because their owner's locks were busy. */
+  pauseDeferred: number;
+  disableDeferred: number;
 }
 
 /**
@@ -103,6 +115,12 @@ function flowTags(tags: Record<string, string | null | undefined>): Record<strin
 }
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
+
+/** `lock_timeout` ran out: someone else holds the locks, and nothing was written. */
+const isLockTimeout = (err: unknown): boolean => pgErrorCode(err) === '55P03';
+
+/** Flows with the same owner wait for the same export locks. */
+const ownerKey = (flow: ReconcileRow): string => flow.org_id ?? flow.partner_id ?? flow.id;
 
 function inFreshSystemTx<T>(fn: () => Promise<T>, label: string): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
@@ -204,6 +222,8 @@ export interface DisabledRevertedFlow {
 export interface DisableRevertedFlowsResult {
   disabled: DisabledRevertedFlow[];
   failures: number;
+  /** Left for the next pass: their owner's locks were busy. */
+  deferred: number;
 }
 
 /**
@@ -213,20 +233,36 @@ export interface DisableRevertedFlowsResult {
  *
  * One transaction per flow (#12444): disabling a flow takes its partner's
  * export locks until commit, so one statement over many partners would make
- * all of them wait for whichever one is busy.
+ * all of them wait for whichever one is busy. The wait is bounded, and after a
+ * timeout the same owner's other flows are not tried again in this pass, so one
+ * busy owner costs a pass one timeout.
  */
 export async function disableDrainedRevertedFlows(): Promise<DisableRevertedFlowsResult> {
   const candidates = await selectRows(drainedRevertedFlows(), 'flowRunReconciler.revertedFlows');
   const disabled: DisabledRevertedFlow[] = [];
+  const busyOwners = new Set<string>();
   let failures = 0;
+  let deferred = 0;
   for (const flow of candidates) {
+    if (busyOwners.has(ownerKey(flow))) {
+      deferred += 1;
+      continue;
+    }
     let row: DisabledRevertedFlow | undefined;
     try {
       [row] = (await inFreshSystemTx(
-        () => db.execute(disableDrainedRevertedFlow(flow.id)),
+        async () => {
+          await tightenLockTimeout(db, FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS);
+          return db.execute(disableDrainedRevertedFlow(flow.id));
+        },
         'flowRunReconciler.disableRevertedFlow',
       )) as unknown as DisabledRevertedFlow[];
     } catch (err) {
+      if (isLockTimeout(err)) {
+        busyOwners.add(ownerKey(flow));
+        deferred += 1;
+        continue;
+      }
       failures += 1;
       console.error(`${LOG} disable failed (flow=${flow.id} org=${flow.org_id ?? '-'} partner=${flow.partner_id ?? '-'})`, err);
       // Fingerprinted: a flow that cannot be disabled fails again every 60 s.
@@ -258,7 +294,8 @@ export async function disableDrainedRevertedFlows(): Promise<DisableRevertedFlow
     }
   }
   if (disabled.length > 0) console.log(`${LOG} disabled ${disabled.length} drained flow(s) of reverted conversions`);
-  return { disabled, failures };
+  if (deferred > 0) console.warn(`${LOG} left ${deferred} drained flow(s) for the next pass: their owner's locks are busy`);
+  return { disabled, failures, deferred };
 }
 
 async function enqueueAll(rows: ReconcileRow[], summary: FlowRunReconcileSummary): Promise<void> {
@@ -282,24 +319,38 @@ async function enqueueAll(rows: ReconcileRow[], summary: FlowRunReconcileSummary
 export interface PauseEventFlowsResult {
   paused: number;
   failures: number;
+  /** Left for the next pass: their owner's locks were busy. */
+  deferred: number;
 }
 
 /**
  * Clause (e) alone; also run once at worker start. A failing SELECT throws; a
  * failing per-flow pause is reported and counted, and the others still pause.
+ * A lock timeout defers the owner's flows, as in disableDrainedRevertedFlows.
  */
 export async function pauseEventFlowsIfNotDurable(): Promise<PauseEventFlowsResult> {
-  if (isFlowEventDeliveryDurable()) return { paused: 0, failures: 0 };
+  if (isFlowEventDeliveryDurable()) return { paused: 0, failures: 0, deferred: 0 };
   // Select under SKIP LOCKED, then pause after that transaction ends:
   // pauseFlow opens its own and must not run while this one holds the rows.
   const flowRows = await selectRows(enabledEventFlows(), 'flowRunReconciler.eventFlows');
+  const busyOwners = new Set<string>();
   let paused = 0;
   let failures = 0;
+  let deferred = 0;
   for (const flow of flowRows) {
+    if (busyOwners.has(ownerKey(flow))) {
+      deferred += 1;
+      continue;
+    }
     try {
-      await pauseFlow(flow.id, 'event_dispatch_not_durable');
+      await pauseFlow(flow.id, 'event_dispatch_not_durable', { lockTimeoutMs: FLOW_RUN_RECONCILE_LOCK_TIMEOUT_MS });
       paused += 1;
     } catch (err) {
+      if (isLockTimeout(err)) {
+        busyOwners.add(ownerKey(flow));
+        deferred += 1;
+        continue;
+      }
       failures += 1;
       console.error(`${LOG} pause failed (flow=${flow.id} org=${flow.org_id ?? '-'} partner=${flow.partner_id ?? '-'})`, err);
       // Fingerprinted: a flow that cannot be paused fails again every 60 s.
@@ -312,7 +363,8 @@ export async function pauseEventFlowsIfNotDurable(): Promise<PauseEventFlowsResu
     }
   }
   if (paused > 0) console.warn(`${LOG} paused ${paused} event flow(s): event delivery is not durable on this deployment`);
-  return { paused, failures };
+  if (deferred > 0) console.warn(`${LOG} left ${deferred} event flow(s) for the next pass: their owner's locks are busy`);
+  return { paused, failures, deferred };
 }
 
 type RunClauseKey = 'queued' | 'awaitingApproval' | 'leaseExpired' | 'overdueWaits';
@@ -328,7 +380,7 @@ const RUN_CLAUSES: ReadonlyArray<readonly [RunClauseKey, () => SQL, string]> = [
 export async function reconcileFlowRuns(): Promise<FlowRunReconcileSummary> {
   const summary: FlowRunReconcileSummary = {
     queued: 0, awaitingApproval: 0, leaseExpired: 0, overdueWaits: 0, pausedEventFlows: 0, disabledRevertedFlows: 0,
-    enqueueFailures: 0, pauseFailures: 0, disableFailures: 0,
+    enqueueFailures: 0, pauseFailures: 0, disableFailures: 0, pauseDeferred: 0, disableDeferred: 0,
   };
   const errors: unknown[] = [];
   const clauseFailed = (err: unknown, site: string): void => {
@@ -347,16 +399,18 @@ export async function reconcileFlowRuns(): Promise<FlowRunReconcileSummary> {
     }
   }
   try {
-    const { paused, failures } = await pauseEventFlowsIfNotDurable();
+    const { paused, failures, deferred } = await pauseEventFlowsIfNotDurable();
     summary.pausedEventFlows = paused;
     summary.pauseFailures = failures;
+    summary.pauseDeferred = deferred;
   } catch (err) {
     clauseFailed(err, 'reconciler.event_flows');
   }
   try {
-    const { disabled, failures } = await disableDrainedRevertedFlows();
+    const { disabled, failures, deferred } = await disableDrainedRevertedFlows();
     summary.disabledRevertedFlows = disabled.length;
     summary.disableFailures = failures;
+    summary.disableDeferred = deferred;
   } catch (err) {
     clauseFailed(err, 'reconciler.reverted_flows');
   }

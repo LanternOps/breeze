@@ -439,44 +439,81 @@ describe('flow conversion revert (real Postgres, #5221 B4)', () => {
     for (const x of [a, b, c, d, e, f]) expect(again.map((y) => y.id)).not.toContain(x.flowId);
   });
 
-  // #12444: disabling a flow takes its partner's export locks until commit. One
-  // partner whose locks are held (an org merge) must not make the others wait.
-  runDb('a partner whose export locks are held does not block another drained partner', async () => {
-    const aged = LEGACY_DRAIN_MIN_MS + 86_400_000;
-    // The export locks are taken in partner order, so the held partner sorts last.
-    const [free, busy] = [await tenant(), await tenant()].sort((x, y) => (x.partnerId < y.partnerId ? -1 : 1)) as [Tenant, Tenant];
-    const inFree = await switched(free, await job(free, { trigger: { type: 'manual' } }));
-    const inBusy = await switched(busy, await job(busy, { trigger: { type: 'manual' } }));
-    await revertedAt(inFree.conversionId, aged + 60_000);
-    await revertedAt(inBusy.conversionId, aged);
-
+  /** Holds what an org merge holds on this org, for as long as it runs. */
+  async function holdExportLocks(orgId: string): Promise<() => Promise<void>> {
     let locksHeld!: () => void;
     const held = new Promise<void>((resolve) => { locksHeld = resolve; });
     let release!: () => void;
     const released = new Promise<void>((resolve) => { release = resolve; });
-    // What the merge takes, for as long as it runs.
     const merge = system(async () => {
-      await db.execute(sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${busy.orgId}]::uuid[])`);
+      await db.execute(sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${orgId}]::uuid[])`);
       locksHeld();
       await released;
     });
     await held;
-    const drain = disableDrainedRevertedFlows();
-    let write: PromiseSettledResult<unknown>;
+    return async () => { release(); await merge; };
+  }
+  const within = <T>(work: Promise<T>, ms: number) =>
+    Promise.race([work, new Promise<'still waiting'>((resolve) => setTimeout(() => resolve('still waiting'), ms))]);
+
+  // #12444: disabling a flow takes its partner's export locks. While they are
+  // held (an org merge), the pass gives up on that owner and goes on.
+  runDb('a partner whose export locks are held is left for the next pass, and the others are disabled', async () => {
+    const aged = LEGACY_DRAIN_MIN_MS + 86_400_000;
+    const [busy, free] = [await tenant(), await tenant()];
+    const inBusy = [await switched(busy, await job(busy, { trigger: { type: 'manual' } })), await switched(busy, await job(busy, { trigger: { type: 'manual' } }))];
+    const inFree = await switched(free, await job(free, { trigger: { type: 'manual' } }));
+    // The busy partner's flows come first in the pass.
+    for (const c of inBusy) await revertedAt(c.conversionId, aged + 60_000);
+    await revertedAt(inFree.conversionId, aged);
+
+    const release = await holdExportLocks(busy.orgId);
+    const pass = disableDrainedRevertedFlows();
+    let result: Awaited<typeof pass> | 'still waiting';
+    try {
+      result = await within(pass, 15_000);
+    } finally {
+      await release();
+      await pass;
+    }
+    if (result === 'still waiting') throw new Error('the pass waited for the busy partner');
+    expect(result.failures).toBe(0);
+    expect(result.deferred).toBe(2);
+    expect(result.disabled.map((x) => x.id)).toContain(inFree.flowId);
+    for (const c of inBusy) expect((await flowRow(c.flowId)).status).toBe('enabled');
+
+    const next = await disableDrainedRevertedFlows();
+    expect(next).toMatchObject({ failures: 0, deferred: 0 });
+    expect(next.disabled.map((x) => x.id)).toEqual(expect.arrayContaining(inBusy.map((c) => c.flowId)));
+  }, 90_000);
+
+  runDb('a flow that gets a run between the pick and its disable is not disabled', async () => {
+    const aged = LEGACY_DRAIN_MIN_MS + 86_400_000;
+    const [first, second] = [await tenant(), await tenant()];
+    const waited = await switched(first, await job(first, { trigger: { type: 'manual' } }));
+    const changed = await switched(second, await job(second, { trigger: { type: 'manual' } }));
+    // Ended when the pass picks the flow; a copy of it, still queued, is what changes meanwhile.
+    const run = await second.asOrg(() => startManualRun(second.orgAuth(), changed.flowId, { inputs: {} }, 'ui'));
+    if (!run.ok) throw new Error(JSON.stringify(run));
+    const queued = await runRow(run.runId);
+    await system(() => db.update(flowRuns).set({ status: 'failed', finishedAt: new Date() }).where(eq(flowRuns.id, run.runId)));
+    await revertedAt(waited.conversionId, aged + 60_000);
+    await revertedAt(changed.conversionId, aged);
+
+    // Both are picked; the pass then waits on the first flow's export locks.
+    const release = await holdExportLocks(first.orgId);
+    const pass = disableDrainedRevertedFlows();
     try {
       await waitForLockWaiter('the reconciler');
-      [write] = await Promise.allSettled([system(async () => {
-        await db.execute(sql`SET LOCAL lock_timeout = '3s'`);
-        await db.update(flows).set({ name: 'Edited meanwhile' }).where(eq(flows.id, inFree.flowId));
-      })]) as [PromiseSettledResult<unknown>];
+      await system(() => db.insert(flowRuns).values({ ...queued, id: randomUUID(), dedupeKey: `it:${randomUUID()}` }));
     } finally {
-      release();
-      await merge;
+      await release();
     }
-    const { disabled, failures } = await drain;
-    expect(write.status, String((write as PromiseRejectedResult).reason?.cause ?? '')).toBe('fulfilled');
+    const { disabled, failures } = await pass;
     expect(failures).toBe(0);
-    expect(disabled.map((x) => x.id)).toEqual(expect.arrayContaining([inFree.flowId, inBusy.flowId]));
+    expect(disabled.map((x) => x.id)).not.toContain(changed.flowId);
+    expect(await flowRow(changed.flowId)).toMatchObject({ status: 'enabled' });
+    expect((await flowRow(changed.flowId)).enabledPublicationSeq).not.toBeNull();
   }, 90_000);
 
   runDb('counters increment atomically under concurrency, only while shadow and only for the judged draft', async () => {

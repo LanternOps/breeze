@@ -89,6 +89,7 @@ import { lockPortalEntraOrgMappings } from './portalEntraTenantProof';
 import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { invalidateStatusGroupPresence } from './statusGroupPresence';
+import { lockFlowSlugsForPartner } from './flows/slugLock';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -1463,6 +1464,13 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    export locks; a conversion locks the Job, takes the export locks
         //    with its draft, and a switch locks Job then flow. The walk needs
         //    those rows after step 2.
+        // 1c. The partner's flow slug lock (lockFlowSlugsForPartner), after the
+        //    flow rows as in enable and switch. A draft create or conversion in
+        //    ANY of the partner's orgs, the survivor included, takes it, inserts
+        //    its slug and only then takes the export locks. Under step 2 the
+        //    merge could not see that slug and would wait for it in the walk.
+        //    With this lock no such slug is in flight, and none is added before
+        //    the merge ends.
         // 2. Both orgs' exclusive partner-export locks, UUID-ascending:
         //    breeze_partner_export_lock_orgs_exclusive raises P0001 on
         //    out-of-order acquisition (migrations/2026-07-22-partner-export-lock-
@@ -1505,6 +1513,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         await lockPortalEntraOrgMappings([loser.id, survivor.id]);
         await self.lockMergePartnerGroupRows(input.partnerId);
         await self.lockMergeJobAndFlowRows(loser.id);
+        await lockFlowSlugsForPartner(input.partnerId);
         const locked = [loser.id, survivor.id].sort();
         await dbModule.db.execute(
           sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${sql.join(

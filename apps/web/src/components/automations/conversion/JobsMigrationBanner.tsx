@@ -25,7 +25,7 @@ export function JobsMigrationBanner({
 }) {
   const { t } = useTranslation('flows');
   const [busy, setBusy] = useState(false);
-  const [summary, setSummary] = useState<{ created: number; skipped: number; failed: number } | null>(null);
+  const [summary, setSummary] = useState<{ created: number; skipped: number; failed: number; notAttempted: number } | null>(null);
 
   const convertAll = async () => {
     if (busy) return;
@@ -33,7 +33,7 @@ export function JobsMigrationBanner({
     try {
       const r = await createConversionsBulk({ ownerScope: 'organization', ...(orgId ? { orgId } : {}) });
       const failed = countOf(r.failed);
-      setSummary({ created: r.created, skipped: countOf(r.skipped), failed });
+      setSummary({ created: r.created, skipped: countOf(r.skipped), failed, notAttempted: r.notAttempted ?? 0 });
       if (failed > 0) showToast({ type: 'error', message: t('jobs.migration.bulkFailedJobs', { count: failed }) });
       onConverted();
     } catch (err) {
@@ -65,6 +65,11 @@ export function JobsMigrationBanner({
           {summary && summary.failed > 0 && (
             <p className="mt-1 text-sm text-destructive" data-testid="jobs-migration-failed">
               {t('jobs.migration.bulkFailedJobs', { count: summary.failed })}
+            </p>
+          )}
+          {summary && summary.notAttempted > 0 && (
+            <p className="mt-1 text-sm text-destructive" data-testid="jobs-migration-not-attempted">
+              {t('jobs.migration.bulkNotAttempted', { count: summary.notAttempted })}
             </p>
           )}
         </div>

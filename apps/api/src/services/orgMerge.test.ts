@@ -794,6 +794,10 @@ describe('stampTerminalShell', () => {
       /select id from automations where org_id = .*for no key update/i.test(sqlToText(query).replace(/\s+/g, ' ')));
     expect(jobLockIndex).toBeGreaterThanOrEqual(0);
     expect(jobLockIndex).toBeLessThan(flowLockIndex);
+    // The partner's flow slug lock last of the three: a draft create takes it before the export locks.
+    const slugLockIndex = execute.mock.calls.findIndex(([query]) => JSON.stringify(query).includes(`flows_slug:${PARTNER}`));
+    expect(slugLockIndex).toBeGreaterThan(flowLockIndex);
+    expect(slugLockIndex).toBeLessThan(exportLockIndex);
   });
 
   // Portal registration W4 (plan D8 / OD7): FOR UPDATE on the mapping rows

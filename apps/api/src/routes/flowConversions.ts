@@ -139,7 +139,7 @@ flowConversionRoutes.post('/bulk', ...requireConversionWrite, zValidator('json',
   });
   if (!result.ok) return failure(c, BULK_STATUS, result);
   // 200 also when some Jobs failed: the others are committed, and the page shows the counts.
-  return c.json({ created: result.created, skipped: result.skipped, failed: result.failed });
+  return c.json({ created: result.created, skipped: result.skipped, failed: result.failed, notAttempted: result.notAttempted });
 });
 
 flowConversionRoutes.get('/', zValidator('query', listQuerySchema), async (c) => {

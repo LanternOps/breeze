@@ -812,6 +812,8 @@
       "bulkSummary": "{{created}} iniciados, {{skipped}} ignorados.",
       "bulkFailedJobs_one": "{{count}} job falhou. Tente novamente.",
       "bulkFailedJobs_other": "{{count}} jobs falharam. Tente novamente.",
+      "bulkNotAttempted_one": "{{count}} job não foi tentado porque os dados estão em uso. Tente novamente mais tarde.",
+      "bulkNotAttempted_other": "{{count}} jobs não foram tentados porque os dados estão em uso. Tente novamente mais tarde.",
       "newJobOpensFlows": "Novo fluxo"
     }
   },
