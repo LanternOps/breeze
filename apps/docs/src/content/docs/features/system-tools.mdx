@@ -297,6 +297,8 @@ Each value entry includes:
 | `name` | string                             | Value name (`(Default)` for the default value) |
 | `type` | string                             | One of the supported types (see below)         |
 | `data` | string, number, string[], number[] | Parsed value data                              |
+| `exact` | boolean                           | `false` when the agent did not send the whole value. Do not write such a value back. |
+| `dataText` | string or null                 | `REG_QWORD` only: the exact decimal digits, or `null` when they are not known |
 
 ### Supported value types
 
@@ -305,7 +307,7 @@ Each value entry includes:
 | `REG_SZ`        | string                   |
 | `REG_EXPAND_SZ` | string                   |
 | `REG_DWORD`     | number                   |
-| `REG_QWORD`     | number                   |
+| `REG_QWORD`     | number up to 2^53, else its decimal digits as a string |
 | `REG_MULTI_SZ`  | string[]                 |
 | `REG_BINARY`    | number[] (byte values 0-255) |
 
@@ -333,6 +335,10 @@ Content-Type: application/json
   "data": "1.0.0"
 }
 ```
+
+- Send a `REG_QWORD` as text: decimal digits or `0x` hexadecimal. A JSON number is exact only up to 2^53, so a larger number is refused.
+- Data that is not exactly a value of its type is refused, never stored as another value.
+- To change a value only if nobody else changed it, add `"expected": { "type": ..., "data": ... }` with the value you started from. The write is refused when the device holds another one.
 
 ### Deleting a value
 
@@ -369,7 +375,8 @@ DELETE /api/v1/system-tools/devices/:deviceId/registry/key?hive=HKEY_LOCAL_MACHI
 The **Event Log** tab lets you query the Windows Event Log system directly from the dashboard. Use it to investigate errors, audit security events, and troubleshoot service failures.
 
 - **Select a log.** The left panel lists all available event logs (System, Application, Security, etc.) with their record count. Click a log to select it.
-- **Filter events.** Use the filter controls to narrow results by severity level (Information, Warning, Error, Critical), source, event ID, and date range.
+- **Filter events.** Use the filter controls to narrow results by severity level (Information, Warning, Error, Critical), source, event ID, and date range. The device applies these filters, so they cover the whole log. The text search covers the events that are loaded.
+- **Load older events.** The page says how far back the list goes. Use the button below it to load older ones.
 - **Browse results.** Events are displayed in a table with timestamp, level, source, event ID, and message. Severity levels are color-coded for quick scanning.
 - **View event details.** Click an event to see its full details including the raw XML data.
 
@@ -417,10 +424,12 @@ GET /api/v1/system-tools/devices/:deviceId/eventlogs/System/events?level=error&s
 | `page`          | number | 1       | Page number                                       |
 | `limit`         | number | 50      | Results per page (max 500)                        |
 | `level`         | string | --      | `information`, `warning`, `error`, `critical`, or `verbose` |
+| `levels`        | string | --      | Several levels at once, comma-separated           |
 | `source`        | string | --      | Filter by event source                            |
 | `eventId`       | number | --      | Filter by Windows event ID                        |
 | `startTime`     | string | --      | ISO 8601 start time                               |
 | `endTime`       | string | --      | ISO 8601 end time                                 |
+| `beforeRecordId` | number | --     | Only events older than this record: the cursor for the next page |
 
 Each event entry includes:
 
@@ -428,7 +437,8 @@ Each event entry includes:
 |---------------|-------------|---------------------------------------|
 | `recordId`    | number      | Unique record identifier              |
 | `timeCreated` | string      | ISO 8601 timestamp                    |
-| `level`       | string      | Normalized: `information`, `warning`, `error`, `critical`, or `verbose` |
+| `level`       | string      | Normalized: `information`, `warning`, `error`, `critical`, `verbose`, or `unknown` |
+| `levelText`   | string      | The device's own word when `level` is `unknown` |
 | `source`      | string      | Event source (e.g. `Kernel-General`)  |
 | `eventId`     | number      | Windows event ID                      |
 | `message`     | string      | Event message text                    |
@@ -451,7 +461,7 @@ Returns full details for a single event by record ID, including the optional `ra
 The **Scheduled Tasks** tab provides a view of the Windows Task Scheduler. Use it to inspect scheduled jobs, trigger them on demand, and enable or disable tasks.
 
 - **Browse tasks.** Tasks are displayed in a searchable, paginated list with name, status (Ready, Running, Disabled, Queued), last run time, last result, and next run time. Browse by folder to navigate the Task Scheduler folder hierarchy.
-- **View task details.** Click a task to open its detail panel showing triggers (daily, weekly, boot, logon, etc.), actions (executables, arguments), conditions, and settings.
+- **View task details.** Click a task to open its detail panel showing triggers (daily, weekly, boot, logon, etc.), and actions (executables, arguments).
 - **Run a task.** Click the **Run** button to trigger immediate execution.
 - **Enable or disable.** Toggle a task between enabled and disabled states.
 - **View task history.** Open the history panel for a task to see past executions with timestamps, event IDs, status levels (info, warning, error), and result codes.
