@@ -192,14 +192,16 @@ func TestDeleteAndResolve_ResultCodes(t *testing.T) {
 	}
 }
 
-// The trace of an answered call, exactly as the evidence file quotes it.
+// The trace of an answered call, in the form the evidence file quotes.
 func TestDeleteAndResolve_Trace(t *testing.T) {
-	ops := &fakeOps{state: nlnsReachable, found: true, result: okResult()}
+	res := okResult()
+	res.lastReachable = 500
+	ops := &fakeOps{state: nlnsReachable, found: true, result: res}
 	_, trace, err := runFake(t, ops, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "method=W2-delete-resolve,get=0,state=5,delete=0,resolve=0,row_state=5,reach_ms=0"
+	const want = "method=W2-delete-resolve,get=0,state=5,delete=0,resolve=0,row_state=5,reach_ms=500"
 	if trace != want {
 		t.Errorf("trace %q\nwant  %q", trace, want)
 	}
@@ -220,5 +222,19 @@ func TestDeleteAndResolve_DoneContextTouchesNothing(t *testing.T) {
 	}
 	if got := ops.sequence(); got != "" {
 		t.Errorf("calls %q, want none", got)
+	}
+}
+
+// "No such entry" is the normal state of an unused gateway, not a failure.
+func TestEntryStatus(t *testing.T) {
+	if found, err := entryStatus("x", 0); !found || err != nil {
+		t.Errorf("0: %v, %v; want found", found, err)
+	}
+	if found, err := entryStatus("x", 1168); found || err != nil {
+		t.Errorf("1168: %v, %v; want not found and no error", found, err)
+	}
+	var ie *iphlpError
+	if found, err := entryStatus("x", 5); found || !errors.As(err, &ie) || ie.code != 5 {
+		t.Errorf("5: %v, %v; want the OS error", found, err)
 	}
 }

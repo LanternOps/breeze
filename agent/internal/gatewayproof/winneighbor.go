@@ -43,6 +43,18 @@ type iphlpError struct {
 
 func (e *iphlpError) Error() string { return fmt.Sprintf("iphlpapi %s returned %d", e.call, e.code) }
 
+// entryStatus reads the code of a get or a delete: whether the entry was there.
+// A missing entry is not an error.
+func entryStatus(call string, code uint32) (found bool, err error) {
+	switch code {
+	case 0:
+		return true, nil
+	case errNotFound:
+		return false, nil
+	}
+	return false, &iphlpError{call: call, code: code}
+}
+
 // neighborResult is the row a successful resolve filled in.
 type neighborResult struct {
 	mac   []byte

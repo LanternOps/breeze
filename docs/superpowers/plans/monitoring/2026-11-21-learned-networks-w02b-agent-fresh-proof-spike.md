@@ -520,9 +520,11 @@ needed it, add the `GetIpNetEntry2` permanent-entry check with a test that a `Pe
 2. **`ErrNoAnswer` is the deadline outcome only.** A caller that cancels gets `context.Canceled`; a bad
    request or an OS error is a wrapped error. W02c maps all three to `network_mismatch` or
    `network_changed` as §7.2 says; only `ErrNoAnswer` means "the gateway did not answer".
+   On Windows it also comes before the deadline: when the OS reports the request unanswered (code 67), and
+   for a static gateway entry, where nothing is sent (note 4).
 3. **`Interface.Name` is used on macOS only** (the BSD name for `BIOCSETIF`); Linux and Windows use
    `Index`. W02c fills both from `netattach.Attachment` (`InterfaceName`, `InterfaceIndex`), which on
    macOS is the BSD name the reader takes from `net.Interface`.
-4. **A permanent neighbour entry on Windows** may make `Prove` return `ErrNoAnswer` (Task 8 Step 2), so a
+4. **A permanent neighbour entry on Windows** makes `Prove` return `ErrNoAnswer` (Task 8 Step 2), so a
    machine with a static gateway entry cannot be a guarded scan agent. This is index plan call 16; W05
-   adds it to the docs' known limits. The evidence file records whether the lab confirmed it.
+   adds it to the docs' known limits. The lab confirmed it (evidence file, "Known limit").

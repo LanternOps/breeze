@@ -88,15 +88,11 @@ func (o windowsOps) getEntry() (neighborState, bool, error) {
 	r := o.row()
 	code, err := callProc(procGetIpNetEntry2, uintptr(unsafe.Pointer(r)))
 	runtime.KeepAlive(r)
-	switch {
-	case err != nil:
+	if err != nil {
 		return 0, false, err
-	case code == 0:
-		return neighborState(r.State), true, nil
-	case uint32(code) == errNotFound:
-		return 0, false, nil
 	}
-	return 0, false, &iphlpError{call: "GetIpNetEntry2", code: uint32(code)}
+	found, err := entryStatus("GetIpNetEntry2", uint32(code))
+	return neighborState(r.State), found, err
 }
 
 func (o windowsOps) deleteEntry() error {
@@ -106,10 +102,8 @@ func (o windowsOps) deleteEntry() error {
 	if err != nil {
 		return err
 	}
-	if code != 0 && uint32(code) != errNotFound {
-		return &iphlpError{call: "DeleteIpNetEntry2", code: uint32(code)}
-	}
-	return nil
+	_, err = entryStatus("DeleteIpNetEntry2", uint32(code))
+	return err
 }
 
 func (o windowsOps) resolve() (neighborResult, error) {
