@@ -48,7 +48,7 @@ The File Browser tab lets you navigate the device's filesystem, download files, 
 - **Type a folder path.** Paste or type an absolute path into the **Folder path** box below the breadcrumbs, then press Enter or click **Open folder**. If the agent cannot open the folder, the browser shows the agent's reason (for example, that the path does not exist) and keeps what you typed so you can correct it.
 - **View file details.** Each entry shows the file or directory name, size, last modified date, and permissions.
 - **Download files.** Select a file and click the download button. The file is transferred from the device and downloaded to your browser.
-- **Upload files.** Click the upload button to send a file to the device at the current path. You can upload text or binary files.
+- **Upload files.** Click the upload button to send a file to the device at the current path. You can upload text or binary files. If the folder already has a file of that name, Breeze asks whether to replace it or skip it. A folder that cannot be read gets nothing.
 - **Create folders.** Click **New folder** in the toolbar (v0.127.0), enter a name, and Breeze creates the folder in the current directory and refreshes the listing. Like uploads, this needs the `scripts:execute` permission in addition to device access, and it is recorded in the audit log.
 
 File Browser paths must be absolute paths, such as `/var/log` or `C:\Logs`. UNC paths (`\\server\share`), device-namespace paths (`\\?\`, `\\.\`), relative paths and, on Windows, reserved device names (`CON`, `NUL`, `COM1` and the like, with any extension) are refused. Mapped drives and mounted volumes are reached through ordinary absolute paths. The File Browser does not read or change the agent's own folders (`C:\ProgramData\Breeze`, `/Library/Application Support/Breeze`, `/etc/breeze` and `/var/lib/breeze`) or the system credential stores, including through another name (a hard link) of one of their files.
@@ -299,7 +299,7 @@ Each value entry includes:
 | `name` | string                             | Value name (`(Default)` for the default value) |
 | `type` | string                             | One of the supported types (see below)         |
 | `data` | string, number, string[], number[] | Parsed value data                              |
-| `exact` | boolean                           | `false` when the agent did not send the whole value. Do not write such a value back. A `REG_MULTI_SZ` is exact only when the agent says so, which older agents never do. |
+| `exact` | boolean                           | `false` when `data` does not say all that is stored, for example text without its terminator or a number with more bytes than its type. Do not write such a value back. A `REG_MULTI_SZ` is exact only when the agent says so, which older agents never do. |
 | `dataText` | string or null                 | `REG_QWORD` only: the exact decimal digits, or `null` when they are not known |
 
 ### Supported value types
@@ -341,7 +341,7 @@ Content-Type: application/json
 - Send a `REG_QWORD` as text: decimal digits or `0x` hexadecimal. A JSON number is exact only up to 2^53, so a larger number is refused.
 - Data that is not exactly a value of its type is refused, never stored as another value.
 - To change a value only if nobody else changed it, add `"expected": { "type": ..., "data": ... }` with the value you started from. The write is refused with 409 when the device holds another one. `"expected": null` means that no value of this name may exist.
-- A `REG_MULTI_SZ` entry must not be blank, start or end with white space, or hold a line break (400). A list on the device that the agent did not read whole is never written over (409).
+- A `REG_MULTI_SZ` entry must not be blank, start or end with white space, or hold a line break (400). A list on the device that the agent did not read whole is never written over (409). Neither is, when `expected` is sent, text or a number that was not read exactly (409, `registry_value_not_exact`).
 
 ### Deleting a value
 
@@ -362,6 +362,8 @@ Content-Type: application/json
   "path": "SOFTWARE\\Breeze"
 }
 ```
+
+If the key is there already, the answer is a success with `existed: true` and nothing is changed. Older agents do not say it.
 
 ### Deleting a key
 
@@ -645,7 +647,7 @@ System Tools commands are dispatched to the agent via the command queue with a 3
 
 | `code` | HTTP | Meaning |
 |---|---:|---|
-| `device_unreachable` | 503 | No live agent connection at dispatch time. Safe to retry. |
+| `device_unreachable` | 503 | No live agent connection at dispatch time. Read-only commands are safe to retry. For commands that change state the body can carry `unverified: true`: the command is waiting and can still run when the device connects, so check before trying again. |
 | `device_offline` | 503 | The device is offline. Wait for it to come back. |
 | `agent_timeout` | 503 | The agent did not answer within the timeout. Read-only commands are safe to retry; for commands that change state the body also carries `unverified: true` — the operation may have completed on the device, so refresh and verify before retrying. |
 | `path_not_found` | 404 | The requested path or trash item does not exist on the device. |
@@ -654,7 +656,9 @@ System Tools commands are dispatched to the agent via the command queue with a 3
 | `agent_execution_failed` | 500 | The agent hit an error carrying out the command (I/O error, permissions). |
 | `invalid_agent_response` | 500 | The agent returned a payload the API could not parse — usually an outdated agent. Update the agent and retry. |
 
-Bulk operations (copy, move, delete, trash restore) always answer **200** once the batch has been processed, even when every item failed. Inspect the per-item `status`, `code`, `error`, and `unverified` fields in `results` rather than the HTTP status.
+Emptying the trash (`POST /files/trash/purge`) takes either `trashIds`, a list with at least one item, or `purgeAll: true` for the whole trash. Anything else is a 400.
+
+Bulk operations (copy, move, delete, trash restore) always answer **200** once the batch has been processed, even when every item failed. Inspect the per-item `status`, `code`, `error`, and `unverified` fields in `results` rather than the HTTP status. A folder copy does not copy links; `skippedLinks` says how many it left out. Older agents do not say it.
 
 :::note[These endpoints never return 502 or 504]
 Cloudflare replaces an origin 502 or 504 response with its own branded error page, which discards the JSON body — so on hosted deployments a 502 would hide the very message you need. Agent failures are therefore mapped onto statuses that pass through unchanged. Genuine proxy and tunnel endpoints elsewhere in the API may still return 502/504.
