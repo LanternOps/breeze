@@ -190,7 +190,29 @@
     "offlineSkipped_one": "{{count}} l’appareil hors ligne sera ignoré.",
     "offlineSkipped_other": "{{count}} les appareils hors ligne seront ignorés.",
     "cancel": "Annuler",
-    "runBackups": "Faire des sauvegardes"
+    "runBackups": "Faire des sauvegardes",
+    "overdueUnknown": "Breeze n'a pas pu vérifier quels appareils sont en retard. Cela ne signifie pas qu'il n'y en a aucun.",
+    "attentionUnknown": "Breeze n'a pas pu rechercher les problèmes de sauvegarde. Cela ne signifie pas qu'il n'y en a aucun.",
+    "attentionPartial": "Certaines vérifications n'ont pas pu être faites. Il peut y avoir plus de problèmes que n'en montre cette liste.",
+    "run": {
+      "startFailed": "Impossible de démarrer les sauvegardes. Veuillez réessayer.",
+      "started": "{{count}} tâches de sauvegarde démarrées.",
+      "started_one": "{{count}} tâche de sauvegarde démarrée.",
+      "started_other": "{{count}} tâches de sauvegarde démarrées.",
+      "noneStarted": "Aucune tâche de sauvegarde n'a été démarrée.",
+      "notStartedHeading": "Non démarrées :",
+      "group": "{{reason}} : {{count}}",
+      "more": "et {{count}} de plus",
+      "reason": {
+        "offline": "Appareil hors ligne",
+        "already_running": "Une sauvegarde est déjà en cours",
+        "broken_profile": "Le profil de sauvegarde n'a aucune source de données utilisable",
+        "no_config": "Aucune destination de sauvegarde n'est définie",
+        "create_failed": "Breeze n'a pas pu créer la tâche",
+        "dispatch_failed": "La tâche n'a pas pu être envoyée à l'appareil",
+        "request_failed": "La requête a échoué"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",

@@ -190,7 +190,29 @@
     "offlineSkipped_one": "{{count}} dispositivo offline será ignorado.",
     "offlineSkipped_other": "{{count}} dispositivos offline serão ignorados.",
     "cancel": "Cancelar",
-    "runBackups": "Executar backups"
+    "runBackups": "Executar backups",
+    "overdueUnknown": "O Breeze não conseguiu verificar quais dispositivos estão atrasados. Isso não significa que não haja nenhum.",
+    "attentionUnknown": "O Breeze não conseguiu verificar se há problemas de backup. Isso não significa que não existam.",
+    "attentionPartial": "Algumas verificações não puderam ser feitas. Pode haver mais problemas do que esta lista mostra.",
+    "run": {
+      "startFailed": "Não foi possível iniciar os backups. Tente novamente.",
+      "started": "{{count}} tarefas de backup iniciadas.",
+      "started_one": "{{count}} tarefa de backup iniciada.",
+      "started_other": "{{count}} tarefas de backup iniciadas.",
+      "noneStarted": "Nenhuma tarefa de backup foi iniciada.",
+      "notStartedHeading": "Não iniciados:",
+      "group": "{{reason}}: {{count}}",
+      "more": "e mais {{count}}",
+      "reason": {
+        "offline": "Dispositivo offline",
+        "already_running": "Já há um backup em andamento",
+        "broken_profile": "O perfil de backup não tem uma fonte de dados utilizável",
+        "no_config": "Nenhum destino de backup definido",
+        "create_failed": "O Breeze não conseguiu criar a tarefa",
+        "dispatch_failed": "A tarefa não pôde ser enviada ao dispositivo",
+        "request_failed": "A solicitação falhou"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",

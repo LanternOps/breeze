@@ -190,7 +190,29 @@
     "offlineSkipped_one": "{{count}} çevrimdışı cihaz atlanacak.",
     "offlineSkipped_other": "{{count}} çevrimdışı cihazlar atlanacak.",
     "cancel": "İptal",
-    "runBackups": "Yedeklemeleri çalıştır"
+    "runBackups": "Yedeklemeleri çalıştır",
+    "overdueUnknown": "Breeze hangi cihazların geciktiğini denetleyemedi. Bu, geciken cihaz olmadığı anlamına gelmez.",
+    "attentionUnknown": "Breeze yedekleme sorunlarını denetleyemedi. Bu, sorun olmadığı anlamına gelmez.",
+    "attentionPartial": "Bazı denetimler yapılamadı. Bu listede görünenden daha fazla sorun olabilir.",
+    "run": {
+      "startFailed": "Yedeklemeler başlatılamadı. Lütfen yeniden deneyin.",
+      "started": "{{count}} yedekleme işi başlatıldı.",
+      "started_one": "{{count}} yedekleme işi başlatıldı.",
+      "started_other": "{{count}} yedekleme işi başlatıldı.",
+      "noneStarted": "Hiçbir yedekleme işi başlatılmadı.",
+      "notStartedHeading": "Başlatılmayanlar:",
+      "group": "{{reason}}: {{count}}",
+      "more": "ve {{count}} tane daha",
+      "reason": {
+        "offline": "Cihaz çevrimdışı",
+        "already_running": "Zaten çalışan bir yedekleme var",
+        "broken_profile": "Yedekleme profilinde kullanılabilir veri kaynağı yok",
+        "no_config": "Yedekleme hedefi ayarlanmamış",
+        "create_failed": "Breeze işi oluşturamadı",
+        "dispatch_failed": "İş cihaza gönderilemedi",
+        "request_failed": "İstek başarısız oldu"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Doğrulamaya genel bakış yükleniyor...",

@@ -6,6 +6,8 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
+import { type BackupRunOutcome, groupNotStarted, parseRunAllOutcome } from './BackupRunResult';
+import { handleActionError, runAction } from '../../lib/runAction';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
   type AttentionItem,
@@ -160,14 +162,17 @@ function BackupDashboardInner() {
   const [usageHistory, setUsageHistory] = useState<UsageHistoryPoint[]>([]);
   const [usageHistoryError, setUsageHistoryError] = useState<string>();
   const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([]);
+  // A list that could not be worked out is unknown, never "all is well".
+  const [overdueUnknown, setOverdueUnknown] = useState(false);
+  const [attentionUnknown, setAttentionUnknown] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [runAllPreview, setRunAllPreview] = useState<{ deviceCount: number; alreadyRunning: number; offline: number } | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
-  const [runAllResult, setRunAllResult] = useState<string>();
+  const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
   const [runOverdueLoading, setRunOverdueLoading] = useState(false);
-  const [runOverdueResult, setRunOverdueResult] = useState<string>();
+  const [runOverdueResult, setRunOverdueResult] = useState<BackupRunOutcome>();
   const runAllDialogRef = useRef<HTMLDialogElement>(null);
 
   const fetchOverview = useCallback(async () => {
@@ -181,6 +186,12 @@ function BackupDashboardInner() {
       }
       const payload = await response.json();
       const overview = payload?.data ?? payload ?? {};
+
+      const attentionFailed = overview.attentionError === true;
+      // An API without `overdueError` reports both lists under one flag.
+      const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
+      setAttentionUnknown(attentionFailed);
+      setOverdueUnknown(overdueFailed);
 
       // Build stats from structured API response or accept pre-built stats array
       if (Array.isArray(overview.stats)) {
@@ -200,11 +211,14 @@ function BackupDashboardInner() {
           // partial), so it counts in both the denominator and the numerator.
           const completedWithErrors24h = j.completedWithErrors ?? 0;
           const total24h = (j.completed ?? 0) + completedWithErrors24h + (j.failed ?? 0) + (j.partial ?? 0);
-          const rate = total24h > 0 ? Math.round((((j.completed ?? 0) + completedWithErrors24h) / total24h) * 100) : 0;
-          builtStats.push({ id: 'success_rate', name: 'Success Rate (24h)', value: `${rate}%`, changeType: rate >= 90 ? 'positive' : rate >= 70 ? 'neutral' : 'negative' });
+          const rate = total24h > 0 ? Math.round((((j.completed ?? 0) + completedWithErrors24h) / total24h) * 100) : null;
+          // Nothing finished: there is no rate, which is not a rate of 0%.
+          builtStats.push(rate === null
+            ? { id: 'success_rate', name: 'Success Rate (24h)', value: '--', changeType: 'neutral' }
+            : { id: 'success_rate', name: 'Success Rate (24h)', value: `${rate}%`, changeType: rate >= 90 ? 'positive' : rate >= 70 ? 'neutral' : 'negative' });
         }
         if (overview.coverage) {
-          builtStats.push({ id: 'devices_covered', name: 'Devices Protected', value: overview.coverage.protectedDevices ?? 0 });
+          builtStats.push({ id: 'devices_covered', name: 'Devices Protected', value: overdueFailed ? '--' : overview.coverage.protectedDevices ?? 0 });
         }
         if (overview.storage) {
           builtStats.push({ id: 'storage_used', name: 'Storage Used', value: formatBytes(overview.storage.totalBytes ?? 0) });
@@ -290,28 +304,20 @@ function BackupDashboardInner() {
     try {
       setRunAllLoading(true);
       runAllDialogRef.current?.close();
-      const response = await fetchWithAuth('/backup/jobs/run-all', { method: 'POST' });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? 'Failed to start backups');
-      }
-      const payload = await response.json();
-      const result = payload?.data ?? payload;
-      const parts: string[] = [];
-      if (result.created > 0) parts.push(`Started ${result.created} backup job${result.created !== 1 ? 's' : ''}`);
-      if (result.skippedRunning > 0) parts.push(`${result.skippedRunning} skipped (already running)`);
-      if (result.skippedOffline > 0) parts.push(`${result.skippedOffline} skipped (offline)`);
-      if (result.failed > 0) parts.push(`${result.failed} failed to dispatch`);
-      setRunAllResult(parts.join('. ') || 'No backup jobs to run.');
+      setRunAllResult(undefined);
+      const payload = await runAction<{ data?: Record<string, unknown> } & Record<string, unknown>>({
+        request: () => fetchWithAuth('/backup/jobs/run-all', { method: 'POST' }),
+        errorFallback: t('backupOverviewContent.run.startFailed'),
+      });
+      setRunAllResult(parseRunAllOutcome(payload?.data ?? payload ?? {}));
       fetchOverview();
     } catch (err) {
-      console.error('[BackupDashboard] handleRunAllConfirm:', err);
-      setError(err instanceof Error ? err.message : 'Failed to start backups');
+      handleActionError(err, t('backupOverviewContent.run.startFailed'));
     } finally {
       setRunAllLoading(false);
       setRunAllPreview(null);
     }
-  }, [fetchOverview]);
+  }, [fetchOverview, t]);
 
   const handleRunAllCancel = useCallback(() => {
     runAllDialogRef.current?.close();
@@ -319,50 +325,34 @@ function BackupDashboardInner() {
   }, []);
 
   const handleRunOverdueClick = useCallback(async () => {
-    const overdueIds = overdueDevices.map((device) => device.id).filter((id): id is string => Boolean(id));
+    const targets = overdueDevices.filter((device): device is OverdueDevice & { id: string } => Boolean(device.id));
 
-    if (overdueIds.length === 0) {
-      setRunOverdueResult('No overdue devices are ready to start from this view.');
-      return;
-    }
+    setRunOverdueLoading(true);
+    setRunOverdueResult(undefined);
+    setError(undefined);
 
+    let started = 0;
+    const notStarted: Array<{ name: string; reason: string }> = [];
     try {
-      setRunOverdueLoading(true);
-      setRunOverdueResult(undefined);
-      setError(undefined);
-
-      let created = 0;
-      let skipped = 0;
-      let failed = 0;
-      const failedDetails: string[] = [];
-
-      for (const deviceId of overdueIds) {
-        const response = await fetchWithAuth(`/backup/jobs/run/${deviceId}`, { method: 'POST' });
-        if (response.ok) {
-          created += 1;
-          continue;
+      for (const { id, name } of targets) {
+        try {
+          // runaction-exempt: one request per device; the result box below reports every outcome together.
+          const response = await fetchWithAuth(`/backup/jobs/run/${id}`, { method: 'POST' });
+          if (response.status === 401) return; // the auth redirect handles it
+          if (response.ok) {
+            started += 1;
+            continue;
+          }
+          const body = await response.json().catch(() => null);
+          notStarted.push({ name, reason: typeof body?.error === 'string' ? body.error : 'request_failed' });
+        } catch (err) {
+          // Keep going, and keep what already started: the jobs exist.
+          console.error('[BackupDashboard] handleRunOverdueClick:', err);
+          notStarted.push({ name, reason: 'request_failed' });
         }
-
-        if (response.status === 409) {
-          skipped += 1;
-          continue;
-        }
-
-        const body = await response.json().catch(() => null);
-        const deviceName = overdueDevices.find((d) => d.id === deviceId)?.name ?? deviceId;
-        failedDetails.push(`${deviceName}: ${body?.error ?? `status ${response.status}`}`);
-        failed += 1;
       }
-
-      const parts: string[] = [];
-      if (created > 0) parts.push(`Started ${created} overdue backup job${created !== 1 ? 's' : ''}`);
-      if (skipped > 0) parts.push(`${skipped} skipped`);
-      if (failed > 0) parts.push(`${failed} failed (${failedDetails.join('; ')})`);
-      setRunOverdueResult(parts.join('. ') || 'No overdue backup jobs were started.');
+      setRunOverdueResult({ started, notStarted: groupNotStarted(notStarted) });
       await fetchOverview();
-    } catch (err) {
-      console.error('[BackupDashboard] handleRunOverdueClick:', err);
-      setError(err instanceof Error ? err.message : 'Failed to start overdue backups');
     } finally {
       setRunOverdueLoading(false);
     }
@@ -488,6 +478,8 @@ function BackupDashboardInner() {
           usageHistory={usageHistory}
           usageHistoryError={usageHistoryError}
           attentionItems={attentionItems}
+          overdueUnknown={overdueUnknown}
+          attentionUnknown={attentionUnknown}
           showAllJobs={showAllJobs}
           setShowAllJobs={setShowAllJobs}
           error={error}

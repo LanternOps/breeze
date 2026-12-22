@@ -13,6 +13,8 @@ import { cn, widthPercentClass } from '@/lib/utils';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupJobList from './BackupJobList';
+import BackupLoadError from './BackupLoadError';
+import BackupRunResult, { type BackupRunOutcome } from './BackupRunResult';
 import {
   type AttentionItem,
   type BackupJob,
@@ -140,13 +142,16 @@ export type BackupOverviewContentProps = {
   usageHistory: UsageHistoryPoint[];
   usageHistoryError?: string;
   attentionItems: AttentionItem[];
+  /** The list could not be worked out, so an empty one says nothing. */
+  overdueUnknown: boolean;
+  attentionUnknown: boolean;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
   error?: string;
-  runAllResult?: string;
+  runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
   runAllPreview: { deviceCount: number; alreadyRunning: number; offline: number } | null;
-  runOverdueResult?: string;
+  runOverdueResult?: BackupRunOutcome;
   runOverdueLoading: boolean;
   runAllDialogRef: RefObject<HTMLDialogElement | null>;
   handleRunAllClick: () => void;
@@ -166,7 +171,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const { t } = useTranslation('backup');
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
-    usageHistoryError, attentionItems, showAllJobs, setShowAllJobs, error,
+    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, showAllJobs, setShowAllJobs, error,
     runAllResult, runAllLoading, runAllPreview, runOverdueResult, runOverdueLoading, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel, handleRunOverdueClick,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
@@ -192,17 +197,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         </div>
       </div>
 
-      {runAllResult && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
-          {runAllResult}
-        </div>
-      )}
+      {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}
 
-      {runOverdueResult && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
-          {runOverdueResult}
-        </div>
-      )}
+      {runOverdueResult && <BackupRunResult outcome={runOverdueResult} testId="backup-run-overdue-result" />}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -223,6 +220,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             return (
               <div
                 key={`${stat.id ?? stat.name ?? 'stat'}-${index}`}
+                data-testid={`backup-stat-${stat.id ?? index}`}
                 className="rounded-lg border bg-card px-5 py-4"
               >
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
@@ -405,7 +403,14 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             <AlertTriangle className="h-5 w-5 text-warning" />
           </div>
           <div className="mt-4 space-y-3">
-            {overdueDevices.length === 0 ? (
+            {overdueUnknown && (
+              <BackupLoadError
+                testId="backup-overdue-unknown"
+                message={t('backupOverviewContent.overdueUnknown')}
+                onRetry={fetchOverview}
+              />
+            )}
+            {overdueDevices.length === 0 ? overdueUnknown ? null : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
@@ -448,8 +453,18 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 {t('backupOverviewContent.alertsForBackupPerformanceAndCoverage')} </p>
             </div>
           </div>
+          {attentionUnknown && (
+            <BackupLoadError
+              className="mt-4"
+              testId={attentionItems.length === 0 ? 'backup-attention-unknown' : 'backup-attention-partial'}
+              message={attentionItems.length === 0
+                ? t('backupOverviewContent.attentionUnknown')
+                : t('backupOverviewContent.attentionPartial')}
+              onRetry={fetchOverview}
+            />
+          )}
           <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {attentionItems.length === 0 ? (
+            {attentionItems.length === 0 ? attentionUnknown ? null : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>
             ) : (

@@ -190,7 +190,29 @@
     "offlineSkipped_one": "{{count}} Offline-Gerät wird übersprungen.",
     "offlineSkipped_other": "{{count}} Offline-Geräte werden übersprungen.",
     "cancel": "Abbrechen",
-    "runBackups": "Führen Sie Backups durch"
+    "runBackups": "Führen Sie Backups durch",
+    "overdueUnknown": "Breeze konnte nicht prüfen, welche Geräte überfällig sind. Das heißt nicht, dass nichts überfällig ist.",
+    "attentionUnknown": "Breeze konnte nicht nach Backup-Problemen suchen. Das heißt nicht, dass es keine gibt.",
+    "attentionPartial": "Einige Prüfungen waren nicht möglich. Es kann mehr Probleme geben, als diese Liste zeigt.",
+    "run": {
+      "startFailed": "Die Backups konnten nicht gestartet werden. Versuchen Sie es erneut.",
+      "started": "{{count}} Backup-Jobs gestartet.",
+      "started_one": "{{count}} Backup-Job gestartet.",
+      "started_other": "{{count}} Backup-Jobs gestartet.",
+      "noneStarted": "Es wurde kein Backup-Job gestartet.",
+      "notStartedHeading": "Nicht gestartet:",
+      "group": "{{reason}}: {{count}}",
+      "more": "und {{count}} weitere",
+      "reason": {
+        "offline": "Gerät offline",
+        "already_running": "Es läuft bereits ein Backup",
+        "broken_profile": "Das Backup-Profil hat keine verwendbare Datenquelle",
+        "no_config": "Es ist kein Backup-Ziel festgelegt",
+        "create_failed": "Breeze konnte den Job nicht anlegen",
+        "dispatch_failed": "Der Job konnte nicht an das Gerät gesendet werden",
+        "request_failed": "Die Anfrage ist fehlgeschlagen"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",

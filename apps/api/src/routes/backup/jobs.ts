@@ -48,13 +48,25 @@ async function loadSiteVisibleAssignedDevices(
   orgId: string,
   deviceIds: string[],
   permissions: UserPermissions | undefined,
-): Promise<Array<{ id: string; status: string }>> {
+): Promise<Array<{ id: string; status: string; name: string | null }>> {
   const rows = await db
-    .select({ id: devices.id, siteId: devices.siteId, status: devices.status })
+    .select({
+      id: devices.id,
+      siteId: devices.siteId,
+      status: devices.status,
+      displayName: devices.displayName,
+      hostname: devices.hostname,
+    })
     .from(devices)
     .where(and(eq(devices.orgId, orgId), inArray(devices.id, deviceIds)));
-  return rows.filter((device) => canAccessDeviceSite(device, permissions));
+  return rows
+    .filter((device) => canAccessDeviceSite(device, permissions))
+    .map((device) => ({ id: device.id, status: device.status, name: device.displayName ?? device.hostname ?? null }));
 }
+
+/** Why a device got no backup job (or not all of its jobs) from a run-all. */
+type RunAllNotStartedReason =
+  | 'offline' | 'already_running' | 'broken_profile' | 'no_config' | 'create_failed' | 'dispatch_failed';
 
 async function markBackupJobDispatchFailed(jobId: string, error: string) {
   const now = new Date();
@@ -485,6 +497,7 @@ jobsRoutes.post(
   // in the response body, not laundered into "already running" or hidden behind
   // a sibling spec that did create. `modes` lists which selections failed.
   const failedToCreate: Array<{ deviceId: string; modes: string[] }> = [];
+  const nameByDeviceId = new Map<string, string | null>();
   // Every job created in phase 1, awaiting dispatch in phase 2.
   const toDispatch: Array<{ job: BackupJobRow; configId: string; deviceId: string }> = [];
 
@@ -503,6 +516,7 @@ jobsRoutes.post(
     // device in another site is neither started nor reported as skipped.
     const visibleDevices = await loadSiteVisibleAssignedDevices(orgId, Array.from(deviceConfigMap.keys()), permissions);
     if (visibleDevices.length === 0) return true;
+    for (const device of visibleDevices) nameByDeviceId.set(device.id, device.name);
     const onlineDeviceIds = new Set(
       visibleDevices.filter((device) => device.status === 'online').map((device) => device.id)
     );
@@ -600,6 +614,7 @@ jobsRoutes.post(
   }
 
   // Phase 2 — enqueue a dispatch for every now-committed job.
+  const dispatchFailedDeviceIds = new Set<string>();
   if (toDispatch.length > 0) {
     // Enqueue outside any DB context (#7213); only failure-marking writes need one.
     const { enqueueBackupDispatch } = await import('../../jobs/backupWorker');
@@ -614,6 +629,7 @@ jobsRoutes.post(
         recordBackupDispatchFailure('manual_backup', 'enqueue_failed');
         enqueueFailures.push({ jobId: job.id, error });
         failed.push(job.id);
+        dispatchFailedDeviceIds.add(deviceId);
       }
     }
     if (enqueueFailures.length > 0) {
@@ -628,6 +644,15 @@ jobsRoutes.post(
       });
     }
   }
+
+  const notStarted: Array<{ deviceId: string; deviceName: string | null; reason: RunAllNotStartedReason }> = [];
+  const addNotStarted = (deviceId: string, reason: RunAllNotStartedReason) =>
+    notStarted.push({ deviceId, deviceName: nameByDeviceId.get(deviceId) ?? null, reason });
+  for (const id of skippedOffline) addNotStarted(id, 'offline');
+  for (const id of skippedRunning) addNotStarted(id, 'already_running');
+  for (const { deviceId, reason } of skippedBrokenProfile) addNotStarted(deviceId, reason);
+  for (const { deviceId } of failedToCreate) addNotStarted(deviceId, 'create_failed');
+  for (const id of dispatchFailedDeviceIds) addNotStarted(id, 'dispatch_failed');
 
   const skipped = skippedOffline.length + skippedRunning.length + skippedBrokenProfile.length;
 
@@ -667,6 +692,8 @@ jobsRoutes.post(
       // Per-device detail so an operator can act from the response alone.
       failedToCreateDevices: failedToCreate,
       skippedBrokenProfileDevices: skippedBrokenProfile,
+      // Every device above in one list, by name, so the page can say which.
+      notStarted,
     },
   }, 201);
 });

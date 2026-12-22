@@ -1759,6 +1759,36 @@ describe('backup dashboard routes', () => {
       const body = await res.json();
       // Degraded, but never an implied all-clear.
       expect(body.data.attentionError).toBe(true);
+      expect(body.data.overdueError).toBe(true);
+    });
+
+    it('says the overdue list is unknown when the assigned devices could not be read', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      resolveAllBackupAssignedDevicesMock.mockRejectedValueOnce(new Error('boom'));
+
+      const body = await (await app.request('/backup/dashboard')).json();
+
+      expect(body.data.overdueDevices).toEqual([]);
+      expect(body.data.overdueError).toBe(true);
+      errSpy.mockRestore();
+    });
+
+    it('does not call the overdue list unknown when it was worked out', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      const body = await (await app.request('/backup/dashboard')).json();
+      expect(body.data.overdueError).toBe(false);
+    });
+
+    it('names an overdue device that is in none of the recent jobs', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
+      selectMock.mockImplementation((...args: unknown[]) => {
+        const fields = (args[0] ?? {}) as Record<string, unknown>;
+        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname'
+          ? [{ id: DEVICE_ID, displayName: null, hostname: 'file-server' }]
+          : []);
+      });
+      const body = await (await app.request('/backup/dashboard')).json();
+      expect(body.data.overdueDevices).toMatchObject([{ id: DEVICE_ID, name: 'file-server' }]);
     });
   });
 });

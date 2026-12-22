@@ -190,7 +190,29 @@
     "offlineSkipped_one": "{{count}} dispositivo offline verrà ignorato.",
     "offlineSkipped_other": "{{count}} dispositivi offline verranno ignorati.",
     "cancel": "Annulla",
-    "runBackups": "Esegui backup"
+    "runBackups": "Esegui backup",
+    "overdueUnknown": "Breeze non ha potuto verificare quali dispositivi sono in ritardo. Questo non significa che non ce ne siano.",
+    "attentionUnknown": "Breeze non ha potuto cercare problemi di backup. Questo non significa che non ce ne siano.",
+    "attentionPartial": "Alcuni controlli non sono stati possibili. Potrebbero esserci più problemi di quelli in questo elenco.",
+    "run": {
+      "startFailed": "Impossibile avviare i backup. Riprova.",
+      "started": "{{count}} processi di backup avviati.",
+      "started_one": "{{count}} processo di backup avviato.",
+      "started_other": "{{count}} processi di backup avviati.",
+      "noneStarted": "Nessun processo di backup è stato avviato.",
+      "notStartedHeading": "Non avviati:",
+      "group": "{{reason}}: {{count}}",
+      "more": "e altri {{count}}",
+      "reason": {
+        "offline": "Dispositivo offline",
+        "already_running": "Un backup è già in corso",
+        "broken_profile": "Il profilo di backup non ha un'origine dati utilizzabile",
+        "no_config": "Nessuna destinazione di backup impostata",
+        "create_failed": "Breeze non ha potuto creare il processo",
+        "dispatch_failed": "Impossibile inviare il processo al dispositivo",
+        "request_failed": "La richiesta non è riuscita"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Caricamento panoramica verifica...",

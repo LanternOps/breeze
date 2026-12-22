@@ -190,7 +190,29 @@
     "offlineSkipped_one": "{{count}} offline device will be skipped.",
     "offlineSkipped_other": "{{count}} offline devices will be skipped.",
     "cancel": "Cancel",
-    "runBackups": "Run backups"
+    "runBackups": "Run backups",
+    "overdueUnknown": "Breeze could not check which devices are overdue. This does not mean that nothing is overdue.",
+    "attentionUnknown": "Breeze could not check for backup problems. This does not mean that there are none.",
+    "attentionPartial": "Some checks could not be made. There may be more problems than this list shows.",
+    "run": {
+      "startFailed": "Could not start the backups. Please try again.",
+      "started": "{{count}} backup jobs started.",
+      "started_one": "{{count}} backup job started.",
+      "started_other": "{{count}} backup jobs started.",
+      "noneStarted": "No backup job was started.",
+      "notStartedHeading": "Not started:",
+      "group": "{{reason}} ({{count}})",
+      "more": "and {{count}} more",
+      "reason": {
+        "offline": "Device offline",
+        "already_running": "A backup is already running",
+        "broken_profile": "The backup profile has no usable data source",
+        "no_config": "No backup destination is set",
+        "create_failed": "Breeze could not create the job",
+        "dispatch_failed": "The job could not be sent to the device",
+        "request_failed": "The request failed"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",

@@ -1146,7 +1146,11 @@ describe('backup jobs routes', () => {
       { deviceId: 'device-offline', configId: 'config-1', featureLinkId: 'feature-1' } as any,
     ]);
     selectMock.mockReturnValueOnce(
-      makeSelectChain([{ id: 'device-online', status: 'online' }, { id: 'device-failing', status: 'online' }, { id: 'device-offline', status: 'offline' }])
+      makeSelectChain([
+        { id: 'device-online', status: 'online', displayName: 'Alpha' },
+        { id: 'device-failing', status: 'online', displayName: 'Beta' },
+        { id: 'device-offline', status: 'offline', displayName: null, hostname: 'gamma-host' },
+      ])
     );
     vi.mocked(createManualBackupJobIfIdle)
       .mockResolvedValueOnce({
@@ -1195,6 +1199,11 @@ describe('backup jobs routes', () => {
       failedJobIds: ['job-failing'],
       failedToCreateDevices: [],
       skippedBrokenProfileDevices: [],
+      // Every device that got no job, by name and with the reason.
+      notStarted: [
+        { deviceId: 'device-offline', deviceName: 'gamma-host', reason: 'offline' },
+        { deviceId: 'device-failing', deviceName: 'Beta', reason: 'dispatch_failed' },
+      ],
     });
   });
 
@@ -1260,6 +1269,7 @@ describe('backup jobs routes', () => {
       failedJobIds: [],
       failedToCreateDevices: [],
       skippedBrokenProfileDevices: [],
+      notStarted: [],
     });
   });
 
@@ -1267,7 +1277,7 @@ describe('backup jobs routes', () => {
     vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
       { deviceId: 'device-broken', configId: 'config-legacy', featureLinkId: 'feature-legacy' } as any,
     ]);
-    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-broken', status: 'online' }]));
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-broken', status: 'online', displayName: 'Broken' }]));
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
       settings: null,
       featureLinkId: 'feature-legacy',
@@ -1295,6 +1305,7 @@ describe('backup jobs routes', () => {
       failedJobIds: [],
       failedToCreateDevices: [],
       skippedBrokenProfileDevices: [{ deviceId: 'device-broken', reason: 'broken_profile' }],
+      notStarted: [{ deviceId: 'device-broken', deviceName: 'Broken', reason: 'broken_profile' }],
     });
   });
 
@@ -1329,6 +1340,7 @@ describe('backup jobs routes', () => {
       failedJobIds: [],
       failedToCreateDevices: [{ deviceId: 'device-null', modes: ['legacy'] }],
       skippedBrokenProfileDevices: [],
+      notStarted: [{ deviceId: 'device-null', deviceName: null, reason: 'create_failed' }],
     });
   });
 

@@ -190,7 +190,29 @@
     "offlineSkipped_one": "Se omitirá el dispositivo fuera de línea {{count}}.",
     "offlineSkipped_other": "Se omitirán los dispositivos {{count}} fuera de línea.",
     "cancel": "Cancelar",
-    "runBackups": "Ejecutar copias de seguridad"
+    "runBackups": "Ejecutar copias de seguridad",
+    "overdueUnknown": "Breeze no pudo comprobar qué dispositivos están atrasados. Esto no significa que no haya ninguno.",
+    "attentionUnknown": "Breeze no pudo comprobar si hay problemas de copia de seguridad. Esto no significa que no los haya.",
+    "attentionPartial": "No se pudieron hacer algunas comprobaciones. Puede haber más problemas de los que muestra esta lista.",
+    "run": {
+      "startFailed": "No se pudieron iniciar las copias de seguridad. Inténtelo de nuevo.",
+      "started": "Se iniciaron {{count}} trabajos de copia de seguridad.",
+      "started_one": "Se inició {{count}} trabajo de copia de seguridad.",
+      "started_other": "Se iniciaron {{count}} trabajos de copia de seguridad.",
+      "noneStarted": "No se inició ningún trabajo de copia de seguridad.",
+      "notStartedHeading": "No iniciados:",
+      "group": "{{reason}}: {{count}}",
+      "more": "y {{count}} más",
+      "reason": {
+        "offline": "Dispositivo sin conexión",
+        "already_running": "Ya hay una copia de seguridad en curso",
+        "broken_profile": "El perfil de copia de seguridad no tiene un origen de datos utilizable",
+        "no_config": "No hay un destino de copia de seguridad definido",
+        "create_failed": "Breeze no pudo crear el trabajo",
+        "dispatch_failed": "No se pudo enviar el trabajo al dispositivo",
+        "request_failed": "La solicitud falló"
+      }
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Cargando descripción general de verificación...",
