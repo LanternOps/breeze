@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
@@ -185,7 +185,12 @@ export default function TrustQueue() {
   const [actingOn, setActingOn] = useState<string | null>(null);
   const [classifier, setClassifier] = useState<TrustQueueClassifier | undefined>(undefined);
 
+  const readingMore = useRef(false);
+
   const loadPage = useCallback(async (cursor?: string) => {
+    // One further page at a time: Load more and reading on can ask for the same one.
+    if (cursor && readingMore.current) return;
+    if (cursor) readingMore.current = true;
     if (cursor) setLoadingMore(true);
     else setLoadState('loading');
     setMoreError(null);
@@ -216,6 +221,7 @@ export default function TrustQueue() {
       if (cursor) setMoreError(loadErrorFromThrown(err));
       else setLoadState('error');
     } finally {
+      if (cursor) readingMore.current = false;
       setLoadingMore(false);
     }
   }, []);

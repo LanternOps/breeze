@@ -248,6 +248,24 @@ describe('TrustQueue', () => {
       expect(screen.getByText('Acme MSP')).toBeInTheDocument();
     });
 
+    it('reads a page once when the last row leaves while Load more is under way', async () => {
+      let answer: (page: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') return Promise.resolve(jsonResponse({ success: true }));
+        if (url === FIRST) return Promise.resolve(queueResponse([row], 'c2'));
+        return new Promise<Response>((resolve) => { answer = resolve; });
+      });
+      vi.spyOn(window, 'prompt').mockReturnValue('known partner');
+      render(<TrustQueue />);
+      await screen.findByText('Acme MSP');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(screen.queryByText('Acme MSP')).toBeNull());
+      answer(queueResponse([second]));
+      expect(await screen.findByText('Beta IT')).toBeInTheDocument();
+      expect(reads()).toEqual([FIRST, `${FIRST}&cursor=c2`]);
+    });
+
     it('Retry after a failed Load more reads the same page, not the first one', async () => {
       let fail = true;
       serve({ '': () => queueResponse([row], 'c2'), c2: () => (fail ? jsonResponse({}, 500) : queueResponse([second])) });
