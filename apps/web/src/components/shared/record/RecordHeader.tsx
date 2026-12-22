@@ -13,6 +13,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { EntityLink, entityHref, type EntityKind } from '../EntityLink';
 import { ScopeBadge } from '../ScopeBadge';
 import { showToast } from '../Toast';
+import { useFocusAfterAction } from './useFocusAfterAction';
 import type { RecordAction, RecordContext, RecordHeaderSlot, RecordHeaderSpec, RecordScopeLine } from './types';
 
 export interface RecordHeaderProps<T> {
@@ -73,6 +74,9 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   const plain = others.filter((a) => !isDestructive(a));
   const destructive = others.filter(isDestructive);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusAfterAction(rootRef);
+
   const underWay = useRef(new Set<string>());
   const run = async (action: RecordAction<T>): Promise<void> => {
     if (underWay.current.has(action.id)) return; // a second click
@@ -89,6 +93,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   };
   const start = (action: RecordAction<T>) => {
     if (reasonFor(action, record) !== null) return;
+    keepFocus();
     if (confirmsHere(action)) setAsked(action);
     else void run(action);
   };
@@ -141,7 +146,6 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   const words = typeof confirming?.confirmation === 'object' ? confirming.confirmation : null;
   const slot = (name: RecordHeaderSlot, byDefault: string) => spec.testIds?.[name] ?? `${testId}-${byDefault}`;
 
-  const rootRef = useRef<HTMLDivElement>(null);
   // `Breadcrumbs` takes no test id for its links. Each render: another record may have other crumbs.
   const crumbTestId = spec.testIds?.breadcrumbLink;
   useLayoutEffect(() => {
