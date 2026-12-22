@@ -40,10 +40,10 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: keep the result on screen and say that only the list could not be refreshed. Filed: . Fixed: .
 
-### F2. "Send now" mails every customer that was never asked, on one click, without asking and without showing who they are.
+### F2. "Send now" mails every customer that was never asked, on one click, without asking; the banner gives only a number.
 - Rule: 9. Mark: Partial.
-- Evidence: `components/billing/AutopayListPage.tsx:64-67` and `:22-24`; the banner gives only a number, verified in code.
-- Cost: A. Size: S.
+- Evidence: `components/billing/AutopayListPage.tsx:64-67` and `:22-24`; the customers are in the table below the banner, among all others (`:44`, `:76-83`), verified in code.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: ask, with the number and the names, as the bulk send of quotes does. Filed: . Fixed: .
 
@@ -54,7 +54,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: draw the reason on the card whenever there is one. Filed: . Fixed: .
 
-### F4. The search in the header never finds this page, also when the sidebar shows it.
+### F4. The search in the header does not list this page, even when the sidebar shows it; it can appear only among recently opened pages.
 - Rule: 11. Mark: Partial.
 - Evidence: the page is hidden unless autopay is known to be on (`lib/navGates.ts:104`), and the palette does not pass that on (`components/layout/CommandPalette.tsx:633-644`, `lib/paletteIndex.ts:119-123`), verified in code.
 - Cost: B. Size: S.

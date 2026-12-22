@@ -66,7 +66,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: S1.
 - Fix: say so, with Retry. Filed: . Fixed: .
 
-### F5. Bulk Issue gives numbers to all selected invoices on one click; Void and Delete ask first.
+### F5. Bulk Issue gives numbers to all selected drafts on one click; Void and Delete ask first.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/billing/InvoicesPage.tsx:876-879`, verified in code.
 - Cost: B. Size: S.

@@ -28,9 +28,9 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 
 | Tab | Where it differs |
 |---|---|
-| Editor (drafts only) | Stays on the page while another tab is open, so nothing typed is lost. Rule 15: F4. Rule 2: F8. It names the customer. |
+| Editor (drafts only) | Stays on the page while another tab is open, so nothing typed is lost. Rule 15: F4. It names the customer. |
 | Preview | The document as the customer sees it, with Retry. No difference. |
-| Detail | Opens first once the invoice is issued. Rules 2, 10 and 15: F2, F5 to F7, F9, F10. |
+| Detail | Opens first once the invoice is issued. Rules 2, 9, 10, 13 and 15: F2, F5 to F9, F11. |
 
 ## Shared faults
 
@@ -91,37 +91,30 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: `EntityLink` with kind `ticket` in both places. Filed: . Fixed: .
 
-### F8. For a customer without a billing contact, the link "Add one in Organization settings" opens the list of all organizations.
-- Rule: 2. Mark: Fail.
-- Evidence: `components/billing/InvoiceEditor.tsx:946-949`, verified in code.
-- Cost: B. Size: S.
-- Belongs to: this area.
-- Fix: open the billing settings of this organization. Filed: . Fixed: .
-
-### F9. The devices an invoice line billed are plain text, so a disputed device has to be searched for by name.
+### F8. The devices an invoice line billed are plain text, so a disputed device has to be searched for by name.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/billing/InvoiceLineDevices.tsx:117-123`; the row has the device id, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: `EntityLink` with kind `device` while the device exists. Filed: . Fixed: .
 
-### F10. When the billed devices cannot be read there is no Retry, and closing and opening the line does not read again; when a later page fails, the devices already shown disappear.
+### F9. When the billed devices cannot be read there is no Retry, and closing and opening the line does not read again; when a later page fails, the devices already shown disappear.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/billing/InvoiceLineDevices.tsx:84`, `:94-101` and `:149-159`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
 - Fix: the error with Retry, below the rows already read. Filed: . Fixed: .
 
-### F11. "Issue" gives the invoice its number on one click; next to it, "Issue & send" opens a dialog first.
+### F10. "Issue" gives the invoice its number on one click; next to it, "Issue & send" opens a dialog first.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/billing/InvoiceActions.tsx:431-437`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: ask before a number is given. Filed: . Fixed: .
 
-### F12. The box that keeps an invoice out of autopay can be off without saying why.
+### F11. The box that keeps an invoice out of autopay can be disabled without a reason; the state above it does not always explain why.
 - Rule: 9. Mark: Partial.
-- Evidence: `components/billing/InvoiceDetail.tsx:600-602`, verified in code.
+- Evidence: `components/billing/InvoiceDetail.tsx:596-602`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: a title with the reason. Filed: . Fixed: .

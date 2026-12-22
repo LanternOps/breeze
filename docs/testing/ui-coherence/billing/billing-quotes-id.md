@@ -43,7 +43,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 
 ## Findings
 
-### F1. When the agreement templates cannot be read, the editor says "No agreement templates yet. Create one", and does not read them again until the page is reloaded.
+### F1. When the agreement templates cannot be read, the editor says, after a passing message, "No agreement templates yet. Create one", and does not read them again until the page is reloaded.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/billing/quotes/QuoteEditor.tsx:1202-1213` marks the list as read before the answer is there; the text is at `:2431-2450`, verified in code.
 - Cost: A. Size: S.
@@ -85,7 +85,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: "Showing the first 25, keep typing to narrow". Filed: . Fixed: .
 
-### F7. "Mark ordered" leaves out selected lines that are already on order, without saying so.
+### F7. "Mark ordered" leaves out selected lines that are already fully on order, without saying so.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/billing/quotes/QuoteOrderBreakdown.tsx:284-299`; such a line can still be ticked (`:428-438`). Only when every line is left out does the dialog say it (`components/billing/quotes/QuoteOrderTracking.tsx:155-158`), verified in code.
 - Cost: B. Size: S.
@@ -102,7 +102,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 ### F9. When the quote cannot be read again after a change on the Detail tab, the page keeps the old state and says nothing.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/billing/quotes/QuoteWorkspace.tsx:306-308` ignores the answer that says whether the read worked (`:104-108`, `:128`), verified in code.
-- Cost: B. Size: S.
+- Cost: A. Size: S.
 - Belongs to: S1.
 - Fix: the message the editor already shows. Filed: . Fixed: .
 

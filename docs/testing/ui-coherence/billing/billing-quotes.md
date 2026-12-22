@@ -52,7 +52,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: totals from the server for all quotes. Filed: . Fixed: .
 
-### F3. "Start from" in the create dialog offers only the quotes the list shows at that moment: with a status filter on, the quote to copy is not there.
+### F3. "Start from" in the create dialog offers only the quotes the list has loaded: with a status filter on, the quote to copy is not there.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/billing/quotes/QuotesPage.tsx:789-793` uses the filtered list read at `:198`; nothing says that it is cut, verified in code.
 - Cost: A. Size: M.
@@ -66,7 +66,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: clear the title when the dialog opens. Filed: . Fixed: .
 
-### F5. Duplicate can be seen only with the mouse over the row, so on a touch screen the action cannot be found.
+### F5. In the list, Duplicate shows only with the mouse over the row or with keyboard focus, so it cannot be seen on a touch screen; the quote's own page has Clone.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/billing/quotes/QuotesPage.tsx:645-652`, verified in code.
 - Cost: B. Size: S.

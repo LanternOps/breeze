@@ -34,119 +34,105 @@ Described once in the [area's inventory](README.md#shared-faults).
 
 ## Findings
 
-### F1. A user who may see only some sites cannot open an active contract that also covers other sites: the page breaks.
-- Rule: 15. Mark: Fail.
-- Evidence: for such a contract the API sends no billing history, `periods: null` (`apps/api/src/services/contractService.ts:553-562`), and the page reads its length (`components/contracts/ContractDetail.tsx:103` and `:503`), verified in code.
-- Cost: A. Size: S.
-- Belongs to: this area.
-- Fix: accept the missing history and say why it is not shown. Filed: . Fixed: .
-
-### F2. When the API leaves out lines the user may not see, the page shows the rest as the whole contract.
-- Rule: 15. Mark: Fail.
-- Evidence: the API marks the answer with `linesFilteredBySiteScope` (`apps/api/src/services/contractService.ts:553-562`); a search for that name in `apps/web/src/` finds nothing, verified in code.
-- Cost: A. Size: S.
-- Belongs to: this area.
-- Fix: one line above the table: some lines are not shown. Filed: . Fixed: .
-
-### F3. Outside the editor, the contract does not say which organization it belongs to.
+### F1. Outside the editor, the contract does not say which organization it belongs to.
 - Rule: 10. Mark: Fail.
 - Evidence: `components/contracts/ContractWorkspace.tsx:200-226` and `components/contracts/ContractDetail.tsx:335-401`; a search for `EntityLink` in both files finds nothing. The editor has the link (`components/contracts/ContractEditor.tsx:999`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: the organization as a link in the header. Filed: . Fixed: .
 
-### F4. A draft contract cannot be deleted from its own page; the user has to go back, tick it in the list and use the bulk bar.
+### F2. A draft contract cannot be deleted from its own page; the user has to go back, tick it in the list and use the bulk bar.
 - Rule: 13. Mark: Fail.
 - Evidence: "Delete draft" is on the read-only view (`components/contracts/ContractDetail.tsx:634-644`), but a user who may write sees the editor for a draft (`components/contracts/ContractWorkspace.tsx:196`, `:286-290`); a search for `deleteContract` in `ContractEditor.tsx` finds nothing, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: offer it in the editor too. Filed: . Fixed: .
 
-### F5. On a draft, or while editing, the "under agreement" mark in the header goes nowhere, and the signed agreements cannot be seen.
+### F3. On a draft, or while editing, the "under agreement" mark in the header goes nowhere, and the signed agreements cannot be seen.
 - Rule: 2. Mark: Fail.
 - Evidence: the mark goes to the section `signed-agreements` (`components/contracts/ContractWorkspace.tsx:210-218`), which only the read-only view has (`components/contracts/ContractDetail.tsx:540-548`); a search for that name in `ContractEditor.tsx` finds nothing, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: show the section in the editor too, as was done for the deliverables. Filed: . Fixed: .
 
-### F6. When the catalog cannot be read, the field that links a line to a catalog item is not there, and nothing says why.
+### F4. When the catalog cannot be read, the field that links a line to a catalog item is not there, and nothing says why.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/contracts/ContractEditor.tsx:417-424` and `:1948`, verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
 - Fix: keep the field, with the error and Retry. Filed: . Fixed: .
 
-### F7. The Pax8 dialog lists the first 100 subscriptions of the organization and does not say so.
+### F5. The Pax8 dialog lists the first 100 subscriptions of the organization and does not say so.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/contracts/ContractPax8Drawer.tsx:68-71` and `:134-135`; the API can send up to 500 (`apps/api/src/routes/pax8.ts:123`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: read all of them, or say that the list is cut. Filed: . Fixed: .
 
-### F8. The catalog search of the editor covers the first 200 items only; for a later item it says "No matching catalog items."
+### F6. The catalog search of the editor covers the first 200 items only; for a later item it says "No matching catalog items."
 - Rule: 15. Mark: Fail.
 - Evidence: `components/contracts/ContractEditor.tsx:418` loads 200, `components/catalog/CatalogItemPicker.tsx:59-65` searches those, and the text is `locales/en/common.json:1013`, verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
 - Fix: search on the server. Filed: . Fixed: .
 
-### F9. "Generate invoice now" makes an invoice on one click, without asking.
+### F7. "Generate invoice now" makes an invoice on one click, without asking.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/contracts/ContractDetail.tsx:607-618` and `:179-193`; cancelling the contract and deleting a draft do ask (`:775-795`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: ask, with the period and the estimate. Filed: . Fixed: .
 
-### F10. When a change of currency is refused, the rows that block it are listed by their internal id.
+### F8. When a change of currency is refused, the rows that block it are listed by their internal id.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/contracts/ContractDetail.tsx:732-742`, verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: the invoice number, the period or the line instead of the id. Filed: . Fixed: .
 
-### F11. In the billing history every invoice is called "View invoice", so an invoice number cannot be found on the page.
+### F9. In the billing history every invoice is called "View invoice", so an invoice number cannot be found on the page.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/contracts/ContractDetail.tsx:515-522` and `components/contracts/HourBlockPanel.tsx:193-194`, verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: send the number and use it as the link. Filed: . Fixed: .
 
-### F12. The site and the device group of a line are plain text.
+### F10. The site and the device group of a line are plain text.
 - Rule: 2. Mark: Fail.
 - Evidence: `components/contracts/ContractDetail.tsx:454-470`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: links to the site and to the group. Filed: . Fixed: .
 
-### F13. When the outcome of a period cannot be read, the page says "Could not load the device list."
+### F11. When the outcome of a period cannot be read, the page says "Could not load the device list."
 - Rule: 4. Mark: Partial.
 - Evidence: `components/contracts/PeriodOutcomeRow.tsx:122-126` uses a text of the invoice page (`locales/en/billing.json:2190`), verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
 - Fix: a text of its own, with Retry. Filed: . Fixed: .
 
-### F14. "Create contract" is off without saying what is missing.
+### F12. "Create contract" can be off without saying that the organization or the name is missing.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/contracts/ContractEditor.tsx:2057-2063` and `:545`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: say what is missing next to the button. Filed: . Fixed: .
 
-### F15. The dialog that changes the currency is a second one: invoices and quotes share another.
+### F13. The dialog that changes the currency is a second one: invoices and quotes share another.
 - Rule: 8. Mark: Partial.
 - Evidence: `components/contracts/ContractDetail.tsx:648-765` against `components/billing/ChangeCurrencyDialog.tsx`, used by `InvoiceDetail.tsx` and `QuoteDetail.tsx`, verified in code.
 - Cost: C. Size: M.
 - Belongs to: this area.
 - Fix: extend the shared dialog with the confirmation and the blocking rows. Filed: . Fixed: .
 
-### F16. A new contract does not start with the organization chosen at the top of the page; a new quote and a new invoice do.
+### F14. A new contract does not start with the organization chosen at the top of the page; a new quote and a new invoice do.
 - Rule: 10. Mark: Fail.
 - Evidence: `components/contracts/ContractWorkspace.tsx:43-46` takes it only from the link, and `components/contracts/ContractEditor.tsx:234` starts empty; a search for `currentOrgId` in both files finds nothing. The quote dialog reads it (`components/billing/quotes/QuotesPage.tsx:259`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: start with the chosen organization. Filed: . Fixed: .
 
-### F17. The editing state of an active contract is not in the URL: a reload goes back to the read-only view.
+### F15. The editing state of an active contract is not in the URL: a reload goes back to the read-only view.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/contracts/ContractWorkspace.tsx:54` and `:249-257`, verified in code.
 - Cost: C. Size: S.

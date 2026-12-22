@@ -56,7 +56,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/agreements/TemplatesPage.tsx:206-214`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: `EmptyState` with "New template". Filed: . Fixed: .
+- Fix: `EmptyState` with "New agreement template". Filed: . Fixed: .
 
 ### F4. The create dialog is written by hand; Escape does not close it and the focus stays on the page behind it.
 - Rule: 14. Mark: Fail.
@@ -65,7 +65,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: use `Dialog`. Filed: . Fixed: .
 
-### F5. "Include archived" is not in the URL and is off again after a reload or after opening a template and going back.
+### F5. "Show archived" is not in the URL and is off again after a reload or after opening a template and going back.
 - Rule: 12. Mark: Fail.
 - Evidence: `components/agreements/TemplatesPage.tsx:46` and `:173-182`, verified in code.
 - Cost: B. Size: S.

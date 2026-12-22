@@ -29,8 +29,8 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 | Tab | Where it differs |
 |---|---|
 | Signed (opens first) | The filed agreements, with the filter "unlinked only": F1, F3, F4, F7. |
-| Pending | Requests that wait for a signature, a table of its own: F2, F5, F6. |
-| Closed | The same table with the reason for the end. No row action. |
+| Awaiting signature | Requests that wait for a signature, a table of its own: F2, F5, F6. |
+| Declined / voided / expired | The same table with the reason for the end. No row action. |
 
 ## Shared faults
 
@@ -53,16 +53,16 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: a choice that searches on the server, or that says it is cut. Filed: . Fixed: .
 
-### F2. After recording a signed agreement on the Pending or Closed view, the page looks the same: the new agreement is on another view and the page does not go there.
+### F2. After recording a signed agreement on the view "Awaiting signature" or "Declined / voided / expired", only a passing message confirms it: the new agreement is on another view and the page does not go there.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/agreements/SignedAgreementsPage.tsx:486-489` and `:152`; after sending, the page does switch to the right view (`:499-503`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: switch to the Signed view, as sending switches to Pending. Filed: . Fixed: .
+- Fix: switch to the view "Signed", as sending switches to "Awaiting signature". Filed: . Fixed: .
 
-### F3. A signed agreement does not name its contract: the cell says "View contract" for every row. The template name is plain text.
+### F3. A signed agreement does not name its contract: the cell says "View contract" for every linked agreement. The template name is plain text.
 - Rule: 2. Mark: Fail.
-- Evidence: `components/agreements/SignedAgreementsPage.tsx:441-451` and `:393-397`, verified in code.
+- Evidence: `components/agreements/SignedAgreementsPage.tsx:441-454` and `:393-397`, verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: send the contract name with the row and link both names. Filed: . Fixed: .
@@ -81,28 +81,28 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: ask with `ConfirmDialog`. Filed: . Fixed: .
 
-### F6. Remind mails every recipient on one click, without showing who gets the mail.
+### F6. Remind mails every recipient on one click, without asking; the row names only the first two.
 - Rule: 9. Mark: Partial.
-- Evidence: `components/agreements/AgreementRequestsTable.tsx:291-299` and `:124-136`; the row shows only the first recipients (`:250-251`), verified in code.
+- Evidence: `components/agreements/AgreementRequestsTable.tsx:291-299` and `:124-136`; the row cuts the list at two (`:26`, `:250-251`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: ask, with the list of recipients. Filed: . Fixed: .
 
-### F7. The filter "unlinked only" stays on when the user goes to Pending and back, but a reload in between drops it.
+### F7. The filter "unlinked only" stays on when the user goes to "Awaiting signature" and back, but a reload in between drops it.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/agreements/SignedAgreementsPage.tsx:121-127` and `:133-136`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: keep the filter in the hash on every view. Filed: . Fixed: .
 
-### F8. Searching for "signed agreements" finds the page for agreement templates; this page has no entry of its own.
+### F8. Searching for "signed" finds the page for agreement templates, and "signed agreements" finds no page; this page has no entry of its own.
 - Rule: 11. Mark: Partial.
 - Evidence: `lib/paletteIndex.ts:76` gives the word "signed" to the templates page, and the sidebar has one entry (`components/layout/Sidebar.tsx:502`); the page is listed in `lib/__tests__/baselines/no-orphan-pages.txt`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: give the palette an entry for this page. Filed: . Fixed: .
 
-### F9. In the dialogs for sending and for recording an agreement, the main button is off without saying what is missing.
+### F9. In the first step of sending and when recording an agreement, the main button can be off without saying which field is missing.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/agreements/SendAgreementDialog.tsx:630-638` and `components/agreements/RecordSignedAgreementDialog.tsx:522-530`, verified in code.
 - Cost: B. Size: S.

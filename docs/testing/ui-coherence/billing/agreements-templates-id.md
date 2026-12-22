@@ -12,7 +12,7 @@ Paths are under `apps/web/src/` unless they start with `apps/` or `packages/`.
 | 2 | Everything named is a link | n/a: the page names no other object | code |
 | 3 | An object carries its actions | n/a: the rule covers devices, assets, tickets and alerts | code |
 | 4 | One name per thing | Pass | code |
-| 5 | Act on the set you see | n/a: no list to act on | code |
+| 5 | Act on the set you see | Partial | code |
 | 6 | One filter language | n/a: no list to filter | code |
 | 7 | A view before a page | n/a: it is an editor | code |
 | 8 | One action, one dialog | Pass | code |
@@ -43,7 +43,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 ### F2. The preview shows invented values, such as "Acme Corporation" and "$11,700.00", and does not say that they are examples.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/agreements/AgreementTemplateEditor.tsx:30-43`, `:248-250` and `:410-415`, verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: one line above the preview: "Example values". Filed: . Fixed: .
 
@@ -89,7 +89,14 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: `ScopeBadge` next to the name. Filed: . Fixed: .
 
-### F9. The preview is not in the URL: after a reload the page is back in the editor.
+### F9. The counts of quotes and signed agreements that use the template do not open them.
+- Rule: 5. Mark: Partial.
+- Evidence: `components/agreements/AgreementTemplateEditor.tsx:288-292`, verified in code.
+- Cost: B. Size: M.
+- Belongs to: F4.
+- Fix: link each count to its filtered list; both lists need a filter by template. Filed: . Fixed: .
+
+### F10. The preview is not in the URL: after a reload the page is back in the editor.
 - Rule: 12. Mark: Partial.
 - Evidence: `components/agreements/AgreementTemplateEditor.tsx:64` and `:401-408`, verified in code.
 - Cost: C. Size: S.
