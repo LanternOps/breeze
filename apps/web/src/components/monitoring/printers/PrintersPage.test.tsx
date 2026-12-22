@@ -706,4 +706,24 @@ describe('PrintersPage — Open Web UI', () => {
     await userEvent.click(await openButton());
     expect(await screen.findByTestId('network-detail-proxy-popover')).toBeInTheDocument();
   });
+
+  it('puts the keyboard in the panel, and back on the button on Escape', async () => {
+    wire(() => Promise.resolve(res({ data: ASSET })));
+    await userEvent.click(await openButton());
+    expect(await screen.findByTestId('proxy-popover-port')).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
+    expect(await openButton()).toHaveFocus();
+  });
+
+  it('does not take the keyboard from a user who moved on while the asset was read', async () => {
+    let answer!: (r: Response) => void;
+    wire(() => new Promise((resolve) => { answer = resolve; }));
+    await userEvent.click(await openButton());
+    screen.getByTestId('printers-search').focus();
+    await act(async () => answer(res({ data: ASSET })));
+    await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-expanded', 'false'));
+    expect(screen.getByTestId('printers-search')).toHaveFocus();
+    expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
+  });
 });

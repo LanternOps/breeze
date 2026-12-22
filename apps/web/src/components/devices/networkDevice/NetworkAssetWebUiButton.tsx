@@ -14,12 +14,13 @@ type Phase = 'idle' | 'loading' | 'ready';
 
 function LoadedWebUi({ assetId, onReady, onFailed }: {
   assetId: string;
-  onReady: () => void;
+  /** Tells whether the user still waits at the button: only then the panel opens, since it takes the keyboard. */
+  onReady: () => boolean;
   onFailed: (message: string) => void;
 }) {
   const { asset, extras, error, liveMessage, announce, devices, devicesError, devicesLoaded, fetchDevices } = useNetworkAsset(assetId);
   // Not before the agents answered: until then the panel would say that none is online.
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState<{ open: boolean } | null>(null);
   const callbacks = useRef({ onReady, onFailed });
   callbacks.current = { onReady, onFailed };
 
@@ -27,10 +28,9 @@ function LoadedWebUi({ assetId, onReady, onFailed }: {
     if (error) callbacks.current.onFailed(error);
   }, [error]);
   useEffect(() => {
-    if (!asset || !(devicesLoaded || devicesError)) return;
-    setReady(true);
-    callbacks.current.onReady();
-  }, [asset, devicesLoaded, devicesError]);
+    if (ready || !asset || !(devicesLoaded || devicesError)) return;
+    setReady({ open: callbacks.current.onReady() });
+  }, [ready, asset, devicesLoaded, devicesError]);
 
   if (!asset || !ready) return null;
   const webPort = sortPorts(asset.openPorts ?? []).find((p) => isWebPort(p.port, p.service));
@@ -38,7 +38,7 @@ function LoadedWebUi({ assetId, onReady, onFailed }: {
     <>
       <ProxyConnectPopover
         variant="row"
-        defaultOpen
+        defaultOpen={ready.open}
         assetId={asset.id}
         assetIp={asset.ip}
         port={webPort?.port ?? 443}
@@ -60,9 +60,10 @@ export function NetworkAssetWebUiButton({ assetId }: { assetId: string }) {
   const { t } = useTranslation('devices');
   const [phase, setPhase] = useState<Phase>('idle');
   const loading = phase === 'loading';
+  const root = useRef<HTMLDivElement>(null);
   return (
     // The row itself opens the record on a click.
-    <div className="inline-block cursor-auto" onClick={stop}>
+    <div ref={root} className="inline-block cursor-auto" onClick={stop}>
       {phase !== 'ready' && (
         <button
           type="button"
@@ -81,7 +82,11 @@ export function NetworkAssetWebUiButton({ assetId }: { assetId: string }) {
       {phase !== 'idle' && (
         <LoadedWebUi
           assetId={assetId}
-          onReady={() => setPhase('ready')}
+          onReady={() => {
+            setPhase('ready');
+            const active = document.activeElement;
+            return !active || active === document.body || root.current?.contains(active) === true;
+          }}
           onFailed={(message) => {
             showToast({ type: 'error', message });
             setPhase('idle');
