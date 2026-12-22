@@ -116,6 +116,8 @@ describe('SecurityScanManager device display name (#14589)', () => {
 
     await screen.findByTestId('scan-history-outcome');
     expect(screen.getAllByText('Front desk').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Workstation 1')).toBeNull();
+    // The hostname is the second line of the history row and of the pick list.
+    expect(screen.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
+    expect(screen.getAllByText('Workstation 1')).toHaveLength(2);
   });
 });

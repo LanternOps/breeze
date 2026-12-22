@@ -2827,6 +2827,27 @@ describe('created_by FK guard (#3978)', () => {
     expect(onlyInsert(inserted).createdBy).toBe(HUMAN_ID);
   });
 
+  it('#5137: stores the requester\'s subject for a real user, and only when the caller names a permission', async () => {
+    mockUsersProbe([HUMAN_ID]);
+    const inserted = captureCommandInsert();
+    await queueCommand(DEVICE_ID, CommandTypes.ROLLBACK_PATCHES, {}, HUMAN_ID, {
+      requester: { permission: { resource: 'devices', action: 'execute' }, scope: 'partner' },
+    });
+    expect(onlyInsert(inserted).authorizationSubject).toEqual({
+      v: 1, kind: 'user', userId: HUMAN_ID, permission: { resource: 'devices', action: 'execute' }, scope: 'partner',
+    });
+  });
+
+  it.each([
+    ['no permission named', HUMAN_ID, {}],
+    ['a requester that is not a users row', AGENT_ID, { requester: { permission: { resource: 'devices', action: 'execute' } } }],
+  ])('#5137: %s leaves the subject out', async (_label, userId, options) => {
+    mockUsersProbe([HUMAN_ID]);
+    const inserted = captureCommandInsert();
+    await queueCommand(DEVICE_ID, CommandTypes.ROLLBACK_PATCHES, {}, userId, options);
+    expect(onlyInsert(inserted)).not.toHaveProperty('authorizationSubject');
+  });
+
   it('short-circuits a helper session (userId === deviceId) without probing', async () => {
     const probe = mockUsersProbe([]);
     const inserted = captureCommandInsert();

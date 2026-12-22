@@ -16,6 +16,7 @@ import {
 } from './schemas';
 import {
   getPagination,
+  deviceNameMatches,
   paginate,
   resolveScopedOrgIds,
   listStatusRows,
@@ -335,6 +336,7 @@ complianceRoutes.get(
       return {
         deviceId: row.deviceId,
         deviceName: row.deviceName,
+        deviceDisplayName: row.deviceDisplayName,
         os: row.os,
         adminAccounts: parsed.accounts,
         totalAdmins: parsed.totalAdmins,
@@ -360,7 +362,7 @@ complianceRoutes.get(
     if (query.search) {
       const term = query.search.toLowerCase();
       rows = rows.filter((row) => {
-        return row.deviceName.toLowerCase().includes(term) || row.adminAccounts.some((account) => account.username.toLowerCase().includes(term));
+        return deviceNameMatches(row, term) || row.adminAccounts.some((account) => account.username.toLowerCase().includes(term));
       });
     }
 
@@ -375,6 +377,7 @@ complianceRoutes.get(
         rows.map((row) => ({
           deviceId: row.deviceId,
           deviceName: row.deviceName,
+          deviceDisplayName: row.deviceDisplayName,
           os: row.os,
           adminAccounts: row.adminAccounts,
           totalAdmins: row.totalAdmins,

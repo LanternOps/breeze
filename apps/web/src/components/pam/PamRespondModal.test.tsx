@@ -769,6 +769,17 @@ describe('PamRespondModal deny reason disclosure (#8928)', () => {
   });
 });
 
+describe('PamRespondModal device name (#14760)', () => {
+  it.each([
+    ['the display name with the hostname beside it', { deviceDisplayName: 'Front Desk PC' }, 'Front Desk PC (WS-001)'],
+    ['the hostname alone without a display name', { deviceDisplayName: null }, 'WS-001'],
+    ['the id when neither is known', { deviceDisplayName: null, deviceHostname: null }, 'dev-1'],
+  ])('shows %s', (_case, over, expected) => {
+    render(<PamRespondModal request={requestFixture(over)} onClose={() => {}} onActioned={() => {}} />);
+    expect(screen.getByTestId('pam-respond-device')).toHaveTextContent(new RegExp(`^${expected.replace(/[()]/g, '\\$&')}$`));
+  });
+});
+
 describe('PamRespondModal shows what a remediation approval covers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -799,6 +810,29 @@ describe('PamRespondModal shows what a remediation approval covers', () => {
     expect(screen.getByTestId('pam-remediation-approval-parameters')).toHaveTextContent('"depth": 2');
     expect(screen.getByTestId('pam-remediation-approval-variables')).toHaveTextContent('api_key');
     expect(screen.getByTestId('pam-remediation-approval-variables')).toHaveTextContent('7');
+  });
+
+  it('names the device by its display name with the recorded hostname beside it (#14760)', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', deviceDisplayName: 'File server', deviceHostname: 'FS-01', remediationApproval })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('pam-remediation-approval')).toHaveTextContent('File server (FS-01)');
+  });
+
+  it('keeps the recorded hostname when the request is for another device than the record', () => {
+    render(
+      <PamRespondModal
+        request={requestFixture({ flowType: 'tech_jit_admin', deviceId: 'dev-2', deviceDisplayName: 'Other', remediationApproval })}
+        onClose={() => {}}
+        onActioned={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('pam-remediation-approval')).toHaveTextContent('FS-01');
+    expect(screen.getByTestId('pam-remediation-approval')).not.toHaveTextContent('Other');
   });
 
   it('names the built-in action for a built-in suggestion', () => {

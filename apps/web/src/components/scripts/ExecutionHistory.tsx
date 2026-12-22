@@ -421,7 +421,7 @@ export default function ExecutionHistory({
                     )}
                     <td className="px-4 py-3 text-sm">
                       <DeviceCell
-                        device={{ id: execution.deviceId, name: executionDeviceName(execution), status: execution.deviceStatus }}
+                        device={{ id: execution.deviceId, name: executionDeviceName(execution), hostname: execution.deviceHostname, status: execution.deviceStatus }}
                         showOrg={false}
                       />
                     </td>

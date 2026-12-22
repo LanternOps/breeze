@@ -216,9 +216,31 @@ describe('buildAuditCsv', () => {
     ]);
     const [headerLine, withdrawnLine, otherLine] = csv.split('\n');
     const header = headerLine.split(',');
-    expect(header.slice(-2)).toEqual(['"withdrawnAt"', '"withdrawnReason"']);
-    expect(withdrawnLine.split(',').slice(-2)).toEqual([`"${at}"`, '"user_denied"']);
-    expect(otherLine.split(',').slice(-2)).toEqual(['""', '""']);
+    expect(header.slice(-3, -1)).toEqual(['"withdrawnAt"', '"withdrawnReason"']);
+    expect(withdrawnLine.split(',').slice(-3, -1)).toEqual([`"${at}"`, '"user_denied"']);
+    expect(otherLine.split(',').slice(-3, -1)).toEqual(['""', '""']);
+  });
+
+  // #14760: the column a consumer already reads keeps the hostname; the name
+  // shown on screen is a new last column.
+  it('keeps every earlier column in place and appends the device name', () => {
+    const csv = buildAuditCsv([
+      { ...decided, reason: 'r', deviceDisplayName: 'Front Desk PC' },
+      { ...decided, reason: 'r', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+      { ...decided, reason: 'r', deviceHostname: null, deviceDisplayName: null },
+    ]);
+    const cells = csv.split('\n').map((line) => line.split(',').map((cell) => cell.slice(1, -1)));
+    expect(cells[0]).toEqual([
+      'id', 'requestedAt', 'status', 'flowType', 'device', 'site', 'user', 'target', 'signer', 'hash',
+      'toolName', 'riskTier', 'reason', 'denialReason', 'revokedReason', 'approvedBy', 'deniedBy', 'revokedBy',
+      'approvedAt', 'expiresAt', 'decisionSource', 'matchedPolicyName', 'pamRuleName', 'withdrawnAt',
+      'withdrawnReason', 'deviceName',
+    ]);
+    expect(cells.slice(1).map((row) => [row[4], row.at(-1)])).toEqual([
+      ['WS-CHARLIE', 'Front Desk PC'],
+      ['SNAPSHOT-HOST', 'SNAPSHOT-HOST'],
+      ['dev-1', 'dev-1'],
+    ]);
   });
 
   it('neutralizes spreadsheet-formula injection in agent-supplied fields', () => {
@@ -266,5 +288,7 @@ describe('PamAuditTab device cell', () => {
 
     expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('WS-CHARLIE')).toHaveAttribute('title', 'WS-CHARLIE');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
   });
 });

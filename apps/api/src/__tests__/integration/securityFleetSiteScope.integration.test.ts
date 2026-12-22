@@ -13,7 +13,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
@@ -78,7 +78,7 @@ async function seed() {
     device(env.organization.id, env.site.id, 'visible-device'),
     device(env.organization.id, hiddenSite.id, 'hidden-device'),
     device(other.organization.id, other.site.id, 'other-org-device'),
-  ]).returning({ id: devices.id });
+  ]).returning({ id: devices.id, orgId: devices.orgId });
   if (!visible || !hidden || !foreign) throw new Error('device fixture insert failed');
 
   const capturedAt = new Date();
@@ -228,6 +228,35 @@ describe('security fleet reads — site ceiling', () => {
 
     const trends = await get('/trends?period=7d');
     expect(trends.body.data.dataPoints.map((p: { overall: number }) => p.overall)).toEqual([50]);
+  });
+
+  runDb('a search by display name stays inside the organization and the site limit (#14760)', async () => {
+    const { env, visible, hidden, foreign, get } = await seed();
+    const name = `Front Desk ${randomUUID().slice(0, 8)}`;
+    // The same name on all three devices, so only the scope can tell them apart.
+    await getTestDb().update(devices).set({ displayName: name })
+      .where(inArray(devices.id, [visible.id, hidden.id, foreign.id]));
+    await getTestDb().insert(securityThreats).values({
+      orgId: foreign.orgId, deviceId: foreign.id, provider: 'windows_defender',
+      threatName: 'foreign-active', severity: 'critical', status: 'detected',
+      filePath: '/foreign/path', detectedAt: new Date(),
+    });
+    const search = `search=${encodeURIComponent(name.toLowerCase())}`;
+    const paths = [`/status?${search}`, `/threats?${search}`, `/admin-audit?${search}`];
+
+    await setSiteScope(env.user.id, env.organization.id, [env.site.id]);
+    for (const path of paths) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      expect(deviceIdsOf(res.body.data), path).toEqual([visible.id]);
+    }
+
+    await setSiteScope(env.user.id, env.organization.id, null);
+    for (const path of paths) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      expect(deviceIdsOf(res.body.data), path).toEqual([visible.id, hidden.id].sort());
+    }
   });
 
   runDb('AI posture and findings summaries apply the same ceiling', async () => {

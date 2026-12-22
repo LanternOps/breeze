@@ -338,6 +338,7 @@ describe('S1ThreatList device display name (#14589)', () => {
     expect(await view.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(view.getByRole('link', { name: 'Workstation 2' })).toHaveAttribute('href', '/devices/dev-2');
     expect(view.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
+    expect(view.getByText('Workstation 1')).toHaveAttribute('title', 'Workstation 1');
     expect(view.getAllByText('-').length).toBeGreaterThan(0);
   });
 });

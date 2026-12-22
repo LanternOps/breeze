@@ -48,6 +48,7 @@ export type Alert = AlertSubjectFields & {
   status: AlertStatus;
   deviceId: string | null;
   deviceName: string;
+  deviceHostname?: string | null;
   ruleId?: string;
   ruleName?: string;
   // Non-null when this alert was raised by a rule compiled from a monitor
@@ -677,7 +678,7 @@ export default function AlertList({
                     </td>
                     <td className="max-w-[160px] px-4 py-3">
                       {isDeviceAlert(alert) ? (
-                        <DeviceCell device={{ id: alert.deviceId, name: alert.deviceName }} showOrg={false} />
+                        <DeviceCell device={{ id: alert.deviceId, name: alert.deviceName, hostname: alert.deviceHostname }} showOrg={false} />
                       ) : <AlertSubjectChip {...alert} />}
                     </td>
                     {showOrgColumn && (

@@ -1987,8 +1987,9 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
     const first = screen.getByTestId('ai-agent-run-sweep-finding-0-device');
     expect(first).toHaveTextContent('Front desk');
-    expect(first).not.toHaveTextContent('WKS-01');
+    expect(first.querySelector('a')).toHaveTextContent('Front desk');
     expect(first.querySelector('a')).toHaveAttribute('href', '/devices/d1');
+    expect(within(first).getByText('WKS-01')).toHaveAttribute('title', 'WKS-01');
     expect(screen.getByTestId('ai-agent-run-sweep-finding-1-device')).toHaveTextContent('WKS-02');
   });
 

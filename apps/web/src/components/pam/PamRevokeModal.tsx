@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
 import { type ElevationRequest, requestTarget } from './types';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass } from './ui';
@@ -78,7 +79,7 @@ export default function PamRevokeModal({
             ns="security"
             values={{
               target: requestTarget(request),
-              device: request.deviceHostname ?? request.deviceId,
+              device: deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId),
             }}
             defaults="Ends the elevation window for <target>{{target}}</target> on <device>{{device}}</device> immediately."
             components={{

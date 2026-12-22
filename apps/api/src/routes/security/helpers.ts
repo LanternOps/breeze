@@ -47,6 +47,21 @@ export function paginate<T>(items: T[], page: number, limit: number) {
   };
 }
 
+/**
+ * Whether a list search matches a device by either name its table shows.
+ * `term` is lowercased by the caller. It only narrows rows that were already
+ * read inside the caller's organization and site scope.
+ */
+export function deviceNameMatches(
+  row: { deviceName: string; deviceDisplayName: string | null },
+  term: string,
+): boolean {
+  return (
+    row.deviceName.toLowerCase().includes(term) ||
+    (row.deviceDisplayName?.toLowerCase().includes(term) ?? false)
+  );
+}
+
 export function parseDateRange(startDate?: string, endDate?: string) {
   let start: Date | undefined;
   let end: Date | undefined;
