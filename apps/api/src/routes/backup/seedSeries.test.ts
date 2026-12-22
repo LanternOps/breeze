@@ -72,6 +72,21 @@ beforeEach(() => {
 });
 
 describe('seed series', () => {
+  it.each(['list', 'pause', 'resume'])('returns the current complete restore point on %s', async action => {
+    const restorePointAt = '2026-12-18T14:30:00.000Z';
+    const row = {...series, laterSeries: true, restorePointAt};
+    const result = chain([row]);
+    select.mockReturnValueOnce(chain([{id: deviceId, series: {...series, hold: action === 'resume' ? 'paused' : null}}]))
+      .mockReturnValueOnce(action === 'list' ? result : chain([]));
+    update.mockReturnValueOnce(result);
+    const res = action === 'list' ? await get('/seed-series?deviceId=' + deviceId) : await post(action);
+    const {data} = await res.json();
+    expect(action === 'list' ? data[0] : data).toMatchObject({laterSeries: true, restorePointAt});
+    const projection = action === 'list' ? select.mock.calls[1]![0] : result.returning.mock.calls[0]![0];
+    expect(new PgDialect().sqlToQuery(projection.laterSeries).sql).toContain('protectedSeriesId');
+    expect(new PgDialect().sqlToQuery(projection.restorePointAt).sql).toContain("proof.status = 'verified'");
+  });
+
   it('includes files checked by the running job separately from coverage', async () => {
     const activeJob = { phase: 'checking', phaseFiles: 1234 };
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{ ...series, activeJob }]));

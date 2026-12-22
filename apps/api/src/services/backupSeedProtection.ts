@@ -52,6 +52,52 @@ const verified = sql`successor.seed_dropped_at is null
       and successor.key_prefix ~ '^[A-Za-z0-9!_.*''()/-]+$'
       and successor.key_prefix !~* '(^|/)(|[.]|[.][.]|snapshots)(/|$)'))`;
 
+// History follows the original series even after protection transfers. Only
+// checkpoint rows need the indexed ordinal-one lookup.
+export function laterCheckpointSql() {
+  return sql<boolean>`case when backup_jobs.status = 'checkpointed' and backup_jobs.seed_series_id is not null
+    then exists (
+      select 1 from backup_seed_series history
+      cross join lateral (
+        select 1 from backup_jobs pin
+        where pin.seed_series_id = history.id and pin.org_id = history.org_id
+          and pin.device_id = history.device_id and ${origin}
+        limit 1
+      ) first_part
+      where history.id = backup_jobs.seed_series_id and history.org_id = backup_jobs.org_id
+        and history.device_id = backup_jobs.device_id
+    ) else false end`;
+}
+
+// As in protectedBackupTime the original parent was verified before dispatch.
+// A device may have several selections, each with its own restore point.
+export function selectionRestorePointAt(later: SQL<boolean>) {
+  return sql<Date | null>`case when ${later} then greatest((
+    select max(base.timestamp)
+    from backup_seed_series history
+    cross join lateral (
+      select pin.base_snapshot_id, pin.storage_identity, pin.config_id
+      from backup_jobs pin
+      where pin.seed_series_id = history.id and pin.org_id = history.org_id and pin.device_id = history.device_id
+        and ${origin} and ${owner} = backup_seed_series.id
+      offset 0
+    ) first_part
+    join backup_snapshots base on base.snapshot_id = first_part.base_snapshot_id
+      and base.org_id = history.org_id and base.device_id = history.device_id
+      and base.config_id = first_part.config_id and base.storage_identity = first_part.storage_identity
+    where history.org_id = backup_seed_series.org_id and history.device_id = backup_seed_series.device_id
+      and base.coverage_kind is distinct from 'seed_checkpoint'
+      and base.seed_dropped_at is null and base.integrity_status <> 'attestation_failed'
+  ), (
+    select max(successor.timestamp) from ${completeSnapshot}
+    where successor.org_id = backup_seed_series.org_id and successor.device_id = backup_seed_series.device_id
+      and successor.config_id = backup_seed_series.config_id and successor.storage_identity = backup_seed_series.storage_identity
+      and replacement.feature_link_id is not distinct from backup_seed_series.feature_link_id
+      and replacement.backup_mode is not distinct from backup_seed_series.backup_mode
+      and ${verified}
+  )) at time zone 'UTC' end`.mapWith(value => new Date(value));
+}
+
 type Scope = {snapshotId: string} | {orgId: SQL; deviceId: SQL; seriesId: string}
   | {orgId: string; snapshotIds: string[]};
 

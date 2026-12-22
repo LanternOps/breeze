@@ -41,6 +41,8 @@ import { useBackupJobActions } from './backupJobListActions';
 type JobStatus = 'checkpointed' | 'completed' | 'running' | 'failed' | 'queued' | 'cancelled' | 'partial' | 'completed_with_errors';
 
 type BackupJobRaw = JobPhaseFields & {
+  laterSeries?: boolean;
+  autoRefusal?: string | null;
   seedSeriesId?: string | null;
   id: string;
   type: string;
@@ -79,6 +81,7 @@ type BackupJobRaw = JobPhaseFields & {
 };
 
 type BackupJob = JobPhaseFields & {
+  laterSeries?: boolean;
   seeding: boolean;
   id: string;
   deviceId?: string | null;
@@ -222,9 +225,10 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   const status = normalizeStatus(raw.status);
   const rawErrorLog = splitReparseSkipNotice(cleanedJobLog(raw.errorLog ?? raw.warning)).diagnostic;
   const skipped = isSkippedBackupMessage(status, rawErrorLog);
-  const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : translateSeedLog(rawErrorLog, t);
+  const cleanedErrorLog = skipped && rawErrorLog ? formatSkipReason(rawErrorLog, formatTime) : translateSeedLog(rawErrorLog, t, raw.autoRefusal);
   return {
     id: raw.id,
+    laterSeries: raw.laterSeries,
     seeding: !!raw.seedSeriesId,
     deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
@@ -521,7 +525,8 @@ export default function BackupJobList() {
       card: 'field',
       cell: (job) => {
         const status = statusConfig[job.status] ?? statusConfig.queued;
-        const statusLabel = statusLabels[job.status] ?? statusLabels.queued;
+        const statusLabel = job.status === 'checkpointed' && job.laterSeries
+          ? t('parts.partSaved') : statusLabels[job.status] ?? statusLabels.queued;
         const StatusIcon = status.icon;
         const { isStalled, stalledMinutes, waitLabel } = liveOf(job);
         return (
@@ -775,7 +780,7 @@ export default function BackupJobList() {
         {openJob && details && (() => {
           const job = openJob;
           const { isRunning, phase, waitLabel } = liveOf(job);
-          const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details.errorLog ?? details.warning), t));
+          const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details.errorLog ?? details.warning), t, details.autoRefusal));
           const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
           const detailText = detailSkipped && detailNotes.diagnostic
             ? formatSkipReason(detailNotes.diagnostic, formatTime)

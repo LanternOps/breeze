@@ -535,6 +535,18 @@ describe('BackupDashboard usage history chart', () => {
     }
   });
 
+  it('distinguishes a saved part from a refusal in recent jobs', async () => {
+    fetchWithAuthMock.mockImplementation(async input => makeJsonResponse({ data: String(input) === '/backup/dashboard'
+      ? {latestJobs: [
+        {id: 'part', status: 'checkpointed', laterSeries: true},
+        {id: 'failed', status: 'failed', autoRefusal: 'newer_backup', errorLog: 'Server text'},
+      ]} : {points: []} }));
+    render(<BackupDashboard />);
+    expect(await screen.findByText('Part saved, continues in the next run')).toBeVisible();
+    expect(screen.getByText(/Breeze kept the newer result/)).toBeVisible();
+    expect(screen.queryByText('Warning')).toBeNull();
+  });
+
   it('renders a partial recent job as a distinct warning state', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);

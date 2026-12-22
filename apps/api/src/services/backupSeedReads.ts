@@ -1,4 +1,5 @@
-import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
+import { laterSeriesSql } from './backupSeedBlock';
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT, selectionRestorePointAt } from './backupSeedProtection';
 import { reportedBackupPhase } from './backupWriterPhase';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
@@ -26,11 +27,14 @@ export function seedSeriesView(s: Series & {
   filesCoveredOnly?: number | null;
   checkpointBytes?: number | null;
   privateBase?: boolean;
+  laterSeries?: boolean;
+  restorePointAt?: Date | null;
 }) {
   const jobPhase = s.activeJob?.phase ?? undefined;
   const waiting = jobPhase ? jobPhase === 'waiting_for_previous_writer' : s.activeJob?.waiting || s.writerPhase === 'waiting_for_previous_writer';
   return {
     id: s.id, deviceId: s.deviceId, configId: s.configId, featureLinkId: s.featureLinkId,
+    laterSeries: s.laterSeries, restorePointAt: s.restorePointAt,
     jobPhase,
     phaseFiles: jobPhase === 'checking' || jobPhase === 'scanning' ? s.activeJob?.phaseFiles : undefined,
     writerPhase: waiting ? 'waiting_for_previous_writer' : undefined,
@@ -80,6 +84,12 @@ const baseFiles = sql`(
 )`;
 export const filesCoveredOnly = sql<number | null>`${baseFiles}`.mapWith(Number);
 
+const laterSeries = laterSeriesSql();
+export const seriesDisplayColumns = {
+  filesCoveredOnly, checkpointBytes, privateBase, laterSeries,
+  restorePointAt: selectionRestorePointAt(laterSeries),
+};
+
 export async function listOpenSeedSeries(
   { orgId, allowedSiteIds, deviceCondition }: Scope, deviceId?: string, limit?: number,
 ) {
@@ -102,7 +112,7 @@ export async function listOpenSeedSeries(
         AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
       ORDER BY j.created_at DESC, j.id DESC LIMIT 1
     )`,
-    filesCoveredOnly, checkpointBytes, privateBase,
+    ...seriesDisplayColumns,
   }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),

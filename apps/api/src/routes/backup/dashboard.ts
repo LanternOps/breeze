@@ -1,4 +1,4 @@
-import { protectedBackupTime } from '../../services/backupSeedProtection';
+import { laterCheckpointSql, protectedBackupTime } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
@@ -262,7 +262,7 @@ async function resolveAttentionItems(
         rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
       })
       .from(backupJobs)
-      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope, sql`NOT ${intentionalSeedStop()}`))
+      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope, sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()}`))
       .as('ranked_backup_jobs_for_attention');
 
     // The savepoint is what lets the catch below work: a failure of this read
@@ -695,6 +695,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     deviceName: r.deviceName ?? r.deviceHostname ?? null,
     configId: r.job.configId,
     configName: r.configName ?? null,
+    laterSeries: r.job.laterSeries || undefined, autoRefusal: r.job.autoRefusal ?? undefined,
     ...(r.job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
     status: r.job.status,
     startedAt: r.job.startedAt?.toISOString() ?? null,
@@ -898,6 +899,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastJob: lastJob
         ? {
             id: lastJob.id,
+            laterSeries: lastJob.laterSeries || undefined, autoRefusal: lastJob.autoRefusal ?? undefined,
             ...(lastJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastJob.status,
             phaseFiles: runningLastJob?.phaseFiles ?? undefined,
@@ -926,6 +928,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastFinishedJob: lastFinishedJob
         ? {
             id: lastFinishedJob.id,
+            laterSeries: lastFinishedJob.laterSeries || undefined, autoRefusal: lastFinishedJob.autoRefusal ?? undefined,
             ...(lastFinishedJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastFinishedJob.status,
             startedAt: lastFinishedJob.startedAt?.toISOString() ?? null,

@@ -51,3 +51,11 @@ it('treats a legacy file seed as the file selection when moving to a profile', (
   const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
   expect(sql).toContain("replacement.backup_mode = coalesce(modes.backup_mode, 'file')");
 });
+
+it('limits the first-backup grace period to first backups', async () => {
+  const {sql} = await import('drizzle-orm');
+  const {openSeedSql} = await import('./backupHealthReadModel');
+  const {laterSeriesSql} = await import('./backupSeedBlock');
+  const query = dialect.sqlToQuery(openSeedSql(sql`devices.org_id`, sql`devices.id`, new Date()));
+  expect(query.sql).toContain('not ' + dialect.sqlToQuery(laterSeriesSql()).sql);
+});

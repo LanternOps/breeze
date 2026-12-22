@@ -26,6 +26,8 @@ export type BackupStat = {
 };
 
 export type BackupJob = JobPhaseFields & {
+  laterSeries?: boolean;
+  autoRefusal?: string | null;
   id: string;
   deviceId?: string;
   deviceName?: string | null;

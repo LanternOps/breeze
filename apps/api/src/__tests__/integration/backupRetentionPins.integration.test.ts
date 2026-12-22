@@ -1,4 +1,6 @@
 import './setup';
+import {listOpenSeedSeries, seriesDisplayColumns} from '../../services/backupSeedReads';
+import {backupJobColumns} from '../../routes/backup/helpers';
 import { listBackupHealthRows } from '../../services/backupHealthReadModel';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -1112,6 +1114,9 @@ runDb.each([true, false])('protects the same base across two links and policy ch
         .where(eq(backupSeedSeries.id, f.seedSeriesId));
       const {rows} = await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}});
       expect(rows[0]?.lastSuccessAt).toBe(f.time.toISOString());
+      expect(rows[0]?.seed).toBeNull();
+      expect(await listOpenSeedSeries({orgId}, f.selection.deviceId))
+        .toMatchObject([{laterSeries: true, restorePointAt: f.time, baseSnapshotDbId: null}]);
     });
     expect((await f.cleanup()).skippedPinned).toBeGreaterThan(0);
     expect(await f.retained()).toBe(true);
@@ -1120,6 +1125,47 @@ runDb.each([true, false])('protects the same base across two links and policy ch
     .where(eq(configPolicyFeatureLinks.id, f.selection.featureLinkId)));
   await f.cleanup();
   expect(await f.retained()).toBe(true);
+});
+
+runDb('keeps a first backup in progress after its first part', async () => {
+  const {key, base} = await seedCheckpointBase();
+  await withSystemDbAccessContext(async () => {
+    expect(await db.select(backupJobColumns()).from(backupJobs).where(eq(backupJobs.id, base.jobId!)))
+      .toMatchObject([{laterSeries: false}]);
+    expect(await listOpenSeedSeries({orgId: key.orgId}, key.deviceId))
+      .toMatchObject([{laterSeries: false, restorePointAt: null}]);
+    const {rows} = await listBackupHealthRows({orgIds: [key.orgId]}, {page: {limit: 5}});
+    expect(rows[0]).toMatchObject({status: 'in_progress', seed: {phase: 'seeding'}, lastSuccessAt: null});
+  });
+});
+
+runDb('reports the complete selection while a later part waits for verification', async () => {
+  const f = await laterBackup();
+  const {orgId, deviceId} = f.selection;
+  const read = () => listOpenSeedSeries({orgId}, deviceId);
+  await withSystemDbAccessContext(async () => {
+    await db.update(backupJobs).set({startedAt: new Date(Date.now() + 60_000)}).where(eq(backupJobs.id, f.first.id));
+    expect(await db.select(backupJobColumns()).from(backupJobs).where(eq(backupJobs.id, f.first.id)))
+      .toMatchObject([{laterSeries: true}]);
+    expect(await read()).toMatchObject([{laterSeries: true, restorePointAt: f.time}]);
+    for (const hold of ['paused', null]) {
+      const result = await db.update(backupSeedSeries).set({hold}).where(eq(backupSeedSeries.id, f.seedSeriesId))
+        .returning(seriesDisplayColumns);
+      expect(result).toMatchObject([{laterSeries: true, restorePointAt: f.time}]);
+    }
+    const {rows} = await listBackupHealthRows({orgIds: [orgId]}, {page: {limit: 5}});
+    expect(rows[0]).toMatchObject({seed: null, status: 'completed', lastSuccessAt: f.time.toISOString()});
+  });
+  await verifiedOrdinary(f, {...f.selection, storageIdentity: 'other'});
+  await withSystemDbAccessContext(async () => {
+    expect(await read()).toMatchObject([{restorePointAt: f.time}]);
+  });
+  const next = await verifiedOrdinary(f);
+  await withSystemDbAccessContext(async () => {
+    await db.update(backupSnapshots).set({fileIndexStatus: 'none', fileIndexManifestSha256: null})
+      .where(eq(backupSnapshots.id, next.id));
+    expect(await read()).toMatchObject([{restorePointAt: next.timestamp}]);
+  });
 });
 
 async function verifiedOrdinary(f: Awaited<ReturnType<typeof laterBackup>>,
@@ -1413,10 +1459,12 @@ runDb('transfers the original base and private checkpoint rule when a new layout
 
 runDb('never reads jobs for health when the device has no series', async () => {
   const {protectedBackupTime} = await import('../../services/backupSeedProtection');
+  const {openSeedSql} = await import('../../services/backupHealthReadModel');
   await withSystemDbAccessContext(async () => {
     const {deviceId} = await seedOrgDeviceConfig(crypto.randomUUID());
     const plan = await db.execute(sql`explain (analyze, format json, timing off)
-      select ${protectedBackupTime('devices')} from devices where id = ${deviceId}`);
+      select ${protectedBackupTime('devices')}, ${openSeedSql(sql`devices.org_id`, sql`devices.id`, new Date())}
+      from devices where id = ${deviceId}`);
     const visits: number[] = [];
     JSON.parse(JSON.stringify(plan[0]), (_, node) => {
       if (node?.['Relation Name'] === 'backup_jobs') visits.push(node['Actual Loops']);

@@ -1,5 +1,5 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
-import { phaseWithWait } from './backupJobProgress';
+import { phaseWithWait, translateSeedLog } from './backupJobProgress';
 import type { RefObject } from 'react';
 import {
   AlertTriangle,
@@ -287,9 +287,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   console.warn(`[BackupOverview] Unmapped backup job status "${normalizedStatus}" — rendering as Warning`);
                 }
                 const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
-                const status = mapped ?? statusConfig.warning;
+                const status = job.status === 'checkpointed' && job.laterSeries
+                  ? { icon: Database, label: t('parts.partSaved'), className: 'bg-muted text-muted-foreground' }
+                  : mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
-                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog ?? job.warning).warning).diagnostic;
+                const diagnostic = translateSeedLog(job.errorLog ?? job.warning, t, job.autoRefusal);
+                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(diagnostic).warning).diagnostic;
                 return (
                   <div
                     key={job.id}

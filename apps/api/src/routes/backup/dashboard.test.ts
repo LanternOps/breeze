@@ -1173,6 +1173,12 @@ describe('backup dashboard routes', () => {
       expect(data.lastSuccessAt).toBe(protectedAt.toISOString());
     });
 
+    it('identifies a later part in both device job summaries', async () => {
+      mockStatusQueries(makeJob({status: 'checkpointed', laterSeries: true}));
+      const {data} = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data).toMatchObject({lastJob: {laterSeries: true}, lastFinishedJob: {laterSeries: true}});
+    });
+
     it('labels a terminal checkpoint without advancing last success', async () => {
       mockStatusQueries(makeJob({ status: 'checkpointed' }));
       const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();

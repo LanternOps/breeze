@@ -18,6 +18,67 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 }
 beforeEach(() => vi.resetAllMocks());
 
+describe('large backups in parts', () => {
+  it('shows the active phase, restore time and saved totals without a percentage or file list', () => {
+    const view = render(row({laterSeries: true, jobPhase: 'checking', restorePointAt: '2026-12-20T12:34:00Z'}));
+    expect(screen.getByRole('heading')).toHaveTextContent(/Large backup in parts.*Checking files/);
+    expect(screen.getByTestId('parts-restore')).toHaveTextContent(/complete backup from .*2026.*:34/);
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent(/1.00 KB.*including unchanged files/);
+    expect(screen.getByTestId('seed-files')).toHaveTextContent('12');
+    expect(screen.queryByTestId('seed-outstanding')).toBeNull();
+    expect(view.container.textContent).not.toMatch(/%|checkpoint|seeding/i);
+    view.rerender(row());
+    expect(screen.getByRole('heading')).toHaveTextContent('Seeding');
+    expect(screen.getByTestId('seed-outstanding')).toBeVisible();
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('50%');
+  });
+
+  it('does not turn unreported coverage into zero or show a blank restore date', () => {
+    render(row({laterSeries: true, restorePointAt: '', bytesCovered: null, filesCovered: null, lastAdvanceAt: null}));
+    expect(screen.queryByTestId('seed-coverage')).toBeNull();
+    expect(screen.queryByTestId('seed-files')).toBeNull();
+    expect(screen.getByTestId('parts-restore')).toHaveTextContent('previous complete backup for restores');
+  });
+
+  it('distinguishes verification from a scheduled wait and labels provisional coverage', () => {
+    render(row({laterSeries: true, bytesRecalculating: true, pendingSince: '2026-12-18T12:00:00Z'}));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Breeze is verifying the backup');
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('recalculating');
+  });
+
+  it.each([['not_converging', 'three runs'], ['no_promotion_72h', '72 hours']])(
+    'keeps the reason for a later stall (%s)', (holdReason, reason) => {
+      render(row({laterSeries: true, hold: 'stalled', holdReason}));
+      expect(screen.getByTestId('seed-hold')).toHaveTextContent(reason);
+    });
+
+  it('shows when the next part can start without inventing a restore date', () => {
+    render(row({laterSeries: true, nextEligibleAt: '2099-01-03T12:00:00Z'}));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Waiting for the next run');
+    expect(screen.getByTestId('parts-restore')).toHaveTextContent('previous complete backup for restores');
+    expect(screen.getByTestId('seed-next')).toHaveTextContent('Jan 3');
+  });
+
+  it.each(['paused', 'stalled', 'unsupported_destination', 'helper_downgraded', 'waiting_for_window'] as const)(
+    'explains ordinary backups during %s', hold => {
+      render(row({laterSeries: true, hold}));
+      expect(screen.getByTestId('seed-hold')).toHaveTextContent('Ordinary backups continue.');
+      if (hold === 'stalled') expect(screen.getByTestId('seed-hold')).toHaveTextContent('This backup stopped making progress in parts.');
+      expect(screen.getByTestId('seed-series')).not.toHaveTextContent(/seeding|checkpoint/i);
+    });
+
+  it.each(['pause', 'resume'])('can %s just the parts', async action => {
+    request.mockResolvedValue(Response.json({}));
+    render(row({laterSeries: true, hold: action === 'pause' ? null : 'paused'}));
+    const button = screen.getByTestId('seed-' + action);
+    expect(button).toHaveAccessibleName(/backup in parts/i);
+    fireEvent.click(button);
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(request).toHaveBeenCalledWith('/backup/seed-series/s1/' + action, {method: 'POST'});
+    expect(showToast).toHaveBeenCalledWith({type: 'success', message: expect.stringMatching(/backup in parts/i)});
+  });
+});
+
 describe('checkpoint coverage', () => {
   it.each([
     [0, 24, '0 / 24'],

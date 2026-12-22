@@ -19,6 +19,23 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
   }) as unknown as Response;
 
 describe('SnapshotBrowser', () => {
+  it('replaces expiry for a protected point', async () => {
+    fetchMock.mockImplementation(async input => makeJsonResponse({data: input === '/backup/snapshots' ? [{
+      id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z', expiresAt: '2024-01-01T00:00:00Z',
+    }] : []}));
+    render(<SnapshotBrowser />);
+    expect(await screen.findByTestId('restore-point-protected')).toHaveTextContent(/expiry date since .*2026/);
+    expect(screen.queryByText(/2024/)).toBeNull();
+  });
+
+  it('explains a stale browse request', async () => {
+    fetchMock.mockImplementation(async input => input === '/backup/snapshots'
+      ? makeJsonResponse({data: [{id: 'point', label: 'Earlier'}]})
+      : makeJsonResponse({code: 'private_checkpoint'}, false, 409));
+    render(<SnapshotBrowser />);
+    expect(await screen.findByText(/Choose a complete backup/)).toBeVisible();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
 
@@ -587,6 +604,20 @@ describe('SnapshotBrowser', () => {
       const input = await screen.findByTestId('snapshot-search-input');
       fireEvent.change(input, { target: { value } });
     };
+
+    it('clears a refused search without browsing a different restore point', async () => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => input === '/backup/snapshots'
+        ? makeJsonResponse({data: [{id: 'snap-1', label: 'Earlier'}, {id: 'snap-2', label: 'Other'}]})
+        : base(input, init));
+      withSearch(() => makeJsonResponse({code: 'private_checkpoint'}, false, 409));
+      render(<SnapshotBrowser />);
+      await type('report');
+      expect(await screen.findByText(/Choose a complete backup/)).toBeVisible();
+      expect(screen.queryByRole('option', {name: /Earlier/})).toBeNull();
+      expect(screen.getByTestId('snapshot-search-input')).toHaveValue('');
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/snap-2/'))).toBe(false);
+    });
 
     it('queries after the debounce and renders results with a one-file restore link', async () => {
       withSearch(() => ({ data: [hit('q3.xlsx', 'C:/finance/q3.xlsx')], nextCursor: null, index: { state: 'ready' } }));

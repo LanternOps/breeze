@@ -1,3 +1,4 @@
+import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -73,6 +74,8 @@ type VssMetadata = {
 } | VssWriter[];
 
 type BackupJob = JobPhaseFields & {
+  laterSeries?: boolean;
+  autoRefusal?: string | null;
   id: string;
   deviceId: string;
   type: string;
@@ -108,6 +111,7 @@ type BackupJob = JobPhaseFields & {
 
 /** The newest job that ended, whatever its outcome (#13805). */
 type FinishedBackupJob = {
+  laterSeries?: boolean;
   id: string;
   status: BackupJobStatus;
   startedAt?: string | null;
@@ -127,6 +131,7 @@ type Snapshot = {
   sizeBytes?: number | null;
   fileCount?: number | null;
   location?: string | null;
+  seedProtectedSince?: string | null;
   expiresAt?: string | null;
   legalHold: boolean;
   legalHoldReason?: string | null;
@@ -581,7 +586,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   // #11026: nor is a historic note that a file list did not fit in the result:
   // the list was not lost.
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
-    splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t)).warning);
+    splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t, lastJob?.autoRefusal)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
   const lastFailureCause = lastJobFailed ? (lastJob?.failureCause ?? null) : null;
@@ -626,8 +631,9 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
     : isFinished(status?.lastJob)
       ? (status?.lastJob ?? null)
       : (jobs.find(isFinished) ?? null);
-  const statusLabel = (status: BackupJobStatus) => status === 'checkpointed'
-    ? t('seedJobs.checkpointed')
+  const hasLaterBackup = series.some(row => row.laterSeries);
+  const statusLabel = (status: BackupJobStatus, later?: boolean) => status === 'checkpointed'
+    ? later ? t('parts.partSaved') : t('seedJobs.checkpointed')
     : (jobStatusConfig[status] ?? jobStatusConfig.pending).label;
   const lastFinishedCfg = lastFinishedJob
     ? (jobStatusConfig[lastFinishedJob.status] ?? jobStatusConfig.pending)
@@ -683,7 +689,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   )}
                 >
                   <lastFinishedCfg.icon className="h-3.5 w-3.5" />
-                  {statusLabel(lastFinishedJob.status)}
+                  {statusLabel(lastFinishedJob.status, lastFinishedJob.laterSeries)}
                 </span>
                 {lastFinishedJob.completedAt && (
                   <span data-testid="device-backup-last-backup-ended" className="text-xs text-muted-foreground">
@@ -696,7 +702,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                 <span className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.lastBackup')}</span>
                 <span className="text-xs text-muted-foreground">{t('deviceBackupTab.lastBackupNoneFinished')}</span>
               </div>
-            ) : status?.protected ? (
+            ) : status?.protected && !hasLaterBackup ? (
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
                   <ShieldCheck className="h-3.5 w-3.5" />
@@ -765,7 +771,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
         <h3 className="mb-4 font-semibold">{t('deviceBackupTab.jobHistory')}</h3>
         {recentJobs.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {status?.protected
+            {status?.protected && !hasLaterBackup
               ? 'No jobs yet. The first backup will run at the next scheduled time.'
               : 'No jobs recorded.'}
           </p>
@@ -795,7 +801,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   const jobSkipped = isSkippedBackupMessage(jStatus, rawJobDiagnostic);
                   const jobDiagnostic = jobSkipped && rawJobDiagnostic
                     ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
-                    : translateSeedLog(rawJobDiagnostic, t);
+                    : translateSeedLog(rawJobDiagnostic, t, job.autoRefusal);
                   // A completed job's text is a degradation note, not an error.
                   const jobDiagnosticSeverity = jobSkipped ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
                     : jStatus === 'checkpointed' ? 'neutral' : 'error';
@@ -803,7 +809,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   // line, from the API — not its first characters, which are
                   // usually scan warnings. The whole log stays one click away.
                   const jobFailureSummary = !jobSkipped && job.failureSummary
-                    ? translateSeedLog(stripInternalTagPrefix(job.failureSummary), t)
+                    ? translateSeedLog(stripInternalTagPrefix(job.failureSummary), t, job.autoRefusal)
                     : null;
                   const jobRowText = jobFailureSummary ?? jobDiagnostic;
                   const jobDetail = job.errorDetail ?? jobDiagnostic;
@@ -824,7 +830,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                           )}
                         >
                           <Icon className="h-3 w-3" />
-                          {statusLabel(jStatus)}
+                          {statusLabel(jStatus, job.laterSeries)}
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
@@ -936,7 +942,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     })
                   : t('deviceBackupTab.lastBackupFailed')
                 : lastJobStatus === 'checkpointed'
-                  ? t('seedJobs.checkpointed')
+                  ? statusLabel(lastJobStatus, lastJob?.laterSeries)
                   : lastJobCompletedWithErrors
                     ? t('deviceBackupTab.lastBackupCompletedWithErrors')
                     : t('deviceBackupTab.lastBackupCompletedWithWarnings')}
@@ -1075,7 +1081,9 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                       {t('deviceBackupTab.timing')} </div>
                     <div className="mt-2 space-y-1 text-foreground">
                       <div>{t('deviceBackupTab.created')} {formatTime(selectedSnapshot.createdAt, effectiveZone)}</div>
-                      <div>{t('deviceBackupTab.expires')} {formatTime(selectedSnapshot.expiresAt, effectiveZone)}</div>
+                      {selectedSnapshot.seedProtectedSince
+                        ? <ProtectedRestorePoint since={selectedSnapshot.seedProtectedSince} timezone={effectiveZone} />
+                        : <div>{t('deviceBackupTab.expires')} {formatTime(selectedSnapshot.expiresAt, effectiveZone)}</div>}
                       <div>{t('deviceBackupTab.immutableUntil')} {formatTime(selectedSnapshot.immutableUntil, effectiveZone)}</div>
                     </div>
                   </div>
@@ -1143,7 +1151,8 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   {t('deviceBackupTab.protectionControls')} </div>
                 <p className="text-xs text-muted-foreground">
                   {t('deviceBackupTab.theseActionsApplyOnlyToTheSelectedRestore')} </p>
-                {selectedSnapshot.retentionBlockedReason && (
+                {selectedSnapshot.retentionBlockedReason &&
+                  !(selectedSnapshot.seedProtectedSince && selectedSnapshot.retentionBlockedReason === 'last_restorable') && (
                   <p className="text-xs text-muted-foreground">
                     {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
                 )}
@@ -1255,7 +1264,11 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     <td className="py-2 pr-4 text-muted-foreground">
                       {formatTime(snap.createdAt, effectiveZone)}
                     </td>
-                    <td className="py-2 pr-4 text-muted-foreground">{formatTime(snap.expiresAt, effectiveZone)}</td>
+                    <td className="py-2 pr-4 text-muted-foreground">
+                      {snap.seedProtectedSince
+                        ? <ProtectedRestorePoint since={snap.seedProtectedSince} timezone={effectiveZone} />
+                        : formatTime(snap.expiresAt, effectiveZone)}
+                    </td>
                     <td className="py-2 pr-4 text-muted-foreground">
                       {formatBytes(snap.sizeBytes, '-')}
                     </td>

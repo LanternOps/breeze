@@ -12,6 +12,9 @@ import { formatBytes, formatSeedFiles } from './backupDashboardHelpers';
 import '../../lib/i18n';
 
 export type SeedSeries = {
+  laterSeries?: boolean;
+  restorePointAt?: string | null;
+  pendingSince?: string | null;
   id: string;
   deviceId: string;
   backupMode: string | null;
@@ -126,12 +129,32 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
   const { hold, holdReason, bytesInventoried, bytesCovered, lastAdvanceAt, nextEligibleAt } = series;
   const resume = hold === 'paused' || hold === 'stalled' || hold === 'unsupported_destination';
   const action = resume ? 'resume' : 'pause';
+  const later = series.laterSeries;
   const time = (iso: string) => formatDateTime(iso, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    ...(later ? { year: 'numeric' as const, fallback: '' } : {}),
     ...(timezone ? { timeZone: timezone, timeZoneName: 'short' as const } : {}),
   });
-  const files = formatSeedFiles(series);
-  const holds = {
+  const restoreTime = series.restorePointAt && time(series.restorePointAt);
+  const canSchedule = !later || (!series.pendingSince && (!hold || hold === 'waiting_for_window'));
+  const nextRun = canSchedule && nextEligibleAt && Date.parse(nextEligibleAt) > Date.now() ? time(nextEligibleAt) : null;
+  const actionLabel = later
+    ? resume ? t('parts.resume') : t('parts.pause')
+    : t(/* i18n-dynamic */ `seedSeries.${action}`);
+  const files = later ? formatNumber(series.filesCoveredOnly ?? series.filesCovered ?? 0) : formatSeedFiles(series);
+  const phase = phaseWithWait({
+    phaseFiles: series.phaseFiles, phase: series.jobPhase ?? series.writerPhase, writerWaitUntil: series.writerWaitUntil,
+  }, t) ?? (!later ? t(/* i18n-dynamic */ `seedSeries.${series.phase}`)
+    : series.pendingSince ? t('parts.verifying') : t('parts.waiting'));
+  const stallDetail = holdReason === 'not_converging' ? t('parts.noDecrease')
+    : holdReason === 'no_promotion_72h' ? t('parts.noProgress') : null;
+  const holds = later ? {
+    paused: holdReason === 'seeding_disabled' ? t('parts.disabled') : t('parts.paused'),
+    stalled: <>{t('parts.stalled')} {stallDetail}</>,
+    unsupported_destination: t('parts.unsupported'),
+    waiting_for_window: t('parts.window'),
+    helper_downgraded: t('parts.helper'),
+  } : {
     paused: holdReason === 'seeding_disabled' ? t('seedSeries.disabled') : t('seedSeries.paused'),
     stalled: holdReason === 'not_converging' || holdReason === 'no_promotion_72h'
       ? t(/* i18n-dynamic */ `seedSeries.${holdReason}`) : t('seedSeries.stalled'),
@@ -146,19 +169,21 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
       const result = await runAction<{ warning?: string }>({
         request: () => fetchWithAuth(`/backup/seed-series/${series.id}/${action}`, { method: 'POST' }),
         onUnauthorized: unauthorized,
-        errorFallback: t('seedSeries.failed'),
+        errorFallback: later ? t('parts.failed') : t('seedSeries.failed'),
         friendly: code => {
           // requireMfa requires an authenticated session, not a recovery grant.
-          if (code === 'MFA_REQUIRED') return t('seedSeries.mfa');
-          if (code === 'Series cannot be changed in its current state') return t('seedSeries.conflict');
+          if (code === 'MFA_REQUIRED') return later ? t('parts.mfa') : t('seedSeries.mfa');
+          if (code === 'Series cannot be changed in its current state') return later ? t('parts.conflict') : t('seedSeries.conflict');
         },
       });
-      if (result?.warning) showToast({ type: 'warning', message: t('seedSeries.warning') });
-      else showToast({ type: 'success', message: resume ? t('seedSeries.resumed') : t('seedSeries.paused') });
+      if (result?.warning) showToast({ type: 'warning', message: later ? t('parts.warning') : t('seedSeries.warning') });
+      else showToast({ type: 'success', message: later
+        ? resume ? t('parts.resumed') : t('parts.paused')
+        : resume ? t('seedSeries.resumed') : t('seedSeries.paused') });
       await onRefresh();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('seedSeries.failed') });
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: later ? t('parts.failed') : t('seedSeries.failed') });
     } finally {
       setBusy(false);
     }
@@ -168,37 +193,40 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
     <section data-testid="seed-series" className="space-y-2 rounded-lg border bg-card p-4 text-sm shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">
-          {t('seedSeries.title')} · <span data-testid="seed-mode">{t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${series.backupMode ?? 'file'}`)}</span>
-          {' · '}<span data-testid="seed-phase">{
-            phaseWithWait({ phaseFiles: series.phaseFiles, phase: series.jobPhase ?? series.writerPhase, writerWaitUntil: series.writerWaitUntil }, t)
-              ?? t(/* i18n-dynamic */ `seedSeries.${series.phase}`)
-          }</span>
+          {later ? t('parts.title') : t('seedSeries.title')} · <span data-testid="seed-mode">{t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${series.backupMode ?? 'file'}`)}</span>
+          {(!later || !hold) && <>{' · '}<span data-testid="seed-phase">{phase}</span></>}
         </h3>
         {canExecute && holdReason !== 'seeding_disabled' && (
           <button type="button" data-testid={`seed-${action}`} className={buttonClass}
-            disabled={busy} aria-busy={busy} onClick={changeHold}>{t(/* i18n-dynamic */ `seedSeries.${action}`)}</button>
+            disabled={busy} aria-busy={busy} onClick={changeHold}>{actionLabel}</button>
         )}
       </div>
+      {later && <p data-testid="parts-restore" aria-live="polite">
+        {restoreTime ? t('parts.restoreAt', {time: restoreTime}) : t('parts.restore')}
+      </p>}
       {hold && <p role="status" data-testid="seed-hold" className={hold === 'stalled' ? 'text-destructive-ink' : 'text-muted-foreground'}>{holds[hold]}</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums" aria-live="polite">
-        <span data-testid="seed-coverage">
+        {(!later || bytesCovered != null) && <span data-testid="seed-coverage">
           {series.bytesRecalculating
             ? t('seedSeries.recalculating', { size: formatBytes(bytesCovered) })
+            : later
+            ? t('parts.saved', { size: formatBytes(bytesCovered) })
             : series.inventoryComplete && bytesInventoried != null && bytesInventoried > 0
             ? t('seedSeries.coverage', {
               percent: Math.min(100, Math.floor((bytesCovered ?? 0) * 100 / bytesInventoried)),
               total: formatBytes(bytesInventoried),
             })
             : t('seedSeries.bytes', { size: formatBytes(bytesCovered) })}
-        </span>
-        <span data-testid="seed-files">{t('seedSeries.files', { files })}</span>
-        {lastAdvanceAt && <span data-testid="seed-last">{t('seedSeries.last', { time: time(lastAdvanceAt) })}</span>}
-        {nextEligibleAt && Date.parse(nextEligibleAt) > Date.now() && <span data-testid="seed-next">{t('seedSeries.next', { time: time(nextEligibleAt) })}</span>}
+        </span>}
+        {(!later || series.filesCoveredOnly != null || series.filesCovered != null) &&
+          <span data-testid="seed-files">{t('seedSeries.files', { files })}</span>}
+        {lastAdvanceAt && <span data-testid="seed-last">{later ? t('parts.last', {time: time(lastAdvanceAt)}) : t('seedSeries.last', { time: time(lastAdvanceAt) })}</span>}
+        {nextRun && <span data-testid="seed-next">{t('seedSeries.next', { time: nextRun })}</span>}
       </div>
       {!!series.liveRoots && <p data-testid="seed-live" className="text-warning-ink">{t('seedSeries.live')}</p>}
-      {series.restartedFromBytes != null && <p data-testid="seed-restarted">{t('seedSeries.restarted', { size: formatBytes(series.restartedFromBytes) })}</p>}
+      {!later && series.restartedFromBytes != null && <p data-testid="seed-restarted">{t('seedSeries.restarted', { size: formatBytes(series.restartedFromBytes) })}</p>}
       {/* Before the first checkpoint nothing can tell which files are left out. */}
-      {lastAdvanceAt && <OutstandingFiles key={lastAdvanceAt} series={series} />}
+      {!later && lastAdvanceAt && <OutstandingFiles key={lastAdvanceAt} series={series} />}
     </section>
   );
 }

@@ -1,4 +1,5 @@
-import { protectedBackupTime } from './backupSeedProtection';
+import { laterSeriesSql } from './backupSeedBlock';
+import { laterCheckpointSql, protectedBackupTime } from './backupSeedProtection';
 // apps/api/src/services/backupHealthReadModel.ts
 /**
  * The unified backup read model.
@@ -172,7 +173,7 @@ function latestJobSubquery(orgIds: string[]) {
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
     .from(backupJobs)
-    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()}`))
+    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()}`))
     .as('bh_latest_job');
 }
 
@@ -235,8 +236,11 @@ export function openSeedSql(orgId: SQL, deviceId: SQL, now: Date) {
         )
       ), 30)
     )
-    from backup_seed_series s
-    where s.org_id = ${orgId} and s.device_id = ${deviceId} and s.closed_at is null
+    from (
+      select * from backup_seed_series
+      where org_id = ${orgId} and device_id = ${deviceId} and closed_at is null
+        and not ${laterSeriesSql()}
+    ) s
     order by (s.hold is not distinct from 'stalled') desc, s.opened_at, s.id
     limit 1
   )`;
@@ -446,7 +450,7 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
           .where(
             and(
               inArray(backupJobs.deviceId, deviceIds),
-              sql`NOT ${intentionalSeedStop()}`,
+              sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()}`,
               // ISO string, never a Date object, inside a raw fragment.
               sql`coalesce(${backupJobs.startedAt}, ${backupJobs.createdAt}) >= ${windowStart}::date`,
             ),
