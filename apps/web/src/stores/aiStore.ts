@@ -85,6 +85,11 @@ export type WispState = {
   chatCents?: number;
   /** #10973: the grant's unattended-reads switch is effective (the server's pinned AND live answer). */
   unattendedReads?: boolean;
+  /**
+   * The second consent on that switch, the named event logs. `undefined` = the
+   * server does not say (an older one), which is not the same as unconfirmed.
+   */
+  unattendedEventLogs?: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to the daily budget. */
   summaryRefine?: boolean;
   /**
