@@ -229,7 +229,12 @@ export default function ScriptExecutionModal({
     [filterSettled, selectedOutside]
   );
 
+  // Ticked devices outside the filters that the last Select all took out of the selection.
+  const [removedOutside, setRemovedOutside] = useState(0);
+  useEffect(() => setRemovedOutside(0), [advancedFilter, showAdvancedFilter, query, statusFilter, siteFilter, isOpen]);
+
   const handleSelectedIdsChange = (ids: string[]) => {
+    setRemovedOutside(0);
     const listed = new Map(deviceOptions.options.map((option) => [option.id, option]));
     setPickedOptions(new Map(ids.flatMap((id) => {
       const option = listed.get(id) ?? pickedOptions.get(id);
@@ -237,6 +242,12 @@ export default function ScriptExecutionModal({
     })));
     setSelectedDeviceIds(new Set(ids));
     setShowConfirm(false);
+  };
+
+  const handleSelectAll = (ids: string[]) => {
+    const kept = new Set(ids);
+    handleSelectedIdsChange(ids);
+    setRemovedOutside([...selectedDeviceIds].filter((id) => !kept.has(id)).length);
   };
 
   // #4172 re-port (spec D4): the status filter defaults to 'online', so a fleet
@@ -368,7 +379,7 @@ export default function ScriptExecutionModal({
 
   const handleClearSelection = () => {
     if (groupMode) setSelectedGroupIds([]);
-    else setSelectedDeviceIds(new Set());
+    else handleSelectedIdsChange([]);
   };
 
   const selectedTargetCount = groupMode ? selectedGroupIds.length : selectedDeviceIds.size;
@@ -383,6 +394,7 @@ export default function ScriptExecutionModal({
     [deviceOptions.options, selectedDeviceIds]
   );
   const overGroupCap = groupDeviceCount !== null && groupDeviceCount > MAX_SCRIPT_RUN_TARGETS;
+  const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
@@ -400,6 +412,7 @@ export default function ScriptExecutionModal({
   };
 
   const handleExecute = async () => {
+    if (overDeviceCap) return;
     if (!showConfirm) {
       if (!validateParameters()) return;
       if (selectedTargetCount === 0) {
@@ -697,6 +710,7 @@ export default function ScriptExecutionModal({
               result={deviceOptions}
               selectedIds={[...selectedDeviceIds]}
               onSelectedIdsChange={handleSelectedIdsChange}
+              onSelectAll={handleSelectAll}
               search={query}
               onSearchChange={setQuery}
               showSelectAll
@@ -705,6 +719,25 @@ export default function ScriptExecutionModal({
                 ? t('scriptExecutionModal.advancedFilter.outside')
                 : t('scriptExecutionModal.advancedFilter.notLoaded')}
             />
+
+            {removedOutside > 0 && (
+              <p
+                role="status"
+                data-testid="script-selection-removed"
+                className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+              >
+                {t('scriptExecutionModal.advancedFilter.removedOutside', { count: removedOutside })}
+              </p>
+            )}
+            {overDeviceCap && (
+              <div
+                role="alert"
+                data-testid="device-over-cap"
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+              >
+                {t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS })}
+              </div>
+            )}
 
             {/* #4172: offline-vs-OS disambiguation for the empty picker, shown
                 only where the evidence supports it (`emptyBlame`). The picker
@@ -892,7 +925,7 @@ export default function ScriptExecutionModal({
               disabled={
                 executionState !== 'idle'
                 || selectedTargetCount === 0
-                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : !deviceOptions.canSubmit)
+                || (groupMode ? overGroupCap || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
               }
               className={cn(
                 'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',

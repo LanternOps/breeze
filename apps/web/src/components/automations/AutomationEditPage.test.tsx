@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -507,7 +507,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     function mockJobAndChannels(channelIds: string[]) {
       fetchMock.mockImplementation((url: string) => {
         if (url === '/automations/automation-1') return Promise.resolve(json({ automation: fullJob }));
-        if (url === '/alerts/channels') {
+        if (url.startsWith('/alerts/channels')) {
           return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
         }
         return Promise.resolve(json({ data: [] }));
@@ -553,7 +553,7 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     async function open(job: Partial<typeof fullJob>, channelIds: string[]) {
       fetchMock.mockImplementation((url: string) => {
         if (url === '/automations/automation-1') return Promise.resolve(json({ automation: { ...fullJob, ...job } }));
-        if (url === '/alerts/channels') {
+        if (url.startsWith('/alerts/channels')) {
           return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
         }
         return Promise.resolve(json({ data: [] }));
@@ -603,13 +603,16 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     // Not in use and not on screen: an unrelated edit leaves them alone.
     it('a job that already stops keeps its stored channels when it is renamed', async () => {
       await open({ onFailure: 'stop', notificationTargets: { channelIds: ['c1'], emails: [] } }, ['c1']);
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/alerts/channels'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^\/alerts\/channels/)));
       await renameAndSave('Renamed');
       expect(sentBody('PUT')).not.toHaveProperty('notificationTargets');
     });
 
     it('a job that already stops is saved without a stored channel that no longer exists', async () => {
       await open({ onFailure: 'stop', notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
+      // The list must be read before it can say that a channel is gone.
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^\/alerts\/channels/)));
+      await act(async () => {});
       await renameAndSave('Renamed');
       expect(sentBody('PUT').notificationTargets).toBeNull();
     });
