@@ -19,12 +19,14 @@ import { createOrganization, createSite, createUser, setupTestEnvironment } from
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { contacts } from '../../db/schema/contacts';
 import { auditLogs } from '../../db/schema/audit';
-import { devices, deviceCommands } from '../../db/schema';
+import { devices, deviceCommands, m365Connections } from '../../db/schema';
 import { callerVerifications as v, callerVerificationSubjectBindings as b } from '../../db/schema/callerVerification';
 import * as service from '../../services/callerVerification/service';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
 import { deliverWorkstation } from '../../services/callerVerification/deliverers/workstation';
 import { handleCallerVerifyResult, persistCallerNotMeReceipt } from '../../services/callerVerification/workstationResult';
+import { syncDirectory } from '../../services/callerVerification/directory';
+import { finishBindingMerge } from '../../services/callerVerification/merge';
 import { deviceSuggestions } from '../../services/callerVerification/deviceSuggestions';
 import { reconcileCallerVerifications } from '../../jobs/callerVerificationReconciliation';
 import { publishCallerVerificationEffects } from '../../jobs/callerVerificationPublisher';
@@ -33,7 +35,7 @@ import * as agentWs from '../../routes/agentWs';
 import { setAgentPresence } from '../../services/agentPresence';
 import { acquireRelayShard } from '../../services/agentCommandRelayShard';
 import { callerVerificationPorts } from '../../services/callerVerification/ports';
-import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { getRedis } from '../../services/redis';
 import type { CallerVerificationActor } from '../../services/callerVerification/types';
@@ -43,6 +45,9 @@ vi.mock('../../services/agentCommandRelay', async (orig) => ({
   ...await orig<typeof import('../../services/agentCommandRelay')>(),
   dispatchCommandToAgent: dispatch,
 }));
+
+const directoryRead = vi.hoisted(() => vi.fn());
+vi.mock('../../services/m365ControlPlane/readActionService', () => ({ executeM365ReadAction: directoryRead }));
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sys = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn, 'callerVerification.workstation.integration');
@@ -586,5 +591,74 @@ describe('a verification that is cancelled while its command is being sent', () 
       expect(await heartbeat(f)).toEqual([]);
       await sys(() => db.delete(v).where(eq(v.id, t.id))); // the hourly limit on attempts
     }
+  });
+});
+
+describe('a caller verification command is no longer delivered once its verification has ended', () => {
+  /** The device's own request, in the scope the agent routes give it. */
+  const polled = (f: Fixture) => withDbAccessContext({ ...f.orgContext, userId: null }, () => claimPendingCommandsForDevice(
+    { deviceId: f.device.id, agentId: f.device.agentId!, installIncarnation: f.device.installIncarnation }, 10, 'agent',
+  ));
+  const CLAIMS = [
+    ['a heartbeat', async (f: Fixture, _id: string) => (await polled(f)).map(({ id }) => id)],
+    ['the socket', async (_f: Fixture, id: string) => {
+      const claim = await claimPendingCommandForDelivery(id);
+      return claim.status === 'claimed' ? [claim.id] : [];
+    }],
+  ] as const;
+
+  const ENDINGS: Array<[string, string | undefined, (f: Fixture, t: Awaited<ReturnType<typeof begin>>) => Promise<unknown>]> = [
+    ['cancel', 'cancelled', async (f, t) => {
+      const claim = await claimPendingCommandForDelivery(t.command!.id);
+      if (claim.status !== 'claimed') throw new Error(claim.status);
+      await withDbAccessContext(f.context, () => service.cancel(f.actor, f.org.id, t.id));
+      await sys(() => releaseClaimedCommandDelivery(t.command!.id, claim.executedAt));
+    }],
+    ['directory sync', 'revoked', async (f) => {
+      await sys(() => db.insert(m365Connections).values({
+        orgId: f.org.id, userId: null, tenantId: f.binding.entraTenantId!, consentAttemptId: randomUUID(), clientId: randomUUID(), clientSecret: null,
+        profile: 'customer-graph-read', authMode: 'application-certificate', credentialDomain: 'customer-graph-read',
+        vaultRef: 'akv://vault.example/test-certificate/version', credentialVersion: 'test-version', permissionManifestVersion: 1, status: 'active',
+      }));
+      directoryRead.mockResolvedValue({ ok: true, kind: 'collection', items: [], truncated: false });
+      const auth = { scope: 'system', user: { id: f.user.id }, allowedSiteIds: null } as never;
+      expect(await syncDirectory(auth, f.org.id, [])).toMatchObject({ revoked: 1, complete: true });
+    }],
+    ['organization merge', 'expired', (f) => sys(() => finishBindingMerge([f.contact.id], f.org.id))],
+    ['expiry', 'expired', async (_f, t) => {
+      await sys(() => db.update(v).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(v.id, t.id)));
+      await publishCallerVerificationEffects();
+    }],
+    ['deletion', undefined, (_f, t) => sys(() => db.delete(v).where(eq(v.id, t.id)))],
+  ];
+
+  it.each(ENDINGS.flatMap(([how, status, end]) => CLAIMS.map(([by, claim]) => [how, by, status, end, claim] as const)))(
+    '%s, then %s', async (_how, _by, status, end, claim) => {
+      const f = await fixture();
+      const t = await begin(f);
+      await end(f, t);
+      const commandId = t.command!.id;
+      const read = () => sys(async () => ({
+        verification: (await db.select().from(v).where(eq(v.id, t.id)))[0],
+        command: (await db.select().from(deviceCommands).where(eq(deviceCommands.id, commandId)))[0],
+      }));
+      const before = await read();
+      expect([before.verification?.status, before.command!.status]).toEqual([status, 'pending']);
+      expect(before.command!.deliverBy!.getTime()).toBeGreaterThan(Date.now());
+
+      expect(await claim(f, commandId)).toEqual([]);
+      const after = await read();
+      expect(after.verification?.status).toBe(status);
+      expect(after.command).toMatchObject({
+        status: 'cancelled', executedAt: null, completedAt: expect.any(Date), result: { status: 'cancelled', reason: 'caller_verification_ended' },
+      });
+      expect(await claim(f, commandId)).toEqual([]);
+    });
+
+  it.each(CLAIMS)('one that is still pending is delivered (%s)', async (_by, claim) => {
+    const f = await fixture();
+    const t = await begin(f);
+    expect(await claim(f, t.command!.id)).toEqual([t.command!.id]);
+    expect((await loaded(t.id))).toMatchObject({ row: { status: 'pending' }, command: { status: 'sent' } });
   });
 });
