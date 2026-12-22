@@ -5,8 +5,6 @@ import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
 import { eventLogFilterFromHash } from "@/lib/deviceEventLogLink";
 import { usePermissions } from "@/lib/permissions";
-import { seedRouterHistoryState, URL_CHANGE_EVENT } from "@/lib/replaceUrl";
-import { claimSamePageHistory } from "@/lib/samePageHistory";
 import { fetchWithAuth } from "../../stores/auth";
 import {
   Monitor,
@@ -91,7 +89,7 @@ import {
   type RecordSource,
   type RecordTab,
 } from "../shared/record";
-import { withRecordTab, type OwnKeys } from "../shared/record/recordTabHash";
+import type { OwnKeys } from "../shared/record/recordTabHash";
 import DeviceBackupTab from "../backup/DeviceBackupTab";
 import DeviceTicketsTab from "../tickets/DeviceTicketsTab";
 import OperatorTaskActivityFeed from "../aiOperator/OperatorTaskActivityFeed";
@@ -773,7 +771,7 @@ export default function DeviceDetails({
   const allIds = tabs.map((tab) => tab.id);
   const visibleIds = permittedTabs(tabs, permissions).map((tab) => tab.id);
   const ownKeys: OwnKeys = (hash) => tabs.find((tab) => tab.id === recordTabInHash(hash, allIds))?.hashKeys ?? [];
-  const resolvedTab = useActiveRecordTab(place, {
+  const activeTab = useActiveRecordTab(place, {
     enabled: true,
     settled: permissions !== undefined,
     visibleIds,
@@ -782,39 +780,8 @@ export default function DeviceDetails({
     resolveTab: (hash) => (hash.startsWith("ext:") ? tabFromHash(hash) : undefined),
     ownKeys,
   });
-  // `#scripts/view=all`: the shell reads a first segment with a "=" as a key, not as a tab.
-  const activeTab = hashTab && visibleIds.includes(hashTab) ? hashTab : resolvedTab;
-  const switchTab = (tab: string) => {
-    // Without the selection inside the open tab, also when that is the tab chosen again.
-    const open = window.location.hash.replace(/^#([^/&=]+)\/[^&]*/, "#$1");
-    const next = withRecordTab(open, tab, ownKeys(open, tab));
-    place.rewritten.current = null;
-    if (next !== window.location.hash) {
-      window.location.hash = next;
-      seedRouterHistoryState();
-    }
-    place.setHash(next.slice(1));
-  };
-
-  // Back / Forward between tabs stays on this page. The router would fetch and
-  // swap it when it was opened without a hash, and the device would load again.
-  // `hashchange` still follows, so the tab is read from the hash as ever.
-  useEffect(() => {
-    const page = window.location.pathname + window.location.search;
-    return claimSamePageHistory((event) => {
-      if (window.location.pathname + window.location.search !== page) return false;
-      if ((event.state ?? null) === null) {
-        // A plain write of the hash, from any part of this page. The router
-        // ignores an entry without state, so Back to it from another device
-        // would change the address and leave that device on screen.
-        seedRouterHistoryState();
-        return false;
-      }
-      // The sidebar mirrors the URL; its own popstate listener is skipped.
-      window.dispatchEvent(new CustomEvent(URL_CHANGE_EVENT));
-      return true;
-    });
-  }, [device.id]);
+  // A click on the open tab clears its selection too.
+  const switchTab = (tab: string) => place.openTab(tab, ownKeys, { clearSelection: true });
 
   useEffect(() => {
     let cancelled = false;

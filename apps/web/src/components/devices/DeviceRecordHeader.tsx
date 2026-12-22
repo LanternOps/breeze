@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { EntityLink } from "@/components/shared/EntityLink";
 import type { RecordHeaderSpec } from "@/components/shared/record";
@@ -53,8 +53,6 @@ export const deviceName = (device: Device): string => device.displayName || devi
 export const hasLastSeen = (device: Device): boolean =>
   device.lastSeen !== "" && !Number.isNaN(new Date(device.lastSeen).getTime());
 
-const TITLE_ID = "device-record-title";
-
 /**
  * The action row is much wider than other records' until its actions move into
  * More, so it stays under the title up to 2xl. The title column takes the full
@@ -63,22 +61,6 @@ const TITLE_ID = "device-record-title";
 export const DEVICE_HEADER_CLASS =
   "[&>header]:md:flex-col [&>header]:2xl:flex-row [&>header>div:first-child]:w-full [&>header>div:first-child]:2xl:flex-1 " +
   "[&>header>div:last-child]:md:justify-start [&>header>div:last-child]:2xl:max-w-[70%] [&>header>div:last-child]:2xl:justify-end";
-
-/**
- * Hostnames are long: the title clamps to two lines on a phone (one from md,
- * with the whole name on hover) and the status goes under it (#9028). The shared
- * header has no property for this, so the classes are added to what it drew; it
- * never changes the class of either element afterwards.
- */
-function useDeviceTitleFit(name: string): void {
-  useLayoutEffect(() => {
-    const title = document.getElementById(TITLE_ID);
-    if (!title) return;
-    title.title = name;
-    title.classList.add("line-clamp-2", "md:line-clamp-1", "[overflow-wrap:anywhere]");
-    title.parentElement?.classList.add("flex-col", "max-md:items-start", "md:flex-row");
-  });
-}
 
 export interface DeviceHeaderOptions {
   /** The record is in another organization than the one the user works in (#9027). */
@@ -97,7 +79,6 @@ export function useDeviceHeader(
 ): RecordHeaderSpec<Device> {
   const { t } = useTranslation("devices");
   const name = deviceName(device);
-  useDeviceTitleFit(name);
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
   const statusText =
     device.status === "offline" && hasLastSeen(device)
@@ -108,7 +89,7 @@ export function useDeviceHeader(
     title: name,
     testIds: { identity: "device-header-subline" },
     heading: {
-      id: TITLE_ID,
+      clamp: true,
       // Not `status`: that pill's text starts with a hidden "Status:", and this one is read as its state alone.
       edit: (
         <span data-testid="device-status-pill" className={`${PILL} ${STATUS_PILL[STATUS_ROLE[device.status]]}`}>
