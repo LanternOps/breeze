@@ -264,6 +264,7 @@ beforeEach(() => {
   h.ackEdrHints.mockResolvedValue({ stillPending: false });
 });
 
+import { captureException } from '../services/sentry';
 import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -568,6 +569,17 @@ describe('per-tenant host: this run\'s, validated, never the stored one (#8169)'
       expect(m.upsertTenants).not.toHaveBeenCalled();
       expect(m.persistInventory).not.toHaveBeenCalled();
       expect(updatePayloads.some((u) => u.payload.lastInventorySyncStatus === 'error')).toBe(true);
+    });
+
+    it('a failing host write is logged, and the run still records why its tenants failed', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: 'http://evil.example' }]);
+      m.persistTenantHosts.mockRejectedValueOnce(new Error('connection terminated'));
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/^All 1 tenant fetch\(es\) failed: api_host rejected/);
+      const recorded = updatePayloads.find((u) => u.payload.lastInventorySyncStatus === 'error')!.payload;
+      expect(recorded.lastInventorySyncError).toMatch(/^All 1 tenant fetch\(es\) failed/);
+      expect(error.mock.calls.filter((c) => String(c[0]).includes(CONNECTION_ID) && String(c[0]).includes('hosts'))).toHaveLength(1);
+      expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'connection terminated' }));
     });
 
     it('nothing is written when no host changed, or when the connection changed mid-fetch (the fence)', async () => {

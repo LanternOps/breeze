@@ -114,21 +114,26 @@ export async function autoMapEdrTenants(
   return { mapped, suggestions, skippedClaimed };
 }
 
-/** Name-based suggestions for the operator UI (never persisted). */
+/**
+ * Name-based suggestions for the operator UI (never persisted). A tenant that
+ * another connection maps gets none: accepting it would only be refused.
+ */
 export async function listNameSuggestions(
   tx: EdrSyncTx,
   connectionId: string,
 ): Promise<AutoMapNameSuggestion[]> {
-  const [partnerRow] = await tx
-    .select({ partnerId: edrTenants.partnerId })
-    .from(edrTenants)
-    .where(eq(edrTenants.connectionId, connectionId))
+  const [conn] = await tx
+    .select({ id: edrConnections.id, partnerId: edrConnections.partnerId, provider: edrConnections.provider })
+    .from(edrConnections)
+    .where(eq(edrConnections.id, connectionId))
     .limit(1);
-  if (!partnerRow) return [];
+  if (!conn) return [];
 
-  const tenants = await loadUnmappedTenants(tx, connectionId);
-  if (tenants.length === 0) return [];
-  const orgs = await loadMappableOrgs(tx, partnerRow.partnerId);
+  const unmapped = await loadUnmappedTenants(tx, conn.id);
+  if (unmapped.length === 0) return [];
+  const orgs = await loadMappableOrgs(tx, conn.partnerId);
+  const elsewhere = await vendorTenantsMappedElsewhere(tx, conn);
+  const tenants = unmapped.filter((t) => !elsewhere.has(t.vendorTenantId));
   const claimed = new Set(resolveAutoMappings(tenants, orgs).map((d) => d.orgId));
   return resolveAutoMapNameSuggestions(tenants, orgs, claimed);
 }

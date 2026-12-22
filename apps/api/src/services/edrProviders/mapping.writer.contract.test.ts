@@ -11,8 +11,10 @@ import { describe, expect, it } from 'vitest';
 // that can set edr_tenants.org_id runs behind it. This sweep pins the writers:
 // a third one, or one that writes before it asks, fails here.
 //
-// It reads one statement at a time, so another name for the table would hide a
-// write from it: that is refused below. A payload built in another function is
+// It reads one statement at a time, so a write through another name for the table
+// (an alias, a function argument, an object property) would be hidden from it.
+// So outside its declaration the table may stand only where a query names it,
+// and anything else fails below. A payload built in another function is
 // reported as unreadable and must be listed in OPAQUE_WRITERS. "Behind the
 // guard" means the call comes first in the same function; that a hit really
 // stops the write is proved by mapping.test.ts and the integration suite.
@@ -168,6 +170,44 @@ function findTenantWrites(file: string, text: string): WriteSite[] {
   return sites;
 }
 
+/** Query methods whose first argument is the table itself. */
+const TABLE_ARGUMENT_OF = new Set(['from', 'update', 'insert', 'delete', 'leftJoin', 'innerJoin', 'rightJoin', 'fullJoin']);
+
+/**
+ * Every place the table is used as a plain value outside a query, where a write
+ * could reach it under a name this sweep does not know. Allowed: its columns, the
+ * table argument of a query method, `of:` in a row lock, `typeof` and an import
+ * under its own name.
+ */
+function tableEscapes(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const escapes: string[] = [];
+  const allowed = (id: ts.Identifier): boolean => {
+    // `schema.edrTenants` is the table too: judge where the whole expression stands.
+    const table: ts.Node = ts.isPropertyAccessExpression(id.parent) && id.parent.name === id ? id.parent : id;
+    const { parent } = table;
+    if (ts.isPropertyAccessExpression(parent)) return parent.expression === table;
+    if (ts.isImportSpecifier(parent)) return parent.propertyName === undefined;
+    if (ts.isPropertyAssignment(parent)) return parent.initializer === table && parent.name.getText() === 'of';
+    if (ts.isCallExpression(parent)) {
+      return parent.arguments[0] === table
+        && ts.isPropertyAccessExpression(parent.expression) && TABLE_ARGUMENT_OF.has(parent.expression.name.text);
+    }
+    let type: ts.Node = parent;
+    while (ts.isQualifiedName(type)) type = type.parent;
+    return ts.isTypeQueryNode(type);
+  };
+  const visit = (node: ts.Node): void => {
+    // The string too: `schema['edrTenants']`.
+    if ((ts.isIdentifier(node) && node.text === 'edrTenants' && !allowed(node)) || (ts.isStringLiteralLike(node) && node.text === 'edrTenants')) {
+      escapes.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return escapes;
+}
+
 /** `UPDATE ${<table chosen at run time>} ... SET ... org_id =` */
 const GENERIC_ORG_WRITE = /UPDATE\s+"?\$\{(?!sql\.identifier\('[a-z_]+'\)\})[^}]*\}"?(?:\s+(?:AS\s+)?\w+)?\s+SET\s+(?:(?:(?!\b(?:FROM|WHERE)\b)[^;`])*,\s*)?"?org_id"?\s*=/i;
 
@@ -225,12 +265,39 @@ describe('edr_tenants mapping writers', () => {
     expect(opaque.filter((s) => /(?<!\.)\borgId\s*[:,}]|\borg_id\s*=/.test(s.functionText)).map((s) => s.key)).toEqual([]);
   });
 
-  it('nothing gives the table another name, which would hide a write from this sweep', () => {
-    const ALIASED = /\bedrTenants\s+as\s+\w|[=[]\s*(?:\w+\.)?edrTenants\s*[;,\]]|\balias\(\s*(?:\w+\.)?edrTenants\b/;
-    for (const shape of ["import { edrTenants as t } from 'x';", 'const t = edrTenants;', 'for (const t of [edrTenants]) {}', "alias(edrTenants, 't')"]) {
-      expect(ALIASED.test(shape), shape).toBe(true);
-    }
-    expect(FILES.filter((f) => ALIASED.test(read(f)))).toEqual([]);
+  it.each([
+    ['passed to a function', 'await setOrg(tx, edrTenants, orgId);'],
+    ['passed first, to something that is not a query method', 'await setOrg(edrTenants, tx, orgId);'],
+    ['stored as an object property', 'const spec = { table: edrTenants };'],
+    ['stored under its own name', 'const tables = { edrTenants };'],
+    ['destructured from the schema with a rename', 'const { edrTenants: t } = schema;'],
+    ['imported with a rename', "import { edrTenants as t } from 'x';"],
+    ['assigned', 'const t = edrTenants;'],
+    ['assigned off a namespace', 'const t = schema.edrTenants;'],
+    ['put in a list', 'for (const t of [edrTenants]) {}'],
+    ['aliased', "const t = alias(edrTenants, 't');"],
+    ['returned', 'const f = () => edrTenants;'],
+    ['read by string', "const t = schema['edrTenants'];"],
+  ])('the table %s is an escape', (_label, code) => {
+    expect(tableEscapes('x.ts', code)).toEqual(['x.ts:1']);
+  });
+
+  it.each([
+    "import { edrConnections, edrTenants } from 'x';",
+    'db.select({ id: edrTenants.id }).from(edrTenants).where(eq(edrTenants.orgId, x));',
+    'db.select().from(a).innerJoin(edrTenants, eq(edrTenants.id, a.tenantId)).leftJoin(schema.edrTenants, on);',
+    'db.update(edrTenants).set({ a: 1 }); db.insert(edrTenants).values({ a: 1 }); db.delete(edrTenants);',
+    "q.for('update', { of: edrTenants });",
+    'let v: Partial<typeof edrTenants.$inferInsert>; let w: typeof edrTenants;',
+  ])('a query position is not: %s', (code) => {
+    expect(tableEscapes('x.ts', code)).toEqual([]);
+  });
+
+  it('the table is named only where a query names it, so no write can hide from this sweep', () => {
+    const SCHEMA = 'db/schema/edrProviders.ts';
+    const escapes = FILES.filter((f) => /edrTenants/.test(read(f))).flatMap((f) => tableEscapes(f, read(f)));
+    // Exactly one: the declaration.
+    expect(escapes.map((e) => e.replace(/:\d+$/, ''))).toEqual([SCHEMA]);
   });
 
   it('only reviewed generic machinery sets org_id on a table named at run time', () => {

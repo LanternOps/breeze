@@ -297,6 +297,23 @@ describe('listNameSuggestions', () => {
     expect(await listNameSuggestions(tx, CONN.id)).toEqual([]);
   });
 
+  it('does not suggest a tenant another connection maps, nor let it hold an org back (#8169)', async () => {
+    const { tx } = makeTx({
+      selects: [
+        [{ partnerId: PARTNER, provider: 'bitdefender' }],
+        [
+          // Taken, and its code names ORG_A: it must not keep ORG_A from t-free either.
+          { id: 't-taken-code', vendorTenantId: 'v-1', vendorName: 'Other', vendorExternalCode: ORG_A },
+          { id: 't-free', vendorTenantId: 'v-2', vendorName: 'acme ltd', vendorExternalCode: null },
+          { id: 't-taken-name', vendorTenantId: 'v-3', vendorName: 'beta corp', vendorExternalCode: null },
+        ],
+        [{ id: ORG_A, name: 'Acme Ltd' }, { id: ORG_B, name: 'Beta Corp' }],
+        [{ vendorTenantId: 'v-1' }, { vendorTenantId: 'v-3' }],
+      ],
+    });
+    expect(await listNameSuggestions(tx, CONN.id)).toEqual([{ tenantId: 't-free', orgId: ORG_A }]);
+  });
+
   it('suggests name matches but not for an org an external code already claims', async () => {
     const { tx } = makeTx({
       selects: [

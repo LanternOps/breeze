@@ -9,10 +9,10 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { edrConnections, edrTenants } from '../../db/schema';
-import { autoMapEdrTenants, remapEdrTenant } from '../../services/edrProviders/mapping';
+import { edrConnections, edrTenants, organizations } from '../../db/schema';
+import { autoMapEdrTenants, listNameSuggestions, remapEdrTenant } from '../../services/edrProviders/mapping';
 import { createOrganization, createPartner } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -52,16 +52,15 @@ const addConnection = (partnerId: string, name: string, o: { provider?: string; 
 const addTenant = (
   connection: { id: string; partnerId: string },
   vendorTenantId: string,
-  o: { vendorExternalCode?: string; vendorMissingSince?: Date } = {},
+  o: { vendorTenantName?: string; vendorExternalCode?: string } = {},
 ) => withSystemDbAccessContext(async () => {
   const [row] = await db.insert(edrTenants).values({
     connectionId: connection.id,
     partnerId: connection.partnerId,
     vendorTenantId,
-    vendorTenantName: 'Example Customer',
+    vendorTenantName: o.vendorTenantName ?? 'Example Customer',
     vendorTenantType: 'company',
     vendorExternalCode: o.vendorExternalCode ?? null,
-    vendorMissingSince: o.vendorMissingSince ?? null,
   }).returning({ id: edrTenants.id });
   return row!.id;
 });
@@ -221,6 +220,28 @@ describe('one live mapping per vendor tenant', () => {
       const mapped = (await Promise.all(ids.map(mappingOf))).filter((r) => r.org_id !== null);
       expect(mapped).toHaveLength(2);
     }
+  });
+
+  runDb('(d3) a name suggestion is not offered while another connection maps the tenant, and comes back when it lets go', async () => {
+    const p = await newPartner();
+    const a = await addConnection(p.partnerId, 'Partner key');
+    const b = await addConnection(p.partnerId, 'Customer key');
+    const [org] = await withSystemDbAccessContext(() =>
+      db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, p.orgX)));
+    const shared = `company-${randomUUID()}`;
+    const tenantA = await addTenant(a, shared, { vendorTenantName: org!.name });
+    const tenantB = await addTenant(b, shared, { vendorTenantName: org!.name });
+    // As the page asks: under the partner's request context.
+    const suggestions = () => withDbAccessContext(
+      { scope: 'partner', orgId: null, accessibleOrgIds: [p.orgX, p.orgY], accessiblePartnerIds: [p.partnerId], userId: null },
+      () => listNameSuggestions(db as never, b.id),
+    );
+
+    expect(await suggestions()).toEqual([{ tenantId: tenantB, orgId: p.orgX }]);
+    await map(p.partnerId, tenantA, p.orgY);
+    expect(await suggestions()).toEqual([]); // Apply would answer 409
+    await map(p.partnerId, tenantA, null);
+    expect(await suggestions()).toEqual([{ tenantId: tenantB, orgId: p.orgX }]);
   });
 
   runDb('(e) another partner, or another vendor, with the same vendor id maps freely', async () => {

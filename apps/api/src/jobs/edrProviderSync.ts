@@ -699,6 +699,8 @@ async function runPhase3<T>(
  * For a run in which every tenant fetch failed (Phase 3 will not run): move the
  * stored hosts to the ones the vendor listed, behind the same fence. Writes
  * nothing when no host changed, which is always so for a single-host vendor.
+ * A failed write is logged, never thrown: the run must record why its tenants
+ * failed, not this.
  */
 async function persistMovedHosts(
   loaded: LoadedConnection,
@@ -711,7 +713,12 @@ async function persistMovedHosts(
     return apiHost === t.apiHost ? [] : [{ tenantId: t.id, apiHost }];
   });
   if (moved.length === 0) return;
-  await runPhase3(loaded, 'edrProviderSync.persistHosts', (tx) => persistTenantHosts(tx, moved, new Date()));
+  try {
+    await runPhase3(loaded, 'edrProviderSync.persistHosts', (tx) => persistTenantHosts(tx, moved, new Date()));
+  } catch (error) {
+    console.error(`[EdrProviderSync] Connection ${loaded.row.id}: failed to store ${moved.length} changed tenant hosts:`, error);
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
 }
 
 async function recordSyncFailure(
