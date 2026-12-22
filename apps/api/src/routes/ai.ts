@@ -38,6 +38,7 @@ import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } f
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { streamingSessionManager } from '../services/streamingSessionManager';
+import { setLivePause, storePause } from '../services/aiSessionPause';
 import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '../services/aiPreStreamTiming';
 import { registerAiAttachRoute } from './aiAttach';
 import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
@@ -1517,30 +1518,40 @@ aiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
+    // A resume needs no live session: after a restart the pause is only on the row.
     const activeSession = streamingSessionManager.get(sessionId);
-    if (!activeSession) {
+    if (!activeSession && paused) {
       return c.json({ error: 'Session not active in memory' }, 404);
     }
 
-    activeSession.isPaused = paused;
-
-    // If pausing while a plan is active, abort it
-    if (paused && activeSession.activePlanId) {
-      await abortActivePlan(activeSession);
+    if (activeSession && paused) {
+      // The brake first: it holds even when the save below fails.
+      setLivePause([activeSession], true);
+      // If pausing while a plan is active, abort it
+      if (activeSession.activePlanId) await abortActivePlan(activeSession);
     }
 
-    const effectiveMode = paused ? 'per_step' : activeSession.approvalMode;
-    activeSession.eventBus.publish({ type: 'approval_mode_changed', mode: effectiveMode });
+    // #11990 W01: on the row, so a rebuilt session and another process keep it.
+    await storePause(sessionId, session.orgId, paused);
+
+    const effectiveMode = paused ? 'per_step' : activeSession?.approvalMode;
+    // A resume takes effect only once it is saved. A pause is repeated here for
+    // a session the chat rebuilt while this request ran.
+    runAfterDbContextCommit('ai.session.pause', () => {
+      const current = streamingSessionManager.get(sessionId) ?? activeSession;
+      setLivePause(new Set([activeSession, current].filter((s) => s !== undefined)), paused);
+      current?.eventBus.publish({ type: 'approval_mode_changed', mode: paused ? 'per_step' : current.approvalMode });
+    });
 
     writeRouteAudit(c, {
       orgId: session.orgId,
       action: 'ai.session.pause',
       resourceType: 'ai_session',
       resourceId: sessionId,
-      details: { paused, effectiveMode },
+      details: { paused, ...(effectiveMode ? { effectiveMode } : {}) },
     });
 
-    return c.json({ success: true, paused, effectiveMode });
+    return c.json({ success: true, paused, ...(effectiveMode ? { effectiveMode } : {}) });
   }
 );
 
