@@ -43,7 +43,7 @@ import { formatDeviceDetailOsVersion } from "./osDisplay";
 import { formatOsBuild } from "./formatOsLabel";
 import DeviceTimeSection from "./time/DeviceTimeSection";
 import { derivePromptRenderer, helperInstallIssueKey } from "./promptRenderer";
-import { formatNumber } from "@/lib/i18n/format";
+import { formatDisk, formatRam } from "./hardwareFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { formatHardwareIdentityValue } from "./hardwareIdentity";
@@ -179,21 +179,6 @@ type DeviceInfo = {
     motherboardVersion?: string | null;
   } | null;
 };
-
-function formatRam(valueMb: number | null | undefined): string {
-  if (valueMb === null || valueMb === undefined) return "—";
-  const gb = valueMb / 1024;
-  return gb >= 1
-    ? `${formatNumber(gb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`
-    : `${formatNumber(valueMb)} MB`;
-}
-
-function formatDisk(valueGb: number | null | undefined): string {
-  if (valueGb === null || valueGb === undefined) return "—";
-  if (valueGb >= 1024)
-    return `${formatNumber(valueGb / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} TB`;
-  return `${formatNumber(valueGb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
-}
 
 const batteryChargingStateLabels: Record<
   NonNullable<BatteryStatus["chargingState"]>,
