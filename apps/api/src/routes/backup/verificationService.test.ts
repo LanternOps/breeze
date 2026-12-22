@@ -34,7 +34,7 @@ vi.mock('../../services/recoveryAuthorizationSubject', () => ({
 }));
 
 import { recomputeRecoveryReadinessForDevice, runBackupVerification, runScheduledBackupVerification, processBackupVerificationResult, timeoutStaleVerifications, listBackupVerifications, listRecoveryReadiness, getBackupHealthSummary, toVerificationListItem } from './verificationService';
-import { backupJobs, backupSnapshots, backupVerifications, jobOrgById, verificationOrgById } from './store';
+import { backupJobs, backupSnapshots, backupVerifications, jobOrgById, snapshotOrgById, verificationOrgById } from './store';
 import { VERIFICATION_TIMEOUT_REASON_CODE, shortestVerificationTimeoutMs, verificationTimeoutReason } from './verificationTimeout';
 import { queueCommandForExecution } from '../../services/commandQueue';
 import { createAuditLogAsync } from '../../services/auditService';
@@ -992,6 +992,29 @@ describe('current failures, from memory', () => {
     run('mem-later', laterDone, later, ['passed', 5]);
     const rows = await listBackupVerifications('org-mem', { currentFailures: true });
     expect(rows.map((row) => row.backupJobId)).toEqual(current ? ['mem-failed'] : []);
+  });
+
+  it.each<[string, boolean, string | null, string | null]>([
+    ['whose restore point was deleted', false, 'provider-1', null],
+    ['whose restore point exists', true, 'provider-1', 'org-mem'],
+    ['whose restore point belongs to another organization', false, 'provider-1', 'org-other'],
+    ['that never had a restore point', true, null, null],
+  ])('of a job %s: still current is %s', async (_name, current, snapshotId, snapshotOrg) => {
+    run('mem-failed', 20, { backupType: 'database', snapshotId }, ['failed', 10]);
+    if (snapshotOrg) {
+      backupSnapshots.push({
+        id: 'mem-snapshot', jobId: 'mem-failed', deviceId: 'dev-mem', providerSnapshotId: snapshotId,
+        createdAt: day(20), sizeBytes: null, fileCount: null, label: null, location: null,
+      });
+      snapshotOrgById.set('mem-snapshot', snapshotOrg);
+    }
+    try {
+      expect(await listBackupVerifications('org-mem', { currentFailures: true })).toHaveLength(current ? 1 : 0);
+      expect(await listBackupVerifications('org-mem', {})).toHaveLength(1);
+    } finally {
+      if (snapshotOrg) backupSnapshots.pop();
+      snapshotOrgById.delete('mem-snapshot');
+    }
   });
 });
 

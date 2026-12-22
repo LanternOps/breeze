@@ -229,6 +229,37 @@ describe('backup verification current-site visibility', () => {
     expect(await isCurrent(again)).toBe(false);
     expect((await listBackupVerifications(org.id, { currentFailures: true })).length).toBeGreaterThan(0);
 
+    // Retention deletes the restore point but not the job or its checks. Nobody can check it again.
+    const addSnapshot = async (job: string) => {
+      const snapshotId = `snapshot-${randomUUID()}`;
+      await db.execute(sql`UPDATE backup_jobs SET snapshot_id = ${snapshotId} WHERE id = ${job}`);
+      const [row] = await db.execute(sql`
+        INSERT INTO backup_snapshots (org_id, job_id, device_id, config_id, snapshot_id)
+          VALUES (${org.id}, ${job}, ${dev}, ${configId}, ${snapshotId}) RETURNING id`) as unknown as Array<{ id: string }>;
+      await db.execute(sql`UPDATE backup_verifications SET snapshot_id = ${row!.id} WHERE backup_job_id = ${job}`);
+      return row!.id;
+    };
+    const isInHistory = async (job: string) => (await listBackupVerifications(org.id, { backupJobId: job })).length === 1;
+
+    const database = await addJob({ mode: 'mssql', type: 'database', targets: null });
+    await check(database, 'partial', 10);
+    expect(await isCurrent(database)).toBe(true); // it never had a restore point
+    const databasePoint = await addSnapshot(database);
+    expect(await isCurrent(database)).toBe(true);
+    await db.execute(sql`DELETE FROM backup_snapshots WHERE id = ${databasePoint}`);
+    expect(await isCurrent(database)).toBe(false);
+    expect(await isInHistory(database)).toBe(true);
+
+    // The policy selects other files since, so no newer job backs up the same thing.
+    const [before, after] = [await addJob({ targets: { paths: ['N:\\'] } }), await addJob({ targets: { paths: ['O:\\'] }, doneDaysAgo: 1 })];
+    await check(before, 'failed', 10);
+    await check(after, 'passed', 1);
+    const [beforePoint] = [await addSnapshot(before), await addSnapshot(after)];
+    expect(await isCurrent(before)).toBe(true);
+    await db.execute(sql`DELETE FROM backup_snapshots WHERE id = ${beforePoint}`);
+    expect(await isCurrent(before)).toBe(false);
+    expect(await isInHistory(before)).toBe(true);
+
     // A retired device has no current failures, and one that is not in this organization neither. Its history stays.
     await db.execute(sql`UPDATE devices SET status = 'decommissioned' WHERE id = ${dev}`);
     expect(await listBackupVerifications(org.id, { currentFailures: true })).toEqual([]);
