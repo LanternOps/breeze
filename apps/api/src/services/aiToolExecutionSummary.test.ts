@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeToolExecutions } from './aiToolExecutionSummary';
+import { shownExecutionError, summarizeToolExecutions } from './aiToolExecutionSummary';
 
 const group = (toolName: string, status: string, date: string, count: string, durationMsSum: string | null = null, durationMsCount = '0') =>
   ({ toolName, status, date, count, durationMsSum, durationMsCount });
@@ -30,5 +30,23 @@ describe('summarizeToolExecutions', () => {
 
   it('nothing read gives empty figures', () => {
     expect(summarizeToolExecutions([])).toEqual({ total: 0, byStatus: {}, byTool: [], timeSeries: [] });
+  });
+});
+
+describe('shownExecutionError', () => {
+  const end = (status: string, over: object = {}) => ({ status, errorCode: null, error: null, ...over }) as Parameters<typeof shownExecutionError>[1];
+
+  it('gives the reason of a request that ended without completing', () => {
+    expect(shownExecutionError(null, end('rejected'))).toBe('the approval was denied, so it did not run');
+    expect(shownExecutionError(null, end('expired'))).toBe('the approval expired, so it did not run');
+    expect(shownExecutionError(null, end('failed', { errorCode: 'device_offline' }))).toBe('device_offline');
+    expect(shownExecutionError(null, end('failed', { errorCode: 'device_offline', error: 'No route' }))).toBe('No route');
+  });
+
+  it('keeps the text of the call when the request says nothing', () => {
+    expect(shownExecutionError('own', null)).toBe('own');
+    expect(shownExecutionError('own', undefined)).toBe('own');
+    expect(shownExecutionError('own', end('completed'))).toBe('own');
+    expect(shownExecutionError(null, end('executing'))).toBeNull();
   });
 });

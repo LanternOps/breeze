@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { aiToolExecutions } from '../db/schema/ai';
 import { actionIntents, type ActionIntentStatus } from '../db/schema/actionIntents';
+import { intentTerminalReason, isTerminalIntentStatus } from './aiToolHandoff';
 
 type ToolExecutionStatus = (typeof aiToolExecutions.$inferSelect)['status'];
 
@@ -13,6 +14,30 @@ export const shownExecutionStatus: SQL<ToolExecutionStatus | ActionIntentStatus>
   WHEN ${aiToolExecutions.status} IN ('pending', 'approved') AND ${actionIntents.status} IS NOT NULL AND ${actionIntents.status} <> 'pending_approval'
     THEN ${actionIntents.status}::text
   ELSE ${aiToolExecutions.status}::text END`;
+
+/** Why a request ended without completing, in the words of the assistant; null while it is open or when it completed. */
+export function requestEndReason(request: { status: ActionIntentStatus; errorCode: string | null; result: Record<string, unknown> | null }): string | null {
+  const { status } = request;
+  return isTerminalIntentStatus(status) && status !== 'completed' ? intentTerminalReason({ ...request, status }) : null;
+}
+
+/**
+ * What `shownExecutionError` needs of the request, null unless the status shown
+ * comes from it. Of `result` only the error text is read: the rest can hold
+ * secrets. The query must join `action_intents`.
+ */
+export const shownRequestEnd = sql<{ status: ActionIntentStatus; errorCode: string | null; error: string | null } | null>`CASE
+  WHEN ${aiToolExecutions.status} IN ('pending', 'approved') AND ${actionIntents.status} IS NOT NULL AND ${actionIntents.status} <> 'pending_approval'
+    THEN jsonb_build_object('status', ${actionIntents.status}, 'errorCode', ${actionIntents.errorCode},
+      'error', CASE WHEN jsonb_typeof(${actionIntents.result} -> 'error') = 'string' THEN ${actionIntents.result} ->> 'error' END) END`;
+
+/** The error text beside `shownExecutionStatus`: from the request when the status is, else the call's own. */
+export function shownExecutionError(
+  ownError: string | null,
+  end: { status: ActionIntentStatus; errorCode: string | null; error: string | null } | null | undefined,
+): string | null {
+  return (end ? requestEndReason({ status: end.status, errorCode: end.errorCode, result: end.error === null ? null : { error: end.error } }) : null) ?? ownError;
+}
 
 /** One group of `ai_tool_executions`: a tool, a status and a day. Postgres sends the sums as strings. */
 export interface ToolExecutionGroup {

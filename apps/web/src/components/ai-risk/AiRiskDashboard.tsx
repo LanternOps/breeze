@@ -90,7 +90,8 @@ export interface ActionRequest {
   id: string;
   toolName: string;
   status: string;
-  targetSummary: string;
+  /** The title of the request on the Approvals page. */
+  actionLabel: string;
   errorMessage: string | null;
   createdAt: string;
   decidedAt: string | null;

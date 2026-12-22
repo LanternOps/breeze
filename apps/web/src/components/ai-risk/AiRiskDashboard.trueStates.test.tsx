@@ -107,7 +107,7 @@ describe('AiRiskDashboard says what was read', () => {
   describe('action requests, the second source', () => {
     const at = (day: number) => new Date(Date.UTC(2026, 0, day)).toISOString();
     const request = (id: string, day: number, over: object = {}) => ({
-      id, toolName: 'restore_snapshot', status: 'pending', source: 'mcp_api', targetSummary: `Target of ${id}`, errorMessage: null, createdAt: at(day), decidedAt: null, ...over,
+      id, toolName: 'restore_snapshot', status: 'pending', source: 'mcp_api', actionLabel: `Title of ${id}`, errorMessage: null, createdAt: at(day), decidedAt: null, ...over,
     });
     const serve = (parts: { executions?: Response; requests?: Response; events?: Response }) =>
       fetchWithAuthMock.mockImplementation(async (url: string) =>
@@ -124,11 +124,13 @@ describe('AiRiskDashboard says what was read', () => {
       render(<AiRiskDashboard />);
       const row = await screen.findByTestId('ai-risk-request-r1');
       expect(row).toHaveTextContent('Pending');
-      expect(row).toHaveTextContent('Target of r1');
+      // The title Approvals shows, and under it the tool.
+      expect(within(row).getByTestId('ai-risk-request-title')).toHaveTextContent(/^Title of r1$/);
+      expect(row).toHaveTextContent('Restore Snapshot');
       expect(within(row).getByRole('link')).toHaveAttribute('href', '/approvals#intent-r1');
       const text = document.body.textContent!;
-      expect(text.indexOf('Run Script')).toBeLessThan(text.indexOf('Target of r1'));
-      expect(text.indexOf('Target of r1')).toBeLessThan(text.indexOf('Manage Services'));
+      expect(text.indexOf('Run Script')).toBeLessThan(text.indexOf('Title of r1'));
+      expect(text.indexOf('Title of r1')).toBeLessThan(text.indexOf('Manage Services'));
     });
 
     it('Denials lists a denied request with its reason, and asks only for what the filter shows', async () => {

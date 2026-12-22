@@ -1,13 +1,12 @@
 import type { Hono } from 'hono';
-import { and, desc, eq, exists, gte, inArray, isNull, notExists } from 'drizzle-orm';
+import { and, desc, eq, exists, getTableColumns, gte, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { aiSessions, aiToolExecutions } from '../db/schema';
 import { actionIntents, type ActionIntentStatus } from '../db/schema/actionIntents';
 import { approvalRequests } from '../db/schema/approvals';
 import { requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
-import { intentTerminalReason, isTerminalIntentStatus } from '../services/aiToolHandoff';
-import { shownExecutionStatus } from '../services/aiToolExecutionSummary';
+import { requestEndReason, shownExecutionStatus } from '../services/aiToolExecutionSummary';
 import { resolveTopologySessionVisibility, topologySessionCondition } from '../services/topology/aiSessionAccess';
 
 /**
@@ -25,10 +24,14 @@ import { resolveTopologySessionVisibility, topologySessionCondition } from '../s
  * the newest settled ones that Approvals lists.
  *
  * A request whose execution `/admin/tool-executions` lists is left out: one
- * row per action. The arguments are not returned.
+ * row per action. A request is titled as on the Approvals page, by the label of
+ * the caller's own approval row. Its arguments are not returned, and neither is
+ * `targetSummary`, which is made of them.
  */
 
 const MAX_ROWS = 100;
+/** How many requests are judged at the same time. */
+const CHECKS_AT_ONCE = 5;
 const DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The request statuses, in the words of a tool execution: only the waiting one differs. */
@@ -93,16 +96,18 @@ export function registerAiActionRequestsRoute(routes: Hono): void {
           executionStatuses.length > 0 ? inArray(shownExecutionStatus, [...executionStatuses, 'refused']) : undefined,
         ));
       const ownApprovalRow = db
-        .select({ id: approvalRequests.id })
+        .select({ actionLabel: approvalRequests.actionLabel })
         .from(approvalRequests)
         .where(and(
           eq(approvalRequests.intentId, actionIntents.id),
           eq(approvalRequests.userId, auth.user.id),
           isNull(approvalRequests.targetRemovedAt),
-        ));
+        ))
+        .orderBy(desc(approvalRequests.createdAt), desc(approvalRequests.id))
+        .limit(1);
 
       const found = await db
-        .select()
+        .select({ ...getTableColumns(actionIntents), actionLabel: sql<string>`(${ownApprovalRow})` })
         .from(actionIntents)
         .where(and(
           eq(actionIntents.orgId, orgId),
@@ -121,23 +126,23 @@ export function registerAiActionRequestsRoute(routes: Hono): void {
       const read = found.slice(0, limit);
       const orgDecideAuthorizer = makeOrgDecideAuthorizer(auth.user.id);
       const agentDecideAuthorizer = makeAgentDecideAuthorizer(auth.user.id);
-      const data = [];
-      for (const intent of read) {
-        if (!(await isIntentRowVisibleToUser(intent, auth.user.id, orgDecideAuthorizer, agentDecideAuthorizer))) continue;
-        const { status } = intent;
-        data.push({
-          id: intent.id,
-          toolName: intent.actionName,
-          status: shownStatus(status),
-          source: intent.source,
-          targetSummary: intent.targetSummary,
-          errorMessage: isTerminalIntentStatus(status) && status !== 'completed'
-            ? intentTerminalReason({ status, errorCode: intent.errorCode ?? null, result: intent.result ?? null })
-            : null,
-          createdAt: intent.createdAt.toISOString(),
-          decidedAt: intent.decidedAt?.toISOString() ?? null,
-        });
+      // In groups. The rule opens no transaction on the request's connection: each
+      // of its reads is a plain query there or has a connection of its own.
+      const visible: boolean[] = [];
+      for (let i = 0; i < read.length; i += CHECKS_AT_ONCE) {
+        visible.push(...await Promise.all(read.slice(i, i + CHECKS_AT_ONCE).map((intent) =>
+          isIntentRowVisibleToUser(intent, auth.user.id, orgDecideAuthorizer, agentDecideAuthorizer))));
       }
+      const data = read.filter((_, i) => visible[i]).map((intent) => ({
+        id: intent.id,
+        toolName: intent.actionName,
+        actionLabel: intent.actionLabel,
+        status: shownStatus(intent.status),
+        source: intent.source,
+        errorMessage: requestEndReason(intent),
+        createdAt: intent.createdAt.toISOString(),
+        decidedAt: intent.decidedAt?.toISOString() ?? null,
+      }));
       return c.json({
         data,
         truncated,

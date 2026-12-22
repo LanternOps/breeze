@@ -43,7 +43,7 @@ import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '..
 import { registerAiAttachRoute } from './aiAttach';
 import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
 import { registerAiActionRequestsRoute } from './aiActionRequests';
-import { shownExecutionStatus, summarizeToolExecutions } from '../services/aiToolExecutionSummary';
+import { shownExecutionError, shownExecutionStatus, shownRequestEnd, summarizeToolExecutions } from '../services/aiToolExecutionSummary';
 import { drainPendingRunResults } from '../services/workspace/chatRunBridge';
 import {
   checkBudgetDetailed,
@@ -2085,6 +2085,7 @@ aiRoutes.get(
         createdAt: aiToolExecutions.createdAt,
         completedAt: aiToolExecutions.completedAt,
         intentId: aiToolExecutions.intentId,
+        requestEnd: shownRequestEnd,
         tempPasswordState: drizzleSql<'available' | 'revealed' | 'expired' | null>`CASE
           WHEN ${actionIntents.id} IS NULL THEN NULL
           WHEN ${actionIntents.result} ?| array['temporaryPasswordEnc', 'temporaryPassword'] THEN
@@ -2109,8 +2110,9 @@ aiRoutes.get(
       truncated: total > executions.length,
       summary: { total, byStatus, byTool },
       timeSeries,
-      executions: executions.map((execution) => ({
+      executions: executions.map(({ requestEnd, ...execution }) => ({
         ...execution,
+        errorMessage: shownExecutionError(execution.errorMessage, requestEnd),
         toolInput: redactPersistedToolInput(execution.toolInput),
       })),
     });

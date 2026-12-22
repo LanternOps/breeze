@@ -253,9 +253,9 @@ The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix
 |---|---|
 | **Tier Overview Matrix** | Tool counts per tier with colour-coded risk levels |
 | **Tool Execution Analytics** | Execution status breakdown, top tools, average duration |
-| **Approval History** | Pending, approved, and rejected Tier 3 requests |
+| **Approvals** | Actions that need approval, whatever their state: tool calls made in AI sessions, and the action requests that the **Action approvals** page shows you. Action requests that only other people can see are not listed. A request carries the same title as on the Action approvals page and links to it |
 | **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
-| **Rejection & Denial Log** | Failed, rejected, and security-denied operations |
+| **Denials** | Failed, denied, and stopped tool calls, failed and denied action requests that the **Action approvals** page shows you, and security-denied operations, each with its reason |
 | **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
 | **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
 
@@ -267,8 +267,9 @@ The Tool discovery tab shows four figures for the selected time range: the numbe
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
-| GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
+| GET | `/ai/admin/tool-executions` | Tool execution analytics (`?orgId=&since=ISO&toolName=&status=&needsApproval=true&limit=1–200, default 100`). `status` takes one value or several separated by commas: `pending`, `approved`, `executing`, `completed`, `failed`, `rejected`, `refused`; any other value gets `400`. `needsApproval=true` keeps only the actions that need approval. A call left waiting shows how its request ended, with the reason |
+| GET | `/ai/admin/action-requests` | Action requests of one organisation that the **Action approvals** page shows the caller and that `/ai/admin/tool-executions` does not list, newest first (`?orgId=&since=ISO&status=&limit=1–100, default 100`; `since` defaults to the last 7 days). `status` takes the values above except `refused`, and also `expired` and `cancelled`. Each has the title it has on the Action approvals page (`actionLabel`); the arguments are not returned. `truncated` and `completeSince` say how far back the list is complete |
+| GET | `/ai/admin/security-events` | Guardrail audit trail (`?orgId=&since=ISO&limit=1–100, default 50&action=filter&denied=true`). `denied=true` keeps only the events that were denied or blocked |
 | GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
