@@ -5512,7 +5512,7 @@
       "dismissed": "Bir kişi reddetti. Bu gruptaki işler bu cihazda çalışmaz.",
       "pinnedUnmatched": "Gruba sabitlendi ancak kural eşleşmiyor. Bir kişi cihazı kabul edene kadar bu gruptaki işler bu cihazda çalışmaz.",
       "notAdmitted": "Bu gruptaki işler bu cihazda çalışmaz.",
-      "refused": "Kurulum biçimi nedeniyle bu grupta işler çalışmaz.",
+      "refused": "Yapılandırması nedeniyle bu grupta işler çalışmaz.",
       "managedByPartner": "Hizmet sağlayıcınız tarafından yönetilir; işlerinin bu cihazda çalışıp çalışmayacağına o karar verir."
     }
   },

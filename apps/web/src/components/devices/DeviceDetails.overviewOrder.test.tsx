@@ -36,7 +36,7 @@ vi.mock('./DevicePerformanceGraphs', () => ({ default: () => <div data-testid="b
 vi.mock('../shared/ContactResponsibilitiesCard', () => ({ default: () => <div data-testid="block-contacts" /> }));
 vi.mock('./DeviceWarrantyCard', () => ({ default: () => <div data-testid="block-warranty" /> }));
 vi.mock('./DeviceBillingCard', () => ({ default: () => <div data-testid="block-billing" /> }));
-vi.mock('./DeviceGroupsCard', () => ({ default: () => <div data-testid="block-groups" /> }));
+vi.mock('./DeviceGroupsCard', () => ({ default: ({ workingOrgId }: { workingOrgId?: string | null }) => <div data-testid="block-groups" data-working-org={workingOrgId ?? ''} /> }));
 vi.mock('./PhysicalPlacementCard', () => ({ default: () => <div data-testid="block-placement" /> }));
 vi.mock('./AssetCircuitCard', () => ({ default: () => <div data-testid="block-circuit" /> }));
 vi.mock('./DeviceQueuedActions', () => ({ default: () => <div data-testid="block-queued" /> }));
@@ -95,8 +95,10 @@ describe('DeviceDetails Overview (#9029)', () => {
 
   it('puts contacts, device groups, placement and billing in the Details tab Asset record, and WAN/circuit on Hardware', async () => {
     window.location.hash = '#details';
-    const { unmount } = render(<DeviceDetails device={device} />);
+    const { unmount } = render(<DeviceDetails device={device} workingOrgId="org-working" />);
     const record = screen.getByTestId('device-asset-record');
+    // The card's links depend on the organization selected in the switcher.
+    expect(screen.getByTestId('block-groups')).toHaveAttribute('data-working-org', 'org-working');
     const order = ['block-contacts', 'block-groups', 'block-placement', 'block-billing'].map((id) => screen.getByTestId(id));
     for (const block of order) expect(record.contains(block), block.dataset.testid).toBe(true);
     for (let i = 1; i < order.length; i++) expect(before(order[i - 1]!, order[i]!), order[i]!.dataset.testid).toBe(true);

@@ -139,10 +139,29 @@ describe('GET /devices/:id/groups: one answer everywhere', () => {
     await member(g.id, here, orgA, 'pinned');
     await member(g.id, elsewhere, orgA, 'pinned');
     const reviewer = await orgActor(f.p1.id, orgA);
-    const { review } = await statesElsewhere(reviewer, g.id);
+    const { review, projection } = await statesElsewhere(reviewer, g.id);
     expect((await standingIn(reviewer, here, g.id))!.admissionState).toBe('proposed');
     expect((await standingIn(reviewer, elsewhere, g.id))!.admissionState).toBe('pinned_unmatched');
-    expect([review.get(here), review.get(elsewhere)]).toEqual(['proposed', 'pinned_unmatched']);
+    for (const states of [review, projection]) expect([states.get(here), states.get(elsewhere)]).toEqual(['proposed', 'pinned_unmatched']);
+  });
+
+  it('a stored rule with a value its field cannot take matches nothing, as in the projection, and the other groups still answer', async () => {
+    const { orgA } = f.p1;
+    const unreadable = await group({ orgId: orgA }, {
+      operator: 'OR', conditions: [...HOST_RULE.conditions, { field: 'siteId', operator: 'equals', value: '' }],
+    }, { fields: ['hostname', 'siteId'] });
+    const other = await staticGroup({ orgId: orgA });
+    const deviceId = await oneDevice();
+    await member(unreadable.id, deviceId, orgA, 'pinned');
+    await member(other, deviceId, orgA, 'manual');
+    const reviewer = await orgActor(f.p1.id, orgA);
+    const { data } = await standings(reviewer, deviceId);
+    expect(Object.fromEntries(data.map((row) => [row.id, [row.jobs, row.admissionState]]))).toEqual({
+      [unreadable.id]: ['not_admitted', 'pinned_unmatched'], [other]: ['run', null],
+    });
+    const list = await json<{ data: Array<{ id: string; projections: { admission: { state: string | null } } }> }>(
+      await call(reviewer, 'POST', '/devices/query', listQuery({ include: [{ name: 'admission', args: { groupId: unreadable.id } }] })));
+    expect(list.data.find((row) => row.id === deviceId)!.projections.admission.state).toBe('pinned_unmatched');
   });
 
   it('a group reviewed only because it references a reviewed group has a state', async () => {

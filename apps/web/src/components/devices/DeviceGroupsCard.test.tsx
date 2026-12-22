@@ -98,6 +98,9 @@ describe('DeviceGroupsCard rows', () => {
     expect(more).toHaveTextContent('Show all 12');
     fireEvent.click(more);
     expect(screen.getAllByTestId(/^device-group-row-/)).toHaveLength(12);
+    // The button is gone; the keyboard goes on from the first row it added.
+    expect(screen.queryByTestId('device-groups-show-all')).toBeNull();
+    expect(screen.getByTestId('device-group-link-g-10')).toHaveFocus();
   });
 
   it('offers no "Show all" for ten rows', async () => {

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
-import { DEVICES_LIST_TESTID as LIST, TEMPLATE_AGENT_ID, hashParams, pinTemplateOrg, sql } from '../helpers/devicesListPreview';
+import { TEMPLATE_AGENT_ID, hashParams, pinTemplateOrg, sql } from '../helpers/devicesListPreview';
+import { DevicesPage } from '../pages/DevicesPage';
 import { DeviceGroupsCardPage } from '../pages/DeviceGroupsCardPage';
 
 // The device record's Device groups card (#14588): a device whose reviewed group proposes it says so
@@ -51,6 +52,6 @@ test.describe('Device groups on the device record', () => {
     await card.link(groupId).click();
     await expect.poll(() => hashParams(page).get('admission')).toBe('proposed');
     await expect(page.getByTestId('admission-filter-proposed')).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
-    await expect(page.getByTestId(`${LIST}-table-row-${deviceId}`)).toBeVisible();
+    await expect(new DevicesPage(page).listRow(deviceId)).toBeVisible();
   });
 });

@@ -37,7 +37,7 @@ import { markRequestAuditWritten } from './auditRequestTracking';
 import { reviewableGroupIds } from './executionGroupMembers';
 import { schedulePeripheralReconcileForGroupStanding } from './peripheralLinkReconcileTrigger';
 import { createRuleAloneScan } from './executionTargetGating';
-import { evaluateFilter, type FilterConditionGroup } from './filterEngine';
+import { evaluateFilter, FilterValueError, type FilterConditionGroup } from './filterEngine';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 
 /**
@@ -482,6 +482,9 @@ export async function listGroupAdmissions(
  * {@link listGroupAdmissions} gives it; null when the list does not hold the
  * device. The caller checks that the viewer may see the device and the group's
  * review, and that the group is reviewed ({@link isReviewableGroup}).
+ *
+ * A stored rule with a value its field cannot take matches nothing, as in the
+ * Devices list's `admission` projection.
  */
 export async function deviceAdmissionState(group: AdmissionGroup, deviceId: string): Promise<GroupAdmissionState | null> {
   const [row] = Array.from(await db.execute<Omit<ReviewRow, 'site_id'>>(sql`
@@ -493,7 +496,15 @@ export async function deviceAdmissionState(group: AdmissionGroup, deviceId: stri
      WHERE d.id = ${deviceId}::uuid AND d.status <> 'decommissioned'
   `));
   if (!row) return null;
-  return classifyReviewRow(row, await ruleMatchingDevices(group, row.is_member && row.by_hand ? [row] : [])).state;
+  let matches: ReadonlySet<string> = new Set();
+  try {
+    matches = await ruleMatchingDevices(group, row.is_member && row.by_hand ? [row] : []);
+  } catch (error) {
+    // Thrown while the condition is built, before any query runs.
+    if (!(error instanceof FilterValueError)) throw error;
+    console.warn('[groups] a reviewed group\'s stored rule could not be read for a device\'s state', { groupId: group.id });
+  }
+  return classifyReviewRow(row, matches).state;
 }
 
 /** The groups (lower-case ids) that hold a decision about this device, whatever it says and whether it is in effect. */

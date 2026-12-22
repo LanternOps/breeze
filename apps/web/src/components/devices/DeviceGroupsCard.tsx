@@ -142,6 +142,12 @@ function CardBody({ device, workingOrgId }: DeviceGroupsCardProps) {
   const { t } = useTranslation('devices');
   const { load, reload } = useDeviceGroupStandings(device.id);
   const [showAll, setShowAll] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // "Show all" goes away when used, so focus moves to the first row it added.
+  useEffect(() => {
+    if (showAll) listRef.current?.children[FIRST_ROWS]?.querySelector('a')?.focus();
+  }, [showAll]);
 
   if (load.kind === 'loading' || load.kind === 'forbidden') {
     return <ListStates state={load} columnCount={3} testId="device-groups" />;
@@ -175,7 +181,7 @@ function CardBody({ device, workingOrgId }: DeviceGroupsCardProps) {
           }
         />
       ) : (
-        <ul className="divide-y">
+        <ul ref={listRef} className="divide-y">
           {shown.map((group) => <GroupRow key={group.id} group={group} device={device} workingOrgId={workingOrgId} />)}
         </ul>
       )}

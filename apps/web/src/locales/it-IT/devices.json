@@ -5502,7 +5502,7 @@
     "empty": "Nessun gruppo di dispositivi da mostrare",
     "openPage": "Apri Gruppi di dispositivi",
     "showAll": "Mostra tutti e {{count}}",
-    "siteLimited": "Sono mostrati solo i gruppi delle tue sedi.",
+    "siteLimited": "Sono mostrati solo i gruppi dei tuoi siti.",
     "loadError": "Impossibile caricare i gruppi di dispositivi",
     "selectAllOrgs": "Seleziona Tutte le organizzazioni per esaminare questo gruppo",
     "line": {
