@@ -246,6 +246,11 @@
       "replaceCustom": "Değiştir",
       "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
       "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu monitörün uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
+    },
+    "load": {
+      "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
+      "noAccess": "Bu monitöre erişiminiz yok.",
+      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
     }
   },
   "kinds": {

@@ -246,6 +246,11 @@
       "replaceCustom": "Remplacer",
       "invalid": "L'une des valeurs de la condition de rétablissement n'est pas valide.",
       "customUnusable": "Cette condition ne peut pas être évaluée : les alertes de ce moniteur ne se résoudront pas automatiquement. Remplacez-la pour corriger le problème."
+    },
+    "load": {
+      "notFound": "Ce moniteur est introuvable. Il a peut-être été supprimé.",
+      "noAccess": "Vous n’avez pas accès à ce moniteur.",
+      "reloadFailed": "Impossible de recharger le moniteur. Vos modifications sont toujours dans le formulaire."
     }
   },
   "kinds": {

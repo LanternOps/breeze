@@ -37,6 +37,7 @@ import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useHydrated } from '@/hooks/useHydrated';
 import { BuiltInBadge } from './BuiltInBadge';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import AccessDenied from '../shared/AccessDenied';
 import ActionsEditor, {
   type Script,
   type NotificationChannel,
@@ -283,6 +284,10 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   const [loading, setLoading] = useState(!isNew);
+  // The form of an existing monitor exists only once the monitor was read:
+  // before that it would hold defaults, and Save would write them (#14908).
+  const [hasRead, setHasRead] = useState(isNew);
+  const [loadFailure, setLoadFailure] = useState<'failed' | 'notFound' | 'noAccess' | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
@@ -480,20 +485,31 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     }
   }, []);
 
-  const fetchMonitor = useCallback(async () => {
+  // `keepEdits` leaves the form fields alone: Retry after a failed reload must
+  // not replace what was typed since.
+  const fetchMonitor = useCallback(async ({ keepEdits = false }: { keepEdits?: boolean } = {}) => {
     if (isNew || !monitorId) return;
     try {
       setLoading(true);
       setError(undefined);
+      setLoadFailure(null);
       const response = await fetchWithAuth(`/monitor-definitions/${monitorId}`);
-      if (!response.ok) throw new Error(stableT('monitoring:editor.errors.load'));
+      if (!response.ok) {
+        setLoadFailure(response.status === 404 ? 'notFound' : response.status === 403 ? 'noAccess' : 'failed');
+        return;
+      }
       const data = await response.json();
       const monitor = data?.data ?? data;
+      // A 200 without a monitor is not a read; `reset` would fill in defaults.
+      if (typeof monitor?.kind !== 'string') throw new Error('monitor response has no monitor');
       setAttachments(Array.isArray(monitor.attachments) ? monitor.attachments : []);
       setBuiltinKey(typeof monitor.builtinKey === 'string' ? monitor.builtinKey : null);
       setMonitorOrgId(typeof monitor.orgId === 'string' ? monitor.orgId : null);
       setMonitorPartnerId(typeof monitor.partnerId === 'string' ? monitor.partnerId : null);
       setLoadedName(typeof monitor.name === 'string' ? monitor.name : undefined);
+      setLoadedPsaBoardId(typeof monitor.psaBoardId === 'number' ? monitor.psaBoardId : null);
+      setHasRead(true);
+      if (keepEdits) return;
       const storedRecovery = monitor.autoResolveConditions ?? null;
       const recoveryIsKindShaped = isKindShapedRecoveryCondition(monitor.kind, storedRecovery);
       reset({
@@ -524,13 +540,13 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         aiAgentId: monitor.aiAgentId ?? null,
         psaBoardId: typeof monitor.psaBoardId === 'number' ? String(monitor.psaBoardId) : '',
       });
-      setLoadedPsaBoardId(typeof monitor.psaBoardId === 'number' ? monitor.psaBoardId : null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('monitoring:editor.errors.load'));
+      console.error('[monitor-editor] could not read the monitor', err);
+      setLoadFailure('failed');
     } finally {
       setLoading(false);
     }
-  }, [isNew, monitorId, reset, stableT]);
+  }, [isNew, monitorId, reset]);
 
   useEffect(() => {
     void fetchKinds();
@@ -708,6 +724,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           void navigateTo(createdEditorUrl.current);
         }
       } else {
+        // What was submitted is stored now, so "unsaved" means edits after this.
+        reset(values);
         void fetchMonitor();
       }
     } catch (err) {
@@ -811,6 +829,40 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (!hasRead) {
+    return (
+      <div className="space-y-6">
+        <Breadcrumbs
+          items={[
+            { label: t('monitoring:editor.breadcrumb.monitors'), href: '/alerts/monitors' },
+            { label: t('monitoring:editor.titleEdit') },
+          ]}
+        />
+        {loadFailure === 'noAccess' ? (
+          <AccessDenied testId="monitor-editor-no-access" message={t('monitoring:editor.load.noAccess')} />
+        ) : (
+          <div
+            role="alert"
+            data-testid={loadFailure === 'notFound' ? 'monitor-editor-not-found' : 'monitor-editor-load-failed'}
+            className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-sm text-destructive"
+          >
+            <p>{loadFailure === 'notFound' ? t('monitoring:editor.load.notFound') : t('monitoring:editor.errors.load')}</p>
+            {loadFailure !== 'notFound' && (
+              <button
+                type="button"
+                data-testid="monitor-editor-load-retry"
+                onClick={() => void fetchMonitor()}
+                className="rounded-md border bg-background px-4 py-2 font-medium text-foreground hover:bg-muted"
+              >
+                {t('common:actions.retry')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -942,6 +994,28 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                     )}
               </p>
             )}
+          </div>
+        )}
+
+        {loadFailure && (
+          <div
+            role="alert"
+            data-testid="monitor-editor-reload-failed"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            <span>
+              {loadFailure === 'notFound' && `${t('monitoring:editor.load.notFound')} `}
+              {loadFailure === 'noAccess' && `${t('monitoring:editor.load.noAccess')} `}
+              {t('monitoring:editor.load.reloadFailed')}
+            </span>
+            <button
+              type="button"
+              data-testid="monitor-editor-reload-retry"
+              onClick={() => void fetchMonitor({ keepEdits: isDirty })}
+              className="font-medium underline"
+            >
+              {t('common:actions.retry')}
+            </button>
           </div>
         )}
 

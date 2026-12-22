@@ -246,6 +246,11 @@
       "replaceCustom": "Reemplazar",
       "invalid": "Uno de los valores de la condición de recuperación no es válido.",
       "customUnusable": "Esta condición no se puede evaluar, así que las alertas de este monitor no se resolverán automáticamente. Reemplázala para solucionarlo."
+    },
+    "load": {
+      "notFound": "No se encontró este monitor. Es posible que se haya eliminado.",
+      "noAccess": "Usted no tiene acceso a este monitor.",
+      "reloadFailed": "No se pudo volver a cargar el monitor. Sus cambios siguen en el formulario."
     }
   },
   "kinds": {

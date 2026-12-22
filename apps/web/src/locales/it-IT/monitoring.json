@@ -246,6 +246,11 @@
       "replaceCustom": "Sostituisci",
       "invalid": "Uno dei valori della condizione di ripristino non è valido.",
       "customUnusable": "Questa condizione non può essere valutata, quindi gli avvisi di questo monitor non si risolveranno automaticamente. Sostituiscila per correggere il problema."
+    },
+    "load": {
+      "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
+      "noAccess": "Non hai accesso a questo monitor.",
+      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
     }
   },
   "kinds": {

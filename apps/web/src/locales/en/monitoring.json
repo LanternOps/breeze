@@ -246,6 +246,11 @@
       "replaceCustom": "Replace",
       "invalid": "One of the recovery condition's values isn't valid.",
       "customUnusable": "This condition can't be evaluated, so this monitor's alerts won't auto-resolve. Replace it to fix this."
+    },
+    "load": {
+      "notFound": "This monitor was not found. It may have been deleted.",
+      "noAccess": "You do not have access to this monitor.",
+      "reloadFailed": "The monitor could not be loaded again. Your changes are still in the form."
     }
   },
   "kinds": {

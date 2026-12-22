@@ -246,6 +246,11 @@
       "replaceCustom": "Ersetzen",
       "invalid": "Einer der Werte der Wiederherstellungsbedingung ist ungültig.",
       "customUnusable": "Diese Bedingung kann nicht ausgewertet werden, daher werden die Alarme dieses Monitors nicht automatisch aufgehoben. Ersetzen Sie sie, um das zu beheben."
+    },
+    "load": {
+      "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
+      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
     }
   },
   "kinds": {
