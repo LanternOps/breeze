@@ -74,6 +74,7 @@ import { approvalWispHandled } from './WispHandledLine';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
+import ApprovalDeviceList from './ApprovalDeviceList';
 import { riskClass } from './riskClass';
 
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
@@ -1591,6 +1592,14 @@ export default function ApprovalsInbox() {
               <p className="mt-3 max-w-3xl break-words text-sm text-foreground/80">
                 {approval.riskSummary}
               </p>
+            )}
+            {approval.targetDeviceList && (
+              // #14795: the devices a removal is pinned to, named for this reader (the summary only counts them).
+              <ApprovalDeviceList
+                list={approval.targetDeviceList}
+                testId={`approval-device-list-${approval.id}`}
+                className="mt-2 max-w-3xl"
+              />
             )}
             {isOperatorPlanApproval(approval.actionToolName) && (
               // Rendered INLINE, not behind a toggle like the script proposal:

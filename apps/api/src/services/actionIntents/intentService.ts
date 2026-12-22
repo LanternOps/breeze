@@ -123,6 +123,7 @@ import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
 import { describeGroupSaveImpact } from '../deviceGroupRuleText';
+import { describeSoftwareRemovalImpact } from './softwareRemovalImpact';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
 } from '../callerVerification/errors';
@@ -779,12 +780,8 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
       return `Stops the running removals of ${name} in this organization: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`;
     }
     if (input.action !== 'remove') return null;
-    const count = Array.isArray(input.deviceIds) ? new Set(input.deviceIds).size : 0;
-    const devices = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
-    const keep = input.keepRemoving === true
-      ? ` Also adds it to the organization's Default Blocklist with automatic removal, so it is removed whenever it is found again.`
-      : '';
-    return `Uninstalls ${name} from ${devices}, and from no other device. An uninstall cannot be undone.${keep}`;
+    // #14795: shared with the chat approval card (approvalCardDetail.ts).
+    return describeSoftwareRemovalImpact(input);
   },
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.

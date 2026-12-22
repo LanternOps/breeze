@@ -12,6 +12,22 @@
   "proposedByAgent": "Proposed by {{agent}} (AI agent)",
   "proposedByAgentExecuteNotice": "Approving this runs it now — not a dry run, even in shadow mode.",
   "targetDevice": "Target device: {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{count}} device in {{org}}:",
+    "heading_other": "{{count}} devices in {{org}}:",
+    "headingNoOrg_one": "{{count}} device:",
+    "headingNoOrg_other": "{{count}} devices:",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "showAll": "Show all",
+    "showFewer": "Show fewer",
+    "notViewable_one": "and {{count}} device you cannot view",
+    "notViewable_other": "and {{count}} devices you cannot view",
+    "notViewableNone_one": "{{count}} device you cannot view",
+    "notViewableNone_other": "{{count}} devices you cannot view",
+    "notFound_one": "{{count}} device is no longer in this organization",
+    "notFound_other": "{{count}} devices are no longer in this organization"
+  },
   "batch": {
     "approveAll": "Approve all ({{count}})",
     "declineAll": "Deny all ({{count}})",

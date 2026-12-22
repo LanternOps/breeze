@@ -3501,6 +3501,22 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Uninstalls the patch from 2 devices. Devices that do not have it installed are skipped. Devices may restart to finish uninstalling.',
     },
     {
+      // #14795: the pinned devices are listed on the card itself (targetDeviceList); the line counts them.
+      name: 'manage_software_inventory remove counts the pinned devices',
+      toolName: 'manage_software_inventory',
+      input: { action: 'remove', orgId: 'o1', softwareName: 'Zoom', deviceIds: ['d1', 'd2', 'd1'] },
+      expected: 'Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.',
+    },
+    {
+      // #14795: keepRemoving in the glossary's words (Keep removing; every device the Default Blocklist governs).
+      name: 'manage_software_inventory remove with keepRemoving says it keeps removing on the governed devices',
+      toolName: 'manage_software_inventory',
+      input: { action: 'remove', orgId: 'o1', softwareName: 'Zoom', deviceIds: ['d1'], keepRemoving: true },
+      expected: 'Uninstalls "Zoom" from the 1 listed device, and from no other device. An uninstall cannot be undone.'
+        + " Also turns on Keep removing: the application is added to the organization's Default Blocklist and is"
+        + ' uninstalled from every device that list governs whenever it is found again, while enforcement is on.',
+    },
+    {
       // Approvals are partner-wide unless a ringId names one update ring
       // (upsertPatchApproval with ringId null, aiToolsFleet.ts).
       name: 'manage_patches approve without a ring names the partner-wide scope',

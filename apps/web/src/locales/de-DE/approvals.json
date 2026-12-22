@@ -11,6 +11,22 @@
   "requestedBy": "Angefordert von {{client}}",
   "proposedByAgent": "Vorgeschlagen von {{agent}} (KI-Agent)",
   "targetDevice": "Zielgerät: {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{count}} Gerät in {{org}}:",
+    "heading_other": "{{count}} Geräte in {{org}}:",
+    "headingNoOrg_one": "{{count}} Gerät:",
+    "headingNoOrg_other": "{{count}} Geräte:",
+    "more_one": "und {{count}} weiteres",
+    "more_other": "und {{count}} weitere",
+    "showAll": "Alle anzeigen",
+    "showFewer": "Weniger anzeigen",
+    "notViewable_one": "und {{count}} Gerät, das Sie nicht sehen können",
+    "notViewable_other": "und {{count}} Geräte, die Sie nicht sehen können",
+    "notViewableNone_one": "{{count}} Gerät, das Sie nicht sehen können",
+    "notViewableNone_other": "{{count}} Geräte, die Sie nicht sehen können",
+    "notFound_one": "{{count}} Gerät ist nicht mehr in dieser Organisation",
+    "notFound_other": "{{count}} Geräte sind nicht mehr in dieser Organisation"
+  },
   "batch": {
     "approveAll": "Alle genehmigen ({{count}})",
     "declineAll": "Alle ablehnen ({{count}})",
