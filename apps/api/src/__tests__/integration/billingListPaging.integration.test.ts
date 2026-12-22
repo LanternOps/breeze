@@ -5,13 +5,14 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { withSystemDbAccessContext } from '../../db';
 import { contracts } from '../../db/schema';
 import { listContracts } from '../../services/contractService';
 import { countInvoices } from '../../services/invoiceListQuery';
 import { listInvoices } from '../../services/invoiceService';
 import { listQuotes } from '../../services/quoteService';
 import {
-  addContract, allPages, at, invoiceBook, num, seedEveryLineType, seedInvoices, seedQuotes, seedTenant,
+  addContract, allPages, at, invoiceBook, num, seedEveryLineType, seedInvoices, seedQuotes, seedTenant, type Tenant,
 } from './billingListFixtures';
 import { getTestDb } from './setup';
 
@@ -73,7 +74,7 @@ describe('invoice list: all records', () => {
     expect(rows.map((r) => r.invoiceNumber)).toEqual(expected.map((r) => r.invoiceNumber));
   });
 
-  it('count follows the filters of the list; a cursor row the caller cannot list gives no position', async () => {
+  it('count follows the filters of the list; an unknown cursor gives no position', async () => {
     const t = await seedTenant();
     await seedInvoices(t, invoiceBook(t, 60));
     const query = { status: 'overdue', search: 'inv-00' };
@@ -164,5 +165,52 @@ describe('contract list: all records', () => {
       });
       expect(rows.map((c) => c.name), sort).toEqual(expected.map((c) => c.name));
     }
+  });
+});
+
+describe('a cursor row the caller cannot list gives no position', () => {
+  /** Six rows the site-limited caller lists, with the hidden rows among them. */
+  const plan = (t: Tenant) => [
+    ...[1, 2, 3, 7, 8, 9].map((i) => ({ orgId: t.orgA, siteId: t.siteIn, partnerId: t.partnerId, createdAt: at(i) })),
+    { orgId: t.orgA, siteId: t.siteOut, partnerId: t.partnerId, createdAt: at(4) },
+    { orgId: t.orgB, siteId: null, partnerId: t.partnerId, createdAt: at(5) },
+    { orgId: t.foreignOrg, siteId: null, partnerId: t.foreignPartnerId, createdAt: at(6) },
+  ];
+  const lists = {
+    invoices: {
+      seed: async (t: Tenant) => (await seedInvoices(t, plan(t))).map((r) => r.id),
+      list: (q: { limit: number; cursor?: string }, actor: Tenant['siteActor']) => listInvoices(q, actor),
+    },
+    quotes: {
+      seed: async (t: Tenant) => (await seedQuotes(t, plan(t))).map((r) => r.id),
+      list: (q: { limit: number; cursor?: string }, actor: Tenant['siteActor']) => listQuotes(q, actor),
+    },
+    contracts: {
+      seed: async (t: Tenant) => {
+        const ids: string[] = [];
+        for (const { siteId, ...header } of plan(t)) {
+          ids.push((await addContract(t, header, siteId ? [{ lineType: 'per_device', siteId, siteName: 'S' }] : [{ lineType: 'flat' }])).id);
+        }
+        return ids;
+      },
+      list: (q: { limit: number; cursor?: string }, actor: Tenant['siteActor']) => listContracts(q, actor),
+    },
+  };
+
+  it.each(['invoices', 'quotes', 'contracts'] as const)('%s: a row of another site, another organization, another partner', async (name) => {
+    const t = await seedTenant();
+    const { seed, list } = lists[name];
+    const ids = await seed(t);
+    const [otherSite, otherOrg, foreign] = ids.slice(6) as [string, string, string];
+    const read = async (actor: Tenant['siteActor'], cursor?: string) => (await list({ limit: 2, cursor }, actor)).map((r) => r.id);
+    // In the widest database context, so the conditions of the list alone decide.
+    await withSystemDbAccessContext(async () => {
+      const top = await read(t.siteActor);
+      expect(top).toEqual([ids[5], ids[4]]);
+      expect(await read(t.siteActor, ids[4])).toEqual([ids[3], ids[2]]);
+      for (const hidden of [otherSite, otherOrg, foreign]) expect(await read(t.siteActor, hidden)).toEqual(top);
+      expect(await read(t.partnerActor, otherOrg)).toEqual([otherSite, ids[2]]);
+      expect(await read(t.partnerActor, foreign)).toEqual(top);
+    });
   });
 });

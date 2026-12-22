@@ -26,6 +26,9 @@ export type InvoiceListSort = 'issued' | 'due' | 'total' | 'balance';
 export function invoiceAccessConditions(query: { orgId?: string }, actor: InvoiceActor): SQL[] {
   const conds: SQL[] = [];
   if (query.orgId) { requireOrgAccess(actor, query.orgId); conds.push(eq(invoices.orgId, query.orgId)); }
+  // Named here and not left to the database context alone, in one shape for the
+  // invoice, quote and contract lists. null = a system caller, not limited to organizations.
+  if (actor.accessibleOrgIds !== null) conds.push(inArray(invoices.orgId, actor.accessibleOrgIds));
   // Site-restricted callers only see invoices assigned to a site in their allowlist.
   // `siteId IN (...)` is false for NULL, so null-site (org-level) invoices are
   // excluded — consistent with requireSiteAccess denying a restricted caller a null site.

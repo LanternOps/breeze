@@ -8,7 +8,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { and, sql } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import { contracts, invoices } from '../../db/schema';
 import { contractLineTypeEnum } from '../../db/schema/contracts';
 import { contractEstimateJoin } from '../../services/contractEstimateSql';
@@ -189,5 +189,33 @@ describe('contract totals', () => {
     const foreign = await createOrganization({ partnerId: (await createPartner())!.id });
     await expect(t.asPartner(() => getContractTotals({ orgId: foreign!.id }, t.partnerActor)))
       .rejects.toMatchObject({ code: 'ORG_DENIED', status: 403 });
+  });
+});
+
+it('every list, count and total names the organizations of the caller itself', async () => {
+  const t = await seedTenant();
+  const foreign = { partnerId: t.foreignPartnerId, orgId: t.foreignOrg };
+  await seedInvoices(t, [{ status: 'sent', balance: '1.00' }, { ...foreign, status: 'sent', balance: '500.00' }]);
+  await seedQuotes(t, [{ status: 'sent', total: '1.00' }, { ...foreign, status: 'sent', total: '500.00' }]);
+  await addContract(t, {}, [{ lineType: 'flat', unitPrice: '1.00' }]);
+  await addContract(t, foreign, [{ lineType: 'flat', unitPrice: '500.00' }]);
+  const actor = t.partnerActor;
+  const one = [{ currencyCode: 'USD', amount: '1.00' }];
+  // In the widest database context, so the conditions of the list alone decide.
+  await withSystemDbAccessContext(async () => {
+    expect((await listInvoices({ limit: 100 }, actor)).map((r) => r.orgId)).toEqual([t.orgA]);
+    expect(await countInvoices({}, actor)).toBe(1);
+    expect(await getInvoiceTotals({}, actor)).toMatchObject({ totalCount: 1, outstanding: one });
+    expect((await listQuotes({ limit: 100 }, actor)).map((r) => r.orgId)).toEqual([t.orgA]);
+    expect(await countQuotes({}, actor)).toBe(1);
+    expect(await getQuoteTotals({}, actor)).toMatchObject({ totalCount: 1, outForSignature: one });
+    expect((await listContracts({ limit: 100 }, actor)).map((r) => r.orgId)).toEqual([t.orgA]);
+    expect(await countContracts({}, actor)).toBe(1);
+    expect(await getContractTotals({}, actor)).toMatchObject({ totalCount: 1, monthlyRecurring: one });
+    // No organization at all, and no limit on organizations (a system caller).
+    expect(await countInvoices({}, { ...actor, accessibleOrgIds: [] })).toBe(0);
+    expect(await countQuotes({}, { ...actor, accessibleOrgIds: [] })).toBe(0);
+    expect(await countInvoices({}, { ...actor, accessibleOrgIds: null })).toBe(2);
+    expect(await countQuotes({}, { ...actor, accessibleOrgIds: null })).toBe(2);
   });
 });

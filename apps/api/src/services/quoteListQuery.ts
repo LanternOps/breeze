@@ -23,6 +23,9 @@ export type QuoteListSort = 'total' | 'created';
 export function quoteAccessConditions(query: { orgId?: string }, actor: QuoteActor): SQL[] {
   const conds: SQL[] = [];
   if (query.orgId) { assertOrg(actor, query.orgId); conds.push(eq(quotes.orgId, query.orgId)); }
+  // Named here and not left to the database context alone, in one shape for the
+  // invoice, quote and contract lists. null = a system caller, not limited to organizations.
+  if (actor.accessibleOrgIds !== null) conds.push(inArray(quotes.orgId, actor.accessibleOrgIds));
   // Site-restricted callers only see quotes assigned to a site in their allowlist.
   // `siteId IN (...)` is false for NULL, so null-site (org-level) quotes are
   // excluded — consistent with assertSite denying a restricted caller a null site.
