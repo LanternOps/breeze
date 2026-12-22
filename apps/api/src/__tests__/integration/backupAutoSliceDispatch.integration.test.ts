@@ -12,7 +12,7 @@ import {
 import { __testOnly } from '../../jobs/backupWorker';
 import { recordDispatchedExpectation } from '../../services/agentWorkExpectation';
 import { getTestDb } from './setup';
-import { seedBackupJob, seedWriteTenant, WRITE_IDENTITY, type WriteTenant } from './backupWriteFixtures';
+import { seedBackupJob, seedWriteTenant, WRITE_DESTINATION, WRITE_IDENTITY, type WriteTenant } from './backupWriteFixtures';
 
 // Exercise the worker through command preparation, including its real selection
 // lock, base pin and job stamp. Stop at storage session issuance and Redis.
@@ -192,4 +192,83 @@ it.each([false, true])('allows ordinary starts after a stall only for a series w
   }, createdAt, async () => {}))).toBeNull();
   const manual = await withSystemDbAccessContext(() => createManualBackupJobIfIdle({...key, createdAt, reportSeedNotDue: true}));
   expect(manual).toMatchObject(later ? {created: true, job: {seedSeriesId: null}} : {created: false, reason: 'seed_not_due'});
+});
+
+it.each([0, 1])('reuses the protected complete base after adding a folder at epoch %i', async epoch => {
+  const t = await retry();
+  const {orgId, deviceId, configId, seriesId} = t;
+  const db = getTestDb();
+  await db.update(backupSnapshots).set({expiresAt: new Date(0)}).where(eq(backupSnapshots.id, t.base!.id));
+  const [origin] = await db.insert(backupJobs).values({...fileSelection, orgId, deviceId, configId, seedSeriesId: seriesId,
+    seedOrdinal: 1, status: 'checkpointed', storageIdentity: WRITE_IDENTITY, baseSnapshotId: t.base!.snapshotId}).returning();
+  const [part] = await db.insert(backupSnapshots).values({orgId, deviceId, configId, jobId: origin!.id,
+    snapshotId: randomUUID(), storageIdentity: WRITE_IDENTITY, coverageKind: 'seed_checkpoint', seedOrdinal: 1,
+    seedSeriesId: seriesId, ...(epoch ? {seedPromotedAt: new Date()} : {seedDroppedAt: new Date()})}).returning();
+  await db.update(backupSeedSeries).set({epoch, nextOrdinal: epoch + 1, baseSnapshotDbId: epoch ? part!.id : t.base!.id})
+    .where(eq(backupSeedSeries.id, seriesId));
+  await db.update(backupJobs).set({modeTargets: {paths: ['data', 'additional']}}).where(eq(backupJobs.id, t.jobId));
+  const {payload, series} = await dispatch(t, true);
+  expect(payload.seed).toMatchObject({...auto, baseSnapshotId: t.base!.snapshotId});
+  expect(series.find(s => s.id === seriesId)?.closedAt).toBeInstanceOf(Date);
+  expect(series.some(s => s.phase === 'inventorying')).toBe(false);
+});
+
+it('uses ordinary full dispatch when the new bucket has no compatible base', async () => {
+  const t = await retry();
+  await getTestDb().update(backupConfigs).set({providerConfig: {...WRITE_DESTINATION, bucket: 'replacement'}})
+    .where(eq(backupConfigs.id, t.configId));
+  const {payload, job, series} = await dispatch(t, true);
+  expect(payload.seed).toBeUndefined();
+  expect(payload.baseSnapshotId).toBe('');
+  expect(job).toMatchObject({...ordinary, baseSnapshotId: null});
+  expect(series).toMatchObject([{id: t.seriesId, phase: 'superseded', closedAt: expect.any(Date)}]);
+});
+
+it.each(['backoff', 'pending', 'skipped', 'first backup'])('checks a manual start during %s', async state => {
+  const t = await retry();
+  const db = getTestDb();
+  const {orgId, configId, deviceId, seriesId} = t;
+  const key = {orgId, configId, deviceId, featureLinkId: null, ...fileSelection};
+  await db.update(backupJobs).set({status: 'completed'}).where(eq(backupJobs.id, t.jobId));
+  await db.update(backupSeedSeries).set({
+    ...(state === 'first backup' ? {phase: 'inventorying', baseSnapshotDbId: null} : {}),
+    ...(state === 'pending' ? {pendingSnapshotDbId: t.base!.id, pendingSince: new Date()}
+      : {nextEligibleAt: new Date(Date.now() + (state === 'skipped' ? 86400_000 : 900_000))}),
+  }).where(eq(backupSeedSeries.id, seriesId));
+  const start = () => withSystemDbAccessContext(() => createManualBackupJobIfIdle({...key, reportSeedNotDue: true}));
+  const manual = await start();
+  if (state === 'first backup') {
+    expect(manual).toMatchObject({created: false, reason: 'seed_not_due'});
+    return;
+  }
+  expect(manual).toMatchObject({created: true, job: {seedSeriesId: null}});
+  const jobId = manual!.job!.id;
+  expect(await start()).toMatchObject({created: false, job: {id: jobId}});
+  expect((await dispatch({...t, jobId}, true)).payload.seed).toBeUndefined();
+});
+
+it.each([true, false])('keeps an inactive assignment open and handles its removal (later %s)', async later => {
+  const {configurationPolicies, configPolicyAssignments, configPolicyFeatureLinks, configPolicyBackupSettings} =
+    await import('../../db/schema');
+  const db = getTestDb();
+  const t = await retry();
+  const {orgId, configId, deviceId, seriesId} = t;
+  const [policy] = await db.insert(configurationPolicies).values({orgId, name: 'Daily', status: 'inactive'}).returning();
+  const [link] = await db.insert(configPolicyFeatureLinks).values({
+    configPolicyId: policy!.id, featureType: 'backup',
+  }).returning();
+  await db.insert(configPolicyBackupSettings).values({orgId, featureLinkId: link!.id, destinationConfigId: configId,
+    schedule: {frequency: 'daily', time: '01:00'}, targets: {paths: ['data']}});
+  await db.insert(configPolicyAssignments).values({configPolicyId: policy!.id, level: 'device', targetId: deviceId});
+  await db.update(backupSeedSeries).set({featureLinkId: link!.id, backupMode: null,
+    ...(later ? {} : {phase: 'seeding', baseSnapshotDbId: null})}).where(eq(backupSeedSeries.id, seriesId));
+  const tick = async () => {
+    expect(await withSystemDbAccessContext(() => createSeedContinuation({
+      orgId, configId, deviceId, id: seriesId, backupVersion: null, featureLinkId: link!.id, backupMode: null,
+    }, new Date(), async () => {}))).toBeNull();
+    return (await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.id, seriesId)))[0]!;
+  };
+  expect((await tick()).closedAt).toBeNull();
+  await db.delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, policy!.id));
+  expect((await tick()).closeReason).toBe(later ? 'policy_changed' : null);
 });

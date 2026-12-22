@@ -29,3 +29,25 @@ it('only waives the missing index after seven days, never the newer capture or v
   expect(sql).toContain('replacement.completed_at >= series.created_at');
   expect(sql).toContain('successor.storage_identity = series.storage_identity');
 });
+
+it.each(['devices', 'backup_jobs', {orgId: 'org', deviceId: 'device'}] as const)(
+  'looks up origin jobs only through this device’s series (%j)', scope => {
+    const {sql} = dialect.sqlToQuery(protectedBackupTime(scope));
+    expect(sql).toMatch(/from backup_seed_series history\s+cross join lateral/i);
+    expect(sql).toContain('pin.seed_series_id = history.id');
+    expect(sql).toContain('history.device_id =');
+    expect(sql).toContain('history.org_id =');
+  });
+
+it('checks the current profile before counting another mode and follows bucket changes', () => {
+  const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
+  expect(sql).toContain('backup_profiles');
+  expect(sql).toContain("destination.provider = 's3'");
+  expect(sql).toContain('replacement.storage_identity = successor.storage_identity');
+  expect(sql).toContain('proof.storage_identity = successor.storage_identity');
+});
+
+it('treats a legacy file seed as the file selection when moving to a profile', () => {
+  const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
+  expect(sql).toContain("replacement.backup_mode = coalesce(modes.backup_mode, 'file')");
+});

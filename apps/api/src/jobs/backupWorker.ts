@@ -1414,7 +1414,21 @@ async function stampDispatchPinAndIdentity(params: {
       // child's own manifest in the mark-and-sweep root set, so letting
       // the parent ROW expire on schedule is safe.
       // An epoch-zero retry still owns the exact complete base below.
-      plan?.priorCompleteBase ? undefined : or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
+      plan?.priorCompleteBase ? undefined : or(
+        isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt),
+        // A layout edit can reuse the old series' protected complete origin.
+        // Never extend the exception to other expired snapshots.
+        plan?.restart ? or(
+          plan.restart.epoch === 0 && plan.restart.baseSnapshotDbId
+            ? eq(backupSnapshots.id, plan.restart.baseSnapshotDbId) : undefined,
+          sql`exists (select 1 from backup_jobs pin
+            where pin.org_id = ${backupSnapshots.orgId} and pin.device_id = ${backupSnapshots.deviceId}
+              and pin.config_id = ${backupSnapshots.configId} and pin.storage_identity = ${backupSnapshots.storageIdentity}
+              and pin.base_snapshot_id = ${backupSnapshots.snapshotId}
+              and pin.status = 'checkpointed' and pin.seed_ordinal = 1
+              and coalesce(pin.seed_result->>'protectedSeriesId', pin.seed_series_id::text) = ${plan.restart.id})`,
+        ) : undefined,
+      ),
       seriesId && !plan?.priorCompleteBase
         ? and(
             series?.base ? eq(backupSnapshots.id, series.base) : sql`false`,

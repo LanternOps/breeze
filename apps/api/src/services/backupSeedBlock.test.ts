@@ -314,3 +314,21 @@ it('detaches an unstamped scheduled catch-up joined before a later series stalle
   expect(await stampSeedDispatch(tx, plan!, verified)).toBeUndefined();
   expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: null}));
 });
+
+it.each([0, 1])('selects a complete base again after changing paths at epoch %i', async epoch => {
+  const {tx, set, values} = fakeTx([{...openSeries, laterSeries: true, epoch, nextOrdinal: epoch + 1,
+    phase: 'reconciling', layoutFingerprint: 'old'}], [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded'}));
+  expect(plan?.seriesId).toBeNull();
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject(auto);
+  expect(values).not.toHaveBeenCalledWith(expect.objectContaining({phase: 'inventorying'}));
+});
+
+it('uses an ordinary full backup when a changed bucket has no usable complete base', async () => {
+  const {tx, values} = fakeTx([{...openSeries, laterSeries: true, storageIdentity: 'old'}],
+    [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, null)).toBeUndefined();
+  expect(values).not.toHaveBeenCalled();
+});

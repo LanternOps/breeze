@@ -171,7 +171,10 @@ export async function createManualBackupJobIfIdle(
       return { job: existing, created: false };
     }
 
-    if (gate && !await gate.due()) {
+    // A waiting later series keeps its own schedule and pending pointer.
+    // A manual run can still produce an ordinary complete restore point.
+    const waiting = gate && !await gate.due();
+    if (waiting && gate && !gate.laterSeries) {
       if (input.reportSeedNotDue) return {job: null, created: false, reason: 'seed_not_due'} as const;
       // Preserve the existing no-new-job response for legacy callers.
       const [previous] = await tx.select().from(backupJobs).where(and(
@@ -189,7 +192,7 @@ export async function createManualBackupJobIfIdle(
         deviceId: input.deviceId,
         status: 'pending',
         type: 'manual',
-        ...(gate ? {seedSeriesId: gate.id} : {}),
+        ...(gate && !waiting ? {seedSeriesId: gate.id} : {}),
         backupMode: input.backupMode ?? null,
         modeTargets: input.modeTargets ?? null,
         createdAt,
@@ -345,7 +348,7 @@ async function selectionGate(tx: Tx, key: SelectionIdentity, now: Date) {
   if (!progressiveSeedingEnabledForOrg(key.orgId)) return null;
   const { readSeedGate, seedDue } = await import('./backupSeedContinuation');
   const gate = await readSeedGate(tx, key, now);
-  return gate && {id: gate.series.id, due: () => seedDue(tx, gate, now)};
+  return gate && {id: gate.series.id, laterSeries: gate.laterSeries, due: () => seedDue(tx, gate, now)};
 }
 
 export async function createSeedContinuation(

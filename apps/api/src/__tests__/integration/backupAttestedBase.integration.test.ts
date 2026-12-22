@@ -91,12 +91,12 @@ async function seed(integrity: number | null, provider: 'local' | 's3' = 'local'
   });
 }
 
-function stamp(f: Awaited<ReturnType<typeof seed>>, progressive = false) {
+function stamp(f: Awaited<ReturnType<typeof seed>>, progressive = false, autoSlice = false) {
   return withSystemDbAccessContext(() => __testOnly.stampDispatchPinAndIdentity({
     deviceId: f.deviceId, configId: f.configId, jobId: f.dispatchJobId,
     mode: 'file', provider: f.provider, providerConfig: f.providerConfig,
     ...(progressive ? { dispatch: { orgId: f.orgId, payload: { paths: ['data'] } } } : {}),
-  }));
+  }, autoSlice));
 }
 
 async function progressiveFixture() {
@@ -347,6 +347,7 @@ runDb('retries an expired verified base only when the epoch-zero series owns it'
     const key = {orgId: f.orgId, deviceId: f.deviceId, configId: f.configId, backupMode: 'file' as const,
       storageIdentity: normalizeStorageIdentity(f.provider, f.providerConfig)};
     const base = await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({backupSeedProtocolVersion: 2}).where(eq(devices.id, f.deviceId));
       const id = await f.snapshot('retry', 60, 'verified');
       const [row] = await db.update(backupSnapshots).set({expiresAt: new Date(0)})
         .where(eq(backupSnapshots.snapshotId, id)).returning();
@@ -364,7 +365,9 @@ runDb('retries an expired verified base only when the epoch-zero series owns it'
         seedOrdinal: 1, baseSnapshotId: base.snapshotId});
       await db.update(backupJobs).set({seedSeriesId: series!.id}).where(eq(backupJobs.id, f.dispatchJobId));
     });
-    expect(await stamp(f, true)).toMatchObject({baseSnapshotId: base.snapshotId, seed: {ordinal: 1, baseEpoch: 0}});
+    expect(await stamp(f, true, true)).toMatchObject({
+      baseSnapshotId: base.snapshotId, seed: {autoSlice: true, ordinal: 1, baseEpoch: 0},
+    });
   } finally {
     vi.unstubAllEnvs();
   }

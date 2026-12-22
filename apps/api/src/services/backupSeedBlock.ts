@@ -166,7 +166,7 @@ async function priorComplete(tx: Tx, selection: Selection, since?: Date, previou
 // the SLA worker resolves held breaches without sending a stale alert.
 export async function supersedeSeed(
   tx: Tx, id: string, orgId: string, deviceId: string, now: Date,
-  closeReason: 'base_lost' | 'ordinary_backup_completed' | 'layout_changed' | 'policy_changed',
+  closeReason: 'base_lost' | 'ordinary_backup_completed' | 'layout_changed' | 'selection_changed' | 'policy_changed',
   restarting = false,
 ) {
   await tx.update(backupSeedSeries).set({
@@ -180,6 +180,31 @@ export async function supersedeSeed(
   }).where(and(eq(backupSlaEvents.orgId, orgId), eq(backupSlaEvents.deviceId, deviceId),
     eq(backupSlaEvents.eventType, 'rpo_breach'), eq(backupSlaEvents.notificationHeld, true),
     isNull(backupSlaEvents.resolvedAt)));
+}
+
+type Restart = Pick<typeof backupSeedSeries.$inferSelect, 'id' | 'openedAt' | 'bytesCovered' | 'baseSnapshotDbId' | 'epoch'>;
+
+async function restartSeries(tx: Tx, series: Restart, selection: Selection, storageIdentity: string,
+  fingerprints: ReturnType<typeof seedFingerprints>, baseSnapshotDbId?: string) {
+  const {orgId, deviceId, configId, featureLinkId, backupMode} = selection;
+  const [opened] = await tx.insert(backupSeedSeries).values({
+    orgId, deviceId, configId, featureLinkId, backupMode, storageIdentity, ...fingerprints, phase: baseSnapshotDbId ? 'reconciling' : 'inventorying',
+    baseSnapshotDbId, restartedFromBytes: series.bytesCovered,
+    openedAt: series.openedAt,
+  }).returning({id: backupSeedSeries.id});
+  if (!opened) throw new Error('base_unavailable');
+  // Move responsibility for replacing the original restore point in the
+  // same transaction. Keep the old job's lineage intact across restarts.
+  await tx.update(backupJobs).set({
+    seedResult: sql`coalesce(${backupJobs.seedResult}, '{}'::jsonb)
+      || jsonb_build_object('protectedSeriesId', ${opened.id}::text)`,
+  }).where(and(
+    eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), eq(backupJobs.configId, configId),
+    eq(backupJobs.seedOrdinal, 1), eq(backupJobs.status, 'checkpointed'),
+    sql`${backupJobs.baseSnapshotId} is not null`,
+    sql`coalesce(${backupJobs.seedResult}->>'protectedSeriesId', ${backupJobs.seedSeriesId}::text) = ${series.id}`,
+  ));
+  return opened.id;
 }
 
 export async function prepareSeedDispatch(tx: Tx, input: Layout & {
@@ -249,7 +274,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
       previousTrial.layoutFingerprint !== fingerprints.layoutFingerprint ||
       previousTrial.filterFingerprint !== fingerprints.filterFingerprint)) throw new Error('base_unavailable');
   const first = { autoSlice: input.autoSlice, ordinaryRetry, previousTrial, ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
-    retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
+    restart: null as Restart | null, retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
   if (fallback) return first;
   const windowClosed = close && close <= now;
   if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
@@ -261,7 +286,18 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     }
     return undefined;
   }
-  if (!series || (ordinaryRetry && layoutChanged)) return first;
+  if (!series) return first;
+  // A new selection must run the ordinary base search, including the root,
+  // incarnation and attestation checks. Only transfer the pin once that
+  // search has found and locked a complete base for the new layout.
+  if (layoutChanged && series.laterSeries) {
+    if (job.seedOrdinal != null) throw new Error('base_unavailable');
+    await supersedeSeed(tx, series.id, orgId, deviceId, now, 'selection_changed', true);
+    await tx.update(backupJobs).set({seedSeriesId: null}).where(and(eq(backupJobs.id, jobId),
+      eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId)));
+    return {...first, restart: series};
+  }
+  if (ordinaryRetry && layoutChanged) return first;
 
   // An ordinary backup can finish while seeding is disabled. Limit this to
   // completions since opening so a layout restart may still retry from zero.
@@ -277,23 +313,8 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
       }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId)));
       return first;
     }
-    const [opened] = await tx.insert(backupSeedSeries).values({
-      ...selection, storageIdentity, ...fingerprints, phase: 'inventorying', restartedFromBytes: series.bytesCovered,
-      openedAt: series.openedAt,
-    }).returning({id: backupSeedSeries.id});
-    if (!opened) throw new Error('base_unavailable');
-    // Move responsibility for replacing the original restore point in the
-    // same transaction. Keep the old job's lineage intact across restarts.
-    await tx.update(backupJobs).set({
-      seedResult: sql`coalesce(${backupJobs.seedResult}, '{}'::jsonb)
-        || jsonb_build_object('protectedSeriesId', ${opened.id}::text)`,
-    }).where(and(
-      eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), eq(backupJobs.configId, configId),
-      eq(backupJobs.seedOrdinal, 1), eq(backupJobs.status, 'checkpointed'),
-      sql`${backupJobs.baseSnapshotId} is not null`,
-      sql`coalesce(${backupJobs.seedResult}->>'protectedSeriesId', ${backupJobs.seedSeriesId}::text) = ${series.id}`,
-    ));
-    return {...first, seriesId: opened.id};
+    const seriesId = await restartSeries(tx, series, selection, storageIdentity, fingerprints);
+    return {...first, seriesId};
   }
   if (!ordinaryRetry && (recovered || series.filterFingerprint !== fingerprints.filterFingerprint)) {
     await tx.update(backupSeedSeries).set({
@@ -319,6 +340,9 @@ export async function stampSeedDispatch(
   if (plan.previousTrial && ((!auto && !plan.ordinaryRetry) || (plan.previousTrial.retrySeriesId ?? null) !== seriesId ||
       plan.previousTrial.baseSnapshotDbId !== candidate?.id ||
       plan.previousTrial.baseManifestSha256 !== candidate?.baseAttestation?.manifestSha256)) throw new Error('base_unavailable');
+  if (plan.restart && auto && candidate?.id) {
+    seriesId = await restartSeries(tx, plan.restart, plan, plan.storageIdentity, fingerprints, candidate.id);
+  }
   if (plan.ordinaryRetry) {
     // Keep the series and its protection until a verified completion is
     // observed. This job must accept an ordinary result without seed echoes.
@@ -336,6 +360,7 @@ export async function stampSeedDispatch(
     return undefined;
   }
   if (!seriesId && !candidate) {
+    if (plan.restart) return undefined;
     // An ordinary full fallback (e.g. no *verified* base) is not a first backup.
     const prior = await priorComplete(tx, plan);
     if (prior) return undefined;

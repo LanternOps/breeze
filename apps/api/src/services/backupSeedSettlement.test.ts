@@ -1,7 +1,7 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it, vi } from 'vitest';
 import { backupJobs, backupSnapshots, backupSeedSeries } from '../db/schema';
-import { settlePendingSeedSnapshot } from './backupSeedPromotion';
+import { closeSeriesForOrdinaryBackup, settlePendingSeedSnapshot } from './backupSeedPromotion';
 
 const leaseGuard = vi.hoisted(() => vi.fn());
 const {read, write} = vi.hoisted(() => ({read: vi.fn(), write: vi.fn()}));
@@ -17,7 +17,10 @@ vi.mock('../db', () => ({
   db: {
     select: () => ({from: () => ({
       where: () => ({limit: read, for: read}),
-      innerJoin: () => ({leftJoin: () => ({where: () => ({for: read})})}),
+      innerJoin: () => ({
+        leftJoin: () => ({where: () => ({for: read})}),
+        where: () => ({limit: () => ({for: read})}),
+      }),
     })}),
     update: (table: unknown) => ({set: (fields: unknown) => ({where: (predicate: unknown) => {
       if (table === backupJobs) leaseGuard(predicate);
@@ -34,7 +37,10 @@ it.each(['timeout', 'attempts', 'missing'])('releases only the pending slot for 
       attestation: reason === 'missing' ? null : {status: 'pending', attemptCount: reason === 'attempts' ? 20 : 0}}]);
   write.mockClear();
   await settlePendingSeedSnapshot('series');
-  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null, pendingSince: null}));
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({
+    pendingSnapshotDbId: null, pendingSince: null, nextEligibleAt: expect.any(Date),
+  }));
+  expect(+write.mock.calls[0]![1].nextEligibleAt).toBeGreaterThan(Date.now() + 23 * 3600_000);
   expect(write).not.toHaveBeenCalledWith(backupSnapshots, expect.anything());
   expect(write).not.toHaveBeenCalledWith(backupJobs, expect.anything());
 });
@@ -181,4 +187,16 @@ it('keeps an ordinary snapshot when its pending job no longer joins at expiry', 
   await settlePendingSeedSnapshot('series', 'snap');
   expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({pendingSnapshotDbId: null}));
   expect(write).not.toHaveBeenCalledWith(backupSnapshots, expect.anything());
+});
+
+it('leaves a series open if the bucket changed while the manifest was being verified', async () => {
+  read.mockResolvedValueOnce([{provider: 's3', config: {bucket: 'next'}}]);
+  write.mockClear();
+  await closeSeriesForOrdinaryBackup('snap', 'device', 's3::::previous');
+  expect(write).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce([{provider: 's3', config: {bucket: 'next'}}]);
+  await closeSeriesForOrdinaryBackup('new', 'device', 's3::::next');
+  expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({
+    baseSnapshotDbId: 'new', storageIdentity: 's3::::next', closeReason: 'selection_complete',
+  }));
 });

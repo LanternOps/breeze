@@ -92,9 +92,11 @@ export function protectedBaseQuery(scope: Scope) {
               where ${owns} and series.closed_at is not null
                 and (series.close_reason = 'policy_changed' or (
                   series.close_reason is distinct from 'layout_changed'
+                  and series.close_reason is distinct from 'selection_changed'
                   and series.config_id = pin.config_id and series.feature_link_id is not distinct from pin.feature_link_id
                   and series.backup_mode is not distinct from pin.backup_mode
-                  and (series.storage_identity = pin.storage_identity or pin.seed_result->>'protectedSeriesId' = series.id::text)
+                  and (series.storage_identity = pin.storage_identity or pin.seed_result->>'protectedSeriesId' = series.id::text
+                    or (series.close_reason = 'selection_complete' and series.base_snapshot_db_id = successor.id))
                   and successor.config_id = series.config_id and successor.storage_identity = series.storage_identity
                   and replacement.feature_link_id is not distinct from series.feature_link_id
                   and ((successor.coverage_kind is null and replacement.completed_at >= series.created_at)
@@ -123,33 +125,57 @@ export function protectedBackupTime(scope: 'devices' | 'backup_jobs' | {orgId: s
     : scope === 'devices' ? sql`devices.org_id` : sql`backup_jobs.org_id`;
   const deviceId = typeof scope === 'object' ? sql`${scope.deviceId}::uuid`
     : scope === 'devices' ? sql`devices.id` : sql`backup_jobs.device_id`;
-  // For a fleet, build the set of affected devices once, independently of
-  // the outer row. A single-device SLA lookup binds both values directly.
-  const time = sql`(select min(greatest(modes.base_time, (
+  // The status filter alone can scan the entire job history under RLS.
+  // Keep the indexed series lookup parameterized even on a fleet page.
+  // Use the original series id for that lookup, then follow any transfer.
+  // Only file backups can create a series. Older jobs have no explicit
+  // mode. A profile can replace files with another mode, or keep both.
+  const history = sql`history.org_id = ${orgId} and history.device_id = ${deviceId}`;
+  return sql<Date | string | null>`case when exists (
+    select 1 from backup_seed_series history where ${history}
+  ) then (select min(greatest(modes.base_time, (
       select max(successor.timestamp) from ${completeSnapshot}
+      left join config_policy_backup_settings settings on settings.feature_link_id = replacement.feature_link_id
+      left join backup_profiles profile on profile.id = settings.backup_profile_id
       where successor.org_id = ${orgId} and successor.device_id = ${deviceId}
-        and replacement.backup_mode is not distinct from modes.backup_mode
-        and (modes.detached or
-          (replacement.feature_link_id is not null and replacement.feature_link_id is distinct from modes.feature_link_id)
-          or (replacement.feature_link_id is not distinct from modes.feature_link_id
-            and successor.config_id = modes.config_id and successor.storage_identity = modes.storage_identity))
+        and (replacement.backup_mode = coalesce(modes.backup_mode, 'file')
+          or (profile.id is not null
+            and coalesce(profile.selections->(coalesce(modes.backup_mode::text, 'file'))->'enabled', 'false'::jsonb) <> 'true'::jsonb
+            and profile.selections->(replacement.backup_mode::text)->'enabled' = 'true'::jsonb)
+          or (settings.backup_profile_id is null and replacement.backup_mode is null)
+          or (modes.backup_mode is null and modes.feature_link_id is null and replacement.feature_link_id is null))
+        and (replacement.feature_link_id is not null or modes.feature_link_id is null)
+        and (settings.destination_config_id is null or successor.config_id = settings.destination_config_id)
+        and (replacement.feature_link_id is distinct from modes.feature_link_id
+          or successor.config_id is distinct from modes.config_id
+          or successor.storage_identity = modes.storage_identity
+          or (successor.storage_identity like 's3::%' and exists (
+            select 1 from backup_configs destination
+            where destination.id = successor.config_id and destination.org_id = successor.org_id
+              and destination.provider = 's3'
+          )))
         and ${verified}
     ))) at time zone 'UTC'
     from (
-      select pin.backup_mode, pin.feature_link_id, pin.config_id, series.id is null as detached,
-        coalesce(series.storage_identity, pin.storage_identity) as storage_identity, max(base.timestamp) as base_time
-      from backup_jobs pin
-      left join backup_seed_series series on series.id = ${owner}
-        and series.org_id = pin.org_id and series.device_id = pin.device_id
-      left join backup_snapshots base on base.snapshot_id = pin.base_snapshot_id
-        and base.org_id = pin.org_id and base.device_id = pin.device_id and base.config_id = pin.config_id
-        and base.storage_identity = pin.storage_identity and base.coverage_kind is distinct from 'seed_checkpoint'
+      select first_part.backup_mode, first_part.feature_link_id, first_part.config_id,
+        coalesce(series.storage_identity, first_part.storage_identity) as storage_identity, max(base.timestamp) as base_time
+      from backup_seed_series history
+      cross join lateral (
+        select pin.backup_mode, pin.feature_link_id, pin.config_id, pin.storage_identity,
+          pin.base_snapshot_id, ${owner} as owner_id
+        from backup_jobs pin
+        where pin.seed_series_id = history.id and pin.seed_series_id is not null
+          and pin.org_id = history.org_id and pin.device_id = history.device_id and ${origin}
+        offset 0
+      ) first_part
+      left join backup_seed_series series on series.id = first_part.owner_id
+        and series.org_id = history.org_id and series.device_id = history.device_id
+      left join backup_snapshots base on base.snapshot_id = first_part.base_snapshot_id
+        and base.org_id = history.org_id and base.device_id = history.device_id and base.config_id = first_part.config_id
+        and base.storage_identity = first_part.storage_identity and base.coverage_kind is distinct from 'seed_checkpoint'
         and base.seed_dropped_at is null and base.integrity_status <> 'attestation_failed'
-      where pin.org_id = ${orgId} and pin.device_id = ${deviceId} and ${origin}
-      group by pin.backup_mode, pin.feature_link_id, pin.config_id, series.id is null,
-        coalesce(series.storage_identity, pin.storage_identity)
-    ) modes)`;
-  return sql<Date | string | null>`${scope === 'devices' ? sql`case when (devices.org_id, devices.id) in (
-    select pin.org_id, pin.device_id from backup_jobs pin where ${origin}
-  ) then ${time} end` : time}`;
+      where ${history}
+      group by first_part.backup_mode, first_part.feature_link_id, first_part.config_id,
+        coalesce(series.storage_identity, first_part.storage_identity)
+    ) modes) end`;
 }

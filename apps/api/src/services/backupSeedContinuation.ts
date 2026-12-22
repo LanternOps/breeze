@@ -1,6 +1,9 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { db } from '../db';
-import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
+import {
+  backupJobs, backupSeedSeries as seeds, devices, configurationPolicies, configPolicyAssignments,
+  configPolicyEffectiveFeatureLinks,
+} from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import { supportsBackupSeed } from './backupHelperProtocols';
@@ -36,6 +39,22 @@ type Series = typeof seeds.$inferSelect;
 type Selection = Pick<Series, 'deviceId' | 'orgId' | 'configId' | 'featureLinkId'> & {backupMode?: Series['backupMode']};
 export type CheckAlerts = (series: Series & {siteId?: string | null; laterSeries?: boolean}, now: Date, countWindow: boolean) => Promise<void>;
 
+// The normal resolver excludes inactive policies. Check the same targets
+// and filters before treating a missing winner as a removed assignment.
+async function inactiveAssignment(tx: Tx, deviceId: string, linkId: string) {
+  const {loadDeviceHierarchy, buildTargetConditions, buildRoleOsFilterConditions} = await import('./featureConfigResolver');
+  const {policyOwnershipCondition} = await import('./configPolicyOwnership');
+  const hierarchy = await loadDeviceHierarchy(deviceId, tx);
+  if (!hierarchy) return false;
+  const [assigned] = await tx.select({id: configPolicyAssignments.id}).from(configPolicyAssignments)
+    .innerJoin(configurationPolicies, eq(configurationPolicies.id, configPolicyAssignments.configPolicyId))
+    .innerJoin(configPolicyEffectiveFeatureLinks, eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id))
+    .where(and(eq(configPolicyEffectiveFeatureLinks.id, linkId), eq(configurationPolicies.status, 'inactive'),
+      policyOwnershipCondition(hierarchy), or(...buildTargetConditions(hierarchy)), ...buildRoleOsFilterConditions(hierarchy)))
+    .limit(1);
+  return !!assigned;
+}
+
 // All callers hold the selection advisory lock. Lock the open row too: promotion,
 // pause and resume can independently change eligibility while a tick is waiting.
 export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: {id: string; alerts: CheckAlerts}) {
@@ -61,7 +80,8 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   // The monitor owns the selection lock. Let pending verification settle
   // first, and don't mistake a broken profile or destination for reassignment.
   const unresolved = policy?.featureLinkId === key.featureLinkId && (policy?.selectionError || !policy?.configId);
-  if (monitor && !applies && !unresolved && !series.pendingSnapshotDbId) {
+  if (monitor && row.laterSeries && !applies && !unresolved && !series.pendingSnapshotDbId &&
+      !(key.featureLinkId && !policy && await inactiveAssignment(tx, key.deviceId, key.featureLinkId))) {
     await supersedeSeed(tx, series.id, series.orgId, series.deviceId, now, 'policy_changed');
     return null;
   }
@@ -90,7 +110,7 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   // destination can be probed again at dispatch after a layout change.
   const blocked = series.hold || series.reconcileAttempts >= 3;
   if (!monitor && (!capable || series.hold === 'unsupported_destination' || (row.laterSeries && blocked))) return null;
-  return {series, targets: spec?.targets ?? null, allowed: applies && !series.hold &&
+  return {series, laterSeries: row.laterSeries, targets: spec?.targets ?? null, allowed: applies && !series.hold &&
     !(series.reconcileAttempts >= 3) && !series.pendingSnapshotDbId && (!monitor || status === 'online')};
 }
 

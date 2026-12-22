@@ -3519,6 +3519,21 @@ describe('automatic incremental results', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
     return write;
   }
+  it('publishes an ordinary result when verification closed the retry series', async () => {
+    const row = {...job, seedSeriesId: 'series', seedResult: {dispatch: {...dispatch, retrySeriesId: 'series'}}};
+    const write = setup(row);
+    allowedSnapshotIdsForJobMock.mockResolvedValueOnce(['snap']);
+    txSelect.mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(chainMock([{version: '0.130.0'}]));
+    txExecute.mockResolvedValueOnce([]).mockResolvedValueOnce([{id: 'parent', reason: 'closed_retry'}]);
+    vi.mocked(db.select).mockReturnValueOnce(chainMock([{id: 'parent'}]) as never);
+    const insert = chainMock([{id: 'published', jobId: job.id, snapshotId: 'snap'}]);
+    vi.mocked(db.insert).mockReturnValue(insert as never);
+    const outcome = await applyBackupCommandResultToJob({...args, agentStatus: 'completed', result: fit});
+    expect(outcome.snapshotDbId).toBe('published');
+    expect(insert.values.mock.calls[0][0]).not.toHaveProperty('seedSeriesId');
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'completed', seedSeriesId: null, seedOrdinal: null}));
+  });
+
   it.each(['completed', 'partial'])('takes the normal incremental path for a %s fit', async agentStatus => {
     const write = setup(job);
     allowedSnapshotIdsForJobMock.mockResolvedValueOnce(['snap']);
