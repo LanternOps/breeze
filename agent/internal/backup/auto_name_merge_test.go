@@ -348,6 +348,8 @@ func TestAutoNameUnansweredThirdSpelling(t *testing.T) {
 			[]string{"U/R0/AB/f", "U/R0/AB/g"}, []string{"U/r0/ab/f"}, []string{"U/r0/ab/g"}, []string{"new:U/r0/ab/f", "old:U/R0/AB/g"}},
 		{"case twins", []string{"U/r0"},
 			[]string{"U/R0/f", "U/R0/F"}, []string{"U/r0/f"}, []string{"U/r0/F"}, []string{"new:U/r0/f", "old:U/R0/F"}},
+		{"selected file is now a folder", []string{"U/r0", "U/r1"},
+			[]string{"U/R0", "U/R1"}, []string{"U/r0/inner"}, []string{"U/r1"}, []string{"new:U/r0/inner", "old:U/R1"}},
 		{"file beside a folder in another case", []string{"U/r0"},
 			[]string{"U/R0/D/f", "U/R0/D/gone"}, []string{"U/r0/d"}, []string{"U/r0/D/f"}, []string{"new:U/r0/d", "old:U/R0/D/f"}},
 	} {

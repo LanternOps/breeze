@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -204,7 +205,20 @@ func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, o
 	add := func(key string, kind byte) error {
 		return rows.Add(append(append(spoolKey(foldPath(key)), kind), key...))
 	}
+	folders := slices.Clone(c.names.windowsRoots)
 	hold := func(key string, dir bool) error {
+		// The walk reports what a selected folder holds, not the folder. The
+		// base can have a file of that name.
+		folders = slices.DeleteFunc(folders, func(root string) bool {
+			if len(key) == len(root) || !strings.HasPrefix(key, root) || !startsAtRoot(key, root) {
+				return false
+			}
+			err = errors.Join(err, add(root, held))
+			return true
+		})
+		if err != nil {
+			return err
+		}
 		if err := add(key, held); err != nil || dir {
 			return err
 		}
