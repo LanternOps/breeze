@@ -249,7 +249,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
       previousTrial.layoutFingerprint !== fingerprints.layoutFingerprint ||
       previousTrial.filterFingerprint !== fingerprints.filterFingerprint)) throw new Error('base_unavailable');
   const first = { autoSlice: input.autoSlice, ordinaryRetry, previousTrial, ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
-    retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
+    retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ownsExpiredBase: false, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
   if (fallback) return first;
   const windowClosed = close && close <= now;
   if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
@@ -293,6 +293,9 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   }
   return { ...first, seriesId: series.id,
     priorCompleteBase: series.epoch === 0 ? series.baseSnapshotDbId : null,
+    // The open automatic series protects its complete base past expiry. A
+    // first-backup series that lost its base to expiry closes, as before.
+    ownsExpiredBase: epochZeroRetry,
     ordinal: series.nextOrdinal, baseEpoch: series.epoch,
     sliceKind: series.phase === 'reconciling' ? 'reconcile' as const : 'seed' as const };
 }

@@ -1413,8 +1413,8 @@ async function stampDispatchPinAndIdentity(params: {
       // publishes, the parent's objects stay reachable through the
       // child's own manifest in the mark-and-sweep root set, so letting
       // the parent ROW expire on schedule is safe.
-      // An epoch-zero retry still owns the exact complete base below.
-      plan?.priorCompleteBase ? undefined : or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
+      // An automatic epoch-zero retry still owns the exact complete base below.
+      plan?.ownsExpiredBase ? undefined : or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
       seriesId && !plan?.priorCompleteBase
         ? and(
             series?.base ? eq(backupSnapshots.id, series.base) : sql`false`,
