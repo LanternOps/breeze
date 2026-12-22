@@ -14,6 +14,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import type { ReconcileState } from '@breeze/shared';
 import { and, eq } from 'drizzle-orm';
+import type { Counter } from 'prom-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withSystemDbAccessContext } from '../../db';
@@ -29,6 +30,7 @@ import { resendOnce, type ReconcileConnection } from '../../services/commandReco
 import { reconcileResendQueue, ResendQueue } from '../../services/commandReconcileBudget';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { followUpAfterCommit } from '../../services/commandResultFollowUp';
+import { metricsRegistry } from '../../services/metricsRegistry';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createSite } from './db-utils';
 import {
@@ -79,6 +81,15 @@ function onRecord(commandId: string, how: 'hold' | 'fail'): { reached: Promise<v
     return evalScript(...args);
   }) as never);
   return { reached, go };
+}
+
+/** How often each outcome was counted while `act` ran. */
+async function outcomesOf(act: () => Promise<unknown>): Promise<Record<string, number>> {
+  const read = async () => Object.fromEntries((await (metricsRegistry.getSingleMetric('breeze_command_reconcile_outcomes_total') as Counter).get())
+    .values.map(({ labels, value }) => [String(labels.outcome), value]));
+  const before = await read();
+  await act();
+  return Object.fromEntries(Object.entries(await read()).map(([name, value]) => [name, value - (before[name] ?? 0)] as const).filter(([, n]) => n > 0));
 }
 
 const setStatus = (id: string, set: Partial<typeof deviceCommands.$inferInsert>) =>
@@ -384,7 +395,9 @@ describe('something else happens to the command before it is sent again', () => 
   it.each(CHANGES)('%s: nothing is sent', async (_name, change, expected) => {
     for (const run of [beforeTheResend, beforeTheWrite]) {
       device = await seedDevice();
-      const { id, socket } = await run(change);
+      let id!: string;
+      let socket!: AgentSocket;
+      expect(await outcomesOf(async () => { ({ id, socket } = await run(change)); })).toEqual({ changed: 1 });
       expect(socket.commands()).toEqual([]);
       const row = await rowOf(id);
       expect(row).toMatchObject(expected);
@@ -403,7 +416,11 @@ describe('something else happens to the command before it is sent again', () => 
   it('too little of its time is left when its turn comes: nothing is sent', async () => {
     // The row does not change: only the clock does.
     const later = Date.now() + 26 * 60_000 + 1_000; // sent a minute ago, 30 minutes to run, a tenth of that must be left
-    const { id, socket } = await beforeTheResend(async () => { vi.spyOn(Date, 'now').mockReturnValue(later); });
+    let id!: string;
+    let socket!: AgentSocket;
+    expect(await outcomesOf(async () => {
+      ({ id, socket } = await beforeTheResend(async () => { vi.spyOn(Date, 'now').mockReturnValue(later); }));
+    })).toEqual({ over_budget: 1 }); // it waited too long: nothing happened to the row
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toMatchObject({ status: 'sent', redeliveredAt: null });
   });
@@ -436,7 +453,11 @@ describe('something else happens to the command before it is sent again', () => 
   });
 
   it('the switch was turned off: nothing is sent', async () => {
-    const { id, socket } = await beforeTheResend(async () => { vi.stubEnv('COMMAND_RECONCILE', 'off'); });
+    let id!: string;
+    let socket!: AgentSocket;
+    expect(await outcomesOf(async () => {
+      ({ id, socket } = await beforeTheResend(async () => { vi.stubEnv('COMMAND_RECONCILE', 'off'); }));
+    })).toEqual({ not_written: 1 });
     expect(socket.commands()).toEqual([]);
     expect(await rowOf(id)).toMatchObject({ redeliveredAt: null });
   });

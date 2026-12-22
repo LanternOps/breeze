@@ -60,7 +60,9 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   organization (#14621). Whoever pushes the command passes it on, and every
  *   hand-off under this claim is then recorded, whichever process makes it and
  *   however its own switch is set: with some of them on record and some not,
- *   the record would speak for deliveries it does not know of.
+ *   the record would speak for deliveries it does not know of. The one-shot
+ *   delivery (services/wisp/unattendedDelivery.ts) leaves it out: its command
+ *   must never be sent again, and without a record it never is.
  * - `cancelled`: claim-time eligibility TERMINALISED the row (and its owning
  *   record) exactly as the heartbeat claim would. Terminal: never deliver it,
  *   never wait for a result, and surface `reason` to the requester.

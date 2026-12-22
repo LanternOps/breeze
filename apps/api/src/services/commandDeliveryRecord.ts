@@ -8,8 +8,9 @@
  * for a hand-off that then failed is harmless: it only makes the server more
  * careful.
  *
- * Callers ask `commandReconcileEnabledForOrg` first; nothing here is called
- * while the switch is off. Every call is bounded by
+ * Whether a command's deliveries are recorded is settled by the process that
+ * claims it (`commandReconcileEnabledForOrg`), once for the whole claim. Nothing
+ * here is called for a claim made with the switch off. Every call is bounded by
  * COMMAND_DELIVERY_RECORD_WAIT_MS and rejects when Redis fails or is late.
  */
 import { sql, type SQL } from 'drizzle-orm';
@@ -192,8 +193,8 @@ async function answersOf(pipeline: ChainableCommander): Promise<unknown[]> {
 /**
  * Whether one of the deliveries was made under the row's current claim. Matched
  * exactly, never by time: a record that timed out can land after a later claim,
- * and a process or organization with the switch off hands a claim over without
- * a record. Without one for this claim, where the command went is not known.
+ * and a claim made with the switch off is handed over without a record. Without
+ * one for this claim, where the command went is not known.
  */
 export function recordedUnderClaim(deliveries: readonly CommandDelivery[], executedAt: Date): boolean {
   return deliveries.some(({ claimedAtMs }) => claimedAtMs === executedAt.getTime());

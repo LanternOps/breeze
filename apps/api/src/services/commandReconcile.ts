@@ -299,6 +299,9 @@ export async function resendOnce(
   await earlierFollowUps(connection.agentId);
   const frame = await prepareRedelivery(row, connection);
   if (typeof frame === 'string') return frame;
+  // Both are asked once more with the row; here they still have their own outcome.
+  if (!commandReconcileEnabledForOrg(connection.orgId)) return notWritten(row, 'the switch is off');
+  if (!hasTimeForResend(row, frame.payload)) return 'over_budget';
   // The answer was fenced against the lease; the wait since makes that stale.
   const lease = await verifyOneShotLease(connectionLease(connection));
   if (lease !== 'holds') return notWritten(row, lease);
