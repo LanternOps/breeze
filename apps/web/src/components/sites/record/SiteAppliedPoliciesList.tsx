@@ -138,7 +138,7 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
       <p className="mt-1 text-sm text-muted-foreground">{t('settings:siteDetailPage.policies.appliedHelp')}</p>
       <div className="mt-4">
         <ObjectList<SiteAppliedPolicyRow, unknown>
-          listId="sites.appliedPolicies"
+          listId="sites.applied-policies"
           hashPrefix="applied"
           label={t('settings:siteDetailPage.policies.appliedTitle')}
           columns={columns}
