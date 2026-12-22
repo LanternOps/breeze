@@ -193,6 +193,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/agreementRequestAutoReminder.ts#reminderWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/agreementRequestExpiryReaper.ts#reaperQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/agreementRequestExpiryReaper.ts#reaperWorker': BULLMQ_WORKER,
+  'apps/api/src/jobs/aiActionReviewShadow.ts#queue': BULLMQ_QUEUE,
+  'apps/api/src/jobs/aiActionReviewShadow.ts#worker': BULLMQ_WORKER,
   'apps/api/src/jobs/aiAgentEnqueuer.ts#aiAgentQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/aiAgentGraduationWorker.ts#graduationQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/aiAgentGraduationWorker.ts#graduationWorker': BULLMQ_WORKER,

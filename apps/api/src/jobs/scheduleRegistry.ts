@@ -245,6 +245,9 @@ export const JOB_SCHEDULES = {
   // Sub-hourly, so outside the coarse collision grid; :13/:28/:43/:58 avoid
   // the unmanaged 0 (mod 5) ticks.
   'wisp-nudge-digest': '13,28,43,58 * * * *',
+  // #11990: every 15 minutes, off the unmanaged 0 (mod 5) ticks. Returns at once
+  // while its partner list is empty.
+  'ai-action-review-shadow': '9,24,39,54 * * * *',
   // Disk Cleanup v2 W03 (spec §5.2) — daily sweep of device_filesystem_cleanup_runs:
   // abandoned previews at 7 days, the pinned candidate blob at 90 days, and
   // file runs stuck in `running` at 24 hours. Hour 22 held only the sub-daily

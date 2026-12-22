@@ -238,6 +238,16 @@ describe('validateConfig', () => {
     });
   });
 
+  describe('BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (#11990)', () => {
+    const key = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+    it.each(['', '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'])('accepts %s', (value) => {
+      withEnv({ ...validEnv, [key]: value }, () => { expect(() => validateConfig()).not.toThrow(); });
+    });
+    it('rejects a non-UUID entry', () => {
+      withEnv({ ...validEnv, [key]: 'all' }, () => { expect(() => validateConfig()).toThrow(new RegExp(key)); });
+    });
+  });
+
   describe('BREEZE_AI_ARTIFACT_CAPTURE_ENABLED (#6732)', () => {
     const blob = { ARTIFACT_S3_ACCESS_KEY: 'k', ARTIFACT_S3_SECRET_KEY: 's', S3_BUCKET: 'b' };
     it('is off/valid when unset', () => {

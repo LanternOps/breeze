@@ -1405,6 +1405,7 @@ const envObjectSchema = z
       z.enum(['off', 'canary', 'on']).default('off'),
     ),
     ASSIST_REQUESTS_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
+    BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     NETWORK_ISOLATION_ENABLED: z.enum(['true', 'false']).default('false'),
     NETWORK_ISOLATION_ENABLED_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Signed offline release token key (#10102): base64 of a 32-byte Ed25519 seed, used for nothing
