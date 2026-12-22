@@ -18,6 +18,7 @@ import { clearPermissionCache } from '../../services/permissions';
 import '../../services/softwareUninstallClaimHold';
 import { createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
+import { afterPushes } from './softwareRemovalPushes.fixtures';
 
 export const permissions = [
   { resource: 'devices', action: 'execute' },
@@ -26,11 +27,11 @@ export const permissions = [
 ];
 
 export function call(env: TestEnvironment, path: string, body: unknown) {
-  return new Hono().route('/software-inventory', softwareInventoryRemovalRoutes).request(`/software-inventory${path}`, {
+  return afterPushes(new Hono().route('/software-inventory', softwareInventoryRemovalRoutes).request(`/software-inventory${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }));
 }
 
 export async function ok<T>(res: Response): Promise<T> {

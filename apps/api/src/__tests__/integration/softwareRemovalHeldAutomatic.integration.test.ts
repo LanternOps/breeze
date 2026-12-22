@@ -2,7 +2,11 @@ import './setup';
 
 import { Hono } from 'hono';
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
+
 import { softwareRemovalTitleKey, type SoftwareRemovalRunResult, type SoftwareRemovalSummary } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { configPolicyMaintenanceSettings, deviceCommands, devices, softwareComplianceStatus, softwareRemovalRunTargets } from '../../db/schema';
@@ -10,6 +14,7 @@ import { deviceRoutes } from '../../routes/devices';
 import { listQuery } from './deviceListQuery.fixtures';
 import { getTestDb } from './setup';
 import { call, claim, commandsOf, compliance, ok, openWindow, preview, remove, seed, setSites, sources } from './softwareRemovalHeld.fixtures';
+import { pushesSettled } from './softwareRemovalPushes.fixtures';
 
 /**
  * #14841: a person's removal replaces an automatic uninstall of the same title
@@ -211,9 +216,8 @@ describe('the replacement and a claim race on two connections (#14841)', () => {
       },
     }));
     expect(during).toEqual([]);
-    // The push after the commit may hold the row for a moment; a heartbeat simply asks again.
-    let after: Awaited<ReturnType<typeof claim>> = [];
-    await expect.poll(async () => (after = await claim(d)).length, { timeout: 5000 }).toBe(1);
+    await pushesSettled();
+    const after = await claim(d);
     expect(sources(after)).toEqual(['software_inventory']);
     expect((await commandsOf(d.id)).find((r) => r.id === held.commandId)!.status).toBe('cancelled');
   });

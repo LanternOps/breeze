@@ -20,6 +20,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
+
+
 const { uninstallTargets } = vi.hoisted(() => ({ uninstallTargets: [] as Array<{ policyId: string; deviceId: string }> }));
 vi.mock('../../jobs/softwareRemediationWorker', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../jobs/softwareRemediationWorker')>()),
@@ -58,6 +62,7 @@ import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
 import type { AuthContext } from '../../middleware/auth';
 import { createDevice, createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
+import { afterPushes } from './softwareRemovalPushes.fixtures';
 
 const asSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
@@ -78,11 +83,11 @@ function app(): Hono {
 }
 
 async function call(env: TestEnvironment, path: string, body: unknown, query = ''): Promise<Response> {
-  return app().request(`/software-inventory${path}${query}`, {
+  return afterPushes(app().request(`/software-inventory${path}${query}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
-  });
+  }));
 }
 
 async function seedOrgEnv() {
