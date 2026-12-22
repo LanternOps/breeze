@@ -327,11 +327,11 @@ describe('an unproven delivery is not even asked about: the ask alone would make
   });
 
   it.each([
-    ['named no session', () => null, false],
-    ['named its session: asked', () => session, true],
-  ] as const)('a delivery by a heartbeat that %s', async (_name, named, expected) => {
+    ['named no session', false],
+    ['named its session: asked', true],
+  ])('a delivery by a heartbeat that %s', async (_name, expected) => {
     const id = await push(device); // nobody is connected
-    expect((await heartbeat(device, named())).map((command) => command.id)).toEqual([id]);
+    expect((await heartbeat(device, expected ? session : null)).map((command) => command.id)).toEqual([id]);
     await age(id, 180_000);
     expect(await asked(expected)).toBe(expected);
   });
