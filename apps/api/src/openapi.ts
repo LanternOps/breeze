@@ -2572,6 +2572,62 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       }
     },
 
+    '/orgs/sites/{id}/applied-policies': {
+      get: {
+        operationId: 'listSiteAppliedPolicies',
+        tags: ['Organizations'],
+        summary: 'List the configuration policies that reach a site from above',
+        description: 'Active configuration policies assigned to the partner, the site\'s organization or a device group with devices at the site, each with the number of the site\'s devices it covers. Requires sites:read and devices:read.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The policies, partner first, then organization, then device group',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['siteId', 'deviceCount', 'rows'],
+                  properties: {
+                    siteId: { type: 'string', format: 'uuid' },
+                    deviceCount: { type: 'integer', description: 'Devices at the site' },
+                    rows: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['assignmentId', 'policy', 'level', 'group', 'roleFilter', 'osFilter', 'matchingDevices', 'features'],
+                        properties: {
+                          assignmentId: { type: 'string', format: 'uuid' },
+                          policy: {
+                            type: 'object',
+                            required: ['id', 'name'],
+                            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } }
+                          },
+                          level: { type: 'string', enum: ['partner', 'organization', 'device_group'] },
+                          group: {
+                            type: 'object',
+                            nullable: true,
+                            required: ['id', 'name'],
+                            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } }
+                          },
+                          roleFilter: { type: 'array', nullable: true, items: { type: 'string' } },
+                          osFilter: { type: 'array', nullable: true, items: { type: 'string' } },
+                          matchingDevices: { type: 'integer' },
+                          features: { type: 'array', items: { type: 'string' } }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '503': { description: 'Counting the devices took too long; try again' }
+        }
+      }
+    },
+
     // ============================================
     // DEVICE ENDPOINTS
     // ============================================
