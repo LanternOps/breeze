@@ -67,7 +67,9 @@ type Listings = Map<string, ReturnType<typeof gc.listStorageIdentityGroups>>;
 type Unit = {
   identity: gc.BackupGcStorageIdentity;
   root: SnapshotKeyRoot;
+  /** Every configuration that maps to the storage, of any org. */
   configIds: string[];
+  otherOrgConfigIds: string[];
   token: string;
   listingKey: string;
   rows: Array<{ snapshotId: string; id: string }>;
@@ -118,7 +120,7 @@ async function pendingUnits(counts: Counts): Promise<Unit[]> {
     let unit = units.get(token);
     if (!unit) {
       const listingKey = local ? token : JSON.stringify([identity.key, keyRootId(root)]);
-      unit = { identity, root, token, listingKey, configIds: configs.get(identity.key)!, rows: [] };
+      unit = { identity, root, token, listingKey, configIds: configs.get(identity.key)!, otherOrgConfigIds: configs.get(identity.key)!.filter(id => !identity.configIds.includes(id) && byConfig.get(id)!.orgId !== identity.orgId), rows: [] };
       units.set(token, unit);
     }
     unit.rows.push(row);
@@ -203,13 +205,13 @@ function checkTime(deadline: number) {
 }
 
 async function drainUnit(unit: Unit, options: Options, windowMs: number, counts: Counts, listings: Listings) {
-  const { identity, root, configIds } = unit;
+  const { identity, root, configIds, otherOrgConfigIds } = unit;
   const now = Date.now();
   const storage = gc.gcUnitStorage(identity, root);
   const loadRoots = () => listIdentityKeyRoots({ storageIdentity: identity.key, nullIdentityConfigIds: configIds });
   const valid = (index: IdentityKeyRoots) => !index.invalid.length && gc.orgRunsUnderRoot(identity, root, index) &&
     (identity.provider === 's3' || index.roots.every(r => r.layout === 'legacy_flat'));
-  const state = await gc.loadIdentityGcState(identity, now, root);
+  const state = await gc.loadIdentityGcState(identity, now, root, otherOrgConfigIds);
   if (state.legacyHelper.deferred) return skip(counts, 'legacy_helper');
   if (!state.retiredSnapshotIds.size) return skip(counts, 'protected');
   let roots = await loadRoots();
@@ -368,7 +370,7 @@ async function checkPrefixedRoots(unit: Unit, roots: IdentityKeyRoots, deadline:
   for (const root of roots.roots) {
     if (root.layout === 'legacy_flat') continue;
     const ids = await withSystemDbAccessContext(async () => {
-      const live = await gc.readGcLiveRows(unit.identity, root);
+      const live = await gc.readGcLiveRows(unit.identity, root, unit.otherOrgConfigIds);
       const unresolved = await gc.readGcNullRows(unit.configIds, root);
       return new Set([...live, ...unresolved].map(row => row.snapshotId));
     });
@@ -417,14 +419,14 @@ async function liveDescendants(storageIdentity: string, id: string) {
 }
 
 async function batchState(
-  { identity, root, configIds }: Unit, row: Unit['rows'][number],
+  { identity, root, configIds, otherOrgConfigIds }: Unit, row: Unit['rows'][number],
   groups: Map<string, gc.BackupGcSnapshotSummary>, first: boolean,
 ) {
   return withSystemDbAccessContext(async () => {
     // Read evidence first: a backup published between the two queries will
     // appear as an ordinary addition, never as an unexplained descendant.
     const descendants = first ? await liveDescendants(identity.key, row.snapshotId) : [];
-    const live = await gc.readGcLiveRows(identity, root);
+    const live = await gc.readGcLiveRows(identity, root, otherOrgConfigIds);
     const unresolved = await gc.readGcNullRows(configIds, root);
     const ids = new Set([...live, ...unresolved].map(r => r.snapshotId));
     if (gc.isPerConfigurationStorage(identity.provider)) {

@@ -393,17 +393,24 @@ describe('retired restore point cleanup', () => {
     expect(batches).toHaveLength(1);
   });
 
-  runDb('includes a moved live snapshot with its original configuration and another organization’s old helper', async () => {
-    const { t, unused } = await fixture(3);
-    for (const [index, integrityStatus] of (['attested', 'unattested_legacy'] as const).entries()) {
+  runDb('includes every live snapshot of another organization that may use the files', async () => {
+    const { t, unused } = await fixture(6);
+    const bucket = { bucket: `bucket-${t.u}`, region: 'test' };
+    const cases = [
+      { configId: t.configId, integrityStatus: 'attested' }, // its device moved away
+      { integrityStatus: 'unattested_legacy' }, // an old helper
+      { integrityStatus: 'unattested' }, // adopted from storage, whichever helper
+      { integrityStatus: 'unattested_legacy', storageIdentity: null }, // storage not recorded yet
+    ];
+    for (const [index, extra] of cases.entries()) {
       const other = await seed();
-      const late = 'moved-' + index;
-      putSnapshot(late, [unused[index]!]);
-      await insertLive(other, late, { configId: index ? other.configId : t.configId, storageIdentity: t.identity, integrityStatus });
+      await withSystemDbAccessContext(() => db.update(backupConfigs).set({ providerConfig: bucket }).where(eq(backupConfigs.id, other.configId)));
+      putSnapshot('other-' + index, [unused[index]!]);
+      await insertLive(other, 'other-' + index, { storageIdentity: t.identity, ...extra } as Parameters<typeof insertLive>[2]);
     }
-    expect(await run()).toMatchObject({ objects: 2, partial: false });
-    expect(stored.has(unused[0]!) && stored.has(unused[1]!)).toBe(true);
-    expect(stored.has(unused[2]!)).toBe(false);
+    // Two unused files and the retired manifest.
+    expect(await run()).toMatchObject({ objects: 3, partial: false });
+    expect(unused.map(key => stored.has(key))).toEqual([true, true, true, true, false, false]);
   });
 
   runDb('keeps a file used by a young unrecorded manifest', async () => {
