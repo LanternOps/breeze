@@ -8063,8 +8063,7 @@
       "save": "Save",
       "cancel": "Cancel",
       "edit": "Edit variable",
-      "delete": "Delete variable",
-      "confirmDelete": "Confirm"
+      "delete": "Delete variable"
     },
     "fields": {
       "key": "Key",
@@ -8113,6 +8112,18 @@
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "message": "The stored value is removed and cannot be brought back. A script that uses the variable fails, unless another value applies to the device's organization.",
+      "usageLoading": "Checking which scripts use it…",
+      "usageUnknown": "It could not be checked which scripts use this variable.",
+      "usageNone": "No script that you can see uses this variable.",
+      "usedBy_one": "{{count}} script uses this variable:",
+      "usedBy_other": "{{count}} scripts use this variable:",
+      "moreScripts_one": "and {{count}} more",
+      "moreScripts_other": "and {{count}} more",
+      "packagesNote": "Software packages can use variables too; they are not checked here."
     }
   },
   "officeAddinBindings": {

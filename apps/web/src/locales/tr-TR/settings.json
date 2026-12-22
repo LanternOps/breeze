@@ -8068,8 +8068,7 @@
       "save": "Kaydet",
       "cancel": "İptal",
       "edit": "Değişkeni düzenle",
-      "delete": "Değişkeni sil",
-      "confirmDelete": "Onayla"
+      "delete": "Değişkeni sil"
     },
     "fields": {
       "key": "Anahtar",
@@ -8118,6 +8117,18 @@
       "saveFailed": "Değişken kaydedilemedi",
       "deleted": "Değişken silindi",
       "deleteFailed": "Değişken silinemedi"
+    },
+    "delete": {
+      "title": "{{name}} silinsin mi?",
+      "message": "Saklanan değer kaldırılır ve geri getirilemez. Cihazın kuruluşu için başka bir değer geçerli değilse değişkeni kullanan betik başarısız olur.",
+      "usageLoading": "Hangi betiklerin kullandığı denetleniyor…",
+      "usageUnknown": "Bu değişkeni hangi betiklerin kullandığı denetlenemedi.",
+      "usageNone": "Görebildiğiniz hiçbir betik bu değişkeni kullanmıyor.",
+      "usedBy_one": "{{count}} betik bu değişkeni kullanıyor:",
+      "usedBy_other": "{{count}} betik bu değişkeni kullanıyor:",
+      "moreScripts_one": "ve {{count}} tane daha",
+      "moreScripts_other": "ve {{count}} tane daha",
+      "packagesNote": "Yazılım paketleri de değişken kullanabilir; bunlar burada denetlenmez."
     }
   },
   "officeAddinBindings": {

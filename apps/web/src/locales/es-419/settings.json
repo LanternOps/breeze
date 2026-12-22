@@ -8068,8 +8068,7 @@
       "save": "Guardar",
       "cancel": "Cancelar",
       "edit": "Editar variable",
-      "delete": "Eliminar variable",
-      "confirmDelete": "Confirmar"
+      "delete": "Eliminar variable"
     },
     "fields": {
       "key": "Clave",
@@ -8118,6 +8117,18 @@
       "saveFailed": "No se pudo guardar la variable",
       "deleted": "Variable eliminada",
       "deleteFailed": "No se pudo eliminar la variable"
+    },
+    "delete": {
+      "title": "¿Eliminar {{name}}?",
+      "message": "El valor guardado se elimina y no se puede recuperar. Un script que use la variable falla, salvo que otro valor se aplique a la organización del dispositivo.",
+      "usageLoading": "Comprobando qué scripts la usan…",
+      "usageUnknown": "No se pudo comprobar qué scripts usan esta variable.",
+      "usageNone": "Ningún script que usted pueda ver usa esta variable.",
+      "usedBy_one": "{{count}} script usa esta variable:",
+      "usedBy_other": "{{count}} scripts usan esta variable:",
+      "moreScripts_one": "y {{count}} más",
+      "moreScripts_other": "y {{count}} más",
+      "packagesNote": "Los paquetes de software también pueden usar variables; aquí no se comprueban."
     }
   },
   "officeAddinBindings": {

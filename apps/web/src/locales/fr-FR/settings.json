@@ -8068,8 +8068,7 @@
       "save": "Enregistrer",
       "cancel": "Annuler",
       "edit": "Modifier la variable",
-      "delete": "Supprimer la variable",
-      "confirmDelete": "Confirmer"
+      "delete": "Supprimer la variable"
     },
     "fields": {
       "key": "Clé",
@@ -8118,6 +8117,18 @@
       "saveFailed": "Impossible d'enregistrer la variable",
       "deleted": "Variable supprimée",
       "deleteFailed": "Impossible de supprimer la variable"
+    },
+    "delete": {
+      "title": "Supprimer {{name}} ?",
+      "message": "La valeur enregistrée est supprimée et ne peut pas être récupérée. Un script qui utilise la variable échoue, sauf si une autre valeur s'applique à l'organisation de l'appareil.",
+      "usageLoading": "Vérification des scripts qui l'utilisent…",
+      "usageUnknown": "Impossible de vérifier quels scripts utilisent cette variable.",
+      "usageNone": "Aucun script visible pour vous n'utilise cette variable.",
+      "usedBy_one": "{{count}} script utilise cette variable :",
+      "usedBy_other": "{{count}} scripts utilisent cette variable :",
+      "moreScripts_one": "et {{count}} autre",
+      "moreScripts_other": "et {{count}} autres",
+      "packagesNote": "Les paquets logiciels peuvent aussi utiliser des variables ; ils ne sont pas vérifiés ici."
     }
   },
   "officeAddinBindings": {

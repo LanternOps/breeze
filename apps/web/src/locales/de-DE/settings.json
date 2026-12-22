@@ -8068,8 +8068,7 @@
       "save": "Speichern",
       "cancel": "Abbrechen",
       "edit": "Variable bearbeiten",
-      "delete": "Variable löschen",
-      "confirmDelete": "Bestätigen"
+      "delete": "Variable löschen"
     },
     "fields": {
       "key": "Schlüssel",
@@ -8118,6 +8117,18 @@
       "saveFailed": "Variable konnte nicht gespeichert werden",
       "deleted": "Variable gelöscht",
       "deleteFailed": "Variable konnte nicht gelöscht werden"
+    },
+    "delete": {
+      "title": "{{name}} löschen?",
+      "message": "Der gespeicherte Wert wird entfernt und kann nicht wiederhergestellt werden. Ein Skript, das die Variable verwendet, schlägt fehl, sofern für die Organisation des Geräts kein anderer Wert gilt.",
+      "usageLoading": "Es wird geprüft, welche Skripte sie verwenden…",
+      "usageUnknown": "Es konnte nicht geprüft werden, welche Skripte diese Variable verwenden.",
+      "usageNone": "Kein für Sie sichtbares Skript verwendet diese Variable.",
+      "usedBy_one": "{{count}} Skript verwendet diese Variable:",
+      "usedBy_other": "{{count}} Skripte verwenden diese Variable:",
+      "moreScripts_one": "und {{count}} weiteres",
+      "moreScripts_other": "und {{count}} weitere",
+      "packagesNote": "Auch Softwarepakete können Variablen verwenden; sie werden hier nicht geprüft."
     }
   },
   "officeAddinBindings": {

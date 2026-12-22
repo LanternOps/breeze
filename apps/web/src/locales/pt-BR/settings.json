@@ -8068,8 +8068,7 @@
       "save": "Salvar",
       "cancel": "Cancelar",
       "edit": "Editar variável",
-      "delete": "Excluir variável",
-      "confirmDelete": "Confirmar"
+      "delete": "Excluir variável"
     },
     "fields": {
       "key": "Chave",
@@ -8118,6 +8117,18 @@
       "saveFailed": "Não foi possível salvar a variável",
       "deleted": "Variável excluída",
       "deleteFailed": "Não foi possível excluir a variável"
+    },
+    "delete": {
+      "title": "Excluir {{name}}?",
+      "message": "O valor armazenado é removido e não pode ser recuperado. Um script que usa a variável falha, a menos que outro valor se aplique à organização do dispositivo.",
+      "usageLoading": "Verificando quais scripts a usam…",
+      "usageUnknown": "Não foi possível verificar quais scripts usam esta variável.",
+      "usageNone": "Nenhum script que você pode ver usa esta variável.",
+      "usedBy_one": "{{count}} script usa esta variável:",
+      "usedBy_other": "{{count}} scripts usam esta variável:",
+      "moreScripts_one": "e mais {{count}}",
+      "moreScripts_other": "e mais {{count}}",
+      "packagesNote": "Pacotes de software também podem usar variáveis; eles não são verificados aqui."
     }
   },
   "officeAddinBindings": {
