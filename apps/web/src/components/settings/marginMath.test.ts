@@ -13,6 +13,10 @@ describe('startPrice', () => {
     expect(startPrice(null, '', 25, 'USD')).toBe('');
     expect(startPrice('n/a', undefined, 25, 'USD')).toBe('');
   });
+  it('does not apply the markup to a cost of 0', () => {
+    expect(startPrice(0, 150, 25, 'USD')).toBe('150.00');
+    expect(startPrice('0.00', '22.50', 25, 'USD')).toBe('22.50');
+  });
   it('rounds to the minor unit of the currency', () => {
     expect(startPrice(1333, null, 25, 'JPY')).toBe('1666.00'); // 1666.25
     expect(startPrice(null, '1500.50', null, 'JPY')).toBe('1501.00');

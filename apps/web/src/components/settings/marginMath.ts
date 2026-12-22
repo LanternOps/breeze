@@ -27,9 +27,9 @@ function known(value: Amount): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Whether the default markup sets the start price. */
+/** Whether the default markup sets the start price: a cost of 0 is a feed without a price, not a free item. */
 export function markupApplies(cost: Amount, markupPct: number | null): markupPct is number {
-  return markupPct != null && known(cost) !== null;
+  return markupPct != null && (known(cost) ?? 0) > 0;
 }
 
 /**

@@ -185,6 +185,7 @@ describe('TdSynnexCatalogPanel', () => {
   });
 
   it.each([
+    ['a cost of 0 gets no markup', { cost: '0.00' }, 'USD', '0.00'],
     ['the start price has the minor unit of the currency', { cost: '1333.00', currency: 'JPY' }, 'JPY', '1666.00'],
   ])('%s', async (_name, over, currencyCode, expected) => {
     searchResponse = jsonResponse({ data: [{ ...product, ...over }] });

@@ -198,6 +198,7 @@ describe('TdSynnexEcExpressPanel', () => {
   });
 
   it.each([
+    ['a cost of 0 starts from the list price', { cost: 0 }, 'USD', '150.00'],
     ['the start price has the minor unit of the currency', { cost: 1333, currency: 'JPY' }, 'JPY', '1666.00'],
   ])('%s', async (_name, over, currencyCode, expected) => {
     lookupResponse = jsonResponse({ data: [{ ...product, ...over }] });

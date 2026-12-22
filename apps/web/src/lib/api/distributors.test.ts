@@ -42,6 +42,10 @@ describe('distributors client', () => {
     expect(sellPriceDefault(product, 10, 'USD')).toBe('88.00');
   });
 
+  it('a cost of 0 starts from the list price, not from 0.00', () => {
+    expect(sellPriceDefault({ ...product, cost: 0 }, 25, 'USD')).toBe('100.00');
+  });
+
   it('rounds to the minor unit of the currency', () => {
     expect(sellPriceDefault({ ...product, cost: 1333 }, 25, 'JPY')).toBe('1666.00');
   });

@@ -46,6 +46,7 @@ describe('Pax8ProductLookup', () => {
   });
 
   it.each([
+    ['a cost of 0 starts from the list price', 'USD', '0.00', '22.00', '22.00'],
     ['the start price has the minor unit of the currency', 'JPY', '1333.00', '1500.00', '1466.00'],
   ])('%s', async (_name, currency, partnerBuyRate, suggestedRetailPrice, expected) => {
     pax8Pricing.mockResolvedValueOnce(ok([{ commitmentTerm: 'Monthly', billingTerm: 'Monthly', partnerBuyRate, suggestedRetailPrice, currencyCode: currency }]));
