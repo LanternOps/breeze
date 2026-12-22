@@ -334,6 +334,34 @@ describe('a write bound to one connection (a reconcile re-send)', () => {
     expect(frames).toEqual([]);
   });
 
+  it.each([
+    ['its record failed', () => breakRecords('fail'), async () => true, 'not_recorded'],
+    ['its connection was replaced', () => {}, async () => { openSocket({ connectionToken: 'token-2' }); return true; }, 'not_connected'],
+    ['the word was no', () => {}, async () => false, 'withdrawn'],
+  ])('holds up no other command when %s: its own row stays as it is', async (_name, before, confirm, why) => {
+    openSocket();
+    before();
+    expect(await resend(confirm).written).toBe(why);
+    vi.restoreAllMocks();
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM)).toBe('written');
+  });
+
+  it('is not held up by a command that was given back when the connection before this one ended', async () => {
+    openSocket({ connectionToken: 'token-0' });
+    const { release, waiting } = holdRecords();
+    const lost = agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM);
+    await waiting;
+    openSocket();
+    const behind = resend(async () => true);
+    const behindBoth = agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM);
+    release();
+    expect(await Promise.all([lost, behind.written, behindBoth])).toEqual(['not_connected', 'written', 'not_recorded']);
+    const after = resend(async () => true);
+    expect(await after.written).toBe('written');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command(), CLAIM)).toBe('not_recorded');
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([behind.cmd.id, after.cmd.id]);
+  });
+
   it('a command behind it waits for the word, so it never overtakes', async () => {
     openSocket();
     let say!: (yes: boolean) => void;
@@ -386,8 +414,11 @@ describe('the paths to the socket write', () => {
     expect(frames).toHaveLength(1);
     expect(await getTestRedis().exists(`agent-relay-claim:${agentId}:${refused.id}`)).toBe(0);
     vi.mocked(getRedis()!.eval).mockRestore();
-    openSocket(); // a new connection: the old one writes nothing for a moment after a failed record
-    expect(await relay(refused)).toMatchObject({ status: 'sent' });
+    // Nothing is written for a moment after a failed record, on a new connection neither. Then the same command can go.
+    openSocket();
+    expect(await relay(refused)).toMatchObject({ status: 'infrastructure_error' });
+    await vi.waitFor(async () => expect(await relay(refused)).toMatchObject({ status: 'sent' }), { timeout: 5_000, interval: 250 });
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([sent.id, refused.id]);
   });
 
   it('a one-shot makes no record, so its command can never be sent again, and an outage does not stop it', async () => {

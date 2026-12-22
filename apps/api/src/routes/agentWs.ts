@@ -208,6 +208,7 @@ import {
   recordCommandDeliveries,
   trackAgentSessionConnection,
 } from '../services/commandDeliveryRecord';
+import { deliveriesHeld, inDeliveryTurn } from '../services/commandDeliveryOrder';
 import { commandReconcileEnabledForOrg } from '../services/commandReconcileRollout';
 import { AgentReconcile, isReconcileFrame } from './agentWsReconcile';
 import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
@@ -421,13 +422,6 @@ interface ActiveAgentConnection {
   identity?: AgentSocketIdentity;
   /** The agent session the upgrade named (#14621), or null: an agent without a command store, or an unusable header. */
   agentSessionId: string | null;
-  /**
-   * The newest write that is still waiting for its delivery record (#14621,
-   * {@link recordThenWrite}): whether its command was given back to the heartbeat.
-   */
-  recordTurn?: Promise<boolean>;
-  /** Until then no command is written that needs a record: one was just given back, and its claim is on its way. */
-  recordHeldUntil?: number;
 }
 
 // Store active WebSocket connections and their connect-time trust snapshot by agentId.
@@ -6121,25 +6115,23 @@ export function writeCommandToLocalSocket(
   return opts.only ? 'not_recorded' : writeAdmittedCommand(agentId, found, command);
 }
 
-/**
- * How long after a command was given back no other that needs a record is
- * written. It returns to `pending` in this time, where a newer restart schedule
- * sees it and waits behind it (`hasOlderPendingCommandOfType`).
- */
-const GIVEN_BACK_HOLD_MS = 2_000;
 /** A `confirm` that takes longer counts as a no: the writes behind it wait for it. */
 const CONFIRM_WAIT_MS = 2_000;
 
 /**
- * Record the delivery, then write, in the order the writes to this connection
- * began: each waits until the one before it was written or given up. A command
- * is given back when Redis does not take its record in time (counted and logged
- * there), or when its deadline passed in that wait. Those already waiting behind
- * it are given back with it: it arrives with a heartbeat later, so a newer one
- * written now would reach the agent before it, and an agent keeps the last
- * restart schedule or setting it receives. Given back together, the heartbeat
- * hands them over in the order they were created. A re-send that its `confirm`
- * stops is not given back: its row stays `sent`, so it holds up nothing.
+ * Record the delivery, then write, in the order the writes to this agent began
+ * (services/commandDeliveryOrder.ts): each waits until the one before it was
+ * written or given up. A command is given back to the heartbeat when Redis does
+ * not take its record in time (counted and logged there), or when its deadline
+ * passed or its connection ended in that wait. Those already waiting behind it
+ * are given back with it, also when they were to go out on the socket that took
+ * its place: it arrives with a heartbeat later, so a newer one written now would
+ * reach the agent before it.
+ *
+ * A re-send (`only`) is never given back: its row stays `sent` whatever becomes
+ * of it. So it holds up nothing. Nor does a command that was given back hold it
+ * up: that one was queued after it, and the agent has already disowned the
+ * re-sent command, so there is no second chance for it.
  */
 function recordThenWrite(
   agentId: string,
@@ -6148,43 +6140,37 @@ function recordThenWrite(
   claimedAt: Date,
   { stillWanted, only }: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) {
+  if (!only && deliveriesHeld(agentId)) {
     countWithheldDelivery();
     return Promise.resolve('not_recorded');
   }
-  const ahead = conn.recordTurn;
   // The record names this connection's session. A socket that took its place has its own.
   const gone = (): 'superseded' | 'not_connected' | null => {
     if (conn.superseded) return 'superseded';
     return activeConnections.get(agentId) !== conn || !isSocketOpen(conn) ? 'not_connected' : null;
   };
-  let givenBack = false;
-  const giveBack = <T extends LocalCommandWrite>(why: T): T => {
-    givenBack = true;
-    conn.recordHeldUntil = performance.now() + GIVEN_BACK_HOLD_MS;
-    return why;
-  };
-  const written = (async (): Promise<LocalCommandWrite> => {
+  return inDeliveryTurn(agentId, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
-    const behindGivenBack = await ahead;
-    if (behindGivenBack && recorded) countWithheldDelivery();
-    if (behindGivenBack || !recorded) return giveBack('not_recorded');
+    const behindGivenBack = (await ahead) === true;
     if (only) {
+      if (behindGivenBack) giveBack(); // for those behind both
+      if (!recorded) return 'not_recorded';
       const already = gone();
       if (already) return already;
       if (!(await confirmed(command.id, only.confirm))) return 'withdrawn';
+    } else if (behindGivenBack || !recorded) {
+      if (recorded) countWithheldDelivery();
+      giveBack();
+      return 'not_recorded';
     }
     // From here to the write nothing is awaited.
-    const now = gone();
-    if (now) return now;
-    if (stillWanted?.() === false) return giveBack('withdrawn');
+    const why = gone() ?? (stillWanted?.() === false ? 'withdrawn' as const : null);
+    if (why) {
+      if (!only) giveBack();
+      return why;
+    }
     return writeAdmittedCommand(agentId, conn, command);
-  })();
-  const turn = written.then(() => givenBack);
-  conn.recordTurn = turn;
-  const settled = (): void => { if (conn.recordTurn === turn) conn.recordTurn = undefined; };
-  void turn.then(settled, settled);
-  return written;
+  });
 }
 
 async function confirmed(commandId: string, confirm: () => Promise<boolean>): Promise<boolean> {
