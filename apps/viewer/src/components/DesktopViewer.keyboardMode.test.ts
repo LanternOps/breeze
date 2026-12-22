@@ -81,8 +81,8 @@ describe('DesktopViewer keyboard mode + IME (W06, #8242)', () => {
   });
 
   it('remembers the mode through the per-device prefs store', () => {
-    expect(source).toContain('loadKeyboardMode(store, params.deviceId)');
-    expect(source).toContain('saveKeyboardMode(store, params.deviceId, mode)');
+    expect(source).toContain('loadKeyboardMode(host.prefs, params.deviceId)');
+    expect(source).toContain('saveKeyboardMode(host.prefs, params.deviceId, mode)');
   });
 
   it('renders the hidden capture input only for WebRTC with capture on, wired to the key handlers', () => {
