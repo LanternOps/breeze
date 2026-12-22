@@ -158,7 +158,7 @@ func (a *AdaptiveBitrate) SetMaxBitrate(max int) {
 		a.targetBitrate = max
 		if a.encoder != nil {
 			if err := a.encoder.SetBitrate(max); err != nil {
-				slog.Warn("Failed to clamp bitrate", "targetBitrate", max, "error", err.Error())
+				logEncoderError("Failed to clamp bitrate", err, "targetBitrate", max)
 			}
 		}
 	}
@@ -235,7 +235,7 @@ func (a *AdaptiveBitrate) CapForSoftwareEncoder() {
 
 	if encoder != nil {
 		if err := encoder.SetBitrate(targetBitrate); err != nil {
-			slog.Warn("failed to apply software encoder bitrate cap", "bitrate", targetBitrate, "error", err.Error())
+			logEncoderError("failed to apply software encoder bitrate cap", err, "bitrate", targetBitrate)
 		}
 	}
 }
@@ -399,10 +399,10 @@ func (a *AdaptiveBitrate) Update(rtt time.Duration, packetLoss float64) {
 
 	if encoder != nil {
 		if err := encoder.SetBitrate(newBitrate); err != nil {
-			slog.Warn("Failed to set bitrate", "bitrate", newBitrate, "error", err.Error())
+			logEncoderError("Failed to set bitrate", err, "bitrate", newBitrate)
 		}
 		if err := encoder.SetQuality(newQuality); err != nil {
-			slog.Warn("Failed to set quality", "quality", newQuality, "error", err.Error())
+			logEncoderError("Failed to set quality", err, "quality", newQuality)
 		}
 	}
 }
