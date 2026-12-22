@@ -12,7 +12,7 @@
  * site restriction is applied through `discovered_assets.site_id` whenever the
  * caller is restricted, whether or not a `siteId` filter was sent.
  */
-import { and, asc, eq, exists, gte, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, gte, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   PRINTER_THRESHOLDS,
@@ -20,7 +20,7 @@ import {
   decodeErrorState,
   derivePrinterState,
   detectReplacements,
-  estimateRunOut,
+  estimateRunOutOfRun,
   isRetiredSupply,
   pagesInWindow,
   supplyKind,
@@ -29,7 +29,6 @@ import {
   supplyPercent,
   supplyTypeName,
   type DailyCountRow,
-  type DailyPercentPoint,
   type PageSeries,
   type PrinterFleetResponse,
   type PrinterFleetRow,
@@ -53,8 +52,13 @@ import {
 import { deriveDeviceCollectionStatus } from './snmpCollectionState';
 
 export const PRINTER_FLEET_MAX_ROWS = 2000;
-/** Most daily history rows one request loads from either daily table (2000 printers x 64 slots x 31 days ~ 4M). */
+/** Most daily history rows the usage report loads from either daily table. */
 export const PRINTER_MAX_HISTORY_ROWS = 500_000;
+/**
+ * Most daily supply rows the fleet's estimates are computed over, in the database (16 supplies on each of 2000
+ * printers for 31 days). The request itself loads one row per supply.
+ */
+export const PRINTER_MAX_SUPPLY_HISTORY_ROWS = 1_000_000;
 
 /**
  * The usage range needs more daily counter rows than one request may load. Page totals are never served partial,
@@ -191,6 +195,79 @@ function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
   return map;
 }
 
+/**
+ * One row per supply with readings: its last replacement in the estimate window, and the run of numeric readings
+ * since then. Null when the history has more than `maxRows` daily rows: a partial one would give some printers
+ * estimates and silently not others. The percent and the replacement rise are those of `supplyPercent` and `detectReplacements`; the
+ * integration test holds the two together.
+ */
+async function readSupplyRuns(scope: PrinterReadScope, enrollmentIds: string[], today: string, maxRows: number) {
+  const daily = networkPrinterSupplyDailyReadings;
+  const slots = rankedSupplySlots(scope, enrollmentIds);
+  const days = db
+    .select({
+      snmpDeviceId: daily.snmpDeviceId,
+      supplyInstance: daily.supplyInstance,
+      readingDate: daily.readingDate,
+      percent: sql<number>`least(100, greatest(0,
+        floor(${daily.level}::float8 / ${daily.maxCapacity}::float8 * 100 + 0.5)))`.as('percent'),
+    })
+    .from(daily)
+    .innerJoin(slots, and(eq(slots.snmpDeviceId, daily.snmpDeviceId), eq(slots.supplyInstance, daily.supplyInstance)))
+    .where(and(
+      lte(slots.slotRank, PRINTER_THRESHOLDS.maxSupplySlots),
+      inArray(daily.snmpDeviceId, enrollmentIds),
+      gte(daily.readingDate, addDays(today, -PRINTER_THRESHOLDS.estimateWindowDays)),
+      lte(daily.readingDate, today),
+      gte(daily.level, 0),
+      gt(daily.maxCapacity, 0),
+      ...orgPredicates(scope, daily.orgId),
+    ))
+    .limit(maxRows + 1)
+    .as('supply_days');
+  const points = db
+    .select({
+      snmpDeviceId: days.snmpDeviceId,
+      supplyInstance: days.supplyInstance,
+      readingDate: days.readingDate,
+      percent: days.percent,
+      rise: sql<number | null>`${days.percent} - lag(${days.percent}) over (partition by ${days.snmpDeviceId},
+        ${days.supplyInstance} order by ${days.readingDate})`.as('rise'),
+      rowsRead: sql<number>`count(*) over ()`.as('rows_read'),
+    })
+    .from(days)
+    .as('supply_points');
+  const runs = db
+    .select({
+      snmpDeviceId: points.snmpDeviceId,
+      supplyInstance: points.supplyInstance,
+      readingDate: points.readingDate,
+      percent: points.percent,
+      rowsRead: points.rowsRead,
+      replacedOn: sql<string | null>`max(${points.readingDate})
+        filter (where ${points.rise} >= ${PRINTER_THRESHOLDS.replacementRisePoints})
+        over (partition by ${points.snmpDeviceId}, ${points.supplyInstance})`.as('replaced_on'),
+    })
+    .from(points)
+    .as('supply_runs');
+  const rows = await db
+    .select({
+      snmpDeviceId: runs.snmpDeviceId,
+      supplyInstance: runs.supplyInstance,
+      replacedOn: sql<string | null>`max(${runs.replacedOn})::text`,
+      points: sql<number>`count(*)::int`,
+      rowsRead: sql<number>`max(${runs.rowsRead})::int`,
+      firstOn: sql<string>`min(${runs.readingDate})::text`,
+      lastOn: sql<string>`max(${runs.readingDate})::text`,
+      firstPercent: sql<number>`(array_agg(${runs.percent} order by ${runs.readingDate} asc))[1]`.mapWith(Number),
+      lastPercent: sql<number>`(array_agg(${runs.percent} order by ${runs.readingDate} desc))[1]`.mapWith(Number),
+    })
+    .from(runs)
+    .where(or(isNull(runs.replacedOn), gte(runs.readingDate, runs.replacedOn)))
+    .groupBy(runs.snmpDeviceId, runs.supplyInstance);
+  return rows.length > 0 && rows[0]!.rowsRead > maxRows ? null : rows;
+}
+
 // ---------------------------------------------------------------------------
 // Fleet
 // ---------------------------------------------------------------------------
@@ -201,7 +278,7 @@ export async function loadPrinterFleet(
 ): Promise<PrinterFleetResponse> {
   const now = opts.now ?? new Date();
   const maxRows = opts.maxRows ?? PRINTER_FLEET_MAX_ROWS;
-  const maxHistoryRows = opts.maxHistoryRows ?? PRINTER_MAX_HISTORY_ROWS;
+  const maxHistoryRows = opts.maxHistoryRows ?? PRINTER_MAX_SUPPLY_HISTORY_ROWS;
   const today = isoDay(now);
 
   // 1. Assets: typed printer and not dismissed, or with an enrollment that returned printer data.
@@ -303,40 +380,11 @@ export async function loadPrinterFleet(
     return !printer || !isRetiredSupply(s.observedAt, printer.observedAt);
   });
 
-  // 4. Supply history over the estimate window, per (enrollment, supply), for the slots read above only, with a
-  //    global row cap. Past the cap no supply gets an estimate or a replacement date: a partial history would give
-  //    some printers estimates and silently not others.
-  const supplyHistoryFrom = addDays(today, -PRINTER_THRESHOLDS.estimateWindowDays);
-  const historySlots = rankedSupplySlots(scope, canonicalIds);
-  const supplyHistory = canonicalIds.length === 0 ? [] : await db
-    .select({
-      snmpDeviceId: networkPrinterSupplyDailyReadings.snmpDeviceId,
-      supplyInstance: networkPrinterSupplyDailyReadings.supplyInstance,
-      readingDate: networkPrinterSupplyDailyReadings.readingDate,
-      level: networkPrinterSupplyDailyReadings.level,
-      maxCapacity: networkPrinterSupplyDailyReadings.maxCapacity,
-    })
-    .from(networkPrinterSupplyDailyReadings)
-    .innerJoin(historySlots, and(
-      eq(historySlots.snmpDeviceId, networkPrinterSupplyDailyReadings.snmpDeviceId),
-      eq(historySlots.supplyInstance, networkPrinterSupplyDailyReadings.supplyInstance),
-    ))
-    .where(and(
-      lte(historySlots.slotRank, PRINTER_THRESHOLDS.maxSupplySlots),
-      inArray(networkPrinterSupplyDailyReadings.snmpDeviceId, canonicalIds),
-      gte(networkPrinterSupplyDailyReadings.readingDate, supplyHistoryFrom),
-      lte(networkPrinterSupplyDailyReadings.readingDate, today),
-      ...orgPredicates(scope, networkPrinterSupplyDailyReadings.orgId),
-    ))
-    .limit(maxHistoryRows + 1);
-  const historyTruncated = supplyHistory.length > maxHistoryRows;
-  const supplyPoints = new Map<string, DailyPercentPoint[]>();
-  for (const r of supplyHistory) {
-    const key = `${r.snmpDeviceId}\u0000${r.supplyInstance}`;
-    const list = supplyPoints.get(key) ?? [];
-    list.push({ date: isoDay(r.readingDate), percent: supplyPercent(r.level, r.maxCapacity) });
-    supplyPoints.set(key, list);
-  }
+  // 4. Supply history over the estimate window, for the slots read above only. Without it no supply gets an
+  //    estimate or a replacement date.
+  const supplyRuns = canonicalIds.length === 0 ? [] : await readSupplyRuns(scope, canonicalIds, today, maxHistoryRows);
+  const supplyHistoryTruncated = supplyRuns === null;
+  const runBySupply = new Map((supplyRuns ?? []).map((r) => [`${r.snmpDeviceId}\u0000${r.supplyInstance}`, r]));
 
   // 5. Pages over the last 30 days, per ASSET, from every enrollment's daily counts. Computed here,
   //    before supplies are attached, so a printer's page total is never multiplied by its cartridges.
@@ -385,10 +433,9 @@ export async function loadPrinterFleet(
     const printer = canonical ? printerByEnrollment.get(canonical.id) ?? null : null;
     const supplies: PrinterSupplyView[] = (canonical ? suppliesByEnrollment.get(canonical.id) ?? [] : []).map((s) => {
       const levelState = supplyLevelState(s.level, s.maxCapacity);
-      const points = supplyPoints.get(`${s.snmpDeviceId}\u0000${s.supplyInstance}`) ?? [];
+      const run = runBySupply.get(`${s.snmpDeviceId}\u0000${s.supplyInstance}`);
       // A sentinel supply never gets a run-out estimate (spec §6.1), and no supply does past the history cap.
-      const estimate = levelState === 'numeric' && !historyTruncated ? estimateRunOut(points) : null;
-      const replacements = historyTruncated ? [] : detectReplacements(points);
+      const estimate = levelState === 'numeric' && run ? estimateRunOutOfRun(run) : null;
       return {
         instance: s.supplyInstance,
         label: supplyLabel({
@@ -404,7 +451,7 @@ export async function loadPrinterFleet(
         estimateBasis: estimate
           ? { fromPercent: estimate.fromPercent, toPercent: estimate.toPercent, spanDays: estimate.spanDays }
           : null,
-        lastReplacedOn: replacements[replacements.length - 1] ?? null,
+        lastReplacedOn: run?.replacedOn ?? null,
       };
     });
     const errors = decodeErrorState(printer?.detectedErrorState ?? null);
@@ -451,7 +498,7 @@ export async function loadPrinterFleet(
     }
   }
 
-  return { generatedAt: now.toISOString(), truncated: truncated || historyTruncated, summary, printers };
+  return { generatedAt: now.toISOString(), truncated, supplyHistoryTruncated, summary, printers };
 }
 
 // ---------------------------------------------------------------------------

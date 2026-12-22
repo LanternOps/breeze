@@ -840,7 +840,8 @@
       "days_many": "~{{count}} di giorni",
       "capped": "180+ giorni",
       "basis": "Dal {{from}} % al {{to}} % in {{days}} giorni",
-      "learning": "Servono almeno 7 giorni di letture"
+      "learning": "Servono almeno 7 giorni di letture",
+      "historyTooLong": "Lo storico dei materiali di consumo è troppo lungo per essere letto"
     },
     "actions": {
       "setUp": "Configura il monitoraggio",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "Nessuna stampante trovata finora",
       "noPrintersHint": "Esegui un rilevamento di rete per trovare le stampanti",
-      "noMatch": "Nessuna stampante corrisponde a questi filtri"
+      "noMatch": "Nessuna stampante corrisponde a questi filtri",
+      "runsOutUnknown": "Non si sa quali stampanti si esauriscono entro 14 giorni"
     },
     "truncated": "Sono mostrate le prime {{count}} stampanti. Scegli un’organizzazione per vedere le altre.",
     "error": "Impossibile caricare le stampanti",
@@ -858,7 +860,8 @@
       "forbidden": "Non hai accesso alle stampanti in questo ambito."
     },
     "export": {
-      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre."
+      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre.",
+      "noEstimates": "Questa esportazione è senza stime di esaurimento: lo storico dei materiali di consumo è troppo lungo per essere letto."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Periodo parziale",
       "replaced": "Materiali sostituiti",
       "notes": "Note sul contatore"
-    }
+    },
+    "estimatesMissing": "Lo storico dei materiali di consumo è troppo lungo per essere letto, quindi non viene mostrata alcuna stima di esaurimento. I materiali in esaurimento sono contati solo in base al livello. Scegli un'organizzazione o un sito per vedere le stime."
   }
 }

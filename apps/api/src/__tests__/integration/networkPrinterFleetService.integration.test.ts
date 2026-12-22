@@ -7,7 +7,14 @@ import './setup';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { inArray } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
+import {
+  detectReplacements,
+  estimateRunOut,
+  supplyPercent,
+  type DailyPercentPoint,
+  type PrinterFleetResponse,
+  type PrinterUsageResponse,
+} from '@breeze/shared';
 import { withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   discoveredAssets,
@@ -217,7 +224,7 @@ describe('networkPrinterFleet service', () => {
 
   it('sets truncated at the cap', async () => {
     const scope = scopeFor([orgId]);
-    expect((await asAcme(() => loadPrinterFleet(scope, { maxRows: 2 }))).truncated).toBe(true);
+    expect((await asAcme(() => loadPrinterFleet(scope, { maxRows: 2 })))).toMatchObject({ truncated: true, supplyHistoryTruncated: false });
   });
 
   it('usage counts a printer polled by two enrollments once', async () => {
@@ -335,7 +342,61 @@ describe('networkPrinterFleet service, bounded reads', () => {
     expect(supplies.map((s) => s.instance).sort()).toEqual(Array.from({ length: 64 }, (_, i) => `1.${i + 1}`).sort());
   });
 
-  it('with the history cap exceeded, sets truncated and gives no supply an estimate', async () => {
+  it('estimates from the whole history up to its cap, and from none of it past the cap', async () => {
+    const e = await enroll(orgId, await asset(orgId, siteId, 'Long History'));
+    await printer(orgId, e, { serial: 'LH1', lifeCount: 10 });
+    await supply(orgId, e, '1.1', { level: 31 });
+    // 31 daily rows, 61 % falling one point a day to 31 %.
+    await levels(orgId, e, '1.1', Array.from({ length: 31 }, (_, i) => [i - 30, 61 - i] as [number, number]));
+    const result = await asAcme(() => loadPrinterFleet(scopeFor([orgId]), { maxHistoryRows: 31 }));
+    expect(result.supplyHistoryTruncated).toBe(false);
+    expect(result.printers[0]!.supplies[0]).toMatchObject({
+      runsOutInDays: 31, estimateBasis: { fromPercent: 61, toPercent: 31, spanDays: 30 },
+    });
+
+    const past = await asAcme(() => loadPrinterFleet(scopeFor([orgId]), { maxHistoryRows: 30 }));
+    expect(past.supplyHistoryTruncated).toBe(true);
+    expect(past.printers[0]!.supplies[0]).toMatchObject({ percent: 31, runsOutInDays: null, lastReplacedOn: null });
+  });
+
+  it('gives every supply the estimate and the replacement date the shared rules give for its daily readings', async () => {
+    const e = await enroll(orgId, await asset(orgId, siteId, 'Many Shapes'));
+    await printer(orgId, e, { serial: 'MS1', lifeCount: 10 });
+    // A fixed pseudo-random walk: falls, small rises, refills, gaps, sentinels and odd capacities.
+    let state = 7;
+    const next = (n: number) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor((state / 2147483648) * n); };
+    const rows: Array<typeof networkPrinterSupplyDailyReadings.$inferInsert> = [];
+    const expected = new Map<string, { days: number | null; replaced: string | null }>();
+    for (let n = 1; n <= 60; n++) {
+      const instance = `1.${n}`;
+      const maxCapacity = [100, 100, 700, 3000, 13][n % 5]!;
+      let share = 40 + next(60);
+      const points: DailyPercentPoint[] = [];
+      for (let offset = -32; offset <= 0; offset++) {
+        if (next(10) < 3) continue;
+        const roll = next(40);
+        share = roll === 0 ? 95 : roll < 4 ? Math.min(100, share + next(16)) : Math.max(0, share - next(4));
+        const level = roll === 5 ? -3 : roll === 6 ? null : Math.round((share / 100) * maxCapacity);
+        rows.push({ snmpDeviceId: e, orgId, supplyInstance: instance, readingDate: day(offset), level, maxCapacity });
+        if (offset >= -30) points.push({ date: day(offset), percent: supplyPercent(level, maxCapacity) });
+      }
+      await supply(orgId, e, instance, { level: Math.round((share / 100) * maxCapacity), max: maxCapacity });
+      expected.set(instance, { days: estimateRunOut(points)?.days ?? null, replaced: detectReplacements(points).at(-1) ?? null });
+    }
+    await getTestDb().insert(networkPrinterSupplyDailyReadings).values(rows);
+
+    const result = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+    const got = new Map(result.printers[0]!.supplies.map((s) => [s.instance, { days: s.runsOutInDays, replaced: s.lastReplacedOn }]));
+    expect(got.size).toBe(60);
+    expect(Object.fromEntries(got)).toEqual(Object.fromEntries(expected));
+    // The walk has to reach both outcomes to prove anything.
+    const all = [...expected.values()];
+    expect(all.filter((x) => x.days !== null).length).toBeGreaterThan(10);
+    expect(all.filter((x) => x.days === null).length).toBeGreaterThan(5);
+    expect(all.filter((x) => x.replaced !== null).length).toBeGreaterThan(10);
+  });
+
+  it('with the history cap exceeded, says so apart from the list of printers and gives no supply an estimate', async () => {
     const e = await enroll(orgId, await asset(orgId, siteId, 'Fast Burner'));
     await printer(orgId, e, { serial: 'FB1', lifeCount: 10 });
     await supply(orgId, e, '1.1', { description: 'Black Toner', colorant: 'black', level: 30 });
@@ -344,13 +405,13 @@ describe('networkPrinterFleet service, bounded reads', () => {
 
     // Control: under the cap the estimate is there and drives the state.
     const full = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
-    expect(full.truncated).toBe(false);
+    expect(full).toMatchObject({ truncated: false, supplyHistoryTruncated: false });
     expect(full.printers.find((p) => p.name === 'Fast Burner')).toMatchObject({ state: 'critical' });
     expect(full.printers.find((p) => p.name === 'Fast Burner')!.supplies[0]).toMatchObject({ runsOutInDays: 7 });
     expect(full.printers.find((p) => p.name === 'Fast Burner')!.supplies[0]!.lastReplacedOn).not.toBeNull();
 
     const capped = await asAcme(() => loadPrinterFleet(scopeFor([orgId]), { maxHistoryRows: 2 }));
-    expect(capped.truncated).toBe(true);
+    expect(capped).toMatchObject({ truncated: false, supplyHistoryTruncated: true });
     const row = capped.printers.find((p) => p.name === 'Fast Burner')!;
     expect(row.supplies[0]).toMatchObject({ percent: 30, runsOutInDays: null, estimateBasis: null, lastReplacedOn: null });
     // State without estimates: 30 % alone is ok.

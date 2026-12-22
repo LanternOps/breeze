@@ -3,7 +3,7 @@
 // in a new tab. Owns its own focus-trap/outside-click/escape wiring since
 // it's the one control on this page complex enough to need it.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Globe, ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchFromAgentOwner } from '../../../lib/agentOwnerFetch';
@@ -15,6 +15,23 @@ import { useEscapeClose } from '../../../hooks/useEscapeClose';
 import HelpTooltip from '../../shared/HelpTooltip';
 import { defaultSchemeForPort } from '../../discovery/portCatalog';
 import type { DeviceOption } from './types';
+
+/** The small trigger, shared with the row button that loads the asset first. */
+export const WEB_UI_PILL_CLASS =
+  'inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
+
+const PANEL_WIDTH = 288; // w-72
+const PANEL_HEIGHT = 360;
+const EDGE = 8;
+
+/** Where the panel of a `row` trigger goes in the viewport: below it, or above it when there is more room there. */
+function panelStyle(trigger: DOMRect): CSSProperties {
+  const left = Math.max(EDGE, Math.min(trigger.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - EDGE));
+  const below = window.innerHeight - trigger.bottom;
+  return below < PANEL_HEIGHT && trigger.top > below
+    ? { left, bottom: window.innerHeight - trigger.top + 4 }
+    : { left, top: trigger.bottom + 4 };
+}
 
 // Bridge default is `suggestedBridgeDeviceId` (the discovering agent) — NEVER
 // `linkedDeviceId` (identity link), which would be a loopback.
@@ -29,6 +46,7 @@ export function ProxyConnectPopover({
   onRetryDevices,
   onAnnounce,
   variant = 'pill',
+  defaultOpen = false,
 }: {
   assetId: string;
   assetIp: string;
@@ -48,10 +66,15 @@ export function ProxyConnectPopover({
   // 'pill' — icon-only trigger on an open-port chip, port fixed.
   // 'header' — labeled page-level action, port editable. This is the entry
   // point that survives when the scan recorded no (web) ports at all.
-  variant?: 'pill' | 'header';
+  // 'row' — the small trigger on a list row, port editable. Its panel is placed
+  // in the viewport, because a list table scrolls and would cut it off.
+  variant?: 'pill' | 'header' | 'row';
+  // Open on mount: the press that asked for the panel came before its data.
+  defaultOpen?: boolean;
 }) {
   const { t } = useTranslation('devices');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const portEditable = variant !== 'pill';
   const [port, setPort] = useState(initialPort);
   const [portText, setPortText] = useState(String(initialPort));
   // Only reseed from `initialPort` while the popover is closed — otherwise a
@@ -67,6 +90,20 @@ export function ProxyConnectPopover({
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [fixedStyle, setFixedStyle] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!open || variant !== 'row') return;
+    const place = () => {
+      if (triggerRef.current) setFixedStyle(panelStyle(triggerRef.current.getBoundingClientRect()));
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open, variant]);
   // The control "move focus on open" targets first: the port input for the
   // header variant, else the bridge picker (select or combobox input) — NOT
   // just "whatever's first in the DOM", since the "through agent" field's
@@ -310,12 +347,12 @@ export function ProxyConnectPopover({
         <button
           type="button"
           ref={triggerRef}
-          data-testid={`network-detail-port-proxy-${port}`}
+          data-testid={variant === 'row' ? `network-row-open-web-ui-${assetId}` : `network-detail-port-proxy-${port}`}
           title={t('networkDeviceDetailPage.openWebUi')}
           aria-expanded={open}
           aria-controls={popoverId}
           onClick={() => setOpen((o) => !o)}
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className={WEB_UI_PILL_CLASS}
         >
           <ExternalLink aria-hidden="true" className="h-3 w-3" />
           {t('networkDeviceDetailPage.openWebUi')}
@@ -327,19 +364,20 @@ export function ProxyConnectPopover({
           id={popoverId}
           ref={panelRef}
           tabIndex={-1}
-          className={`absolute top-full z-30 mt-1 w-72 rounded-md border bg-popover p-3 text-left shadow-lg ${
-            variant === 'header' ? 'right-0' : 'left-0'
+          style={fixedStyle}
+          className={`z-30 w-72 rounded-md border bg-popover p-3 text-left shadow-lg ${
+            variant === 'row' ? 'fixed' : `absolute top-full mt-1 ${variant === 'header' ? 'right-0' : 'left-0'}`
           }`}
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
-          data-testid={variant === 'header' ? 'network-detail-proxy-popover' : `network-detail-proxy-popover-${port}`}
+          data-testid={portEditable ? 'network-detail-proxy-popover' : `network-detail-proxy-popover-${port}`}
         >
           <div id={titleId} className="mb-2 text-sm font-semibold">
             {t('discovery:proxyConnect.title', { target: `${assetIp}:${portValid ? port : '…'}` })}
           </div>
 
-          {variant === 'header' && (
+          {portEditable && (
             <div className="mb-2">
               <label htmlFor={`proxy-port-${assetId}`} className="text-xs font-medium text-muted-foreground">
                 {t('networkDeviceDetailPage.proxyPort')}
@@ -399,7 +437,7 @@ export function ProxyConnectPopover({
                   <>
                     <input
                       list={`proxy-bridge-devices-${assetId}-${variant}-${initialPort}`}
-                      ref={variant === 'header' ? undefined : (primaryControlRef as React.Ref<HTMLInputElement>)}
+                      ref={portEditable ? undefined : (primaryControlRef as React.Ref<HTMLInputElement>)}
                       data-testid="proxy-popover-bridge-select"
                       value={bridgeSearchText}
                       aria-invalid={!matchBridgeDevice(bridgeSearchText)}
@@ -422,7 +460,7 @@ export function ProxyConnectPopover({
                   </>
                 ) : (
                   <select
-                    ref={variant === 'header' ? undefined : (primaryControlRef as React.Ref<HTMLSelectElement>)}
+                    ref={portEditable ? undefined : (primaryControlRef as React.Ref<HTMLSelectElement>)}
                     data-testid="proxy-popover-bridge-select"
                     value={deviceId}
                     onChange={(e) => setDeviceId(e.target.value)}
