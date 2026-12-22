@@ -458,7 +458,10 @@
         "marker_too_large": "Marker exceeded the size limit",
         "forbidden_key": "Key is not allowed",
         "envelope_unparseable": "Structured result could not be parsed",
-        "envelope_unsupported_version": "Structured result used an unsupported version"
+        "envelope_unsupported_version": "Structured result used an unsupported version",
+        "too_short": "Value is shorter than the field allows",
+        "pattern_mismatch": "Value does not match the field's pattern",
+        "required": "The field is required and cannot be emptied"
       }
     },
     "actions": {
