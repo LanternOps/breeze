@@ -27,8 +27,7 @@ export async function revokeWorkstationGrantsForMove(tx: Tx, sourceOrgId: string
  * Lock the device's open verifications without changing them, for a transaction
  * that ends the device's commands before it revokes them (the install boundary).
  * The order is that of whoever withdraws a command: subject locks, verification,
- * then its command. An answer has its command first, but it takes the device row
- * before the verification, and the caller holds that row already.
+ * then its command.
  */
 export async function lockWorkstationVerifications(tx: Tx, orgId: string, deviceId: string): Promise<void> {
   await withWorkstationSubjectLocks(tx, orgId, deviceId, async () => {

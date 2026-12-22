@@ -334,12 +334,26 @@ describe('a log level that could not be sent, and a newer one after the agent ca
       await older.answered;
     }, 20_000);
 
-    it('it is sent once, by the heartbeat or on the socket', async () => {
+    it('it is claimed before it is pushed, so a heartbeat at the same time does not take it too', async () => {
+      vi.stubEnv('COMMAND_RECONCILE', 'on');
+      await olderWaits();
+      void setLevel('newer', 9_000);
+      await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+      const record = holdFirstRecord(); // the push is under way until `go`
+      await end('older', 'cancelled');
+      await record.reached;
+      await heartbeat();
+      expect(received).toEqual([]);
+      record.go();
+      await vi.waitFor(() => expect(received).toEqual(['newer']));
+    }, 20_000);
+
+    it('one that a heartbeat took first is not pushed', async () => {
       await olderWaits();
       void setLevel('newer', 9_000);
       await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
       await end('older', 'cancelled');
-      await Promise.all(Array.from({ length: 40 }, async (_, i) => { await sleep(i * 100); await heartbeat(); }));
+      await heartbeat();
       await sleep(2_500);
       expect(received).toEqual(['newer']);
     }, 20_000);

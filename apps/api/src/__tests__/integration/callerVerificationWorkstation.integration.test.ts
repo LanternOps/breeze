@@ -657,6 +657,22 @@ describe('a caller verification command is no longer delivered once its verifica
       expect(await claim(f, commandId)).toEqual([]);
     });
 
+  it('is held, and the rest of the batch delivered, when the verification cannot be read', async () => {
+    const f = await fixture();
+    const t = await begin(f);
+    const [other] = await sys(() => db.insert(deviceCommands).values({ deviceId: f.device.id, type: 'refresh_inventory', payload: {}, status: 'pending' }).returning());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The API's own role; the tables belong to the test connection's.
+    await getTestDb().execute(sql`REVOKE SELECT ON caller_verifications FROM breeze_app`);
+    try {
+      expect((await polled(f)).map(({ id }) => id)).toEqual([other!.id]);
+    } finally {
+      await getTestDb().execute(sql`GRANT SELECT ON caller_verifications TO breeze_app`);
+    }
+    expect((await loaded(t.id)).command).toMatchObject({ status: 'pending', executedAt: null });
+    expect((await polled(f)).map(({ id }) => id)).toEqual([t.command!.id]);
+  });
+
   it.each(CLAIMS)('one that is still pending is delivered (%s)', async (_by, claim) => {
     const f = await fixture();
     const t = await begin(f);

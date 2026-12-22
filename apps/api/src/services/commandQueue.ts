@@ -2061,8 +2061,8 @@ export const OLDER_COMMAND_RECHECK_MS = 2_000;
  * once, when the older one has ended. Asked only while the row is `pending`, so
  * one that a heartbeat took is left alone, and `push` claims the row like any
  * other sender. A claim that is refused ends the row, which the poll then reads.
- * Not in the last moments of the wait: its caller would be told of a timeout for a
- * command that then ran.
+ * Not near the end of the wait, also when the look itself took long: the caller
+ * would be told of a timeout for a command that then ran.
  */
 function onceOlderHasEnded(
   command: { id: string; type: string; agentId: string },
@@ -2075,7 +2075,7 @@ function onceOlderHasEnded(
     const now = Date.now();
     if (now < nextLookAt || now > lastLookAt) return;
     nextLookAt = now + OLDER_COMMAND_RECHECK_MS;
-    if (await mustStillWaitBehindOlder(command)) return;
+    if (await mustStillWaitBehindOlder(command) || Date.now() > lastLookAt) return;
     nextLookAt = Infinity;
     await push();
   };

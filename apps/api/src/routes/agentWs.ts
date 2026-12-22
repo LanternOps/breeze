@@ -5886,7 +5886,6 @@ export function registerConnection(
     presenceEpoch?: number;
     /** The socket closed itself for a newer connection elsewhere (#13656 W2b). */
     superseded?: boolean;
-    /** Counts as a connection that was offered reconcile. */
     agentSessionId?: string | null;
   } = {
     partnerId: 'test-partner',
@@ -5907,6 +5906,7 @@ export function registerConnection(
     ...(trust.credentialTokenHash !== undefined ? { credentialTokenHash: trust.credentialTokenHash } : {}),
     ...(trust.identity !== undefined ? { identity: trust.identity } : {}),
     agentSessionId: trust.agentSessionId ?? null,
+    // A test socket has no welcome. One that is not offered it goes through the real route.
     reconcileOffered: true,
     ...(trust.presenceEpoch !== undefined
       ? {
