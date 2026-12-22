@@ -257,7 +257,8 @@
       "scriptsFailed": "The scripts could not be loaded.",
       "softwareFailed": "The software titles could not be loaded.",
       "aiAgentsFailed": "The AI agents could not be loaded.",
-      "truncated": "Only the first {{shown}} entries are listed."
+      "truncated": "Only the first {{shown}} entries are listed.",
+      "unknownPolicy": "Unknown escalation policy ({{id}})"
     }
   },
   "kinds": {
