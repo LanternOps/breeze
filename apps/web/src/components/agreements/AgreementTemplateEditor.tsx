@@ -169,6 +169,9 @@ function TemplateEditorBody({ templateId }: Props) {
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
   // previously-stored draft, not what's on screen — block it and prompt a save.
   const dirty = body !== lastLoaded.current;
+  // The versions on screen could not be read again: a newer one may hold the text
+  // in the editor, so none of these may be published.
+  const stale = error !== undefined;
   // An empty editor holds no text to lose, and the archive dialog has already asked.
   const hasText = body.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '';
   const losesText = dirty && hasText;
@@ -251,6 +254,7 @@ function TemplateEditorBody({ templateId }: Props) {
   };
 
   const publish = async (versionId: string) => {
+    if (stale || dirty) return;
     setBusy(true);
     try {
       await runAction({
@@ -288,7 +292,9 @@ function TemplateEditorBody({ templateId }: Props) {
   return (
     <div className="space-y-4" data-testid="agreement-template-editor">
       {error && (
-        <ReadFailed variant="warning" testId="agreement-template-stale" message={t('contracts.templateEditor.stale')} onRetry={() => load()} />
+        <div id="agreement-template-stale">
+          <ReadFailed variant="warning" testId="agreement-template-stale" message={t('contracts.templateEditor.stale')} onRetry={() => load()} />
+        </div>
       )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -398,8 +404,9 @@ function TemplateEditorBody({ templateId }: Props) {
                       // Block publishing while the body buffer has un-saved edits:
                       // publishing an existing draft would ship the OLD stored
                       // content and the reload would wipe the typed buffer.
-                      disabled={busy || dirty}
-                      title={dirty ? t('contracts.templateEditor.publishDirtyHint') : undefined}
+                      disabled={busy || dirty || stale}
+                      title={stale ? t('contracts.templateEditor.stale') : dirty ? t('contracts.templateEditor.publishDirtyHint') : undefined}
+                      aria-describedby={stale ? 'agreement-template-stale' : undefined}
                       data-testid="template-version-publish"
                       className="mt-1 w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
                     >

@@ -129,6 +129,27 @@ describe('AgreementTemplateEditor', () => {
     expect(await screen.findByTestId('template-body-editor')).toHaveValue('<p>Typed text</p>');
   });
 
+  it('does not publish an old draft while a saved text could not be read again', async () => {
+    api.createTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, id: 'ver-3' } }));
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    expect(await screen.findByTestId('template-version-publish')).toBeEnabled();
+    fireEvent.change(screen.getByTestId('template-body-editor'), { target: { value: '<p>Text of v3</p>' } });
+    api.getContractTemplate.mockResolvedValue(resp({}, 500));
+    fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+    const stale = await screen.findByTestId('agreement-template-stale');
+    expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Text of v3</p>');
+    const publish = screen.getByTestId('template-version-publish');
+    expect(publish).toBeDisabled();
+    expect(publish).toHaveAccessibleDescription(/could not be read again/);
+    fireEvent.click(publish);
+    expect(api.publishTemplateVersion).not.toHaveBeenCalled();
+
+    api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate() }));
+    fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('agreement-template-stale')).toBeNull());
+    expect(await screen.findByTestId('template-version-publish')).toBeEnabled();
+  });
+
   it('says in the archive dialog that unsaved text will be lost, and does not ask again', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     vi.mocked(navigateTo).mockImplementation((async () => {
