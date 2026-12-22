@@ -150,18 +150,18 @@ describe('screenshot (W05, #8241)', () => {
     expect(shot).toMatch(/kind: 'canvas'/);
     expect(shot).toMatch(/kind: 'vnc'/);
     const copy = body('handleCopyScreenshot');
-    expect(copy).toMatch(/clipboardIO\.writeImage\(/);
+    expect(copy).toMatch(/host\.clipboard\.writeImage\(/);
     const save = body('handleSaveScreenshot');
-    expect(save).toMatch(/invoke<string>\('save_screenshot', bytes\)/);
+    expect(save).toMatch(/await host\.saveScreenshot\(bytes, /);
     for (const fn of [shot, copy, save]) expect(fn).not.toMatch(/fetch\(|apiUrl/);
   });
 });
 
 describe('per-device prefs (W05, #8241)', () => {
   it('loads and saves by the deep link device id only, through the local store', () => {
-    expect(source).toMatch(/loadDevicePrefs\(store, params\.deviceId\)/);
+    expect(source).toMatch(/loadDevicePrefs\(host\.prefs, params\.deviceId\)/);
     expect(source.match(/rememberDevicePrefs\(\{/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(body('rememberDevicePrefs')).toMatch(/saveDevicePrefs\(store, params\.deviceId, patch\)/);
+    expect(body('rememberDevicePrefs')).toMatch(/saveDevicePrefs\(host\.prefs, params\.deviceId, patch\)/);
   });
 
   it('remembers remap, scaling and audio when the operator changes them', () => {
@@ -183,7 +183,8 @@ describe('per-device prefs (W05, #8241)', () => {
   });
 
   it('restoring prefs never writes them back', () => {
-    const load = source.slice(source.indexOf('loadDevicePrefs(store, params.deviceId)'), source.indexOf('}, [params.deviceId, applyViewScaling]);'));
+    const load = source.slice(source.indexOf('loadDevicePrefs(host.prefs, params.deviceId)'), source.indexOf('}, [host, params.deviceId, applyViewScaling]);'));
+    expect(load).toContain('loadKeyboardMode('); // the slice found the effect
     expect(load).not.toMatch(/rememberDevicePrefs|handleViewScalingChange/);
   });
 });

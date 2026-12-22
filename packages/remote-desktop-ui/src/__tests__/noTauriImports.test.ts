@@ -20,6 +20,7 @@ describe('remote-desktop-ui package boundary', () => {
   it('scans the whole source tree, subfolders included', () => {
     const scanned = files.map(path => relative(srcDir, path));
     expect(scanned).toContain('index.ts');
+    expect(scanned).toContain('host.ts');
     expect(scanned).toContain(join('transports', 'webrtc.ts'));
   });
 
