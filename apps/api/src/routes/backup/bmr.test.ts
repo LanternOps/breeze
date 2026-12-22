@@ -806,11 +806,19 @@ describe('bmr routes', () => {
 
   describe('GET /bmr/tokens total', () => {
     it('sends how many tokens there are beside the page', async () => {
-      selectMock.mockImplementation(((columns?: Record<string, unknown>) =>
-        chainMock(columns && 'total' in columns ? [{ total: 205 }] : [])) as any);
+      const listed: Array<ReturnType<typeof chainMock>> = [];
+      selectMock.mockImplementation(((columns?: Record<string, unknown>) => {
+        const chain = chainMock(columns && 'total' in columns ? [{ total: 205 }] : []);
+        listed.push(chain);
+        return chain;
+      }) as any);
       const res = await app.request('/backup/bmr/tokens?limit=100&offset=100', { headers: { Authorization: 'Bearer token' } });
       expect(res.status).toBe(200);
       expect((await res.json()).pagination).toEqual({ limit: 100, offset: 100, count: 0, total: 205 });
+      // The total counts under the very condition that selects the rows.
+      const [rows, total] = listed.slice(-2).map((chain) => (chain as any).where.mock.calls[0][0]);
+      expect(rows).toBeDefined();
+      expect(total).toBe(rows);
     });
   });
 

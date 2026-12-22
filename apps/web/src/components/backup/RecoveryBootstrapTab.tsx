@@ -521,6 +521,8 @@ function RecoveryBootstrap() {
   const [snapshotsFailed, setSnapshotsFailed] = useState(false);
   const [mediaCatalog, setMediaCatalog] = useState<RecoveryMediaArtifact[]>([]);
   const [bootMediaCatalog, setBootMediaCatalog] = useState<RecoveryMediaCatalogEntry[]>([]);
+  const [bundlesFailed, setBundlesFailed] = useState(false);
+  const [bootMediaFailed, setBootMediaFailed] = useState(false);
   const [selectedTokenId, setSelectedTokenId] = useState<string>('');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<TokenStatusFilter>('all');
@@ -546,43 +548,29 @@ function RecoveryBootstrap() {
   const [bundlePlatform, setBundlePlatform] = useState('linux');
   const [bundleArchitecture, setBundleArchitecture] = useState('amd64');
 
+  // Two lists: one that cannot be read says so and does not take the other with it.
   const refreshArtifacts = useCallback(async () => {
-    const [mediaResponse, bootMediaResponse] = await Promise.all([
-      fetchWithAuth('/backup/bmr/media?limit=100'),
-      fetchWithAuth('/backup/bmr/boot-media?limit=100'),
+    const read = async (path: string): Promise<Record<string, unknown>[] | null> => {
+      try {
+        const response = await fetchWithAuth(path);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload: unknown = await response.json();
+        const rows = isRecord(payload) && Array.isArray(payload.data) ? payload.data : Array.isArray(payload) ? payload : [];
+        return rows.filter((item): item is Record<string, unknown> => isRecord(item));
+      } catch (err) {
+        console.error('Failed to load recovery media', err);
+        return null;
+      }
+    };
+    const [bundles, bootMedia] = await Promise.all([
+      read('/backup/bmr/media?limit=100'),
+      read('/backup/bmr/boot-media?limit=100'),
     ]);
-    if (!mediaResponse.ok) {
-      throw new Error(t('recoveryBootstrapTab.failedToLoadRecoveryBundles'));
-    }
-    if (!bootMediaResponse.ok) {
-      throw new Error(t('recoveryBootstrapTab.failedToLoadBootableRecoveryMedia'));
-    }
-
-    const mediaPayload = await mediaResponse.json();
-    const mediaRows = isRecord(mediaPayload) && Array.isArray(mediaPayload.data)
-      ? mediaPayload.data
-      : Array.isArray(mediaPayload)
-        ? mediaPayload
-        : [];
-    setMediaCatalog(
-      Array.isArray(mediaRows)
-        ? mediaRows
-            .filter((item): item is Record<string, unknown> => isRecord(item))
-            .map(toMediaRecord)
-        : []
-    );
-
-    const bootMediaPayload = await bootMediaResponse.json();
-    const bootMediaRows = isRecord(bootMediaPayload) && Array.isArray(bootMediaPayload.data)
-      ? bootMediaPayload.data
-      : [];
-    setBootMediaCatalog(
-      Array.isArray(bootMediaRows)
-        ? bootMediaRows
-            .filter((item): item is Record<string, unknown> => isRecord(item))
-            .map(toMediaCatalogEntry)
-        : []
-    );
+    if (!mounted.current) return;
+    setBundlesFailed(bundles === null);
+    if (bundles) setMediaCatalog(bundles.map(toMediaRecord));
+    setBootMediaFailed(bootMedia === null);
+    if (bootMedia) setBootMediaCatalog(bootMedia.map(toMediaCatalogEntry));
   }, []);
 
   // Only a component that is still shown takes an answer: the organization in
@@ -639,9 +627,7 @@ function RecoveryBootstrap() {
   useEffect(() => {
     void loadSnapshots();
     void loadTokens(0);
-    refreshArtifacts().catch((err) => {
-      if (mounted.current) setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToLoadRecoveryBundles'));
-    });
+    void refreshArtifacts();
   }, [loadSnapshots, loadTokens, refreshArtifacts]);
 
   const selectedToken = useMemo(
@@ -678,9 +664,7 @@ function RecoveryBootstrap() {
     }
 
     const timer = window.setInterval(() => {
-      void refreshArtifacts().catch((err) => {
-        setError(err instanceof Error ? err.message : t('recoveryBootstrapTab.failedToRefreshRecoveryArtifacts'));
-      });
+      void refreshArtifacts();
     }, 10000);
 
     return () => window.clearInterval(timer);
@@ -813,6 +797,7 @@ function RecoveryBootstrap() {
       const createdToken = toTokenRecord(payload, {
         restoreType: createRestoreType,
         snapshotId: createSnapshotId,
+        deviceName: snapshots.find((s) => s.id === createSnapshotId)?.deviceName ?? null,
       });
 
       upsertToken(createdToken);
@@ -1505,8 +1490,16 @@ function RecoveryBootstrap() {
                         </div>
                       ))}
                     </div>
-                  ) : (
+                  ) : bundlesFailed ? null : (
                     <p className="mt-3 text-sm text-muted-foreground">{t('recoveryBootstrapTab.noRecoveryBundlesHaveBeenCreatedForThis')}</p>
+                  )}
+                  {bundlesFailed && (
+                    <BackupLoadError
+                      className="mt-3"
+                      testId="recovery-bundles-error"
+                      message={t('recoveryBootstrapTab.failedToLoadRecoveryBundles')}
+                      onRetry={() => void refreshArtifacts()}
+                    />
                   )}
                 </div>
 
@@ -1564,9 +1557,17 @@ function RecoveryBootstrap() {
                         </div>
                       ))}
                     </div>
-                  ) : (
+                  ) : bootMediaFailed ? null : (
                     <p className="mt-3 text-sm text-muted-foreground">
                       {t('recoveryBootstrapTab.noBootableRecoveryMediaHasBeenCreatedFor')} </p>
+                  )}
+                  {bootMediaFailed && (
+                    <BackupLoadError
+                      className="mt-3"
+                      testId="recovery-boot-media-error"
+                      message={t('recoveryBootstrapTab.failedToLoadBootableRecoveryMedia')}
+                      onRetry={() => void refreshArtifacts()}
+                    />
                   )}
                 </div>
 

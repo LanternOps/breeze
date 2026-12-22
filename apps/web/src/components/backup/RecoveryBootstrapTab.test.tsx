@@ -953,6 +953,31 @@ describe('RecoveryBootstrapTab token list', () => {
     expect(screen.queryByText('No recovery tokens match the current filters.')).toBeNull();
   });
 
+  it('says that bundles or boot media could not be read, and still shows the other list', async () => {
+    pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({}, false);
+    pages['/backup/bmr/media?limit=100'] = () => makeJsonResponse({ data: [{ id: 'm1', tokenId: 'token-1', platform: 'linux', architecture: 'amd64', status: 'ready_signed', checksumSha256: 'bundle-sum' }] });
+    render(<RecoveryBootstrapTab />);
+    const failed = await screen.findByTestId('recovery-boot-media-error');
+    expect(await screen.findByText('bundle-sum')).toBeTruthy();
+    expect(screen.queryByText(/No bootable recovery media/)).toBeNull();
+    pages['/backup/bmr/boot-media?limit=100'] = () => makeJsonResponse({ data: [] });
+    pages['/backup/bmr/media?limit=100'] = () => makeJsonResponse({}, false);
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('recovery-bundles-error')).toBeTruthy();
+    expect(screen.queryByText(/No recovery bundles have been created/)).toBeNull();
+    expect(screen.queryByTestId('recovery-boot-media-error')).toBeNull();
+  });
+
+  it('names the device of a token made just now', async () => {
+    pages['/backup/bmr/tokens?limit=100'] = () => makeJsonResponse({ data: [] });
+    pages['/backup/snapshots'] = () => makeJsonResponse({ data: [{ id: 'snapshot-1', label: 'Nightly Snapshot', deviceName: 'SRV01', createdAt: '2026-03-28T09:10:00Z' }] });
+    pages['/backup/bmr/tokens'] = () => makeJsonResponse({ id: 'token-7', token: 'brz_rec_x', deviceId: 'device-7', snapshotId: 'snapshot-1', restoreType: 'full', status: 'active' }, true, 201);
+    render(<RecoveryBootstrapTab />);
+    await createToken();
+    const id = await screen.findByText('token-7', { selector: 'td p' });
+    expect(id.closest('tr')).toHaveTextContent('SRV01');
+  });
+
   it('says that the snapshots could not be read, and still lists the tokens', async () => {
     pages['/backup/snapshots'] = () => makeJsonResponse({}, false);
     render(<RecoveryBootstrapTab />);
