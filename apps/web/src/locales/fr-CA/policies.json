@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Statut de conformité au chargement...",
       "complianceStatus": "Statut de conformité",
       "perDeviceEvaluationOfThisPolicyS": "Évaluation par appareil des règles de conformité de cette politique (réévaluée automatiquement).",
+      "coverageNote": "Les chiffres sont les derniers résultats des règles actuelles de la politique. Un appareil qui n’est plus visé par la politique garde ici son dernier résultat.",
       "total": "Total",
       "compliant": "Conformes",
       "nonCompliant": "Non conforme",
@@ -1704,7 +1705,6 @@
       "deactivateAction": "Désactiver",
       "archiveAction": "Archiver",
       "restoreAction": "Restaurer",
-      "restoreHint": "Restaure la politique comme Inactive.",
       "deactivateConfirmTitle": "Désactiver cette politique?",
       "deactivateConfirmMessage": "Elle cesse d’appliquer ses paramètres aux appareils qu’elle cible directement. Vous pouvez la réactiver plus tard.",
       "deactivateImpactDirect": "Elle cible directement {{devices}}: ils ne reçoivent plus ses paramètres.",
@@ -2431,7 +2431,10 @@
       "theWinningConfigPolicy": "la stratégie de configuration qui l'emporte",
       "nowOverridesPolicies": "« {{policy}} » prévaut désormais sur {{names}} sur les appareils de cette organisation.",
       "defaultListNotLinked": "« {{policy}} » a été enregistrée, mais n'a pas été liée à la politique de configuration par défaut de cette organisation : {{reason}}",
-      "addedToAllowlist": "« {{name}} » ajouté à la liste d’autorisation",
+      "addedToAllowlist": "« {{name}} » approuvé et permis",
+      "takenOffBlocklist": "« {{name}} » retiré de la liste de blocage. Il n’a pas été ajouté à la liste d’autorisation, car une autre politique logicielle s’applique aux appareils de cette organisation.",
+      "stillCovered": "« {{name}} » est toujours visé par une autre règle de la liste de blocage par défaut : {{rules}}. Il peut encore être supprimé.",
+      "stillBlocked": "« {{name}} » est toujours bloqué par une autre règle de la liste de blocage par défaut : {{rules}}.",
       "addedToBlocklist": "« {{name}} » ajouté à la liste de blocage",
       "statusCleared": "Statut de stratégie de « {{name}} » effacé",
       "clearKeepRemovingTitleOne": "Effacer le statut de « {{name}} »?",
@@ -2444,8 +2447,14 @@
         "codeNotFound": "absent de l'inventaire de cette organisation",
         "codeGovernedByOtherPolicy": "toujours régi par une autre politique logicielle",
         "codeMovedFromOtherList": "retiré de l'autre liste par défaut",
+        "codeTakenOffBlocklist": "seulement retiré de la liste de blocage par défaut",
+        "codeAllowlistWouldNotApply": "la liste d’autorisation par défaut ne s’appliquerait à aucun appareil",
         "governedDetail": "{{formatted}} toujours régis par une autre politique logicielle",
         "movedDetail": "{{formatted}} retirés de « {{policy}} »",
+        "allowedDetail": "{{formatted}} approuvés et permis",
+        "takenOffBlocklistDetail": "{{formatted}} retirés de la liste de blocage par défaut, non ajoutés à la liste d’autorisation par défaut",
+        "stillCovered": "Titres approuvés toujours visés par une autre règle de la liste de blocage par défaut : {{formatted}}. Règles : {{rules}}. Ces titres peuvent encore être supprimés.",
+        "stillBlocked": "Titres approuvés toujours bloqués par une autre règle de la liste de blocage par défaut : {{formatted}}. Règles : {{rules}}.",
         "resolveFailed": "Les titres correspondants n'ont pas pu être comptés. Réessayez.",
         "confirmApproveTitle": "Approuver les titres correspondants?",
         "confirmDenyTitle": "Refuser les titres correspondants?",
@@ -2580,7 +2589,9 @@
         "failed": "{{formatted}} en échec",
         "expired": "{{formatted}} expirées",
         "cancelled": "{{formatted}} annulées"
-      }
+      },
+      "waitingForWindow": "{{formatted}} en attente d'une fenêtre de maintenance",
+      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
@@ -2752,13 +2763,16 @@
         "failed": "Échec",
         "expired": "Expirée",
         "cancelled": "Annulée",
-        "skipped": "Ignorée"
+        "skipped": "Ignorée",
+        "waitingForWindow": "En attente d'une fenêtre de maintenance"
       },
       "automatic": {
         "label": "Désinstallation automatique",
         "queued": "Désinstallation automatique en file d'attente",
         "running": "Désinstallation automatique en cours",
-        "failed": "Échec de la désinstallation automatique"
+        "failed": "Échec de la désinstallation automatique",
+        "waiting": "Désinstallation automatique en attente d'une fenêtre de maintenance",
+        "windowEnds": "Fin de la fenêtre : {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Pas de désinstallateur silencieux : supprimez-la manuellement ou avec un script",
@@ -2776,7 +2790,14 @@
       "stopped_one": "Suppression arrêtée : {{count}} désinstallation annulée.",
       "stopped_other": "Suppression arrêtée : {{count}} désinstallations annulées.",
       "stopFailed": "Impossible d'arrêter la suppression",
-      "summaryFailed": "Impossible de lire la progression de la suppression."
+      "summaryFailed": "Impossible de lire la progression de la suppression.",
+      "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
+      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
     }
+  },
+  "policyRecord": {
+    "object": "politique de configuration",
+    "changingState": "L’état de la politique est en cours de modification.",
+    "unsavedKept": "Vos modifications non enregistrées sont conservées."
   }
 }

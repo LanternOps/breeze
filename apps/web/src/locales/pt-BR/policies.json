@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Carregando o status de conformidade...",
       "complianceStatus": "Status de conformidade",
       "perDeviceEvaluationOfThisPolicyS": "Avaliação por dispositivo das regras de conformidade desta política (reavaliada automaticamente).",
+      "coverageNote": "Os números são os últimos resultados das regras atuais da política. Um dispositivo que saiu da política mantém aqui o seu último resultado.",
       "total": "Total",
       "compliant": "Em conformidade",
       "nonCompliant": "Não conforme",
@@ -1148,9 +1149,9 @@
       },
       "softwarePolicyTab": {
         "linkSoftwarePolicy": "Vincular política de software",
-        "selectAnExistingSoftwarePolicyAllowlistBlocklist": "Selecione uma política de software existente (lista de permissões/lista de bloqueios) para associá-la a esta política de configuração.",
+        "selectAnExistingSoftwarePolicyAllowlistBlocklist": "Selecione uma política de software existente (lista de permissões/lista de bloqueio) para associá-la a esta política de configuração.",
         "mode": "Modo:",
-        "executableRulesInThisPolicyAlsoGate": "As regras de executáveis desta política também controlam as solicitações de elevação do UAC nos dispositivos atribuídos — uma correspondência com a lista de permissões aprova automaticamente, e uma correspondência com a lista de bloqueios nega automaticamente, antes da execução de qualquer regra do PAM.",
+        "executableRulesInThisPolicyAlsoGate": "As regras de executáveis desta política também controlam as solicitações de elevação do UAC nos dispositivos atribuídos — uma correspondência com a lista de permissões aprova automaticamente, e uma correspondência com a lista de bloqueio nega automaticamente, antes da execução de qualquer regra do PAM.",
         "rules": "Regras (",
         "and": "...e",
         "more": "mais"
@@ -1704,7 +1705,6 @@
       "deactivateAction": "Desativar",
       "archiveAction": "Arquivar",
       "restoreAction": "Restaurar",
-      "restoreHint": "Restaura a política como Inativa.",
       "deactivateConfirmTitle": "Desativar esta política?",
       "deactivateConfirmMessage": "Ela deixa de aplicar suas configurações aos dispositivos que ela tem como alvo direto. Você pode ativá-la novamente depois.",
       "deactivateImpactDirect": "Ela tem {{devices}} como alvo direto: eles deixam de receber suas configurações.",
@@ -2431,7 +2431,10 @@
       "theWinningConfigPolicy": "a política de configuração que prevalece",
       "nowOverridesPolicies": "\"{{policy}}\" agora prevalece sobre {{names}} nos dispositivos desta organização.",
       "defaultListNotLinked": "\"{{policy}}\" foi salva, mas não foi vinculada à política de configuração padrão desta organização: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" adicionado à lista de permissões",
+      "addedToAllowlist": "\"{{name}}\" aprovado e permitido",
+      "takenOffBlocklist": "\"{{name}}\" removido da lista de bloqueio. Não foi adicionado à lista de permissões porque outra política de software decide nos dispositivos desta organização.",
+      "stillCovered": "Outra regra da lista de bloqueio padrão ainda abrange \"{{name}}\": {{rules}}. Ele ainda pode ser removido.",
+      "stillBlocked": "Outra regra da lista de bloqueio padrão ainda bloqueia \"{{name}}\": {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" adicionado à lista de bloqueio",
       "statusCleared": "Status da política de \"{{name}}\" limpo",
       "clearKeepRemovingTitleOne": "Limpar o status de \"{{name}}\"?",
@@ -2444,8 +2447,14 @@
         "codeNotFound": "não está no inventário desta organização",
         "codeGovernedByOtherPolicy": "ainda regido por outra política de software",
         "codeMovedFromOtherList": "removido da outra lista padrão",
+        "codeTakenOffBlocklist": "apenas removido da lista de bloqueio padrão",
+        "codeAllowlistWouldNotApply": "a lista de permissões padrão não se aplicaria a nenhum dispositivo",
         "governedDetail": "{{formatted}} ainda regidos por outra política de software",
         "movedDetail": "{{formatted}} removidos de \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} aprovados e permitidos",
+        "takenOffBlocklistDetail": "{{formatted}} removidos da lista de bloqueio padrão, sem adição à lista de permissões padrão",
+        "stillCovered": "Títulos aprovados que outra regra da lista de bloqueio padrão ainda abrange: {{formatted}}. Regras: {{rules}}. Esses títulos ainda podem ser removidos.",
+        "stillBlocked": "Títulos aprovados que outra regra da lista de bloqueio padrão ainda bloqueia: {{formatted}}. Regras: {{rules}}.",
         "resolveFailed": "Não foi possível contar os títulos correspondentes. Tente novamente.",
         "confirmApproveTitle": "Aprovar os títulos correspondentes?",
         "confirmDenyTitle": "Negar os títulos correspondentes?",
@@ -2580,7 +2589,9 @@
         "failed": "{{formatted}} falharam",
         "expired": "{{formatted}} expirados",
         "cancelled": "{{formatted}} cancelados"
-      }
+      },
+      "waitingForWindow": "{{formatted}} aguardando uma janela de manutenção",
+      "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",
@@ -2752,13 +2763,16 @@
         "failed": "Falhou",
         "expired": "Expirado",
         "cancelled": "Cancelado",
-        "skipped": "Ignorado"
+        "skipped": "Ignorado",
+        "waitingForWindow": "Aguardando uma janela de manutenção"
       },
       "automatic": {
         "label": "Desinstalação automática",
         "queued": "Desinstalação automática na fila",
         "running": "Desinstalação automática em execução",
-        "failed": "Falha na desinstalação automática"
+        "failed": "Falha na desinstalação automática",
+        "waiting": "Desinstalação automática aguardando uma janela de manutenção",
+        "windowEnds": "A janela termina em {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sem desinstalador silencioso: remova manualmente ou com um script",
@@ -2776,7 +2790,14 @@
       "stopped_one": "Remoção interrompida: {{count}} desinstalação cancelada.",
       "stopped_other": "Remoção interrompida: {{count}} desinstalações canceladas.",
       "stopFailed": "Não foi possível interromper a remoção",
-      "summaryFailed": "Não foi possível ler o progresso da remoção."
+      "summaryFailed": "Não foi possível ler o progresso da remoção.",
+      "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
+      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
     }
+  },
+  "policyRecord": {
+    "object": "política de configuração",
+    "changingState": "O estado da política está sendo alterado.",
+    "unsavedKept": "As alterações não salvas foram mantidas."
   }
 }

@@ -11,8 +11,7 @@ func TestAutoNameWindowsMembership(t *testing.T) {
 	}{
 		{`C:`, `C:\Data\f`, true},
 		{`c:`, `C:\Data\f`, true},
-		{`C:`, `C:Data\f`, true},
-		{`C:.`, `C:\Data\f`, true},
+		{`C:`, `C:Data\f`, false},
 		{`C:\`, `C:\Data\f`, true},
 		{`\\?\C:`, `\\?\C:\Data\f`, true},
 		{`\\?\c:`, `\\?\C:\Data\f`, true},
@@ -20,8 +19,8 @@ func TestAutoNameWindowsMembership(t *testing.T) {
 		{`C:foo`, `C:\foo\f`, false},
 		{`C:\Data`, `C:\Database\f`, false},
 	} {
-		c := &seedCheckpoint{roots: []string{tc.root}, changedRoots: true}
-		c.names = (&BackupManager{config: BackupConfig{Paths: c.roots}}).selectionNames(t.Context())
+		c := &seedCheckpoint{roots: []string{driveRoot(tc.root)}, changedRoots: true}
+		c.names = (&BackupManager{config: BackupConfig{Paths: []string{tc.root}}}).selectionNames(t.Context())
 		if got := !c.excluded(c.names.liveKey(tc.key), ""); got != tc.member {
 			t.Errorf("%s in %s: %t, want %t", tc.key, tc.root, got, tc.member)
 		}

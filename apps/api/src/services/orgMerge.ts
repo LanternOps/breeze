@@ -89,6 +89,7 @@ import { lockPortalEntraOrgMappings } from './portalEntraTenantProof';
 import * as self from './orgMerge';
 import { lockEnrollmentCredentialsForOrgIds } from './enrollmentCredentialExpiry';
 import { invalidateStatusGroupPresence } from './statusGroupPresence';
+import { lockFlowSlugsForPartner } from './flows/slugLock';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -879,6 +880,20 @@ export async function lockMergePartnerGroupRows(partnerId: string): Promise<void
 }
 
 /**
+ * Step 1b of the Phase B lock order: the loser's Jobs, then its flows, the
+ * order a conversion, switch and revert lock them in. The walk moves both
+ * later. Jobs FOR NO KEY UPDATE, the strength of that move and of a
+ * conversion's lock, which lets a flow admission's KEY SHARE through; flows FOR
+ * UPDATE, as the walk's flows executor takes them.
+ */
+export async function lockMergeJobAndFlowRows(loserOrgId: string): Promise<void> {
+  await dbModule.db.execute(sql`
+    SELECT id FROM automations WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR NO KEY UPDATE`);
+  await dbModule.db.execute(sql`
+    SELECT id FROM flows WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR UPDATE`);
+}
+
+/**
  * Re-read both orgs inside the merge transaction, `FOR NO KEY UPDATE`, and re-assert
  * the pair is still mergeable (I2). Must run after the advisory locks and
  * before any row write.
@@ -1443,6 +1458,19 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    under the export locks, which come after. The cost is that a
         //    delete (or owner change) of any of the partner's groups queues
         //    behind the merge.
+        // 1b. The loser's Job rows, then its flow rows (lockMergeJobAndFlowRows,
+        //    #12444). A Job edit, and a flow enable, disable, pause or draft
+        //    save, locks its row and then, through the export triggers, the
+        //    export locks; a conversion locks the Job, takes the export locks
+        //    with its draft, and a switch locks Job then flow. The walk needs
+        //    those rows after step 2.
+        // 1c. The partner's flow slug lock (lockFlowSlugsForPartner), after the
+        //    flow rows as in enable and switch. A draft create or conversion in
+        //    ANY of the partner's orgs, the survivor included, takes it, inserts
+        //    its slug and only then takes the export locks. Under step 2 the
+        //    merge could not see that slug and would wait for it in the walk.
+        //    With this lock no such slug is in flight, and none is added before
+        //    the merge ends.
         // 2. Both orgs' exclusive partner-export locks, UUID-ascending:
         //    breeze_partner_export_lock_orgs_exclusive raises P0001 on
         //    out-of-order acquisition (migrations/2026-07-22-partner-export-lock-
@@ -1484,6 +1512,8 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         await dbModule.db.execute(sql`SELECT set_config('breeze.org_merge', 'on', true)`);
         await lockPortalEntraOrgMappings([loser.id, survivor.id]);
         await self.lockMergePartnerGroupRows(input.partnerId);
+        await self.lockMergeJobAndFlowRows(loser.id);
+        await lockFlowSlugsForPartner(input.partnerId);
         const locked = [loser.id, survivor.id].sort();
         await dbModule.db.execute(
           sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${sql.join(

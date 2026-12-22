@@ -108,9 +108,6 @@ func (c *seedCheckpoint) protectPath(name string, skipped bool) error {
 	}
 	// Descendants form one contiguous interval only AFTER the separator.
 	prefix := strings.TrimSuffix(name, string(os.PathSeparator)) + string(os.PathSeparator)
-	if drive, ok := c.names.bareDrive(name); ok {
-		prefix = drive // both rooted names and those relative to its current folder
-	}
 	return r.folded.Add(append(spoolKey(prefix), descendants))
 }
 
@@ -197,7 +194,9 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 // pre-seeding carry under an unknown subtree may predate those labels.
 func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
 	key := c.names.entryKey(f)
-	for i, root := range c.roots {
+	// By the configured strings, so that the entries keep the order they have
+	// always had. `C:` matches nothing here, which leaves them by live name.
+	for i, root := range c.selection {
 		label := fmt.Sprintf("path_%d", i)
 		if f.SeedRoot != "" && f.SeedRoot != label {
 			continue

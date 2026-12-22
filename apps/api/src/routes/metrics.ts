@@ -1632,7 +1632,7 @@ function emptyDashboardMetrics() {
       uptime: 0,
       remoteSessions: 0,
       sessions: 0,
-      devices: { total: 0, online: 0, offline: 0, pending: 0 },
+      devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
       business_metrics: {
         devices_total: 0,
         devices_active: 0,
@@ -1695,12 +1695,15 @@ metricsRoutes.get('/', authMiddleware, requireScope('organization', 'partner', '
     let online = 0;
     let offline = 0;
     let pending = 0;
+    // Per status: `offline` here also counts devices in maintenance.
+    const byStatus: Record<string, number> = {};
     for (const row of statusCounts) {
       const n = Number(row.count);
       total += n;
       if (row.status === 'online') online = n;
       if (row.status === 'offline' || row.status === 'maintenance') offline += n;
       if (row.status === 'pending') pending = n;
+      byStatus[row.status] = n;
     }
 
     // Exclude pending (admin pre-created, not yet enrolled) from uptime denominator
@@ -1739,7 +1742,7 @@ metricsRoutes.get('/', authMiddleware, requireScope('organization', 'partner', '
         uptime,
         remoteSessions: activeSessions,
         sessions: totalSessions,
-        devices: { total, online, offline, pending },
+        devices: { total, online, offline, pending, byStatus },
         business_metrics: {
           devices_total: total,
           devices_active: online,
@@ -1771,6 +1774,11 @@ function trendBucketToIso(bucket: unknown): string {
     throw new Error(`trendBucketToIso: unparseable bucket ${JSON.stringify(text)}`);
   }
   return parsed.toISOString();
+}
+
+/** A daily average as a whole percentage; null when nothing was measured that day. */
+function trendAverage(value: string | number | null | undefined): number | null {
+  return value === null || value === undefined ? null : Math.round(Number(value));
 }
 
 metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partner', 'system'), requireMetricsRead, async (c) => {
@@ -1813,14 +1821,15 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
     const rollupRows = await dailyRollupAverages(scope, window, ['cpu_percent', 'ram_percent']);
 
     if (rollupRows.length > 0) {
-      const byBucket = new Map<string, { timestamp: string; cpu: number; memory: number }>();
+      // A day can hold one of the two only: the other is null, never 0.
+      const byBucket = new Map<string, { timestamp: string; cpu: number | null; memory: number | null }>();
       for (const row of rollupRows) {
         const timestamp = row.bucket instanceof Date ? row.bucket.toISOString() : String(row.bucket);
-        const bucket = byBucket.get(timestamp) ?? { timestamp, cpu: 0, memory: 0 };
+        const bucket = byBucket.get(timestamp) ?? { timestamp, cpu: null, memory: null };
         if (row.metricName === 'cpu_percent') {
-          bucket.cpu = Math.round(Number(row.value ?? 0));
+          bucket.cpu = trendAverage(row.value);
         } else if (row.metricName === 'ram_percent') {
-          bucket.memory = Math.round(Number(row.value ?? 0));
+          bucket.memory = trendAverage(row.value);
         }
         byBucket.set(timestamp, bucket);
       }
@@ -1833,8 +1842,8 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
       return c.json(
         rows.map((r) => ({
           timestamp: trendBucketToIso(r.bucket),
-          cpu: Math.round(Number(r.cpu ?? 0)),
-          memory: Math.round(Number(r.memory ?? 0))
+          cpu: trendAverage(r.cpu),
+          memory: trendAverage(r.memory)
         }))
       );
     }

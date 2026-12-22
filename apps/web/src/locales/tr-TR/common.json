@@ -312,14 +312,15 @@
     "refresh": "Kontrol panelini yenile",
     "stats": {
       "totalDevices": "Toplam Cihaz Sayısı",
-      "warnings": "Uyarılar",
       "critical": "Kritik",
       "openTickets": "Açık biletler",
       "unassignedCount": "{{count}} atanmamış",
       "unassignedCount_one": "{{count}} atanmamış",
       "unassignedCount_other": "{{count}} atanmamış",
       "patchCompliance": "Yama uyumluluğu",
-      "loadFailed": "Yüklenemedi"
+      "loadFailed": "Yüklenemedi",
+      "high": "Yüksek",
+      "medium": "Orta"
     },
     "emptyDevices": {
       "title": "Henüz kayıtlı cihaz yok",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Henüz veri gönderen cihaz yok",
       "noDevicesHint": "Bir cihaz kaydedildiğinde uyarılar burada görünecek.",
       "noActiveAlerts": "Etkin uyarı yok",
-      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor."
+      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor.",
+      "shownOfTotal": "{{shown}} / {{total}}"
     },
     "customizer": {
       "title": "Kontrol Paneli Özelleştirici",
@@ -1012,7 +1014,10 @@
         },
         "noResults": "Eşleşen katalog öğesi yok.",
         "placeholder": "Kataloğu ada veya SKU'ya göre arayın",
-        "noPriceInCurrency": "{{currency}} fiyatı yok"
+        "noPriceInCurrency": "{{currency}} fiyatı yok",
+        "searching": "Katalog aranıyor…",
+        "searchFailed": "Katalogda arama yapılamadı.",
+        "more": "İlk {{count}} eşleşme gösteriliyor; daraltmak için yazmaya devam edin."
       },
       "PolishButton": {
         "actions": {
@@ -1393,7 +1398,8 @@
           "saveConnection": "Bağlantı kaydedilemedi",
           "startSync": "Senkronizasyon başlatılamadı",
           "testFailed": "Test başarısız oldu",
-          "updateStatus": "Bağlantı durumu güncellenemedi"
+          "updateStatus": "Bağlantı durumu güncellenemedi",
+          "loadDetails": "{{name}} ayrıntıları yüklenemedi, bu nedenle düzenlenemiyor"
         },
         "loading": "PSA bağlantıları yükleniyor...",
         "modal": {
@@ -2590,7 +2596,20 @@
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
         "pageCount": "Sayfa {{page}} / {{totalPages}}",
         "currentPage": "Sayfa {{page}}",
-        "previous": "Önceki"
+        "previous": "Önceki",
+        "timeRange": "Zaman aralığı",
+        "endIsNow": "Siz bir bitiş belirleyene kadar şimdi",
+        "ranges": {
+          "lastHour": "Son 1 saat",
+          "last24Hours": "Son 24 saat",
+          "last7Days": "Son 7 gün",
+          "last30Days": "Son 30 gün",
+          "custom": "Özel"
+        },
+        "resultsCountEstimate": "Yaklaşık {{total}} kayıttan {{shown}} gösteriliyor (tahmini)",
+        "pageCountEstimate": "Sayfa {{page}} / yaklaşık {{totalPages}}",
+        "exportShown_one": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)",
+        "exportShown_other": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)"
       }
     },
     "oauth": {
@@ -3231,5 +3250,50 @@
       "unknown": "Bilinmiyor",
       "none": "Yok"
     }
+  },
+  "filterBar": {
+    "addFilter": "Filtre ekle",
+    "advanced": "Gelişmiş",
+    "clear": "Filtreleri temizle",
+    "filters": "Filtreler",
+    "filtersActive_one": "Filtreler ({{formatted}} etkin)",
+    "filtersActive_other": "Filtreler ({{formatted}} etkin)",
+    "quickFilters": "Hızlı filtreler",
+    "scrollLeft": "Filtreleri sola kaydır",
+    "scrollRight": "Filtreleri sağa kaydır",
+    "remove": "Filtreyi kaldır: {{filter}}",
+    "operator": "{{field}} karşılaştırma biçimi",
+    "or": "veya",
+    "values_one": "{{formatted}} değer",
+    "values_other": "{{formatted}} değer",
+    "nested_one": "{{formatted}} koşullu grup",
+    "nested_other": "{{formatted}} koşullu grup",
+    "openInAdvanced": "Gelişmiş bölümünde aç",
+    "notApplied": "{{field}}: henüz değer yok",
+    "unknownField": "Bilinmeyen alan: {{field}}",
+    "refused": "Burada kullanılamaz:",
+    "announce": {
+      "added": "Filtre eklendi: {{filter}}",
+      "removed": "Filtre kaldırıldı",
+      "cleared": "Filtreler temizlendi"
+    },
+    "unreadable": {
+      "title": "Bu bağlantının filtresi burada uygulanamıyor",
+      "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
+      "chip": "Filtre okunamıyor"
+    }
+  },
+  "recordPage": {
+    "moreActions": "Diğer işlemler",
+    "tabsLabel": "Bu kaydın bölümleri",
+    "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
+    "confirm": {
+      "message": "{{name}}: Bu işlem geri alınamaz.",
+      "gone": "{{action}} artık {{name}} için kullanılamıyor.",
+      "blocked": "{{action}} çalıştırılmadı: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

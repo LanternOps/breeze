@@ -11,6 +11,7 @@ import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
 import WorkTypesCard, { type WorkTypesCardHandle } from '../settings/WorkTypesCard';
 import type { WorkTypeOption } from '../shared/WorkTypeSelect';
+import ArchiveBillingProfileDialog from './ArchiveBillingProfileDialog';
 import AiUsagePricingFields from './AiUsagePricingFields';
 import { aiUsageRequestFields, normalizeAiUsage, validateAiUsage, type AiModelChoice, type AiRateDraft } from './aiUsagePricing';
 import { useAiUsageSummary } from './useAiUsageSummary';
@@ -47,6 +48,7 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
   const [draft, setDraft] = useState<Profile | null>(null);
   const [original, setOriginal] = useState<Profile | null>(null);
   const [cloneId, setCloneId] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState<Profile | null>(null);
   const workTypeManager = useRef<WorkTypesCardHandle>(null);
   const activeTypes = workTypes.filter(type => type.isActive);
   const aiSummary = useAiUsageSummary();
@@ -184,11 +186,13 @@ export default function BillingRatesTab({ currencyCode = 'USD' }: { currencyCode
         {canWrite && <td className="p-3"><details><summary className="cursor-pointer rounded px-2 py-2 focus-visible:ring-2 focus-visible:ring-ring" data-testid={`billing-profile-menu-${p.id}`}>{t('rates.actions')}</summary><div className="flex min-w-40 flex-col gap-2 py-2">
           <button className={buttonClass} data-testid={`billing-profile-clone-${p.id}`} disabled={busy} onClick={() => edit(p, true)}>{t('rates.clone')}</button>
           <button className={buttonClass} data-testid={`billing-profile-default-${p.id}`} disabled={busy || p.isDefault} onClick={() => void rowAction(p, false)}>{t('rates.setDefault')}</button>
-          <button className={buttonClass} data-testid={`billing-profile-archive-${p.id}`} disabled={busy || p.isDefault} onClick={() => void rowAction(p, true)}>{t('rates.archive')}</button>
+          <button className={buttonClass} data-testid={`billing-profile-archive-${p.id}`} disabled={busy || p.isDefault} onClick={() => setArchiving(p)}>{t('rates.archive')}</button>
           <p className="text-xs text-muted-foreground">{t('rates.usageUnavailable')}</p>
         </div></details></td>}
       </tr>)}</tbody></table>
     </div>}
+    {archiving && <ArchiveBillingProfileDialog profile={archiving} onClose={() => setArchiving(null)}
+      onConfirm={() => { setArchiving(null); void rowAction(archiving, true); }} />}
     <WorkTypesCard ref={workTypeManager} onLoad={acceptWorkTypes} readOnly={!canWrite} />
     <Drawer open={draft !== null} onClose={() => setDraft(null)} title={cloneId ? t('rates.clone') : draft?.id ? t('rates.edit') : t('rates.create')} closeDisabled={busy} dataTestId="billing-profile-drawer" width="max-w-xl">
       {draft && <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>

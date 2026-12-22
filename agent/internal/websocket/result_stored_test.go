@@ -258,7 +258,8 @@ func TestInvalidMessageRejectsTheStoredResult(t *testing.T) {
 }
 
 // The server's schema has no "duplicate" status. Its rejection names only the
-// command id, so it would be taken for a rejection of the real result.
+// command id, so it would be taken for a rejection of the real result. Nor does
+// it hand anything off: the other delivery may not have stored its result yet.
 func TestDuplicateMarkerIsNotSent(t *testing.T) {
 	c := newTestClient("http://localhost", func(Command) CommandResult { return CommandResult{Status: "duplicate"} })
 	handed := 0
@@ -268,8 +269,8 @@ func TestDuplicateMarkerIsNotSent(t *testing.T) {
 	if n := len(c.resultChan); n != 0 || c.resends.tracked("cmd-1") {
 		t.Fatalf("%d frames queued for a duplicate marker, want 0", n)
 	}
-	if handed != 1 {
-		t.Fatalf("handed off %d times, want 1", handed)
+	if handed != 0 {
+		t.Fatalf("handed off %d times, want 0", handed)
 	}
 }
 

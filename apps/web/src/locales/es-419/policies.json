@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Cargando estado de cumplimiento...",
       "complianceStatus": "Estado de cumplimiento",
       "perDeviceEvaluationOfThisPolicyS": "Evaluación por dispositivo de las reglas de cumplimiento de esta política (reevaluada automáticamente).",
+      "coverageNote": "Los números son los últimos resultados de las reglas actuales de la política. Un dispositivo que ya no está en la política conserva aquí su último resultado.",
       "total": "Total",
       "compliant": "Conforme",
       "nonCompliant": "No conforme",
@@ -1704,7 +1705,6 @@
       "deactivateAction": "Desactivar",
       "archiveAction": "Archivar",
       "restoreAction": "Restaurar",
-      "restoreHint": "Restaura la política como Inactiva.",
       "deactivateConfirmTitle": "¿Desactivar esta política?",
       "deactivateConfirmMessage": "Deja de aplicar su configuración a los dispositivos a los que se dirige directamente. Puede activarla de nuevo más adelante.",
       "deactivateImpactDirect": "Se dirige directamente a {{devices}}: dejan de recibir su configuración.",
@@ -2431,7 +2431,10 @@
       "theWinningConfigPolicy": "la política de configuración que prevalece",
       "nowOverridesPolicies": "\"{{policy}}\" ahora prevalece sobre {{names}} en los dispositivos de esta organización.",
       "defaultListNotLinked": "\"{{policy}}\" se guardó, pero no se vinculó a la política de configuración predeterminada de esta organización: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" se agregó a la lista de permitidos",
+      "addedToAllowlist": "\"{{name}}\" aprobado y permitido",
+      "takenOffBlocklist": "\"{{name}}\" se quitó de la lista de bloqueados. No se agregó a la lista de permitidos porque otra política de software decide en los dispositivos de esta organización.",
+      "stillCovered": "Otra regla de la lista de bloqueados predeterminada todavía incluye \"{{name}}\": {{rules}}. Aún se puede eliminar.",
+      "stillBlocked": "Otra regla de la lista de bloqueados predeterminada todavía bloquea \"{{name}}\": {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" se agregó a la lista de bloqueados",
       "statusCleared": "Se borró el estado de política de \"{{name}}\"",
       "clearKeepRemovingTitleOne": "¿Borrar el estado de \"{{name}}\"?",
@@ -2444,8 +2447,14 @@
         "codeNotFound": "no está en el inventario de esta organización",
         "codeGovernedByOtherPolicy": "sigue regido por otra política de software",
         "codeMovedFromOtherList": "quitado de la otra lista predeterminada",
+        "codeTakenOffBlocklist": "solo quitado de la lista de bloqueados predeterminada",
+        "codeAllowlistWouldNotApply": "la lista de permitidos predeterminada no se aplicaría a ningún dispositivo",
         "governedDetail": "{{formatted}} siguen regidos por otra política de software",
         "movedDetail": "{{formatted}} quitados de \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} aprobados y permitidos",
+        "takenOffBlocklistDetail": "{{formatted}} quitados de la lista de bloqueados predeterminada, sin agregarse a la lista de permitidos predeterminada",
+        "stillCovered": "Títulos aprobados que otra regla de la lista de bloqueados predeterminada todavía incluye: {{formatted}}. Reglas: {{rules}}. Estos títulos aún se pueden eliminar.",
+        "stillBlocked": "Títulos aprobados que otra regla de la lista de bloqueados predeterminada todavía bloquea: {{formatted}}. Reglas: {{rules}}.",
         "resolveFailed": "No se pudieron contar los títulos coincidentes. Inténtalo de nuevo.",
         "confirmApproveTitle": "¿Aprobar los títulos coincidentes?",
         "confirmDenyTitle": "¿Denegar los títulos coincidentes?",
@@ -2580,7 +2589,9 @@
         "failed": "{{formatted}} fallaron",
         "expired": "{{formatted}} vencidas",
         "cancelled": "{{formatted}} canceladas"
-      }
+      },
+      "waitingForWindow": "{{formatted}} esperando una ventana de mantenimiento",
+      "waitingForWindowUntil": "{{formatted}} esperando una ventana de mantenimiento (termina: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insertar una variable de tiempo de implementación",
@@ -2752,13 +2763,16 @@
         "failed": "Falló",
         "expired": "Venció",
         "cancelled": "Cancelada",
-        "skipped": "Omitida"
+        "skipped": "Omitida",
+        "waitingForWindow": "Esperando una ventana de mantenimiento"
       },
       "automatic": {
         "label": "Desinstalación automática",
         "queued": "Desinstalación automática en cola",
         "running": "Desinstalación automática en ejecución",
-        "failed": "Falló la desinstalación automática"
+        "failed": "Falló la desinstalación automática",
+        "waiting": "Desinstalación automática esperando una ventana de mantenimiento",
+        "windowEnds": "La ventana termina: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sin desinstalador silencioso: quítela manualmente o con un script",
@@ -2776,7 +2790,14 @@
       "stopped_one": "Eliminación detenida: {{count}} desinstalación cancelada.",
       "stopped_other": "Eliminación detenida: {{count}} desinstalaciones canceladas.",
       "stopFailed": "No se pudo detener la eliminación",
-      "summaryFailed": "No se pudo leer el progreso de la eliminación."
+      "summaryFailed": "No se pudo leer el progreso de la eliminación.",
+      "replacesWaiting_one": "En {{count}} dispositivo, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
+      "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera."
     }
+  },
+  "policyRecord": {
+    "object": "política de configuración",
+    "changingState": "Se está cambiando el estado de la política.",
+    "unsavedKept": "Se conservan sus cambios sin guardar."
   }
 }

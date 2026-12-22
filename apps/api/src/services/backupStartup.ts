@@ -82,7 +82,8 @@ export async function reconcileBackupStartup(
     status: 'failed', completedAt: now, updatedAt: now,
     seedResult: sql`coalesce(${clearBackupWriterPhase()}, '{}'::jsonb)
       || jsonb_build_object('agentRestarted', true)`,
-    errorLog: sql`concat_ws(chr(10), ${backupJobs.errorLog}, ${message}::text || case when ${backupJobs.seedOrdinal} is null
+    errorLog: sql`concat_ws(chr(10), ${backupJobs.errorLog}, ${message}::text || case
+      when ${backupJobs.seedOrdinal} is null or ${backupJobs.seedSeriesId} is null
       then ' Run the backup again or wait for the next scheduled run.'
       else ' The next eligible run resumes from the last available checkpoint.' end)`,
   }).where(and(current, eq(backupJobs.deviceId, deviceId), inArray(backupJobs.status, ['pending', 'running']),

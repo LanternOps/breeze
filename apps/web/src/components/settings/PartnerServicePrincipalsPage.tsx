@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import {
   PARTNER_SERVICE_PRINCIPAL_READ_SCOPES,
   PARTNER_SERVICE_PRINCIPAL_SCOPES,
@@ -92,7 +93,7 @@ function changedFields(draft: PrincipalDraft, original: PrincipalDraft) {
 // Mirrors the expiry / source-CIDR half of the API's patchWidensPrincipal:
 // pushing out or clearing an existing expiry, or clearing or adding to an
 // existing CIDR list, is owner-only. (Scope additions are blocked at the
-// checkbox; the page has no re-enable control.)
+// checkbox, re-enabling at its button.)
 function editLoosensRestrictions(draft: PrincipalDraft, original: PrincipalDraft): boolean {
   if (original.expiresAt && draft.expiresAt !== original.expiresAt) {
     if (!draft.expiresAt || new Date(draft.expiresAt).getTime() > new Date(original.expiresAt).getTime()) return true;
@@ -116,6 +117,11 @@ export default function PartnerServicePrincipalsPage() {
   const [keyName, setKeyName] = useState('');
   const [issuing, setIssuing] = useState(false);
   const [rotatingKeyId, setRotatingKeyId] = useState<string | null>(null);
+  const [question, setQuestion] = useState<
+    | { action: 'disable'; principal: Principal }
+    | { action: 'rotate' | 'revoke'; principal: Principal; key: PrincipalKey }
+    | null
+  >(null);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copyKey = async () => {
@@ -203,19 +209,20 @@ export default function PartnerServicePrincipalsPage() {
     }
   };
 
-  const disablePrincipal = async (principal: Principal) => {
+  const setPrincipalStatus = async (principal: Principal, status: 'active' | 'disabled') => {
+    const failed = status === 'active' ? t('partnerServicePrincipals.enableFailed') : t('partnerServicePrincipals.disableFailed');
     try {
       await runAction({
         request: () => fetchWithAuth(`/partner-service-principals/${principal.id}`, {
-          method: 'PATCH', body: JSON.stringify({ status: 'disabled' }),
+          method: 'PATCH', body: JSON.stringify({ status }),
         }),
-        errorFallback: t('partnerServicePrincipals.disableFailed'),
-        successMessage: t('partnerServicePrincipals.disabled'),
+        errorFallback: failed,
+        successMessage: status === 'active' ? t('partnerServicePrincipals.enabled') : t('partnerServicePrincipals.disabled'),
         onUnauthorized: UNAUTHORIZED,
       });
       await load();
     } catch (error) {
-      handleActionError(error, t('partnerServicePrincipals.disableFailed'));
+      handleActionError(error, failed);
     }
   };
 
@@ -278,6 +285,29 @@ export default function PartnerServicePrincipalsPage() {
     }
   };
 
+  const answerQuestion = () => {
+    if (!question) return;
+    setQuestion(null);
+    if (question.action === 'disable') void setPrincipalStatus(question.principal, 'disabled');
+    else if (question.action === 'rotate') void rotateKey(question.principal, question.key);
+    else void revokeKey(question.principal, question.key);
+  };
+
+  const questionMessage = () => {
+    if (!question) return '';
+    if (question.action !== 'disable') {
+      const names = { name: question.key.name, principal: question.principal.name };
+      return question.action === 'rotate'
+        ? t('partnerServicePrincipals.rotateConfirm', names)
+        : t('partnerServicePrincipals.revokeConfirm', names);
+    }
+    const name = question.principal.name;
+    const keys = question.principal.keys.filter((key) => key.status === 'active').map((key) => key.name).join(', ');
+    return keys
+      ? t('partnerServicePrincipals.disableConfirm', { name, keys })
+      : t('partnerServicePrincipals.disableConfirmNoKeys', { name });
+  };
+
   const editingNonOwner = editing && editing !== 'new' && !isOwner(editing) ? editing : null;
   const nonOwnerLoosens = editingNonOwner !== null && editLoosensRestrictions(draft, originalDraft);
 
@@ -308,12 +338,13 @@ export default function PartnerServicePrincipalsPage() {
         </div>
         <div className="flex gap-2">
           <button className="rounded border px-3 py-1.5 text-sm" onClick={() => openEdit(principal)}>{t('partnerServicePrincipals.edit')}</button>
-          {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => void disablePrincipal(principal)}>{t('partnerServicePrincipals.disable')}</button>}
+          {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => setQuestion({ action: 'disable', principal })}>{t('partnerServicePrincipals.disable')}</button>}
+          {principal.status === 'disabled' && <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyEnableTooltip', { owner: ownerName(principal) })}><button data-testid={`enable-principal-${principal.id}`} disabled={!isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void setPrincipalStatus(principal, 'active')}>{t('partnerServicePrincipals.enable')}</button></span>}
           <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) })}><button data-testid={`issue-key-${principal.id}`} disabled={principal.status !== 'active' || !isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => { setIssueTarget(principal); setKeyName(''); }}>{t('partnerServicePrincipals.issueKey')}</button></span>
         </div>
       </div>
       <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="py-2">{t('partnerServicePrincipals.keyName')}</th><th>{t('partnerServicePrincipals.prefix')}</th><th>{t('partnerServicePrincipals.status')}</th><th className="text-right">{t('partnerServicePrincipals.actions')}</th></tr></thead><tbody>
-        {principal.keys.map((key) => <tr key={key.id} className="border-b last:border-0"><td className="py-2">{key.name}</td><td className="font-mono">{key.keyPrefix}…</td><td>{key.status}</td><td className="space-x-2 text-right">{key.status === 'active' && <><span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) })}><button data-testid={`rotate-key-${key.id}`} disabled={!isOwner(principal) || rotatingKeyId === key.id} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => void rotateKey(principal, key)}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => void revokeKey(principal, key)}>{t('partnerServicePrincipals.revoke')}</button></>}</td></tr>)}
+        {principal.keys.map((key) => <tr key={key.id} className="border-b last:border-0"><td className="py-2">{key.name}</td><td className="font-mono">{key.keyPrefix}…</td><td>{key.status}</td><td className="space-x-2 text-right">{key.status === 'active' && <><span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) })}><button data-testid={`rotate-key-${key.id}`} disabled={!isOwner(principal) || rotatingKeyId === key.id} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></>}</td></tr>)}
       </tbody></table></div>
     </section>)}
 
@@ -339,5 +370,24 @@ export default function PartnerServicePrincipalsPage() {
 
     {issueTarget && <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4"><div className="w-full max-w-md space-y-4 rounded-lg border bg-card p-6 shadow-lg"><h2 className="font-semibold">{t('partnerServicePrincipals.issueKey')}</h2><label className="block text-sm">{t('partnerServicePrincipals.keyName')}<input aria-label={t('partnerServicePrincipals.keyName')} className="mt-1 w-full rounded border bg-background p-2" value={keyName} onChange={(event) => setKeyName(event.target.value)} /></label><div className="flex justify-end gap-2"><button className="rounded border px-3 py-2" onClick={() => { setIssueTarget(null); setKeyName(''); }}>{t('partnerServicePrincipals.cancel')}</button><button data-testid="confirm-issue-key" disabled={issuing} className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" onClick={() => void issueKey()}>{t('partnerServicePrincipals.issue')}</button></div></div></div>}
 
+    <ConfirmDialog
+      open={question !== null}
+      onClose={() => setQuestion(null)}
+      onConfirm={answerQuestion}
+      title={question?.action === 'disable'
+        ? t('partnerServicePrincipals.disableTitle')
+        : question?.action === 'rotate'
+          ? t('partnerServicePrincipals.rotateTitle')
+          : t('partnerServicePrincipals.revokeTitle')}
+      message={questionMessage()}
+      confirmLabel={question?.action === 'disable'
+        ? t('partnerServicePrincipals.disable')
+        : question?.action === 'rotate'
+          ? t('partnerServicePrincipals.rotate')
+          : t('partnerServicePrincipals.revoke')}
+      variant={question?.action === 'revoke' ? 'destructive' : 'warning'}
+      confirmTestId="confirm-principal-action"
+      dialogTestId="principal-action-dialog"
+    />
   </div>{keyReveal}</>;
 }

@@ -329,6 +329,45 @@ describe('createWebRTCSession — trickle ICE', () => {
 });
 
 
+describe('createWebRTCSession — video track hook (#12358)', () => {
+  it('reports every video track with its peer: the first one before the session resolves, and a later one', async () => {
+    const control = { label: 'control', close() {} };
+    let pc!: { ontrack: (e: unknown) => void };
+    const track = (kind: string) => pc.ontrack({ track: { kind }, streams: [{}], receiver: {} });
+    vi.stubGlobal('RTCSessionDescription', class {});
+    vi.stubGlobal('RTCPeerConnection', class {
+      iceGatheringState = 'complete';
+      connectionState = 'connecting';
+      localDescription = { type: 'offer', sdp: 'v=0 offer' };
+      ontrack: (e: unknown) => void = () => {};
+      constructor() { pc = this; }
+      addTransceiver() {}
+      createDataChannel(label: string) { return label === 'control' ? control : { close() {} }; }
+      async createOffer() { return { type: 'offer', sdp: 'v=0 offer' }; }
+      async setLocalDescription() {}
+      async setRemoteDescription() { track('video'); }
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const body = { iceServers: [], webrtcAnswer: 'v=0 answer', agentIceCandidates: [{ seq: 0, complete: true }] };
+      return { ok: true, status: 200, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) };
+    }));
+
+    const onVideoTrack = vi.fn();
+    const video = document.createElement('video');
+    const auth = { sessionId: 's', apiUrl: 'https://api.example.com', accessToken: 't' };
+    const session = await createWebRTCSession(auth, video, undefined, undefined, { onVideoTrack });
+    expect(onVideoTrack.mock.calls).toEqual([[{ pc: session.pc, controlChannel: session.controlChannel }]]);
+    track('audio');
+    expect(onVideoTrack).toHaveBeenCalledTimes(1);
+    track('video');
+    expect(onVideoTrack).toHaveBeenCalledTimes(2);
+    session.close();
+  });
+});
+
 describe('createWebRTCSession — isolated device relay policy', () => {
   const params: AuthenticatedConnectionParams = {
     sessionId: 'isolated-session',

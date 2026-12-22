@@ -198,6 +198,8 @@ export interface WebRTCSessionHooks {
    * this start is waiting on the end user's consent dialog (#6818).
    */
   onAwaitingUserApproval?: () => void;
+  /** Every video track, after it was put on the video element (#12358). */
+  onVideoTrack?: (peer: { pc: RTCPeerConnection; controlChannel: RTCDataChannel }) => void;
 }
 export const ANSWER_POLL_MAX_INTERVAL_MS = 500;
 const ANSWER_POLL_BACKOFF_FACTOR = 1.5;
@@ -389,6 +391,7 @@ export async function createWebRTCSession(
         if (receiver && 'jitterBufferTarget' in receiver) {
           (receiver as any).jitterBufferTarget = 0;
         }
+        hooks.onVideoTrack?.({ pc, controlChannel });
       }
     };
 

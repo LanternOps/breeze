@@ -67,10 +67,12 @@ type CalendarEnvelope<T> = { data?: T };
 type OrgTicketSettingsEditorProps = {
   orgId: string;
   onDirty: () => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   onSave: () => void;
 };
 
-export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgTicketSettingsEditorProps) {
+export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSave }: OrgTicketSettingsEditorProps) {
   const { t } = useTranslation('settings');
   const [settings, setSettings] = useState<OrgTicketSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -136,7 +138,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
 
   useEffect(() => { void load(); }, [load]);
 
-  const loadApproval = useCallback(async () => {
+  // `sent`: a re-read after a save of those values; a field edited since stays.
+  const loadApproval = useCallback(async (sent?: ApprovalDraft) => {
     setApprovalLoadFailed(false);
     try {
       const res = await fetchWithAuth(`/orgs/${orgId}/ticketing/approval-settings`);
@@ -145,7 +148,9 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
       const parsed = parseApproval(body.data);
       if (!parsed) throw new Error('approval settings response malformed');
       setApprovalBase(parsed.draft);
-      setApproval(parsed.draft);
+      setApproval(current => (sent
+        ? (Object.fromEntries(APPROVAL_FIELDS.map(f => [f, current[f] === sent[f] ? parsed.draft[f] : current[f]])) as ApprovalDraft)
+        : parsed.draft));
       setApprovalResolved(parsed.resolved);
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] approval settings load failed', err);
@@ -156,7 +161,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
 
   useEffect(() => { void loadApproval(); }, [loadApproval]);
 
-  const loadCalendars = useCallback(async () => {
+  const loadCalendars = useCallback(async (sent?: string) => {
     setCalendarLoadFailed(false);
     try {
       const [listRes, resolvedRes] = await Promise.all([
@@ -170,7 +175,8 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
       setCalendarOptions((list.data ?? []).filter((c) => !c.archivedAt));
       setCalendarResolved(resolved.data);
       setCalendarBase(resolved.data.overrideCalendarId ?? '');
-      setCalendarDraft(resolved.data.overrideCalendarId ?? '');
+      const stored = resolved.data.overrideCalendarId ?? '';
+      setCalendarDraft(current => (sent === undefined || current === sent ? stored : current));
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] business calendar load failed', err);
       setCalendarResolved(null);
@@ -202,6 +208,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
     }
     setApprovalError(null);
     setSaving(true);
+    onSaving?.();
     try {
       // Build slaOverrides from all non-blank cells (blank means absent = cleared)
       const slaOverrides: Partial<Record<TicketPriority, SlaOverride>> = {};
@@ -253,7 +260,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
           onUnauthorized: () => void navigateTo('/login', { replace: true })
         });
         // Re-fetch so a cleared field shows the inherited value and its source.
-        await loadApproval();
+        await loadApproval(approval);
       }
       if (hasCalendarPatch) {
         // null = inherit the partner default.
@@ -266,7 +273,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
           successMessage: t('orgTicketSettingsEditor.toasts.saved'),
           onUnauthorized: () => void navigateTo('/login', { replace: true })
         });
-        await loadCalendars();
+        await loadCalendars(calendarDraft);
       }
       onSave();
     } catch (err) {
@@ -275,7 +282,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSave }: OrgT
     } finally {
       setSaving(false);
     }
-  }, [settings, saving, slaRows, orgId, onSave, t, approval, approvalBase, approvalResolved, loadApproval, calendarResolved, calendarDraft, calendarBase, loadCalendars]);
+  }, [settings, saving, slaRows, orgId, onSaving, onSave, t, approval, approvalBase, approvalResolved, loadApproval, calendarResolved, calendarDraft, calendarBase, loadCalendars]);
 
   // The inherited (partner-default) SLA number for a given priority+field, or
   // null when the partner has no value configured — feeds InheritedField's

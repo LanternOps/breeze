@@ -3,15 +3,15 @@ import { db, getCurrentDbAccessContext, withSystemDbAccessContext, withSystemDbA
 import { devices } from '../db/schema';
 import { dispatchCommandToAgent, dispatchDisposition, type DispatchDisposition } from './agentCommandRelay';
 import { refreshPayloadForDelivery } from './commandDelivery';
-import { earlierFollowUps, hasExpiredFollowUp } from './commandResultFollowUp';
+import { earlierFollowUps } from './commandResultFollowUp';
 import { POWER_STATE_BARRIER_TYPES } from './commandClaimEligibility';
 import {
   claimPendingCommandForDelivery,
   countInFlightCommandsForDevice,
-  hasOlderPendingCommandOfType,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
 import { requesterToRecheck } from './commandAuthorizationCapture';
+import { mustWaitBehindOlder } from './commandOrderCheck';
 import { deliverByFor, resolveOfflinePolicy, type OfflinePolicy } from './commandOfflinePolicy';
 import { queueCommand, type CommandPayload, type QueuedCommand } from './commandQueue';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
@@ -443,16 +443,8 @@ async function deliverPreparedDeviceCommand(
     }
   }
 
-  // #14401: the agent keeps the last restart schedule it receives, and an older one that was not written (its push
-  // failed, or ran out of its turn) goes out with the heartbeat. Pushed now, this one would arrive before it and be
-  // replaced by it, so it waits there too: the heartbeat claims in the order of creation. The expired push is asked
-  // about first, because it releases its row before it ends.
-  if (input.type === 'schedule_reboot') {
-    const followUps = earlierFollowUps(device.agentId);
-    if (followUps) await followUps;
-    if (hasExpiredFollowUp(device.agentId) || (await hasOlderPendingCommandOfType(command.id))) {
-      return { ok: true, command, delivery: 'queued_live', deliverBy };
-    }
+  if (await mustWaitBehindOlder({ id: command.id, type: input.type, agentId: device.agentId })) {
+    return { ok: true, command, delivery: 'queued_live', deliverBy };
   }
 
   const claimed = await claimPendingCommandForDelivery(command.id);

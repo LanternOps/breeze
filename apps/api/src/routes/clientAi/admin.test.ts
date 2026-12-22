@@ -345,6 +345,28 @@ describe('client-ai admin — policy', () => {
     expect(body.policy).toMatchObject({ enabled: false, allowedProviders: ['anthropic'] });
   });
 
+  it('GET names the organization whose policy it is', async () => {
+    getOrgPolicyMock.mockResolvedValue({ orgId: ORG_ID });
+    dbSelectMock.mockImplementation(() => selectChain([{ aiForOfficeEnabled: true, name: 'Contoso Accounting' }]));
+    const res = await buildApp().request(`/client-ai/admin/orgs/${ORG_ID}/policy`, { headers: AUTHED });
+    expect((await res.json()).orgName).toBe('Contoso Accounting');
+  });
+
+  it.each([
+    ['perUserMessagesPerMinute', 0], ['perUserMessagesPerMinute', 601], ['orgMessagesPerHour', 0],
+    ['orgMessagesPerHour', 100_001], ['dailyBudgetCents', -1], ['monthlyBudgetCents', -1],
+    ['dailyBudgetCents', 2_147_483_648], ['monthlyBudgetCents', 2_147_483_648],
+    ['retentionDays', 0], ['retentionDays', 3651], ['perUserMessagesPerMinute', null],
+  ])('PUT answers 400 for %s = %s and writes nothing', async (field, value) => {
+    const res = await buildApp().request(`/client-ai/admin/orgs/${ORG_ID}/policy`, {
+      method: 'PUT',
+      headers: AUTHED,
+      body: JSON.stringify({ [field]: value }),
+    });
+    expect(res.status).toBe(400);
+    expect(dbInsertMock).not.toHaveBeenCalled();
+  });
+
   it('PUT rejects unknown fields (strict schema)', async () => {
     const res = await buildApp().request(`/client-ai/admin/orgs/${ORG_ID}/policy`, {
       method: 'PUT',

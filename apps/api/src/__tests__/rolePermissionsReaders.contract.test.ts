@@ -33,7 +33,7 @@ const ALLOWED: Record<string, Allowed> = {
   'apps/api/src/routes/roles.ts': {
     sites: 8,
     kind: 'admin-crud',
-    reason: 'role CRUD: writes the role\'s own rows on create/update/delete, returns the role\'s own rows after a PATCH and a clone, and copies the source role\'s own rows on clone (a clone does not copy the parent link)',
+    reason: 'role CRUD: writes the role\'s own rows on create/update/delete, returns the role\'s own rows after a PATCH and a clone, and copies the source role\'s own rows on clone (its parent link is copied or set beside them; what the clone lacks comes from getEffectivePermissions)',
   },
   'apps/api/src/services/roleDirectory.ts': {
     sites: 1,

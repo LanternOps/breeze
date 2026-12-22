@@ -12,6 +12,8 @@ import type { CompositionCapture } from '../compositionCapture';
 
 interface Props {
   capture: CompositionCapture;
+  /** True while nothing may be typed: a composition begun then is dropped whole. */
+  blocked?: () => boolean;
   onKeyDown?: (e: ReactKeyboardEvent) => void;
   onKeyUp?: (e: ReactKeyboardEvent) => void;
   onFocus?: () => void;
@@ -19,7 +21,7 @@ interface Props {
 }
 
 export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function ImeCaptureInput(
-  { capture, onKeyDown, onKeyUp, onFocus, onBlur },
+  { capture, blocked, onKeyDown, onKeyUp, onFocus, onBlur },
   ref,
 ) {
   const localRef = useRef<HTMLTextAreaElement | null>(null);
@@ -28,13 +30,26 @@ export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function I
     const el = localRef.current;
     if (!el) return;
     const clear = () => { el.value = ''; };
-    const onCompositionStart = () => capture.compositionStart();
+    let dropping = false;
+    const onCompositionStart = () => {
+      dropping = blocked?.() ?? false;
+      if (!dropping) capture.compositionStart();
+    };
     const onCompositionEnd = (e: CompositionEvent) => {
+      if (dropping) {
+        dropping = false;
+        clear();
+        return;
+      }
       capture.compositionEnd(e.data);
       clear();
     };
     const onBeforeInput = (e: Event) => {
       const ie = e as InputEvent;
+      if (dropping || blocked?.()) {
+        if (!ie.isComposing) e.preventDefault();
+        return;
+      }
       if (capture.beforeInput(ie.inputType ?? '', ie.data ?? null, ie.isComposing ?? false).preventDefault) {
         e.preventDefault();
       }
@@ -54,7 +69,7 @@ export const ImeCaptureInput = forwardRef<HTMLTextAreaElement, Props>(function I
       el.removeEventListener('beforeinput', onBeforeInput);
       el.removeEventListener('input', onInput);
     };
-  }, [capture]);
+  }, [capture, blocked]);
 
   return (
     <textarea
