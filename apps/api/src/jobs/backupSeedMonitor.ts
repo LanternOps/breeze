@@ -100,7 +100,7 @@ export async function closeBackupSeedMonitor() {
   queue = undefined;
 }
 
-type AlertSeries = typeof backupSeedSeries.$inferSelect & { siteId?: string | null };
+type AlertSeries = typeof backupSeedSeries.$inferSelect & { siteId?: string | null; laterSeries?: boolean };
 const DAY_MS = 86_400_000;
 
 // Overdue is per series. A new stall after resume has its own delivery id.
@@ -121,7 +121,9 @@ async function publishSeedAlert(
     if (await redis.expire(marker, lifetime)) return;
     await getEventBus().publish(type, series.orgId, {
       seriesId: series.id, configId: series.configId, deviceId: series.deviceId, ...(reason ? { reason } : {}),
-      ...(message ? { message } : {}),
+      ...(series.laterSeries && type === 'backup.seed_stalled' ? {
+        message: ['This backup stopped making progress in parts. Ordinary backups continue.', message].filter(Boolean).join(' '),
+      } : message ? { message } : {}),
     }, 'backup-seed-monitor', { priority: 'high', eventId, siteId: series.siteId });
     await redis.set(marker, '1', 'EX', lifetime);
   } finally {

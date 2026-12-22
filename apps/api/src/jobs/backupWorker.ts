@@ -54,11 +54,11 @@ import { attachWorkerObservability } from './workerObservability';
 import { recordBackupWriteDispatch } from '../services/backupMetrics';
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../services/backupStorageWriteDelivery';
 import { prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
-import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
+import { AUTO_SLICE_ENABLED, checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
 import { isCommandDeliveryDeferral } from '../services/commandDeliveryRefusal';
-import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
+import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported, supportsBackupSeed } from '../services/backupHelperProtocols';
 import {
   backupWriteHelperRefusal,
   hypervCheckpointHelperRefusal,
@@ -1244,7 +1244,7 @@ async function stampDispatchPinAndIdentity(params: {
   mode: 'file' | 'system_image' | null;
   provider: string;
   providerConfig: Record<string, unknown>;
-}): Promise<{ baseSnapshotId: string; publishLeaseExpiresAt: Date | null; baseAttestation: BaseAttestation | null; seed?: SeedBlock }> {
+}, autoSliceEnabled = AUTO_SLICE_ENABLED): Promise<{ baseSnapshotId: string; publishLeaseExpiresAt: Date | null; baseAttestation: BaseAttestation | null; seed?: SeedBlock }> {
   const storageIdentity = normalizeStorageIdentity(params.provider, params.providerConfig);
 
   if (params.mode === null) {
@@ -1309,10 +1309,16 @@ async function stampDispatchPinAndIdentity(params: {
     })
       .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
     if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
-    const plan = rollout && params.dispatch && mintRoot.ok && deviceRow?.seedVersion === 1
+    // A job queued before rollback can still own an epoch-zero retry.
+    // Let the planner check that exact series under its selection lock.
+    const canSeed = !!rollout && supportsBackupSeed(deviceRow?.seedVersion);
+    const joinedFile = job.seedSeriesId && mode === 'file' && params.provider === 's3';
+    const plan = !ordinary && params.dispatch && mintRoot.ok && deviceRow && (canSeed || joinedFile)
       ? await prepareSeedDispatch(tx, {
           jobId: params.jobId, deviceId: params.deviceId, configId: params.configId,
           orgId: params.dispatch.orgId, storageIdentity, root: mintRoot.root,
+          autoSlice: canSeed && autoSliceEnabled && deviceRow.seedVersion === 2,
+          ordinaryOnly: !canSeed,
           incarnationStartedAt: deviceRow.incarnationStartedAt, payload: params.dispatch.payload,
         })
       : undefined;
@@ -1321,7 +1327,7 @@ async function stampDispatchPinAndIdentity(params: {
       if (!progressiveSeedingEnabledForOrg(params.dispatch.orgId)) {
         throw new SeedGateChanged(job.seedSeriesId, 'seeding_disabled');
       }
-      if (rollout && deviceRow?.seedVersion !== 1) {
+      if (rollout && !supportsBackupSeed(deviceRow?.seedVersion)) {
         throw new SeedGateChanged(job.seedSeriesId, 'helper_downgraded');
       }
       throw new Error('base_unavailable');
@@ -1341,7 +1347,8 @@ async function stampDispatchPinAndIdentity(params: {
     // base for a slice. Close the locked series, then choose an ordinary
     // base in this transaction, including on a retention race below.
     const lostBase = async () => {
-      if (!seriesId || !plan || ordinary) throw new Error('base_unavailable');
+      // A redispatch must not change the parent of an already stamped run.
+      if (!seriesId || !plan || ordinary || plan.previousTrial) throw new Error('base_unavailable');
       await supersedeSeed(tx, seriesId, plan.orgId, params.deviceId, new Date(), 'base_lost');
       if (job.seedSeriesId || job.seedOrdinal != null) {
         await tx.update(backupJobs).set({
@@ -1642,6 +1649,7 @@ async function prepareBackupDispatchTargets(
   config: typeof backupConfigs.$inferSelect,
   backupWriteProtocolVersion: number | null = null,
   backupHypervCheckpointProtocolVersion: number | null = null,
+  autoSliceEnabled = AUTO_SLICE_ENABLED,
 ): Promise<BackupDispatchPrepare> {
   if (await isBackupJobCancelled(data.jobId)) {
     return { status: 'done', result: { dispatched: false } };
@@ -1710,8 +1718,9 @@ async function prepareBackupDispatchTargets(
 
   // A retry after the pre-relay check still owns its stamp, even when a
   // later run has no series yet. Don't rebuild it as an ordinary command.
-  if (job.seedOrdinal != null && await checkSeedDelivery(data.jobId, data.deviceId)) {
-    return { status: 'done', result: { dispatched: false } };
+  if (job.seedOrdinal != null) {
+    const decision = await checkSeedDelivery(data.jobId, data.deviceId);
+    if (decision && decision !== 'ordinary') return { status: 'done', result: { dispatched: false } };
   }
 
   let backupMode = 'file';
@@ -1886,7 +1895,7 @@ async function prepareBackupDispatchTargets(
           : null,
       provider: destination.provider,
       providerConfig: destination.providerConfig,
-    });
+    }, autoSliceEnabled);
 
     let dispatchPin: Awaited<ReturnType<typeof pin>>;
     try {
@@ -2226,7 +2235,9 @@ async function processDispatchBackup(
           // Phase 3 already claimed any catch-up window.
           return holdForHelperReport({...data, catchUpDispatch: undefined});
         }
-        if (reason) {
+        if (reason === 'ordinary') {
+          delete target.command.payload.seed;
+        } else if (reason) {
           sendState.set(target.commandJobId, 'failed');
           dispatchRefusal = reason;
           failedTargets.push(`${target.commandType} (${reason})`);

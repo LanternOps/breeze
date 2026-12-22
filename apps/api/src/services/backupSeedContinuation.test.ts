@@ -1,6 +1,6 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it, vi } from 'vitest';
-import { retryFields, seedDue, seedHold } from './backupSeedContinuation';
+import { readSeedGate, retryFields, seedDue, seedHold } from './backupSeedContinuation';
 
 vi.mock('./featureConfigResolver', () => ({
   resolveBackupConfigForDevice: async () => ({featureLinkId: 'new', configId: 'config'}),
@@ -23,6 +23,38 @@ it('closes a stalled series once a different policy applies', async () => {
 });
 
 const completed = new Date('2026-12-13T00:00:00Z');
+
+it.each([
+  [2, 'inventorying', 0, true],
+  [2, 'reconciling', 0, true],
+  [1, 'reconciling', 0, false],
+  [1, 'reconciling', 1, true],
+  [2, 'reconciling', 1, true],
+  [1, 'inventorying', 0, true],
+  [0, 'inventorying', 0, false],
+  [3, 'reconciling', 0, false],
+] as const)('gates capability %i in %s at epoch %i', async (capability, phase, epoch, allowed) => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  try {
+    const key = {orgId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', deviceId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      configId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', featureLinkId: null};
+    const series = {...key, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', phase, epoch, nextOrdinal: epoch + 1,
+      baseSnapshotDbId: phase === 'reconciling' ? 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' : null,
+      hold: null, holdReason: null, reconcileAttempts: 0};
+    const tx = {
+      select: () => tx, from: () => tx, innerJoin: () => tx, where: () => tx,
+      for: async () => [{series, capability, status: 'online'}],
+      update: () => tx, set: () => tx,
+    };
+    const gate = await readSeedGate(tx as unknown as Parameters<typeof readSeedGate>[0], key, completed);
+    if (allowed) expect(gate?.allowed).toBe(true);
+    else expect(gate).toBeNull();
+    expect(series.hold).toBe(allowed ? null : 'helper_downgraded');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it.each([15, 30, 60, 120, 240, 360, 360])('backs off to %i minutes', minutes => {
   const failures = minutes === 360 ? 8 : Math.log2(minutes / 15);
   expect(retryFields(failures, completed)).toEqual({

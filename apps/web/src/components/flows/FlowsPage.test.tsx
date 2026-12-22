@@ -179,4 +179,25 @@ describe('FlowsPage — the shared list (#14661)', () => {
       items: [{ id: '9f1c0f4e-0000-4000-8000-000000000001', expectedVersion: 4 }],
     });
   });
+
+  it('Enable in the row menu opens the enable dialog of the record and sends nothing by itself', async () => {
+    const id = '9f1c0f4e-0000-4000-8000-000000000001';
+    api.getFlow.mockResolvedValue({
+      flow: {
+        ...flow({ effectiveTier: 3 }),
+        definition: { version: 1, name: 'n', inputs: [], trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }, steps: [] },
+        preApprovalEligibility: { fix: { eligible: true } },
+        preApprovedStepIds: [],
+      },
+      validation: { valid: true, effectiveTier: 3, issues: [], steps: [{ id: 'fix', tool: 'run_script', tier: 3 }] },
+    });
+    const user = userEvent.setup();
+    render(<FlowsPage />);
+    await screen.findByTestId(`flow-table-row-${id}`);
+    await user.click(screen.getAllByRole('button', { name: /Nightly offline report/ })[0]!);
+    await user.click(await screen.findByTestId(new RegExp(`action-enable-${id}`)));
+    expect(await screen.findByTestId('flow-enable-preapprove-fix')).toBeInTheDocument();
+    expect(api.getFlow).toHaveBeenCalledWith(id);
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
 });

@@ -238,6 +238,39 @@ describe('PatchTab', () => {
     );
   });
 
+  it('shows an error with Retry, never "No ring", when the rings cannot be read, and keeps the stored ring', async () => {
+    const reporter = vi.fn();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: vi.fn() } as unknown as Response);
+    render(
+      <FeatureDirtyReporterContext.Provider value={reporter}>
+        <PatchTab
+          {...baseProps}
+          existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: STORED_LEGACY_INLINE }}
+        />
+      </FeatureDirtyReporterContext.Provider>,
+    );
+    const alert = await screen.findByTestId('patch-rings-error');
+    expect(alert).toHaveTextContent('Failed to load update rings');
+    expect(alert).toHaveTextContent('The ring linked to this policy is kept.');
+    expect(screen.queryByTestId('approval-ring-select')).toBeNull();
+    expect(screen.queryByText('No ring (manual approvals only)')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0][1].featurePolicyId).toBe('ring-1');
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({ data: [{ id: 'ring-1', name: 'Pilot', ringOrder: 1, deferralDays: 0, gracePeriodHours: 4 }] }),
+    } as unknown as Response);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('approval-ring-select')).toHaveValue('ring-1');
+    expect(screen.queryByTestId('patch-rings-error')).toBeNull();
+    // Reading again is not an unsaved edit.
+    expect(reporter).not.toHaveBeenCalledWith(true);
+  });
+
   it('shows a repair prompt for a link whose ring is no longer available, and lets a ring be chosen', async () => {
     fetchMock.mockResolvedValue({
       ok: true,

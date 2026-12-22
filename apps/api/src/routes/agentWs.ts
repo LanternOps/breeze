@@ -421,9 +421,12 @@ interface ActiveAgentConnection {
   identity?: AgentSocketIdentity;
   /** The agent session the upgrade named (#14621), or null: an agent without a command store, or an unusable header. */
   agentSessionId: string | null;
-  /** The newest write that is still waiting for its delivery record (#14621, {@link recordThenWrite}). */
-  recordTurn?: Promise<LocalCommandWrite>;
-  /** Until then no command is written that needs a record: one just failed, and its claim is on its way back. */
+  /**
+   * The newest write that is still waiting for its delivery record (#14621,
+   * {@link recordThenWrite}): whether its command was given back to the heartbeat.
+   */
+  recordTurn?: Promise<boolean>;
+  /** Until then no command is written that needs a record: one was just given back, and its claim is on its way. */
   recordHeldUntil?: number;
 }
 
@@ -2380,6 +2383,8 @@ export async function processOrphanedCommandResult(
             snapshot: backupData?.snapshot,
             attestation: backupData?.attestation,
             ...(backupData && Object.keys(backupData).some(key => key.startsWith('seed')) ? {
+              ...(backupData.jobId ? {jobId: backupData.jobId} : {}),
+              seedFit: backupData.seedFit,
               seedCoverageKind: backupData.seedCoverageKind,
               seedSeriesId: backupData.seedSeriesId,
               seedOrdinal: backupData.seedOrdinal,
@@ -6074,10 +6079,10 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
  *     Nothing was written.
  *   - `write_failed`: `ws.send` (or the expectation record after it) threw.
  *     The frame may have been partly written; the socket is evicted.
- *   - `not_recorded`: the delivery record (#14621) could not be written.
- *     Nothing was sent; the socket stays.
- *   - `withdrawn`: the caller's own check said no once the record was written.
- *     Nothing was sent.
+ *   - `not_recorded`: the delivery record (#14621) could not be written, or a
+ *     write before this one was given back. Nothing was sent; the socket stays.
+ *   - `withdrawn`: the caller's own check said no once the record was written
+ *     (its deadline, or a re-send's `confirm`). Nothing was sent.
  */
 export type LocalCommandWrite =
   | 'written' | 'not_connected' | 'superseded' | 'refused' | 'write_failed' | 'not_recorded' | 'withdrawn';
@@ -6119,23 +6124,24 @@ export function writeCommandToLocalSocket(
 }
 
 /**
- * How long after a failed record no command that needs one is written. The
- * failed command goes back to `pending` in this time, where a newer restart
- * schedule sees it and waits behind it (`hasOlderPendingCommandOfType`).
+ * How long after a command was given back no other that needs a record is
+ * written. It returns to `pending` in this time, where a newer restart schedule
+ * sees it and waits behind it (`hasOlderPendingCommandOfType`).
  */
-const RECORD_FAILURE_HOLD_MS = 2_000;
+const GIVEN_BACK_HOLD_MS = 2_000;
 /** A `confirm` that takes longer counts as a no: the writes behind it wait for it. */
 const CONFIRM_WAIT_MS = 2_000;
 
 /**
  * Record the delivery, then write, in the order the writes to this connection
- * began: each waits until the one before it was written or given up. When Redis
- * does not take a record in time (counted and logged there), its command is not
- * sent, and neither are those already waiting behind it. The failed command
- * arrives with a heartbeat later, so a newer one written now would reach the
- * agent before it, and an agent keeps the last restart schedule or setting it
- * receives. Given back together, the heartbeat hands them over in the order they
- * were created.
+ * began: each waits until the one before it was written or given up. A command
+ * is given back when Redis does not take its record in time (counted and logged
+ * there), or when its deadline passed in that wait. Those already waiting behind
+ * it are given back with it: it arrives with a heartbeat later, so a newer one
+ * written now would reach the agent before it, and an agent keeps the last
+ * restart schedule or setting it receives. Given back together, the heartbeat
+ * hands them over in the order they were created. A re-send that its `confirm`
+ * stops is not given back: its row stays `sent`, so it holds up nothing.
  */
 function recordThenWrite(
   agentId: string,
@@ -6154,14 +6160,17 @@ function recordThenWrite(
     if (conn.superseded) return 'superseded';
     return activeConnections.get(agentId) !== conn || !isSocketOpen(conn) ? 'not_connected' : null;
   };
-  const turn = (async (): Promise<LocalCommandWrite> => {
+  let givenBack = false;
+  const giveBack = <T extends LocalCommandWrite>(why: T): T => {
+    givenBack = true;
+    conn.recordHeldUntil = performance.now() + GIVEN_BACK_HOLD_MS;
+    return why;
+  };
+  const written = (async (): Promise<LocalCommandWrite> => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
-    const behindFailure = (await ahead) === 'not_recorded';
-    if (behindFailure && recorded) countWithheldDelivery();
-    if (behindFailure || !recorded) {
-      conn.recordHeldUntil = performance.now() + RECORD_FAILURE_HOLD_MS;
-      return 'not_recorded';
-    }
+    const behindGivenBack = await ahead;
+    if (behindGivenBack && recorded) countWithheldDelivery();
+    if (behindGivenBack || !recorded) return giveBack('not_recorded');
     if (only) {
       const already = gone();
       if (already) return already;
@@ -6170,13 +6179,14 @@ function recordThenWrite(
     // From here to the write nothing is awaited.
     const now = gone();
     if (now) return now;
-    if (stillWanted?.() === false) return 'withdrawn';
+    if (stillWanted?.() === false) return giveBack('withdrawn');
     return writeAdmittedCommand(agentId, conn, command);
   })();
+  const turn = written.then(() => givenBack);
   conn.recordTurn = turn;
   const settled = (): void => { if (conn.recordTurn === turn) conn.recordTurn = undefined; };
   void turn.then(settled, settled);
-  return turn;
+  return written;
 }
 
 async function confirmed(commandId: string, confirm: () => Promise<boolean>): Promise<boolean> {

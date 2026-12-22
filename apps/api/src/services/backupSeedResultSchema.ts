@@ -5,6 +5,7 @@ import { z } from 'zod';
 const seedCount = z.number().int().nonnegative().optional();
 const seedTime = z.string().datetime({ offset: true }).optional();
 export const seedResultShape = {
+  seedFit: z.literal(true).optional(),
   seedCoverageKind: z.enum(['seed_checkpoint', 'selection_complete']).optional(),
   seedSeriesId: z.string().uuid().nullable().optional(),
   seedOrdinal: z.number().int().positive().optional(),
@@ -32,7 +33,18 @@ export const seedResultShape = {
   seedUnknownSubtrees: seedCount,
   seedOutstandingFiles: seedCount,
   seedLiveRoots: seedCount,
-  seedDeclinedReason: z.literal('unsupported_destination').optional(),
+  seedDeclinedReason: z.enum(['unsupported_destination', 'ordinary_run']).optional(),
+};
+
+// Preserve enough of the snapshot to check it against the flat result.
+// Coverage can also include path lists that do not belong in the queue.
+export const seedSnapshotShape = {
+  coverageKind: seedResultShape.seedCoverageKind,
+  coverage: z.object({
+    seriesId: seedResultShape.seedSeriesId,
+    ordinal: seedResultShape.seedOrdinal,
+  }).optional(),
+  seedExcludeFingerprint: z.string().max(64).optional(),
 };
 
 export const seedResultSchema = z.object(seedResultShape);

@@ -199,13 +199,11 @@ async function checkManifestObject(
 ): Promise<ManifestCheck> {
   let problem: string | null = null;
   let scanError: ManifestScanError | null = null;
-  let scanner = fullRun || coverageKind
-    ? createManifestScanner({
-        onEntry: (entry) => {
-          if (fullRun) problem ??= fullRunReferenceProblem(entry, snapshotId);
-        },
-      }, coverageKind ? { fields: ['coverageKind'] } : {})
-    : null;
+  let scanner: ReturnType<typeof createManifestScanner> | null = createManifestScanner({
+    onEntry: (entry) => {
+      if (fullRun) problem ??= fullRunReferenceProblem(entry, snapshotId);
+    },
+  }, { fields: ['coverageKind'] });
 
   let v4 = false;
   let decoded = false;
@@ -232,9 +230,21 @@ async function checkManifestObject(
     if (v4) onV4Root();
     // Incrementals must also drain the source: v4 checks its logical document
     // and count at EOF, independently of a full run's reference check.
+    // Legacy opaque incrementals only have a byte check. Once a JSON object
+    // starts, require a complete scan, even if the row has no coverage.
+    let checkStart = !v4 && !fullRun && coverageKind == null;
     for await (const chunk of source.stream) {
       decoded = v4;
       if (!scanner) continue;
+      if (checkStart) {
+        const first = chunk.find((byte: number) => byte !== 32 && byte !== 9 && byte !== 10 && byte !== 13);
+        if (first === undefined) continue;
+        checkStart = false;
+        if (first !== 0x7b) {
+          scanner = null;
+          continue;
+        }
+      }
       try {
         await scanner.write(chunk);
       } catch (err) {
@@ -244,10 +254,10 @@ async function checkManifestObject(
         scanner = null;
       }
     }
-    if (scanner) {
+    if (scanner && !checkStart) {
       const scanned = scanner.finish();
       source.verifyEntries(scanned.entries);
-      if (coverageKind && scanned.fields?.coverageKind !== coverageKind) problem = 'seed_coverage_mismatch';
+      if (scanned.fields?.coverageKind !== (coverageKind ?? undefined)) problem = 'seed_coverage_mismatch';
     }
   } catch (err) {
     if (err instanceof ManifestBindingError) {
@@ -547,11 +557,12 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         .where(activeAttestation(attestationId))
         .for('update');
       if (!snapshot || !row) return null;
-      const settleSeed = async () => {
-        if (!snapshot.seedSeriesId || !snapshot.coverageKind) return;
+      const settleSeed = async (verified = false) => {
+        if (!snapshot.seedSeriesId && !(verified && snapshot.coverageKind === null)) return;
         try {
-          const { settlePendingSeedSnapshot } = await import('./backupSeedPromotion');
-          await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+          const { settlePendingSeedSnapshot, closeSeriesForOrdinaryBackup } = await import('./backupSeedPromotion');
+          if (snapshot.seedSeriesId) await settlePendingSeedSnapshot(snapshot.seedSeriesId, snapshotDbId);
+          else await closeSeriesForOrdinaryBackup(snapshotDbId);
         } catch (error) {
           // Settlement has its own savepoint. Preserve the decision and log the unresolved pointer.
           console.warn('[BackupAttestation] Seed settlement deferred', {seriesId: snapshot.seedSeriesId, snapshotDbId, error});
@@ -630,7 +641,7 @@ export const defaultVerifyDeps: AttestationVerifyDeps = {
         // reason, instead of at their timeout.
         await settleVerificationsForFailedAttestation(snapshotDbId);
       }
-      await settleSeed();
+      await settleSeed(written === 'verified');
       if (!snapshot.seedSeriesId && snapshot.coverageKind === 'selection_complete' && written === 'verified') {
         // A later run that finished in one slice never opened a series.
         await db.update(backupSnapshots).set({seedPromotedAt: new Date()}).where(and(

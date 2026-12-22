@@ -122,3 +122,8 @@ it('promotes a smaller cumulative selection after files are removed', () => {
   const result = seedPublishSchema.parse({...published, seedBytesCoveredCumulative: true});
   expect(promotionFields(series, 'seed', 2, result, new Date()).bytesCovered).toBe(10);
 });
+
+it('requires the exact parent when verifying the first automatic checkpoint', () => {
+  expect(matchesSeedParent(1, 'complete', null, 'reconcile')).toBe(false);
+  expect(matchesSeedParent(1, 'complete', 'complete', 'reconcile')).toBe(true);
+});
