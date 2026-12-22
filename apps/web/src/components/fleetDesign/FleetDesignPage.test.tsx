@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FLEET_DESIGNER_ENABLE_ERROR_CODES, type FleetDesignOutcome } from '@breeze/shared';
 import en from '../../locales/en/fleetDesign.json';
@@ -364,5 +364,51 @@ describe('FleetDesignPage', () => {
     await waitFor(() => expect(screen.queryByTestId('fleet-design-running-row')).not.toBeInTheDocument());
     // The list is reloaded once the run lands, on top of the initial mount load.
     await waitFor(() => expect(listDesignsMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  describe('another organization is chosen', () => {
+    const chooseOrg2 = () => fireEvent.change(screen.getByTestId('fleet-design-org-select'), { target: { value: 'org-2' } });
+
+    it('takes the designs of the previous one away, also when the read fails, and Retry reads again', async () => {
+      window.location.hash = '#run-1';
+      render(<FleetDesignPage />);
+      expect(await screen.findByTestId('fleet-design-list-row-run-1')).toBeInTheDocument();
+      expect(await screen.findByTestId('fleet-design-section-found')).toBeInTheDocument();
+
+      let fail = (_: Error) => {};
+      listDesignsMock.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+      chooseOrg2();
+      await waitFor(() => expect(screen.queryByTestId('fleet-design-list-row-run-1')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('fleet-design-section-found')).toBeNull());
+      expect(window.location.hash).toBe('');
+
+      await act(async () => fail(new Error('down')));
+      expect(await screen.findByTestId('fleet-design-list-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('fleet-design-list-row-run-1')).toBeNull();
+
+      listDesignsMock.mockResolvedValue([{ ...LIST_ITEM, reportRunId: 'run-2', orgId: 'org-2' }]);
+      fireEvent.click(screen.getByTestId('fleet-design-list-error-retry'));
+      expect(await screen.findByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+    });
+
+    it('drops an answer for the previous one that comes late', async () => {
+      let answerFirst = (_: unknown) => {};
+      listDesignsMock.mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }));
+      listDesignsMock.mockResolvedValue([{ ...LIST_ITEM, reportRunId: 'run-2', orgId: 'org-2' }]);
+      render(<FleetDesignPage />);
+      chooseOrg2();
+      expect(await screen.findByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+      await act(async () => answerFirst([LIST_ITEM]));
+      expect(screen.getByTestId('fleet-design-list-row-run-2')).toBeInTheDocument();
+      expect(screen.queryByTestId('fleet-design-list-row-run-1')).toBeNull();
+    });
+  });
+
+  it.each([true, false])('says when the design was made from cut evidence (%s)', async (evidenceTruncated) => {
+    getDesignMock.mockResolvedValue({ ...DETAIL, summary: { fleetDesign: { outcome: OUTCOME, evidenceTruncated } } });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    expect(await screen.findByTestId('fleet-design-section-found')).toBeInTheDocument();
+    expect(screen.queryAllByTestId('fleet-design-evidence-truncated')).toHaveLength(evidenceTruncated ? 1 : 0);
   });
 });

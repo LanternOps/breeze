@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { Download, DraftingCompass, FileText, Loader2, Play, Power, RotateCcw } from "lucide-react";
@@ -13,6 +13,9 @@ import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { PageHeader } from "../shared/PageHeader";
 import { EmptyState } from "../shared/EmptyState";
+import { ErrorState } from "../shared/states/ErrorState";
+import { LoadingState } from "../shared/states/LoadingState";
+import { StateRegion } from "../shared/states/StateRegion";
 import { exportReport, getBrowserTimezone } from "../reports/reportExport";
 import FleetDesignViewer from "./FleetDesignViewer";
 import DriftPanel from "./DriftPanel";
@@ -92,9 +95,13 @@ export default function FleetDesignPage() {
     if (!selectedOrgId && organizations.length > 0) setSelectedOrgId(globalOrgId ?? organizations[0]!.id);
   }, [organizations, globalOrgId, selectedOrgId]);
 
-  const [items, setItems] = useState<FleetDesignListItem[]>([]);
+  // Kept with the organization it was read for, so another one's designs are
+  // never drawn under the organization now chosen.
+  const [list, setList] = useState<{ orgId: string; items: FleetDesignListItem[] } | null>(null);
+  const items = list && list.orgId === selectedOrgId ? list.items : null;
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string>();
+  const listSeq = useRef(0);
 
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
   const [siteId, setSiteId] = useState("");
@@ -131,14 +138,17 @@ export default function FleetDesignPage() {
 
   const loadList = useCallback(async () => {
     if (!selectedOrgId) return;
+    const seq = ++listSeq.current;
     setListLoading(true);
     setListError(undefined);
     try {
-      setItems(await listDesigns(selectedOrgId));
+      const read = await listDesigns(selectedOrgId);
+      // A late answer belongs to another organization or an older read.
+      if (seq === listSeq.current) setList({ orgId: selectedOrgId, items: read });
     } catch {
-      setListError(stableT("page.loadError"));
+      if (seq === listSeq.current) setListError(stableT("page.loadError"));
     } finally {
-      setListLoading(false);
+      if (seq === listSeq.current) setListLoading(false);
     }
   }, [selectedOrgId, stableT]);
 
@@ -244,22 +254,26 @@ export default function FleetDesignPage() {
     };
   }, [selectedOrgId]);
 
+  const detailSeq = useRef(0);
   const loadDetail = useCallback(
     async (reportRunId: string) => {
+      const seq = ++detailSeq.current;
       setDetailLoading(true);
       setDetailError(undefined);
       setRollbackResult(null);
       selection.clear();
       try {
         const [d, l] = await Promise.all([getDesign(reportRunId), listApplied(reportRunId)]);
+        if (seq !== detailSeq.current) return;
         setDetail(d);
         setLedger(l);
       } catch {
+        if (seq !== detailSeq.current) return;
         setDetail(null);
         setLedger([]);
         setDetailError(t("page.detailLoadError"));
       } finally {
-        setDetailLoading(false);
+        if (seq === detailSeq.current) setDetailLoading(false);
       }
       // selection.clear is stable across renders (useCallback with no deps);
       // omitting it here avoids re-running this loader every time selection
@@ -268,10 +282,27 @@ export default function FleetDesignPage() {
     [t],
   );
 
+  // Another organization is chosen: the open design and the run being watched
+  // are the previous one's.
+  const orgShownRef = useRef(selectedOrgId);
+  useEffect(() => {
+    const previous = orgShownRef.current;
+    orgShownRef.current = selectedOrgId;
+    if (!previous || previous === selectedOrgId) return;
+    setRunningRunId(null);
+    setStartSkipReason(undefined);
+    setDrawerOpen(false);
+    setSelectedRunId(undefined);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
+  }, [selectedOrgId, setSelectedRunId]);
+
   useEffect(() => {
     if (selectedRunId) {
       void loadDetail(selectedRunId);
     } else {
+      detailSeq.current += 1; // drop an answer still on its way
+      setDetailLoading(false);
+      setDetailError(undefined);
       setDetail(null);
       setLedger([]);
     }
@@ -372,6 +403,7 @@ export default function FleetDesignPage() {
   const outcome: FleetDesignOutcome | undefined = detail?.summary.fleetDesign?.outcome;
   const drift = detail?.summary.fleetDesign?.drift ?? null;
   const unavailable = detail?.summary.fleetDesign?.unavailable;
+  const evidenceTruncated = detail?.summary.fleetDesign?.evidenceTruncated === true;
   const hasAppliedRows = ledger.some((i) => i.status === "applied");
   // The apply preview carries no confidence field of its own (#D8) — the
   // drawer reads it from the same report data FleetDesignViewer does.
@@ -493,10 +525,14 @@ export default function FleetDesignPage() {
         </div>
       )}
 
-      {listError && <p className="text-sm text-destructive">{listError}</p>}
-      {!listLoading && items.length === 0 && !listError && <EmptyState title={t("page.empty")} />}
+      <StateRegion label={t("page.title")} className="space-y-4">
+      {listError && (
+        <ErrorState title={listError} onRetry={() => void loadList()} size="sm" testId="fleet-design-list-error" />
+      )}
+      {listLoading && !items && <LoadingState layout="rows" columns={5} rows={3} testId="fleet-design-list-loading" />}
+      {!listLoading && items?.length === 0 && !listError && <EmptyState title={t("page.empty")} />}
 
-      {items.length > 0 && (
+      {items && items.length > 0 && (
         <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-sm" data-testid="fleet-design-list">
             <thead>
@@ -532,6 +568,7 @@ export default function FleetDesignPage() {
           </table>
         </div>
       )}
+      </StateRegion>
 
       {detailLoading && <p className="text-sm text-muted-foreground">{t("page.loadingDesign")}</p>}
       {detailError && <p className="text-sm text-destructive">{detailError}</p>}
@@ -595,6 +632,12 @@ export default function FleetDesignPage() {
                 ))}
               </ul>
             </div>
+          )}
+
+          {evidenceTruncated && (
+            <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="fleet-design-evidence-truncated">
+              {t("page.evidenceTruncated")}
+            </p>
           )}
 
           {drift && <DriftPanel drift={drift} />}
