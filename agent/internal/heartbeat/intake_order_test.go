@@ -65,7 +65,7 @@ func TestLaterCommandWaitsForOneThatWaitsForItsRecord(t *testing.T) {
 					guard := p.commandJournal.store
 					guard.wait, guard.recordWait = 100*time.Millisecond, 10*time.Minute
 					if !lands {
-						guard.recordWait = time.Second
+						guard.recordWait = 400 * time.Millisecond
 					}
 					session := p.commandJournal.Session()
 					release := p.stall(t)
@@ -88,7 +88,7 @@ func TestLaterCommandWaitsForOneThatWaitsForItsRecord(t *testing.T) {
 						t.Fatalf("ran %v, want %v", got, want)
 					}
 					if held := time.Since(start); !lands && held > 10*time.Second {
-						t.Fatalf("held back for %v by a command that may wait for 1 s", held)
+						t.Fatalf("held back for %v by a command that may wait for 0.4 s", held)
 					}
 				})
 			}

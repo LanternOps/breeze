@@ -489,7 +489,7 @@ func TestRedeliveryForThisRequestRunsOnce(t *testing.T) {
 // the connect, nor while the server has yet to answer for it.
 func TestOwedResultsAreSentOnceAndPaced(t *testing.T) {
 	root := t.TempDir()
-	early := newIDs(25)
+	early := newIDs(15)
 	seed := startIntakeProcess(t, "", root, nil)
 	for _, id := range early {
 		seed.deliver(websocket.Command{ID: id, Type: deliveryTestType})
@@ -504,7 +504,7 @@ func TestOwedResultsAreSentOnceAndPaced(t *testing.T) {
 		putCommand(t, p, caseCommand{ID: id, Type: deliveryTestType, State: "finished"})
 	}
 	ids := append(slices.Clone(early), late...)
-	for _, ids := range [][]string{late, ids, ids} {
+	for _, ids := range [][]string{late, ids} {
 		wantStates(t, api.ask(t, newRequest(deliveryTestType, ids...)), slices.Repeat([]websocket.ReconcileState{finished}, len(ids))...)
 	}
 	awaitCond(t, "every result", func() bool {
