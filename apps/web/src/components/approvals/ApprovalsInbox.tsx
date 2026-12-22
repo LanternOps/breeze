@@ -54,6 +54,7 @@ import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { badgeClass } from '../aiAgents/statusBadge';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
+import { ErrorState } from '../shared/states/ErrorState';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import {
@@ -363,6 +364,20 @@ type IntentStatusView = {
   createdAt: string | null;
 };
 
+type LinkedRequest = { intentId: string } | { approvalId: string };
+
+const isLinkedRequest = (row: PendingApproval, link: LinkedRequest) =>
+  'intentId' in link ? row.intentId === link.intentId : row.id === link.approvalId;
+
+/** The one waiting request `link` names; null when it is not waiting for this
+ *  user. Throws when the read failed, which says nothing about the request. */
+async function readLinkedRequest(link: LinkedRequest): Promise<PendingApproval | null> {
+  const response = await fetchWithAuth(`/approvals/pending?${new URLSearchParams(link)}`);
+  if (!response.ok) throw new Error('Unable to load the linked approval');
+  const body = (await response.json()) as { approvals?: PendingApproval[] };
+  return body.approvals?.find((row) => isLinkedRequest(row, link)) ?? null;
+}
+
 /** How long a hash-linked card stays ring-highlighted after landing — mirrors
  *  `HIGHLIGHT_DURATION_MS` in the portal `DeviceList` `/devices#<id>` pattern
  *  this follows. */
@@ -392,10 +407,27 @@ export default function ApprovalsInbox() {
   const hashIntentHandledRef = useRef<string | null>(null);
   const hashIntentLatestRef = useRef<string | null>(null);
   hashIntentLatestRef.current = hashIntentId;
+  const hashApprovalLatestRef = useRef<string | null>(null);
+  hashApprovalLatestRef.current = hashApprovalId;
   // Dismissing a deep-link notice also drops the hash (without a history
   // entry), so a reload does not bring it back and the same link can be
   // followed again. Both deep-link kinds share it.
+  // The one waiting request a link named that is not among the rows read by
+  // page: read by itself, kept in the list, and re-read with every refresh.
+  const linkedRef = useRef<LinkedRequest | null>(null);
+  // That read failed: unknown is not "no longer pending".
+  const [linkError, setLinkError] = useState(false);
+  const [linkAttempt, setLinkAttempt] = useState(0);
+  const retryLink = () => {
+    hashIntentHandledRef.current = null;
+    hashApprovalHandledRef.current = null;
+    setLinkError(false);
+    setLinkAttempt((n) => n + 1);
+  };
   const clearDeepLinkHash = () => {
+    linkedRef.current = null;
+    setLinkError(false);
+    hashApprovalHandledRef.current = null;
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     setHashProposalId(null);
     setHashIntentId(null);
@@ -540,15 +572,24 @@ export default function ApprovalsInbox() {
   const countVersionRef = useRef(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
-  // Org filter, text search, and sort are ALL client-side over whatever
-  // pages are currently loaded (`approvals`) — the server has no query
-  // params for any of the three today, and adding a per-keystroke round
+  // Org filter and text search are client-side over whatever pages are
+  // currently loaded (`approvals`) — the server has no query params for
+  // either today, and adding a per-keystroke round
   // trip for a filter this cheap would be worse than the honesty cost of
   // "of N loaded" below. `orgFilter` stores `orgId ?? ''` (see
   // `buildOrgOptions`); '' means "All organizations".
   const [orgFilter, setOrgFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  // The order is the server's (`sort=` on `/approvals/pending`): the first
+  // page of "Expiring soonest" holds what expires first of everything waiting.
   const [sortOrder, setSortOrder] = useState<SortOrder>('expiringSoonest');
+  const sortOrderRef = useRef<SortOrder>(sortOrder);
+  // True while the list is read again in another order: the filter bar, and
+  // the focus in it, stays.
+  const [reordering, setReordering] = useState(false);
+  // Bumped by every list read: only the newest one's answer is used, so rows
+  // of two orders never mix.
+  const listVersionRef = useRef(0);
 
   // The total pending count is a light, best-effort companion read (same
   // live-authorized set `/pending` itself computes, unpaginated) — it must
@@ -573,6 +614,7 @@ export default function ApprovalsInbox() {
   }, []);
 
   const loadApprovals = useCallback(async (options?: { silent?: boolean; withCount?: boolean }) => {
+    const version = ++listVersionRef.current;
     // Silent reloads (WS nudge, poll, reconnect, post-decision refresh) must
     // not flash the already-rendered list back to a spinner.
     const silent = options?.silent === true;
@@ -599,7 +641,8 @@ export default function ApprovalsInbox() {
         Math.max(PAGE_SIZE, approvalsRef.current.length),
         SERVER_PAGE_LIMIT_MAX,
       );
-      const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}`);
+      const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}&sort=${sortOrderRef.current}`);
+      if (version !== listVersionRef.current) return;
       if (response.status === 401) {
         UNAUTHORIZED();
         return;
@@ -609,12 +652,19 @@ export default function ApprovalsInbox() {
         approvals?: PendingApproval[];
         nextCursor?: string | null;
       };
-      const rows = Array.isArray(body.approvals) ? body.approvals : [];
-      if (approvalsRef.current.length > SERVER_PAGE_LIMIT_MAX) {
-        // Rare case: more was already loaded (several "Load more" clicks)
-        // than the server will ever return in one page, so `refreshLimit`
-        // above was itself clamped and this fetch cannot possibly cover
-        // everything on screen. A flat replace would still silently drop the
+      let rows = Array.isArray(body.approvals) ? body.approvals : [];
+      const link = linkedRef.current;
+      if (link && !rows.some((row) => isLinkedRequest(row, link))) {
+        const shown = approvalsRef.current.find((row) => isLinkedRequest(row, link)) ?? null;
+        // A failed re-read keeps the linked card already on screen.
+        const linked = await readLinkedRequest(link).catch(() => shown);
+        if (linked) rows = [...rows, linked];
+      }
+      if (version !== listVersionRef.current) return;
+      if (approvalsRef.current.length > refreshLimit) {
+        // More is loaded than this fetch asked for: past the server's page
+        // maximum (`refreshLimit` was clamped), or by a "Load more" that
+        // landed while it was under way. It cannot cover everything on screen. A flat replace would still silently drop the
         // excess — merge by id instead, keeping whatever was already loaded
         // beyond this fresh page. `nextCursor` is deliberately left as-is:
         // this fetch's cursor only describes what comes after `rows`, and
@@ -630,17 +680,35 @@ export default function ApprovalsInbox() {
       setLoadMoreError(false);
       setLoadError(false);
     } catch {
+      if (version !== listVersionRef.current) return;
       // A failed silent refresh keeps the list the user already has instead of
       // blanking it to the error card — unless there is nothing on screen, in
       // which case repeated failure must still surface.
       if (!silent || approvalsRef.current.length === 0) setLoadError(true);
     } finally {
-      if (!silent) setLoading(false);
+      // A read that overtook a visible one also ends its loading state.
+      if (version === listVersionRef.current) {
+        setLoading(false);
+        setReordering(false);
+      }
     }
 
     if (!withCount) return;
     await refreshCount();
   }, [refreshCount]);
+
+  const changeSortOrder = (next: SortOrder) => {
+    if (next === sortOrder) return;
+    // The loaded pages belong to the old order: start again at the first
+    // page of the new one.
+    approvalsRef.current = [];
+    setApprovals([]);
+    setNextCursor(null);
+    sortOrderRef.current = next;
+    setSortOrder(next);
+    setReordering(true);
+    void loadApprovals();
+  };
 
   /** Fetches the next PAGE_SIZE rows after the last-loaded row and appends
    *  them. A manual, per-view convenience: the next full reload (poll, WS
@@ -648,12 +716,14 @@ export default function ApprovalsInbox() {
    *  same as it always has — see the `nextCursor` state comment above. */
   const loadMore = useCallback(async () => {
     if (loadingMore || nextCursor === null) return;
+    const order = sortOrderRef.current;
     setLoadingMore(true);
     setLoadMoreError(false);
     try {
       const response = await fetchWithAuth(
-        `/approvals/pending?limit=${PAGE_SIZE}&cursor=${encodeURIComponent(nextCursor)}`,
+        `/approvals/pending?limit=${PAGE_SIZE}&sort=${order}&cursor=${encodeURIComponent(nextCursor)}`,
       );
+      if (sortOrderRef.current !== order) return;
       if (response.status === 401) {
         UNAUTHORIZED();
         return;
@@ -675,6 +745,19 @@ export default function ApprovalsInbox() {
       setLoadingMore(false);
     }
   }, [loadingMore, nextCursor]);
+
+  /** Reads the request a link names and adds it to the list. False when it is
+   *  not waiting for this user; rejects when it could not be read. */
+  const showLinkedRequest = useCallback(async (link: LinkedRequest, isLatest: () => boolean) => {
+    const row = await readLinkedRequest(link);
+    if (!row || !isLatest()) return false;
+    linkedRef.current = link;
+    if (!approvalsRef.current.some((loaded) => loaded.id === row.id)) {
+      approvalsRef.current = [...approvalsRef.current, row];
+    }
+    setApprovals([...approvalsRef.current]);
+    return true;
+  }, []);
 
   const { connected, subscribe, unsubscribe } = useEventStream({
     onEvent: (event) => {
@@ -706,32 +789,37 @@ export default function ApprovalsInbox() {
   // removed, never existed) surfaces a dismissible notice instead of a
   // confusing no-op deep link.
   useEffect(() => {
-    if (loading || !hashIntentId || hashIntentHandledRef.current === hashIntentId) return;
+    // A failed load lists nothing: wait for a load that succeeds (Retry).
+    if (loading || loadError || !hashIntentId || hashIntentHandledRef.current === hashIntentId) return;
     hashIntentHandledRef.current = hashIntentId;
     setIntentGoneNotice(false);
     setIntentStatus(null);
+    setLinkError(false);
     const match = approvals.find((approval) => approval.intentId === hashIntentId);
     if (!match) {
-      // Not decidable by this user. Ask the API whether they may at least see
-      // the status (requester / fanned-out approver); 404 and any failure
-      // fall back to the gone notice, without a toast.
+      // Not among the loaded rows: read that one request. When it is not
+      // waiting for this user, ask whether they may at least see its status
+      // (requester / fanned-out approver); a 404 there is the gone notice.
       const requestedId = hashIntentId;
+      const isLatest = () => hashIntentLatestRef.current === requestedId;
       void (async () => {
-        let view: IntentStatusView | null = null;
         try {
+          if (await showLinkedRequest({ intentId: requestedId }, isLatest)) {
+            hashIntentHandledRef.current = null;
+            return;
+          }
           const res = await fetchWithAuth(`/action-intents/${requestedId}/status`);
-          if (res.ok) {
-            const body = (await res.json()) as Partial<IntentStatusView> | null;
-            if (body && typeof body.status === 'string' && typeof body.id === 'string') {
-              view = body as IntentStatusView;
-            }
+          if (!res.ok && res.status !== 404) throw new Error('Unable to load the request status');
+          const body = res.ok ? ((await res.json()) as Partial<IntentStatusView> | null) : null;
+          if (!isLatest()) return;
+          if (body && typeof body.status === 'string' && typeof body.id === 'string') {
+            setIntentStatus(body as IntentStatusView);
+          } else {
+            setIntentGoneNotice(true);
           }
         } catch {
-          view = null;
+          if (isLatest()) setLinkError(true);
         }
-        if (hashIntentLatestRef.current !== requestedId) return;
-        if (view) setIntentStatus(view);
-        else setIntentGoneNotice(true);
       })();
       return;
     }
@@ -740,7 +828,7 @@ export default function ApprovalsInbox() {
     if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, hashIntentId, approvals]);
+  }, [loading, loadError, hashIntentId, approvals, linkAttempt, showLinkedRequest]);
 
   // `#approval-<uuid>`: once the first load lands, scroll to and highlight
   // that request; a request no longer in the pending list gets the same
@@ -750,18 +838,29 @@ export default function ApprovalsInbox() {
     // rather than calling the request gone.
     if (loading || loadError || !hashApprovalId || hashApprovalHandledRef.current === hashApprovalId) return;
     hashApprovalHandledRef.current = hashApprovalId;
+    setIntentGoneNotice(false);
+    setLinkError(false);
     if (!approvals.some((approval) => approval.id === hashApprovalId)) {
-      setIntentGoneNotice(true);
+      const requestedId = hashApprovalId;
+      const isLatest = () => hashApprovalLatestRef.current === requestedId;
+      showLinkedRequest({ approvalId: requestedId }, isLatest).then(
+        (shown) => {
+          if (shown) hashApprovalHandledRef.current = null;
+          else if (isLatest()) setIntentGoneNotice(true);
+        },
+        () => {
+          if (isLatest()) setLinkError(true);
+        },
+      );
       return;
     }
-    setIntentGoneNotice(false);
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
     const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
     if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, loadError, hashApprovalId, approvals]);
+  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, showLinkedRequest]);
 
   // Drains `graduationQueueRef` ALWAYS_ALLOW_ORG_BATCH_SIZE orgs at a time.
   // Deliberately NOT scoped to any one effect's cleanup: a poll refresh, a WS
@@ -1864,6 +1963,14 @@ export default function ApprovalsInbox() {
         </div>
       )}
 
+      {linkError && (
+        <ErrorState
+          title={t('linkedLoadError')}
+          onRetry={retryLink}
+          testId="approval-link-error"
+        />
+      )}
+
       {intentStatus && (
         // Read-only status for a hashed intent that is not in the pending rows
         // (the requester's view of an MCP-originated approval).
@@ -1909,7 +2016,7 @@ export default function ApprovalsInbox() {
         </section>
       )}
 
-      {!loading && !loadError && approvals.length > 0 && (
+      {!loadError && (reordering || (!loading && approvals.length > 0)) && (
         <div
           className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
           data-testid="approvals-filters"
@@ -1974,7 +2081,7 @@ export default function ApprovalsInbox() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => setSortOrder(value)}
+                  onClick={() => changeSortOrder(value)}
                   aria-pressed={sortOrder === value}
                   className={`rounded px-2.5 py-1 text-sm ${
                     sortOrder === value
