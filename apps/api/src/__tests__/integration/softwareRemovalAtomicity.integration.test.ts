@@ -65,6 +65,8 @@ import { call, commandsOf, compliance, names, ok, openWindow, seed, sources, typ
 /** What a removal does to other transactions, to the agent and to later passes (#14841, second review). */
 
 const asSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
+/** What was pushed to these devices. A push of the test before can still end here, so the whole list says nothing. */
+const pushesTo = (...to: Array<{ agentId: string }>) => h.pushes.filter((p) => to.some((d) => d.agentId === p.agentId));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeEach(() => {
@@ -104,9 +106,9 @@ describe('a removal pushes only what it committed', () => {
     await openWindow(f.orgId, 'organization', f.orgId);
     const result = await ok<SoftwareRemovalRunResult>(await call(f.env, '/remove', { ...names(f), deviceIds: [held.id, plain.id] }));
     expect(result.runs[0]).toMatchObject({ queued: 2, replaced: 1 });
-    await expect.poll(() => h.pushes.length, { timeout: 5000 }).toBe(2);
-    expect(h.pushes.map((p) => p.agentId).sort()).toEqual([held.agentId, plain.agentId].sort());
-    expect(h.pushes.map((p) => p.committed)).toEqual([true, true]);
+    await expect.poll(() => pushesTo(held, plain).length, { timeout: 5000 }).toBe(2);
+    expect(pushesTo(held, plain).map((p) => p.agentId).sort()).toEqual([held.agentId, plain.agentId].sort());
+    expect(pushesTo(held, plain).map((p) => p.committed)).toEqual([true, true]);
   });
 
   it('a rollback leaves nothing pushed, nothing queued and the held uninstall in place', async () => {
@@ -119,7 +121,7 @@ describe('a removal pushes only what it committed', () => {
       throw new Error('rolled back');
     })).rejects.toThrow('rolled back');
     await wait(500);
-    expect(h.pushes).toEqual([]);
+    expect(pushesTo(held, plain)).toEqual([]);
     expect(await commandsOf(plain.id)).toEqual([]);
     expect((await commandsOf(held.id)).map((c) => [c.id, c.status])).toEqual([[automatic.commandId, 'pending']]);
   });
@@ -244,7 +246,7 @@ describe('a push that is refused after the commit', () => {
     const target = async () => (await getTestDb().select().from(softwareRemovalRunTargets).where(eq(softwareRemovalRunTargets.runId, runId)))[0]!;
     await expect.poll(async () => (await target()).status, { timeout: 5000 }).toBe('cancelled');
     expect((await getTestDb().select().from(softwareRemovalRuns).where(eq(softwareRemovalRuns.id, runId)))[0]).toMatchObject({ status: 'completed', devicesCancelled: 1 });
-    expect(h.pushes).toEqual([]);
+    expect(pushesTo(d)).toEqual([]);
     expect((await commandsOf(d.id)).map((c) => c.status)).toEqual(['cancelled', 'cancelled']);
     expect(await compliance(held.complianceId)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
   });
