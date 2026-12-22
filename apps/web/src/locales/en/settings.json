@@ -247,7 +247,18 @@
       "ai_write": "MCP tools that change data.",
       "ai_execute": "MCP tools that run actions on devices.",
       "ai_execute_admin": "MCP tools that run administrative actions. Grant only to a client you fully trust."
-    }
+    },
+    "enable": "Enable",
+    "enabled": "Service principal enabled",
+    "enableFailed": "Failed to enable service principal",
+    "ownerOnlyEnableTooltip": "Only {{owner}} can enable it again",
+    "disableTitle": "Disable service principal?",
+    "disableConfirm": "Everything that uses \"{{name}}\" loses access until its owner enables it again. Keys that stop working: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" has no active keys. No key can be issued for it until its owner enables it again.",
+    "rotateTitle": "Rotate key?",
+    "rotateConfirm": "The key \"{{name}}\" of {{principal}} stops working at once. Whatever uses it needs the new key, which is shown once.",
+    "revokeTitle": "Revoke key?",
+    "revokeConfirm": "The key \"{{name}}\" of {{principal}} stops working at once, and whatever uses it loses access. This cannot be undone."
   },
   "language": {
     "title": "Language",
@@ -1674,10 +1685,28 @@
     "deleting": "Deleting...",
     "deleteKey": "Delete Key",
     "rotateTitle": "Rotate Enrollment Key",
-    "rotateConfirm": "Rotate \"{{name}}\" now? Existing enrollments will continue to work, but new enrollments must use the new key.",
+    "rotateConfirm": "Rotate \"{{name}}\" now? Devices that are already enrolled are not affected. For everything else:",
     "rotateKey": "Rotate Key",
     "deleteExpiredTitle": "Delete expired enrollment keys",
-    "deleteExpiredConfirm": "Delete all expired enrollment keys? Keys still backing a live installer download link are kept. This cannot be undone."
+    "validUntil": "Valid until {{date}}",
+    "rotateStopsKey": "The current key stops working for new enrollments.",
+    "rotateStopsInstallers": "Installers made from it that have not been used yet stop working. Download them again afterwards.",
+    "rotateStopsLink": "The short link gets a new address. The one you have shared stops working.",
+    "rotateResetsUses": "The use count goes back to 0.",
+    "rotateExpired": "This key has expired. The new one gets a new end date, shown with the new key.",
+    "deleteExpiredKept": "Keys that an installer link still depends on are kept. This cannot be undone.",
+    "deleteExpiredScope": "Whose expired keys to delete",
+    "deleteExpiredScopeOne": "Only {{organization}}",
+    "deleteExpiredScopeAll": "All organizations",
+    "deleteExpiredCounting": "Counting expired keys…",
+    "deleteExpiredCountFailed": "The expired keys could not be counted, so nothing can be deleted yet.",
+    "deleteExpiredNone": "There are no expired enrollment keys to delete.",
+    "deleteExpiredCountOne": "Delete {{count}} expired enrollment keys of {{organization}}?",
+    "deleteExpiredCountOne_one": "Delete {{count}} expired enrollment key of {{organization}}?",
+    "deleteExpiredCountOne_other": "Delete {{count}} expired enrollment keys of {{organization}}?",
+    "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
+    "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
+    "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?"
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -1778,13 +1807,15 @@
       "invoice_autopay": "Invoice with automatic payment notice",
       "payment_reminder": "Payment reminder",
       "payment_overdue": "Overdue payment reminder"
-    }
+    },
+    "resetConfirm": "Your subject, heading, button label and text for this email are deleted, and customers get the default ones. This cannot be undone.",
+    "resetConfirmNoButton": "Your subject, heading and text for this email are deleted, and customers get the default ones. This cannot be undone."
   },
   "inboundEmail": {
     "saveError": "Could not save inbound email settings — your session may need MFA re-verification. Retry.",
     "orgNotAccessible": "That organization is not available under your partner.",
     "saved": "Inbound email settings saved",
-    "changeAddressConfirm": "Customers using your current address will still reach you. New replies will be sent from the new address. Change it?",
+    "changeAddressConfirm": "Customers using {{current}} will still reach you. New replies will be sent from {{next}}.",
     "addressUpdated": "Inbound address updated",
     "addressCopied": "Inbound address copied",
     "loadFailed": "Inbound email settings failed to load.",
@@ -1836,7 +1867,10 @@
       "ticketSubject": "Email not syncing",
       "requesterName": "Sample Requester",
       "partnerName": "Your Company"
-    }
+    },
+    "changeAddressTitle": "Change the inbound address?",
+    "changeAddress": "Change address",
+    "changeAddressStops": "Mail to {{current}} stops reaching you as soon as you change it. Tell customers who use that address first. {{permanent}} always keeps working. New replies will be sent from {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consent not completed",
@@ -2022,7 +2056,6 @@
       "help": "Shown in this organization's customer portal and on its quotes, invoices and reports. Leave empty to use the partner's logo.",
       "inheritedSource": "Partner logo",
       "remove": "Remove",
-      "loadError": "Could not load the saved logo. Uploading is disabled until this loads.",
       "legacyNotice": "This logo was saved earlier but was never shown to customers. Save to start using it, or remove it."
     },
     "colors": {
@@ -2031,17 +2064,14 @@
       "primaryInheritedSource": "Partner brand color",
       "primaryHelp": "Accent color on this organization's quotes, invoices and other customer documents. Leave blank to use the partner's brand color.",
       "primaryInvalid": "Enter a hex color such as #2563eb.",
-      "primaryLoadError": "Could not load the saved primary color. Editing is disabled until this loads.",
       "secondaryInheritedSource": "Partner secondary color",
-      "secondaryHelp": "Heading color on this organization's quote PDFs, when dark enough to read, and accent color on its report PDFs. Leave blank to use the partner's secondary color.",
-      "secondaryLoadError": "Could not load the saved secondary color. Editing is disabled until this loads."
+      "secondaryHelp": "Heading color on this organization's quote PDFs, when dark enough to read, and accent color on its report PDFs. Leave blank to use the partner's secondary color."
     },
     "customCss": {
       "title": "Custom CSS (advanced)",
-      "description": "Use custom styles to fine tune spacing, typography, or layout.",
-      "loadError": "Could not load your currently saved custom CSS. Editing is disabled until this loads.",
-      "saveBlockedByLoadError": "Custom CSS was not saved: the current value could not be verified. Reload the page and try again."
-    }
+      "description": "Use custom styles to fine tune spacing, typography, or layout."
+    },
+    "loadError": "The branding settings could not be loaded"
   },
   "orgDefaultsEditor": {
     "title": "Default settings",
@@ -2179,7 +2209,6 @@
       "smtpHost": "SMTP host",
       "port": "Port",
       "username": "Username",
-      "password": "Password",
       "encryption": "Encryption",
       "tls": "TLS",
       "ssl": "SSL",
@@ -6377,7 +6406,8 @@
     "providerUpdated": "Provider updated",
     "providerDeleted": "Provider deleted",
     "providerEnabled": "Provider enabled",
-    "providerDisabled": "Provider disabled"
+    "providerDisabled": "Provider disabled",
+    "loadDetailsFailed": "The settings of {{name}} could not be loaded"
   },
   "ssoCallbackAddress": {
     "title": "Redirect URI",
@@ -6658,7 +6688,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "These are your partner-wide SLA defaults. Each ticket uses the most specific SLA that applies — a per-ticket override, then its category, then an organization override — and falls back to these defaults otherwise. Leave a field blank to use the built-in default (Urgent and High only).",
     "couldnTSavePrioritiesAndSLAsRetry": "Couldn't save priorities and SLAs. Retry.",
     "saving": "Saving…",
-    "save": "Save"
+    "save": "Save",
+    "slaTimeFormat": "Enter targets in minutes, or with hours, such as 4h or 1h 30m.",
+    "slaTimeInvalid": "Not a time. Enter minutes, or hours and minutes such as 4h or 1h 30m, up to one year."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status updated",

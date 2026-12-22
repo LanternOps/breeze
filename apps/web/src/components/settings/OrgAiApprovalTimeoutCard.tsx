@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Hourglass, Save } from 'lucide-react';
@@ -8,6 +8,7 @@ import {
   type AiApprovalSettings,
   type ResolvedAiApprovalTimeout,
 } from '@breeze/shared';
+import type { SettingsPatch } from './useSettingsDraft';
 
 const CANONICAL_MINUTES = [5, 10, 15, 20, 30, 45, 60];
 
@@ -21,30 +22,22 @@ type Props = {
    * guessing at a source.
    */
   effective: ResolvedAiApprovalTimeout | null;
-  /**
-   * #6475: like every other tab on this page (Notifications, Security,
-   * Branding), saving goes through the page's `handleSave(section, data)` →
-   * `handleSaveSettings`, which PATCHes the FULL current `settings` object
-   * with only this section replaced (`{...currentSettings, aiApprovals:
-   * data}`) and refreshes `orgDetails` afterward — the single choke point
-   * that keeps every tab's settings write wholesale-safe, in both
-   * directions: this save can't drop an unrelated key, and a later save from
-   * another tab can't drop this one (orgDetails is refetched, not patched
-   * locally, after every save).
-   */
-  onSave: (data: AiApprovalSettings) => void;
+  /** #6475: saves through the page's shared section save; `null` removes the override. */
+  onSave: (changes: SettingsPatch<AiApprovalSettings>) => void;
 };
 
 export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSave }: Props) {
   const { t } = useTranslation('settings');
-  // '' means inherit. Re-seeded whenever the org's own saved value changes
-  // (e.g. after a save round-trip refreshes orgDetails).
-  const [draft, setDraft] = useState<string>(
-    initialData?.interactiveTimeoutMinutes != null ? String(initialData.interactiveTimeoutMinutes) : '',
-  );
+  // '' means inherit. Follows the org's own saved value (e.g. after a save
+  // refreshed orgDetails) unless another choice was made since.
+  const stored = initialData?.interactiveTimeoutMinutes != null ? String(initialData.interactiveTimeoutMinutes) : '';
+  const [draft, setDraft] = useState<string>(stored);
+  const lastStored = useRef(stored);
   useEffect(() => {
-    setDraft(initialData?.interactiveTimeoutMinutes != null ? String(initialData.interactiveTimeoutMinutes) : '');
-  }, [initialData?.interactiveTimeoutMinutes]);
+    const previous = lastStored.current;
+    lastStored.current = stored;
+    setDraft(current => (current === previous ? stored : current));
+  }, [stored]);
 
   const currentMinutes = initialData?.interactiveTimeoutMinutes;
   const options = currentMinutes != null && !CANONICAL_MINUTES.includes(currentMinutes)
@@ -61,8 +54,8 @@ export default function OrgAiApprovalTimeoutCard({ initialData, effective, onSav
     : t('orgAiApprovalTimeout.inherit');
 
   const handleSave = () => {
-    const minutes = draft === '' ? undefined : Number(draft);
-    onSave(minutes != null ? { interactiveTimeoutMinutes: minutes } : {});
+    const minutes = draft === '' ? null : Number(draft);
+    onSave({ interactiveTimeoutMinutes: minutes });
   };
 
   const isDirty = draft !== (currentMinutes != null ? String(currentMinutes) : '');

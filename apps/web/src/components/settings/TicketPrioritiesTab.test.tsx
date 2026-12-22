@@ -171,6 +171,38 @@ describe('TicketPrioritiesTab', () => {
       expect((sent.normal as Record<string, unknown>).responseSlaMinutes).toBe(120);
     });
 
+    it('reads hours and minutes', async () => {
+      mockGetPriorities(FETCHED_PRIORITIES);
+      render(<TicketPrioritiesTab />);
+      fireEvent.change(await screen.findByTestId('priority-response-normal'), { target: { value: '4h' } });
+      fireEvent.change(screen.getByTestId('priority-resolution-normal'), { target: { value: '1h 30m' } });
+      fireEvent.click(screen.getByTestId('priorities-save'));
+      await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true));
+      const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+      expect(JSON.parse(String(put[1]!.body)).priorities.normal).toEqual({
+        label: null, responseSlaMinutes: 240, resolutionSlaMinutes: 90,
+      });
+    });
+
+    it('refuses what is no time, says why at the field, and keeps the stored target', async () => {
+      mockGetPriorities(FETCHED_PRIORITIES);
+      render(<TicketPrioritiesTab />);
+      const field = await screen.findByTestId('priority-response-urgent');
+      fireEvent.change(field, { target: { value: 'abc' } });
+      fireEvent.click(screen.getByTestId('priorities-save'));
+      const reason = await screen.findByTestId('priority-response-urgent-error');
+      expect(reason).toHaveTextContent('Enter minutes, or hours');
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAttribute('aria-describedby', reason.id);
+      expect(field).toHaveFocus();
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+
+      fireEvent.change(field, { target: { value: '45' } });
+      expect(screen.queryByTestId('priority-response-urgent-error')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('priorities-save'));
+      await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true));
+    });
+
     it('sends null for blank label input', async () => {
       mockGetPriorities({
         urgent: { label: null, responseSlaMinutes: null, resolutionSlaMinutes: null },
