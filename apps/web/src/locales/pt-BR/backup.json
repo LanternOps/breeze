@@ -1,7 +1,7 @@
 {
   "parts": {
     "verifying": "O Breeze está verificando o backup",
-    "noDecrease": "O volume de dados restantes não diminuiu em três execuções.",
+    "noDecrease": "Três execuções seguidas não avançaram. O volume de dados restantes não diminuiu ou não foi possível ler alguns arquivos.",
     "noProgress": "O Breeze não verificou nenhuma parte nova em 72 horas de tempo disponível para backup.",
     "title": "Backup grande em partes",
     "restoreAt": "Há mais alterações do que cabem em uma execução, então o Breeze as salva em partes e usa o backup completo de {{time}} para restaurações até terminar.",

@@ -1,7 +1,7 @@
 {
   "parts": {
     "verifying": "Breeze vérifie la sauvegarde",
-    "noDecrease": "Le volume de données restantes n’a pas diminué en trois exécutions.",
+    "noDecrease": "Trois exécutions de suite n’ont pas progressé. Le volume de données restantes n’a pas diminué, ou certains fichiers n’ont pas pu être lus.",
     "noProgress": "Breeze n’a vérifié aucune nouvelle partie en 72 heures de temps de sauvegarde disponible.",
     "title": "Sauvegarde volumineuse en plusieurs parties",
     "restoreAt": "Il y a trop de modifications pour une seule exécution, alors Breeze les sauvegarde en plusieurs parties et utilise la sauvegarde complète du {{time}} pour les restaurations jusqu’à la fin de l’opération.",

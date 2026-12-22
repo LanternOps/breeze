@@ -1,7 +1,7 @@
 {
   "parts": {
     "verifying": "Breeze yedeği doğruluyor",
-    "noDecrease": "Kalan veri miktarı üç çalıştırmada da azalmadı.",
+    "noDecrease": "Art arda üç çalıştırmada ilerleme olmadı. Kalan veri miktarı azalmadı veya bazı dosyalar okunamadı.",
     "noProgress": "Breeze yedekleme için kullanılabilen 72 saat boyunca yeni bir parça doğrulamadı.",
     "title": "Parçalar halinde büyük yedekleme",
     "restoreAt": "Tek seferde kaydedilemeyecek kadar çok değişiklik olduğu için Breeze bunları parçalar halinde kaydeder ve işlem bitene kadar geri yüklemeler için {{time}} tarihli tam yedeği kullanır.",
