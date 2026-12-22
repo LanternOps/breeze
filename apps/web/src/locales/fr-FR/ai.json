@@ -118,6 +118,8 @@
     "unattendedRelease": "Vérifié par le réviseur de scripts de l'IA et publié sans carte d'approbation.",
     "openScriptProposal": "Ouvrir la proposition pour voir ses exécutions ou l’enregistrer dans la bibliothèque",
     "pauseAi": "Pause IA",
+    "paused": "Cette conversation est en pause. Chaque modification demande d'abord une approbation.",
+    "resumeAi": "Reprendre",
     "quickActions": {
       "serverHealth": {
         "label": "Vérifier l’état du serveur",

@@ -118,6 +118,8 @@
     "unattendedRelease": "Revisado pelo revisor de scripts de IA e liberado sem um cartão de aprovação.",
     "openScriptProposal": "Abrir a proposta para ver as execuções ou salvá-la na biblioteca",
     "pauseAi": "Pausar IA",
+    "paused": "Este chat está pausado. Cada alteração pede aprovação primeiro.",
+    "resumeAi": "Retomar",
     "quickActions": {
       "serverHealth": {
         "label": "Verificar integridade dos servidores",

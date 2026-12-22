@@ -235,7 +235,7 @@ describe('AI routes', () => {
       expect(body.effectiveMode).toBe('auto_approve');
     });
 
-    it('returns 404 when session not in memory', async () => {
+    it('saves the pause when no session is in memory: the next build reads it (#11990)', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
       vi.mocked(streamingSessionManager.get).mockReturnValueOnce(undefined as any);
 
@@ -245,9 +245,8 @@ describe('AI routes', () => {
         body: JSON.stringify({ paused: true }),
       });
 
-      expect(res.status).toBe(404);
-      const body = await res.json();
-      expect(body.error).toContain('not active');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, paused: true });
     });
   });
 

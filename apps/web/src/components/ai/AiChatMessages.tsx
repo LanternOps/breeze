@@ -635,6 +635,24 @@ export default function AiChatMessages({
         />
       )}
 
+      {isPaused && onPauseAi && (
+        <div
+          data-testid="ai-chat-paused"
+          role="status"
+          className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm"
+        >
+          <span>{t("aiChatMessages.paused")}</span>
+          <button
+            type="button"
+            data-testid="ai-chat-resume"
+            onClick={() => onPauseAi(false)}
+            className="rounded-md border px-3 py-1 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            {t("aiChatMessages.resumeAi")}
+          </button>
+        </div>
+      )}
+
       {approvalMode === "auto_approve" && !isPaused && onPauseAi && (
         <div className="sticky bottom-0 flex justify-center py-2">
           <button

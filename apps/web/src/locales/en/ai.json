@@ -118,6 +118,8 @@
     "unattendedRelease": "Reviewed by the AI script reviewer and released without an approval card.",
     "openScriptProposal": "Open the proposal to see its runs or save it to the library",
     "pauseAi": "Pause AI",
+    "paused": "This chat is paused. Every change asks first.",
+    "resumeAi": "Resume",
     "quickActions": {
       "serverHealth": {
         "label": "Check server health",

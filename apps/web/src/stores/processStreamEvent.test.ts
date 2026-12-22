@@ -32,6 +32,13 @@ describe('W05 events', () => {
     processStreamEvent({ type: 'done' }, h.set, h.get, null);
     expect(h.state.thinking).toBe(false);
   });
+  it('approval_mode_changed: a resumed chat that asks at every step is not shown as paused (#11990)', () => {
+    const h = harness();
+    processStreamEvent({ type: 'approval_mode_changed', mode: 'per_step', paused: true }, h.set, h.get, null);
+    expect(h.state.isPaused).toBe(true);
+    processStreamEvent({ type: 'approval_mode_changed', mode: 'per_step', paused: false }, h.set, h.get, null);
+    expect(h.state).toMatchObject({ approvalMode: 'per_step', isPaused: false });
+  });
   it('turn_model records what ran', () => {
     const h = harness();
     const turnModel = { requestedModel: 'a', requestedDisplayName: 'A', servedModel: 'b', servedDisplayName: 'B', fallbackUsed: true, appliedOptions: {}, fastDowngraded: false };

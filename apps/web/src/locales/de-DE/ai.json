@@ -118,6 +118,8 @@
     "unattendedRelease": "Vom KI-Skriptprüfer geprüft und ohne Genehmigungskarte freigegeben.",
     "openScriptProposal": "Vorschlag öffnen, um die Ausführungen zu sehen oder ihn in der Bibliothek zu speichern",
     "pauseAi": "KI pausieren",
+    "paused": "Dieser Chat ist pausiert. Jede Änderung fragt zuerst nach.",
+    "resumeAi": "Fortsetzen",
     "quickActions": {
       "serverHealth": {
         "label": "Serverzustand prüfen",

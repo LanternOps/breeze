@@ -55,7 +55,10 @@ function actions(kind: ActionClass, names: readonly string[]): Record<string, Ac
  * against the tier tables by approvalAskReason.contract.test.ts.
  */
 export const ACTION_CLASSES: Readonly<Record<string, ActionClass | Readonly<Record<string, ActionClass>>>> = {
-  computer_control: 'remote_control',
+  computer_control: {
+    ...actions('remote_control', ['left_click', 'right_click', 'middle_click', 'double_click', 'mouse_move', 'scroll', 'key', 'type']),
+    screenshot: 'reads_private',
+  },
   create_remote_session: 'remote_control',
 
   send_endpoint_message: 'customer_sees',
@@ -100,9 +103,12 @@ export const ACTION_CLASSES: Readonly<Record<string, ActionClass | Readonly<Reco
 
   ...actions('changes_policy', [
     'manage_configuration_policy', 'manage_policy_feature_link', 'manage_update_rings', 'manage_software_policies',
-    'manage_software_policy', 'manage_peripheral_policies', 'manage_peripheral_policy', 'manage_browser_policy',
+    'manage_software_policy', 'manage_peripheral_policies', 'manage_peripheral_policy',
     'manage_compliance_policies', 'manage_security_policies',
   ]),
+
+  // `apply` sends the policy to devices and leaves the policy as it is.
+  manage_browser_policy: actions('changes_policy', ['create', 'update']),
 
   // `run` starts one run now, so it is not here.
   manage_automations: actions('runs_on_its_own', ['create', 'update', 'delete', 'enable', 'disable']),
@@ -143,11 +149,37 @@ function actionClass(f: ApprovalAskFacts): ActionClass | null {
   return action !== undefined && Object.hasOwn(entry, action) ? entry[action]! : null;
 }
 
+/**
+ * The actions that take the owner from the call, and where they read it. Any
+ * other action ignores `ownerScope` or refuses it, so there it says nothing
+ * about reach: the model can send an argument the handler never looks at.
+ */
+export const PARTNER_WIDE_ACTIONS: Readonly<Record<string, { owner: 'input' | 'data' | 'definition'; actions: readonly string[] }>> = {
+  manage_configuration_policy: { owner: 'input', actions: ['create'] },
+  manage_software_policies: { owner: 'input', actions: ['create'] },
+  manage_security_policies: { owner: 'input', actions: ['create'] },
+  manage_compliance_policies: { owner: 'input', actions: ['deactivate'] },
+  manage_backup_profiles: { owner: 'input', actions: ['create'] },
+  manage_software_catalog: { owner: 'input', actions: ['create'] },
+  manage_custom_fields: { owner: 'input', actions: ['create_definition'] },
+  manage_contract_templates: { owner: 'input', actions: ['create', 'update'] },
+  manage_delivery: { owner: 'input', actions: ['create_routing', 'set_default', 'create_escalation'] },
+  manage_ticket_routing_rules: { owner: 'input', actions: ['create'] },
+  manage_ticket_checklist: { owner: 'input', actions: ['save_as_template'] },
+  manage_ai_agent_schedules: { owner: 'input', actions: ['create'] },
+  manage_tenant_variables: { owner: 'input', actions: ['create'] },
+  manage_topology_templates: { owner: 'input', actions: ['create_template'] },
+  manage_ticket_checklist_templates: { owner: 'data', actions: ['create'] },
+  manage_ticket_forms: { owner: 'data', actions: ['create'] },
+  manage_monitor_definitions: { owner: 'definition', actions: ['create'] },
+};
+
 function reachesWholePartner(toolName: string, input: Record<string, unknown>): boolean {
-  const data = input.data;
-  return toolName === 'delete_tenant'
-    || input.ownerScope === 'partner'
-    || (typeof data === 'object' && data !== null && (data as Record<string, unknown>).ownerScope === 'partner');
+  if (toolName === 'delete_tenant') return true;
+  const entry = Object.hasOwn(PARTNER_WIDE_ACTIONS, toolName) ? PARTNER_WIDE_ACTIONS[toolName] : undefined;
+  if (!entry || typeof input.action !== 'string' || !entry.actions.includes(input.action)) return false;
+  const holder = entry.owner === 'input' ? input : input[entry.owner];
+  return typeof holder === 'object' && holder !== null && (holder as Record<string, unknown>).ownerScope === 'partner';
 }
 
 /**
@@ -185,13 +217,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * How many different devices a call names in its declared device arguments
  * (`AiTool.deviceArgs`). An indicator sweep names none; it carries the device
- * limit the server holds the approved sweep to.
+ * limit the server holds the approved sweep to. An incident only records the
+ * devices it lists, so it reaches none.
  */
 export function targetDeviceCount(toolName: string, input: Record<string, unknown>, deviceArgs: readonly string[]): number {
   if (toolName === 'ioc_hunt') {
     const limit = input.expectedDeviceCount;
     return input.action === IOC_HUNT_RUN_ACTION && typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? limit : 0;
   }
+  if (toolName === 'create_incident') return 0;
   const ids = new Set<string>();
   for (const arg of deviceArgs) {
     const value = input[arg];

@@ -527,7 +527,7 @@ export function processStreamEvent(
     }
 
     case 'approval_mode_changed': {
-      set(() => ({ approvalMode: event.mode, isPaused: event.mode === 'per_step' }));
+      set(() => ({ approvalMode: event.mode, isPaused: event.paused ?? event.mode === 'per_step' }));
       return currentAssistantId;
     }
 

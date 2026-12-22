@@ -427,7 +427,8 @@ export type AiStreamEvent =
   | { type: 'plan_step_complete'; planId: string; stepIndex: number; toolName: string; isError: boolean }
   | { type: 'plan_complete'; planId: string; status: 'completed' | 'aborted' }
   | { type: 'plan_screenshot'; planId: string; stepIndex: number; imageBase64: string }
-  | { type: 'approval_mode_changed'; mode: AiApprovalMode }
+  /** `paused` is absent from a server that predates the stored pause (#11990). */
+  | { type: 'approval_mode_changed'; mode: AiApprovalMode; paused?: boolean }
   | { type: 'title_updated'; title: string }
   | { type: 'message_end'; inputTokens: number; outputTokens: number }
   | { type: 'warning'; message: string; context?: string }

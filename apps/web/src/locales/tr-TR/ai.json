@@ -118,6 +118,8 @@
     "unattendedRelease": "Yapay zekâ betik incelemecisi tarafından incelendi ve onay kartı olmadan yayınlandı.",
     "openScriptProposal": "Çalıştırmalarını görmek veya kitaplığa kaydetmek için öneriyi açın",
     "pauseAi": "AI'yi duraklat",
+    "paused": "Bu sohbet duraklatıldı. Her değişiklik önce onay ister.",
+    "resumeAi": "Sürdür",
     "quickActions": {
       "serverHealth": {
         "label": "Sunucu sağlığını kontrol edin",

@@ -108,6 +108,23 @@ function stampGeometry(el: HTMLElement, opts: { scrollHeight: number; clientHeig
 
 const container = (root: HTMLElement) => root.querySelector('.overflow-y-auto') as HTMLElement;
 
+describe('AiChatMessages: a paused chat (#11990)', () => {
+  const show = (over: Record<string, unknown>) =>
+    render(<AiChatMessages {...baseProps} messages={[{ id: '1', role: 'user', content: 'hi' }] as never} {...over} />);
+
+  it.each(['per_step', 'auto_approve'])('says so and offers Resume, whatever the approval mode (%s)', (approvalMode) => {
+    const onPauseAi = vi.fn();
+    const { getByTestId } = show({ approvalMode, isPaused: true, onPauseAi });
+    expect(getByTestId('ai-chat-paused').textContent).toContain('This chat is paused');
+    fireEvent.click(getByTestId('ai-chat-resume'));
+    expect(onPauseAi).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('shows nothing in a chat that is not paused', () => {
+    expect(show({ approvalMode: 'per_step', isPaused: false, onPauseAi: vi.fn() }).queryByTestId('ai-chat-paused')).toBeNull();
+  });
+});
+
 describe('AiChatMessages auto-scroll anchoring (#1713)', () => {
   let rafCallbacks: FrameRequestCallback[];
   let cancelSpy: ReturnType<typeof vi.fn<(id: number) => void>>;

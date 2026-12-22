@@ -95,6 +95,24 @@ describe('approvalAskReason: reach', () => {
     expect(call('manage_ticket_checklist_templates', { action: 'create', data: ['partner'] })).toBeNull();
   });
 
+  it.each<[string, string, Record<string, unknown>, AiApprovalAskReasonCode | null]>([
+    ['values on one device', 'manage_custom_fields', { action: 'set_values', deviceId: D1, ownerScope: 'partner' }, null],
+    ['an edit whose owner is on the row', 'manage_software_catalog', { action: 'update', ownerScope: 'partner' }, null],
+    ['a tool that has no owner argument', 'manage_quotes', { action: 'send', ownerScope: 'partner' }, 'customer_sees'],
+    ['an owner under the wrong argument', 'manage_ticket_checklist_templates', { action: 'create', ownerScope: 'partner' }, null],
+  ])('all_customers is not claimed from an argument the action ignores: %s', (_name, tool, input, expected) => {
+    expect(call(tool, input, sup)).toBe(expected);
+  });
+
+  it('an incident that lists devices does not claim to reach them', () => {
+    expect(targetDeviceCount('create_incident', { affectedDeviceIds: [D1, '22222222-2222-4222-8222-222222222222'] }, ['affectedDeviceIds'])).toBe(0);
+  });
+
+  it('applying a browser policy does not claim to change the policy', () => {
+    expect(call('manage_browser_policy', { action: 'update' }, sup)).toBe('changes_policy');
+    expect(call('manage_browser_policy', { action: 'apply' }, sup)).toBeNull();
+  });
+
   it.each(['system', 'elevated'] as const)('runs_as_admin: a script that runs as %s', (runAs) => {
     expect(call('run_script', { deviceIds: [D1] }, { ...four, deviceCount: 1, runAs })).toBe('runs_as_admin');
   });
@@ -102,7 +120,8 @@ describe('approvalAskReason: reach', () => {
 
 describe('approvalAskReason: the kind of action', () => {
   it.each<[AiApprovalAskReasonCode, string, Record<string, unknown>, Partial<ApprovalAskFacts>]>([
-    ['remote_control', 'computer_control', {}, four],
+    ['remote_control', 'computer_control', { action: 'left_click' }, four],
+    ['reads_private', 'computer_control', { action: 'screenshot' }, four],
     ['remote_control', 'create_remote_session', {}, four],
     ['customer_sees', 'manage_tickets', { action: 'comment', isPublic: true }, sup],
     ['customer_sees', 'manage_tickets', { action: 'update_status', status: 'resolved' }, sup],
@@ -177,7 +196,7 @@ describe('approvalAskReason: the whole list', () => {
     many_devices: { deviceCount: 2 },
     all_customers: { toolName: 'manage_backup_profiles', input: { action: 'create', ownerScope: 'partner' }, ...sup },
     runs_as_admin: { toolName: 'run_script', runAs: 'system', ...sup },
-    remote_control: { toolName: 'computer_control', input: {}, ...four },
+    remote_control: { toolName: 'computer_control', input: { action: 'type' }, ...four },
     customer_sees: { toolName: 'send_endpoint_message', input: { action: 'send' }, ...sup },
     changes_access: { toolName: 'google_signout', input: {}, ...four },
     affects_billing: { toolName: 'manage_invoices', input: { action: 'void' }, ...four },

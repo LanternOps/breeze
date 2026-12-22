@@ -133,7 +133,7 @@ describe('POST /ai/sessions/:id/pause: the stored pause', () => {
     expect(h.set).toHaveBeenCalledExactlyOnceWith({ pausedAt: expect.any(Date) });
     commit();
     expect(session.isPaused).toBe(true);
-    expect(session.eventBus.publish).toHaveBeenCalledExactlyOnceWith({ type: 'approval_mode_changed', mode: 'per_step' });
+    expect(session.eventBus.publish).toHaveBeenCalledExactlyOnceWith({ type: 'approval_mode_changed', mode: 'per_step', paused: true });
   });
 
   it('pausing also reaches a session rebuilt while the request ran', async () => {
@@ -144,7 +144,7 @@ describe('POST /ai/sessions/:id/pause: the stored pause', () => {
     expect(rebuilt.isPaused).toBe(false);
     commit();
     expect(rebuilt.isPaused).toBe(true);
-    expect(rebuilt.eventBus.publish).toHaveBeenCalledWith({ type: 'approval_mode_changed', mode: 'per_step' });
+    expect(rebuilt.eventBus.publish).toHaveBeenCalledWith({ type: 'approval_mode_changed', mode: 'per_step', paused: true });
   });
 
   it.each([['the write throws', () => h.saved.mockRejectedValue(new Error('db down'))], ['no row is written', () => h.saved.mockResolvedValue([])]])(
@@ -170,7 +170,7 @@ describe('POST /ai/sessions/:id/pause: the stored pause', () => {
     expect(session.eventBus.publish).not.toHaveBeenCalled();
     commit();
     expect(session.isPaused).toBe(false);
-    expect(session.eventBus.publish).toHaveBeenCalledExactlyOnceWith({ type: 'approval_mode_changed', mode: 'auto_approve' });
+    expect(session.eventBus.publish).toHaveBeenCalledExactlyOnceWith({ type: 'approval_mode_changed', mode: 'auto_approve', paused: false });
   });
 
   it('a resume that is not saved leaves the chat paused', async () => {
@@ -189,6 +189,23 @@ describe('POST /ai/sessions/:id/pause: the stored pause', () => {
     expect(h.set).toHaveBeenCalledExactlyOnceWith({ pausedAt: null });
     commit();
     expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'ai.session.pause', details: { paused: false } }));
+  });
+
+  it('a pause that arrives while the chat is being rebuilt is saved, and reaches the rebuilt session', async () => {
+    const rebuilt = live();
+    vi.mocked(streamingSessionManager.get).mockReturnValueOnce(undefined).mockReturnValue(rebuilt as any);
+    const res = await post(true);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, paused: true, effectiveMode: 'per_step' });
+    expect(h.set).toHaveBeenCalledExactlyOnceWith({ pausedAt: expect.any(Date) });
+    commit();
+    expect(rebuilt.isPaused).toBe(true);
+  });
+
+  it('a chat with no session in memory at all can still be paused', async () => {
+    expect((await post(true)).status).toBe(200);
+    expect(h.set).toHaveBeenCalledExactlyOnceWith({ pausedAt: expect.any(Date) });
+    expect(() => commit()).not.toThrow();
   });
 
   it('a chat the caller cannot see is not written to', async () => {

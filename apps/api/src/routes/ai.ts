@@ -1518,11 +1518,10 @@ aiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
-    // A resume needs no live session: after a restart the pause is only on the row.
+    // Neither needs a live session. The chat rebuilds its session on every
+    // message, so a pause can arrive while there is none: it is saved, and the
+    // build reads it before the turn starts.
     const activeSession = streamingSessionManager.get(sessionId);
-    if (!activeSession && paused) {
-      return c.json({ error: 'Session not active in memory' }, 404);
-    }
 
     if (activeSession && paused) {
       // The brake first: it holds even when the save below fails.
@@ -1540,7 +1539,7 @@ aiRoutes.post(
     runAfterDbContextCommit('ai.session.pause', () => {
       const current = streamingSessionManager.get(sessionId) ?? activeSession;
       setLivePause(new Set([activeSession, current].filter((s) => s !== undefined)), paused);
-      current?.eventBus.publish({ type: 'approval_mode_changed', mode: paused ? 'per_step' : current.approvalMode });
+      current?.eventBus.publish({ type: 'approval_mode_changed', mode: paused ? 'per_step' : current.approvalMode, paused });
     });
 
     writeRouteAudit(c, {
