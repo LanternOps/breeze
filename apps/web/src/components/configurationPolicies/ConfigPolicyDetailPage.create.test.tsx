@@ -216,6 +216,18 @@ describe('create mode on the page shell (C1)', () => {
     expect(screen.getByTestId('config-policy-status-pill')).toHaveTextContent('Inactive');
   });
 
+  it('the open editor stays mounted while the page becomes the record of the new policy (#14904)', async () => {
+    mockApi();
+    render(<ConfigPolicyDetailPage />);
+    fireEvent.change(await screen.findByTestId('config-policy-create-name'), { target: { value: 'New policy' } });
+    const editor = screen.getByTestId('patch-tab-editor');
+    fireEvent.input(screen.getByTestId('patch-field'), { target: { value: 'edited' } });
+    fireEvent.click(screen.getByTestId('patch-save'));
+    expect(await screen.findByTestId('config-policy-record-header')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-create-header')).toBeNull();
+    expect(screen.getByTestId('patch-tab-editor')).toBe(editor);
+  });
+
   it('a failed feature save leaves an inactive policy and says so', async () => {
     mockApi({ feature: ok({ error: 'Invalid patch settings' }, 400) });
     await renderCreate();

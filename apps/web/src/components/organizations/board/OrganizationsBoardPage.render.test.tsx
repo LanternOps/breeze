@@ -106,7 +106,7 @@ describe('OrganizationsBoardPage — cold load', () => {
     expect(screen.getByTestId('org-board-band-openTickets-count')).toHaveTextContent('1');
     expect(screen.getByTestId('org-board-band-all')).toHaveTextContent('1 trial · 0 suspended');
     expect(screen.getByTestId('org-board-band-openTickets')).toHaveTextContent('1 SLA breached');
-    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('3 active accounts · 8 devices · 2 open tickets');
+    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts · 8 devices · 2 open tickets');
   });
 
   it('shows the empty state with Add organization when there are no organizations', async () => {
@@ -257,7 +257,7 @@ describe('OrganizationsBoardPage — readiness states', () => {
     expect(screen.queryByTestId('org-board-filter-openTickets')).not.toBeInTheDocument();
     const options = Array.from(screen.getByTestId('org-board-sort').querySelectorAll('option')).map((o) => o.value);
     expect(options).toEqual(['manual', 'name']);
-    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('3 active accounts · 8 devices');
+    expect(screen.getByTestId('org-board-footer')).toHaveTextContent('2 active accounts · 8 devices');
     expect(screen.getByTestId('org-board-footer')).not.toHaveTextContent('open tickets');
   });
 

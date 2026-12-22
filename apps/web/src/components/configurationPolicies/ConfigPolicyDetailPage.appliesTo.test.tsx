@@ -277,6 +277,44 @@ describe('ConfigPolicyDetailPage — Applies-to strip and drawer (#12306)', () =
     await waitFor(() => expect(screen.queryByTestId('config-policy-applies-to-drawer')).toBeNull());
   });
 
+  /** After the first read, every read of the policy is answered `status`. */
+  const refuseRereads = (status: number, extra: Record<string, unknown> = {}) => {
+    mockPolicy(extra);
+    const base = fetchMock.getMockImplementation()!;
+    let reads = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const read = String(input) === '/configuration-policies/pol-1' && !(init as RequestInit | undefined)?.method;
+      return read && reads++ > 0 ? ({ ...json({ error: 'No' }, false), status } as Response) : base(input, init);
+    });
+  };
+
+  it.each([403, 404])('a re-read answered %i keeps staged targets, and says so inside the drawer', async (status) => {
+    refuseRereads(status);
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId('config-policy-applies-to-edit'));
+    const panel = await screen.findByTestId('applies-to-panel');
+    fireEvent.click(screen.getByTestId('stub-make-dirty'));
+    fireEvent.click(screen.getByTestId('stub-applied'));
+    const notice = await screen.findByTestId('config-policy-reread-refused');
+    // The open drawer covers the page.
+    expect(screen.getByTestId('config-policy-applies-to-drawer')).toContainElement(notice);
+    expect(screen.getByTestId('applies-to-panel')).toBe(panel);
+    // Where it applies may have changed: the strip claims nothing.
+    expect(screen.getByTestId('config-policy-applies-to-strip')).toHaveTextContent('—');
+    // The draft's guard: the drawer does not close over it.
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-drawer-close'));
+    expect(screen.getByTestId('applies-to-panel')).toBe(panel);
+  });
+
+  it('cancelling Activate drops its staged targets: a refused re-read then replaces the page', async () => {
+    refuseRereads(403, { status: 'inactive', appliesTo: { ...appliesTo, assignmentCount: 0, targets: [] } });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    fireEvent.click(await screen.findByTestId('config-policy-activate'));
+    fireEvent.click(await screen.findByTestId('stub-make-dirty'));
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-drawer-close'));
+    expect(await screen.findByTestId('config-policy-record-forbidden')).toBeInTheDocument();
+  });
+
   it('saving details goes through runAction and keeps Based on and the strip', async () => {
     const parentPolicy = { id: 'parent-1', name: 'Baseline', status: 'active', orgId: 'org-1', featureLinks: [] };
     const full = {

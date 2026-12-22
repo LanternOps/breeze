@@ -72,6 +72,26 @@ describe('extractContent', () => {
     });
   });
 
+  it('converts an HTML-only mail through html-to-text, not the tag-strip fallback', async () => {
+    const eml = Buffer.from([
+      'From: Sender <sender@example.com>',
+      'To: Reader <reader@example.com>',
+      'Subject: Html only',
+      'Message-ID: <html-only@example.com>',
+      'MIME-Version: 1.0',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<div><p>Hello &amp; welcome</p><ul><li>first</li><li>second</li></ul></div>',
+    ].join('\r\n'));
+    const r = await extractContent('html-only.eml', eml, 2 * 1024 * 1024);
+    expect(r.status).toBe('extracted');
+    if (r.status !== 'extracted') return;
+    // Decoded entities and list bullets only come from the parsed document.
+    expect(r.text).toContain('Hello & welcome');
+    expect(r.text).toMatch(/^ \* first$/m);
+    expect(r.text).toMatch(/^ \* second$/m);
+  });
+
   it('skips unknown extensions as binary', async () => {
     const r = await extractContent('photo.jpg', Buffer.from([0xff, 0xd8, 0xff]), 1024);
     expect(r.status).toBe('skipped_binary');

@@ -259,3 +259,52 @@ describe('DiscoveredAssetList — site filter (#14519)', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/discovery/assets']);
   });
 });
+
+describe('subnet chips go by the address of the asset', () => {
+  const subnets = ['10.0.1.0/24', '10.0.2.0/24'];
+  const at = (id: string, ipAddress: string | null, over: Partial<ApiDiscoveryAsset> = {}): ApiDiscoveryAsset => ({
+    ...apiAsset, id, hostname: id, ipAddress, profileId: 'p1', profileName: 'HQ sweep', profileSubnets: subnets, ...over,
+  });
+  const chip = (name: RegExp) => screen.getByRole('button', { name });
+  const shown = (id: string) => screen.queryAllByText(id).length > 0;
+
+  const show = async (assets: ApiDiscoveryAsset[]) => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(jsonResponse({ data: assets }));
+    render(<DiscoveredAssetList />);
+    await screen.findAllByText(assets[0]!.id);
+  };
+
+  it('counts and shows the assets in the subnet, not all assets of a profile that scans it', async () => {
+    await show([at('host-a', '10.0.1.5'), at('host-b', '10.0.2.5'), at('host-c', '10.0.2.6')]);
+    expect(chip(/^10\.0\.1\.0\/24/)).toHaveTextContent('10.0.1.0/241');
+    expect(chip(/^10\.0\.2\.0\/24/)).toHaveTextContent('10.0.2.0/242');
+    fireEvent.click(chip(/^10\.0\.1\.0\/24/));
+    expect(shown('host-a')).toBe(true);
+    expect(shown('host-b')).toBe(false);
+  });
+
+  it('finds an asset by its address when another profile, or none, found it', async () => {
+    await show([at('host-a', '10.0.1.5'), at('host-m', '10.0.1.9', { profileId: null, profileName: null, profileSubnets: null })]);
+    expect(chip(/^10\.0\.1\.0\/24/)).toHaveTextContent('10.0.1.0/242');
+    fireEvent.click(chip(/^10\.0\.1\.0\/24/));
+    expect(shown('host-m')).toBe(true);
+  });
+
+  it('gives assets without an address their own chip', async () => {
+    await show([at('host-a', '10.0.1.5'), at('host-n', null)]);
+    expect(chip(/^No address/)).toHaveTextContent('No address1');
+    fireEvent.click(chip(/^No address/));
+    expect(shown('host-n')).toBe(true);
+    expect(shown('host-a')).toBe(false);
+  });
+
+  it('puts an address outside every scanned subnet under its own chip', async () => {
+    await show([at('host-a', '10.0.1.5'), at('host-x', '192.168.9.9'), at('host-6', '2001:db8::1')]);
+    expect(chip(/^Other subnets/)).toHaveTextContent('Other subnets2');
+    fireEvent.click(chip(/^Other subnets/));
+    expect(shown('host-x')).toBe(true);
+    expect(shown('host-6')).toBe(true);
+    expect(shown('host-a')).toBe(false);
+  });
+});
