@@ -87,6 +87,12 @@ describe('the real requests', () => {
     expect(await launch().connect(DEVICE)).toEqual({ kind: 'failed', step: 'mint', reason: 'bad-answer' });
   });
 
+  it('an unreadable exchange answer is a bad answer, and its session is ended', async () => {
+    routes['/connect/exchange'] = () => new Response('<html>', { status: 200 });
+    expect(await launch().connect(DEVICE)).toEqual({ kind: 'failed', step: 'exchange', reason: 'bad-answer' });
+    expect(callsTo('/remote/sessions/s1/end')).toHaveLength(1);
+  });
+
   it('a create that is aborted is not cancelled, so its session can still be ended', async () => {
     let answer!: (r: Response) => void;
     let signal: AbortSignal | null | undefined;
