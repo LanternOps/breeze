@@ -4945,6 +4945,7 @@
           "clear": "Eine Softwareentscheidung zurücksetzen",
           "deny": "Software blockieren",
           "devices": "Geräte mit Software",
+          "keep_removing_off": "„Weiter entfernen“ deaktivieren",
           "list": "Softwareinventar auflisten",
           "names": "Softwarenamen suchen",
           "remove": "Software von Geräten entfernen",

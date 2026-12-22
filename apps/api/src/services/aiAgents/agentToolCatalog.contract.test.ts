@@ -562,10 +562,10 @@ describe('W12 software tools in the agent catalog (#6782)', () => {
     expect(buildAgentToolCatalog().tools.map((t) => t.name)).toContain(name);
   });
 
-  it('#14640: offers the inventory removal preview and stop, never remove', () => {
+  it('#14640: offers the inventory removal preview, stop and keep_removing_off, never remove', () => {
     const inventory = buildAgentToolCatalog().tools.find((t) => t.name === 'manage_software_inventory')!;
     const actions = inventory.operations.map((op) => op.action);
-    expect(actions).toEqual(expect.arrayContaining(['remove_preview', 'stop_removal']));
+    expect(actions).toEqual(expect.arrayContaining(['remove_preview', 'stop_removal', 'keep_removing_off']));
     expect(actions).not.toContain('remove');
   });
 

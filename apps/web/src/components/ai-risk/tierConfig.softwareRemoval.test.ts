@@ -17,15 +17,15 @@ describe('tierConfig lists the manage_software_inventory removal actions', () =>
     expect(toolEntries(1)).toContain('manage_software_inventory (list/names/devices/remove_preview)');
   });
 
-  it('shows remove and stop_removal with the Tier 3 entry', () => {
-    expect(toolEntries(3)).toContain('manage_software_inventory (approve/deny/clear/remove/stop_removal)');
+  it('shows remove, stop_removal and keep_removing_off with the Tier 3 entry', () => {
+    expect(toolEntries(3)).toContain('manage_software_inventory (approve/deny/clear/keep_removing_off/remove/stop_removal)');
   });
 
   it('words stop_removal as stopping running removals, not turning keep removing off', () => {
     const entry = TIER_DEFINITIONS.find((t) => t.tier === 3)!.tools
       .find((tool) => tool.name.startsWith('manage_software_inventory'))!;
     expect(entry.description).toMatch(/stop_removal \(Stop removal\) stops the title's removals that have not finished/);
-    expect(entry.description).toMatch(/does not end Keep removing; clear ends it/);
+    expect(entry.description).toMatch(/does not end Keep removing; keep_removing_off ends it and leaves the application blocked, clear ends it and takes the application off the list/);
     expect(entry.description).not.toMatch(/stop_removing/);
   });
 
@@ -44,6 +44,7 @@ describe('tierConfig lists the manage_software_inventory removal actions', () =>
     expect(RBAC_MAPPINGS.manage_software_inventory).toEqual({
       list: 'devices.read', names: 'devices.read', devices: 'devices.read',
       approve: 'devices.write', deny: 'devices.write', clear: 'devices.write',
+      keep_removing_off: 'devices.write + devices.execute',
       remove_preview: 'devices.execute',
       remove: 'devices.execute',
       stop_removal: 'devices.execute',

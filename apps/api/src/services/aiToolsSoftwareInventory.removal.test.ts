@@ -1,6 +1,6 @@
 /**
- * #8959 W7: `manage_software_inventory` remove, stop_removal and
- * remove_preview. The handler calls the removal services the REST routes call
+ * #8959 W7: `manage_software_inventory` remove, stop_removal, remove_preview
+ * and keep_removing_off (#14640). The handler calls the removal services the REST routes call
  * (services/softwareRemoval/*, services/softwareKeepRemoving.ts); these tests
  * pin what it hands them and how it surfaces their refusals. The services' own
  * rules (sites, organization, protected titles, skips) are tested with them.
@@ -30,11 +30,14 @@ function chain(rows: unknown[]): unknown {
 const h = vi.hoisted(() => ({
   select: vi.fn(),
   audit: vi.fn(),
+  clear: vi.fn(),
   preview: vi.fn(),
   createRuns: vi.fn(),
   stopRuns: vi.fn(),
   listRuns: vi.fn(),
   keep: vi.fn(),
+  stopKeep: vi.fn(),
+  savepoint: vi.fn((fn: () => unknown) => fn()),
   aiQueue: vi.fn(),
   managedOrgRefusal: vi.fn(),
 }));
@@ -45,12 +48,13 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   withDbAccessContext: (_c: unknown, fn: () => unknown) => fn(),
   hasDbAccessContext: () => true,
+  withDbTransactionIfHeld: h.savepoint,
 }));
 vi.mock('./auditService', () => ({ createAuditLogAsync: h.audit, createAuditLog: h.audit }));
 vi.mock('./softwareInventoryPolicy', () => ({
   approveInventorySoftware: vi.fn(),
   denyInventorySoftware: vi.fn(),
-  clearInventorySoftware: vi.fn(),
+  clearInventorySoftware: h.clear,
   listInventory: vi.fn(),
   listInventoryDevices: vi.fn(),
   searchInventoryNames: vi.fn(),
@@ -58,7 +62,7 @@ vi.mock('./softwareInventoryPolicy', () => ({
 vi.mock('./softwareRemoval/preview', () => ({ buildRemovalPreview: h.preview }));
 vi.mock('./softwareRemoval/run', () => ({ createRemovalRuns: h.createRuns }));
 vi.mock('./softwareRemoval/stop', () => ({ stopRemovalRuns: h.stopRuns, listRemovalRuns: h.listRuns }));
-vi.mock('./softwareKeepRemoving', () => ({ keepRemovingTitles: h.keep }));
+vi.mock('./softwareKeepRemoving', () => ({ keepRemovingTitles: h.keep, stopRemovingTitles: h.stopKeep }));
 vi.mock('./aiDispatch', () => ({ aiQueueCommandForExecution: h.aiQueue }));
 vi.mock('./unassignedPool/protectedOrg', () => ({ managedOrgRefusal: h.managedOrgRefusal }));
 
@@ -275,8 +279,12 @@ describe('manage_software_inventory stop_removal is Stop removal, not Stop remov
 
   it('the description says stop_removal does not end keep removing and clear does', () => {
     const text = definition().description;
-    expect(text).toMatch(/stop_removal \(stop removals not finished; does not end keep removing\)/);
+    expect(text).toMatch(/stop_removal \(unfinished removals, not keep removing\)/);
     expect(text).toMatch(/clear ends keep removing/);
+  });
+
+  it('the description says keep_removing_off ends keep removing and leaves the title blocked', () => {
+    expect(definition().description).toMatch(/keep_removing_off \(ends it, stays blocked\)/);
   });
 });
 
@@ -318,6 +326,136 @@ describe('manage_software_inventory stop_removal (#8959 W7)', () => {
     expect((await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' }, makeAuth({ token: {} }))).code).toBe('MFA_REQUIRED');
     expect((await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' }, deviceBound())).code).toBe('ACCESS_DENIED');
     expect(h.listRuns).not.toHaveBeenCalled();
+  });
+});
+
+describe('manage_software_inventory keep_removing_off (#14640)', () => {
+  const input = (over: Record<string, unknown> = {}) => ({
+    action: 'keep_removing_off', orgId: ORG, softwareName: 'Zoom', vendor: 'Zoom Video', ...over,
+  });
+  const outcome = (over: Record<string, unknown> = {}, titleOutcome = 'changed') => ({
+    ok: true,
+    result: {
+      policyId: POLICY, created: false, titles: [{ name: 'Zoom', vendor: 'Zoom Video', outcome: titleOutcome }],
+      autoUninstallAlreadyOn: false, cancelled: 0, ...over,
+    },
+    extras: {},
+  });
+
+  it('turns it off through stopRemovingTitles for one title in one organization and counts what it cancelled', async () => {
+    h.stopKeep.mockResolvedValue(outcome({ cancelled: 3 }));
+    const auth = makeAuth();
+    const out = await run(input(), auth);
+    expect(h.stopKeep).toHaveBeenCalledTimes(1);
+    expect(h.stopKeep).toHaveBeenCalledWith(expect.objectContaining({
+      auth, orgId: ORG, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }], actorUserId: 'user-1',
+    }));
+    expect(out).toMatchObject({ policyId: POLICY, turnedOff: true, cancelled: 3 });
+    expect(out.message).toMatch(/Keep removing is off for "Zoom".*stays on the Default Blocklist.*3 queued automatic uninstalls were cancelled/);
+    // It neither takes the title off a list nor stops a person's removals.
+    expect(h.clear).not.toHaveBeenCalled();
+    expect(h.stopRuns).not.toHaveBeenCalled();
+  });
+
+  it('says so when nothing was queued', async () => {
+    h.stopKeep.mockResolvedValue(outcome());
+    expect((await run(input())).message).toMatch(/No automatic uninstall was queued/);
+  });
+
+  it('audits what the service reports, with the AI origin', async () => {
+    h.stopKeep.mockImplementation(async (params: { audit: (e: Record<string, unknown>) => void }) => {
+      params.audit({
+        orgId: ORG, action: 'software_inventory.keep_removing.off', resourceType: 'software_policy',
+        resourceId: POLICY, resourceName: 'Default Blocklist', details: { softwareName: 'Zoom' },
+      });
+      return outcome();
+    });
+    const auth = makeAuth();
+    await run(input(), auth);
+    const actor = aiOriginAuditActor(auth.aiOrigin!, { agentActorId: 'user-1', humanActorId: 'user-1' });
+    expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG, action: 'software_inventory.keep_removing.off', resourceId: POLICY, initiatedBy: actor.initiatedBy,
+      details: expect.objectContaining({ softwareName: 'Zoom', ...actor.originDetails }),
+    }));
+  });
+
+  it('already off: says the title had no keep removing', async () => {
+    h.stopKeep.mockResolvedValue(outcome({}, 'unchanged'));
+    const out = await run(input());
+    expect(out).toMatchObject({ turnedOff: false, cancelled: 0 });
+    expect(out.message).toMatch(/"Zoom" \(vendor "Zoom Video"\) had no keep removing/);
+    expect(out.message).not.toMatch(/Keep removing is off for/);
+  });
+
+  it('already off, but uninstalls were still queued: reports them as well', async () => {
+    h.stopKeep.mockResolvedValue(outcome({ cancelled: 1 }, 'unchanged'));
+    expect((await run(input())).message).toMatch(/had no keep removing.*1 queued automatic uninstall was cancelled/);
+  });
+
+  it('a title not on the list, or no Default Blocklist: the same answer, and it asks for the vendor when none was given', async () => {
+    h.stopKeep.mockResolvedValue(outcome({ policyId: null }, 'unchanged'));
+    const out = await run(input({ vendor: undefined }));
+    expect(h.stopKeep.mock.calls[0]![0].titles).toEqual([{ name: 'Zoom', vendor: null }]);
+    expect(out).toMatchObject({ policyId: null, turnedOff: false, cancelled: 0 });
+    expect(out.message).toMatch(/"Zoom" \(no vendor\) had no keep removing.*vendor/);
+  });
+
+  it('says when the list still uninstalls every application on it, and passes on the service warning', async () => {
+    h.stopKeep.mockResolvedValue(outcome({ autoUninstallAlreadyOn: true, warning: 'check not queued' }));
+    const out = await run(input());
+    expect(out.message).toMatch(/Auto-uninstall is on for the Default Blocklist/);
+    expect(out.warning).toBe('check not queued');
+  });
+
+  it('a policy that changed is a refusal with its code; one without a code keeps the HTTP class', async () => {
+    h.stopKeep.mockResolvedValueOnce({ ok: false, status: 409, body: { error: 'This policy changed', code: 'SOFTWARE_POLICY_CHANGED' } });
+    expect(await run(input())).toEqual({ error: 'This policy changed', code: 'SOFTWARE_POLICY_CHANGED' });
+    h.stopKeep.mockResolvedValueOnce({ ok: false, status: 403, body: { error: 'nope' } });
+    expect(await run(input())).toEqual({ error: 'nope', code: 'ACCESS_DENIED' });
+  });
+
+  it('is refused to a site-restricted or device-bound session, without MFA, and in a Breeze-managed organization', async () => {
+    expect((await run(input(), siteRestricted())).code).toBe('ACCESS_DENIED');
+    expect((await run(input(), deviceBound())).code).toBe('ACCESS_DENIED');
+    expect((await run(input(), makeAuth({ token: {} }))).code).toBe('MFA_REQUIRED');
+    h.managedOrgRefusal.mockResolvedValue({ error: 'managed by Breeze', code: 'ORG_PROTECTED' });
+    expect((await run(input())).code).toBe('ORG_PROTECTED');
+    expect(h.stopKeep).not.toHaveBeenCalled();
+  });
+
+  it('two organizations: one must be named, one outside reach is refused, and only the named one is written', async () => {
+    const both = makeAuth({
+      scope: 'partner', orgId: null, partnerId: 'partner-1', partnerOrgAccess: 'all',
+      accessibleOrgIds: [ORG, ORG_B], canAccessOrg: (id: string) => [ORG, ORG_B].includes(id),
+    });
+    expect((await run(input({ orgId: undefined }), both)).code).toBe('VALIDATION_ERROR');
+    expect((await run(input({ orgId: ORG_B }))).code).toBe('VALIDATION_ERROR');
+    expect(h.stopKeep).not.toHaveBeenCalled();
+    h.stopKeep.mockResolvedValue(outcome());
+    await run(input({ orgId: ORG_B }), both);
+    expect(h.stopKeep).toHaveBeenCalledTimes(1);
+    expect(h.stopKeep.mock.calls[0]![0].orgId).toBe(ORG_B);
+  });
+
+  it('needs the title', async () => {
+    expect((await run(input({ softwareName: undefined }))).code).toBe('VALIDATION_ERROR');
+    expect(h.stopKeep).not.toHaveBeenCalled();
+  });
+
+  it('a caller that is no users row (an approved agent proposal) still turns it off, with no user recorded', async () => {
+    h.select.mockImplementation(() => chain([]));
+    h.stopKeep.mockResolvedValue(outcome());
+    expect(await run(input())).toMatchObject({ turnedOff: true });
+    expect(h.stopKeep.mock.calls[0]![0].actorUserId).toBeNull();
+  });
+
+  it('runs in its own savepoint, so a database failure is a tool answer and undoes the whole write', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    h.stopKeep.mockRejectedValueOnce(new Error('deadlock detected'));
+    const out = await run(input());
+    expect(h.savepoint).toHaveBeenCalledTimes(1);
+    expect(out.error).toBeDefined();
+    expect(out.turnedOff).toBeUndefined();
   });
 });
 

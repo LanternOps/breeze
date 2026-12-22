@@ -18,6 +18,10 @@
  *   4. `keepRemoving: true` without devices.write is refused at the permission
  *      check and writes nothing (no run, no software_policies row).
  *
+ *   5. `keep_removing_off` (#14640), approved and released, turns the flag off, keeps the title on the list, cancels
+ *      its queued automatic uninstall, records the requester, and leaves a second organization's list alone; a
+ *      caller without devices.write or devices.execute is refused.
+ *
  * Every refusal has a CONTROL that lands the same call for a caller the guard admits.
  */
 import './setup';
@@ -30,7 +34,7 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { permissions, rolePermissions } from '../../db/schema';
 import {
   actionIntents, approvalRequests, deviceCommands, devices, softwareInventory, softwarePolicies,
-  softwareRemovalRuns, softwareRemovalRunTargets,
+  softwarePolicyAudit, softwareRemovalRuns, softwareRemovalRunTargets,
 } from '../../db/schema';
 import { getTestDb } from './setup';
 import { createActionIntent } from '../../services/actionIntents/intentService';
@@ -335,5 +339,71 @@ describe('AI software removal: approve, pin, release (real Postgres, real handle
     // Control: the same user's remove WITHOUT keepRemoving passes the same check and creates an intent.
     expect(await checkToolPermission(TOOL, removeInput(f, [f.d1]), authFor(f, f.noWrite))).toBeNull();
     expect((await createIntent(f, f.noWrite, [f.d1])).status).toBe('pending_approval');
+  });
+});
+
+describe('AI keep_removing_off: approve and release (#14640, real Postgres, real handler)', () => {
+  const offInput = () => ({ action: 'keep_removing_off', orgId: f.orgId, softwareName: TITLE, vendor: VENDOR });
+
+  /** A Default Blocklist that keeps removing the title and one other, with one queued automatic uninstall of each. */
+  async function seedKept(orgId: string, deviceId: string) {
+    const [policy] = await getTestDb().insert(softwarePolicies).values({
+      orgId, name: 'Default Blocklist', mode: 'blocklist', enforceMode: true, isActive: true,
+      rules: { software: [{ name: TITLE, vendor: VENDOR, autoRemove: true }, { name: 'Other Tool', autoRemove: true }] },
+    } as typeof softwarePolicies.$inferInsert).returning({ id: softwarePolicies.id });
+    const queue = async (name: string) => {
+      const [row] = await getTestDb().insert(deviceCommands).values({
+        deviceId, type: 'software_uninstall', status: 'pending',
+        payload: { name, version: '6.0.1', policyId: policy!.id, source: 'software_policy' },
+      }).returning({ id: deviceCommands.id });
+      return row!.id;
+    };
+    return { policyId: policy!.id, automatic: await queue(TITLE), otherTitle: await queue('Other Tool') };
+  }
+  const rulesOf = async (policyId: string) => {
+    const [row] = await getTestDb().select({ rules: softwarePolicies.rules }).from(softwarePolicies).where(eq(softwarePolicies.id, policyId));
+    return (row!.rules as { software: Array<Record<string, unknown>> }).software;
+  };
+  const statusOf = async (id: string) => {
+    const [row] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, id));
+    return row!.status;
+  };
+
+  runDb('the flag is off, the title stays on the list and its queued automatic uninstall is cancelled', async () => {
+    const kept = await seedKept(f.orgId, f.d1);
+    const org2 = await createOrganization({ partnerId: f.partnerId });
+    const site2 = await createSite({ orgId: org2.id });
+    const second = await seedKept(org2.id, await seedDevice(org2.id, site2!.id));
+
+    const snapshot = await createActionIntent(authFor(f, f.full), { toolName: TOOL, input: offInput(), source: 'chat' });
+    expect(snapshot.status).toBe('pending_approval');
+    expect((await approve(f, f.full, snapshot.requesterApprovalRequestId!)).status).toBe(200);
+    // Nothing changes before the release.
+    expect((await rulesOf(kept.policyId))[0]).toHaveProperty('autoRemove', true);
+    expect(await statusOf(kept.automatic)).toBe('pending');
+
+    await releaseApprovedIntent(snapshot.id);
+    const released = await readIntent(snapshot.id);
+    expect(released.errorCode).toBeNull();
+    expect(released.status).toBe('completed');
+
+    expect(await rulesOf(kept.policyId)).toEqual([{ name: TITLE, vendor: VENDOR }, { name: 'Other Tool', autoRemove: true }]);
+    expect(await statusOf(kept.automatic)).toBe('cancelled');
+    expect(await statusOf(kept.otherTitle)).toBe('pending');
+    const audits = await getTestDb().select().from(softwarePolicyAudit).where(eq(softwarePolicyAudit.policyId, kept.policyId));
+    expect(audits).toEqual([expect.objectContaining({
+      action: 'inventory_keep_removing_off', actor: 'user', actorId: f.full.id,
+      details: expect.objectContaining({ softwareName: TITLE, vendor: VENDOR, cancelled: 1 }),
+    })]);
+
+    // The other organization's list and queue are untouched.
+    expect((await rulesOf(second.policyId))[0]).toHaveProperty('autoRemove', true);
+    expect(await statusOf(second.automatic)).toBe('pending');
+  });
+
+  runDb('a caller without devices.write or devices.execute is refused; the full caller is admitted', async () => {
+    expect(await checkToolPermission(TOOL, offInput(), authFor(f, f.noWrite))).toBe('Insufficient permissions: requires devices.write');
+    expect(await checkToolPermission(TOOL, offInput(), authFor(f, f.noExecute))).toBe('Insufficient permissions: requires devices.execute');
+    expect(await checkToolPermission(TOOL, offInput(), authFor(f, f.full))).toBeNull();
   });
 });

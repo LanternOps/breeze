@@ -1168,7 +1168,7 @@ describe('AGENT_HUMAN_ONLY_ACTIONS (W02-D2, #6756)', () => {
   describe('manage_software_inventory removal (#14640)', () => {
     const tool = 'manage_software_inventory';
     const policy = policyWith({
-      mode: 'act', toolAllowlist: [tool, `${tool}:remove`, `${tool}:remove_preview`, `${tool}:stop_removal`],
+      mode: 'act', toolAllowlist: [tool, `${tool}:remove`, `${tool}:remove_preview`, `${tool}:stop_removal`, `${tool}:keep_removing_off`],
     });
     const title = { orgId: 'org-1', softwareName: 'App' };
 
@@ -1184,9 +1184,10 @@ describe('AGENT_HUMAN_ONLY_ACTIONS (W02-D2, #6756)', () => {
       expect(AGENT_HUMAN_ONLY_ACTIONS.get(`${tool}:remove`)).toMatch(/remove_preview/);
     });
 
-    it('control: remove_preview still runs and stop_removal is still a proposal', () => {
+    it('control: remove_preview runs; stop_removal and keep_removing_off are proposals', () => {
       expect(checkAgentGuardrails(tool, { action: 'remove_preview', ...title }, policy).disposition).toBe('allow');
       expect(checkAgentGuardrails(tool, { action: 'stop_removal', ...title }, policy).disposition).toBe('propose');
+      expect(checkAgentGuardrails(tool, { action: 'keep_removing_off', ...title }, policy).disposition).toBe('propose');
     });
 
     it('control: a person\'s removal is still one supervised approval', () => {

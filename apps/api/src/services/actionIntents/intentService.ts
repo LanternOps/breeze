@@ -779,6 +779,9 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
     if (input.action === 'stop_removal') {
       return `Stops the running removals of ${name} in this organization: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`;
     }
+    if (input.action === 'keep_removing_off') {
+      return `Turns keep removing off for ${name} in this organization and cancels its queued automatic uninstalls. The application is not taken off the Default Blocklist. Removals a person started are not stopped.`;
+    }
     if (input.action !== 'remove') return null;
     // #14795: shared with the chat approval card (approvalCardDetail.ts).
     return describeSoftwareRemovalImpact(input);

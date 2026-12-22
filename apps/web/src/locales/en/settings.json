@@ -4945,6 +4945,7 @@
           "clear": "Clear a software decision",
           "deny": "Block software",
           "devices": "Devices with software",
+          "keep_removing_off": "Turn off keep removing",
           "list": "List software inventory",
           "names": "Search software names",
           "remove": "Remove software from devices",

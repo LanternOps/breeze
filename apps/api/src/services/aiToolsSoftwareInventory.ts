@@ -26,6 +26,12 @@
  *    running removals in the organization; it does not turn keep removing off.
  *    `remove` is AGENT_HUMAN_ONLY_ACTIONS (#14640): a person asks for it.
  *
+ *  - `keep_removing_off` (supervised, devices.write + devices.execute + MFA;
+ *    #14640): the AI twin of POST /software-inventory/stop-removing ("Stop
+ *    removing" on the Titles list), calling the same service. It clears the
+ *    title's keep removing flag on the org's Default Blocklist and cancels the
+ *    list's queued automatic uninstalls of it; the title stays blocked.
+ *
  * Approve permits a title (an allowlist rule marked permitted, not required)
  * and takes it off the default blocklist; deny takes it off the default
  * allowlist; clear removes it from both (#7947). The two default lists stay
@@ -41,7 +47,7 @@ import { aiQueueCommandForExecution } from './aiDispatch';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { commandAuditDetails } from './commandAudit';
 import { CommandTypes } from './commandTypes';
-import { keepRemovingTitles } from './softwareKeepRemoving';
+import { keepRemovingTitles, stopRemovingTitles } from './softwareKeepRemoving';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 import { buildRemovalPreview } from './softwareRemoval/preview';
 import { createRemovalRuns, type KeepRemovingStep, type QueueFn } from './softwareRemoval/run';
@@ -212,6 +218,39 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
   });
 }
 
+/**
+ * keep_removing_off (#14640), after the shared governance, organization and managed-organization checks. The answer
+ * never claims a change the service did not make: a title off the list, with the flag already off, or listed under
+ * another vendor all read "had no keep removing".
+ */
+async function turnKeepRemovingOff(params: {
+  auth: AuthContext; orgId: string; softwareName: string; vendor: string | undefined;
+  actorUserId: string | null; audit: (event: RouteAuditInput) => void;
+}): Promise<string> {
+  const { auth, orgId, softwareName, vendor, actorUserId, audit } = params;
+  // Its own savepoint, as for approve / deny / clear: a failure undoes the flag and the cancels together.
+  const outcome = await withDbTransactionIfHeld(() => stopRemovingTitles({
+    auth, orgId, titles: [{ name: softwareName, vendor: vendor ?? null }], actorUserId, audit,
+  }));
+  if (!outcome.ok) return serviceRefusal(outcome.status, outcome.body);
+  const { policyId, titles, autoUninstallAlreadyOn, warning } = outcome.result;
+  const cancelled = outcome.result.cancelled ?? 0;
+  const turnedOff = titles.some((title) => title.outcome === 'changed');
+  const message = [
+    turnedOff
+      ? `Keep removing is off for "${softwareName}"; it stays on the Default Blocklist.`
+      : `"${softwareName}" (${vendor ? `vendor "${vendor}"` : 'no vendor'}) had no keep removing on the Default Blocklist of this organization.`,
+    ...(!turnedOff && !vendor ? ['If the inventory shows a vendor for it, pass that vendor.'] : []),
+    cancelled > 0
+      ? `${cancelled} queued automatic ${cancelled === 1 ? 'uninstall was' : 'uninstalls were'} cancelled.`
+      : 'No automatic uninstall was queued.',
+    ...(autoUninstallAlreadyOn
+      ? ['Auto-uninstall is on for the Default Blocklist, so while it is enforced every application on it is still uninstalled when found.']
+      : []),
+  ].join(' ');
+  return bounded({ policyId, turnedOff, cancelled, message, ...(warning ? { warning } : {}) });
+}
+
 export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): void {
   aiTools.set(TOOL, {
     tier: 1,
@@ -219,15 +258,15 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
     searchHint: 'software seen across the fleet; approve or block an application for an organization',
     definition: {
       name: TOOL,
-      description: 'Fleet software inventory: list, names, devices (who has softwareName); approve, deny, clear (default allow/blocklist; clear ends keep removing); remove_preview, remove (uninstall from previewed deviceIds), stop_removal (stop removals not finished; does not end keep removing). Writes need approval.',
+      description: 'Fleet software: list, names, devices with softwareName; approve, deny, clear (default allow/blocklist; clear ends keep removing); keep_removing_off (ends it, stays blocked); remove_preview, remove (previewed deviceIds), stop_removal (unfinished removals, not keep removing). Writes need approval.',
       input_schema: {
         type: 'object' as const,
         properties: {
           action: { type: 'string', enum: [...SOFTWARE_INVENTORY_ACTIONS], description: 'The action to perform' },
           orgId: { type: 'string', description: 'Organization UUID (required for remove, and for writes in partner scope)' },
           search: { type: 'string', description: 'list: name filter' },
-          vendor: { type: 'string', description: 'list/devices filter; approve/deny/clear: vendor of softwareName' },
-          softwareName: { type: 'string', description: 'devices/approve/deny/clear/remove_preview/remove/stop_removal: exact software name' },
+          vendor: { type: 'string', description: 'list/devices filter; approve/deny/clear/keep_removing_off: vendor of softwareName' },
+          softwareName: { type: 'string', description: 'every action but list and names: exact software name' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'remove: the device UUIDs from remove_preview (1 to 500); the approval is for exactly these' },
           keepRemoving: { type: 'boolean', description: 'remove: also add the title to the default blocklist with automatic removal, so it is removed whenever found again' },
           query: { type: 'string', description: 'names: search text' },
@@ -284,7 +323,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           }));
         }
 
-        // approve / deny / clear
+        // approve / deny / clear / keep_removing_off
         const denied = orgWideWriteDenied(auth, 'The default software allowlist and blocklist');
         if (denied) return denied;
         const missing = requireFields(input, ['softwareName'], action);
@@ -304,6 +343,9 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           ...(event.resourceName ? { resourceName: event.resourceName } : {}),
           ...(event.details ? { details: event.details } : {}),
         });
+        if (action === 'keep_removing_off') {
+          return await turnKeepRemovingOff({ auth, orgId, softwareName, vendor, actorUserId, audit });
+        }
         const params = { auth, orgId, softwareName, vendor, actorUserId, audit, actor: 'ai' as const, refuseForeignConfigLink: true };
         // Its own savepoint (the catch below is outside it): a database failure inside the tool call's transaction
         // would otherwise abort it, and the caught answer would fail when that transaction ends.

@@ -17,7 +17,7 @@
  * organization's default-list lock (taken first, held until the request
  * transaction ends), so a concurrent Approve, Deny, Clear or a second keep
  * removing call waits rather than interleaving with the check and the write.
- * The caller (the route) has already applied devices.write, devices.execute,
+ * The caller (the route, or the AI tool) has already applied devices.write, devices.execute,
  * MFA and the organization-wide governance gate.
  */
 import { and, asc, eq, isNull } from 'drizzle-orm';
@@ -62,6 +62,9 @@ export interface KeepRemovingParams {
   actorUserId: string;
   audit: (event: RouteAuditInput) => void;
 }
+
+/** Stop removing also runs for an approved AI agent proposal, whose caller is no `users` row (#14640). */
+export type StopRemovingParams = Omit<KeepRemovingParams, 'actorUserId'> & { actorUserId: string | null };
 
 export type KeepRemovingOutcome =
   | { ok: true; result: KeepRemovingResult; extras: Record<string, unknown> }
@@ -160,7 +163,7 @@ async function queueComplianceCheck(policyId: string, generation: number): Promi
 }
 
 function writeAudits(
-  params: KeepRemovingParams,
+  params: StopRemovingParams,
   policy: { id: string; name: string },
   titles: SoftwareTitleKey[],
   on: boolean,
@@ -173,7 +176,7 @@ function writeAudits(
       orgId: params.orgId,
       policyId: policy.id,
       action: on ? KEEP_REMOVING_AUDIT_ACTIONS.on : KEEP_REMOVING_AUDIT_ACTIONS.off,
-      actor: 'user',
+      actor: params.actorUserId ? 'user' : 'ai',
       actorId: params.actorUserId,
       details,
     }));
@@ -397,7 +400,7 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   };
 }
 
-export async function stopRemovingTitles(params: KeepRemovingParams): Promise<KeepRemovingOutcome> {
+export async function stopRemovingTitles(params: StopRemovingParams): Promise<KeepRemovingOutcome> {
   const titles = distinctTitles(params.titles);
 
   const cleared = await db.transaction(async (tx) => {
