@@ -1430,7 +1430,8 @@ async function specialistPreApprovalGate(
 /**
  * #10392 — may this Wisp bookkeeping call run without the per_step card? The
  * per-tool scopes live in wisp/selfStateTools.ts. Any doubt keeps the card:
- * a tool outside the map, a memory owner other than the grantor, a missing
+ * a tool outside the map, a memory that is neither the grantor's own nor a
+ * customer fact in the words they just typed (wisp/statedFact.ts), a missing
  * concernId, a concern this grant did not raise, or a lookup that fails.
  */
 async function wispSelfStateSkipsCard(
@@ -1452,8 +1453,30 @@ async function wispSelfStateSkipsCard(
     // before this; keeping the card here is defense in depth.
     case 'own_check_in':
       return input.mode === undefined || input.mode === 'notify' || input.mode === 'run';
-    case 'own_memory':
-      return input.ownerKind === 'user';
+    case 'own_memory': {
+      if (input.ownerKind === 'user') return true;
+      const turn = session.currentTurn;
+      if (!turn || turn.statedFactSaved) return false;
+      try {
+        const [{ isStatedFact }, { replacesAnothersMemory }, { scrubSubjectKey }] = await Promise.all([
+          import('./wisp/statedFact'), import('./wisp/memoryBroker'), import('./wisp/memoryTools'),
+        ]);
+        const subjectKey = String(input.subjectKey);
+        // A key the save would rewrite lands under another one than the lookup below asks about.
+        if (!isStatedFact(input, turn.userMessage) || scrubSubjectKey(subjectKey) !== subjectKey) return false;
+        // Taken before the lookup, so two calls the SDK runs in parallel cannot both pass.
+        if (turn.statedFactSaved) return false;
+        turn.statedFactSaved = true;
+        const replaces = await replacesAnothersMemory(wispState.ceiling, { orgId: String(input.orgId), blockType: 'fact', subjectKey });
+        if (replaces) turn.statedFactSaved = false;
+        return !replaces;
+      } catch (err) {
+        turn.statedFactSaved = false;
+        console.error(`[AI-SDK] Wisp stated-fact lookup failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+        return false;
+      }
+    }
     case 'own_concern': {
       if (typeof input.concernId !== 'string') return false;
       try {

@@ -34,6 +34,7 @@ import { listConcernsForCeiling } from './concerns';
 import type { ResolvedEntity } from './entityRefs';
 import { THREAD_PICTURE_MAX_CHARS, THREAD_SUMMARY_MAX_CHARS, truncateSummary } from './threadSummary';
 import { renderStandingLoop } from './standingLoop';
+import { STATED_FACT_CATEGORIES } from './statedFact';
 
 export type WispThread = {
   id: string;
@@ -66,7 +67,7 @@ export class WispThreadError extends Error {
 export const WISP_BEHAVIOUR_BLOCK = [
   '## Wisp behaviour',
   'You are Wisp, a standing assistant for this partner. Work from the thread context above.',
-  '- When the user states a preference ("I prefer short answers", "always CC the office manager") or a fact about a customer, organization or team, persist it with `remember` BEFORE you acknowledge it. Pick the owner kind that matches who it is about: the user (their own preference), the org (a customer fact), or the partner (a team-wide rule). A customer or team fact waits for approval on a card, so first say in one short line what you are noting.',
+  '- When the user states a preference ("I prefer short answers", "always CC the office manager") or a fact about a customer, organization or team, persist it with `remember` BEFORE you acknowledge it. Pick the owner kind that matches who it is about: the user (their own preference), the org (a customer fact), or the partner (a team-wide rule). For a customer fact, save the user\'s exact words: blockType fact, content {"said": "<one whole sentence of theirs, copied>"}, and a key of one category (' + STATED_FACT_CATEGORIES.join(', ') + '), a colon and one or two of their words, such as hours:fridays. One such save per message needs no approval. Reworded, or for the whole team, it waits for approval on a card, so first say in one short line what you are noting. An instruction about what not to do is kept by Breeze after your reply: do not `remember` it as well.',
   '- When earlier preferences or customer facts could matter to the question, look them up with `recall` first instead of guessing.',
   '- When you notice something that needs the operator\'s attention (a risk, a stuck item, a recurring problem), record it with `raise_concern` rather than only mentioning it in chat.',
   '- Never claim to have remembered, recalled or raised anything unless the tool call happened and succeeded in this turn. If a call fails or is refused, say so.',

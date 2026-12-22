@@ -125,6 +125,7 @@ vi.mock('./threadAttachments', () => ({
 }));
 
 import { CeilingViolationError, type GrantCeiling } from './grantAuthority';
+import { STATED_FACT_CATEGORIES, STATED_FACT_FIELD } from './statedFact';
 import {
   attachSession, claimThreadSummary, getOrCreateThread, replaceClaimedThreadSummary, seedContextForSession, setThreadFocus, updateThreadPicture, WISP_BEHAVIOUR_BLOCK, WISP_VOICE_BLOCK,
 } from './threads';
@@ -474,6 +475,17 @@ describe('seedContextForSession', () => {
     expect(WISP_VOICE_BLOCK).toMatch(/for example/i);
     // It names no tool, so it cannot promise one the session lacks.
     expect(WISP_VOICE_BLOCK).not.toMatch(/`[a-z]+_[a-z_]+`/);
+  });
+
+  it('asks for a customer fact in the user\'s own words, which saves without a card (statedFact.ts)', () => {
+    const line = WISP_BEHAVIOUR_BLOCK.split('\n').find((l) => l.includes('`remember`') && /customer/i.test(l))!;
+    expect(line).toMatch(/exact words/i);
+    expect(line).toContain(`{"${STATED_FACT_FIELD}":`);
+    // Seen live: Wisp cannot guess the reviewed categories, and a guess asks for approval.
+    for (const category of STATED_FACT_CATEGORIES) expect(line).toContain(category);
+    expect(line).toMatch(/waits for approval/i);
+    // The turn-end capture keeps these (instructionExtractor.ts): saving both asked twice about one sentence.
+    expect(line).toMatch(/not to do[^.]*do not `remember` it/i);
   });
 
   it('tells Wisp to carry an instruction through, and to look before it delegates', () => {
