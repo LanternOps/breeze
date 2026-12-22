@@ -189,7 +189,7 @@ it('checks the later owner before setting the in-parts flag and excludes waiting
   queue([breezeRow()], []);
   await listBackupHealthRows({orgIds: [ORG_A]}, {page: {limit: 10}, now: NOW});
   const columns = selectMock.mock.calls[mainCallIndex(0)]![0]!;
-  const flag = JSON.stringify(columns.largeBackupInParts);
+  const flag = JSON.stringify(columns.largeBackups);
   expect(flag).toContain('protectedSeriesId');
   expect(flag).toContain('closed_at is null');
   expect(flag).not.toContain('pin.device_id = backup_seed_series.device_id');

@@ -219,6 +219,14 @@ describe('BackupHealthDeviceTable — later backup in parts', () => {
     rerender(<BackupHealthDeviceTable rows={[makeRow(overdue)]} />);
     expect(screen.queryByTestId('backup-health-parts-breeze:dev-1')).toBeNull();
   });
+
+  it('says that it stalled while a system image completes every night', () => {
+    render(<BackupHealthDeviceTable rows={[makeRow({status: 'completed', health: 'critical', recency: 'under_24h',
+      largeBackupInParts: true, largeBackupStalled: true})]} />);
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).toHaveTextContent('This backup stopped making progress in parts.');
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).not.toHaveTextContent('Large backup in parts');
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', 'Critical');
+  });
 });
 
 describe('BackupHealthDeviceTable — open seed series', () => {

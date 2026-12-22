@@ -23,6 +23,7 @@
     "failed": "Breeze no pudo cambiar esta copia de seguridad. Actualice la página y vuelva a intentarlo.",
     "conflict": "El estado de la copia de seguridad cambió. Actualice la página y vuelva a intentarlo.",
     "partSaved": "Parte guardada, continúa en la próxima ejecución",
+    "partUnused": "Parte que ya no se necesita",
     "protected": "Se conserva después de su vencimiento desde el {{date}}. Breeze elimina este punto de restauración después de verificar una copia de seguridad completa más reciente.",
     "private": "Solo es una parte de una copia de seguridad y no se puede restaurar. Elija una copia de seguridad completa."
   },

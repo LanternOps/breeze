@@ -23,6 +23,7 @@
     "failed": "Breeze couldn’t change this backup. Refresh and try again.",
     "conflict": "The backup status changed. Refresh and try again.",
     "partSaved": "Part saved, continues in the next run",
+    "partUnused": "Part no longer needed",
     "protected": "Kept past its expiry date since {{date}}. Breeze removes it after a newer complete backup is verified.",
     "private": "This is only part of a backup and can’t be restored. Choose a complete backup."
   },

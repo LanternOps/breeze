@@ -209,8 +209,10 @@ describe('DeviceBackupTab', () => {
     expect(screen.queryByText('Server text')).toBeNull();
   });
 
-  it('uses the later job status and protected date in both summaries and lists', async () => {
-    const job = {id: 'one', status: 'checkpointed', laterSeries: true};
+  it.each([
+    [undefined, 'Part saved, continues in the next run'], [true, 'Part no longer needed'],
+  ])('uses the later job status and protected date in both summaries and lists (unused %s)', async (partUnused, label) => {
+    const job = {id: 'one', status: 'checkpointed', laterSeries: true, partUnused};
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job, lastFinishedJob: job}});
       if (input === '/backup/jobs?deviceId=device-1') return makeJsonResponse({data: [job]});
@@ -220,8 +222,8 @@ describe('DeviceBackupTab', () => {
       return makeJsonResponse({data: []});
     });
     render(<DeviceBackupTab deviceId="device-1" />);
-    expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent('Part saved, continues in the next run');
-    expect(screen.getByTestId('device-backup-job-status')).toHaveTextContent('Part saved, continues in the next run');
+    expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent(label);
+    expect(screen.getByTestId('device-backup-job-status')).toHaveTextContent(label);
     expect(screen.getAllByTestId('restore-point-protected')).toHaveLength(2);
     expect(screen.queryByText(/2024/)).toBeNull();
   });

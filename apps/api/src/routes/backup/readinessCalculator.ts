@@ -225,7 +225,7 @@ function listRecoveryReadinessFromMemory(orgId: string): RecoveryReadiness[] {
     .sort((a, b) => a.readinessScore - b.readinessScore);
 }
 
-async function getLatestCompletedBackup(
+export async function getLatestCompletedBackup(
   orgId: string,
   deviceId: string
 ): Promise<{ completedAt: Date | string | null } | null> {

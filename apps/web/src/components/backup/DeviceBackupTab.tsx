@@ -21,7 +21,7 @@ import { friendlyFetchError } from '../../lib/utils';
 import { useScrollToError } from '../../lib/scrollToError';
 import BackupVerificationTab from './BackupVerificationTab';
 import ExternalBackupCard from './ExternalBackupCard';
-import { formatBytes } from './backupDashboardHelpers';
+import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashboardHelpers';
 import BackupJobDataSummary from './BackupJobDataSummary';
 import DeviceVaultStatus from './DeviceVaultStatus';
 import ReparseSkipNotice from './ReparseSkipNotice';
@@ -73,8 +73,7 @@ type VssMetadata = {
   warnings?: string[] | null;
 } | VssWriter[];
 
-type BackupJob = JobPhaseFields & {
-  laterSeries?: boolean;
+type BackupJob = JobPhaseFields & LaterPartFields & {
   autoRefusal?: string | null;
   id: string;
   deviceId: string;
@@ -110,8 +109,7 @@ type BackupJob = JobPhaseFields & {
 };
 
 /** The newest job that ended, whatever its outcome (#13805). */
-type FinishedBackupJob = {
-  laterSeries?: boolean;
+type FinishedBackupJob = LaterPartFields & {
   id: string;
   status: BackupJobStatus;
   startedAt?: string | null;
@@ -632,8 +630,8 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
       ? (status?.lastJob ?? null)
       : (jobs.find(isFinished) ?? null);
   const hasLaterBackup = series.some(row => row.laterSeries);
-  const statusLabel = (status: BackupJobStatus, later?: boolean) => status === 'checkpointed'
-    ? later ? t('parts.partSaved') : t('seedJobs.checkpointed')
+  const statusLabel = (status: BackupJobStatus, job?: LaterPartFields | null) => status === 'checkpointed'
+    ? laterPartLabel(job, t) ?? t('seedJobs.checkpointed')
     : (jobStatusConfig[status] ?? jobStatusConfig.pending).label;
   const lastFinishedCfg = lastFinishedJob
     ? (jobStatusConfig[lastFinishedJob.status] ?? jobStatusConfig.pending)
@@ -689,7 +687,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   )}
                 >
                   <lastFinishedCfg.icon className="h-3.5 w-3.5" />
-                  {statusLabel(lastFinishedJob.status, lastFinishedJob.laterSeries)}
+                  {statusLabel(lastFinishedJob.status, lastFinishedJob)}
                 </span>
                 {lastFinishedJob.completedAt && (
                   <span data-testid="device-backup-last-backup-ended" className="text-xs text-muted-foreground">
@@ -830,7 +828,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                           )}
                         >
                           <Icon className="h-3 w-3" />
-                          {statusLabel(jStatus, job.laterSeries)}
+                          {statusLabel(jStatus, job)}
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
@@ -942,7 +940,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     })
                   : t('deviceBackupTab.lastBackupFailed')
                 : lastJobStatus === 'checkpointed'
-                  ? statusLabel(lastJobStatus, lastJob?.laterSeries)
+                  ? statusLabel(lastJobStatus, lastJob)
                   : lastJobCompletedWithErrors
                     ? t('deviceBackupTab.lastBackupCompletedWithErrors')
                     : t('deviceBackupTab.lastBackupCompletedWithWarnings')}

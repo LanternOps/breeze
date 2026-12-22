@@ -23,6 +23,7 @@
     "failed": "Breeze n’a pas pu modifier cette sauvegarde. Actualisez la page et réessayez.",
     "conflict": "L’état de la sauvegarde a changé. Actualisez la page et réessayez.",
     "partSaved": "Partie enregistrée, suite à la prochaine exécution",
+    "partUnused": "Cette partie n’est plus nécessaire",
     "protected": "Conservé au-delà de sa date d’expiration depuis le {{date}}. Breeze le supprime après la vérification d’une sauvegarde complète plus récente.",
     "private": "Il s’agit d’une partie de sauvegarde qui ne peut pas être restaurée. Choisissez une sauvegarde complète."
   },

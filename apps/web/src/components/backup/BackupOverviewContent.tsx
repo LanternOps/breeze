@@ -29,6 +29,7 @@ import {
   resolveJobConfig,
   resolveJobDevice,
   resolveJobDuration,
+  laterPartLabel,
   resolveJobSize,
   resolveJobStarted,
   resolveProviderColor,
@@ -287,8 +288,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   console.warn(`[BackupOverview] Unmapped backup job status "${normalizedStatus}" — rendering as Warning`);
                 }
                 const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
-                const status = job.status === 'checkpointed' && job.laterSeries
-                  ? { icon: Database, label: t('parts.partSaved'), className: 'bg-muted text-muted-foreground' }
+                const partLabel = job.status === 'checkpointed' ? laterPartLabel(job, t) : null;
+                const status = partLabel
+                  ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
                   : mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
                 const diagnostic = translateSeedLog(job.errorLog ?? job.warning, t, job.autoRefusal);
@@ -485,7 +487,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                             failing: item.failingDevices ?? 0,
                             total: item.totalDevices ?? 0,
                           })
-                        : item.title}
+                        : item.kind === 'large_backup_in_parts'
+                          ? `${item.deviceName}: ${t('parts.title')}`
+                          : item.title}
                     </div>
                     {item.kind === 'destination_failing' ? (
                       <>
@@ -502,6 +506,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           {t('failureCause.destination.link')}
                         </a>
                       </>
+                    ) : item.kind === 'large_backup_in_parts' ? (
+                      <p data-testid="backup-parts-attention" className="mt-1 text-xs text-muted-foreground">
+                        {item.stalled ? t('parts.stalled') : t('parts.restore')}
+                      </p>
                     ) : (
                       item.description && (
                         <p className="mt-1 text-xs text-muted-foreground">{localizeIsoTimestamps(item.description)}</p>

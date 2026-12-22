@@ -157,7 +157,9 @@ export default function BackupHealthDeviceTable({ rows }: { rows: BackupHealthRo
                 <td data-testid={`backup-health-status-${row.key}`} className="py-2 pr-3 text-muted-foreground">
                   <BackupStatusLabel row={row} />
                   {row.largeBackupInParts && (
-                    <span data-testid={`backup-health-parts-${row.key}`} className="block text-xs">{t('parts.title')}</span>
+                    <span data-testid={`backup-health-parts-${row.key}`} className={cn('block text-xs', row.largeBackupStalled && 'text-destructive-ink')}>
+                      {row.largeBackupStalled ? t('parts.stalled') : t('parts.title')}
+                    </span>
                   )}
                 </td>
                 <td className="py-2 pr-3 text-muted-foreground">{row.errorsCount}</td>

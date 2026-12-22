@@ -35,7 +35,11 @@ export function backupJobColumns() {
     AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
     THEN 'waiting_for_previous_writer' END`;
   const autoRefusal = sql<string | null>`${backupJobs.seedResult}->>'autoRefusal'`;
-  return { ...columns, laterSeries: laterCheckpointSql(), autoRefusal, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
+  // Only retention gives a final part this status, when it removes one that
+  // never became the restore point (jobs/backupRetention.ts). It has no next run.
+  const partUnused = sql<boolean>`(${backupJobs.status} = 'checkpointed'
+    AND coalesce(${backupJobs.seedResult}->>'seedCoverageKind', '') = 'selection_complete')`;
+  return { ...columns, laterSeries: laterCheckpointSql(), partUnused, autoRefusal, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
 }
 
 // Return only the redacted diagnostic, never the job's internal dispatch fields.

@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
-import { formatBytes } from './backupDashboardHelpers';
+import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashboardHelpers';
 import BackupJobDataSummary from './BackupJobDataSummary';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
@@ -40,8 +40,7 @@ import { useBackupJobActions } from './backupJobListActions';
 // must never be laundered into the green `completed` bucket.
 type JobStatus = 'checkpointed' | 'completed' | 'running' | 'failed' | 'queued' | 'cancelled' | 'partial' | 'completed_with_errors';
 
-type BackupJobRaw = JobPhaseFields & {
-  laterSeries?: boolean;
+type BackupJobRaw = JobPhaseFields & LaterPartFields & {
   autoRefusal?: string | null;
   seedSeriesId?: string | null;
   id: string;
@@ -80,8 +79,7 @@ type BackupJobRaw = JobPhaseFields & {
   updatedAt?: string | null;
 };
 
-type BackupJob = JobPhaseFields & {
-  laterSeries?: boolean;
+type BackupJob = JobPhaseFields & LaterPartFields & {
   seeding: boolean;
   id: string;
   deviceId?: string | null;
@@ -229,6 +227,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   return {
     id: raw.id,
     laterSeries: raw.laterSeries,
+    partUnused: raw.partUnused,
     seeding: !!raw.seedSeriesId,
     deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
@@ -525,8 +524,8 @@ export default function BackupJobList() {
       card: 'field',
       cell: (job) => {
         const status = statusConfig[job.status] ?? statusConfig.queued;
-        const statusLabel = job.status === 'checkpointed' && job.laterSeries
-          ? t('parts.partSaved') : statusLabels[job.status] ?? statusLabels.queued;
+        const statusLabel = (job.status === 'checkpointed' && laterPartLabel(job, t))
+          || (statusLabels[job.status] ?? statusLabels.queued);
         const StatusIcon = status.icon;
         const { isStalled, stalledMinutes, waitLabel } = liveOf(job);
         return (

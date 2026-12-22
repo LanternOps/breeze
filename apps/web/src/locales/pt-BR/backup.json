@@ -23,6 +23,7 @@
     "failed": "O Breeze não conseguiu alterar este backup. Atualize a página e tente novamente.",
     "conflict": "O status do backup mudou. Atualize a página e tente novamente.",
     "partSaved": "Parte salva, o backup continua na próxima execução",
+    "partUnused": "Parte que não é mais necessária",
     "protected": "Mantido após o vencimento desde {{date}}. O Breeze remove este ponto de restauração após verificar um backup completo mais recente.",
     "private": "Esta é apenas uma parte de um backup e não pode ser restaurada. Escolha um backup completo."
   },

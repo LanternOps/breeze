@@ -706,7 +706,7 @@ jobsRoutes.post(
   return c.json(response);
 });
 
-function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
+function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: boolean; partUnused?: boolean; autoRefusal?: string | null; warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
   return {
     id: row.id,
     type: row.type,
@@ -720,6 +720,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: b
     phase: row.phase ?? undefined,
     writerPhase: row.writerPhase ?? undefined,
     laterSeries: row.laterSeries || undefined,
+    partUnused: row.partUnused || undefined,
     autoRefusal: row.autoRefusal ?? undefined,
     seedSeriesId: row.seedSeriesId ?? null,
     status: row.status,

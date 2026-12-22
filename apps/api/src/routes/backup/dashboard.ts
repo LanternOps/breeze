@@ -36,6 +36,7 @@ import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { deviceIdParamSchema, usageHistoryQuerySchema } from './schemas';
 import {
   getFirstPartyCoverageForDevices,
+  getLargeBackupAttention,
   getProviderAttentionItems,
   getProviderCoverageForDevices,
 } from '../../services/backupHealthReadModel';
@@ -93,6 +94,46 @@ type DestinationAttentionItem = AttentionItem & {
   failingDevices: number;
   totalDevices: number;
 };
+
+// #14633: a later backup in parts whose own last complete backup is old. The
+// web localizes it; title/description are the fallback the item shape requires.
+type LargeBackupAttentionItem = AttentionItem & {
+  kind: 'large_backup_in_parts';
+  deviceName: string;
+  stalled: boolean;
+};
+
+/**
+ * Adds the devices whose overview row is held down by a large backup in parts.
+ * One item per device: a device already listed for failed runs keeps that item,
+ * raised to the severity of its row.
+ */
+export function withLargeBackupAttention(
+  items: AttentionItemsResult['items'],
+  largeBackups: Awaited<ReturnType<typeof getLargeBackupAttention>>,
+): AttentionItemsResult['items'] {
+  const out = [...items];
+  for (const { deviceId, name, severity, stalled } of largeBackups) {
+    const listed = out.findIndex((item) => item.id === `backup-failing-${deviceId}`);
+    if (listed >= 0) {
+      if (severity === 'critical') out[listed] = { ...out[listed]!, severity };
+      continue;
+    }
+    const item: LargeBackupAttentionItem = {
+      id: `backup-parts-${deviceId}`,
+      kind: 'large_backup_in_parts',
+      title: `${name}: large backup in parts`,
+      description: stalled
+        ? 'This backup stopped making progress in parts. Review the backup and resume it when ready.'
+        : 'This backup has more changes than fit in one run. Its last complete backup is more than 48 hours old.',
+      severity,
+      deviceName: name,
+      stalled,
+    };
+    out.push(item);
+  }
+  return out;
+}
 
 /** One active destination's evidence, as the request's scope can see it. */
 export type DestinationEvidence = {
@@ -222,7 +263,7 @@ async function loadDestinationEvidence(
 // an empty list (genuinely no failing devices). Surfacing this lets the UI show
 // a degraded/error state instead of implying an all-clear — F11's whole purpose
 // is surfacing failures, so a swallowed error must never render as "healthy".
-type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem>; error: boolean };
+type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem | LargeBackupAttentionItem>; error: boolean };
 
 // Terminal job statuses that mean "this device did NOT get a good backup".
 // `partial` belongs here alongside `failed` (#3000): a run that stored a
@@ -653,16 +694,17 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // One try/catch and one savepoint for the whole provider block, all or
   // nothing: a transient failure here must degrade the panel, not 500 the
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
-  // need backup" it cannot vouch for. There is one flag for the three reads, so
+  // need backup" it cannot vouch for. There is one flag for the four reads, so
   // partial results have nothing to report them with.
   let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
   let providerCoverage = new Map<string, { covered: boolean; health: string }>();
   let providerAttention: AttentionItem[] = [];
+  let largeBackups: Awaited<ReturnType<typeof getLargeBackupAttention>> = [];
   let providerError = false;
   try {
     // In sequence, not Promise.all: a read still running when a sibling fails
     // would carry on after the savepoint has rolled back.
-    [overdueDevices, providerCoverage, providerAttention] = await withDbTransaction(async () => [
+    [overdueDevices, providerCoverage, providerAttention, largeBackups] = await withDbTransaction(async () => [
       await resolveOverdueDevices(orgId, assignedDeviceIds, nameByDeviceId),
       await getProviderCoverageForDevices(orgId, assignedDeviceIds),
       noSiteAllowedDevices
@@ -671,6 +713,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
             allowedDeviceIds,
             limit: ATTENTION_MAX_ITEMS,
           })) as AttentionItem[]),
+      await getLargeBackupAttention(orgId, { allowedDeviceIds }),
     ] as const);
   } catch (err) {
     console.error('[BackupDashboard] provider coverage failed:', err instanceof Error ? err.message : err);
@@ -695,7 +738,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     deviceName: r.deviceName ?? r.deviceHostname ?? null,
     configId: r.job.configId,
     configName: r.configName ?? null,
-    laterSeries: r.job.laterSeries || undefined, autoRefusal: r.job.autoRefusal ?? undefined,
+    laterSeries: r.job.laterSeries || undefined, partUnused: r.job.partUnused || undefined, autoRefusal: r.job.autoRefusal ?? undefined,
     ...(r.job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
     status: r.job.status,
     startedAt: r.job.startedAt?.toISOString() ?? null,
@@ -745,7 +788,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       // first-party job to a machine Cove already backed up is the false
       // negative this integration removes.
       overdueDevices,
-      attentionItems: [...attention.items, ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
+      attentionItems: [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
       // Additive, backward-compatible degraded signal: true when the
       // attention-items sub-query failed and the list could not be computed.
       // The UI must treat this as "unknown", not "all clear". A failed assigned-
@@ -899,7 +942,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastJob: lastJob
         ? {
             id: lastJob.id,
-            laterSeries: lastJob.laterSeries || undefined, autoRefusal: lastJob.autoRefusal ?? undefined,
+            laterSeries: lastJob.laterSeries || undefined, partUnused: lastJob.partUnused || undefined, autoRefusal: lastJob.autoRefusal ?? undefined,
             ...(lastJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastJob.status,
             phaseFiles: runningLastJob?.phaseFiles ?? undefined,
@@ -928,7 +971,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastFinishedJob: lastFinishedJob
         ? {
             id: lastFinishedJob.id,
-            laterSeries: lastFinishedJob.laterSeries || undefined, autoRefusal: lastFinishedJob.autoRefusal ?? undefined,
+            laterSeries: lastFinishedJob.laterSeries || undefined, partUnused: lastFinishedJob.partUnused || undefined, autoRefusal: lastFinishedJob.autoRefusal ?? undefined,
             ...(lastFinishedJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastFinishedJob.status,
             startedAt: lastFinishedJob.startedAt?.toISOString() ?? null,

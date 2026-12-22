@@ -139,10 +139,14 @@ describe('BackupJobList', () => {
     expect(row).toHaveTextContent('Check the file list');
   });
 
-  it('labels a later part without changing first backups', async () => {
-    fetchMock.mockResolvedValue(makeJsonResponse({data: [runningJob({status: 'checkpointed', laterSeries: true})]}));
+  it.each([
+    [{laterSeries: true}, 'Part saved, continues in the next run'],
+    [{laterSeries: true, partUnused: true}, 'Part no longer needed'],
+    [{}, 'Checkpoint uploaded'],
+  ])('labels a later part without changing first backups (%s)', async (part, label) => {
+    fetchMock.mockResolvedValue(makeJsonResponse({data: [runningJob({status: 'checkpointed', ...part})]}));
     render(<BackupJobList />);
-    expect(await screen.findByTestId('backup-job-checkpointed')).toHaveTextContent('Part saved, continues in the next run');
+    expect(await screen.findByTestId('backup-job-checkpointed')).toHaveTextContent(label);
   });
 
   it.each([

@@ -23,6 +23,7 @@
     "failed": "Breeze bu yedeklemeyi değiştiremedi. Sayfayı yenileyip tekrar deneyin.",
     "conflict": "Yedekleme durumu değişti. Sayfayı yenileyip tekrar deneyin.",
     "partSaved": "Parça kaydedildi, yedekleme sonraki çalıştırmada devam edecek",
+    "partUnused": "Parça artık gerekli değil",
     "protected": "Süresi dolmasına rağmen {{date}} tarihinden beri saklanıyor. Breeze daha yeni bir tam yedek doğrulandıktan sonra bu geri yükleme noktasını kaldırır.",
     "private": "Bu, yedeğin yalnızca bir parçası olduğu için geri yüklenemez. Tam bir yedek seçin."
   },

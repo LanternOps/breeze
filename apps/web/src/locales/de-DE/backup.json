@@ -23,6 +23,7 @@
     "failed": "Breeze konnte diese Sicherung nicht ändern. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
     "conflict": "Der Sicherungsstatus hat sich geändert. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
     "partSaved": "Teil gespeichert, Fortsetzung im nächsten Durchlauf",
+    "partUnused": "Teil wird nicht mehr benötigt",
     "protected": "Seit dem {{date}} über das Ablaufdatum hinaus aufbewahrt. Breeze entfernt diesen Wiederherstellungspunkt, sobald eine neuere vollständige Sicherung überprüft wurde.",
     "private": "Dies ist nur ein Teil einer Sicherung und kann nicht wiederhergestellt werden. Wählen Sie eine vollständige Sicherung aus."
   },

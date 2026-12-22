@@ -198,7 +198,7 @@ async function stampEvaluated(configs: Array<typeof backupSlaConfigs.$inferSelec
 }
 
 // Both checks in a compliance pass must use the same completion, even if a backup finishes mid-pass.
-async function latestSuccess(orgId: string, deviceId: string) {
+export async function latestSuccess(orgId: string, deviceId: string) {
   const [row] = await db
     .select({completedAt: backupJobs.completedAt})
     .from(backupJobs)

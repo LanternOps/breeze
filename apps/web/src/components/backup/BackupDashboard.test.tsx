@@ -226,6 +226,24 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByTestId('backup-destination-attention-link').getAttribute('href')).toBe('/backup#profiles');
   });
 
+  it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
+    'names a large backup in parts in the attention list (stalled %s)', async (stalled, text) => {
+      fetchWithAuthMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/dashboard') {
+          return makeJsonResponse({data: {latestJobs: [], storageProviders: [], attentionItems: [{
+            id: 'backup-parts-d1', kind: 'large_backup_in_parts', deviceName: 'FILES-01', stalled, severity: 'critical',
+            title: 'SERVER FALLBACK TITLE', description: 'SERVER FALLBACK DESCRIPTION',
+          }]}});
+        }
+        return url === '/backup/usage-history?days=14' ? makeJsonResponse({data: {points: []}}) : makeJsonResponse({}, false, 404);
+      });
+      render(<BackupDashboard />);
+      expect(await screen.findByText('FILES-01: Large backup in parts')).toBeTruthy();
+      expect(screen.getByTestId('backup-parts-attention')).toHaveTextContent(text);
+      expect(screen.queryByText(/SERVER FALLBACK/)).toBeNull();
+    });
+
   it('shows the recovery bootstrap tab', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -539,10 +557,12 @@ describe('BackupDashboard usage history chart', () => {
     fetchWithAuthMock.mockImplementation(async input => makeJsonResponse({ data: String(input) === '/backup/dashboard'
       ? {latestJobs: [
         {id: 'part', status: 'checkpointed', laterSeries: true},
+        {id: 'unused', status: 'checkpointed', laterSeries: true, partUnused: true},
         {id: 'failed', status: 'failed', autoRefusal: 'newer_backup', errorLog: 'Server text'},
       ]} : {points: []} }));
     render(<BackupDashboard />);
     expect(await screen.findByText('Part saved, continues in the next run')).toBeVisible();
+    expect(screen.getByText('Part no longer needed')).toBeVisible();
     expect(screen.getByText(/Breeze kept the newer result/)).toBeVisible();
     expect(screen.queryByText('Warning')).toBeNull();
   });
