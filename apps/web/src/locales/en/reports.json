@@ -525,6 +525,7 @@
         "deleteReport": "Failed to delete report",
         "downloadFailed": "Download failed",
         "fetchReports": "Failed to fetch reports",
+        "fetchRuns": "The recent runs could not be loaded",
         "generateReport": "Failed to generate report",
         "generic": "An error occurred",
         "noCompletedRun": "No completed run to open yet"
@@ -538,11 +539,12 @@
       "never": "Never",
       "notGeneratedYet": "Not generated yet",
       "success": {
-        "generated": "Report \"{{name}}\" generated."
+        "generated": "Report \"{{name}}\" generated.",
+        "deleted": "Report \"{{name}}\" deleted."
       },
       "visibleInPortal": "Visible in customer portal",
       "newReport": "New Report",
-      "nextOccurrence": "Next: {{next}}",
+      "nextOccurrence": "Next: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Fleet Design",
         "ai_org_narrative": "Weekly AI Operations Narrative",
@@ -617,8 +619,15 @@
         "noRecipients": "No recipients",
         "noRecipientsHint": "The last scheduled run had nobody to email. Add recipients to deliver this report.",
         "partial": "Partly delivered",
-        "failed": "Email not sent"
-      }
+        "failed": "Email not sent",
+        "partialHint": "The email of the last scheduled run reached only some of its recipients.",
+        "failedHint": "The email of the last scheduled run was not sent."
+      },
+      "nextZoneUnknown": "The next run is not shown: its time zone is not available to you.",
+      "shownOfTotal": "Showing {{shown}} of {{total}}.",
+      "loadMore": "Load more",
+      "filterOnShown": "The filter looks only in the reports shown.",
+      "runsAllOrganizations": "Runs of all organizations, not only of the one selected at the top."
     },
     "reportBuilder": {
       "actions": {

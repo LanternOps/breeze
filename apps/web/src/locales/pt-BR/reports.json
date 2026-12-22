@@ -525,6 +525,7 @@
         "deleteReport": "Falha ao excluir relatório",
         "downloadFailed": "Falha no download",
         "fetchReports": "Falha ao buscar relatórios",
+        "fetchRuns": "Não foi possível carregar as execuções recentes",
         "generateReport": "Falha ao gerar relatório",
         "generic": "Ocorreu um erro",
         "noCompletedRun": "Ainda não há execução concluída para abrir"
@@ -538,11 +539,12 @@
       "never": "Nunca",
       "notGeneratedYet": "Ainda não gerado",
       "success": {
-        "generated": "Relatório \"{{name}}\" gerado."
+        "generated": "Relatório \"{{name}}\" gerado.",
+        "deleted": "Relatório \"{{name}}\" excluído."
       },
       "visibleInPortal": "Visível no portal do cliente",
       "newReport": "Novo Relatório",
-      "nextOccurrence": "Proximo: {{next}}",
+      "nextOccurrence": "Próxima: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Projeto de Frota",
         "ai_org_narrative": "Narrativa Semanal de Operações com IA",
@@ -617,8 +619,15 @@
         "noRecipients": "Sem destinatários",
         "noRecipientsHint": "A última execução agendada não tinha ninguém para receber o e-mail. Adicione destinatários para entregar este relatório.",
         "partial": "Entregue parcialmente",
-        "failed": "E-mail não enviado"
-      }
+        "failed": "E-mail não enviado",
+        "partialHint": "O e-mail da última execução agendada chegou apenas a alguns destinatários.",
+        "failedHint": "O e-mail da última execução agendada não foi enviado."
+      },
+      "nextZoneUnknown": "A próxima execução não é mostrada: o fuso horário dela não está disponível para você.",
+      "shownOfTotal": "Mostrando {{shown}} de {{total}}.",
+      "loadMore": "Carregar mais",
+      "filterOnShown": "O filtro procura apenas nos relatórios mostrados.",
+      "runsAllOrganizations": "Execuções de todas as organizações, não apenas da selecionada no topo."
     },
     "reportBuilder": {
       "actions": {

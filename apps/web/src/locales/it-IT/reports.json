@@ -525,6 +525,7 @@
         "deleteReport": "Impossibile eliminare il report",
         "downloadFailed": "Scaricamento non riuscito",
         "fetchReports": "Impossibile recuperare i report",
+        "fetchRuns": "Impossibile caricare le esecuzioni recenti",
         "generateReport": "Impossibile generare il report",
         "generic": "Si è verificato un errore",
         "noCompletedRun": "Nessuna esecuzione completata da aprire per ora"
@@ -538,11 +539,12 @@
       "never": "Mai",
       "notGeneratedYet": "Non ancora generato",
       "success": {
-        "generated": "Report \"{{name}}\" generato."
+        "generated": "Report \"{{name}}\" generato.",
+        "deleted": "Report \"{{name}}\" eliminato."
       },
       "visibleInPortal": "Visibile nel portale clienti",
       "newReport": "Nuovo report",
-      "nextOccurrence": "Prossimo: {{next}}",
+      "nextOccurrence": "Prossima: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Progettazione della flotta",
         "ai_org_narrative": "Resoconto settimanale delle operazioni AI",
@@ -617,8 +619,15 @@
         "noRecipients": "Nessun destinatario",
         "noRecipientsHint": "L’ultima esecuzione pianificata non aveva destinatari. Aggiungi destinatari per consegnare questo report.",
         "partial": "Consegnato in parte",
-        "failed": "Email non inviata"
-      }
+        "failed": "Email non inviata",
+        "partialHint": "L'email dell'ultima esecuzione pianificata ha raggiunto solo alcuni destinatari.",
+        "failedHint": "L'email dell'ultima esecuzione pianificata non è stata inviata."
+      },
+      "nextZoneUnknown": "La prossima esecuzione non è mostrata: il suo fuso orario non è disponibile per te.",
+      "shownOfTotal": "Visualizzati {{shown}} di {{total}}.",
+      "loadMore": "Carica altro",
+      "filterOnShown": "Il filtro cerca solo nei report visualizzati.",
+      "runsAllOrganizations": "Esecuzioni di tutte le organizzazioni, non solo di quella selezionata in alto."
     },
     "reportBuilder": {
       "actions": {

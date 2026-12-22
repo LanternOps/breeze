@@ -525,6 +525,7 @@
         "deleteReport": "No se pudo eliminar el informe",
         "downloadFailed": "Descarga fallida",
         "fetchReports": "No se pudieron recuperar los informes",
+        "fetchRuns": "No se pudieron cargar las ejecuciones recientes",
         "generateReport": "No se pudo generar el informe",
         "generic": "Se produjo un error",
         "noCompletedRun": "Todavía no hay una ejecución completada para abrir"
@@ -538,11 +539,12 @@
       "never": "Nunca",
       "notGeneratedYet": "Aún no generado",
       "success": {
-        "generated": "Informe \"{{name}}\" generado."
+        "generated": "Informe \"{{name}}\" generado.",
+        "deleted": "Informe \"{{name}}\" eliminado."
       },
       "visibleInPortal": "Visible en el portal del cliente",
       "newReport": "Nuevo informe",
-      "nextOccurrence": "Siguiente: {{next}}",
+      "nextOccurrence": "Próxima: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Diseño de flota",
         "ai_org_narrative": "Narrativa semanal de operaciones con IA",
@@ -617,8 +619,15 @@
         "noRecipients": "Sin destinatarios",
         "noRecipientsHint": "La última ejecución programada no tenía a quién enviar. Agrega destinatarios para entregar este informe.",
         "partial": "Entregado parcialmente",
-        "failed": "Correo no enviado"
-      }
+        "failed": "Correo no enviado",
+        "partialHint": "El correo de la última ejecución programada llegó solo a algunos de sus destinatarios.",
+        "failedHint": "El correo de la última ejecución programada no se envió."
+      },
+      "nextZoneUnknown": "No se muestra la próxima ejecución: su zona horaria no está disponible para usted.",
+      "shownOfTotal": "Se muestran {{shown}} de {{total}}.",
+      "loadMore": "Cargar más",
+      "filterOnShown": "El filtro solo busca en los informes mostrados.",
+      "runsAllOrganizations": "Ejecuciones de todas las organizaciones, no solo de la seleccionada en la parte superior."
     },
     "reportBuilder": {
       "actions": {

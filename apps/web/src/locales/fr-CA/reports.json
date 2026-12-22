@@ -525,6 +525,7 @@
         "deleteReport": "Impossible de supprimer le rapport",
         "downloadFailed": "Téléchargement échoué",
         "fetchReports": "Impossible de récupérer des rapports",
+        "fetchRuns": "Les exécutions récentes n'ont pas pu être chargées",
         "generateReport": "Impossible de générer un rapport",
         "generic": "Une erreur s’est produite",
         "noCompletedRun": "Aucune exécution terminée à ouvrir pour le moment"
@@ -538,11 +539,12 @@
       "never": "Jamais",
       "notGeneratedYet": "Pas encore généré",
       "success": {
-        "generated": "Rapport « {{name}} » généré."
+        "generated": "Rapport « {{name}} » généré.",
+        "deleted": "Rapport « {{name}} » supprimé."
       },
       "visibleInPortal": "Visible dans le portail client",
       "newReport": "Nouveau rapport",
-      "nextOccurrence": "Suite : {{next}}",
+      "nextOccurrence": "Prochaine exécution : {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Conception de flotte",
         "ai_org_narrative": "Récit hebdomadaire des opérations IA",
@@ -617,8 +619,15 @@
         "noRecipients": "Aucun destinataire",
         "noRecipientsHint": "La dernière exécution planifiée n’avait aucun destinataire. Ajoutez des destinataires pour livrer ce rapport.",
         "partial": "Partiellement livré",
-        "failed": "Courriel non envoyé"
-      }
+        "failed": "Courriel non envoyé",
+        "partialHint": "Le courriel de la dernière exécution planifiée n'a atteint qu'une partie de ses destinataires.",
+        "failedHint": "Le courriel de la dernière exécution planifiée n'a pas été envoyé."
+      },
+      "nextZoneUnknown": "La prochaine exécution n'est pas affichée : son fuseau horaire ne vous est pas accessible.",
+      "shownOfTotal": "{{shown}} affichés sur {{total}}.",
+      "loadMore": "Charger plus",
+      "filterOnShown": "Le filtre ne porte que sur les rapports affichés.",
+      "runsAllOrganizations": "Exécutions de toutes les organisations, pas seulement de celle sélectionnée en haut."
     },
     "reportBuilder": {
       "actions": {

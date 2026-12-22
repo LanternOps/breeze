@@ -525,6 +525,7 @@
         "deleteReport": "Rapor silinemedi",
         "downloadFailed": "İndirme başarısız oldu",
         "fetchReports": "Raporlar getirilemedi",
+        "fetchRuns": "Son çalıştırmalar yüklenemedi",
         "generateReport": "Rapor oluşturulamadı",
         "generic": "Bir hata oluştu",
         "noCompletedRun": "Açılacak tamamlanmış çalıştırma henüz yok"
@@ -538,11 +539,12 @@
       "never": "Hiçbir zaman",
       "notGeneratedYet": "Henüz oluşturulmadı",
       "success": {
-        "generated": "\"{{name}}\" raporu oluşturuldu."
+        "generated": "\"{{name}}\" raporu oluşturuldu.",
+        "deleted": "\"{{name}}\" raporu silindi."
       },
       "visibleInPortal": "Müşteri portalında görünür",
       "newReport": "Yeni Rapor",
-      "nextOccurrence": "Sonraki: {{next}}",
+      "nextOccurrence": "Sonraki: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Filo Tasarımı",
         "ai_org_narrative": "Haftalık Yapay Zeka Operasyon Anlatısı",
@@ -617,8 +619,15 @@
         "noRecipients": "Alıcı yok",
         "noRecipientsHint": "Son zamanlanmış çalıştırmada e-posta gönderilecek kimse yoktu. Bu raporu teslim etmek için alıcı ekleyin.",
         "partial": "Kısmen teslim edildi",
-        "failed": "E-posta gönderilmedi"
-      }
+        "failed": "E-posta gönderilmedi",
+        "partialHint": "Son zamanlanmış çalıştırmanın e-postası alıcıların yalnızca bir kısmına ulaştı.",
+        "failedHint": "Son zamanlanmış çalıştırmanın e-postası gönderilmedi."
+      },
+      "nextZoneUnknown": "Sonraki çalıştırma gösterilmiyor: saat dilimi bilgisine erişiminiz yok.",
+      "shownOfTotal": "{{total}} kayıttan {{shown}} tanesi gösteriliyor.",
+      "loadMore": "Daha fazla yükle",
+      "filterOnShown": "Filtre yalnızca gösterilen raporlarda arama yapar.",
+      "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları."
     },
     "reportBuilder": {
       "actions": {
