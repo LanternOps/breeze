@@ -453,10 +453,12 @@ The recommendations engine analyzes posture data across the fleet and generates 
 
 <Steps>
 1. The engine loads the latest posture snapshots for all devices in the organization.
-2. For each security factor, it counts devices scoring below the target threshold (e.g. AV health below 80, firewall below 90).
+2. For each security factor, it counts devices scoring below the target threshold (e.g. AV health below 80, firewall below 90). A device that did not send the value a factor needs is not affected: it is counted as **No data** for that category.
 3. If any devices are affected, a recommendation is generated with priority scaled to the percentage of the fleet impacted.
 4. Recommendations are sorted by priority (critical first), then by affected device count.
 </Steps>
+
+The page shows how many devices have no data for at least one category, how many per category, and on each recommendation the number beside the affected devices. The posture score itself still uses a neutral stand-in for a missing value.
 
 ### Recommendation Categories
 

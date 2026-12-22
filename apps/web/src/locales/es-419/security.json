@@ -483,7 +483,10 @@
     "categoryFilterLabel": "Categoría",
     "statusFilterLabel": "Estado de la recomendación",
     "remediationSteps_one": "{{count}} paso de corrección",
-    "remediationSteps_other": "{{count}} pasos de corrección"
+    "remediationSteps_other": "{{count}} pasos de corrección",
+    "noData": "Sin datos: {{value}}",
+    "noDataByCategory": "Dispositivos sin datos, por categoría: {{list}}",
+    "noDataDevices": "Dispositivos sin datos"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Se generará y custodiará una nueva contraseña de recuperación de BitLocker; la antigua se retira una vez colocada la nueva.",

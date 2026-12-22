@@ -483,7 +483,10 @@
     "categoryFilterLabel": "Kategori",
     "statusFilterLabel": "Öneri durumu",
     "remediationSteps_one": "{{count}} düzeltme adımı",
-    "remediationSteps_other": "{{count}} düzeltme adımı"
+    "remediationSteps_other": "{{count}} düzeltme adımı",
+    "noData": "Veri yok: {{value}}",
+    "noDataByCategory": "Kategoriye göre verisi olmayan cihazlar: {{list}}",
+    "noDataDevices": "Verisi olmayan cihazlar"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Yeni bir BitLocker kurtarma şifresi oluşturulacak ve emanet edilecektir; yeni anahtar yerleştirildikten sonra eskisi çıkarılır.",

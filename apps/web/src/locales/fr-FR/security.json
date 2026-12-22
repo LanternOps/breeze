@@ -483,7 +483,10 @@
     "categoryFilterLabel": "Catégorie",
     "statusFilterLabel": "État de la recommandation",
     "remediationSteps_one": "{{count}} étape de correction",
-    "remediationSteps_other": "{{count}} étapes de correction"
+    "remediationSteps_other": "{{count}} étapes de correction",
+    "noData": "Aucune donnée : {{value}}",
+    "noDataByCategory": "Appareils sans données, par catégorie : {{list}}",
+    "noDataDevices": "Appareils sans données"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Un nouveau mot de passe de récupération BitLocker sera généré et mis en séquestre ; l’ancienne est retirée une fois la nouvelle clé en place.",

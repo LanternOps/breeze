@@ -86,6 +86,7 @@ export function registerSecurityRecommendationTools(aiTools: Map<string, AiTool>
             priority: rec.priority,
             category: rec.category,
             affectedDevices: rec.affectedDevices,
+            noDataDevices: rec.noDataDevices,
             status: resolveRecommendationStatus(rec.id, built.affectedByOrg?.get(rec.id), statusMap),
             orgs: resolveOrgRecommendationBreakdown(rec.id, built.affectedByOrg?.get(rec.id), statusMap),
           }));
@@ -100,6 +101,8 @@ export function registerSecurityRecommendationTools(aiTools: Map<string, AiTool>
               completed: all.filter((r) => r.status === 'completed').length,
               dismissed: all.filter((r) => r.status === 'dismissed').length,
               criticalAndHigh: all.filter((r) => r.priority === 'critical' || r.priority === 'high').length,
+              noDataDevices: built.noData?.devices ?? 0,
+              noData: built.noData?.categories ?? [],
             },
             ...pageEnvelope({
               key: 'recommendations',

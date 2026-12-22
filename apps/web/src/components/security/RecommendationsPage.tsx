@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   Lightbulb,
   Loader2,
   Sparkles,
@@ -29,6 +30,8 @@ type Recommendation = {
   impact: string;
   effort: string;
   affectedDevices: number;
+  /** Devices without the reading this category needs: neither affected nor clean. */
+  noDataDevices?: number;
   steps: string[];
   /** Each org where the problem is present, with that org's own status (#9714). */
   orgs?: RecommendationOrg[];
@@ -44,6 +47,9 @@ type Summary = {
   completed: number;
   dismissed: number;
   criticalAndHigh: number;
+  noDataDevices?: number;
+  /** Per category, also for one with nothing to recommend. */
+  noData?: Array<{ category: string; devices: number }>;
 };
 type Pagination = {
   page: number;
@@ -231,7 +237,7 @@ export default function RecommendationsPage() {
         onRefresh={() => fetchData(pagination.page)}
       />
 
-      <div className="grid gap-4 sm:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         <SecurityStatCard
           icon={Sparkles}
           label={t("securityRecommendationsPage.total")}
@@ -255,7 +261,23 @@ export default function RecommendationsPage() {
           value={stat(summary.completed)}
           variant={hasData ? "success" : "default"}
         />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("securityRecommendationsPage.noDataDevices")}
+          testId="recommendations-stat-no-data"
+          value={summary.noDataDevices === undefined ? "—" : stat(summary.noDataDevices)}
+        />
       </div>
+
+      {hasData && (summary.noData ?? []).length > 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="recommendations-no-data">
+          {t("securityRecommendationsPage.noDataByCategory", {
+            list: summary.noData!
+              .map(({ category, devices }) => `${categoryLabels[category] ?? category}: ${formatNumber(devices)}`)
+              .join(", "),
+          })}
+        </p>
+      )}
 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
@@ -394,6 +416,13 @@ export default function RecommendationsPage() {
                       value: rec.affectedDevices,
                     })}
                   </span>
+                  {(rec.noDataDevices ?? 0) > 0 && (
+                    <span data-testid={`recommendation-no-data-${rec.id}`}>
+                      {t("securityRecommendationsPage.noData", {
+                        value: rec.noDataDevices,
+                      })}
+                    </span>
+                  )}
                 </div>
 
                 {rec.steps.length > 0 && (

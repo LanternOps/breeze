@@ -483,7 +483,10 @@
     "categoryFilterLabel": "Categoria",
     "statusFilterLabel": "Stato del suggerimento",
     "remediationSteps_one": "{{count}} passaggio di correzione",
-    "remediationSteps_other": "{{count}} passaggi di correzione"
+    "remediationSteps_other": "{{count}} passaggi di correzione",
+    "noData": "Nessun dato: {{value}}",
+    "noDataByCategory": "Dispositivi senza dati, per categoria: {{list}}",
+    "noDataDevices": "Dispositivi senza dati"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Verrà generata e depositata una nuova password di ripristino BitLocker; quella precedente verrà rimossa dopo l'attivazione della nuova chiave.",

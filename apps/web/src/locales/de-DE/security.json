@@ -483,7 +483,10 @@
     "categoryFilterLabel": "Kategorie",
     "statusFilterLabel": "Bearbeitungsstatus",
     "remediationSteps_one": "{{count}} Abhilfeschritt",
-    "remediationSteps_other": "{{count}} Abhilfeschritte"
+    "remediationSteps_other": "{{count}} Abhilfeschritte",
+    "noData": "Keine Daten: {{value}}",
+    "noDataByCategory": "Geräte ohne Daten nach Kategorie: {{list}}",
+    "noDataDevices": "Geräte ohne Daten"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Es wird ein neues BitLocker-Wiederherstellungskennwort generiert und hinterlegt; Der alte wird entfernt, nachdem der neue Schlüssel angebracht wurde.",

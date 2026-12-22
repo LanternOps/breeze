@@ -483,7 +483,10 @@
     "categoryFilterLabel": "Category",
     "statusFilterLabel": "Status",
     "remediationSteps_one": "{{count}} remediation step",
-    "remediationSteps_other": "{{count}} remediation steps"
+    "remediationSteps_other": "{{count}} remediation steps",
+    "noData": "No data: {{value}}",
+    "noDataByCategory": "Devices with no data, by category: {{list}}",
+    "noDataDevices": "Devices with no data"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "A new BitLocker recovery password will be generated and escrowed; the old one is removed after the new key is in place.",

@@ -126,7 +126,10 @@ export type Be9Recommendation = {
   category: string;
   impact: 'high' | 'medium' | 'low';
   effort: 'low' | 'medium' | 'high';
+  /** Devices on which the problem was measured. */
   affectedDevices: number;
+  /** Devices without the reading this category needs: neither affected nor clean. */
+  noDataDevices: number;
   steps: string[];
 };
 

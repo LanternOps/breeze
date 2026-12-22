@@ -12,6 +12,7 @@ import type { AuthContext } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import { siteAllowlistOf, siteScopeCondition } from '../../services/aiToolsSiteScope';
 import { CommandTypes, queueCommand } from '../../services/commandQueue';
+import { factorReading } from '../../services/securityFactorReading';
 import type { SecurityPostureItem } from '../../services/securityPosture';
 import {
   providerCatalog,
@@ -1148,10 +1149,26 @@ export async function queueThreatAction(c: any, action: 'quarantine' | 'remove' 
 
 // ── Recommendations engine ──────────────────────────────────────────────────
 
+type RecommendationCategory =
+  | 'antivirus' | 'firewall' | 'encryption' | 'password_policy' | 'admin_accounts' | 'patch_compliance' | 'vulnerability_management';
+
+/** Per category made from one posture factor: the factor, and the score below which a device is affected. */
+const RECOMMENDATION_LIMITS: ReadonlyArray<readonly [RecommendationCategory, PostureFactorKey, number]> = [
+  ['antivirus', 'av_health', 80],
+  ['firewall', 'firewall', 90],
+  ['encryption', 'encryption', 90],
+  ['password_policy', 'password_policy', 85],
+  ['admin_accounts', 'admin_exposure', 85],
+  ['patch_compliance', 'patch_compliance', 90]
+];
+
+/** What was not measured: the devices missing at least one reading, and per category how many miss it. */
+export type RecommendationNoData = { devices: number; categories: Array<{ category: string; devices: number }> };
+
 export async function buildBe9Recommendations(
   auth: AuthContext,
   orgId?: string
-): Promise<{ recommendations: Be9Recommendation[]; affectedByOrg?: Map<string, AffectedOrgBreakdown>; error?: { status: 400 | 403; message: string } }> {
+): Promise<{ recommendations: Be9Recommendation[]; affectedByOrg?: Map<string, AffectedOrgBreakdown>; noData?: RecommendationNoData; error?: { status: 400 | 403; message: string } }> {
   const scope = resolveScopedOrgIds(auth, orgId);
   if (scope.error) {
     return { recommendations: [], error: scope.error };
@@ -1171,7 +1188,7 @@ export async function buildBe9Recommendations(
     return { recommendations: [] };
   }
 
-  const affectedCounts = {
+  const affectedCounts: Record<RecommendationCategory, number> = {
     antivirus: 0,
     firewall: 0,
     encryption: 0,
@@ -1184,8 +1201,8 @@ export async function buildBe9Recommendations(
   // Per category, per org: affected device count + the newest time the problem
   // was observed (posture snapshot / active threat). Drives per-org status and
   // completion auto-reopen (#9641).
-  const breakdowns = new Map<keyof typeof affectedCounts, AffectedOrgBreakdown>();
-  const noteAffected = (category: keyof typeof affectedCounts, org: string, observedAt: string | Date | null | undefined) => {
+  const breakdowns = new Map<RecommendationCategory, AffectedOrgBreakdown>();
+  const noteAffected = (category: RecommendationCategory, org: string, observedAt: string | Date | null | undefined) => {
     let byOrg = breakdowns.get(category);
     if (!byOrg) {
       byOrg = new Map();
@@ -1203,20 +1220,33 @@ export async function buildBe9Recommendations(
     if (threat.status !== 'active') continue;
     vulnerabilityDevices.set(threat.deviceId, { orgId: threat.orgId, observedAt: threat.detectedAt });
   }
+  const noDataByCategory = new Map<RecommendationCategory, number>();
+  const noDataDevices = new Set<string>();
+  const noteNoData = (category: RecommendationCategory, deviceId: string) => {
+    noDataByCategory.set(category, (noDataByCategory.get(category) ?? 0) + 1);
+    noDataDevices.add(deviceId);
+  };
   for (const item of posture) {
-    if (item.factors.av_health.score < 80) { affectedCounts.antivirus++; noteAffected('antivirus', item.orgId, item.capturedAt); }
-    if (item.factors.firewall.score < 90) { affectedCounts.firewall++; noteAffected('firewall', item.orgId, item.capturedAt); }
-    if (item.factors.encryption.score < 90) { affectedCounts.encryption++; noteAffected('encryption', item.orgId, item.capturedAt); }
-    if (item.factors.password_policy.score < 85) { affectedCounts.password_policy++; noteAffected('password_policy', item.orgId, item.capturedAt); }
-    if (item.factors.admin_exposure.score < 85) { affectedCounts.admin_accounts++; noteAffected('admin_accounts', item.orgId, item.capturedAt); }
-    if (item.factors.patch_compliance.score < 90) { affectedCounts.patch_compliance++; noteAffected('patch_compliance', item.orgId, item.capturedAt); }
+    for (const [category, factor, limit] of RECOMMENDATION_LIMITS) {
+      // Only a measured value below the limit is a problem: the score's stand-in
+      // for a value nobody sent is counted apart.
+      const reading = factorReading(factor, item.factors[factor], limit);
+      if (reading === 'below') { affectedCounts[category]++; noteAffected(category, item.orgId, item.capturedAt); }
+      else if (reading === 'no_data') noteNoData(category, item.deviceId);
+    }
 
-    if (item.factors.open_ports.score < 70 || item.factors.os_currency.score < 70) {
-      const existing = vulnerabilityDevices.get(item.deviceId);
+    const exposure = [
+      factorReading('open_ports', item.factors.open_ports, 70),
+      factorReading('os_currency', item.factors.os_currency, 70)
+    ];
+    const existing = vulnerabilityDevices.get(item.deviceId);
+    if (exposure.includes('below')) {
       const existingMs = existing?.observedAt ? new Date(existing.observedAt).getTime() : 0;
       if (!existing || new Date(item.capturedAt).getTime() > existingMs) {
         vulnerabilityDevices.set(item.deviceId, { orgId: item.orgId, observedAt: item.capturedAt });
       }
+    } else if (!existing && exposure.includes('no_data')) {
+      noteNoData('vulnerability_management', item.deviceId);
     }
   }
   for (const device of vulnerabilityDevices.values()) {
@@ -1226,7 +1256,7 @@ export async function buildBe9Recommendations(
 
   const definitions: Array<{
     id: string;
-    category: keyof typeof affectedCounts;
+    category: RecommendationCategory;
     title: string;
     description: string;
     effort: 'low' | 'medium' | 'high';
@@ -1339,6 +1369,7 @@ export async function buildBe9Recommendations(
         impact: impactFromAffected(affectedDevices, totalDevices),
         effort: definition.effort,
         affectedDevices,
+        noDataDevices: noDataByCategory.get(definition.category) ?? 0,
         steps: definition.steps
       } as Be9Recommendation;
     })
@@ -1351,11 +1382,16 @@ export async function buildBe9Recommendations(
 
   const affectedByOrg = new Map<string, AffectedOrgBreakdown>();
   for (const rec of recommendations) {
-    const breakdown = breakdowns.get(rec.category as keyof typeof affectedCounts);
+    const breakdown = breakdowns.get(rec.category as RecommendationCategory);
     if (breakdown) affectedByOrg.set(rec.id, breakdown);
   }
 
-  return { recommendations, affectedByOrg };
+  // In the order of the limits, with a category that has nothing to recommend too.
+  const categories = [...RECOMMENDATION_LIMITS.map(([category]) => category), 'vulnerability_management' as const]
+    .map((category) => ({ category, devices: noDataByCategory.get(category) ?? 0 }))
+    .filter(({ devices }) => devices > 0);
+
+  return { recommendations, affectedByOrg, noData: { devices: noDataDevices.size, categories } };
 }
 
 // ── Security policy access ──────────────────────────────────────────────────

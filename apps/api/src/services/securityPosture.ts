@@ -12,6 +12,7 @@ import {
   securityThreats
 } from '../db/schema';
 import { EFFECTIVE_PATCH_SEVERITY_SQL } from './patchSeverityOverlay';
+import { AV_START_SCORE, AV_UNDATED_PENALTY } from './securityFactorReading';
 import { normalizeSiteAllowlist } from './siteAllowlist';
 
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -225,7 +226,7 @@ export function scoreAvHealth(input: DeviceInput): FactorResult {
   // A null reading means the agent's AV collector failed (#8043): score it as a
   // neutral data gap like firewall/encryption do, not as protection off (#8252).
   const rtp = input.security.realTimeProtection;
-  let score = rtp === true ? 85 : rtp === null ? 50 : 20;
+  let score: number = rtp === true ? AV_START_SCORE.on : rtp === null ? AV_START_SCORE.unread : AV_START_SCORE.off;
   let confidence = input.security.realTimeProtection === null ? 0.3 : 0.9;
   const evidence: Record<string, unknown> = {
     realTimeProtection: input.security.realTimeProtection ?? null,
@@ -241,7 +242,7 @@ export function scoreAvHealth(input: DeviceInput): FactorResult {
   } else {
     confidence = Math.min(confidence, 0.6);
     evidence.definitionsAgeHours = null;
-    score -= 10;
+    score -= AV_UNDATED_PENALTY;
   }
 
   const activeThreats = Math.max(0, input.activeThreats, input.security.threatCount ?? 0);

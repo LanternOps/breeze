@@ -1,0 +1,49 @@
+/**
+ * Whether a posture factor's score came from a reading. `securityPosture.ts`
+ * scores a value the agent did not send with a stand-in; a stand-in is neither
+ * a problem nor a good result, so a reader that counts devices must leave it
+ * out. The score and its weights are not touched here.
+ */
+import type { SecurityPostureItem } from './securityPosture';
+
+type SecurityFactorKey = keyof SecurityPostureItem['factors'];
+type FactorLike = Pick<SecurityPostureItem['factors'][SecurityFactorKey], 'score' | 'dataGap' | 'evidence'>;
+
+/** `below` the limit on a measured value, `ok`, or `no_data` when what was read does not decide it. */
+export type FactorReading = 'below' | 'ok' | 'no_data';
+
+/** The antivirus score's start by real-time protection reading; `unread` is the stand-in. */
+export const AV_START_SCORE = { on: 85, off: 20, unread: 50 } as const;
+/** What a missing definitions date takes off the antivirus score. */
+export const AV_UNDATED_PENALTY = 10;
+/** The settings `scorePasswordPolicy` checks. */
+export const PASSWORD_CHECKS = 4;
+
+export function factorReading(key: SecurityFactorKey, factor: FactorLike, limit: number): FactorReading {
+  const evidence = factor.evidence ?? {};
+
+  if (key === 'av_health') {
+    // Partial readings: judge the score as if what was not read were good. Still
+    // below, a measured part (off, old definitions, threats) is the problem.
+    const protectionUnread = evidence.realTimeProtection === null;
+    const definitionsUnread = evidence.definitionsAgeHours === null;
+    if (protectionUnread || definitionsUnread) {
+      const best = factor.score
+        + (protectionUnread ? AV_START_SCORE.on - AV_START_SCORE.unread : 0)
+        + (definitionsUnread ? AV_UNDATED_PENALTY : 0);
+      return best < limit ? 'below' : 'no_data';
+    }
+  }
+
+  if (factor.dataGap) return 'no_data';
+
+  // Every setting that was read passed, but not every setting was read.
+  if (key === 'password_policy' && typeof evidence.checksEvaluated === 'number'
+    && evidence.checksEvaluated < PASSWORD_CHECKS && factor.score >= 100) return 'no_data';
+
+  // The scorer gives a version it does not recognize a low score, a blank one too.
+  if (key === 'os_currency' && typeof evidence.osVersion === 'string'
+    && ['', 'unknown'].includes(evidence.osVersion.trim().toLowerCase())) return 'no_data';
+
+  return factor.score < limit ? 'below' : 'ok';
+}

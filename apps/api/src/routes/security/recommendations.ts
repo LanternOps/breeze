@@ -91,7 +91,10 @@ recommendationsRoutes.get(
         open: all.filter((rec) => rec.status === 'open').length,
         completed: all.filter((rec) => rec.status === 'completed').length,
         dismissed: all.filter((rec) => rec.status === 'dismissed').length,
-        criticalAndHigh: all.filter((rec) => rec.priority === 'critical' || rec.priority === 'high').length
+        criticalAndHigh: all.filter((rec) => rec.priority === 'critical' || rec.priority === 'high').length,
+        // Devices missing at least one reading, and the categories they miss it in.
+        noDataDevices: recommendationsResult.noData?.devices ?? 0,
+        noData: recommendationsResult.noData?.categories ?? []
       }
     });
   }
