@@ -114,3 +114,11 @@ export function resolveBackupPublishMarginMs(): number {
     BACKUP_PUBLISH_MARGIN_MS_PRODUCTION_FLOOR,
   );
 }
+
+export function resolveBackupGcDrainRetired(): 'off' | 'report' | 'on' {
+  const mode = process.env.BACKUP_GC_DRAIN_RETIRED?.trim();
+  if (!mode) return 'report';
+  if (mode === 'off' || mode === 'report' || mode === 'on') return mode;
+  console.warn('[BackupGC] Unknown BACKUP_GC_DRAIN_RETIRED setting. Using report for this run. Choose off, report or on.');
+  return 'report';
+}

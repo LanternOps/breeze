@@ -325,3 +325,92 @@ describe('backupSnapshotCleanupWorker (#12061)', () => {
     });
   });
 });
+
+const drain = vi.hoisted(() => vi.fn());
+vi.mock('./backupRetiredDrain', () => ({ drainRetiredBackupObjects: drain }));
+import { resolveBackupGcDrainRetired } from '../services/backupGcKnobs';
+import * as backupMetrics from '../services/backupMetrics';
+import { metricsRegistry } from '../services/metricsRegistry';
+
+describe('retired restore point cleanup', () => {
+  beforeEach(() => {
+    redisStore.clear();
+    drain.mockReset().mockResolvedValue({ objects: 9, snapshots: 3, partial: true });
+    vi.stubEnv('BACKUP_GC_MAX_DELETES_PER_RUN', '');
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', undefined);
+    checkpointGcMock.mockReset().mockResolvedValue({ deleted: 5, refused: 0 });
+    processCleanupMock.mockReset().mockImplementation(async (options) => {
+      options.onGcCapReached(2);
+      await options.saveCursors({ retention: 'one', gc: 'two' });
+      return { gcDeleted: 1 };
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('reads the mode each run and warns once for an unknown value', () => {
+    expect(resolveBackupGcDrainRetired()).toBe('report');
+    const warn = vi.spyOn(console, 'warn');
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', 'something');
+    expect(resolveBackupGcDrainRetired()).toBe('report');
+    expect(warn).toHaveBeenCalledTimes(1);
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', 'off');
+    expect(resolveBackupGcDrainRetired()).toBe('off');
+  });
+
+  it.each([['', 'on'], ['0', 'on'], ['2000', 'report']] as const)('respects a cap of "%s"', async (cap, mode) => {
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', 'on');
+    vi.stubEnv('BACKUP_GC_MAX_DELETES_PER_RUN', cap);
+    const log = vi.spyOn(console, 'log');
+    await __testOnly.processCleanupJob(cleanupJob);
+    expect(drain).toHaveBeenCalledWith(expect.objectContaining({ mode }));
+    if (mode === 'report') expect(log.mock.calls.flat().join(' ')).toContain('BACKUP_GC_MAX_DELETES_PER_RUN');
+  });
+
+  it('counts after checkpoints, stores its own cursor and reports incomplete totals', async () => {
+    const log = vi.spyOn(console, 'log');
+    drain.mockImplementationOnce(async ({ deadlineMs, saveCursor }) => {
+      expect(checkpointGcMock).toHaveBeenCalledWith({ deadlineMs });
+      await saveCursor('three');
+      return { objects: 9, snapshots: 3, partial: true };
+    });
+    await __testOnly.processCleanupJob(cleanupJob);
+    await __testOnly.processCleanupJob(cleanupJob);
+    expect(drain).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'report', cursor: 'three' }));
+    expect(redisStore.get(BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.gc)).toBe('two');
+    expect(log.mock.calls.flat().join(' ')).toMatch(/9 files.*3 expired restore points.*5 .*runs.*incomplete/i);
+    for (const [name, expected] of Object.entries({ additional_retired_objects: 9, additional_retired_snapshots: 3, estimated_runs: 5, count_partial: 1 })) {
+      const metric = await metricsRegistry.getSingleMetric('breeze_backup_gc_' + name)?.get();
+      expect(metric?.values).toMatchObject([{ value: expected, labels: {} }]);
+    }
+  });
+
+  it('leaves the completed job intact when the pass throws', async () => {
+    const error = new Error('interrupted');
+    drain.mockRejectedValueOnce(error);
+    await expect(__testOnly.processCleanupJob(cleanupJob)).resolves.toEqual({ gcDeleted: 1, checkpointGc: { deleted: 5, refused: 0 } });
+    expect(captureExceptionMock).toHaveBeenCalledWith(error);
+    expect(redisStore.get(BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.gc)).toBe('two');
+  });
+
+  it('skips when disabled, below the cap or out of time', async () => {
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', 'off');
+    await __testOnly.processCleanupJob(cleanupJob);
+    vi.stubEnv('BACKUP_GC_DRAIN_RETIRED', 'on');
+    processCleanupMock.mockResolvedValueOnce({ gcDeleted: 1 });
+    await __testOnly.processCleanupJob(cleanupJob);
+    const clock = vi.spyOn(Date, 'now');
+    checkpointGcMock.mockImplementationOnce(async ({ deadlineMs }) => clock.mockReturnValue(deadlineMs));
+    await __testOnly.processCleanupJob(cleanupJob);
+    expect(drain).not.toHaveBeenCalled();
+  });
+
+  it('keeps the job result when recording drain counts throws', async () => {
+    vi.spyOn(backupMetrics, 'recordBackupGcCounts').mockImplementation(() => { throw new Error('counts unavailable'); });
+    await expect(__testOnly.processCleanupJob(cleanupJob)).resolves.toEqual({ gcDeleted: 1, checkpointGc: { deleted: 5, refused: 0 } });
+    expect(redisStore.get(BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.gc)).toBe('two');
+  });
+});

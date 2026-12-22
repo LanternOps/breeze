@@ -1,5 +1,21 @@
-import { Counter } from 'prom-client';
+import { Counter, Gauge } from 'prom-client';
 import { metricsRegistry } from './metricsRegistry';
+
+function gcGauge(name: string, help: string) {
+  return new Gauge({ name: 'breeze_backup_gc_' + name, help, registers: [metricsRegistry] });
+}
+
+const additionalObjects = gcGauge('additional_retired_objects', 'Files counted or removed in the last retired cleanup pass');
+const additionalSnapshots = gcGauge('additional_retired_snapshots', 'Expired restore points with files counted or removed');
+const estimatedRuns = gcGauge('estimated_runs', 'Estimated capped cleanup runs for those files');
+const countPartial = gcGauge('count_partial', 'One if the last retired cleanup count was incomplete');
+
+export function recordBackupGcCounts(counts: { objects: number; snapshots: number; runs: number; partial: boolean }) {
+  additionalObjects.set(counts.objects);
+  additionalSnapshots.set(counts.snapshots);
+  estimatedRuns.set(counts.runs);
+  countPartial.set(Number(counts.partial));
+}
 
 const gcBlockReasons = [
   'live_set_budget', 'manifest_unreadable', 'system_state_unreadable',

@@ -25,7 +25,9 @@
 import { randomUUID } from 'node:crypto';
 import { Job, Queue, Worker } from 'bullmq';
 import { getBullMQConnection, getRedis } from '../services/redis';
-import { initializeGcBudgetMetrics } from '../services/backupMetrics';
+import { drainRetiredBackupObjects } from './backupRetiredDrain';
+import { resolveBackupGcDrainRetired } from '../services/backupGcKnobs';
+import { initializeGcBudgetMetrics, recordBackupGcCounts } from '../services/backupMetrics';
 import { captureException } from '../services/sentry';
 import { collectUnreferencedCheckpoints, type CheckpointGcResult } from '../services/backupTreeCheckpointGc';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
@@ -131,6 +133,42 @@ async function saveCursors(redis: RedisClient, cursors: BackupSnapshotCleanupCur
   if (failure) throw failure.reason;
 }
 
+const DRAIN_CURSOR = 'backup:snapshot-cleanup:cursor:retired';
+
+function publishDrainCounts(counts: Parameters<typeof recordBackupGcCounts>[0]) {
+  try {
+    recordBackupGcCounts(counts);
+  } catch (error) {
+    console.warn('[BackupGC] Could not update expired restore point counts. Check the cleanup log for this run.', error);
+  }
+}
+
+async function cleanupRetired(redis: RedisClient, cap: number, deadlineMs: number, budgetMs: number) {
+  const requested = resolveBackupGcDrainRetired();
+  if (requested === 'off' || !cap || Date.now() >= deadlineMs) return;
+  const limit = Number(process.env.BACKUP_GC_MAX_DELETES_PER_RUN);
+  const capped = requested === 'on' && Number.isFinite(limit) && limit > 0;
+  const mode = capped ? 'report' : requested;
+  const counts = await drainRetiredBackupObjects({
+    mode, deadlineMs,
+    hardDeadlineMs: deadlineMs + Math.min(60_000, Math.floor(budgetMs / 4)),
+    cursor: await readCursor(redis, DRAIN_CURSOR),
+    saveCursor: async (value) => {
+      if (value) await redis.set(DRAIN_CURSOR, value, 'PX', CURSOR_TTL_MS);
+      else await redis.del(DRAIN_CURSOR);
+    },
+  });
+  const runs = Math.ceil(counts.objects / cap);
+  publishDrainCounts({ ...counts, runs });
+  console.log(
+    '[BackupGC] ' + (capped ? 'BACKUP_GC_MAX_DELETES_PER_RUN limits deletions, so this pass only counted files. ' : '') +
+    (mode === 'report' ? 'Cleanup could remove ' : 'Cleanup removed ') +
+    counts.objects + ' files from ' + counts.snapshots + ' expired restore points. ' +
+    'That would take about ' + runs + ' capped cleanup runs.' +
+    (counts.partial ? ' The count is incomplete. Cleanup will try again next run.' : ''),
+  );
+}
+
 async function processCleanupJob(
   job: Job<BackupSnapshotCleanupQueueJobData>,
 ): Promise<
@@ -183,7 +221,9 @@ async function processCleanupJob(
       readCursor(redis, BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.retention),
       readCursor(redis, BACKUP_SNAPSHOT_CLEANUP_CURSOR_KEYS.gc),
     ]);
+    let reachedCap = 0;
     const retention = await processCleanupExpiredSnapshots({
+      onGcCapReached: (cap) => { reachedCap = cap; },
       retentionDeadlineMs: startedAt + Math.floor(budgetMs / 2),
       gcDeadlineMs: startedAt + budgetMs,
       retentionCursor,
@@ -199,6 +239,17 @@ async function processCleanupJob(
       console.error('[BackupSnapshotCleanupWorker] File-index checkpoint GC failed; the next run tries again:', err);
       captureException(err instanceof Error ? err : new Error(String(err)));
       checkpointGc = 'error';
+    }
+    try {
+      await cleanupRetired(redis, reachedCap, startedAt + budgetMs, budgetMs);
+    } catch (error) {
+      console.error('[BackupGC] Cleanup of expired restore points stopped. The count is incomplete. Cleanup will retry next run.', error);
+      publishDrainCounts({ objects: 0, snapshots: 0, runs: 0, partial: true });
+      try {
+        captureException(error instanceof Error ? error : new Error(String(error)));
+      } catch (reportError) {
+        console.warn('[BackupGC] Could not send the cleanup error report. Check the cleanup log for this run.', reportError);
+      }
     }
     return { ...retention, checkpointGc };
   } finally {
