@@ -4071,7 +4071,7 @@
         },
         "automations_reports": {
           "label": "Automations and reports",
-          "description": "Run automations, generate reports, and manage groups, tags and saved filters."
+          "description": "Run automations, generate reports, and manage groups and tags."
         },
         "business": {
           "label": "Business",

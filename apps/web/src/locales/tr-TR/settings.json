@@ -4071,7 +4071,7 @@
         },
         "automations_reports": {
           "label": "Otomasyonlar ve raporlar",
-          "description": "Otomasyonları çalıştırın, rapor oluşturun ve grupları, etiketleri ve kayıtlı filtreleri yönetin."
+          "description": "Otomasyonları çalıştırın, rapor oluşturun ve grupları ve etiketleri yönetin."
         },
         "business": {
           "label": "İşletme",

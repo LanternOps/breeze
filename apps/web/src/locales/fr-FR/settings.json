@@ -4071,7 +4071,7 @@
         },
         "automations_reports": {
           "label": "Automatisations et rapports",
-          "description": "Exécuter des automatisations, générer des rapports et gérer les groupes, étiquettes et filtres enregistrés."
+          "description": "Exécuter des automatisations, générer des rapports et gérer les groupes et étiquettes."
         },
         "business": {
           "label": "Activité commerciale",

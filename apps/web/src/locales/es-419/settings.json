@@ -4071,7 +4071,7 @@
         },
         "automations_reports": {
           "label": "Automatizaciones e informes",
-          "description": "Ejecutar automatizaciones, generar informes y administrar grupos, etiquetas y filtros guardados."
+          "description": "Ejecutar automatizaciones, generar informes y administrar grupos y etiquetas."
         },
         "business": {
           "label": "Negocio",

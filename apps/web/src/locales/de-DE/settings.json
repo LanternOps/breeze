@@ -4071,7 +4071,7 @@
         },
         "automations_reports": {
           "label": "Automatisierungen und Berichte",
-          "description": "Automatisierungen ausführen, Berichte erstellen und Gruppen, Tags sowie gespeicherte Filter verwalten."
+          "description": "Automatisierungen ausführen, Berichte erstellen und Gruppen sowie Tags verwalten."
         },
         "business": {
           "label": "Geschäftsvorgänge",
