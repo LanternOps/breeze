@@ -169,6 +169,25 @@ describe('Option on a Mac viewer, "Type what I see" (#15055)', () => {
     ]);
   });
 
+  it('Option pressed during a drag is Alt at once', async () => {
+    const { view, got, target } = await session();
+    fireEvent.mouseDown(view.video(), { button: 0 });
+    optionDown(target());
+    fireEvent.mouseMove(view.video(), { clientX: 5, clientY: 5 });
+    fireEvent.mouseUp(view.video(), { button: 0 });
+    optionUp(target());
+    expect(got()).toEqual(['mouse_down left', 'key_down alt', 'mouse_move', 'mouse_up left', 'key_up alt']);
+  });
+
+  it('once Alt is down for a shortcut, a letter under the same Option joins it, as today', async () => {
+    const { got, target } = await session();
+    optionDown(target());
+    down(target(), 'ArrowLeft', 'ArrowLeft', ALT);
+    up(target(), 'ArrowLeft', 'ArrowLeft', ALT);
+    down(target(), 'ß', 'KeyS', ALT);
+    expect(got()).toEqual(['key_down alt', 'key_down left', 'key_up left', 'key_down s']);
+  });
+
   it('Alt+wheel: Alt is down before the scroll', async () => {
     const { view, got, target } = await session();
     optionDown(target());

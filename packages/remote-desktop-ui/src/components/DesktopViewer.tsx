@@ -2686,7 +2686,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       if (e.repeat) return;
       // Down already, unless a key_press may have released it: then press it again.
       if (pressedKeysRef.current.has(modKey) && !maybeReleasedRef.current.has(modKey)) return;
-      if (modKey === 'alt' && captureEnabledRef.current && optionTypesRef.current && !ne.ctrlKey && !ne.metaKey) {
+      // Nothing to wait for under a shortcut or during a drag: that is Alt.
+      if (modKey === 'alt' && captureEnabledRef.current && optionTypesRef.current
+        && !ne.ctrlKey && !ne.metaKey && pressedButtonsRef.current.size === 0) {
         optionHold.hold({ type: 'key_down', key: 'alt', capsLock, ...keyFields });
         return;
       }
