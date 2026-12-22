@@ -789,7 +789,14 @@
   },
   "missingApps": {
     "presetLabel": "App ausente após uma atualização",
-    "empty": "Nenhum dispositivo tem um app ausente após uma atualização."
+    "empty": "Nenhum dispositivo tem um app ausente após uma atualização.",
+    "columns": {
+      "missingApp": "App ausente"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} app",
+    "appCount_other": "{{count}} apps"
   },
   "brokenInstall": {
     "title": "{{name}} está ausente após uma atualização para {{failedVersion}} (era {{fromVersion}}).",

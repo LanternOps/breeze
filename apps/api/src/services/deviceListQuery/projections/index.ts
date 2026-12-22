@@ -14,6 +14,7 @@ import type { z } from 'zod';
 import type { FilterQueryTx } from '../../filterEngine';
 import type { DeviceListAuth, DeviceListPermissions } from '../scope';
 import { admissionProjection } from './admission';
+import { brokenInstallProjection } from './brokenInstall';
 import { managementPostureProjection } from './managementPosture';
 import { onedriveProjection } from './onedrive';
 import { fleetFindingProjection } from './fleetFinding';
@@ -149,4 +150,5 @@ export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjecti
   fleetFinding: fleetFindingProjection,
   securityStatus: securityStatusProjection,
   oemUpdate: oemUpdateProjection,
+  brokenInstall: brokenInstallProjection,
 });
