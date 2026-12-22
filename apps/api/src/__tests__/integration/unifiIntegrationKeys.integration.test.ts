@@ -8,8 +8,8 @@
  *
  * Seeding runs on the superuser test client; every assertion about what the
  * app can see or write runs through the production `db` pool as the
- * non-BYPASSRLS `breeze_app` role. The migration re-run restores the legacy
- * column (dropped in W4, #12279) inside a rolled-back transaction and runs the
+ * non-BYPASSRLS `breeze_app` role. The migration re-run seeds the legacy
+ * column (unused since #12279) inside a rolled-back transaction and runs the
  * file there (fixtures/unifiLegacyKeyColumn.ts).
  */
 import './setup';
