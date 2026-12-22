@@ -335,7 +335,11 @@
       "ruleNameRequired": "Jede benutzerdefinierte DLP-Regel benötigt einen Namen",
       "invalidPattern": "Die DLP-Regel „{{ruleName}}“ enthält ein ungültiges Muster – vor dem Speichern korrigieren",
       "save": "Richtlinie konnte nicht gespeichert werden",
-      "load": "Organisationsrichtlinie konnte nicht geladen werden."
+      "load": "Organisationsrichtlinie konnte nicht geladen werden.",
+      "loadUsers": "Die Benutzer dieser Organisation konnten nicht geladen werden.",
+      "limitRange": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} ein.",
+      "wholeOrBlank": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} ein oder lassen Sie das Feld leer.",
+      "amountOrBlank": "Geben Sie einen Betrag von {{min}} bis {{max}} mit höchstens zwei Nachkommastellen ein oder lassen Sie das Feld für kein Limit leer."
     },
     "messages": {
       "saved": "Richtlinie gespeichert"
@@ -408,7 +412,12 @@
     "matchCount_other": "{{count}} Treffer im Beispiel",
     "patternCompiles": "Muster ist gültig – oben ein Testbeispiel hinzufügen, um Treffer anzuzeigen",
     "patternError": "Musterfehler: {{error}}",
-    "savePolicy": "Richtlinie speichern"
+    "savePolicy": "Richtlinie speichern",
+    "titleFor": "Richtlinie für {{organization}}",
+    "unsavedConfirm": "Diese Richtlinie enthält nicht gespeicherte Änderungen. Verlassen und verwerfen?",
+    "discardTitle": "Änderungen an dieser Richtlinie verwerfen?",
+    "discardMessage": "Ihre Änderungen wurden nicht gespeichert. Beim Verlassen der Richtlinie gehen sie verloren.",
+    "discardConfirm": "Änderungen verwerfen"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -537,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Aus dieser Unterhaltung konnte kein automatischer Entwurf erstellt werden – das Ticket kann manuell ausgefüllt werden.",
-      "createTicket": "Ticket konnte nicht erstellt werden."
+      "createTicket": "Ticket konnte nicht erstellt werden.",
+      "restore": "Diese Unterhaltung konnte nicht geladen werden.",
+      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen."
     },
     "createTicket": "Ticket erstellen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "conversation": "Unterhaltung"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

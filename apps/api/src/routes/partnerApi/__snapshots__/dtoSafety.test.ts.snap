@@ -135,6 +135,48 @@ exports[`desired-configuration DTO safety contract > validates and snapshots the
 }
 `;
 
+exports[`desired-configuration DTO safety contract > validates and snapshots the reviewed field set for flows 1`] = `
+{
+  "draft": {
+    "definition": {
+      "steps": [
+        {
+          "id": "string",
+          "input": {},
+          "tool": "string",
+        },
+      ],
+      "version": "number",
+    },
+    "definitionVersion": "number",
+    "description": "object",
+    "name": "string",
+    "status": "string",
+  },
+  "id": "string",
+  "live": {
+    "definition": {
+      "steps": [
+        {
+          "id": "string",
+          "input": {},
+          "tool": "string",
+        },
+      ],
+      "version": "number",
+    },
+    "delegatorId": "string",
+    "enabledAt": "string",
+    "sequence": "number",
+  },
+  "orgId": "string",
+  "revision": "string",
+  "siteId": "object",
+  "sourceScope": "string",
+  "sourceUpdatedAt": "string",
+}
+`;
+
 exports[`desired-configuration DTO safety contract > validates and snapshots the reviewed field set for scripts 1`] = `
 {
   "category": "object",
