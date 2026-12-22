@@ -610,6 +610,7 @@ export default function AiChatMessages({
           approvalExpiresAt={pendingApproval.approvalExpiresAt}
           scriptRunContext={pendingApproval.scriptRunContext}
           standingInstructionConflict={pendingApproval.standingInstructionConflict}
+          askReason={pendingApproval.askReason}
           resolution={pendingApproval.resolution}
           policyRefusal={pendingApproval.policyRefusal}
           onIntentDecided={onIntentDecided}
@@ -632,6 +633,24 @@ export default function AiChatMessages({
           status={activePlan.status}
           onAbort={onAbortPlan}
         />
+      )}
+
+      {isPaused && onPauseAi && (
+        <div
+          data-testid="ai-chat-paused"
+          role="status"
+          className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm"
+        >
+          <span>{t("aiChatMessages.paused")}</span>
+          <button
+            type="button"
+            data-testid="ai-chat-resume"
+            onClick={() => onPauseAi(false)}
+            className="rounded-md border px-3 py-1 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            {t("aiChatMessages.resumeAi")}
+          </button>
+        </div>
       )}
 
       {approvalMode === "auto_approve" && !isPaused && onPauseAi && (

@@ -152,6 +152,11 @@ export interface WispThreadGrantSummary {
   unattendedReads: boolean;
   /** #10973: the current revision pins the switch, whether or not it is on now. */
   unattendedReadsPinned: boolean;
+  /**
+   * The second consent on that switch: named event logs besides Security. False
+   * on a grant switched on before it existed, until its owner confirms it.
+   */
+  unattendedEventLogs: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to this grant's budget. */
   summaryRefine: boolean;
 }

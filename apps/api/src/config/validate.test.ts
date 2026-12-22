@@ -238,6 +238,33 @@ describe('validateConfig', () => {
     });
   });
 
+  describe('command reconcile rollout (#14621)', () => {
+    it('boots with COMMAND_RECONCILE unset or blank', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: '', COMMAND_RECONCILE_ORG_IDS: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('accepts canary with an organization list', () => {
+      withEnv({
+        ...validEnv,
+        COMMAND_RECONCILE: 'canary',
+        COMMAND_RECONCILE_ORG_IDS: '11111111-1111-4111-8111-111111111111',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('a COMMAND_RECONCILE typo refuses the boot', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: 'maybe' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE/);
+      });
+    });
+    it('rejects a non-UUID entry in COMMAND_RECONCILE_ORG_IDS', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE_ORG_IDS: 'not-a-uuid' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE_ORG_IDS/);
+      });
+    });
+  });
+
   describe('BREEZE_AI_ARTIFACT_CAPTURE_ENABLED (#6732)', () => {
     const blob = { ARTIFACT_S3_ACCESS_KEY: 'k', ARTIFACT_S3_SECRET_KEY: 's', S3_BUCKET: 'b' };
     it('is off/valid when unset', () => {

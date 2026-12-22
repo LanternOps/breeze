@@ -1,4 +1,4 @@
-import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext, AiApprovalDeviceList } from '@breeze/shared';
+import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext, AiApprovalDeviceList, AiApprovalAskReason } from '@breeze/shared';
 // Subpath, not the barrel: this module loads on the topology island, whose CSP
 // forbids the barrel's JIT-compiled schemas (see topologyImports.test.ts).
 import { topologyAiExplanationSchema } from '@breeze/shared/validators/topologyAi';
@@ -92,6 +92,8 @@ export interface PendingApproval {
   ticketContext?: AiApprovalTicketContext;
   /** #14795: the devices an assistant removal is for, named under the viewer's access, for the card body. */
   deviceList?: AiApprovalDeviceList;
+  /** #11990: why the card asks, as the server's code; the card words it. */
+  askReason?: AiApprovalAskReason;
   /** Set when the viewer (requester) holds the fanned-out approval row — enables inline L3 self-approve. */
   selfApprovalRequestId?: string;
   /**
@@ -270,6 +272,7 @@ function pendingApprovalFromCard(card: Extract<AiPendingCardEvent, { type: 'appr
     standingInstructionConflict: card.standingInstructionConflict,
     ticketContext: card.ticketContext,
     deviceList: card.deviceList,
+    askReason: card.askReason,
   };
 }
 
@@ -524,7 +527,7 @@ export function processStreamEvent(
     }
 
     case 'approval_mode_changed': {
-      set(() => ({ approvalMode: event.mode, isPaused: event.mode === 'per_step' }));
+      set(() => ({ approvalMode: event.mode, isPaused: event.paused ?? event.mode === 'per_step' }));
       return currentAssistantId;
     }
 

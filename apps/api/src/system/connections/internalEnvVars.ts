@@ -204,6 +204,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // CLAUDE_*
   CLAUDE_CONFIG_DIR: 'SDK transcript directory (filesystem path)',
   CLAUDE_AGENT_SDK_CLIENT_APP: 'SDK child-process label',
+  // COMMAND_*
+  COMMAND_RECONCILE: 'Command reconcile rollout switch: off (default) | canary | on',
+  COMMAND_RECONCILE_ORG_IDS: 'comma-separated org UUIDs allowed command reconcile when COMMAND_RECONCILE=canary',
   // COOKIE_*
   COOKIE_FORCE_SECURE: 'cookie policy override',
   COOKIE_SAME_SITE: 'cookie policy override',
