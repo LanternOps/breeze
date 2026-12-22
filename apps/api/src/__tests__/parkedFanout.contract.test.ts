@@ -14,6 +14,7 @@
  *     (`.from(devices)`, `innerJoin(devices`, `leftJoin(devices`, `FROM devices`);
  *   - every file under jobs/ or services/ that carries a Quick Support or
  *     ephemeral-device exclusion (`eq(devices.isEphemeral, false)`,
+ *     also on an alias of it,
  *     `'quick_support'`, `excludeQuickSupportOrgs(`, `excludeEphemeralDevices(`,
  *     `isQuickSupportOrgType(`, `isQuickSupportOrg(`, and the hidden-org
  *     visibility helpers `notHiddenOrgType(` / `notInHiddenOrgCondition(` /
@@ -82,7 +83,7 @@ const DEVICE_READ = new RegExp([
   String.raw`\bFROM\s+(?:public\.)?"?devices"?(?!\w)`,
   String.raw`\$\{\s*(?:schema\.)?devices\s*\}`,
 ].join('|'), 'i');
-const EXCLUSION_MARKERS = /eq\(\s*devices\.isEphemeral,\s*false\s*\)|'quick_support'|(?:alertEligibleOrgCondition|alertEligibleDeviceCondition|isAlertEligibleOrg|isAlertEligibleDeviceRow)\(|excludeQuickSupportOrgs\(|excludeEphemeralDevices\(|isQuickSupportOrgType\(|isQuickSupportOrg\(|notHiddenOrgType\(|notInHiddenOrgCondition\(|isHiddenOrgType\(/;
+const EXCLUSION_MARKERS = /eq\(\s*\w+\.isEphemeral,\s*false\s*\)|'quick_support'|(?:alertEligibleOrgCondition|alertEligibleDeviceCondition|isAlertEligibleOrg|isAlertEligibleDeviceRow)\(|excludeQuickSupportOrgs\(|excludeEphemeralDevices\(|isQuickSupportOrgType\(|isQuickSupportOrg\(|notHiddenOrgType\(|notInHiddenOrgCondition\(|isHiddenOrgType\(/;
 /**
  * One guard site: a call of a parked-device predicate or helper, or a use of
  * the org-type constant. Import lines are removed before counting. The alert
@@ -127,6 +128,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/deviceListQuery/classes.ts': 'POST /devices/query (#13852 W3a1): the class union page and the class counts; the agent branch takes its WHERE from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry) through run.ts, so Quick Support and parked devices are never listed or counted',
   'services/deviceListQuery/projections/securityStatus.ts': 'POST /devices/query (#13852 W6b): the securityStatus sort values; its one read of devices joins list_candidates by id, the matching devices candidates.ts takes from the list\'s compiled agent WHERE (services/deviceListQuery/scope.ts, a FANOUT_MODULES entry), so Quick Support and parked devices are never read',
   'services/deviceListQuery/counts.ts': 'POST /devices/query/counts (#13852): counts over the list\'s matching set; every count takes the list\'s compiled WHERE from prepareDeviceListQuery in run.ts, which comes from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry), so Quick Support and parked devices are never counted',
+  'services/deviceListQuery/rows.ts': 'POST /devices/query (#14585): the columns of a listed row; its one read of devices counts the guests of a VM host on the page, under the condition run.ts builds from services/deviceListQuery/scope.ts (a FANOUT_MODULES entry), so Quick Support and parked devices are never counted',
   'services/deviceListQuery/run.ts': 'POST /devices/query (#13852): the device list page and total; every statement takes its WHERE from services/deviceListQuery/scope.ts, a FANOUT_MODULES entry, so Quick Support and parked devices are never listed',
   'services/aiToolsExportShared.ts': 'read model: export_dataset device set — reads only devices already frozen into an analysis run frame, under the caller ceiling; selects no fan-out targets',
   'services/aiToolsExportDatasets/customFields.ts': 'read model: custom_fields export — pages the custom field values of devices exportDeviceSet already resolved in the run org; selects no fan-out targets',

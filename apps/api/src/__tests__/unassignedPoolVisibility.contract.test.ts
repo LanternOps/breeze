@@ -135,7 +135,7 @@ describe('contract: the holding org is hidden wherever Quick Support is', () => 
  * classified in EPHEMERAL_ONLY with a reason. The discovered-file count is
  * pinned, so a file cannot drop out of (or join) the scan unnoticed.
  */
-const EPHEMERAL_FILTER = /eq\(\s*devices\.isEphemeral,\s*false\s*\)|is_ephemeral\s*=\s*false|excludeEphemeralDevices\(/gi;
+const EPHEMERAL_FILTER = /eq\(\s*\w+\.isEphemeral,\s*false\s*\)|is_ephemeral\s*=\s*false|excludeEphemeralDevices\(/gi;
 const PAIRED_GUARD = /\b(?:notParkedDeviceCondition|notInHoldingOrgCondition|notHoldingOrgCondition|isParkedDevice|isUnassignedPoolOrgType|notHiddenOrgType|notInHiddenOrgCondition|isHiddenOrgType)\(|\bUNASSIGNED_POOL_ORG_TYPE\b/;
 const PAIR_WINDOW = 8;
 const DEVICE_FILES = [...FILES, ...walk(join(SRC, 'jobs')).map(rel)];

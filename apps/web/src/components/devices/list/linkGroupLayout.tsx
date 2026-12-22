@@ -9,6 +9,13 @@
  * host and guests carry the group's left edge. A collapsed host leaves its
  * guests out and shows one "N guest VMs hidden" line in their place.
  *
+ * On the Devices lists a host also says how many of its guests are not among
+ * the page's rows (#14585): the server sends the host's whole number of guests
+ * (`vmGuestTotal`), and a small link beside the toggle opens the full list, its
+ * Linked Profiles tab. A host with none of its guests on the page has the link
+ * and no toggle. The guests may be on another page or filtered out, so the link
+ * claims neither.
+ *
  * Multi-boot machines (#14464, #2138), while "Collapse linked inactive
  * profiles" is on (Appearance, default on):
  * - exactly one profile online: it leads, in its sorted place; its offline
@@ -58,7 +65,10 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
 /** One device of the page, in drawing order, with its place in a link group. */
 export type LinkGroupEntry =
   | { kind: 'plain'; row: DeviceRow }
-  | { kind: 'vmHost'; row: DeviceRow; groupId: string; guestCount: number }
+  /** `guestCount`: its guests on the page, drawn or collapsed. `missing`: its guests that are not (#14585). */
+  | { kind: 'vmHost'; row: DeviceRow; groupId: string; guestCount: number; missing: number }
+  /** A host with guests, none of them on the page (#14585). */
+  | { kind: 'vmHostAlone'; row: DeviceRow; missing: number }
   | { kind: 'vmGuest'; row: DeviceRow; groupId: string; lead: DeviceRow }
   /** A guest whose host is not on the page (#14316): drawn in its place, naming the host once it is known. */
   | { kind: 'vmGuestOf'; row: DeviceRow; host: LinkGroupMember | null }
@@ -73,13 +83,18 @@ export type LinkGroupEntry =
  * The page in drawing order, every member of a group next to the others.
  * `collapseProfiles` is the "Collapse linked inactive profiles" setting: off,
  * multi-boot profiles are plain rows. `members` holds the link groups read
- * because the page does not settle them (`linkGroupsToRead`).
+ * because the page does not settle them (`linkGroupsToRead`). `countMissing`:
+ * a VM host counts its guests that are not on the page (#14585).
  */
 export function planLinkGroups(
   rows: DeviceRow[],
   collapseProfiles: boolean,
   members: LinkGroupMembers = new Map(),
+  countMissing = false,
 ): LinkGroupEntry[] {
+  // The total is absent on a static list and from an older server: nothing is claimed then.
+  const missingGuests = (host: DeviceRow, onPage: number) =>
+    countMissing ? Math.max(0, (host.vmGuestTotal ?? 0) - onPage) : 0;
   const plan = groupLinkedDevices(rows, collapseProfiles);
   const hostByGroup = new Map<string, DeviceRow>();
   for (const r of plan) if (r.vmRole === 'host' && r.vmGroupId) hostByGroup.set(r.vmGroupId, r.device);
@@ -100,7 +115,13 @@ export function planLinkGroups(
     if (r.vmRole && r.vmGroupId && host) {
       out.push(
         r.vmRole === 'host'
-          ? { kind: 'vmHost', row: device, groupId: r.vmGroupId, guestCount: r.vmGuestCount ?? 0 }
+          ? {
+              kind: 'vmHost',
+              row: device,
+              groupId: r.vmGroupId,
+              guestCount: r.vmGuestCount ?? 0,
+              missing: missingGuests(device, r.vmGuestCount ?? 0),
+            }
           : { kind: 'vmGuest', row: device, groupId: r.vmGroupId, lead: host },
       );
       continue;
@@ -129,14 +150,15 @@ export function planLinkGroups(
       out.push({ kind: 'vmGuestOf', row: device, host: members.get(groupId)?.find((m) => m.role === 'host') ?? null });
       continue;
     }
-    out.push({ kind: 'plain', row: device });
+    const missing = device.linkGroupRole === 'host' ? missingGuests(device, 0) : 0;
+    out.push(missing > 0 ? { kind: 'vmHostAlone', row: device, missing } : { kind: 'plain', row: device });
   }
   return out;
 }
 
 /** What the grid draws above and below one device's card. */
 export interface GridParts {
-  /** The VM host toggle, or the caption naming a grouped device's lead. */
+  /** The VM host toggle and its missing guests, or the caption naming a grouped device's lead. */
   above?: ReactNode;
   /** A collapsed VM host's "N hidden" line. */
   below?: ReactNode;
@@ -180,7 +202,10 @@ export function useLinkGroupLayout({
   testId: string;
   /** The grid view is shown (the list was handed a `gridCard`). */
   grid: boolean;
-  /** Off (the default): multi-boot profiles are plain rows whatever the setting says. */
+  /**
+   * On for the Devices lists. Off (the default): multi-boot profiles are plain
+   * rows whatever the setting says, and no VM host counts its missing guests.
+   */
   multiboot?: boolean;
   /** The page as last read: reading it again reads its link groups again (#14316). */
   rows?: readonly DeviceRow[] | null;
@@ -228,6 +253,22 @@ export function useLinkGroupLayout({
         );
       };
 
+      /** "+3 not on this page" on a VM host, to the full list of its guests (#14585). */
+      const missingLink = (row: DeviceRow, missing: number) => {
+        const label = t('deviceListV2.vmHost.fullList', { count: row.vmGuestTotal ?? missing, host: rowLabel(row) });
+        return (
+          <a
+            href={`/devices/${row.id}#linked-profiles`}
+            title={label}
+            aria-label={label}
+            className="whitespace-nowrap rounded px-1 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline"
+            data-testid={`${testId}-vm-missing-${row.id}`}
+          >
+            {t('deviceListV2.vmHost.missing', { count: missing })}
+          </a>
+        );
+      };
+
       /** The grid's caption over a grouped device that follows its group's lead: one line, whatever the name's length. */
       const gridCaption = (row: DeviceRow, leadName: string, vm: boolean) => {
         const text = vm
@@ -248,7 +289,7 @@ export function useLinkGroupLayout({
 
       const out: ArrangedRow<DeviceRow>[] = [];
       const parts = new Map<string, GridParts>();
-      for (const entry of planLinkGroups(rows, collapseProfiles, members)) {
+      for (const entry of planLinkGroups(rows, collapseProfiles, members, multiboot)) {
         const { row } = entry;
         switch (entry.kind) {
           case 'plain':
@@ -303,8 +344,15 @@ export function useLinkGroupLayout({
             });
             break;
           }
+          case 'vmHostAlone': {
+            // No guest here to collapse, so no toggle, also when the host was collapsed on an earlier page.
+            const link = missingLink(row, entry.missing);
+            out.push({ row, lead: link });
+            if (grid) parts.set(row.id, { above: <div className="flex items-center">{link}</div> });
+            break;
+          }
           case 'vmHost': {
-            const { groupId, guestCount: count } = entry;
+            const { groupId, guestCount: count, missing } = entry;
             const closed = collapsedHosts.has(groupId);
             const name = rowLabel(row);
             const toggleTestId = `${testId}-vm-toggle-${row.id}`;
@@ -332,6 +380,15 @@ export function useLinkGroupLayout({
                 </span>
               </button>
             );
+            const lead =
+              missing > 0 ? (
+                <>
+                  {toggle}
+                  {missingLink(row, missing)}
+                </>
+              ) : (
+                toggle
+              );
             const hiddenLine = closed ? (
               <button
                 type="button"
@@ -344,9 +401,9 @@ export function useLinkGroupLayout({
                 {t('deviceListV2.vmHost.hidden', { count })}
               </button>
             ) : undefined;
-            out.push({ row, grouped: true, lead: toggle, after: hiddenLine });
+            out.push({ row, grouped: true, lead, after: hiddenLine });
             // Outside the card, so a click on either never reaches the card's own.
-            if (grid) parts.set(row.id, { above: <div className="flex items-center">{toggle}</div>, below: hiddenLine });
+            if (grid) parts.set(row.id, { above: <div className="flex items-center">{lead}</div>, below: hiddenLine });
             break;
           }
           case 'profileLead': {
@@ -452,7 +509,7 @@ export function useLinkGroupLayout({
       hiddenRef.current = rows.length - out.length;
       return out;
     },
-    [collapseProfiles, collapsedHosts, expandedProfiles, grid, members, t, testId, toggleHost, toggleProfiles],
+    [collapseProfiles, collapsedHosts, expandedProfiles, grid, members, multiboot, t, testId, toggleHost, toggleProfiles],
   );
 
   const gridParts = useCallback((deviceId: string) => gridPartsRef.current.get(deviceId), []);

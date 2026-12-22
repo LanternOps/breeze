@@ -5785,7 +5785,11 @@
       "hostTitle_other": "VM-Host: {{count}} Gast-VMs auf dieser Seite",
       "hidden_one": "{{count}} Gast-VM ausgeblendet – zum Einblenden klicken",
       "hidden_other": "{{count}} Gast-VMs ausgeblendet – zum Einblenden klicken",
-      "guestOf": "Gast-VM von {{host}}"
+      "guestOf": "Gast-VM von {{host}}",
+      "missing_one": "+{{count}} nicht auf dieser Seite",
+      "missing_other": "+{{count}} nicht auf dieser Seite",
+      "fullList_one": "VM-Host {{host}}: {{count}} Gast-VM. Vollständige Liste öffnen.",
+      "fullList_other": "VM-Host {{host}}: {{count}} Gast-VMs. Vollständige Liste öffnen."
     },
     "foldedOutOfView_one": "Enthält {{formatted}} auf dieser Seite eingeklapptes Gerät",
     "foldedOutOfView_other": "Enthält {{formatted}} auf dieser Seite eingeklappte Geräte",

@@ -12,6 +12,7 @@
  * cuts the page is in `run.ts` (one class) and `classes.ts` (the union).
  */
 import { sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DeviceSummary } from '@breeze/shared';
 import {
   deviceCustomFieldValues,
@@ -69,8 +70,26 @@ const textList = (value: unknown): string[] => (Array.isArray(value) ? (value as
 // ---------------------------------------------------------------------------
 // Agent rows
 
-/** The select list of one agent row (the page statement's aliases). */
-export function agentRowColumns(fields: ReadonlySet<DeviceListField>): SQL {
+/** `devices` under a second name: the guest VMs counted for a VM host's row. */
+export const vmGuest = alias(devices, 'vm_guest');
+
+/**
+ * How many guest VMs a VM host has (#14585); null for any other row. Read for
+ * the rows of the page only, in their own statement. `readable` is the list's
+ * rule for what the caller may read, on `vmGuest` (`compileDeviceListQuery`):
+ * row security does not know about site limits, so the condition carries them.
+ */
+function vmGuestTotalColumn(readable: SQL): SQL {
+  return sql`CASE WHEN ${devices.linkGroupRole} = 'host' THEN (SELECT count(*)::int FROM ${devices} AS ${vmGuest}
+             WHERE ${vmGuest.linkGroupId} = ${devices.linkGroupId} AND ${vmGuest.linkGroupRole} = 'guest' AND ${readable}) END AS vm_guest_total`;
+}
+
+/**
+ * The select list of one agent row (the page statement's aliases).
+ * `vmGuestReadable`: which guests a VM host's total counts; without it the
+ * total is not read (the export).
+ */
+export function agentRowColumns(fields: ReadonlySet<DeviceListField>, vmGuestReadable?: SQL): SQL {
   return sql`${devices.id} AS id, ${devices.orgId} AS org_id, ${organizations.name} AS org_name,
            ${devices.siteId} AS site_id, ${sites.name} AS site_name, ${devices.agentId} AS agent_id,
            ${devices.hostname} AS hostname, ${devices.displayName} AS display_name,
@@ -93,6 +112,7 @@ export function agentRowColumns(fields: ReadonlySet<DeviceListField>): SQL {
            ${deviceHardwareHealth.health}::text AS hardware_health,
            ${devices.linkGroupId} AS link_group_id, ${devices.linkGroupRole} AS link_group_role,
            ${agentBadgeColumns()}
+           ${vmGuestReadable ? sql`, ${vmGuestTotalColumn(vmGuestReadable)}` : sql``}
            ${fields.has('warranty') ? sql`, ${deviceWarranty.warrantyEndDate} AS warranty_end_date, ${deviceWarranty.status}::text AS warranty_status` : sql``}
            ${fields.has('disks') ? sql`, list_disks.disks AS disks` : sql``}
            ${fields.has('customFields') ? sql`, list_custom.custom_fields AS custom_fields` : sql``}`;
@@ -211,6 +231,7 @@ export function toAgentSummary(row: Record<string, unknown>, fields: ReadonlySet
     reliabilityTrend: str(row.reliability_trend),
     reliabilityProvisional: row.reliability_provisional === true,
   };
+  if (row.vm_guest_total !== undefined) summary.vmGuestTotal = num(row.vm_guest_total);
   if (fields.has('warranty')) {
     summary.warrantyEndDate = isoDate(row.warranty_end_date);
     summary.warrantyStatus = str(row.warranty_status);
