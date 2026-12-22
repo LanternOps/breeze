@@ -466,7 +466,7 @@ export default function CustomFieldsPage() {
       {error && (
         <ErrorState
           testId="custom-fields-error"
-          size={loaded ? 'section' : undefined}
+          size={loaded ? 'sm' : undefined}
           title={t('customFieldsPage.errors.fetch')}
           message={error.message}
           onRetry={error.retryable ? () => void fetchFields() : undefined}
