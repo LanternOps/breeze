@@ -21,6 +21,8 @@ export type FolderPickerDialogProps = {
   title: string;
   deviceId: string;
   initialPath: string;
+  /** Names of the chosen items: exactly what is sent when a folder is selected. */
+  itemNames: string[];
   onSelect: (path: string) => void;
   onClose: () => void;
 };
@@ -30,6 +32,7 @@ export default function FolderPickerDialog({
   title,
   deviceId,
   initialPath,
+  itemNames,
   onSelect,
   onClose
 }: FolderPickerDialogProps) {
@@ -116,6 +119,12 @@ export default function FolderPickerDialog({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        <ul className="max-h-24 shrink-0 overflow-auto border-b px-4 py-2 text-sm" data-testid="folder-picker-items">
+          {itemNames.map((name) => (
+            <li key={name} className="truncate" title={name}>{name}</li>
+          ))}
+        </ul>
 
         {/* Breadcrumb navigation */}
         <div className="flex items-center gap-2 border-b px-4 py-2">
