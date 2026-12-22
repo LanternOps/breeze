@@ -28,7 +28,11 @@ const navigation = vi.hoisted(() => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/navigation', () => navigation);
 vi.mock('./api', () => api);
 const gate = vi.hoisted(() => ({ value: { enabled: true, loaded: true } }));
-vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => gate.value }));
+vi.mock('../../stores/featuresStore', () => ({
+  useFlowsGate: () => gate.value,
+  // A read of /config that failed is in FlowDetailPage.config.test.tsx, on the real store.
+  useFeaturesStore: (sel: (s: unknown) => unknown) => sel({ configOk: true }),
+}));
 const viewer = vi.hoisted(() => ({
   claims: { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } } as Record<string, unknown>,
   canManagePartnerWide: undefined as boolean | undefined,

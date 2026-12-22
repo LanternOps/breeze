@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { LayoutDashboard, ListChecks, Webhook } from 'lucide-react';
-import { useFlowsGate } from '../../stores/featuresStore';
+import { useFeaturesStore, useFlowsGate } from '../../stores/featuresStore';
 import { useAuthStore } from '../../stores/auth';
 import { ActionError } from '@/lib/runAction';
 import { useJwtClaims } from '@/lib/authScope';
@@ -28,6 +28,12 @@ async function loadFlow(flowId: string): Promise<FlowRecord> {
 /** `#step-<id>` selects a step in the Overview's list (`FlowStepList`). */
 const tabOfHash = (hash: string): string | undefined => (hash.startsWith('step-') ? 'overview' : undefined);
 
+/** The store reads `/config` once, also when that read failed. */
+function readConfigAgain(): void {
+  useFeaturesStore.setState({ loaded: false });
+  void useFeaturesStore.getState().load();
+}
+
 /**
  * Flow detail (#5218 W3 PR B review surface; #5219 W4 adds enable / disable /
  * run-now; Flows completion W01e #12438 adds Edit and Delete draft) on the
@@ -35,11 +41,13 @@ const tabOfHash = (hash: string): string | undefined => (hash.startsWith('step-'
  * (`/flows/new`, `/flows/<id>/edit`), drafted in AI chat, or moved from a Job;
  * this page reviews and operates it.
  *
- * While the server has flows switched off, nothing is requested.
+ * While the server has flows switched off, nothing is requested. While it could
+ * not be asked, that is a failed load and not a missing flow.
  */
 export default function FlowDetailPage({ flowId }: { flowId: string }) {
   const { t } = useTranslation('flows');
   const { enabled, loaded } = useFlowsGate();
+  const configOk = useFeaturesStore((s) => s.configOk);
   // Keyed: a dialog or a notice of one flow never passes to the next.
   if (enabled) return <FlowRecordPage key={flowId} flowId={flowId} />;
   return (
@@ -48,7 +56,8 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
         id={flowId}
         object={t('flowRecord.object')}
         home={{ href: FLOWS_HREF, label: t('detail.back') }}
-        status={loaded ? { kind: 'notFound' } : 'loading'}
+        status={loaded ? { kind: configOk ? 'notFound' : 'error' } : 'loading'}
+        onRetry={readConfigAgain}
         testId="flow"
       />
     </StateRegion>
@@ -76,9 +85,16 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
   const [disabling, setDisabling] = useState(false);
   // W05 (#10270): the enable that just ran cleared the webhook secret.
   const [secretInvalidated, setSecretInvalidated] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  // The version on screen when the delete question opened; null while it is closed.
+  // A read that lands behind the question must not change what is deleted.
+  const [deleteVersion, setDeleteVersion] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteHistory, setDeleteHistory] = useState<DeleteHistory | null>(null);
+  const pageOpen = useRef(true);
+  useEffect(() => {
+    pageOpen.current = true;
+    return () => { pageOpen.current = false; };
+  }, []);
   const jwt = useJwtClaims();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
 
@@ -95,16 +111,16 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
   const ownerAllowsChange = ({ ownerScope }: FlowRecord): boolean =>
     ownerScope !== 'partner' || ((viewerScope === 'partner' || viewerScope === 'system') && canManagePartnerWide !== false);
 
-  const confirmDelete = async ({ id, definitionVersion }: FlowRecord) => {
-    if (deleting) return;
+  const confirmDelete = async () => {
+    if (deleting || deleteVersion === null) return;
     setDeleting(true);
     try {
-      await deleteFlowDraft(id, definitionVersion);
-      setDeleteOpen(false);
-      void navigateTo(FLOWS_HREF);
+      await deleteFlowDraft(flowId, deleteVersion);
+      setDeleteVersion(null);
+      if (pageOpen.current) void navigateTo(FLOWS_HREF);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      setDeleteOpen(false);
+      setDeleteVersion(null);
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: t('errors.deleteFailed') });
         return;
@@ -186,7 +202,7 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
             onEnable: () => setEnableOpen(true),
             onRunNow: () => setRunOpen(true),
             onDisable: () => setDisableOpen(true),
-            onDelete: () => setDeleteOpen(true),
+            onDelete: () => setDeleteVersion(f.definitionVersion),
             secretInvalidated,
             onOpenWebhook: () => ctx.openTab('webhook'),
             deleteHistory,
@@ -224,9 +240,9 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
             confirmTestId="flow-disable-confirm"
           />
           <ConfirmDialog
-            open={deleteOpen}
-            onClose={() => setDeleteOpen(false)}
-            onConfirm={() => void confirmDelete(flow)}
+            open={deleteVersion !== null}
+            onClose={() => setDeleteVersion(null)}
+            onConfirm={() => void confirmDelete()}
             title={t('detail.deleteConfirmTitle')}
             message={t('detail.deleteConfirmMessage')}
             confirmLabel={t('detail.delete')}

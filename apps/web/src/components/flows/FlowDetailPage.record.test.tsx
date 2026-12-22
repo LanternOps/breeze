@@ -23,12 +23,20 @@ vi.mock('@/lib/permissions', async (importOriginal) => {
 const navigation = vi.hoisted(() => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/navigation', () => navigation);
 const gate = vi.hoisted(() => ({ value: { enabled: true, loaded: true } }));
-vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => gate.value }));
+vi.mock('../../stores/featuresStore', () => ({
+  useFlowsGate: () => gate.value,
+  // A read of /config that failed is in FlowDetailPage.config.test.tsx, on the real store.
+  useFeaturesStore: (sel: (s: unknown) => unknown) => sel({ configOk: true }),
+}));
 vi.mock('@/lib/authScope', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } }),
 }));
 
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), ...toast }));
+
+import { ActionError } from '@/lib/runAction';
 import { useOrgStore } from '../../stores/orgStore';
 import FlowDetailPage from './FlowDetailPage';
 
@@ -254,15 +262,98 @@ describe('actions', () => {
     expect(api.getFlow).toHaveBeenCalledTimes(1);
   });
 
-  it('a read-only viewer has no action at all', async () => {
+  it.each([
+    ['a draft', flow()],
+    ['an enabled flow, which could run now', flow({ status: 'enabled' })],
+  ])('a read-only viewer has no action at all on %s', async (_name, answer) => {
+    api.getFlow.mockResolvedValue(answer);
     perms.list = [{ resource: 'automations', action: 'read' }];
     await open();
+    expect(screen.queryByTestId('flow-run-now')).toBeNull();
     expect(screen.queryByTestId('flow-actions')).toBeNull();
     expect(screen.queryByTestId('flow-more')).toBeNull();
   });
 });
 
+describe('delete', () => {
+  const askDelete = async () => {
+    await openMore();
+    await userEvent.click(screen.getByTestId('flow-delete'));
+  };
+  const confirmDelete = () => userEvent.click(screen.getByTestId('flow-delete-confirm'));
+  const held = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+
+  it('sends the version that was on screen when the question opened, not one read behind it', async () => {
+    const second = held<unknown>();
+    api.getFlow.mockResolvedValueOnce(flow()).mockReturnValueOnce(second.promise);
+    api.enableFlow.mockRejectedValue(new ActionError('x', 409, 'version_conflict', { error: 'version_conflict' }));
+    api.deleteFlowDraft.mockRejectedValue(new ActionError('x', 409, 'version_conflict', { error: 'version_conflict' }));
+    await open();
+    // A refused enable reads the flow again; the answer comes while the delete question is open.
+    await userEvent.click(screen.getByTestId('flow-enable'));
+    await userEvent.click(screen.getByTestId('flow-enable-confirm'));
+    await waitFor(() => expect(api.getFlow).toHaveBeenCalledTimes(2));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await askDelete();
+    await act(async () => second.resolve(flow({ definitionVersion: 4, name: 'Changed by somebody else' })));
+    expect(screen.getByTestId('flow-name')).toHaveTextContent('Changed by somebody else');
+
+    api.getFlow.mockResolvedValue(flow({ definitionVersion: 4, name: 'Changed by somebody else' }));
+    await confirmDelete();
+    expect(api.deleteFlowDraft).toHaveBeenCalledWith(ID, 3);
+    // The refusal closes the question and reads the flow again; asked anew, it is about what is on screen now.
+    await waitFor(() => expect(screen.queryByTestId('flow-delete-confirm')).toBeNull());
+    expect(api.getFlow).toHaveBeenCalledTimes(3);
+    expect(navigation.navigateTo).not.toHaveBeenCalled();
+    await askDelete();
+    await confirmDelete();
+    expect(api.deleteFlowDraft).toHaveBeenLastCalledWith(ID, 4);
+  });
+
+  it.each([
+    ['closed', (view: ReturnType<typeof render>) => view.unmount()],
+    ['showing another flow', (view: ReturnType<typeof render>) => view.rerender(<FlowDetailPage flowId="9f1c0f4e-0000-4000-8000-000000000002" />)],
+  ])('an answer that comes when the page is %s does not navigate', async (_name, leave) => {
+    const answer = held<void>();
+    api.deleteFlowDraft.mockReturnValue(answer.promise);
+    const view = render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-name');
+    await askDelete();
+    await confirmDelete();
+    leave(view);
+    await act(async () => answer.resolve());
+    expect(api.deleteFlowDraft).toHaveBeenCalledTimes(1);
+    expect(navigation.navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('a 401 says nothing and goes nowhere: the sign-in redirect handles it', async () => {
+    api.deleteFlowDraft.mockRejectedValue(new ActionError('Unauthorized', 401));
+    await open();
+    await askDelete();
+    await confirmDelete();
+    await waitFor(() => expect(screen.getByTestId('flow-delete-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(api.deleteFlowDraft).toHaveBeenCalledTimes(1);
+    expect(toast.showToast).not.toHaveBeenCalled();
+    expect(navigation.navigateTo).not.toHaveBeenCalled();
+    expect(api.getFlow).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('flow-delete-has-history')).toBeNull();
+  });
+});
+
 describe('header', () => {
+  it('gives the description a line of its own, and limits only its text', async () => {
+    await open();
+    const text = screen.getByText('Lists offline devices');
+    expect(text).toHaveClass('max-w-2xl');
+    expect(text).not.toHaveClass('basis-full');
+    expect(text.parentElement).toHaveClass('basis-full');
+    expect(text.parentElement).not.toHaveClass('max-w-2xl');
+  });
+
   it('names the organization with a link to its record, and copies the slug alone', async () => {
     await open();
     expect(screen.getByTestId('flow-org-link')).toHaveAttribute('href', '/organizations/org-1');

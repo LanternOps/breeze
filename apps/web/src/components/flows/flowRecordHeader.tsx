@@ -136,7 +136,14 @@ function flowFacts(t: TFunction<'flows'>, flow: FlowRecord): ReactNode[] {
     ...(flow.aiSessionId ? [t('flows:detail.createdInChat')] : []),
   ];
   return [
-    ...(description ? [<p className="max-w-2xl basis-full whitespace-pre-line text-sm text-muted-foreground">{description}</p>] : []),
+    // Two elements: a width limit on the `basis-full` one would let the facts stand beside it.
+    ...(description
+      ? [
+          <div className="basis-full">
+            <p className="max-w-2xl whitespace-pre-line text-sm text-muted-foreground">{description}</p>
+          </div>,
+        ]
+      : []),
     ...facts.map((fact) => <span className="text-xs text-muted-foreground">{fact}</span>),
   ];
 }
