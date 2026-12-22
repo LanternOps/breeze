@@ -7965,7 +7965,7 @@
   },
   "userList": {
     "title": "Usuários",
-    "description": "Gerencie o acesso, as funções e as atividades da sua organização.",
+    "description": "Gerencie acessos e funções.",
     "actions": {
       "invite": "Convidar usuário",
       "resendInvite": "Reenviar convite",
@@ -7995,7 +7995,11 @@
       "suspended": "Suspenso",
       "pending": "Pendente"
     },
-    "empty": "Nenhum usuário corresponde à sua pesquisa."
+    "empty": "Nenhum usuário corresponde à sua pesquisa.",
+    "partnerTitle": "Equipe do parceiro",
+    "partnerDescription": "As pessoas da sua própria equipe, seja qual for o cliente selecionado. Os usuários de um cliente não aparecem aqui.",
+    "organizationTitle": "Usuários da organização",
+    "organizationDescription": "As pessoas que entram por esta organização, com função e último acesso."
   },
   "usersPage": {
     "loading": "Carregando usuários...",

@@ -7960,7 +7960,7 @@
   },
   "userList": {
     "title": "Users",
-    "description": "Manage access, roles, and activity for your organization.",
+    "description": "Manage access and roles.",
     "actions": {
       "invite": "Invite user",
       "resendInvite": "Resend invite",
@@ -7990,7 +7990,11 @@
       "overdue": "Overdue",
       "notRequired": "Not required"
     },
-    "empty": "No users match your search."
+    "empty": "No users match your search.",
+    "partnerTitle": "Partner staff",
+    "partnerDescription": "The people of your own team, whichever customer is selected. Users of a customer are not listed here.",
+    "organizationTitle": "Organization users",
+    "organizationDescription": "The people who sign in for this organization, with their roles and last sign-in."
   },
   "usersPage": {
     "loading": "Loading users...",

@@ -124,6 +124,7 @@ Lab checks owed before the next tag:
 - **Billing settings name the field that is wrong.** On Payments every wrong value gave one message about days and a cap amount; each field now has its own. When the work types cannot be read, the table of rates says so, with **Retry**.
 - **The product catalog searches all items, and imports follow the billing defaults.** Search, type filter, sorting and pages now cover the whole catalog; they covered its first 200 items. The import windows for TD SYNNEX and Pax8 start from your cost plus the **Default markup**, and a TD SYNNEX import follows **Auto-tax hardware items**. When the prices per organization of an item cannot be read, the editor says so with **Retry** instead of "every organization is billed the base price". API: `GET /catalog` accepts `page`, `sort` and `dir` and then returns `pagination`, `search` also matches the SKU, and bundle components carry `componentName`.
 - **Deleting a variable names the scripts that use it.** The question lists them before anything is deleted. When the variables cannot be read, the page shows only the error with **Retry**, and never the variables of the customer selected before. API: new `GET /tenant-variables/{id}/usage`.
+- **The Users page says whose users it lists.** The heading reads "Partner staff" for a partner session, whichever customer is selected, and "Organization users" for an organization.
 
 ## Migrations
 

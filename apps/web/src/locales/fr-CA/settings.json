@@ -7955,7 +7955,7 @@
   },
   "userList": {
     "title": "Utilisateurs",
-    "description": "Gérez l’accès, les rôles et les activités de votre organisation.",
+    "description": "Gérez les accès et les rôles.",
     "actions": {
       "invite": "Inviter l’utilisateur",
       "resendInvite": "Réenvoyer l’invitation",
@@ -7985,7 +7985,11 @@
       "suspended": "Suspendu",
       "pending": "En attente"
     },
-    "empty": "Aucun utilisateur ne correspond à votre recherche."
+    "empty": "Aucun utilisateur ne correspond à votre recherche.",
+    "partnerTitle": "Personnel du partenaire",
+    "partnerDescription": "Les personnes de votre propre équipe, quel que soit le client sélectionné. Les utilisateurs d'un client ne figurent pas ici.",
+    "organizationTitle": "Utilisateurs de l'organisation",
+    "organizationDescription": "Les personnes qui se connectent pour cette organisation, avec leur rôle et leur dernière connexion."
   },
   "usersPage": {
     "loading": "Chargement des utilisateurs...",

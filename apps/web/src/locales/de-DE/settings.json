@@ -7902,7 +7902,7 @@
   },
   "userList": {
     "title": "Benutzer",
-    "description": "Verwalten Sie Zugriff, Rollen und Aktivitäten für Ihre Organisation.",
+    "description": "Zugriff und Rollen verwalten.",
     "actions": {
       "invite": "Benutzer einladen",
       "resendInvite": "Einladung erneut senden",
@@ -7932,7 +7932,11 @@
       "suspended": "Suspendiert",
       "pending": "Ausstehend"
     },
-    "empty": "Keine Benutzer entsprechen Ihrer Suche."
+    "empty": "Keine Benutzer entsprechen Ihrer Suche.",
+    "partnerTitle": "Partner-Mitarbeiter",
+    "partnerDescription": "Die Personen Ihres eigenen Teams, unabhängig vom ausgewählten Kunden. Benutzer eines Kunden sind hier nicht aufgeführt.",
+    "organizationTitle": "Benutzer der Organisation",
+    "organizationDescription": "Die Personen, die sich für diese Organisation anmelden, mit Rolle und letzter Anmeldung."
   },
   "usersPage": {
     "loading": "Benutzer werden geladen...",

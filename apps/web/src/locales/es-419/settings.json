@@ -7902,7 +7902,7 @@
   },
   "userList": {
     "title": "Usuarios",
-    "description": "Administre el acceso, los roles y la actividad de su organización.",
+    "description": "Administre el acceso y los roles.",
     "actions": {
       "invite": "Invitar usuario",
       "resendInvite": "Reenviar invitación",
@@ -7932,7 +7932,11 @@
       "suspended": "Suspendido",
       "pending": "Pendiente"
     },
-    "empty": "Ningún usuario coincide con su búsqueda."
+    "empty": "Ningún usuario coincide con su búsqueda.",
+    "partnerTitle": "Personal del partner",
+    "partnerDescription": "Las personas de su propio equipo, sea cual sea el cliente seleccionado. Los usuarios de un cliente no aparecen aquí.",
+    "organizationTitle": "Usuarios de la organización",
+    "organizationDescription": "Las personas que inician sesión en esta organización, con su rol y último inicio de sesión."
   },
   "usersPage": {
     "loading": "Cargando usuarios...",

@@ -7965,7 +7965,7 @@
   },
   "userList": {
     "title": "Kullanıcılar",
-    "description": "Kuruluşunuz için erişimi, rolleri ve etkinliği yönetin.",
+    "description": "Erişimi ve rolleri yönetin.",
     "actions": {
       "invite": "Kullanıcıyı davet et",
       "resendInvite": "Daveti yeniden gönder",
@@ -7995,7 +7995,11 @@
       "suspended": "Askıya alındı",
       "pending": "Beklemede"
     },
-    "empty": "Aramanızla eşleşen kullanıcı yok."
+    "empty": "Aramanızla eşleşen kullanıcı yok.",
+    "partnerTitle": "İş ortağı personeli",
+    "partnerDescription": "Hangi müşteri seçili olursa olsun kendi ekibinizdeki kişiler. Bir müşterinin kullanıcıları burada listelenmez.",
+    "organizationTitle": "Kuruluş kullanıcıları",
+    "organizationDescription": "Bu kuruluş için oturum açan kişiler, rolleri ve son oturum açmaları."
   },
   "usersPage": {
     "loading": "Kullanıcılar yükleniyor...",
