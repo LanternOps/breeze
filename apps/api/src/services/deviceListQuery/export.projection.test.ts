@@ -105,13 +105,14 @@ describe('export projection columns', () => {
     const removal = (status: string | null, automatic: string | null) => agent({ softwareRemoval: { status, automatic, runId: null, reason: null, completedAt: null } });
     const csv = devicesToCsv(['hostname'], [
       removal(null, 'queued'), removal(null, 'running'), removal(null, 'failed'),
-      removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
+      removal(null, 'waiting'), removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
     ], {}, cols);
     expect(csv.split('\n')).toEqual([
       '"Device","Removal"',
       '"qa-01","automatic uninstall queued"',
       '"qa-01","automatic uninstall running"',
       '"qa-01","automatic uninstall failed"',
+      '"qa-01","automatic uninstall waiting for a maintenance window"',
       '"qa-01","found_again, automatic uninstall queued"',
       '"qa-01","failed"',
       '"qa-01",""',

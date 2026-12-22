@@ -18,6 +18,7 @@ export interface BulkItemsResult<Id, Code extends string> {
    * One entry per target. `code` on a `succeeded` or `unchanged` item is
    * informational: GOVERNED_BY_OTHER_POLICY on a Clear, MOVED_FROM_OTHER_LIST on
    * an Approve or Deny that took the title off the other default list,
+   * TAKEN_OFF_BLOCKLIST on an Approve that only took it off the blocklist,
    * STOP_SIGNAL_NOT_SENT on a cancel.
    */
   results: Array<{ id: Id; outcome: BulkItemOutcome; code?: Code }>;
@@ -30,7 +31,33 @@ export interface SoftwareTitleKey {
 }
 
 export type SoftwareTitleBulkAction = 'approve' | 'deny' | 'clear';
-export type SoftwareTitleBulkCode = 'NOT_FOUND' | 'GOVERNED_BY_OTHER_POLICY' | 'MOVED_FROM_OTHER_LIST';
+export type SoftwareTitleBulkCode =
+  | 'NOT_FOUND'
+  | 'GOVERNED_BY_OTHER_POLICY'
+  | 'MOVED_FROM_OTHER_LIST'
+  // #14797, Approve where the Default Allowlist would apply to no device: a
+  // title on the Default Blocklist is taken off it (succeeded), any other is skipped.
+  | 'TAKEN_OFF_BLOCKLIST'
+  | 'ALLOWLIST_WOULD_NOT_APPLY';
+/** What a row Approve did: the title is on the Default Allowlist, or only left the Default Blocklist. */
+export type SoftwareTitleApproval = 'allowed' | 'taken_off_blocklist';
+/** The titles an Approve in bulk changed, by what it did. */
+export interface SoftwareTitleApprovalCounts {
+  allowed: number;
+  takenOffBlocklist: number;
+}
+/** Another rule of the Default Blocklist that still covers an approved title. */
+export interface SoftwareTitleCoveringRule {
+  name: string;
+  vendor: string | null;
+  /** The rule uninstalls the title as the list is set now; false when it only marks the title as blocked. */
+  removes: boolean;
+}
+/** Approve in bulk: a title other rules of the Default Blocklist still cover. */
+export interface SoftwareTitleStillCovered {
+  title: { name: string; vendor?: string | null };
+  rules: SoftwareTitleCoveringRule[];
+}
 export type ScriptBulkCode = 'NOT_FOUND' | 'SYSTEM_SCRIPT_READ_ONLY' | 'PARTNER_WIDE_FORBIDDEN' | 'ACTIVE_EXECUTIONS';
 export type FlowBulkCode =
   | 'NOT_FOUND'
