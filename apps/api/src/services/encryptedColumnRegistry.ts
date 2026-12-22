@@ -141,7 +141,8 @@ export const SETTINGS_SECRET_JSON_PATHS: readonly (readonly string[])[] = [
 /**
  * UniFi Site Manager API keys (#11808). The W1 migration copied each key's
  * ciphertext byte for byte out of `unifi_integrations.api_key_encrypted`, so the
- * AAD tag stays that column's identity (the #6379 moved-column precedent).
+ * AAD tag stays that column's identity (the #6379 moved-column precedent). The
+ * old column was dropped in #12279; the tag outlives it.
  * Column-bound, not row-bound, exactly as the value was sealed before the move.
  * Seal and open it only via `columnAad(UNIFI_KEY_COLUMN_SPEC)`; never call
  * `decryptForColumn('unifi_integration_keys', ...)`. Never rename the tag.
@@ -230,9 +231,6 @@ export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
   { table: 'm365_connections', column: 'client_secret', kind: 'text', readersPassBinding: true, description: 'Microsoft 365 app registration client secret' },
   { table: 'google_workspace_connections', column: 'service_account_key', kind: 'text', readersPassBinding: true, description: 'Google Workspace service-account key JSON' },
   { table: 'unifi_collectors', column: 'local_api_key_encrypted', kind: 'text', alwaysAad: true, readersPassBinding: true, description: 'UniFi on-site collector local API key' },
-  // The cloud key's pre-move column, still read as a fallback by the key
-  // service while a connection has no key row (unifiKeyService.ts).
-  { table: 'unifi_integrations', column: 'api_key_encrypted', kind: 'text', alwaysAad: true, readersPassBinding: true, description: 'UniFi Site Manager API key, legacy location kept as a read fallback' },
   { table: 'huntress_integrations', column: 'account_key_encrypted', kind: 'text', alwaysAad: true, readersPassBinding: true, description: 'Huntress account key (agent installer)' },
   { table: 's1_org_mappings', column: 'registration_token', kind: 'text', alwaysAad: true, readersPassBinding: true, description: 'SentinelOne site registration token (agent installer)' },
   // Superseded partner Stripe keys, copied byte for byte from

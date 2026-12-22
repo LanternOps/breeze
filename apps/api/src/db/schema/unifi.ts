@@ -27,7 +27,6 @@ export const unifiIntegrations = pgTable('unifi_integrations', {
   partnerId: uuid('partner_id').notNull().references(() => partners.id),
   connectionType: text('connection_type').notNull().default('cloud'),
   baseUrl: text('base_url').notNull().default('https://api.ui.com'),
-  apiKeyEncrypted: text('api_key_encrypted'),
   accountLabel: text('account_label'),
   isActive: boolean('is_active').notNull().default(true),
   status: varchar('status', { length: 20 }).notNull().default('connected'),
@@ -47,7 +46,7 @@ export const unifiIntegrations = pgTable('unifi_integrations', {
 
 // One encrypted UniFi Site Manager API key per row (#11808). Partner axis:
 // partner_id is pinned to the integration's by the composite FK. The ciphertext
-// keeps the legacy column-bound AAD tag: seal and open it ONLY through
+// keeps the AAD tag of the column it was moved out of (dropped in #12279): seal and open it ONLY through
 // columnAad(UNIFI_KEY_COLUMN_SPEC) (services/unifi/unifiKeyService.ts), never
 // decryptForColumn('unifi_integration_keys', ...).
 export const unifiIntegrationKeys = pgTable('unifi_integration_keys', {

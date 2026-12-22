@@ -32,7 +32,6 @@ import { decryptForColumn, decryptSecret, encryptSecret } from './secretCrypto';
 import { decryptMfaTotpSecret, encryptMfaTotpSecret } from './mfaSecretCrypto';
 import { signBytesWithActiveKey } from './manifestSigning';
 import { getSupersededStripeCredential } from './stripeCredentialArchive';
-import { openUnifiKey } from './unifi/unifiKeyService';
 import { decryptConnectionKey } from './googleHelpers';
 
 /**
@@ -145,15 +144,6 @@ const LOCATIONS: Location[] = [
     column: 'local_api_key_encrypted',
     writerAad: 'unifi_collectors.local_api_key_encrypted',
     read: (v) => decryptForColumn('unifi_collectors', 'local_api_key_encrypted', v),
-    shape: { kind: 'text', alwaysAad: true },
-  },
-  {
-    // The pre-move cloud key column, still read as a fallback.
-    table: 'unifi_integrations',
-    column: 'api_key_encrypted',
-    writerAad: 'unifi_integrations.api_key_encrypted',
-    // The key service's reader; its legacy-column fallback opens with it too.
-    read: (v) => openUnifiKey(v),
     shape: { kind: 'text', alwaysAad: true },
   },
   {

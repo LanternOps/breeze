@@ -8,8 +8,9 @@
  *
  * Seeding runs on the superuser test client; every assertion about what the
  * app can see or write runs through the production `db` pool as the
- * non-BYPASSRLS `breeze_app` role. The migration re-run uses `replayMigration`
- * on the superuser client, as autoMigrate would.
+ * non-BYPASSRLS `breeze_app` role. The migration re-run restores the legacy
+ * column (dropped in W4, #12279) inside a rolled-back transaction and runs the
+ * file there (fixtures/unifiLegacyKeyColumn.ts).
  */
 import './setup';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +33,7 @@ import {
   updateKey,
 } from '../../services/unifi/unifiKeyService';
 import { createPartner } from './db-utils';
-import { replayMigration } from './replayMigration';
+import { keyRowsOf, runMigrationFile, seedLegacyIntegration, withLegacyUnifiKeyColumn } from './fixtures/unifiLegacyKeyColumn';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -51,26 +52,12 @@ function sqlState(err: unknown): string | undefined {
 async function seedIntegration(input: {
   partnerId: string;
   connectionType?: 'cloud' | 'self_hosted';
-  apiKey?: string | null;
-  accountLabel?: string | null;
-  status?: string;
-  lastSyncError?: string | null;
-}): Promise<{ id: string; apiKeyEncrypted: string | null }> {
+}): Promise<{ id: string }> {
   const admin = getTestDb() as any;
-  const apiKeyEncrypted = input.apiKey === null || input.connectionType === 'self_hosted'
-    ? null
-    : encryptSecret(input.apiKey ?? 'k-123', { aad: LEGACY_AAD });
   const [row] = await admin
     .insert(unifiIntegrations)
-    .values({
-      partnerId: input.partnerId,
-      connectionType: input.connectionType ?? 'cloud',
-      apiKeyEncrypted,
-      accountLabel: input.accountLabel ?? null,
-      status: input.status ?? 'connected',
-      lastSyncError: input.lastSyncError ?? null,
-    })
-    .returning({ id: unifiIntegrations.id, apiKeyEncrypted: unifiIntegrations.apiKeyEncrypted });
+    .values({ partnerId: input.partnerId, connectionType: input.connectionType ?? 'cloud' })
+    .returning({ id: unifiIntegrations.id });
   return row;
 }
 
@@ -81,83 +68,88 @@ async function keysOf(integrationId: string) {
 }
 
 describe('unifi_integration_keys migration backfill', () => {
+  const seal = (apiKey: string) => encryptSecret(apiKey, { aad: LEGACY_AAD })!;
+
   runDb('backfills one key per cloud integration with the ciphertext unchanged', async () => {
     const partner = await createPartner();
-    const integration = await seedIntegration({ partnerId: partner.id, apiKey: 'k-123', accountLabel: 'Main' });
+    const sealed = seal('k-123');
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const id = await seedLegacyIntegration(tx, { partnerId: partner.id, legacyKey: sealed, accountLabel: 'Main' });
 
-    await replayMigration(MIGRATION);
-    await replayMigration(MIGRATION); // idempotent: a second run adds nothing
+      await runMigrationFile(tx, MIGRATION);
+      await runMigrationFile(tx, MIGRATION); // idempotent: a second run adds nothing
 
-    const keys = await keysOf(integration.id);
-    expect(keys).toHaveLength(1);
-    const [key] = keys;
-    expect(key!.label).toBe('Main');
-    expect(key!.status).toBe('connected');
-    expect(key!.partnerId).toBe(partner.id);
-    expect(key!.isEnabled).toBe(true);
-    expect(key!.keyLast4).toBeNull();
-    expect(key!.lastSyncStatus).toBeNull();
-    expect(key!.apiKeyEncrypted).toBe(integration.apiKeyEncrypted);
-    expect(key!.apiKeyEncrypted).toMatch(/^enc:v3:/);
-    expect(decryptSecret(key!.apiKeyEncrypted, { aad: columnAad(UNIFI_KEY_COLUMN_SPEC) })).toBe('k-123');
+      const keys = await keyRowsOf(tx, id);
+      expect(keys).toHaveLength(1);
+      const [key] = keys;
+      expect(key!.label).toBe('Main');
+      expect(key!.status).toBe('connected');
+      expect(key!.partnerId).toBe(partner.id);
+      expect(key!.isEnabled).toBe(true);
+      expect(key!.keyLast4).toBeNull();
+      expect(key!.lastSyncStatus).toBeNull();
+      expect(key!.apiKeyEncrypted).toBe(sealed);
+      expect(key!.apiKeyEncrypted).toMatch(/^enc:v3:/);
+      expect(decryptSecret(key!.apiKeyEncrypted, { aad: columnAad(UNIFI_KEY_COLUMN_SPEC) })).toBe('k-123');
+    });
   });
 
   runDb("copies the parent's status to the backfilled key", async () => {
-    const partner = await createPartner();
-    const reauth = await seedIntegration({ partnerId: partner.id, status: 'reauth_required', lastSyncError: 'HTTP 401' });
-    const partnerB = await createPartner();
-    const errored = await seedIntegration({ partnerId: partnerB.id, status: 'error', lastSyncError: 'UniFi /v1/sites read failed' });
-    const partnerC = await createPartner();
-    const odd = await seedIntegration({ partnerId: partnerC.id, status: 'disabled' });
+    const [a, b, c] = [await createPartner(), await createPartner(), await createPartner()];
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const reauth = await seedLegacyIntegration(tx, { partnerId: a.id, legacyKey: seal('k'), status: 'reauth_required', lastSyncError: 'HTTP 401' });
+      const errored = await seedLegacyIntegration(tx, { partnerId: b.id, legacyKey: seal('k'), status: 'error', lastSyncError: 'UniFi /v1/sites read failed' });
+      const odd = await seedLegacyIntegration(tx, { partnerId: c.id, legacyKey: seal('k'), status: 'disabled' });
 
-    await replayMigration(MIGRATION);
+      await runMigrationFile(tx, MIGRATION);
 
-    const [reauthKey] = await keysOf(reauth.id);
-    expect(reauthKey).toMatchObject({ status: 'reauth_required', lastSyncError: 'HTTP 401' });
-    const [errorKey] = await keysOf(errored.id);
-    expect(errorKey).toMatchObject({ status: 'error', lastSyncError: 'UniFi /v1/sites read failed' });
-    const [oddKey] = await keysOf(odd.id);
-    expect(oddKey!.status).toBe('pending');
+      expect((await keyRowsOf(tx, reauth))[0]).toMatchObject({ status: 'reauth_required', lastSyncError: 'HTTP 401' });
+      expect((await keyRowsOf(tx, errored))[0]).toMatchObject({ status: 'error', lastSyncError: 'UniFi /v1/sites read failed' });
+      expect((await keyRowsOf(tx, odd))[0]!.status).toBe('pending');
+    });
   });
 
   runDb('labels a backfilled key Global when the account label is blank', async () => {
-    const partner = await createPartner();
-    const blank = await seedIntegration({ partnerId: partner.id, accountLabel: '  ' });
-    const partnerB = await createPartner();
-    const unlabelled = await seedIntegration({ partnerId: partnerB.id, accountLabel: null });
+    const [a, b] = [await createPartner(), await createPartner()];
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const blank = await seedLegacyIntegration(tx, { partnerId: a.id, legacyKey: seal('k'), accountLabel: '  ' });
+      const unlabelled = await seedLegacyIntegration(tx, { partnerId: b.id, legacyKey: seal('k'), accountLabel: null });
 
-    await replayMigration(MIGRATION);
+      await runMigrationFile(tx, MIGRATION);
 
-    expect((await keysOf(blank.id))[0]!.label).toBe('Global');
-    expect((await keysOf(unlabelled.id))[0]!.label).toBe('Global');
+      expect((await keyRowsOf(tx, blank))[0]!.label).toBe('Global');
+      expect((await keyRowsOf(tx, unlabelled))[0]!.label).toBe('Global');
+    });
   });
 
   // /connect accepts an accountLabel of up to 200 characters, but a key label is
   // capped at 100. An existing long label must not abort the migration on boot.
   runDb('clamps an account label longer than 100 characters', async () => {
     const partner = await createPartner();
-    const long = `  ${'L'.repeat(150)}  `;
-    const integration = await seedIntegration({ partnerId: partner.id, accountLabel: long });
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const id = await seedLegacyIntegration(tx, { partnerId: partner.id, legacyKey: seal('k'), accountLabel: `  ${'L'.repeat(150)}  ` });
 
-    await expect(replayMigration(MIGRATION)).resolves.toBeUndefined();
+      await runMigrationFile(tx, MIGRATION);
 
-    const [key] = await keysOf(integration.id);
-    expect(key!.label).toBe('L'.repeat(100));
+      expect((await keyRowsOf(tx, id))[0]!.label).toBe('L'.repeat(100));
+    });
   });
 
   runDb('self-hosted integrations get no key row', async () => {
     const partner = await createPartner();
-    const integration = await seedIntegration({ partnerId: partner.id, connectionType: 'self_hosted' });
+    await withLegacyUnifiKeyColumn(async (tx) => {
+      const id = await seedLegacyIntegration(tx, { partnerId: partner.id, connectionType: 'self_hosted', legacyKey: null });
 
-    await replayMigration(MIGRATION);
+      await runMigrationFile(tx, MIGRATION);
 
-    expect(await keysOf(integration.id)).toHaveLength(0);
+      expect(await keyRowsOf(tx, id)).toHaveLength(0);
+    });
   });
 
-  runDb('a cloud integration may exist without a legacy key once the table holds the invariant', async () => {
+  runDb('a cloud integration row stands without a key of its own: the key table holds the invariant', async () => {
     const partner = await createPartner();
     // unifi_integrations_cloud_key_chk is dropped by the migration.
-    await expect(seedIntegration({ partnerId: partner.id, apiKey: null })).resolves.toBeDefined();
+    await expect(seedIntegration({ partnerId: partner.id })).resolves.toBeDefined();
   });
 });
 
@@ -218,7 +210,7 @@ describe('unifi_integration_keys constraints', () => {
   runDb('deleting the integration cascades its keys', async () => {
     const partner = await createPartner();
     const integration = await seedIntegration({ partnerId: partner.id });
-    await replayMigration(MIGRATION);
+    await insertKey('system', { integrationId: integration.id, partnerId: partner.id, label: 'Main' });
     expect(await keysOf(integration.id)).toHaveLength(1);
 
     await withDbAccessContext(partnerContext(partner.id), () =>
@@ -248,8 +240,6 @@ describe('connection service on unifi_integration_keys (breeze_app)', () => {
     const [first] = await keysOf(integration!.id);
     expect(first).toMatchObject({ label: 'Global', status: 'connected', keyLast4: '1111', partnerId: partner.id });
     expect(openUnifiKey(first!.apiKeyEncrypted)).toBe('first-key-1111');
-    // The legacy column carries the same ciphertext (rollback safety, plan D12).
-    expect(integration!.apiKeyEncrypted).toBe(first!.apiKeyEncrypted);
 
     await asPartner(partner.id, () => upsertConnection(db, partner.id, { baseUrl: 'https://api.ui.com', apiKey: 'second-key-2222' }));
     const keys = await keysOf(integration!.id);
@@ -284,26 +274,8 @@ describe('connection service on unifi_integration_keys (breeze_app)', () => {
       db.select().from(unifiIntegrations).where(eq(unifiIntegrations.id, before!.id)),
     );
     expect(after!.baseUrl).toBe('https://api.ui.com');
-    expect(after!.apiKeyEncrypted).toBe(before!.apiKeyEncrypted);
     const keys = await keysOf(before!.id);
     expect(keys.map((k) => openUnifiKey(k.apiKeyEncrypted)).sort()).toEqual(['fabric-key', 'kept-key-1']);
-  });
-
-  runDb('getSyncKeys no longer adopts the legacy column (W3: the key row is the only source)', async () => {
-    const partner = await createPartner();
-    await asPartner(partner.id, () => upsertConnection(db, partner.id, { baseUrl: 'https://api.ui.com', apiKey: 'row-key-1111' }));
-    const [integration] = await withSystemDbAccessContext(() =>
-      db.select().from(unifiIntegrations).where(eq(unifiIntegrations.partnerId, partner.id)),
-    );
-    const [before] = await keysOf(integration!.id);
-    await (getTestDb() as any).update(unifiIntegrations)
-      .set({ apiKeyEncrypted: sealUnifiKey('legacy-key-2222') })
-      .where(eq(unifiIntegrations.id, integration!.id));
-
-    const sync = await asPartner(partner.id, () => getSyncKeys(db, integration!.id, partner.id));
-    expect(sync!.keys[0]).toMatchObject({ apiKey: 'row-key-1111', keyLast4: '1111' });
-    const [after] = await keysOf(integration!.id);
-    expect(after!.apiKeyEncrypted).toBe(before!.apiKeyEncrypted);
   });
 
   runDb("switching to self-hosted deletes the connection's keys; getSyncKeys then returns null", async () => {
@@ -344,13 +316,6 @@ describe('key management on unifi_integration_keys (#11808 W3, breeze_app)', () 
         integrationId, partnerId, label: `Seeded ${i}`, apiKeyEncrypted: sealUnifiKey(`seeded-${i}`),
       });
     }
-  }
-
-  async function legacyCiphertext(integrationId: string): Promise<string | null> {
-    const [row] = await withSystemDbAccessContext(() =>
-      db.select({ v: unifiIntegrations.apiKeyEncrypted }).from(unifiIntegrations).where(eq(unifiIntegrations.id, integrationId)),
-    );
-    return row!.v;
   }
 
   // Review Focus 5. Each call runs in its own system context (its own pooled
@@ -415,28 +380,22 @@ describe('key management on unifi_integration_keys (#11808 W3, breeze_app)', () 
     expect(openUnifiKey(fabric.apiKeyEncrypted)).toBe('fabric-key-7777');
   });
 
-  runDb('replacing or deleting keys keeps the legacy column on the first key', async () => {
+  runDb('replacing a key changes only its own row, and deleting the first key leaves the other as it was', async () => {
     const { partnerId, integrationId } = await connected('original-0001');
     const [first] = await keysOf(integrationId);
     const second = await asPartner(partnerId, () => addKey(db, {
       integrationId, partnerId, label: 'Fabric', apiKey: 'second-0002', seenHostIds: [], createdBy: null,
     }));
+    const secrets = async () => Object.fromEntries((await keysOf(integrationId)).map((k) => [k.id, openUnifiKey(k.apiKeyEncrypted)]));
 
-    // Replacing the second key leaves the legacy column on the first.
     await asPartner(partnerId, () => updateKey(db, { integrationId, partnerId, keyId: second.id, apiKey: 'second-new-0003', seenHostIds: [] }));
-    expect(openUnifiKey((await legacyCiphertext(integrationId))!)).toBe('original-0001');
+    expect(await secrets()).toEqual({ [first!.id]: 'original-0001', [second.id]: 'second-new-0003' });
 
-    // Replacing the first key moves it.
     await asPartner(partnerId, () => updateKey(db, { integrationId, partnerId, keyId: first!.id, apiKey: 'original-new-0004', seenHostIds: ['h1'] }));
-    expect(openUnifiKey((await legacyCiphertext(integrationId))!)).toBe('original-new-0004');
+    expect(await secrets()).toEqual({ [first!.id]: 'original-new-0004', [second.id]: 'second-new-0003' });
 
-    // Deleting the first key re-points it at the survivor, so a W1/W2 worker's
-    // one-key reconcile finds nothing to adopt.
     await expect(asPartner(partnerId, () => deleteKey(db, { integrationId, partnerId, keyId: first!.id }))).resolves.toBe(true);
-    const [survivor] = await keysOf(integrationId);
-    expect(survivor!.id).toBe(second.id);
-    expect(await legacyCiphertext(integrationId)).toBe(survivor!.apiKeyEncrypted);
-    expect(openUnifiKey(survivor!.apiKeyEncrypted)).toBe('second-new-0003');
+    expect(await secrets()).toEqual({ [second.id]: 'second-new-0003' });
 
     // The last key cannot go; deleting an absent key is a no-op.
     await expect(asPartner(partnerId, () => deleteKey(db, { integrationId, partnerId, keyId: second.id })))

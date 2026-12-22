@@ -2,9 +2,10 @@
  * UniFi Site Manager API keys of a cloud connection (#11808).
  *
  * `unifi_integration_keys` holds one encrypted key per row. Every seal and open
- * goes through `columnAad(UNIFI_KEY_COLUMN_SPEC)`, which is the legacy column
- * tag `unifi_integrations.api_key_encrypted`: the W1 migration copied existing
- * ciphertext verbatim, so the new table's own name is never the AAD.
+ * goes through `columnAad(UNIFI_KEY_COLUMN_SPEC)`, which is the tag of the
+ * column the keys were moved out of, `unifi_integrations.api_key_encrypted`. The
+ * column is gone (#12279), but its ciphertext was copied verbatim, so the tag
+ * stays and the key table's own name is never the AAD.
  *
  * No function here returns, logs or stores a key's ciphertext or plaintext
  * outside `getSyncKeys` and `getKeyForTest`, whose results are for building a
@@ -361,29 +362,6 @@ async function labelTaken(tx: DbExecutor, integrationId: string, label: string, 
   return rows.length > 0;
 }
 
-/**
- * Keeps `unifi_integrations.api_key_encrypted` equal to the connection's FIRST
- * key (created_at, id) until W4 drops the column. Two readers still depend on
- * it during a deploy or a rollback (plan D12): pre-W1 code syncs from it, and
- * W1/W2 code ADOPTS it into a connection's only key row when the two differ.
- * Without this, replacing the sole key, or deleting down to one key, would let
- * a W1/W2 worker overwrite the surviving key with a stale or deleted secret.
- * Both columns use the same AAD, so the ciphertext is copied, never re-sealed.
- */
-async function mirrorFirstKeyToLegacyColumn(tx: DbExecutor, integrationId: string, partnerId: string): Promise<void> {
-  const [first] = await tx
-    .select({ apiKeyEncrypted: unifiIntegrationKeys.apiKeyEncrypted })
-    .from(unifiIntegrationKeys)
-    .where(and(eq(unifiIntegrationKeys.integrationId, integrationId), eq(unifiIntegrationKeys.partnerId, partnerId)))
-    .orderBy(...stableOrder())
-    .limit(1);
-  if (!first) return;
-  await tx
-    .update(unifiIntegrations)
-    .set({ apiKeyEncrypted: first.apiKeyEncrypted })
-    .where(and(eq(unifiIntegrations.id, integrationId), eq(unifiIntegrations.partnerId, partnerId)));
-}
-
 export async function addKey(
   db: DbExecutor,
   a: { integrationId: string; partnerId: string; label: string; apiKey: string; seenHostIds: string[]; createdBy: string | null },
@@ -457,7 +435,6 @@ export async function updateKey(
       ))
       .returning(summaryColumns());
     if (!row) throw new UnifiKeyError('UNIFI_KEY_NOT_FOUND');
-    if (replacement) await mirrorFirstKeyToLegacyColumn(tx, a.integrationId, a.partnerId);
     return toSummary(row);
   }));
 }
@@ -480,9 +457,7 @@ export async function deleteKey(db: DbExecutor, a: { integrationId: string; part
         eq(unifiIntegrationKeys.partnerId, a.partnerId),
       ))
       .returning({ id: unifiIntegrationKeys.id });
-    if (deleted.length === 0) return false;
-    await mirrorFirstKeyToLegacyColumn(tx, a.integrationId, a.partnerId);
-    return true;
+    return deleted.length > 0;
   });
 }
 

@@ -480,7 +480,6 @@ whose key or path is marked secret.
 | `trust_signing_keys` | `private_key_enc` |
 | `unifi_collectors` | `local_api_key_encrypted` |
 | `unifi_integration_keys` | `api_key_encrypted` |
-| `unifi_integrations` | `api_key_encrypted` (older column, still read as a fallback) |
 | `user_sso_identities` | `access_token`, `refresh_token` |
 | `users` | `mfa_secret`: older `enc:` values only, rewrapped under `MFA_ENCRYPTION_KEY` (step 7) |
 | `webhooks` | `url`, `secret`, `headers` |
@@ -518,7 +517,6 @@ FROM (
   UNION ALL SELECT 'm365_connections', client_secret FROM m365_connections
   UNION ALL SELECT 'google_workspace_connections', service_account_key FROM google_workspace_connections
   UNION ALL SELECT 'unifi_collectors', local_api_key_encrypted FROM unifi_collectors
-  UNION ALL SELECT 'unifi_integrations', api_key_encrypted FROM unifi_integrations
   UNION ALL SELECT 'huntress_integrations', account_key_encrypted FROM huntress_integrations
   UNION ALL SELECT 's1_org_mappings', registration_token FROM s1_org_mappings
   UNION ALL SELECT 'stripe_connect_credentials', api_key FROM stripe_connect_credentials

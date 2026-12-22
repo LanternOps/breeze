@@ -4943,7 +4943,6 @@ describe('unifi_integrations RLS — cross-partner forge enforcement (Shape 3)',
         await withDbAccessContext(partnerContext(partnerBId), async () =>
           db.insert(unifiIntegrations).values({
             partnerId: partnerAId, // forging partner A while in partner B's context
-            apiKeyEncrypted: 'rls-forge-not-a-real-key',
           }),
         );
       } catch (err) {
@@ -4987,8 +4986,8 @@ describe('unifi_integration_keys RLS: cross-partner forge enforcement (Shape 3)'
       partnerAId = a.id;
       partnerBId = b.id;
       const [ia, ib] = await db.insert(unifiIntegrations).values([
-        { partnerId: partnerAId, apiKeyEncrypted: 'rls-forge-not-a-real-key' },
-        { partnerId: partnerBId, apiKeyEncrypted: 'rls-forge-not-a-real-key' },
+        { partnerId: partnerAId },
+        { partnerId: partnerBId },
       ]).returning({ id: unifiIntegrations.id });
       integrationAId = ia!.id;
       integrationBId = ib!.id;
