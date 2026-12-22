@@ -87,7 +87,7 @@ interface SweptDevice {
   policies: AlertEvaluationPolicies | undefined;
 }
 
-/** Reads each device's policy and monitors once. For ONE org's pass; a failed read is not kept, so the next check asks again. */
+/** Reads each device's policy and monitors once. For ONE org's pass; a failed read is not kept. */
 function createDeviceReader(): (deviceId: string) => Promise<SweptDevice> {
   const read = new Map<string, SweptDevice>();
   return async (deviceId) => {

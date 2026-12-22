@@ -479,6 +479,25 @@ describe('processScriptMonitorTick', () => {
     expect(result).toEqual({ monitorsConsidered: 2, devicesConsidered: 4, dispatched: 4, skipped: 0, errors: 0 });
   });
 
+  it('a device moved between two device reads of one tick is probed once, in its new organization (#14572)', async () => {
+    const responses = new Map<TableRef, unknown[]>([
+      [monitorDefinitions, [makeMonitorRow({ id: 'monitor-0' }), makeMonitorRow({ orgId: null, partnerId: 'partner-1' })]],
+      [organizations, [{ id: ORG_ID }, { id: 'org-2' }]],
+      [scriptExecutions, []],
+      [scripts, [makeScriptRow()]],
+    ]);
+    // The first monitor reads org-1; the partner-wide one then reads org-2, which now holds the device.
+    const deviceReads = [[makeDeviceRow()], [makeDeviceRow({ orgId: 'org-2' })]];
+    const get = responses.get.bind(responses);
+    responses.get = (table) => (table === devices ? deviceReads.shift() ?? [makeDeviceRow({ orgId: 'org-2' })] : get(table));
+    setupDb(responses);
+
+    const result = await processScriptMonitorTick();
+
+    expect(dispatchMock.mock.calls.map(([call]) => call.device.orgId)).toEqual(['org-2']);
+    expect(result).toMatchObject({ devicesConsidered: 1, dispatched: 1 });
+  });
+
   it('counts every due device of a monitor whose script is gone as an error', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     setupDb(

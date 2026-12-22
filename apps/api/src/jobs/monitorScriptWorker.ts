@@ -140,8 +140,8 @@ async function resolveCandidateOrgIds(monitor: {
 
 /**
  * When each device was last sent this monitor's probe (absent: never). One
- * statement per 500 devices; each device's newest row is found on its own, so
- * the cost does not follow how much history the devices have.
+ * statement per 500 devices, which finds each device's newest row on its own,
+ * as the single read before it did.
  *
  * Throttles on `createdAt` (when the dispatch was INITIATED),
  * not `completedAt` — an in-flight run (`completedAt IS NULL`) must still
@@ -233,7 +233,10 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
     // Which organizations each usable monitor runs for, then the online
     // devices of those organizations, each organization read once.
     const plans: Array<{ monitor: (typeof monitorRows)[number]; condition: ScriptCondition; orgIds: string[] }> = [];
-    const devicesByOrg = new Map<string, CandidateDevice[]>();
+    const readOrgIds = new Set<string>();
+    // By id, the later read winning: a device moved between two of these reads
+    // is in both, and must not be probed twice.
+    const onlineDevices = new Map<string, CandidateDevice>();
     for (const monitor of monitorRows) {
       result.monitorsConsidered++;
 
@@ -259,15 +262,21 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
       }
       plans.push({ monitor, condition, orgIds });
 
-      const unread = orgIds.filter((id) => !devicesByOrg.has(id));
+      const unread = orgIds.filter((id) => !readOrgIds.has(id));
       if (unread.length === 0) continue;
-      for (const id of unread) devicesByOrg.set(id, []);
-      for (const device of await onlineDevicesOf(unread)) devicesByOrg.get(device.orgId)!.push(device);
+      for (const id of unread) readOrgIds.add(id);
+      for (const device of await onlineDevicesOf(unread)) onlineDevices.set(device.id, device);
+    }
+    const devicesByOrg = new Map<string, CandidateDevice[]>();
+    for (const device of onlineDevices.values()) {
+      const list = devicesByOrg.get(device.orgId);
+      if (list) list.push(device);
+      else devicesByOrg.set(device.orgId, [device]);
     }
 
     // Winner-per-monitor resolution (device-first, see header), once per
     // device for every monitor of this tick.
-    const resolutions = await resolveMonitorsForDevices([...devicesByOrg.values()].flat().map((d) => d.id));
+    const resolutions = await resolveMonitorsForDevices([...onlineDevices.keys()]);
 
     for (const { monitor, condition: authoredCondition, orgIds } of plans) {
       // The devices this monitor is the enabled winner for, with their
@@ -322,8 +331,9 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
       for (const { device, effectiveCondition } of due) {
         // Maintenance windows, decommissioning and a device that went offline
         // since the device read are all handled inside dispatchScriptToDevice
-        // (which reads the live status) — never re-checked here. A refusal there (any `ok: false` code) is an ordinary skip from this
-        // worker's point of view, not an error.
+        // (which reads the live status) — never re-checked here. A refusal there
+        // (any `ok: false` code) is an ordinary skip from this worker's point
+        // of view, not an error.
         //
         // The offline check only happens because we pass `reject`: the SCRIPT
         // default is the 7-day `standard` queue. A probe is periodic, and the
@@ -387,7 +397,7 @@ export async function processScriptMonitorTick(): Promise<ScriptMonitorTickResul
 const MONITOR_SCRIPT_QUEUE = 'monitor-scripts';
 /**
  * The tick cadence, NOT the probe cadence. A `script` monitor's own
- * `intervalMinutes` (5-1440) is enforced per device by `isDeviceDueForProbe`;
+ * `intervalMinutes` (5-1440) is enforced per device by `isDue`;
  * this only decides how often we look. One minute keeps the floor honest
  * without making the sweep hot.
  */

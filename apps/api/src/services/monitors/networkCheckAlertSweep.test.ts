@@ -177,7 +177,7 @@ describe('evaluateNetworkCheckAlertsForOrg (#6353)', () => {
     );
   });
 
-  it('a device whose read failed is asked for again by the next check', async () => {
+  it('a failed device read is not kept as that device\'s answer', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     pushOrgAndChecks([
       { id: 'nm-1', assetId: null, monitorId: 'mon-1' },

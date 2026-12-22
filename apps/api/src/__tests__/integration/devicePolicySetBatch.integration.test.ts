@@ -118,6 +118,27 @@ describe('monitors resolved in one batch (#14572)', () => {
     ]);
   });
 
+  runDb('equal level, priority and time: the lowest assignment id wins, whatever the order of the groups', async () => {
+    const t = await alertTenant();
+    const deviceId = await alertDevice(t);
+    const groups = [await staticGroup(t, [deviceId]), await staticGroup(t, [deviceId])];
+    const createdAt = new Date(Date.UTC(2026, 0, 1));
+    const expected: Record<string, string> = {};
+    // Each group brings the lower id for one of the two monitors, so no order of the groups passes for both.
+    for (const lowGroup of [0, 1]) {
+      const monitorId = await alertMonitor(orgOwned(t));
+      for (const [prefix, group] of [['ffffffff', 1 - lowGroup], ['11111111', lowGroup]] as const) {
+        expected[monitorId] = await alertPolicy(orgOwned(t), {
+          monitors: { attach: [{ monitorId }] },
+          assignments: [{ id: `${prefix}-0000-4000-800${lowGroup}-000000014572`, level: 'device_group', targetId: groups[group]!, createdAt }],
+        });
+      }
+    }
+    await agreed([deviceId]);
+    const resolution = (await sys(() => resolveMonitorsForDevices([deviceId]))).get(deviceId)!;
+    expect(resolution.kind === 'resolved' && Object.fromEntries(resolution.monitors.map((m) => [m.monitorId, m.sourcePolicyId]))).toEqual(expected);
+  });
+
   runDb('a fleet larger than one batch', async () => {
     const t = await alertTenant();
     const rows = await getTestDb().execute<{ id: string }>(sql`
