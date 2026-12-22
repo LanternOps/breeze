@@ -73,6 +73,7 @@ const EXECUTION_SITES: Record<string, string> = {
 const QUICK_SUPPORT_SPECIFIC: Record<string, string> = {
   'services/quickSupportOrg.ts': 'the Quick Support org helpers themselves',
   'routes/remote/supportSessions.ts': 'Quick Support routes: matches a session to the caller\'s own partner\'s Quick Support org before revealing or replacing its code (#11836); never lists orgs',
+  'services/scriptRequesterAuthority.ts': 'access rule, not visibility: judges one requester on the one org their command already targets, giving a technician with selected orgs the Quick Support access computeAccessibleOrgIds gives a request; that access never covers the holding org, so the shared hidden-type list would be wrong here; lists no orgs',
   'services/timeSuggestionService.ts': 'attributes Quick Support session time to the customer org; a parked device never has a session',
   'services/orgArchive.ts': 'protected lifecycle: already refuses both types (NON_ARCHIVABLE_ORG_TYPES)',
   'services/orgMerge.ts': 'protected lifecycle: Quick Support merge refusal; the holding org is refused separately',
