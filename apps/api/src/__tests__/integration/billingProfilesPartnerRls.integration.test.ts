@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { cascadeDeletePartner } from '../../services/tenantCascade';
+import { listProfileOrganizations } from '../../services/billingProfileService';
 import { getTestDb } from './setup';
 import { createPartner } from './db-utils';
 
@@ -99,6 +100,14 @@ describe('billing profile tables — partner-axis RLS', () => {
       await expect(withSystemDbAccessContext(() => db.execute(statement)))
         .rejects.toMatchObject({ cause: { code: '23514' } });
     }
+  });
+
+  it('lists the organizations of a profile to its own partner only', async () => {
+    const context = { ...partnerContext(partnerA), accessibleOrgIds: [orgA, orgASuspended] };
+    await expect(withDbAccessContext(context, () => listProfileOrganizations(profileA, partnerA)))
+      .resolves.toEqual([{ id: orgA, name: 'Active' }, { id: orgASuspended, name: 'Suspended' }]);
+    await expect(withDbAccessContext(partnerContext(partnerB), () => listProfileOrganizations(profileA, partnerB)))
+      .rejects.toMatchObject({ status: 404 });
   });
 
   it('allows only one active default per partner and currency', async () => {

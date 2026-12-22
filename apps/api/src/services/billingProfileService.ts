@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { isRepresentableInCurrency, type AiRateRowInput } from '@breeze/shared';
 import { db } from '../db';
 import { isPgUniqueViolation } from '../utils/pgErrors';
@@ -83,6 +83,15 @@ async function replaceAiRates(tx: DbExecutor, profile: Profile, rates: AiRateRow
 }
 export async function getProfile(id: string, partnerId: string): Promise<Card> {
   return withRules(db, await profileById(db, id, partnerId));
+}
+/** The organizations assigned to a profile: archiving it moves them to the default rates. */
+export async function listProfileOrganizations(id: string, partnerId: string): Promise<Array<{ id: string; name: string }>> {
+  await profileById(db, id, partnerId);
+  return db.select({ id: organizations.id, name: organizations.name }).from(orgBillingProfileAssignments)
+    .innerJoin(organizations, eq(organizations.id, orgBillingProfileAssignments.orgId))
+    .where(and(eq(orgBillingProfileAssignments.billingProfileId, id), eq(orgBillingProfileAssignments.partnerId, partnerId),
+      isNull(organizations.deletedAt)))
+    .orderBy(asc(organizations.name));
 }
 export async function listProfiles(partnerId: string): Promise<Card[]> {
   const profiles = await db.select().from(billingProfiles).where(eq(billingProfiles.partnerId, partnerId)).orderBy(asc(billingProfiles.name));

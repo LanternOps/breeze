@@ -2724,7 +2724,14 @@
       "summaryBillableUnpriced": "Fatturabile · senza prezzo",
       "summaryIncluded": "Incluso",
       "summaryNotBilled": "Non fatturato"
-    }
+    },
+    "archiveTitle": "Archiviare il profilo di fatturazione?",
+    "archiveConfirm": "\"{{name}}\" viene tolto dall’elenco e non può più essere scelto.",
+    "archiveUnused": "Nessuna organizzazione lo usa.",
+    "archiveUsageFailed": "Non è stato possibile leggere le organizzazioni che usano questo profilo, quindi per ora non può essere archiviato.",
+    "archiveUsedBy": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:",
+    "archiveUsedBy_one": "{{count}} organizzazione lo usa e passa alle tariffe predefinite:",
+    "archiveUsedBy_other": "{{count}} organizzazioni lo usano e passano alle tariffe predefinite:"
   },
   "autopay": {
     "chargeConfirmTitle": "Conferma pagamento automatico",

@@ -13,7 +13,7 @@ import { writeRouteAudit } from '../services/auditEvents';
 import { createProfileSchema, updateProfileSchema, profileRowsSchema, saveProfileSchema } from '../services/billingProfileValidation';
 import {
   listProfiles, getProfile, createProfile, updateProfile, saveProfile, replaceProfileRows, cloneProfile, BillingProfileServiceError,
-  listAiModelChoices,
+  listAiModelChoices, listProfileOrganizations,
 } from '../services/billingProfileService';
 import { authMiddleware, requireMfa, requireScope, requirePermission } from '../middleware/auth';
 import { markPermissionGate } from '../middleware/permissionGate';
@@ -191,6 +191,18 @@ app.patch('/:id', writePerm, requireMfa(), partnerWideWrite, async (c) => {
       details: { before, after: profile },
     });
     return c.json({ profile });
+  } catch (err) { return fail(c, err); }
+});
+
+// Read by the question before an archive. It takes the archive's own access, so
+// the list is every organization of the profile and never only those a caller sees.
+app.get('/:id/organizations', readPerm, partnerWideWrite, async (c) => {
+  const auth = c.get('auth');
+  if (!auth.partnerId) return c.json({ error: 'Partner context required', code: ERROR_CODES.ACCESS_DENIED }, 403);
+  const id = profileIdSchema.safeParse(c.req.param('id'));
+  if (!id.success) return c.json({ error: 'Invalid billing profile ID' }, 400);
+  try {
+    return c.json({ organizations: await listProfileOrganizations(id.data, auth.partnerId) });
   } catch (err) { return fail(c, err); }
 });
 

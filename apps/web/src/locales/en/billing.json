@@ -2724,7 +2724,14 @@
       "summaryBillableUnpriced": "Billable · no pricing set",
       "summaryIncluded": "Included",
       "summaryNotBilled": "Not billed"
-    }
+    },
+    "archiveTitle": "Archive billing profile?",
+    "archiveConfirm": "\"{{name}}\" is taken off the list and can no longer be chosen.",
+    "archiveUnused": "No organization uses it.",
+    "archiveUsageFailed": "The organizations that use this profile could not be read, so it cannot be archived yet.",
+    "archiveUsedBy": "{{count}} organizations use it and move to the default rates:",
+    "archiveUsedBy_one": "{{count}} organization uses it and moves to the default rates:",
+    "archiveUsedBy_other": "{{count}} organizations use it and move to the default rates:"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirm automatic payment",
