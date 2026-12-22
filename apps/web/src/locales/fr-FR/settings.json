@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Catégorie",
         "categoryUnresolved": "Suggéré — nom non disponible dans cette vue"
+      },
+      "failure": {
+        "failedTitle": "Pourquoi cette exécution a échoué",
+        "blockedTitle": "Pourquoi cette exécution a été bloquée",
+        "notRecorded": "Aucune raison n'a été enregistrée.",
+        "wallClock": "Elle a atteint sa limite de temps avant d'obtenir un résultat.",
+        "budget": "Elle a atteint son budget par exécution avant d'obtenir un résultat.",
+        "orgBudget": "Le budget IA de l'organisation est épuisé.",
+        "maxTurns": "Elle a utilisé toutes les étapes permises avant d'obtenir un résultat.",
+        "modelUnavailable": "Le modèle d'IA n'a pas pu être joint.",
+        "modelRefused": "Le modèle d'IA a refusé la demande.",
+        "modelUnderpowered": "Le modèle d'IA choisi ne peut pas faire le travail de cet agent.",
+        "modelError": "Le modèle d'IA a mis fin à l'exécution avec une erreur.",
+        "badOutput": "Le modèle d'IA n'a pas donné de résultat exploitable.",
+        "stalled": "Elle ne répondait plus et a été arrêtée.",
+        "notStarted": "Elle n'a pas pu être démarrée.",
+        "grantInactive": "L'autorisation avec laquelle elle travaillait était suspendue, retirée ou expirée.",
+        "ownership": "L'appareil ou l'agent n'appartient plus à l'organisation où l'exécution a commencé.",
+        "evidence": "Les données nécessaires n'ont pas pu être lues.",
+        "unexpected": "Elle s'est terminée par une erreur inattendue.",
+        "other": "Code d'erreur : {{code}}"
       }
     },
     "headerLinks": {

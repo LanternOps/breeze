@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Categoría",
         "categoryUnresolved": "Sugerido — nombre no disponible en esta vista"
+      },
+      "failure": {
+        "failedTitle": "Por qué falló esta ejecución",
+        "blockedTitle": "Por qué se bloqueó esta ejecución",
+        "notRecorded": "No se registró ningún motivo.",
+        "wallClock": "Alcanzó su límite de tiempo antes de tener un resultado.",
+        "budget": "Alcanzó su presupuesto por ejecución antes de tener un resultado.",
+        "orgBudget": "El presupuesto de IA de la organización está agotado.",
+        "maxTurns": "Usó todos los pasos permitidos antes de tener un resultado.",
+        "modelUnavailable": "No se pudo acceder al modelo de IA.",
+        "modelRefused": "El modelo de IA rechazó la solicitud.",
+        "modelUnderpowered": "El modelo de IA elegido no puede hacer el trabajo de este agente.",
+        "modelError": "El modelo de IA terminó la ejecución con un error.",
+        "badOutput": "El modelo de IA no entregó el resultado en un formato utilizable.",
+        "stalled": "Dejó de responder y se dio por terminada.",
+        "notStarted": "No se pudo iniciar.",
+        "grantInactive": "El permiso con el que trabajaba se pausó, se retiró o caducó.",
+        "ownership": "El dispositivo o el agente ya no pertenece a la organización en la que empezó la ejecución.",
+        "evidence": "No se pudieron leer los datos que necesitaba.",
+        "unexpected": "Terminó con un error inesperado.",
+        "other": "Código de error: {{code}}"
       }
     },
     "headerLinks": {

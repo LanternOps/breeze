@@ -137,6 +137,21 @@ describe('AI-agent run routes honor the current device site (real PostgreSQL as 
       nextCursor: null,
     });
 
+    // `ids` reads the named runs as they are now, under the same conditions:
+    // a run outside the caller's sites is not in the answer.
+    const named = await reader.get(
+      `/ai-agents/runs?ids=${[visibleOlder.id, hidden.id, deviceLess.id, visible.id].join(',')}`,
+    );
+    expect(named.status).toBe(200);
+    expect(await named.json()).toEqual({
+      data: [
+        expect.objectContaining({ id: visible.id, status: 'failed' }),
+        expect.objectContaining({ id: visibleOlder.id }),
+      ],
+      nextCursor: null,
+    });
+    expect((await reader.get('/ai-agents/runs?ids=nope')).status).toBe(400);
+
     const history = await reader.get(`/ai-agents/${agent.id}/runs?limit=10`);
     expect(history.status).toBe(200);
     expect((await history.json() as { data: Array<{ id: string }> }).data.map((r) => r.id))

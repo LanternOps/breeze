@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategorie",
         "categoryUnresolved": "Vorgeschlagen — Name in dieser Ansicht nicht verfügbar"
+      },
+      "failure": {
+        "failedTitle": "Warum dieser Lauf fehlgeschlagen ist",
+        "blockedTitle": "Warum dieser Lauf blockiert wurde",
+        "notRecorded": "Es wurde kein Grund aufgezeichnet.",
+        "wallClock": "Das Zeitlimit war erreicht, bevor ein Ergebnis vorlag.",
+        "budget": "Das Budget für einen einzelnen Lauf war erreicht, bevor ein Ergebnis vorlag.",
+        "orgBudget": "Das KI-Budget der Organisation ist aufgebraucht.",
+        "maxTurns": "Alle erlaubten Schritte waren verbraucht, bevor ein Ergebnis vorlag.",
+        "modelUnavailable": "Das KI-Modell war nicht erreichbar.",
+        "modelRefused": "Das KI-Modell hat die Anfrage abgelehnt.",
+        "modelUnderpowered": "Das gewählte KI-Modell kann die Arbeit dieses Agenten nicht leisten.",
+        "modelError": "Das KI-Modell hat den Lauf mit einem Fehler beendet.",
+        "badOutput": "Das KI-Modell hat kein verwertbares Ergebnis geliefert.",
+        "stalled": "Er reagierte nicht mehr und wurde beendet.",
+        "notStarted": "Er konnte nicht gestartet werden.",
+        "grantInactive": "Die Berechtigung, mit der er arbeitete, war pausiert, entzogen oder abgelaufen.",
+        "ownership": "Das Gerät oder der Agent gehört nicht mehr zu der Organisation, in der der Lauf begann.",
+        "evidence": "Die benötigten Daten konnten nicht gelesen werden.",
+        "unexpected": "Er endete mit einem unerwarteten Fehler.",
+        "other": "Fehlercode: {{code}}"
       }
     },
     "headerLinks": {
