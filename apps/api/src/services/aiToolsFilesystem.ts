@@ -351,7 +351,7 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
           action: { type: 'string', enum: ['list', 'read', 'write', 'delete', 'mkdir', 'rename'], description: 'File operation' },
           path: { type: 'string', description: 'File or directory path' },
           content: { type: 'string', description: 'File content (for write)' },
-          newPath: { type: 'string', description: 'New path (for rename)' },
+          newPath: { type: 'string', description: 'rename: full new path; a file already there is replaced' },
           permanent: { type: 'boolean', description: 'delete only: delete now, not to the agent trash; cannot be restored. A file a process holds open frees space when it closes. Non-empty folders refused.' }
         },
         required: ['deviceId', 'action', 'path']
@@ -431,11 +431,12 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify(describePermanentDeleteResult(result));
       }
 
-      const result = await aiExecuteCommand(auth, 'file_operations', deviceId, fileCommandType, {
-        path: input.path,
-        content: input.content,
-        newPath: input.newPath
-      }, { userId: auth.user.id, timeoutMs: 30000 });
+      // The agent reads a rename's source from `oldPath`, not `path` (RenameFile).
+      const payload = fileCommandType === 'file_rename'
+        ? { oldPath: input.path, newPath: input.newPath }
+        : { path: input.path, content: input.content, newPath: input.newPath };
+      const result = await aiExecuteCommand(auth, 'file_operations', deviceId, fileCommandType, payload,
+        { userId: auth.user.id, timeoutMs: 30000 });
 
       if (fileCommandType === 'file_delete') {
         return JSON.stringify(describeTrashDeleteResult(result));
