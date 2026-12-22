@@ -791,7 +791,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               written-reason dialog belongs with the issued-lifecycle rail, not
               the header. */}
           <div className="space-y-2">
-            {!actionsInHeader && <InvoiceActions detail={detail} onChanged={onChanged} variant="rail" />}
+            {!actionsInHeader && <InvoiceActions detail={detail} onChanged={onChanged} variant="rail" stale={stale} />}
             {invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'refunded' && can('invoices', 'send') && (
               <button
                 type="button" onClick={() => setResetLinkOpen(true)}

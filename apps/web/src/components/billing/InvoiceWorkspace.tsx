@@ -13,6 +13,7 @@ import InvoiceEditor from './InvoiceEditor';
 import InvoiceDetail from './InvoiceDetail';
 import InvoiceDocumentPreview from './InvoiceDocument';
 import InvoiceActions from './InvoiceActions';
+import { useStaleRead } from './shared/useStaleRead';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
@@ -91,29 +92,17 @@ export default function InvoiceWorkspace({ id }: Props) {
   }, []);
 
   const [denied, setDenied] = useState(false);
-  // Set when the invoice on screen could not be read again. 'done' = an action
-  // that succeeded asked for the read, so the notice can say it went through.
-  const [stale, setStale] = useState<'done' | 'unknown' | null>(null);
+  // Set when the invoice on screen could not be read again.
+  const { stale, reads } = useStaleRead();
   const [retrying, setRetrying] = useState(false);
-  // Reads overlap (an action, the accounting watch). An answer to a read that
-  // started before the last applied one is dropped, and one that started before
-  // the last failed one cannot declare the page fresh.
-  const fetchSeq = useRef(0);
-  const appliedSeq = useRef(0);
-  const failedSeq = useRef(0);
   // A `quiet` reload (after an inline edit) refetches without flipping `loading`,
   // so the editor stays mounted — a full-page spinner would remount the form and
   // discard the user's in-progress local state and cursor position. Only the
   // initial load shows the spinner / replaces the view on error.
   const fetchDetail = useCallback(async (quiet = false, done = false) => {
     if (!id) { setError(stableT('invoiceWorkspace.errors.missingId')); setLoading(false); return; }
-    const seq = ++fetchSeq.current;
-    const notRead = () => {
-      if (!quiet || seq < appliedSeq.current) return;
-      failedSeq.current = Math.max(failedSeq.current, seq);
-      // A later poll that fails too must not take back "it went through".
-      setStale((cur) => (done || cur === 'done' ? 'done' : 'unknown'));
-    };
+    const seq = reads.begin(done);
+    const notRead = () => { if (quiet) reads.fail(seq); };
     try {
       if (!quiet) setLoading(true);
       setError(undefined);
@@ -125,10 +114,8 @@ export default function InvoiceWorkspace({ id }: Props) {
       if (!res.ok) throw new Error(stableT('invoiceWorkspace.errors.loadFailed'));
       const body = (await res.json()) as { data?: InvoiceDetailData } | null;
       if (!body?.data?.invoice) throw new Error(stableT('invoiceWorkspace.errors.loadFailed'));
-      if (seq < appliedSeq.current) return;
-      appliedSeq.current = seq;
+      if (!reads.accept(seq)) return;
       setDetail(body.data);
-      if (seq > failedSeq.current) setStale(null);
     } catch (err) {
       // A failed quiet reload leaves the page intact and says that it may be old.
       notRead();
@@ -136,7 +123,7 @@ export default function InvoiceWorkspace({ id }: Props) {
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, [id, stableT]);
+  }, [id, stableT, reads]);
 
   const load = useCallback(() => fetchDetail(false), [fetchDetail]);
   const reload = useCallback<InvoiceReload>((outcome) => fetchDetail(true, outcome === 'done'), [fetchDetail]);
@@ -252,6 +239,7 @@ export default function InvoiceWorkspace({ id }: Props) {
             unsavedFieldLabel={editorUnsavedField}
             saveFailureNonce={saveFailureNonce}
             onIssueWhilePending={flushEditorPendingDeletes}
+            stale={stale !== null}
           />
         </>
       }

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceWorkspace from './InvoiceWorkspace';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: vi.fn() }) }));
 vi.mock('../../stores/auth', () => ({
@@ -239,5 +240,122 @@ describe('InvoiceDetail — the payments card', () => {
     await pay('20');
     expect(await screen.findByTestId('invoice-payments-error')).toBeInTheDocument();
     expect(screen.getByTestId('invoice-payment-p1')).toBeInTheDocument();
+  });
+});
+
+describe('InvoiceWorkspace — an invoice that may be old is not issued or sent', () => {
+  const posts = (path: string) => fetchMock.mock.calls.filter(([u, i]) => u === path && i?.method === 'POST');
+  const draft = () => invoice({ status: 'draft', invoiceNumber: null, sentAt: null });
+  const compose = async (open: string, confirm: string) => {
+    fireEvent.click(await screen.findByTestId(open));
+    fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'ap@customer.example' } });
+    fireEvent.click(screen.getByTestId(confirm));
+  };
+
+  it('holds Issue and Issue & send after a send whose re-read failed, says why, and lets go after Retry', async () => {
+    server.detail = draft();
+    server.mutation = async () => json({ data: { emailed: true } });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-editor');
+    server.detailRead = async () => json(null, 500);
+    await compose('invoice-issue-send', 'invoice-issue-send-confirm');
+    const notice = await screen.findByTestId('invoice-stale');
+    await waitFor(() => expect(screen.getByTestId('invoice-issue-send')).not.toHaveTextContent('Issuing'));
+    const send = screen.getByTestId('invoice-issue-send');
+    expect(send).toBeDisabled();
+    expect(screen.getByTestId('invoice-issue')).toBeDisabled();
+    expect(screen.getByTestId('invoice-actions-stale-hint')).toHaveTextContent('may already have been issued or sent');
+    expect(send).toHaveAccessibleDescription(/may already have been issued or sent/);
+    expect(posts('/invoices/inv-1/send')).toHaveLength(1);
+
+    server.detail = invoice();
+    server.detailRead = async () => json({ data: server.detail });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('invoice-resend')).toBeEnabled();
+    expect(screen.queryByTestId('invoice-actions-stale-hint')).toBeNull();
+  });
+
+  it('holds "Send invoice" until the re-read has answered, and after it failed', async () => {
+    server.detail = invoice({ sentAt: null });
+    server.mutation = async () => json({ data: { emailed: true } });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-resend');
+    let answer!: (r: Response) => void;
+    server.detailRead = () => new Promise<Response>((r) => { answer = r; });
+    await compose('invoice-resend', 'invoice-send-confirm');
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    expect(screen.getByTestId('invoice-resend')).toBeDisabled();
+    await act(async () => answer(json(null, 500)));
+    expect(await screen.findByTestId('invoice-actions-stale-hint')).toBeInTheDocument();
+    expect(screen.getByTestId('invoice-resend')).toBeDisabled();
+    expect(posts('/invoices/inv-1/send')).toHaveLength(1);
+  });
+
+  it('reads the invoice after a send without an answer, so that a sent one is not sent a second time', async () => {
+    server.detail = invoice({ sentAt: null });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-resend');
+    server.mutation = async () => { server.detail = invoice(); throw new TypeError('network'); };
+    await compose('invoice-resend', 'invoice-send-confirm');
+    await waitFor(() => expect(screen.getByTestId('invoice-resend')).toHaveTextContent('Re-send'));
+    await waitFor(() => expect(screen.queryByTestId('invoice-send-confirm')).toBeNull());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('sent in the meantime') }));
+    expect(posts('/invoices/inv-1/send')).toHaveLength(1);
+    expect(posts('/invoices/inv-1/resend')).toHaveLength(0);
+  });
+
+  it('holds an open message whose invoice could not be read again, with Retry in the dialog', async () => {
+    server.detail = invoice({ sentAt: null });
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-resend');
+    server.mutation = async () => { throw new TypeError('network'); };
+    server.detailRead = async () => json(null, 500);
+    await compose('invoice-resend', 'invoice-send-confirm');
+    const held = await screen.findByTestId('invoice-send-stale');
+    expect(screen.getByTestId('invoice-send-confirm')).toBeDisabled();
+    expect(screen.getByTestId('invoice-send-to')).toHaveValue('ap@customer.example');
+    server.detailRead = async () => json({ data: server.detail });
+    fireEvent.click(within(held).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('invoice-send-confirm')).toBeEnabled());
+    expect(screen.queryByTestId('invoice-send-stale')).toBeNull();
+  });
+});
+
+describe('InvoiceWorkspace — a refused change is never called done', () => {
+  const refuseVoid = async () => {
+    server.mutation = async () => json({ error: 'nope' }, 409);
+    fireEvent.click(screen.getByTestId('invoice-void-open'));
+    fireEvent.change(await screen.findByTestId('invoice-void-reason'), { target: { value: 'Wrong customer' } });
+    fireEvent.click(screen.getByTestId('invoice-void-submit'));
+  };
+
+  it('takes back "went through" when a later change is refused, and keeps saying that the page may be old', async () => {
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-payment-form');
+    server.detailRead = async () => json(null, 500);
+    await pay('40');
+    expect(await screen.findByTestId('invoice-stale')).toHaveTextContent('went through');
+    await refuseVoid();
+    await waitFor(() => expect(screen.getByTestId('invoice-stale')).not.toHaveTextContent('went through'));
+    expect(screen.getByTestId('invoice-stale')).toHaveTextContent('may be old');
+    fireEvent.click(within(screen.getByTestId('invoice-stale')).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(screen.getByTestId('invoice-stale')).getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled'));
+    expect(screen.getByTestId('invoice-stale')).not.toHaveTextContent('went through');
+  });
+
+  it('does not say it either when the read of the earlier change fails after the refusal', async () => {
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-payment-form');
+    let answer!: (r: Response) => void;
+    server.detail = invoice({ dueDate: '2026-07-01' });
+    server.detailRead = () => new Promise<Response>((r) => { answer = r; });
+    fireEvent.click(screen.getByTestId('invoice-due-date-edit'));
+    fireEvent.change(await screen.findByTestId('invoice-due-date-input'), { target: { value: '2026-08-01' } });
+    fireEvent.click(screen.getByTestId('invoice-due-date-save'));
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    await refuseVoid();
+    await waitFor(() => expect(screen.getByTestId('invoice-void-submit')).toBeEnabled());
+    await act(async () => answer(json(null, 500)));
+    expect(await screen.findByTestId('invoice-stale')).not.toHaveTextContent('went through');
   });
 });

@@ -94,6 +94,9 @@ interface Props {
   balance?: string;
   depositDue?: string | null;
   documentLocale?: string | null;
+  /** The invoice behind this message could not be read again: Send is held. */
+  stale?: boolean;
+  onRetryStale?: () => unknown;
   /** Allows the draft Issue & Send flow to retain its established action id. */
   confirmTestId?: string;
 }
@@ -118,6 +121,7 @@ export default function InvoiceSendComposer({
   open, onClose, sending, onSend, orgId, invoiceNumber, title, intro, confirmLabel, sendingLabel,
   isDraft = invoiceNumber === null, defaultDeviceAppendix = false, onRetryDeviceAppendix, confirmTestId = 'invoice-send-confirm',
   dueDate = null, currencyCode = 'USD', amountPaid = '0', balance, depositDue = null, documentLocale = null,
+  stale = false, onRetryStale,
 }: Props) {
   const { t } = useTranslation('billing');
   const [to, setTo] = useState('');
@@ -236,7 +240,7 @@ export default function InvoiceSendComposer({
   const valid = toParsed.emails.length > 0 && !toError && !ccError;
 
   const submit = useCallback(() => {
-    if (sending) return;
+    if (sending || stale) return;
     // The prerequisite IS the click's job: no valid recipient → focus the To
     // field and say why, rather than sitting disabled with no explanation.
     if (!valid) {
@@ -258,7 +262,7 @@ export default function InvoiceSendComposer({
     // not have been read, or may have changed since.
     if (isDraft) opts.includeDeviceAppendix = includeDeviceAppendix;
     onSend(opts);
-  }, [sending, valid, toParsed, toError, ccParsed, subject, message, includePdf, isDraft, includeDeviceAppendix, onSend]);
+  }, [sending, stale, valid, toParsed, toError, ccParsed, subject, message, includePdf, isDraft, includeDeviceAppendix, onSend]);
 
   return (
     <Dialog
@@ -427,6 +431,12 @@ export default function InvoiceSendComposer({
         {t('invoiceActions.composer.payLinkNote')}
       </p>
 
+      {stale && !sending && (
+        <div className="mt-4" id="invoice-send-stale-reason">
+          <ReadFailed variant="warning" testId="invoice-send-stale" message={t('invoiceActions.staleHint')} onRetry={() => onRetryStale?.()} />
+        </div>
+      )}
+
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
@@ -439,8 +449,8 @@ export default function InvoiceSendComposer({
         <button
           type="button"
           onClick={submit}
-          disabled={sending}
-          aria-describedby={toMissing ? 'invoice-send-to-missing' : toError ? 'invoice-send-to-error' : undefined}
+          disabled={sending || stale}
+          aria-describedby={stale ? 'invoice-send-stale-reason' : toMissing ? 'invoice-send-to-missing' : toError ? 'invoice-send-to-error' : undefined}
           data-testid={confirmTestId}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
         >

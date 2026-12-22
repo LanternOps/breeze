@@ -2143,7 +2143,9 @@
     },
     "sourceHeldForHourBlock": "Some time on this draft is held for this organization's block hours and will be billed when the block period closes. Remove those lines, then Issue.",
     "unsavedHint": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
-    "unsavedTitle": "“{{field}}” has an unsaved change — Issue unlocks once it saves."
+    "unsavedTitle": "“{{field}}” has an unsaved change — Issue unlocks once it saves.",
+    "staleHint": "On hold until this invoice can be read again: it may already have been issued or sent, or it may have changed.",
+    "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again."
   },
   "invoiceDetail": {
     "currency": {

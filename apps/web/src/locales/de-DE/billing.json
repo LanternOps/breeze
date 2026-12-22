@@ -2143,7 +2143,9 @@
     },
     "sourceHeldForHourBlock": "Ein Teil der Zeit auf diesem Entwurf ist für ein Stundenkontingent reserviert und wird beim Abschluss des Kontingentzeitraums abgerechnet. Entfernen Sie diese Positionen und stellen Sie dann aus.",
     "unsavedHint": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
-    "unsavedTitle": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist."
+    "unsavedTitle": "„{{field}}“ enthält eine nicht gespeicherte Änderung — Ausstellen wird freigegeben, sobald sie gespeichert ist.",
+    "staleHint": "Angehalten, bis diese Rechnung erneut gelesen werden kann: Sie wurde möglicherweise bereits ausgestellt, gesendet oder geändert.",
+    "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
   },
   "invoiceDetail": {
     "currency": {

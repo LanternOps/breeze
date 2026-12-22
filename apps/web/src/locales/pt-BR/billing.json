@@ -2143,7 +2143,9 @@
     },
     "sourceHeldForHourBlock": "Parte do tempo deste rascunho está reservada para um banco de horas e será faturada no fechamento do período do banco. Remova essas linhas e depois emita a fatura.",
     "unsavedHint": "“{{field}}” tem uma alteração não salva — a emissão será liberada quando ela for salva.",
-    "unsavedTitle": "“{{field}}” tem uma alteração não salva — a emissão será liberada quando ela for salva."
+    "unsavedTitle": "“{{field}}” tem uma alteração não salva — a emissão será liberada quando ela for salva.",
+    "staleHint": "Em espera até que esta fatura possa ser lida novamente: ela pode já ter sido emitida ou enviada, ou pode ter mudado.",
+    "sentMeanwhile": "Esta fatura foi enviada nesse meio-tempo. A mensagem foi fechada e nada foi enviado de novo."
   },
   "invoiceDetail": {
     "currency": {
