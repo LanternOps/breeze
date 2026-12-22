@@ -352,8 +352,8 @@ export default function DiscoveryProfileForm({
       return;
     }
 
-    const emptySecrets = secretFields.filter(isOpenedEmpty);
-    const held: [SecretField, string][] = emptySecrets.filter(showsSecret)
+    const isBlank = (field: SecretField) => typeof snmp[field] === 'string' && !snmp[field].trim();
+    const held: [SecretField, string][] = secretFields.filter(isOpenedEmpty).filter(showsSecret)
       .map(field => [field, t('discoveryProfileForm.secret.empty')]);
     if (held.length === 0 && lacksCommunity(formValues, initialValues, stored)) {
       held.push(['community', t('discoveryProfileForm.validation.communityRequired')]);
@@ -367,7 +367,7 @@ export default function DiscoveryProfileForm({
     onSubmit?.({
       ...formValues,
       // One that is out of sight again (SNMP switched off, another version) stays as it is stored.
-      snmp: { ...snmp, ...Object.fromEntries(emptySecrets.map(field => [field, null])) },
+      snmp: { ...snmp, ...Object.fromEntries(secretFields.filter(isBlank).map(field => [field, isOpenedEmpty(field) ? null : ''])) },
       subnets,
       moveDiscoveredAssets: siteChanged && moveAssets
     });

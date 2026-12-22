@@ -266,14 +266,16 @@ function changedLogin(stored: Login | null, initial: SnmpSettings, next: SnmpSet
   }
   if (next.version === 'v3') {
     // The agent needs a passphrase and its protocol together: one without the other fails on every host.
-    if (next.authPassphrase && !read(login, 'authProtocol')) login.authProtocol = next.authProtocol;
-    if (next.privacyPassphrase && !read(login, 'privacyProtocol')) login.privacyProtocol = next.privacyProtocol;
-    if (!next.privacyPassphrase && next.privacyPassphrase !== null && (isNewV3 || changed.includes('privacyPassphrase'))) {
-      delete login.privacyProtocol;
-      delete login[ALIASES.privacyProtocol];
+    for (const [passphrase, protocol] of [['authPassphrase', 'authProtocol'], ['privacyPassphrase', 'privacyProtocol']] as const) {
+      if (!read(login, passphrase)) {
+        delete login[protocol];
+        delete login[(ALIASES as Record<string, string>)[protocol] ?? protocol];
+      } else if (next[passphrase] && !read(login, protocol)) {
+        login[protocol] = next[protocol];
+      }
     }
   }
-  return login;
+  return same(login, stored) ? undefined : login;
 }
 
 /** Only what the user changed: a field that is not in the PATCH body keeps its stored value. */
@@ -313,7 +315,9 @@ export function newProfileBody(values: DiscoveryProfileFormValues): Record<strin
     snmpCommunities: version === 'v3' ? [] : communityList(community || ''),
     snmpCredentials: {
       version, port, timeout, retries,
-      ...(version === 'v3' ? { username, authProtocol, authPassphrase, privacyProtocol, privacyPassphrase } : {}),
+      ...(version === 'v3' ? { username, authProtocol, authPassphrase } : {}),
+      // With a protocol and no passphrase every host refuses the login.
+      ...(version === 'v3' && privacyPassphrase ? { privacyProtocol, privacyPassphrase } : {}),
     },
     alertSettings: values.alertSettings,
     pinnedDeviceId: values.pinnedDeviceId || null,

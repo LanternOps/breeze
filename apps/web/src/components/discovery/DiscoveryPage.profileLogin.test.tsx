@@ -313,3 +313,38 @@ describe('Discovery profile: from v2c to v3', () => {
     expect(await save()).toEqual({ snmpCredentials: { ...V3, port: 1161 } });
   });
 });
+
+describe('Discovery profile: a v3 login without a privacy passphrase', () => {
+  it('a new profile is stored without a privacy protocol', async () => {
+    detail = { id: 'profile-1', name: 'HQ sweep', siteId: 'site-1', subnets: ['10.0.0.0/24'], methods: ['ping'] };
+    await openPage();
+    fireEvent.click(screen.getByRole('button', { name: 'New Profile' }));
+    type('Profile name', 'New');
+    type('Site', 'site-1');
+    type('Subnets to scan', '10.0.0.0/24');
+    type('SNMP version', 'v3');
+    type('Username', 'monitor');
+    type('Auth passphrase', 'typed-auth');
+    expect((await save()).snmpCredentials).toEqual({
+      version: 'v3', port: 161, timeout: 2000, retries: 1, username: 'monitor', authProtocol: 'sha', authPassphrase: 'typed-auth',
+    });
+  });
+
+  it.each([
+    ['the usual name', { privacyProtocol: 'aes' }],
+    ['the other name', { privProtocol: 'aes' }],
+  ])('an edit of the login takes a protocol without a passphrase out, stored under %s', async (_name, privacy) => {
+    const { privacyProtocol: _p, privacyPassphrase: _s, ...noPrivacy } = V3;
+    await openEditor({ snmpCommunities: [], snmpCredentials: { ...noPrivacy, ...privacy } });
+    type('Port', '1161');
+    expect(await save()).toEqual({ snmpCredentials: { ...noPrivacy, port: 1161 } });
+  });
+
+  it('a protocol chosen without a passphrase is not stored', async () => {
+    const { privacyProtocol: _p, privacyPassphrase: _s, ...noPrivacy } = V3;
+    await openEditor({ snmpCommunities: [], snmpCredentials: noPrivacy });
+    type('Privacy protocol', 'des');
+    type('Profile name', 'Renamed');
+    expect(await save()).toEqual({ name: 'Renamed' });
+  });
+});
