@@ -1160,7 +1160,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/eventLoopMonitor.ts#setInterval@EventLoopLagMonitor': { kind: 'per-process-ok', reason: 'samples this process\'s own event-loop lag histogram; each process its own series' },
   'apps/api/src/services/eventSubscriberRegistry.ts#registry': CODE_REGISTRY,
   'apps/api/src/services/eventSubscribers.ts#registered': LOCAL_GUARD,
-  'apps/api/src/services/executionGatedAssignments.ts#executionGroupsOfSet': { kind: 'per-process-ok', reason: 'WeakMap memo of one heartbeat\'s group judgement keyed by an in-process set object; dies with the object' },
+  'apps/api/src/services/executionGatedAssignments.ts#judgedGroupsOfSet': { kind: 'per-process-ok', reason: 'WeakMap memo of the group judgements made for one heartbeat\'s or one alert evaluation\'s policy set, keyed by the in-process set object; dies with the object' },
   'apps/api/src/services/executionGroupMembers.ts#reviewedGroupsExecuteOverride': TEST_SEAM,
   'apps/api/src/services/executionTargetGating.ts#recordedRefusals': { kind: 'per-process-ok', reason: '6 h audit-write throttle for refused execution groups; with N processes at most N duplicate audit rows per window' },
   'apps/api/src/services/fcm.ts#firebaseApp': LAZY_HANDLE,
