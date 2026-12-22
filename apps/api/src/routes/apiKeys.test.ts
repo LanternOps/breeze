@@ -42,9 +42,10 @@ vi.mock('../services/tenantStatus', () => ({
   getActiveOrgTenant: vi.fn(async (orgId: string) => ({ orgId, partnerId: 'partner-1' })),
 }));
 
-vi.mock('../db/schema', () => ({
-  apiKeys: { mcpDomains: { col: 'api_keys.mcp_domains' }, mcpToolListMode: { col: 'api_keys.mcp_tool_list_mode' } },
-  organizations: {},
+vi.mock('../db/schema', async () => ({
+  // The real columns, so that a query on the wrong one shows in its SQL.
+  apiKeys: (await vi.importActual<typeof import('../db/schema/apiKeys')>('../db/schema/apiKeys')).apiKeys,
+  organizations: (await vi.importActual<typeof import('../db/schema/orgs')>('../db/schema/orgs')).organizations,
   // Sentinel columns so the mint guard's WHERE predicate can be inspected.
   users: {
     id: { col: 'users.id' },
@@ -219,7 +220,7 @@ describe('api keys routes', () => {
     const counted = new PgDialect().sqlToQuery(countWhere.mock.calls[0]![0]);
     const listed = new PgDialect().sqlToQuery(rowsWhere.mock.calls[0]![0]);
     expect(counted).toEqual(listed);
-    expect(counted.sql).toMatch(/ilike .* or .*ilike/i);
+    expect(counted.sql).toContain('("api_keys"."name" ilike $3 or "api_keys"."key_prefix" ilike $4)');
     expect(counted.params).toEqual(expect.arrayContaining(['revoked', '%50\\%\\_%']));
   });
 
@@ -239,8 +240,8 @@ describe('api keys routes', () => {
     };
     const expired = await ask('expired');
     expect(expired.body.data[0].status).toBe('expired');
-    expect(expired.sql).toMatch(/ = \$\d+ or \( = \$\d+ and\s+< \$\d+/);
-    expect((await ask('active')).sql).toMatch(/is null or\s+>= \$\d+/);
+    expect(expired.sql).toContain('("api_keys"."status" = $2 or ("api_keys"."status" = $3 and "api_keys"."expires_at" < $4))');
+    expect((await ask('active')).sql).toContain('("api_keys"."status" = $2 and ("api_keys"."expires_at" is null or "api_keys"."expires_at" >= $3))');
   });
 
   it('says the same about a key past its date in its details and after a change', async () => {
