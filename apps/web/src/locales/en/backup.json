@@ -971,7 +971,24 @@
     "loadMore": "Load more",
     "moreExecutionsFailed": "The older executions could not be loaded.",
     "newestExecutions_one": "Showing the newest execution.",
-    "newestExecutions_other": "Showing the newest {{count}} executions."
+    "newestExecutions_other": "Showing the newest {{count}} executions.",
+    "typeRehearsal": "Rehearsal",
+    "typeRehearsalHint": "Run a test execution without treating it as a production failover.",
+    "typeFailover": "Failover",
+    "typeFailoverHint": "Promote the plan into an active recovery event.",
+    "typeFailback": "Failback",
+    "typeFailbackHint": "Guide systems back to the primary environment after recovery.",
+    "continue": "Continue",
+    "confirmFailoverTitle": "Start a failover?",
+    "confirmFailbackTitle": "Start a failback?",
+    "startFailover": "Start failover",
+    "startFailback": "Start failback",
+    "confirmStart_one": "The plan \"{{name}}\" covers {{count}} device.",
+    "confirmStart_other": "The plan \"{{name}}\" covers {{count}} devices.",
+    "confirmStartAllDevices": "The plan \"{{name}}\" covers every device in its groups.",
+    "confirmStartEffect": "The restore step of every group runs on these live devices and may replace their systems and data. Aborting does not undo what a device has already received.",
+    "typeNameToConfirm": "Type \"{{name}}\" to confirm",
+    "archivedCannotExecute": "Archived plans cannot be executed."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",
@@ -1028,7 +1045,10 @@
     "groupsNotRecorded": "The groups and devices of this execution were not recorded. The plan may have changed since, so its groups of today are not shown.",
     "noGroups": "This execution had no recovery groups.",
     "loadFailed": "This execution could not be loaded.",
-    "refreshFailed": "This execution could not be refreshed. What you see may be out of date."
+    "refreshFailed": "This execution could not be refreshed. What you see may be out of date.",
+    "cancelRecoveryTitle": "Cancel this recovery?",
+    "cancelRecoveryMessage": "The recovery of {{name}} ends as failed and cannot be resumed. To recover this device, a new recovery has to be started.",
+    "keepRecovery": "Keep the recovery"
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Define recovery objectives, sequence groups, and assign devices in restore order.",

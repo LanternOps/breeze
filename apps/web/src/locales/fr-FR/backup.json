@@ -971,7 +971,24 @@
     "loadMore": "Charger plus",
     "moreExecutionsFailed": "Les exécutions plus anciennes n'ont pas pu être chargées.",
     "newestExecutions_one": "Affichage de l'exécution la plus récente.",
-    "newestExecutions_other": "Affichage des {{count}} exécutions les plus récentes."
+    "newestExecutions_other": "Affichage des {{count}} exécutions les plus récentes.",
+    "typeRehearsal": "Répétition",
+    "typeRehearsalHint": "Lance une exécution de test sans la traiter comme un basculement de production.",
+    "typeFailover": "Basculement",
+    "typeFailoverHint": "Transforme le plan en une récupération réelle.",
+    "typeFailback": "Retour arrière",
+    "typeFailbackHint": "Ramène les systèmes vers l'environnement principal après la récupération.",
+    "continue": "Continuer",
+    "confirmFailoverTitle": "Démarrer un basculement ?",
+    "confirmFailbackTitle": "Démarrer un retour arrière ?",
+    "startFailover": "Démarrer le basculement",
+    "startFailback": "Démarrer le retour arrière",
+    "confirmStart_one": "Le plan « {{name}} » couvre {{count}} appareil.",
+    "confirmStart_other": "Le plan « {{name}} » couvre {{count}} appareils.",
+    "confirmStartAllDevices": "Le plan « {{name}} » couvre tous les appareils de ses groupes.",
+    "confirmStartEffect": "L'étape de restauration de chaque groupe s'exécute sur ces appareils en production et peut remplacer leurs systèmes et leurs données. L'annulation ne défait pas ce qu'un appareil a déjà reçu.",
+    "typeNameToConfirm": "Saisissez « {{name}} » pour confirmer",
+    "archivedCannotExecute": "Les plans archivés ne peuvent pas être exécutés."
   },
   "dRExecutionView": {
     "executionDetails": "Détails de l’exécution",
@@ -1028,7 +1045,10 @@
     "groupsNotRecorded": "Les groupes et les appareils de cette exécution n'ont pas été enregistrés. Le plan a pu changer depuis : ses groupes actuels ne sont donc pas affichés.",
     "noGroups": "Cette exécution ne comportait aucun groupe de récupération.",
     "loadFailed": "Cette exécution n'a pas pu être chargée.",
-    "refreshFailed": "Cette exécution n'a pas pu être actualisée. Les informations affichées sont peut-être obsolètes."
+    "refreshFailed": "Cette exécution n'a pas pu être actualisée. Les informations affichées sont peut-être obsolètes.",
+    "cancelRecoveryTitle": "Annuler cette récupération ?",
+    "cancelRecoveryMessage": "La récupération de {{name}} se termine en échec et ne peut pas être reprise. Pour récupérer cet appareil, il faudra en lancer une nouvelle.",
+    "keepRecovery": "Poursuivre la récupération"
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Définir les objectifs de récupération, les groupes de séquences et assigner les dispositifs dans l’ordre de restauration.",

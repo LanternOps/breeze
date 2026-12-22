@@ -284,8 +284,19 @@ describe('DRExecutionView bare-metal recoveries', () => {
 
     render(<DRExecutionView open executionId="execution-2" onClose={() => {}} />);
 
-    fireEvent.click(await screen.findByTestId('dr-device-cancel-recovery'));
+    const cancelCalls = () => fetchMock.mock.calls.filter(([url]) => String(url) === '/backup/bmr/recoveries/rec-1/cancel').length;
+    await screen.findByText('srv-01');
+    fireEvent.click(screen.getByTestId('dr-device-cancel-recovery'));
+    // It asks first, and names the device (#14917 F11).
+    expect(screen.getByTestId('dr-cancel-recovery-dialog')).toHaveTextContent('srv-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the recovery' }));
+    expect(screen.queryByTestId('dr-cancel-recovery-dialog')).toBeNull();
+    expect(cancelCalls()).toBe(0);
+
+    fireEvent.click(screen.getByTestId('dr-device-cancel-recovery'));
+    fireEvent.click(screen.getByTestId('dr-cancel-recovery-confirm'));
     await waitFor(() => expect(screen.queryByTestId('dr-device-cancel-recovery')).toBeNull());
+    expect(screen.queryByTestId('dr-cancel-recovery-dialog')).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/backup/bmr/recoveries/rec-1/cancel')).toBe(true);
   });
 });

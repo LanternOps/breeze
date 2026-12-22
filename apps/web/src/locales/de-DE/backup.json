@@ -971,7 +971,24 @@
     "loadMore": "Mehr laden",
     "moreExecutionsFailed": "Die älteren Ausführungen konnten nicht geladen werden.",
     "newestExecutions_one": "Angezeigt wird die neueste Ausführung.",
-    "newestExecutions_other": "Angezeigt werden die neuesten {{count}} Ausführungen."
+    "newestExecutions_other": "Angezeigt werden die neuesten {{count}} Ausführungen.",
+    "typeRehearsal": "Probelauf",
+    "typeRehearsalHint": "Führt eine Testausführung durch, ohne sie als Failover der Produktion zu behandeln.",
+    "typeFailover": "Failover (Notfall)",
+    "typeFailoverHint": "Macht aus dem Plan eine echte Wiederherstellung.",
+    "typeFailback": "Rückführung",
+    "typeFailbackHint": "Führt Systeme nach der Wiederherstellung in die primäre Umgebung zurück.",
+    "continue": "Weiter",
+    "confirmFailoverTitle": "Failover starten?",
+    "confirmFailbackTitle": "Rückführung starten?",
+    "startFailover": "Failover starten",
+    "startFailback": "Rückführung starten",
+    "confirmStart_one": "Der Plan \"{{name}}\" umfasst {{count}} Gerät.",
+    "confirmStart_other": "Der Plan \"{{name}}\" umfasst {{count}} Geräte.",
+    "confirmStartAllDevices": "Der Plan \"{{name}}\" umfasst alle Geräte seiner Gruppen.",
+    "confirmStartEffect": "Der Wiederherstellungsschritt jeder Gruppe läuft auf diesen produktiven Geräten und kann deren Systeme und Daten ersetzen. Ein Abbruch macht nicht rückgängig, was ein Gerät bereits erhalten hat.",
+    "typeNameToConfirm": "Geben Sie \"{{name}}\" ein, um zu bestätigen",
+    "archivedCannotExecute": "Archivierte Pläne können nicht ausgeführt werden."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",
@@ -1028,7 +1045,10 @@
     "groupsNotRecorded": "Die Gruppen und Geräte dieser Ausführung wurden nicht aufgezeichnet. Der Plan kann sich seither geändert haben, daher werden seine heutigen Gruppen nicht angezeigt.",
     "noGroups": "Diese Ausführung hatte keine Wiederherstellungsgruppen.",
     "loadFailed": "Diese Ausführung konnte nicht geladen werden.",
-    "refreshFailed": "Diese Ausführung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
+    "refreshFailed": "Diese Ausführung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet.",
+    "cancelRecoveryTitle": "Diese Wiederherstellung abbrechen?",
+    "cancelRecoveryMessage": "Die Wiederherstellung von {{name}} endet als fehlgeschlagen und kann nicht fortgesetzt werden. Für dieses Gerät muss danach eine neue Wiederherstellung gestartet werden.",
+    "keepRecovery": "Wiederherstellung fortsetzen"
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Definieren Sie Wiederherstellungsziele, ordnen Sie Gruppen zu und weisen Sie Geräte in der Wiederherstellungsreihenfolge zu.",

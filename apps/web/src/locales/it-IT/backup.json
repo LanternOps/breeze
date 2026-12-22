@@ -971,7 +971,24 @@
     "loadMore": "Carica altro",
     "moreExecutionsFailed": "Impossibile caricare le esecuzioni meno recenti.",
     "newestExecutions_one": "È mostrata l'esecuzione più recente.",
-    "newestExecutions_other": "Sono mostrate le {{count}} esecuzioni più recenti."
+    "newestExecutions_other": "Sono mostrate le {{count}} esecuzioni più recenti.",
+    "typeRehearsal": "Prova",
+    "typeRehearsalHint": "Avvia una esecuzione di prova senza trattarla come un failover di produzione.",
+    "typeFailover": "Failover (emergenza)",
+    "typeFailoverHint": "Trasforma il piano in un ripristino reale.",
+    "typeFailback": "Rientro",
+    "typeFailbackHint": "Riporta i sistemi nell'ambiente primario dopo il ripristino.",
+    "continue": "Continua",
+    "confirmFailoverTitle": "Avviare un failover?",
+    "confirmFailbackTitle": "Avviare un rientro?",
+    "startFailover": "Avvia failover",
+    "startFailback": "Avvia rientro",
+    "confirmStart_one": "Il piano \"{{name}}\" comprende {{count}} dispositivo.",
+    "confirmStart_other": "Il piano \"{{name}}\" comprende {{count}} dispositivi.",
+    "confirmStartAllDevices": "Il piano \"{{name}}\" comprende tutti i dispositivi dei suoi gruppi.",
+    "confirmStartEffect": "Il passaggio di ripristino di ogni gruppo viene eseguito su questi dispositivi in uso e può sostituirne sistemi e dati. L'interruzione non annulla ciò che un dispositivo ha già ricevuto.",
+    "typeNameToConfirm": "Digita \"{{name}}\" per confermare",
+    "archivedCannotExecute": "I piani archiviati non possono essere eseguiti."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",
@@ -1028,7 +1045,10 @@
     "groupsNotRecorded": "I gruppi e i dispositivi di questa esecuzione non sono stati registrati. Il piano potrebbe essere cambiato da allora, quindi i suoi gruppi attuali non vengono mostrati.",
     "noGroups": "Questa esecuzione non aveva gruppi di ripristino.",
     "loadFailed": "Impossibile caricare questa esecuzione.",
-    "refreshFailed": "Impossibile aggiornare questa esecuzione. I dati mostrati potrebbero non essere aggiornati."
+    "refreshFailed": "Impossibile aggiornare questa esecuzione. I dati mostrati potrebbero non essere aggiornati.",
+    "cancelRecoveryTitle": "Annullare questo ripristino?",
+    "cancelRecoveryMessage": "Il ripristino di {{name}} termina come non riuscito e non può essere ripreso. Per ripristinare questo dispositivo occorre avviarne uno nuovo.",
+    "keepRecovery": "Mantieni il ripristino"
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Definisci obiettivi di ripristino, sequenzia i gruppi e assegna dispositivi in ordine di ripristino.",

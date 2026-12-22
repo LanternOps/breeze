@@ -151,6 +151,8 @@ export default function DRExecutionView({
   const readFailed = !!executionId && failedReadId === executionId;
   const [aborting, setAborting] = useState(false);
   const [confirmAbort, setConfirmAbort] = useState(false);
+  // The recovery the operator was asked about, with the device it belongs to.
+  const [confirmCancel, setConfirmCancel] = useState<{ recoveryId: string; deviceId: string } | null>(null);
   // A refused action, with the execution it was asked for.
   const [actionError, setActionError] = useState<{ executionId: string | null; message: string }>();
   const error = actionError?.executionId === executionId ? actionError.message : undefined;
@@ -211,6 +213,7 @@ export default function DRExecutionView({
     if (!open || !executionId) return;
     setFailedReadId(null);
     setActionError(undefined);
+    setConfirmCancel(null);
     void fetchExecution();
   }, [executionId, fetchExecution, open]);
 
@@ -578,7 +581,7 @@ export default function DRExecutionView({
                                         {canCancel ? (
                                           <button
                                             type="button"
-                                            onClick={() => void handleCancelRecovery(recovery.recoveryId)}
+                                            onClick={() => setConfirmCancel({ recoveryId: recovery.recoveryId, deviceId: device.id })}
                                             disabled={!!busy}
                                             className="inline-flex items-center gap-1 rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                                             data-testid="dr-device-cancel-recovery"
@@ -639,6 +642,24 @@ export default function DRExecutionView({
         message="This marks the current execution as aborted. Running device actions may need manual cleanup."
         confirmLabel="Abort execution"
         isLoading={aborting}
+      />
+
+      <ConfirmDialog
+        open={open && !!confirmCancel}
+        onClose={() => setConfirmCancel(null)}
+        onConfirm={() => {
+          if (!confirmCancel) return;
+          setConfirmCancel(null);
+          void handleCancelRecovery(confirmCancel.recoveryId);
+        }}
+        title={t('dRExecutionView.cancelRecoveryTitle')}
+        message={t('dRExecutionView.cancelRecoveryMessage', {
+          name: confirmCancel ? deviceName(devices[confirmCancel.deviceId], confirmCancel.deviceId) : '',
+        })}
+        confirmLabel={t('dRExecutionView.cancelRecovery')}
+        cancelLabel={t('dRExecutionView.keepRecovery')}
+        confirmTestId="dr-cancel-recovery-confirm"
+        dialogTestId="dr-cancel-recovery-dialog"
       />
     </>
   );

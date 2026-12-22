@@ -971,7 +971,24 @@
     "loadMore": "Carregar mais",
     "moreExecutionsFailed": "Não foi possível carregar as execuções mais antigas.",
     "newestExecutions_one": "Exibindo a execução mais recente.",
-    "newestExecutions_other": "Exibindo as {{count}} execuções mais recentes."
+    "newestExecutions_other": "Exibindo as {{count}} execuções mais recentes.",
+    "typeRehearsal": "Ensaio",
+    "typeRehearsalHint": "Faz uma execução de teste sem tratá-la como um failover de produção.",
+    "typeFailover": "Failover (emergência)",
+    "typeFailoverHint": "Transforma o plano em uma recuperação real.",
+    "typeFailback": "Retorno",
+    "typeFailbackHint": "Leva os sistemas de volta ao ambiente principal após a recuperação.",
+    "continue": "Continuar",
+    "confirmFailoverTitle": "Iniciar um failover?",
+    "confirmFailbackTitle": "Iniciar um retorno?",
+    "startFailover": "Iniciar failover",
+    "startFailback": "Iniciar retorno",
+    "confirmStart_one": "O plano \"{{name}}\" abrange {{count}} dispositivo.",
+    "confirmStart_other": "O plano \"{{name}}\" abrange {{count}} dispositivos.",
+    "confirmStartAllDevices": "O plano \"{{name}}\" abrange todos os dispositivos dos seus grupos.",
+    "confirmStartEffect": "A etapa de restauração de cada grupo é executada nesses dispositivos em uso e pode substituir seus sistemas e dados. Abortar não desfaz o que um dispositivo já recebeu.",
+    "typeNameToConfirm": "Digite \"{{name}}\" para confirmar",
+    "archivedCannotExecute": "Planos arquivados não podem ser executados."
   },
   "dRExecutionView": {
     "executionDetails": "Detalhes da execução",
@@ -1028,7 +1045,10 @@
     "groupsNotRecorded": "Os grupos e dispositivos desta execução não foram registrados. O plano pode ter mudado desde então, por isso os grupos atuais não são exibidos.",
     "noGroups": "Esta execução não tinha grupos de recuperação.",
     "loadFailed": "Não foi possível carregar esta execução.",
-    "refreshFailed": "Não foi possível atualizar esta execução. O que você vê pode estar desatualizado."
+    "refreshFailed": "Não foi possível atualizar esta execução. O que você vê pode estar desatualizado.",
+    "cancelRecoveryTitle": "Cancelar esta recuperação?",
+    "cancelRecoveryMessage": "A recuperação de {{name}} termina como falha e não pode ser retomada. Para recuperar este dispositivo, será preciso iniciar uma nova recuperação.",
+    "keepRecovery": "Manter a recuperação"
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Defina objetivos de recuperação, sequencie grupos e atribua dispositivos na ordem de restauração.",

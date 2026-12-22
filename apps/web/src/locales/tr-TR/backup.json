@@ -971,7 +971,24 @@
     "loadMore": "Daha fazla yükle",
     "moreExecutionsFailed": "Daha eski çalıştırmalar yüklenemedi.",
     "newestExecutions_one": "En yeni çalıştırma gösteriliyor.",
-    "newestExecutions_other": "En yeni {{count}} çalıştırma gösteriliyor."
+    "newestExecutions_other": "En yeni {{count}} çalıştırma gösteriliyor.",
+    "typeRehearsal": "Prova",
+    "typeRehearsalHint": "Üretim yük devretmesi sayılmayan bir test çalıştırması başlatır.",
+    "typeFailover": "Yük devretme",
+    "typeFailoverHint": "Planı gerçek bir kurtarmaya dönüştürür.",
+    "typeFailback": "Geri dönüş",
+    "typeFailbackHint": "Kurtarmadan sonra sistemleri birincil ortama geri taşır.",
+    "continue": "Devam",
+    "confirmFailoverTitle": "Yük devretme başlatılsın mı?",
+    "confirmFailbackTitle": "Geri dönüş başlatılsın mı?",
+    "startFailover": "Yük devretmeyi başlat",
+    "startFailback": "Geri dönüşü başlat",
+    "confirmStart_one": "\"{{name}}\" planı {{count}} cihazı kapsıyor.",
+    "confirmStart_other": "\"{{name}}\" planı {{count}} cihazı kapsıyor.",
+    "confirmStartAllDevices": "\"{{name}}\" planı, gruplarındaki tüm cihazları kapsıyor.",
+    "confirmStartEffect": "Her grubun geri yükleme adımı bu canlı cihazlarda çalışır ve sistemleriyle verilerini değiştirebilir. İptal etmek, bir cihazın önceden aldığı işlemleri geri almaz.",
+    "typeNameToConfirm": "Onaylamak için \"{{name}}\" yazın",
+    "archivedCannotExecute": "Arşivlenmiş planlar yürütülemez."
   },
   "dRExecutionView": {
     "executionDetails": "Yürütme ayrıntıları",
@@ -1028,7 +1045,10 @@
     "groupsNotRecorded": "Bu çalıştırmanın grupları ve cihazları kaydedilmemiş. Plan o zamandan beri değişmiş olabileceğinden bugünkü grupları gösterilmiyor.",
     "noGroups": "Bu çalıştırmada kurtarma grubu yoktu.",
     "loadFailed": "Bu çalıştırma yüklenemedi.",
-    "refreshFailed": "Bu çalıştırma yenilenemedi. Gördükleriniz güncel olmayabilir."
+    "refreshFailed": "Bu çalıştırma yenilenemedi. Gördükleriniz güncel olmayabilir.",
+    "cancelRecoveryTitle": "Bu kurtarma iptal edilsin mi?",
+    "cancelRecoveryMessage": "{{name}} cihazının kurtarması başarısız olarak sona erer ve sürdürülemez. Bu cihazı kurtarmak için yeni bir kurtarma başlatılması gerekir.",
+    "keepRecovery": "Kurtarmayı sürdür"
   },
   "dRPlanEditor": {
     "defineRecoveryObjectivesSequenceGroupsAndAssignDevices": "Kurtarma hedeflerini, sıra gruplarını tanımlayın ve cihazları geri yükleme sırasına göre atayın.",

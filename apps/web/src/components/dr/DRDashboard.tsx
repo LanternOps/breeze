@@ -7,17 +7,13 @@ import {
   PlayCircle,
   Plus,
   RefreshCw,
-  ShieldAlert,
   TimerReset,
-  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useHashState } from '@/lib/useHashState';
-import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
-import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '@/lib/runAction';
+import { DRExecuteDialog } from './DRExecuteDialog';
 import DRExecutionView from './DRExecutionView';
 import DRPlanEditor from './DRPlanEditor';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -75,24 +71,6 @@ function statusBadge(status: string) {
   return <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">{status}</span>;
 }
 
-/**
- * #6382: the execute route answers a refusal as a bare machine token
- * (`{ error: 'no_restorable_snapshot' }`). Executing a recovery plan is the
- * highest-stakes button on this page, so every refusal it can raise gets a
- * sentence naming the missing prerequisite instead of the token. Unmapped
- * codes fall through to runAction's own message.
- */
-const EXECUTE_ERROR_KEYS: Record<string, string> = {
-  no_restorable_snapshot: 'dRDashboard.executeErrorNoRestorableSnapshot',
-  no_recovery_source: 'dRDashboard.executeErrorNoRecoverySource',
-  group_has_no_valid_devices: 'dRDashboard.executeErrorGroupHasNoValidDevices',
-  invalid_recovery_source_reference: 'dRDashboard.executeErrorInvalidSourceReference',
-  invalid_step_config: 'dRDashboard.executeErrorInvalidStepConfig',
-  resource_not_found: 'dRDashboard.executeErrorResourceNotFound',
-  backup_write_required: 'dRDashboard.executeErrorBackupWriteRequired',
-  step_type_unavailable: 'dRDashboard.executeErrorStepTypeUnavailable',
-};
-
 function DRDashboardInner() {
   const { t } = useTranslation('backup');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
@@ -103,13 +81,10 @@ function DRDashboardInner() {
   } = useDrDashboardData();
   const plans = planRead.data;
   const executions = executionRead.data;
-  const [error, setError] = useState<string>();
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [executionViewId, setExecutionViewId] = useState<string | null>(null);
   const [executionPlan, setExecutionPlan] = useState<DRPlan | null>(null);
-  const [executionType, setExecutionType] = useState<'rehearsal' | 'failover' | 'failback'>('rehearsal');
-  const [startingExecution, setStartingExecution] = useState(false);
 
   const planNames = useMemo(
     () =>
@@ -170,12 +145,6 @@ function DRDashboardInner() {
           </>
         }
       />
-
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
 
       <div className="flex gap-1 border-b">
         {tabs.map((tab) => (
@@ -263,15 +232,19 @@ function DRDashboardInner() {
                           {t('dRDashboard.edit')} </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setExecutionPlan(plan);
-                            setExecutionType('rehearsal');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90"
+                          onClick={() => setExecutionPlan(plan)}
+                          disabled={plan.status === 'archived'}
+                          aria-describedby={plan.status === 'archived' ? `dr-archived-${plan.id}` : undefined}
+                          className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <PlayCircle className="h-3.5 w-3.5" />
                           {t('dRDashboard.execute')} </button>
                       </div>
+                      {plan.status === 'archived' && (
+                        <p id={`dr-archived-${plan.id}`} className="mt-1 text-right text-xs text-muted-foreground">
+                          {t('dRDashboard.archivedCannotExecute')}
+                        </p>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -400,110 +373,21 @@ function DRDashboardInner() {
         }}
       />
 
-      <Dialog
-        open={!!executionPlan}
-        onClose={() => {
-          if (!startingExecution) setExecutionPlan(null);
-        }}
-        title={t('dRDashboard.executeRecoveryPlan')}
-        maxWidth="md"
-        className="p-6"
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">{t('dRDashboard.launchExecution')}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('dRDashboard.startANewDrRunFor')} <span className="font-medium text-foreground">{executionPlan?.name}</span>.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => !startingExecution && setExecutionPlan(null)}
-            className="rounded-md p-1 hover:bg-muted"
-          >
-            <X className="h-4 w-4 text-muted-foreground" />
-          </button>
-        </div>
-
-        <div className="mt-5 grid gap-3">
-          {(['rehearsal', 'failover', 'failback'] as const).map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setExecutionType(type)}
-              className={cn(
-                'rounded-lg border p-4 text-left transition-colors',
-                executionType === type ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-              )}
-            >
-              <div className="flex items-center gap-2 text-sm font-medium capitalize text-foreground">
-                {type === 'failover' ? <ShieldAlert className="h-4 w-4 text-primary" /> : <PlayCircle className="h-4 w-4 text-primary" />}
-                {type}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {type === 'rehearsal'
-                  ? 'Run a test execution without treating it as a production failover.'
-                  : type === 'failover'
-                    ? 'Promote the plan into an active recovery event.'
-                    : 'Guide systems back to the primary environment after recovery.'}
-              </p>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={() => setExecutionPlan(null)}
-            disabled={startingExecution}
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          >
-            {t('dRDashboard.cancel')} </button>
-          <button
-            type="button"
-            onClick={async () => {
-              if (!executionPlan) return;
-              try {
-                setStartingExecution(true);
-                setError(undefined);
-                const payload = await runAction<{ data?: { id?: string }; id?: string } | null>({
-                  request: () =>
-                    fetchWithAuth(`/dr/plans/${executionPlan.id}/execute`, {
-                      method: 'POST',
-                      body: JSON.stringify({ executionType }),
-                    }),
-                  errorFallback: t('dRDashboard.executeErrorFallback'),
-                  // #6382: name the missing prerequisite rather than echoing the
-                  // server's machine token at the operator.
-                  friendly: (code) => {
-                    const key = EXECUTE_ERROR_KEYS[code];
-                    return key ? t(/* i18n-dynamic */ key) : undefined;
-                  },
-                });
-                const executionId = payload?.data?.id ?? payload?.id ?? null;
-                setExecutionPlan(null);
-                setActiveTab('executions');
-                window.location.hash = 'executions';
-                await fetchExecutions();
-                if (executionId) setExecutionViewId(executionId);
-              } catch (err) {
-                if (err instanceof ActionError && err.status === 401) return;
-                // A non-401 ActionError was already toasted by runAction; the
-                // inline banner repeats it beside the button that failed.
-                setError(
-                  err instanceof Error ? err.message : t('dRDashboard.executeErrorFallback')
-                );
-              } finally {
-                setStartingExecution(false);
-              }
-            }}
-            disabled={startingExecution}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          >
-            {startingExecution ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('dRDashboard.startExecution')} </button>
-        </div>
-      </Dialog>
+      {executionPlan && (
+        <DRExecuteDialog
+          key={executionPlan.id}
+          plan={executionPlan}
+          deviceCount={planSizes[executionPlan.id]?.devices}
+          onClose={() => setExecutionPlan(null)}
+          onStarted={(executionId) => {
+            setExecutionPlan(null);
+            setActiveTab('executions');
+            window.location.hash = 'executions';
+            void fetchExecutions();
+            if (executionId) setExecutionViewId(executionId);
+          }}
+        />
+      )}
     </div>
   );
 }
