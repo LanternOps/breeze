@@ -222,7 +222,7 @@ describe('QuoteWorkspace when the quote cannot be read again', () => {
       data: { ...draft, quote: { ...draft.quote, sendScheduledAt: new Date(Date.now() + 30_000).toISOString() } },
     }));
     expect(await screen.findByTestId('quote-send-undo')).toBeInTheDocument();
-    expect(screen.queryByTestId('quote-send-confirm')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('quote-send-confirm')).toBeNull());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('nothing was sent again') }));
     expect(state.posts).toBe(1);
   });
