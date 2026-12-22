@@ -231,7 +231,10 @@ mssqlRoutes.post(
       );
     }
     if (result.status === 'timeout') {
-      return c.json({ error: 'The device did not answer in time', code: 'command_timeout' }, 504);
+      // Never 502 or 504 for a device that did not answer: the proxy in front
+      // replaces such answers with its own page, and the code is lost
+      // (routes/systemTools/fileBrowserHelpers.ts).
+      return c.json({ error: 'The device did not answer in time', code: 'command_timeout' }, 503);
     }
 
     // Parse discovery result and upsert instances. D20-A/F: parseAgentJsonStdout

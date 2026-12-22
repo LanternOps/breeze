@@ -107,7 +107,7 @@ describe('MssqlDashboard', () => {
       serve({});
       const served = fetchMock.getMockImplementation()!;
       fetchMock.mockImplementation(async (input, init) => (String(input).includes('/backup/mssql/discover/')
-        ? makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 504)
+        ? makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 503)
         : served(input, init)));
       render(<MssqlDashboard />);
       fireEvent.click(await screen.findByRole('button', { name: /Run discovery/i }));
