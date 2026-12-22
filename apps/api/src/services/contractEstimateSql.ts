@@ -16,75 +16,97 @@ import { contractLines, contracts, deviceGroupMemberships, deviceGroups, devices
 import { billableDeviceConds, billableDeviceStateConds } from './contractQuantities';
 import type { ContractActor } from './contractTypes';
 import { isFilterConditionGroup } from './deviceGroupFilterShape';
-import { DEVICE_FILTER_CHUNK_SIZE, buildGroupSQL, withFilterStatementTimeout } from './filterEngine';
+import {
+  DEVICE_FILTER_CHUNK_SIZE, FILTER_QUERY_TIMEOUT_MS, buildGroupSQL, describeChunkFailure, withFilterStatementTimeout,
+} from './filterEngine';
 
 const list = (values: readonly string[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);
 
-/** `null` when the group could not be evaluated: its contracts have no estimate, never a zero count. */
-interface GroupCount { id: string; n: number | null }
+/** The time all rule-based groups of one request may take together. */
+const RULE_GROUPS_BUDGET_MS = 3_000;
+
+/**
+ * The rule-based groups one request has evaluated, and what is left of its time.
+ * Every estimate of the request gets the same one, so no group is evaluated twice.
+ * A group's count is `null` when it could not be evaluated or the time was up:
+ * its contracts have no estimate, never a zero count.
+ */
+export interface RuleGroupCounts { readonly deadline: number; readonly counts: Map<string, number | null> }
+
+export function startRuleGroupCounts(): RuleGroupCounts {
+  return { deadline: Date.now() + RULE_GROUPS_BUDGET_MS, counts: new Map() };
+}
 
 /** A dynamic group without a rule holds its pinned devices only, like a static group holds its rows. */
 const hasRule = and(eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions),
   sql`${deviceGroups.filterConditions} <> 'null'::jsonb`)!;
 
 /**
- * Billable devices of every rule-based group a selected contract bills. The rule
- * is evaluated live, as billing does. Its SQL exists only once the rule is
- * compiled, hence a read of its own: DEVICE_FILTER_CHUNK_SIZE groups to a
- * statement, and one by one only when such a statement fails, so that one broken
- * rule does not take the estimate from the other groups' contracts.
+ * Adds the billable devices of every rule-based group a selected contract bills
+ * to `known`. The rule is evaluated live, as billing does. Its SQL exists only
+ * once the rule is compiled, hence a read of its own: DEVICE_FILTER_CHUNK_SIZE
+ * groups to a statement. The groups of a statement that failed are taken one by
+ * one after all others, so that one broken or slow rule does not take the
+ * estimate from the other groups' contracts while there is time.
  */
-async function countRuleGroups(which: SQL): Promise<GroupCount[]> {
+async function countRuleGroups(which: SQL, known: RuleGroupCounts): Promise<void> {
   const groups = await db.select({
     id: deviceGroups.id, orgId: deviceGroups.orgId, siteId: deviceGroups.siteId, rule: deviceGroups.filterConditions,
   }).from(deviceGroups).where(and(hasRule, sql`${deviceGroups.id} IN (
     SELECT cl.device_group_id FROM ${contractLines} cl
     JOIN ${contracts} ON ${contracts.id} = cl.contract_id
-    WHERE cl.line_type = 'per_device_group' AND ${which})`));
-  const out: GroupCount[] = [];
+    WHERE cl.line_type = 'per_device_group' AND ${which})`)).orderBy(deviceGroups.id);
   const branches: Array<{ id: string; query: SQL }> = [];
   for (const g of groups) {
+    if (known.counts.has(g.id)) continue;
+    known.counts.set(g.id, null);
+    if (g.orgId === null || !isFilterConditionGroup(g.rule)) continue;
+    let rule: SQL;
     try {
-      if (g.orgId === null || !isFilterConditionGroup(g.rule)) throw new Error('invalid rule');
-      const pinned = sql`EXISTS (SELECT 1 FROM ${deviceGroupMemberships} m
-        WHERE m.group_id = ${g.id} AND m.org_id = ${g.orgId} AND m.device_id = ${devices.id} AND m.is_pinned)`;
-      const members = and(
-        ...billableDeviceConds(g.orgId),
-        g.siteId ? eq(devices.siteId, g.siteId) : undefined,
-        or(buildGroupSQL(g.rule), pinned),
-      );
-      branches.push({ id: g.id, query: sql`SELECT ${g.id}::text AS id, count(*)::int AS n FROM ${devices} WHERE ${members}` });
+      rule = buildGroupSQL(g.rule);
     } catch {
-      out.push({ id: g.id, n: null });
+      continue; // A rule that does not compile, e.g. an unknown field.
     }
+    const pinned = sql`EXISTS (SELECT 1 FROM ${deviceGroupMemberships} m
+      WHERE m.group_id = ${g.id} AND m.org_id = ${g.orgId} AND m.device_id = ${devices.id} AND m.is_pinned)`;
+    const members = and(...billableDeviceConds(g.orgId), g.siteId ? eq(devices.siteId, g.siteId) : undefined, or(rule, pinned));
+    branches.push({ id: g.id, query: sql`SELECT ${g.id}::text AS id, count(*)::int AS n FROM ${devices} WHERE ${members}` });
   }
-  const run = (chunk: typeof branches) => withFilterStatementTimeout(async (tx) =>
-    [...await tx.execute<{ id: string; n: number }>(sql.join(chunk.map((b) => b.query), sql` UNION ALL `))]
-      .map((r) => ({ id: r.id, n: Number(r.n) })));
+
+  let leftOver = 0;
+  /** Whether the statement ran; the reason is logged without its text and values, which hold the rules. */
+  const count = async (chunk: typeof branches, onFailure: string): Promise<boolean> => {
+    const timeoutMs = Math.min(FILTER_QUERY_TIMEOUT_MS, Math.floor(known.deadline - Date.now()));
+    if (timeoutMs < 1) { leftOver += chunk.length; return true; }
+    try {
+      const rows = await withFilterStatementTimeout(async (tx) =>
+        [...await tx.execute<{ id: string; n: number }>(sql.join(chunk.map((b) => b.query), sql` UNION ALL `))], { timeoutMs });
+      for (const r of rows) known.counts.set(r.id, Number(r.n));
+      return true;
+    } catch (err) {
+      console.warn(`[contractEstimateSql] ${onFailure} (${describeChunkFailure(err)})`);
+      return false;
+    }
+  };
+  const failedAlone = (b: { id: string }) => `device group ${b.id} could not be evaluated; its contracts have no estimate`;
+  const alone: typeof branches = [];
   for (let i = 0; i < branches.length; i += DEVICE_FILTER_CHUNK_SIZE) {
     const chunk = branches.slice(i, i + DEVICE_FILTER_CHUNK_SIZE);
-    try {
-      out.push(...await run(chunk));
-    } catch (err) {
-      console.warn(`[contractEstimateSql] ${chunk.length} device group rules failed as one statement; evaluating each on its own`, err);
-      for (const branch of chunk) {
-        try {
-          out.push(...await run([branch]));
-        } catch (cause) {
-          console.warn(`[contractEstimateSql] device group ${branch.id} could not be evaluated; its contracts have no estimate`, cause);
-          out.push({ id: branch.id, n: null });
-        }
-      }
-    }
+    if (chunk.length === 1) await count(chunk, failedAlone(chunk[0]!));
+    else if (!await count(chunk, `${chunk.length} device group rules failed as one statement; evaluating each on its own`)) alone.push(...chunk);
   }
-  return out;
+  for (const branch of alone) await count([branch], failedAlone(branch));
+  if (leftOver > 0) {
+    console.warn(`[contractEstimateSql] no time left for ${leftOver} of ${branches.length} device group rules; their contracts have no estimate`);
+  }
 }
 
 /** One row per contract that `which` (a condition on `contracts`) selects: `id`, `value` (numeric or NULL). */
-async function contractEstimateSql(which: SQL, actor: ContractActor): Promise<SQL> {
+async function contractEstimateSql(which: SQL, actor: ContractActor, known: RuleGroupCounts): Promise<SQL> {
   // A site-limited actor never reaches a group line (it has no site), so a
   // contract with one has no estimate for them and no rule has to run.
-  const ruleGroups = actor.allowedSiteIds ? [] : await countRuleGroups(which);
+  if (!actor.allowedSiteIds) await countRuleGroups(which, known);
+  const ruleGroups = [...known.counts].map(([id, n]) => ({ id, n }));
   const hidden = !actor.allowedSiteIds ? sql`false`
     : actor.allowedSiteIds.length === 0 ? sql`true`
       : sql`(cl.site_id IS NULL OR cl.site_id NOT IN (${list(actor.allowedSiteIds)}))`;
@@ -162,6 +184,8 @@ async function contractEstimateSql(which: SQL, actor: ContractActor): Promise<SQ
 }
 
 /** Arguments of a left join that adds `contract_estimate.value` to a read of `contracts`. */
-export async function contractEstimateJoin(which: SQL, actor: ContractActor): Promise<[SQL, SQL]> {
-  return [sql`(${await contractEstimateSql(which, actor)}) AS contract_estimate`, sql`contract_estimate.id = ${contracts.id}`];
+export async function contractEstimateJoin(
+  which: SQL, actor: ContractActor, known: RuleGroupCounts = startRuleGroupCounts(),
+): Promise<[SQL, SQL]> {
+  return [sql`(${await contractEstimateSql(which, actor, known)}) AS contract_estimate`, sql`contract_estimate.id = ${contracts.id}`];
 }

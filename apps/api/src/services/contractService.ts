@@ -11,7 +11,7 @@ import { ContractServiceError, actorCan, requireOrgAccess, type ContractActor, t
 import {
   contractAccessConditions, contractListConditions, contractListSort, type ContractListFilter, type ContractListSort,
 } from './contractListQuery';
-import { contractEstimateJoin } from './contractEstimateSql';
+import { contractEstimateJoin, startRuleGroupCounts, type RuleGroupCounts } from './contractEstimateSql';
 import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
 import type { ContractLineInput, HourBlockEstimate, InvoiceLineDeviceCountedAs, UpdateContractInput } from '@breeze/shared';
 import {
@@ -622,23 +622,28 @@ export async function listContracts(
   // The estimate is computed on read, so sorting by it joins the SQL twin of
   // withEstimatedPeriodValues; every other order reads the table alone.
   const byEstimate = query.sort === 'estimate';
+  // One evaluation of the device groups for the cursor, the order and the rows. The
+  // whole list comes first, so the cursor row has the value it is sorted by.
+  const ruleGroups = byEstimate ? startRuleGroupCounts() : undefined;
+  const estimates = byEstimate
+    ? await contractEstimateJoin(and(...contractListConditions(query, actor)) ?? sql`true`, actor, ruleGroups) : undefined;
   // Deterministic keyset: (sort value,) createdAt, id. The cursor is the last
   // row's id; its position is read back, and only when this caller may see it.
   if (query.cursor) {
     const cursorRow = and(...contractAccessConditions(query, actor), eq(contracts.id, query.cursor))!;
     const position = db.select(cursorSelection(contracts, sort)).from(contracts).$dynamic();
-    const [at] = await (byEstimate ? position.leftJoin(...await contractEstimateJoin(cursorRow, actor)) : position)
+    const [at] = await (byEstimate ? position.leftJoin(...await contractEstimateJoin(cursorRow, actor, ruleGroups)) : position)
       .where(cursorRow).limit(1);
     if (at) conds.push(afterCursor(contracts, sort, query.cursor, at));
   }
   const where = conds.length ? and(...conds) : undefined;
   const limit = Math.min(query.limit ?? 50, 100);
-  const rows = byEstimate
+  const rows = estimates
     ? (await db.select({ contract: contracts }).from(contracts)
-      .leftJoin(...await contractEstimateJoin(and(...contractListConditions(query, actor)) ?? sql`true`, actor))
+      .leftJoin(...estimates)
       .where(where).orderBy(...listOrderBy(contracts, sort)).limit(limit)).map((r) => r.contract)
     : await db.select().from(contracts).where(where).orderBy(...listOrderBy(contracts, sort)).limit(limit);
-  return withSourceQuotes(await withEstimatedPeriodValues(rows, actor), actor);
+  return withSourceQuotes(await withEstimatedPeriodValues(rows, actor, ruleGroups?.counts), actor);
 }
 
 /**
@@ -685,7 +690,12 @@ async function withSourceQuotes<T extends ContractRow>(
  * can reach is OMITTED, and one with an unreachable line has its estimate
  * withheld (null) and is flagged.
  */
-async function withEstimatedPeriodValues(rows: ContractRow[], actor: ContractActor): Promise<ContractListRow[]> {
+async function withEstimatedPeriodValues(
+  rows: ContractRow[],
+  actor: ContractActor,
+  /** Rule-based groups this request has counted already (null = not evaluated): not evaluated again. */
+  counted: RuleGroupCounts['counts'] = new Map(),
+): Promise<ContractListRow[]> {
   if (rows.length === 0) return [];
 
   // Enrich each row with estimatedPeriodValue (live counts for per_device/per_seat
@@ -715,9 +725,16 @@ async function withEstimatedPeriodValues(rows: ContractRow[], actor: ContractAct
     try {
       const lines = byContract.get(c.id) ?? [];
       const groupIds = groupIdsOf(lines);
-      if (groupIds.length > 0) await orgSnapshot(c.orgId, dc, groupIds);
+      const toEvaluate = groupIds.filter((id) => !counted.has(id));
+      if (groupIds.some((id) => counted.get(id) === null)) {
+        throw new ContractServiceError('Device group could not be evaluated', 500, 'GROUP_EVALUATION_FAILED');
+      }
+      if (toEvaluate.length > 0) await orgSnapshot(c.orgId, dc, toEvaluate);
       for (const l of lines) {
-        const r = await resolveLineQty(c.orgId, l, dc, sc);
+        const known = l.lineType === 'per_device_group' && l.deviceGroupId ? counted.get(l.deviceGroupId) : undefined;
+        const r: Awaited<ReturnType<typeof resolveLineQty>> = typeof known === 'number'
+          ? { ...applyAllowance(known, l, 'included_units'), live: true }
+          : await resolveLineQty(c.orgId, l, dc, sc);
         if (r.unresolved) unresolved = true;
         cents += lineCents(r, l.unitPrice, l, c.currencyCode);
       }
