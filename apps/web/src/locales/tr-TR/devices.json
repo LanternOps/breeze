@@ -1848,7 +1848,6 @@
     "osDiskUsageUnavailable": "Aracı henüz sistem diskini belirlemedi.",
     "agentOnlyBulkAction": "Yalnızca ajanlı cihazlar için geçerlidir",
     "eligibleOfSelected": "{{count}} / {{total}}",
-    "notApplicable": "Geçerli değil",
     "tableColumns": {
       "class": "Sınıf",
       "type": "Tür",

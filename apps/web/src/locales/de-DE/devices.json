@@ -1848,7 +1848,6 @@
     "osDiskUsageUnavailable": "Der Agent hat das Systemlaufwerk noch nicht erkannt.",
     "agentOnlyBulkAction": "Gilt nur für Agent-Geräte",
     "eligibleOfSelected": "{{count}} von {{total}}",
-    "notApplicable": "Nicht zutreffend",
     "tableColumns": {
       "class": "Klasse",
       "type": "Typ",

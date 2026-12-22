@@ -3155,17 +3155,11 @@
       "pageSize": "Linhas por página"
     },
     "states": {
-      "loading": "Carregando…",
       "emptyTitle": "Ainda não há nada aqui",
-      "noMatchTitle": "Nenhum resultado corresponde",
-      "noMatchDescription": "Tente outro filtro ou outra busca.",
       "clearFilters": "Limpar filtros",
       "errorTitle": "Não foi possível carregar a lista",
-      "retry": "Tentar novamente",
       "timeoutTitle": "A lista demorou demais para carregar",
-      "timeoutDescription": "Restrinja o filtro ou tente novamente.",
-      "orgRequiredTitle": "Escolha uma organização",
-      "orgRequiredDescription": "Esta lista mostra uma organização por vez. Escolha uma no seletor de organização, no topo da página."
+      "timeoutDescription": "Restrinja o filtro ou tente novamente."
     },
     "sort": {
       "label": "Ordenar por",

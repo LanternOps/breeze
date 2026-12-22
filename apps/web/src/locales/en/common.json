@@ -3155,17 +3155,11 @@
       "pageSize": "Rows per page"
     },
     "states": {
-      "loading": "Loading…",
       "emptyTitle": "Nothing here yet",
-      "noMatchTitle": "No results match",
-      "noMatchDescription": "Try a different filter or search.",
       "clearFilters": "Clear filters",
       "errorTitle": "The list could not be loaded",
-      "retry": "Retry",
       "timeoutTitle": "The list took too long to load",
-      "timeoutDescription": "Narrow the filter or retry.",
-      "orgRequiredTitle": "Choose an organization",
-      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+      "timeoutDescription": "Narrow the filter or retry."
     },
     "sort": {
       "label": "Sort by",

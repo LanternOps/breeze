@@ -8,5 +8,6 @@ export { LoadingState, type LoadingStateProps } from './LoadingState';
 export { MissingValue, type MissingValueProps, type MissingValueReason } from './MissingValue';
 export { NoMatchState, type NoMatchStateProps } from './NoMatchState';
 export { NotFoundState, type NotFoundStateProps } from './NotFoundState';
-export { loadErrorFromStatus, loadErrorFromThrown, type LoadError, type LoadErrorKind } from './loadError';
+export { loadErrorFromStatus, loadErrorFromThrown, type LoadError, type LoadFailureKind } from './loadError';
+export { StateRegion, type StateRegionProps } from './StateRegion';
 export { useDelayedFlag } from './useDelayedFlag';

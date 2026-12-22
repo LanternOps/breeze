@@ -1,5 +1,6 @@
-import type { JSX, ReactNode } from 'react';
+import { useState, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useStateRegion } from './StateRegion';
 import { useDelayedFlag } from './useDelayedFlag';
 
 const BONE = 'animate-pulse rounded bg-muted';
@@ -20,7 +21,7 @@ export function ListSkeleton({
 }): JSX.Element {
   const { t } = useTranslation('common');
   return (
-    <div role="status" aria-label={label ?? t('stateParts.loading')} className="space-y-3 p-3" data-testid={testId}>
+    <div role="status" aria-label={label ?? t('stateParts.loading')} className="space-y-3 p-3" data-state-loading="" data-testid={testId}>
       {times(rows, (r) => (
         <div
           key={r}
@@ -48,14 +49,19 @@ export interface LoadingStateProps {
   testId: string;
 }
 
-/** The first load of a region. Draws nothing for the first 300 ms, so a fast answer never flashes a skeleton. */
+/**
+ * The first load of a region. Draws nothing for the first 300 ms, so a fast
+ * answer never flashes a skeleton; after a Retry in a `StateRegion` it is drawn at once.
+ */
 export function LoadingState({ layout, columns = 4, rows, label, testId }: LoadingStateProps): JSX.Element | null {
   const { t } = useTranslation('common');
+  const region = useStateRegion();
+  const [retrying] = useState(() => region?.isRetrying() ?? false);
   const due = useDelayedFlag(true);
-  if (!due) return null;
+  if (!due && !retrying) return null;
   if (layout === 'rows') return <ListSkeleton columnCount={columns} rows={rows} label={label} testId={testId} />;
   return (
-    <div role="status" aria-label={label ?? t('stateParts.loading')} data-testid={testId}>
+    <div role="status" aria-label={label ?? t('stateParts.loading')} data-state-loading="" data-testid={testId}>
       {SHAPES[layout](testId, rows)}
     </div>
   );

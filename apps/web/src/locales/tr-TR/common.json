@@ -3155,17 +3155,11 @@
       "pageSize": "Sayfa başına satır"
     },
     "states": {
-      "loading": "Yükleniyor…",
       "emptyTitle": "Henüz burada bir şey yok",
-      "noMatchTitle": "Eşleşen sonuç yok",
-      "noMatchDescription": "Başka bir filtre veya arama deneyin.",
       "clearFilters": "Filtreleri temizle",
       "errorTitle": "Liste yüklenemedi",
-      "retry": "Yeniden dene",
       "timeoutTitle": "Listenin yüklenmesi çok uzun sürdü",
-      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin.",
-      "orgRequiredTitle": "Bir kuruluş seçin",
-      "orgRequiredDescription": "Bu liste aynı anda tek bir kuruluşu gösterir. Sayfanın üstündeki kuruluş seçiciyle birini seçin."
+      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin."
     },
     "sort": {
       "label": "Sıralama ölçütü",

@@ -211,6 +211,8 @@ draft, and see only one editor for the same thing?
 loading, empty, error with a retry, no permission, and organization required.
 Empty uses `shared/EmptyState.tsx` and says what to do next.
 The parts for the other states are in `shared/states/`.
+Draw a read's states and its content inside one `StateRegion`, so that Retry shows
+the loading state at once and keyboard focus stays there.
 *Test:* with no data, with the API failing, and with a read-only role, what does
 the page show?
 

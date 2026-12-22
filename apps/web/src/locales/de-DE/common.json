@@ -3155,17 +3155,11 @@
       "pageSize": "Zeilen pro Seite"
     },
     "states": {
-      "loading": "Wird geladen…",
       "emptyTitle": "Noch nichts vorhanden",
-      "noMatchTitle": "Keine passenden Ergebnisse",
-      "noMatchDescription": "Versuchen Sie es mit einem anderen Filter oder einer anderen Suche.",
       "clearFilters": "Filter zurücksetzen",
       "errorTitle": "Die Liste konnte nicht geladen werden",
-      "retry": "Erneut versuchen",
       "timeoutTitle": "Das Laden der Liste dauert zu lange",
-      "timeoutDescription": "Engen Sie den Filter ein oder versuchen Sie es erneut.",
-      "orgRequiredTitle": "Organisation auswählen",
-      "orgRequiredDescription": "Diese Liste zeigt jeweils eine Organisation. Wählen Sie eine über die Organisationsauswahl oben auf der Seite aus."
+      "timeoutDescription": "Engen Sie den Filter ein oder versuchen Sie es erneut."
     },
     "sort": {
       "label": "Sortieren nach",

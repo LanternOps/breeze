@@ -1,9 +1,9 @@
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EmptyState } from '../EmptyState';
+import { EmptyState, type EmptyStateProps } from '../EmptyState';
 import { STATE_BUTTON } from './stateButton';
 
-export interface NoMatchStateProps {
+export interface NoMatchStateProps extends Pick<EmptyStateProps, 'size' | 'variant'> {
   onClearFilters?(): void;
   /** What the list holds, in the plural and already translated ("scripts"). */
   object?: string;
@@ -16,6 +16,8 @@ export interface NoMatchStateProps {
 export function NoMatchState({
   onClearFilters,
   object,
+  size,
+  variant,
   testId = 'no-match-state',
   clearTestId = `${testId}-clear-filters`,
 }: NoMatchStateProps): JSX.Element {
@@ -24,6 +26,8 @@ export function NoMatchState({
     <EmptyState
       title={object ? t('stateParts.noMatch.titleFor', { object }) : t('stateParts.noMatch.title')}
       description={t('stateParts.noMatch.description')}
+      size={size}
+      variant={variant}
       testId={testId}
       action={
         onClearFilters ? (

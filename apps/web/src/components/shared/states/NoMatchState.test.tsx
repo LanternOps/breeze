@@ -23,4 +23,10 @@ describe('NoMatchState', () => {
     render(<NoMatchState object="scripts" />);
     expect(screen.getByRole('heading')).toHaveTextContent('No scripts match');
   });
+
+  it('takes the size and frame of the empty state, for a tab or a card', () => {
+    render(<NoMatchState size="sm" variant="plain" testId="n" />);
+    expect(screen.getByTestId('n')).toHaveClass('py-6');
+    expect(screen.getByTestId('n')).not.toHaveClass('border-dashed');
+  });
 });

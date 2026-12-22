@@ -1,9 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { AuthSessionExpiredError, useAuthStore } from '../../../stores/auth';
+import { HttpError } from '../../../lib/httpError';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
@@ -1287,5 +1289,87 @@ describe('ObjectList: arranged rows (#14460)', () => {
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     expect(screen.getByTestId('fruit-list-table-row-f0')).toHaveTextContent('LEAD');
     expect(screen.getByTestId('fruit-list-table-after-f0')).toHaveTextContent('LINE');
+  });
+});
+
+describe('ObjectList and the shared load error', () => {
+  const reject = async (error: unknown) => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject(error);
+      await Promise.resolve();
+    });
+  };
+
+  it("shows the server's message and no Retry for a refused request", async () => {
+    await reject(loadErrorFromStatus(400, { error: 'Unknown filter field' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+
+  it("offers no Retry for a 404, and Retry with the message for a 500", async () => {
+    await reject(loadErrorFromStatus(404, { error: 'No such group' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('No such group');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+    cleanup();
+    await reject(loadErrorFromStatus(500, { error: 'The queue is busy' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('The queue is busy');
+    expect(screen.getByTestId('fruit-list-state-retry')).toBeInTheDocument();
+  });
+
+  it('draws a 403 and a timeout as their own states', async () => {
+    await reject(loadErrorFromStatus(403));
+    expect(screen.getByTestId('fruit-list-state-forbidden')).toBeInTheDocument();
+    cleanup();
+    await reject(loadErrorFromStatus(503, { error: 'Took too long', code: 'DB_STATEMENT_TIMEOUT' }));
+    expect(screen.getByTestId('fruit-list-state-timeout')).toHaveTextContent('Took too long');
+  });
+
+  it('classifies a thrown response error a source did not map', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await reject(new HttpError(403, 'Forbidden'));
+    const denied = screen.getByTestId('fruit-list-state-forbidden');
+    expect(denied).toBeInTheDocument();
+    expect(denied).not.toHaveTextContent('403');
+  });
+
+  it('shows no error when the session has ended', async () => {
+    await reject(new AuthSessionExpiredError());
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+    await reject(loadErrorFromThrown(new AuthSessionExpiredError()));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('takes the same error from a static source', () => {
+    const onRetry = vi.fn();
+    renderList({
+      source: { kind: 'static', rows: [], error: loadErrorFromStatus(400, { error: 'Unknown filter field' }), onRetry },
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+});
+
+describe('ObjectList after Retry', () => {
+  it('shows the loading state at once and keeps focus in the list', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject({ kind: 'network', message: 'down' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    const retry = screen.getByTestId('fruit-list-state-retry');
+    retry.focus();
+    await act(async () => void fireEvent.click(retry));
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    const region = screen.getByRole('group', { name: 'Fruit' });
+    expect(region).toHaveFocus();
+    await settle(calls[1]!, { rows: fruits(2), total: 2 });
+    expect(within(region).getByRole('table')).toBeInTheDocument();
+    expect(region).toHaveFocus();
   });
 });

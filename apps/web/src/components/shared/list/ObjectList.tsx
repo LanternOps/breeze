@@ -12,6 +12,7 @@ import { ListCards } from './ListCards';
 import { ListPager } from './ListPager';
 import { ListStates, useDelayedFlag, type ListStateOverrides, type ListViewState } from './ListStates';
 import { ListTable, resolveColumns } from './ListTable';
+import { StateRegion } from '../states/StateRegion';
 import { RowActions, rowSurfaceActions, visibleRowActions } from './RowActions';
 import type { ListSort } from './parts';
 import type {
@@ -593,50 +594,52 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         />
       )}
 
-      {view ? (
-        <ListStates
-          state={view}
-          columnCount={shown.length + 1}
-          overrides={states}
-          onRetry={data.retry}
-          onClearFilters={userFiltered ? clearFilters : undefined}
-          testId={`${testId}-state`}
-        />
-      ) : renderBody ? (
-        renderBody(drawnRows)
-      ) : (
-        <ListTable
-          label={label}
-          columns={shown}
-          rows={drawnRows}
-          getRowId={getRowId}
-          sort={sort}
-          onSort={setSort}
-          total={data.total}
-          offset={(hash.page - 1) * pageSize}
-          selection={drawnSelection}
-          renderRowActions={renderRowActions}
-          busy={dimmed}
-          rowLayout={rowLayout}
-          tbodyRef={roving.tbodyRef}
-          onBodyKeyDown={roving.onBodyKeyDown}
-          onBodyFocus={roving.onBodyFocus}
-          cards={
-            <ListCards
-              columns={shown}
-              rows={drawnRows}
-              getRowId={getRowId}
-              sort={sort}
-              onSortChange={setCardSort}
-              selection={drawnSelection}
-              renderRowActions={renderRowActions}
-              rowLayout={rowLayout}
-              testId={`${testId}-cards`}
-            />
-          }
-          testId={`${testId}-table`}
-        />
-      )}
+      <StateRegion label={label}>
+        {view ? (
+          <ListStates
+            state={view}
+            columnCount={shown.length + 1}
+            overrides={states}
+            onRetry={data.retry}
+            onClearFilters={userFiltered ? clearFilters : undefined}
+            testId={`${testId}-state`}
+          />
+        ) : renderBody ? (
+          renderBody(drawnRows)
+        ) : (
+          <ListTable
+            label={label}
+            columns={shown}
+            rows={drawnRows}
+            getRowId={getRowId}
+            sort={sort}
+            onSort={setSort}
+            total={data.total}
+            offset={(hash.page - 1) * pageSize}
+            selection={drawnSelection}
+            renderRowActions={renderRowActions}
+            busy={dimmed}
+            rowLayout={rowLayout}
+            tbodyRef={roving.tbodyRef}
+            onBodyKeyDown={roving.onBodyKeyDown}
+            onBodyFocus={roving.onBodyFocus}
+            cards={
+              <ListCards
+                columns={shown}
+                rows={drawnRows}
+                getRowId={getRowId}
+                sort={sort}
+                onSortChange={setCardSort}
+                selection={drawnSelection}
+                renderRowActions={renderRowActions}
+                rowLayout={rowLayout}
+                testId={`${testId}-cards`}
+              />
+            }
+            testId={`${testId}-table`}
+          />
+        )}
+      </StateRegion>
 
       {data.loaded && !view && (
         <ListPager

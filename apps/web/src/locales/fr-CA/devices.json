@@ -1848,7 +1848,6 @@
     "osDiskUsageUnavailable": "L’agent n’a pas encore identifié le disque système.",
     "agentOnlyBulkAction": "S’applique uniquement aux appareils avec agent",
     "eligibleOfSelected": "{{count}} sur {{total}}",
-    "notApplicable": "Sans objet",
     "tableColumns": {
       "class": "Classe",
       "type": "Type",

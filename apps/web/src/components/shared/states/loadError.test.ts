@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpError } from '@/lib/httpError';
+import { ActionError } from '@/lib/runAction';
+import { AuthRefreshUnavailableError, AuthSessionExpiredError, AuthThrottledError } from '@/stores/auth';
 import { loadErrorFromStatus, loadErrorFromThrown } from './loadError';
 
 describe('loadErrorFromStatus', () => {
@@ -21,6 +24,16 @@ describe('loadErrorFromStatus', () => {
       message: 'The list took too long',
       retryable: true,
     });
+  });
+
+  it("reads the API's general statement timeout, sent as a 503, as a timeout", () => {
+    expect(
+      loadErrorFromStatus(503, { error: 'The request took too long to complete', code: 'DB_STATEMENT_TIMEOUT' }),
+    ).toEqual({ kind: 'timeout', message: 'The request took too long to complete', retryable: true });
+  });
+
+  it('reads a 503 with any other code as an outage', () => {
+    expect(loadErrorFromStatus(503, { code: 'SERVER_BUSY' })).toEqual({ kind: 'error', retryable: true });
   });
 
   it.each([400, 409, 422])('marks a %i as not retryable', (status) => {
@@ -57,6 +70,54 @@ describe('loadErrorFromThrown', () => {
 
   it('gives nothing for an aborted request', () => {
     expect(loadErrorFromThrown(new DOMException('Aborted', 'AbortError'))).toBeNull();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, { kind: 'forbidden', retryable: false }],
+    [404, { kind: 'notFound', retryable: false }],
+    [400, { kind: 'error', retryable: false }],
+    [500, { kind: 'error', retryable: true }],
+    [504, { kind: 'timeout', retryable: true }],
+  ])('classifies a thrown HttpError %i like the response', (status, expected) => {
+    expect(loadErrorFromThrown(new HttpError(status, 'Status text'))).toEqual(expected);
+  });
+
+  it('gives nothing for a thrown 401 or an expired session', () => {
+    expect(loadErrorFromThrown(new HttpError(401, 'Unauthorized'))).toBeNull();
+    expect(loadErrorFromThrown(new AuthSessionExpiredError())).toBeNull();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps Retry for a session that could not be renewed just now', () => {
+    expect(loadErrorFromThrown(new AuthRefreshUnavailableError())).toEqual({ kind: 'error', retryable: true });
+    expect(loadErrorFromThrown(new AuthThrottledError(0))).toEqual({ kind: 'error', retryable: true });
+  });
+
+  it("reads the server's message and code from an error that carries the body", () => {
+    const body = { error: 'Unknown filter field', code: 'INVALID' };
+    expect(loadErrorFromThrown(new ActionError('Unknown filter field', 400, 'INVALID', body))).toEqual({
+      kind: 'error',
+      message: 'Unknown filter field',
+      retryable: false,
+    });
+    expect(loadErrorFromThrown(new ActionError('Too long', 503, 'DB_STATEMENT_TIMEOUT'))?.kind).toBe('timeout');
+  });
+
+  it('reads a status that is no failed response as a failure of the read', () => {
+    expect(loadErrorFromThrown(new ActionError('Offline', 0))).toEqual({ kind: 'error', retryable: true });
+    expect(loadErrorFromThrown(Object.assign(new Error('Not a page'), { status: 200 }))).toEqual({
+      kind: 'error',
+      retryable: true,
+    });
+  });
+
+  it('passes its own result through unchanged, the null included', () => {
+    for (const status of [400, 403, 404, 500, 504]) {
+      const own = loadErrorFromStatus(status, { error: 'From the server' });
+      expect(loadErrorFromThrown(own)).toBe(own);
+    }
+    expect(loadErrorFromThrown(null)).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
   });
 });

@@ -98,6 +98,11 @@ function cell(id: string, r: DeviceSummary, opts: Partial<DeviceColumnOptions> =
 
 const cellText = () => screen.getByTestId('cell').textContent ?? '';
 const isPlaceholder = () => within(screen.getByTestId('cell')).getByText('Not applicable');
+const isNotReported = () => {
+  within(screen.getByTestId('cell')).getByText('Not reported');
+  expect(cellText()).toBe('—Not reported');
+};
+const isNone = () => expect(cellText()).toBe('None');
 
 const field = (over: Partial<CustomFieldDefinition>): CustomFieldDefinition => ({
   id: 'f1',
@@ -233,7 +238,7 @@ describe('organization and site', () => {
     expect(screen.getByTestId('site-record-link')).toHaveTextContent('HQ');
     cleanup();
     cell('site', row({ siteId: null, siteName: null }));
-    isPlaceholder();
+    isNotReported();
   });
 });
 
@@ -272,11 +277,11 @@ describe('metrics', () => {
   it('an online device with no sample shows a dash, not 0%, and an empty CSV cell (#14306)', () => {
     cell('cpu', row({ status: 'online', cpuPercent: null }));
     expect(screen.queryByText('0%')).toBeNull();
-    expect(cellText()).toContain('—');
+    isNotReported();
     cleanup();
     cell('ram', row({ status: 'online', ramPercent: null }));
     expect(screen.queryByText('0%')).toBeNull();
-    expect(cellText()).toContain('—');
+    isNotReported();
     expect(col('cpu').exportValue?.(row({ status: 'online', cpuPercent: null }))).toBeNull();
     expect(col('ram').exportValue?.(row({ status: 'online', ramPercent: null }))).toBeNull();
     expect(col('cpu').exportValue?.(row({ status: 'offline', cpuPercent: 12 }))).toBeNull();
@@ -290,7 +295,7 @@ describe('metrics', () => {
 
   it('shows a dash instead of a bar for an offline device and the placeholder for a network row', () => {
     cell('cpu', row({ status: 'offline' }));
-    expect(cellText()).toContain('—');
+    isNotReported();
     cleanup();
     cell('cpu', row({ class: 'network' }));
     isPlaceholder();
@@ -308,7 +313,7 @@ describe('metrics', () => {
     expect(cellText()).toBe('512 GB');
     cleanup();
     cell('ramTotal', row());
-    isPlaceholder();
+    isNotReported();
     expect(col('ramTotal').exportValue?.(row({ ramTotalMb: 16384 }))).toBe(16384);
   });
 
@@ -344,7 +349,7 @@ describe('platform columns', () => {
     expect(cellText()).toBe('No');
     cleanup();
     cell('isHeadless', row());
-    isPlaceholder();
+    isNotReported();
   });
 
   it('shows the role for agent rows and a placeholder for network rows', () => {
@@ -368,7 +373,7 @@ describe('platform columns', () => {
     expect(cellText()).toContain('Reboot pending');
     cleanup();
     cell('pendingReboot', row());
-    isPlaceholder();
+    isNotReported();
   });
 
   it('shows a battery percent, and the placeholder for no battery', () => {
@@ -379,7 +384,7 @@ describe('platform columns', () => {
     isPlaceholder();
     cleanup();
     cell('power', row());
-    isPlaceholder();
+    isNotReported();
   });
 
   it('shows cpu model, desktop access mode and tags with the +N overflow', () => {
@@ -395,7 +400,7 @@ describe('platform columns', () => {
     expect(screen.queryByText('e')).toBeNull();
     cleanup();
     cell('tags', row());
-    isPlaceholder();
+    isNone();
   });
 });
 
@@ -409,7 +414,7 @@ describe('time columns', () => {
     expect(cellText()).toMatch(/2020|20/);
     cleanup();
     cell('lastSeen', row());
-    isPlaceholder();
+    isNotReported();
     expect(col('lastSeen').exportValue?.(row({ lastSeenAt: recent }))).toBe(recent);
     expect(col('lastSeen').exportValue?.(row())).toBeNull();
   });
@@ -419,7 +424,7 @@ describe('time columns', () => {
     expect(cellText()).toBe('1d 1h 0m');
     cleanup();
     cell('uptime', row({ uptimeSeconds: 90_000, status: 'offline' }));
-    isPlaceholder();
+    isNotReported();
   });
 
   it('shows the enrolled date and exports the ISO timestamp', () => {
@@ -453,9 +458,15 @@ describe('versions and network', () => {
     expect(cellText()).toContain('—');
   });
 
-  it('shows N/A for an agent row with no watchdog or Assist version reported, placeholder for network rows', () => {
+  it('shows Not reported for an agent row with no watchdog or Assist version reported, placeholder for network rows', () => {
     cell('watchdogVersion', row());
-    expect(cellText()).toBe('N/A');
+    isNotReported();
+    cleanup();
+    cell('helperVersion', row());
+    isNotReported();
+    cleanup();
+    cell('agentVersion', row());
+    isNotReported();
     cleanup();
     cell('helperVersion', row({ helperVersion: ' 1.2.3 ' }));
     expect(screen.getByTestId(`device-${ID}-helper-version`)).toHaveTextContent('1.2.3');
@@ -471,7 +482,7 @@ describe('versions and network', () => {
     expect(el).toHaveAttribute('title', 'https://rmm.example.test:8443/x');
     cleanup();
     cell('serverUrl', row());
-    isPlaceholder();
+    isNotReported();
   });
 
   it('shows both addresses, a placeholder when unknown, and no WAN address for a network row', () => {
@@ -482,7 +493,7 @@ describe('versions and network', () => {
     expect(screen.getByTestId(`device-${ID}-lan-ip`)).toHaveTextContent('10.0.0.5');
     cleanup();
     cell('lanIp', row());
-    isPlaceholder();
+    isNotReported();
     cleanup();
     cell('wanIp', row({ class: 'network', wanIp: '203.0.113.7' }));
     isPlaceholder();
@@ -498,7 +509,7 @@ describe('reliability and hardware health', () => {
     expect(screen.getByTestId(`device-${ID}-reliability`)).toHaveTextContent('88');
     cleanup();
     cell('reliability', row());
-    isPlaceholder();
+    isNotReported();
     expect(col('reliability').exportValue?.(row({ reliabilityScore: 88 }))).toBe(88);
   });
 
@@ -507,7 +518,7 @@ describe('reliability and hardware health', () => {
     expect(screen.getByTestId('hardware-state-pill')).toHaveTextContent('Warning');
     cleanup();
     cell('hardwareHealth', row());
-    isPlaceholder();
+    isNotReported();
   });
 });
 
@@ -536,8 +547,14 @@ describe('vpn', () => {
     expect(screen.queryByTestId(`device-${ID}-vpn-badge-zerotier`)).toBeNull();
   });
 
-  it('renders the placeholder for no VPN at all', () => {
+  it('tells no VPN from none reported and from a row that cannot have one', () => {
     cell('vpn', row({ activeVpns: [] }));
+    isNone();
+    cleanup();
+    cell('vpn', row({ activeVpns: null }));
+    isNotReported();
+    cleanup();
+    cell('vpn', row({ class: 'network', activeVpns: null }));
     isPlaceholder();
   });
 
@@ -616,7 +633,7 @@ describe('warranty and disk usage (optional fields)', () => {
 
   it('shows the placeholder when the warranty fields are absent', () => {
     cell('warranty', row());
-    isPlaceholder();
+    isNotReported();
     expect(col('warranty').exportValue?.(row())).toBeNull();
     expect(col('warranty').exportValue?.(row({ warrantyEndDate: '2027-02-03' }))).toBe('2027-02-03');
   });
@@ -650,7 +667,7 @@ describe('warranty and disk usage (optional fields)', () => {
 
   it('shows the placeholder when disks are absent or the row is not an agent', () => {
     cell('diskUsage', row());
-    isPlaceholder();
+    isNotReported();
     cleanup();
     cell('diskUsage', row({ class: 'manual', disks: [disk('/', 10)] }));
     isPlaceholder();
@@ -677,10 +694,10 @@ describe('custom field columns', () => {
     expect(cellText()).toBe('Europe');
     cleanup();
     cell('custom.cost_center', row(), text);
-    isPlaceholder();
+    isNotReported();
     cleanup();
     cell('custom.cost_center', withValue(''), text);
-    isPlaceholder();
+    isNotReported();
   });
 
   it('exports scalars raw and null when absent', () => {
@@ -732,7 +749,7 @@ describe('attention', () => {
     isPlaceholder();
     cleanup();
     cell('attention', row(), { attention: null });
-    isPlaceholder();
+    isNotReported();
   });
 
   describe('batch read for the visible page', () => {
@@ -755,5 +772,40 @@ describe('attention', () => {
       cell('attention', row(), { attention: result.current });
       expect(screen.getByTestId(`device-${ID}-attention-alerts`)).toBeTruthy();
     });
+  });
+});
+
+describe('the reason of a missing value', () => {
+  // Columns with no cell for a missing value (name, class, organization, status, os, role) are left out.
+  const NOT_REPORTED = [
+    'site', 'osVersion', 'osBuild', 'architecture', 'isHeadless', 'cpu', 'ram', 'power', 'cpuModel', 'cores',
+    'ramTotal', 'diskTotal', 'diskUsage', 'lastSeen', 'agentVersion', 'watchdogVersion', 'helperVersion',
+    'serverUrl', 'wanIp', 'lanIp', 'lastUser', 'uptime', 'enrolled', 'desktopAccess', 'reliability',
+    'hardwareHealth', 'vpn', 'serial', 'productSku', 'hardwareModel', 'warranty',
+  ];
+  const blank = {
+    siteId: null, siteName: null, osVersion: null, osBuild: null, architecture: null, isHeadless: null,
+    cpuPercent: null, ramPercent: null, batteryStatus: null, cpuModel: null, cpuCores: null, ramTotalMb: null,
+    diskTotalGb: null, serialNumber: null, pendingReboot: null,
+  } as Partial<DeviceSummary>;
+
+  it.each([...NOT_REPORTED, 'pendingReboot'])('%s: Not reported on an agent row, Not applicable elsewhere', (id) => {
+    cell(id, row(blank));
+    isNotReported();
+    for (const cls of ['network', 'manual'] as const) {
+      cleanup();
+      cell(id, row({ ...blank, class: cls }));
+      isPlaceholder();
+    }
+  });
+
+  it('writes None where the value is known and is nothing', () => {
+    cell('pendingReboot', row({ pendingReboot: false }));
+    isNone();
+    for (const cls of ['agent', 'network', 'manual'] as const) {
+      cleanup();
+      cell('tags', row({ class: cls, tags: [] }));
+      isNone();
+    }
   });
 });
