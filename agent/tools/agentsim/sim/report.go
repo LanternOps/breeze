@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
 
@@ -29,6 +30,8 @@ type Report struct {
 	Commands  CommandReport `json:"commands"`
 	// Ledger is omitted when the run saw no command.
 	Ledger *LedgerReport `json:"ledger,omitempty"`
+	// Reconcile is omitted when the run had no hello, replay or stored command.
+	Reconcile *ReconcileReport `json:"reconcile,omitempty"`
 
 	// Storm sections (W06): additive, omitted in plain runs.
 	Timeline *TimelineReport `json:"timeline,omitempty"`
@@ -131,6 +134,63 @@ type CommandReport struct {
 	Duplicates       uint64            `json:"duplicates"`
 	Dropped          uint64            `json:"dropped"`
 	ResultsSent      map[string]uint64 `json:"resultsSent"`
+}
+
+type ReconcileReport struct {
+	Hellos        uint64            `json:"hellos"`
+	Requests      uint64            `json:"requests"`
+	Answers       map[string]uint64 `json:"answers"` // per command, always all four states, zero included
+	Resends       ResendReport      `json:"resends"`
+	FailFast      uint64            `json:"failFast"` // rows the server ended as not_received; read after the run
+	ResultReplays uint64            `json:"resultReplays"`
+	// ReconnectToResolutionMs covers commands that were acknowledged; UnresolvedAtRunEnd is how many it therefore leaves out.
+	ReconnectToResolutionMs LatencyReport `json:"reconnectToResolutionMs"`
+	UnresolvedAtRunEnd      uint64        `json:"unresolvedAtRunEnd"`
+	Store                   StoreReport   `json:"store"`
+}
+
+type ResendReport struct {
+	Received uint64 `json:"received"`
+	Run      uint64 `json:"run"`
+	Ignored  uint64 `json:"ignored"`
+}
+
+// StoreReport is modelled: nothing is written to disk.
+type StoreReport struct {
+	Agents           uint64  `json:"agents"`
+	Commands         uint64  `json:"commands"`
+	MaxLogBytes      int64   `json:"maxLogBytes"`
+	MaxResultBytes   int64   `json:"maxResultBytes"`
+	Fsyncs           uint64  `json:"fsyncs"`
+	OpenFsyncs       uint64  `json:"openFsyncs"`       // of fsyncs, those that opened a store (start, restart)
+	FsyncsPerCommand float64 `json:"fsyncsPerCommand"` // without openFsyncs; 0 when no command
+}
+
+// reconcileReport is nil for a run that never used reconcile.
+func (r *Recorder) reconcileReport() *ReconcileReport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hellos := r.recFrames["hello"]
+	if hellos == 0 && r.resultReplays == 0 && r.store.Commands == 0 {
+		return nil
+	}
+	answers := map[string]uint64{}
+	for _, s := range []agentws.ReconcileState{
+		agentws.ReconcileRunning, agentws.ReconcileFinished, agentws.ReconcileNeverAccepted, agentws.ReconcileIndeterminate,
+	} {
+		answers[string(s)] = r.recAnswers[s]
+	}
+	store := r.store
+	if store.Commands > 0 { // never NaN, as in perAgentMinute
+		store.FsyncsPerCommand = float64(store.Fsyncs-store.OpenFsyncs) / float64(store.Commands)
+	}
+	return &ReconcileReport{
+		Hellos: hellos, Requests: r.recFrames["request"], Answers: answers,
+		Resends:  ResendReport{Received: r.resendsRun + r.resendsIgnored, Run: r.resendsRun, Ignored: r.resendsIgnored},
+		FailFast: r.failFast, ResultReplays: r.resultReplays,
+		ReconnectToResolutionMs: latencyOf(r.reconnectResolution), UnresolvedAtRunEnd: r.unresolved,
+		Store: store,
+	}
 }
 
 func latencyOf(h *Histogram) LatencyReport {
@@ -283,6 +343,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 	if l := rec.Ledger().Report(); l.Commands > 0 || l.CommanderError != "" {
 		rep.Ledger = l
 	}
+	rep.Reconcile = rec.reconcileReport()
 	if cfg.Faults != (Faults{}) {
 		rep.Config.Faults = &cfg.Faults
 	}

@@ -210,6 +210,14 @@ func printLedger(w io.Writer, l *sim.LedgerReport) {
 	}
 }
 
+func printReconcile(w io.Writer, r *sim.ReconcileReport) {
+	_, _ = fmt.Fprintf(w, "  reconcile: %d hellos, %d requests, answers %v, resends %d (run %d, ignored %d), fail-fast %d, replays %d\n",
+		r.Hellos, r.Requests, r.Answers, r.Resends.Received, r.Resends.Run, r.Resends.Ignored, r.FailFast, r.ResultReplays)
+	_, _ = fmt.Fprintf(w, "  reconnect to resolution p95 %.0f ms over %d (%d unresolved); store (modelled) max log %d B, results %d B, %.1f fsyncs/command\n",
+		r.ReconnectToResolutionMs.P95, r.ReconnectToResolutionMs.Count, r.UnresolvedAtRunEnd,
+		r.Store.MaxLogBytes, r.Store.MaxResultBytes, r.Store.FsyncsPerCommand)
+}
+
 func printSummary(w io.Writer, path string, r sim.Report) {
 	_, _ = fmt.Fprintf(w, "agentsim %s: %d/%d agents started, %.1f agent-minutes in the steady window\n",
 		r.RunID, r.Agents.Started, r.Agents.Configured, r.Window.AgentMinutes)
@@ -220,6 +228,9 @@ func printSummary(w io.Writer, path string, r sim.Report) {
 		r.WS.Connects, r.WS.Reconnects, r.WS.ConnectFailures, r.Commands.Dispatched, r.Commands.ResultsSent)
 	if r.Ledger != nil {
 		printLedger(w, r.Ledger)
+	}
+	if r.Reconcile != nil {
+		printReconcile(w, r.Reconcile)
 	}
 	if r.Storm != nil {
 		printStorm(w, r.Storm)
