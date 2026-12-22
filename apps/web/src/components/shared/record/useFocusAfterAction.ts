@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 const MODAL = '[role="dialog"][aria-modal="true"]';
+/** `Dialog` gives focus back in an effect that can run some frames after it went. */
+const GIVE_BACK_MS = 50;
 const inModal = (target: EventTarget | null): boolean => target instanceof Element && target.closest(MODAL) !== null;
 
 /** Focus for a heading that nothing else can focus: what it lacks goes again when focus leaves. */
@@ -9,7 +11,8 @@ function lendFocus(heading: HTMLElement): void {
     heading.setAttribute('tabindex', '-1');
     heading.addEventListener('blur', () => heading.removeAttribute('tabindex'), { once: true });
   }
-  heading.focus();
+  // The viewer may have scrolled on since.
+  heading.focus({ preventScroll: true });
 }
 
 /**
@@ -39,9 +42,9 @@ export function useFocusAfterAction(root: RefObject<HTMLElement | null>): () => 
       stop();
       if (heading) lendFocus(heading);
     };
-    // A moment later: a dialog that closes gives focus back itself when it can.
+    // Not at once: a dialog that closes gives focus back itself when it can.
     const observer = new MutationObserver(() => {
-      timer ??= setTimeout(check);
+      timer ??= setTimeout(check, GIVE_BACK_MS);
     });
     const onFocusIn = ({ target }: FocusEvent) => {
       if (target !== origin && !inModal(target)) stop();

@@ -39,9 +39,8 @@ describe('RecordHeader: focus after an action', () => {
   it('goes to the heading when the menu went with its last action', async () => {
     render(<Page initial={[archive(async () => setActions([]))]} />);
     choose('archive');
-    await settle();
+    await waitFor(() => expect(heading()).toHaveFocus());
     expect(screen.queryByTestId('rec-more')).toBeNull();
-    expect(heading()).toHaveFocus();
     // Focus was lent to the heading, a click on it does not take it afterwards.
     act(() => screen.getByRole('button', { name: 'elsewhere' }).focus());
     expect(heading()).not.toHaveAttribute('tabindex');
@@ -53,6 +52,32 @@ describe('RecordHeader: focus after an action', () => {
     await settle();
     expect(screen.getByTestId('rec-more')).toHaveFocus();
     act(() => setActions([]));
+    await waitFor(() => expect(heading()).toHaveFocus());
+  });
+
+  it('does not scroll there: the viewer may have scrolled on', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    render(<Page initial={[archive(async () => setActions([]))]} />);
+    choose('archive');
+    await waitFor(() => expect(heading()).toHaveFocus());
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+  });
+
+  it('waits for a dialog that gives focus back a moment after it went', async () => {
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.innerHTML = '<div role="dialog" aria-modal="true"><button>in it</button></div>';
+    render(<Page initial={[archive(async () => undefined)]} />);
+    const headingFocused = vi.fn();
+    heading().addEventListener('focus', headingFocused);
+    choose('archive');
+    act(() => dialog.querySelector('button')!.focus());
+    dialog.remove();
+    await act(async () => void (await new Promise((done) => setTimeout(done, 15))));
+    act(() => screen.getByTestId('rec-more').focus());
+    await settle();
+    expect(headingFocused).not.toHaveBeenCalled();
+    expect(screen.getByTestId('rec-more')).toHaveFocus();
+    act(() => setActions([])); // still watched: a later read takes the menu
     await waitFor(() => expect(heading()).toHaveFocus());
   });
 
