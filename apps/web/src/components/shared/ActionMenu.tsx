@@ -192,7 +192,7 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           aria-label={label}
           onKeyDown={handleKeyDown}
           style={menuStyle}
-          className="z-50 w-max min-w-44 max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
+          className="z-50 w-max min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
             const text = (

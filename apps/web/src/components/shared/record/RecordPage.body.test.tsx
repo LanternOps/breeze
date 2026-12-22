@@ -37,6 +37,16 @@ describe('RecordPage with a body', () => {
     expect(screen.getByTestId('rail')).toHaveTextContent('Renamed');
   });
 
+  it('openTab without a page that takes it says so to the developer, and does not touch the hash', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(<RecordPage<Policy> {...common} load={async () => ({ name: 'Baseline' })} />);
+    await screen.findByTestId('rail');
+    act(() => ctx.openTab('patches'));
+    expect(window.location.hash).toBe('#monitors&from=1');
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('no onTabChange'));
+    logged.mockRestore();
+  });
+
   it("has the shell's states, and the page's own selection in the header", async () => {
     const onTabChange = vi.fn();
     const at = (status: RecordStatus, record: Policy | null = null) => (
