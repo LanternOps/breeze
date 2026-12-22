@@ -1956,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
           "saveEntryFailed": "Giriş kaydedilemedi. Tekrar dene.",
-          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi. Tekrar dene.",
+          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi.",
+          "refreshTimesheetFailed": "Zaman çizelgesi yenilenemedi. Aşağıdaki girişler güncel olmayabilir.",
           "deleteEntryFailed": "Giriş silinemedi. Tekrar dene."
         },
         "toasts": {

@@ -1956,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
-          "loadTimesheetFailed": "Impossibile caricare la scheda attività. Riprova.",
+          "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
+          "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
           "deleteEntryFailed": "Impossibile eliminare la voce. Riprova."
         },
         "toasts": {

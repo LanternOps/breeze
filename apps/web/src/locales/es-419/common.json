@@ -1956,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "La aprobación masiva falló. Reintentar.",
           "saveEntryFailed": "No se pudo guardar la entrada. Reintentar.",
-          "loadTimesheetFailed": "No se pudo cargar la hoja de horas. Reintentar.",
+          "loadTimesheetFailed": "No se pudo cargar la hoja de horas.",
+          "refreshTimesheetFailed": "No se pudo actualizar la hoja de horas. Es posible que las entradas de abajo estén desactualizadas.",
           "deleteEntryFailed": "No se pudo eliminar la entrada. Reintentar."
         },
         "toasts": {

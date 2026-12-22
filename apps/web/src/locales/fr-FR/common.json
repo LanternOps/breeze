@@ -1956,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
           "saveEntryFailed": "Impossible d’enregistrer l’entrée. Réessayez.",
-          "loadTimesheetFailed": "Impossible de charger la feuille de temps. Réessayez.",
+          "loadTimesheetFailed": "Impossible de charger la feuille de temps.",
+          "refreshTimesheetFailed": "Impossible d’actualiser la feuille de temps. Les entrées ci-dessous ne sont peut-être plus à jour.",
           "deleteEntryFailed": "Impossible de supprimer l’entrée. Réessayez."
         },
         "toasts": {
