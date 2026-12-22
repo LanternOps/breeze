@@ -189,30 +189,33 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 }
 
 // A folder of the base whose lookup gave no answer may be a selected folder
-// under another spelling. Its entries are neither reused nor deleted. Look
-// each one up under the selected spelling: if this slice holds it there, the
-// older copy is replaced (were it another folder, it is no longer selected).
-// Otherwise it stays, as under a gap. Ties put this slice ahead of the base.
+// under another spelling. Its entries are neither reused nor deleted. If
+// this slice holds an entry under any spelling that would name the same
+// file, the older copy is replaced (were it another folder, it is no longer
+// selected). Otherwise it stays, as under a gap. Group the names without
+// regard to case. Ties put this slice ahead of the base.
 func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, old, current []SnapshotJunction) (err error) {
 	if c.names == nil || !c.names.unanswered {
 		return nil
 	}
-	const held, heldTree, prior = 0, 1, 2
+	const held, heldTree, walked, prior = 0, 1, 2, 3
 	rows := c.spool.New(c.sortBudget, walkLess)
 	defer func() { err = errors.Join(err, rows.Close()) }()
+	add := func(key string, kind byte) error {
+		return rows.Add(append(append(spoolKey(foldPath(key)), kind), key...))
+	}
 	hold := func(key string, dir bool) error {
-		if err := rows.Add(append(spoolKey(key), held)); err != nil || dir {
+		if err := add(key, held); err != nil || dir {
 			return err
 		}
 		// Nothing can remain below a former folder that is now a file or link.
-		return rows.Add(append(spoolKey(key+string(os.PathSeparator)), heldTree))
+		return add(key+string(os.PathSeparator), heldTree)
 	}
 	query := func(key string) error {
-		root := c.names.unansweredRoot(key)
-		if root == "" {
+		if len(c.names.unansweredRoots(key)) == 0 {
 			return nil
 		}
-		return rows.Add(append(append(spoolKey(root+key[len(root):]), prior), key...))
+		return add(key, prior)
 	}
 	for _, j := range current {
 		if err := hold(c.names.liveKey(junctionKey(j)), false); err != nil {
@@ -235,10 +238,11 @@ func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, o
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
-		if row[len(row)-1] != implicitDir {
-			return nil
+		name := string(walkKey(row))
+		if row[len(row)-1] == implicitDir {
+			return hold(name, true)
 		}
-		return hold(string(walkKey(row)), true)
+		return add(name, walked)
 	}); err != nil {
 		return err
 	}
@@ -261,25 +265,48 @@ func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, o
 			return err
 		}
 	}
-	var exact, tree string
+	// Keep the exact names of one group only: normally a single file.
+	var group, tree string
+	seen := map[string]byte{}
+	anyHeld := false
 	return rows.Drain(func(row []byte) error {
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
-		name := string(walkKey(row))
-		switch row[4+len(name)] {
+		folded := string(walkKey(row))
+		name, kind := string(row[5+len(folded):]), row[4+len(folded)]
+		if folded != group {
+			group, anyHeld = folded, false
+			clear(seen)
+		}
+		switch kind {
 		case held:
-			exact = name
+			seen[name], anyHeld = held, true
 		case heldTree:
-			if tree == "" || !strings.HasPrefix(name, tree) {
-				tree = name
+			if tree == "" || !strings.HasPrefix(folded, tree) {
+				tree = folded
+			}
+		case walked:
+			if _, ok := seen[name]; !ok {
+				seen[name] = walked
 			}
 		case prior:
-			kind := unansweredPath
-			if name == exact || tree != "" && strings.HasPrefix(name, tree) {
-				kind = respelledPath
+			replaced, waiting := false, false
+			for _, root := range c.names.unansweredRoots(name) {
+				if state, ok := seen[root+name[len(root):]]; ok {
+					replaced = replaced || state == held
+					waiting = waiting || state == walked
+				}
 			}
-			return c.reconcile.mark(string(row[5+len(name):]), kind)
+			// The walk saw a file of exactly this name, which waits for its
+			// upload. A held name in another case is then a twin of it.
+			if !waiting && (anyHeld || tree != "" && strings.HasPrefix(folded, tree)) {
+				replaced = true
+			}
+			if replaced {
+				return c.reconcile.mark(name, respelledPath)
+			}
+			return c.reconcile.mark(name, unansweredPath)
 		}
 		return nil
 	})
@@ -287,8 +314,7 @@ func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, o
 
 // Report each folder once, as for any other gap.
 func (c *seedCheckpoint) keptSpelling(key string) {
-	root := c.names.unansweredRoot(key)
-	old := key[:len(root)]
+	old := key[:len(c.names.unansweredRoots(key)[0])]
 	if c.reconcile.keptSpellings[old] {
 		return
 	}

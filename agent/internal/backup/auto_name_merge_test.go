@@ -331,3 +331,37 @@ func TestAutoNameUnansweredChangedKind(t *testing.T) {
 		t.Errorf("files %q", got)
 	}
 }
+
+// Without an answer, one file can have a third spelling in this slice: that
+// of an overlapping folder, or the one on disk below a newly chosen parent.
+func TestAutoNameUnansweredThirdSpelling(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		roots           []string
+		prior           []string
+		uploaded, later []string
+		want            []string
+	}{
+		{"overlapping folders", []string{"U/R0", "U/R0/AB"},
+			[]string{"U/r0/ab/f", "U/r0/ab/f"}, []string{"U/R0/ab/f"}, []string{"U/R0/AB/f"}, []string{"new:U/R0/ab/f"}},
+		{"parent of a folder typed in another case", []string{"U/r0"},
+			[]string{"U/R0/AB/f", "U/R0/AB/g"}, []string{"U/r0/ab/f"}, []string{"U/r0/ab/g"}, []string{"new:U/r0/ab/f", "old:U/R0/AB/g"}},
+		{"case twins", []string{"U/r0"},
+			[]string{"U/R0/f", "U/R0/F"}, []string{"U/r0/f"}, []string{"U/r0/F"}, []string{"new:U/r0/f", "old:U/R0/F"}},
+		{"file beside a folder in another case", []string{"U/r0"},
+			[]string{"U/R0/D/f", "U/R0/D/gone"}, []string{"U/r0/d"}, []string{"U/r0/D/f"}, []string{"new:U/r0/d", "old:U/R0/D/f"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := windowsSelection(t, tc.roots...)
+			a.rel = windowsRel
+			lookupResult(t, a, func(string) bool { return true }, false)
+			m := newNameMerge(t, a, tc.roots, &Snapshot{ID: "base"}, tc.prior...)
+			m.uploaded(t, tc.uploaded...)
+			m.walked(t, walkedPath, tc.later...)
+			_, got := m.run(t)
+			if slices.Sort(got); !slices.Equal(got, tc.want) {
+				t.Errorf("files %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

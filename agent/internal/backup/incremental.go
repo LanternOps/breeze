@@ -409,28 +409,28 @@ func startsAtRoot(key, root string) bool {
 	return len(key) == len(root) || len(key) > len(root) && (os.IsPathSeparator(root[len(root)-1]) || os.IsPathSeparator(key[len(root)]))
 }
 
-// unansweredRoot returns the selected folder that a key would belong to if
-// its spelling, for which there is no answer, names the same folder. It
-// has the length of that spelling. An exact spelling of an equally long
-// folder needs no answer.
-func (a *autoSelection) unansweredRoot(key string) string {
+// unansweredRoots returns the selected folders that a key would belong to if
+// its spelling, for which there is no answer, names the same folder. Each
+// has the length of that spelling, the longest comes first. A key with the
+// exact spelling of an equally long folder needs no answer.
+func (a *autoSelection) unansweredRoots(key string) []string {
 	if a == nil || !a.unanswered {
-		return ""
+		return nil
 	}
-	found := ""
+	var found []string
 	for _, root := range a.windowsRoots {
-		if found != "" && len(root) < len(found) {
-			break
-		}
 		if !startsAtRoot(key, root) {
 			continue
 		}
 		old := key[:len(root)]
 		if old == root {
-			return ""
+			if len(found) > 0 && len(found[0]) > len(root) {
+				break
+			}
+			return nil
 		}
-		if found == "" && strings.EqualFold(root, old) && a.aliases[root][old] == unverifiedRoot {
-			found = root
+		if strings.EqualFold(root, old) && a.aliases[root][old] == unverifiedRoot {
+			found = append(found, root)
 		}
 	}
 	return found
