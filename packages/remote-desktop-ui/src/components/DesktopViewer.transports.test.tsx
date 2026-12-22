@@ -555,6 +555,103 @@ describe('Retry is offered only while it can work (#15057)', () => {
   });
 });
 
+describe('a refused macOS name or password (#15022)', () => {
+  const serveTunnels = (create: Reply) => serve({ 'ws-ticket': { body: { ticket: 'tick' } }, tunnels: create });
+  const password = () => document.querySelector<HTMLInputElement>('input[type="password"]');
+
+  async function signIn(session: { deps: VncDeps }) {
+    const submit = vi.fn();
+    await act(async () => { session.deps.onCredentialsRequired(true, submit); });
+    await act(async () => { fireEvent.change(screen.getByPlaceholderText('macOS username'), { target: { value: 'olive' } }); });
+    await act(async () => { fireEvent.change(password()!, { target: { value: 'pw' } }); });
+    await act(async () => { fireEvent.click(screen.getByText('Connect')); });
+    return submit;
+  }
+
+  it('asks again on a new tunnel and says why', async () => {
+    const s = await vnc();
+    serveTunnels({ body: { id: 'tun-9' } });
+    const submit = await signIn(s.sessions[0]);
+    expect(submit).toHaveBeenCalledWith({ username: 'olive', password: 'pw' });
+    expect(screen.queryByText(/not accepted/)).toBeNull();
+    await act(async () => { s.sessions[0].deps.onCredentialsRejected(); });
+    await act(async () => { await vi.waitFor(() => expect(s.sessions).toHaveLength(2)); });
+    expect(s.sessions[1].url).toContain('tun-9');
+    await act(async () => { s.sessions[1].deps.onCredentialsRequired(true, vi.fn()); });
+    expect(screen.getByRole('alert').textContent).toContain('name or password was not accepted');
+    expect(password()!.value).toBe('');
+
+    // Accepted now; a later prompt starts clean.
+    await act(async () => { s.sessions[1].deps.onStatus('connected'); });
+    await act(async () => { s.sessions[1].deps.onCredentialsRequired(true, vi.fn()); });
+    expect(screen.queryByText(/not accepted/)).toBeNull();
+  });
+
+  it('no new tunnel for this viewer: one request, and the card says why', async () => {
+    const s = await vnc();
+    serveTunnels({ status: 401, body: { error: 'Unauthorized' } });
+    await signIn(s.sessions[0]);
+    vi.useFakeTimers();
+    await act(async () => { s.sessions[0].deps.onCredentialsRejected(); });
+    await wait(35_000);
+    expect(log.filter((l) => l === 'POST /tunnels')).toHaveLength(1);
+    expect(screen.getByText('Session ended')).toBeTruthy();
+    expect(screen.getByText(/name or password was not accepted.*dashboard/)).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
+  });
+
+  it('Retry after a refused connection stops at the 401 and says what to do', async () => {
+    const s = await vnc();
+    serveTunnels({ status: 401, body: { error: 'Unauthorized' } });
+    vi.useFakeTimers();
+    await act(async () => { s.sessions[0].deps.onStatus('error'); });
+    await act(async () => { fireEvent.click(screen.getByText('Retry')); });
+    await wait(35_000);
+    expect(log.filter((l) => l === 'POST /tunnels')).toHaveLength(1);
+    expect(screen.getByText('Session ended')).toBeTruthy();
+    expect(screen.getByText(/dashboard/)).toBeTruthy();
+    expect(screen.queryByText(/not accepted/)).toBeNull();
+  });
+
+  it('any other refusal of the tunnel is tried again', async () => {
+    const s = await vnc();
+    serveTunnels({ status: 503 });
+    vi.useFakeTimers();
+    await act(async () => { s.sessions[0].deps.onStatus('disconnected'); });
+    await wait(10_000);
+    expect(log.filter((l) => l === 'POST /tunnels').length).toBeGreaterThan(2);
+  });
+
+  describe('before the first connection', () => {
+    async function open() {
+      mocks.exchangeVnc.mockResolvedValue({ accessToken: 'vnc-token', tunnelId: 'tun-1', wsUrl: 'wss://x/tun-1', deviceId: 'd1' });
+      const sessions = stubVnc();
+      await renderViewer(DesktopViewer, {
+        connection: { kind: 'deepLink', params: { mode: 'vnc', tunnelId: 'tun-1', deviceId: 'd1', apiUrl: API_URL, code: 'c' } },
+        host: fakeHost(NATIVE).host,
+      });
+      await act(async () => { await vi.waitFor(() => expect(sessions).toHaveLength(1)); });
+      return sessions[0];
+    }
+
+    it('a security error keeps its own text', async () => {
+      const session = await open();
+      await act(async () => {
+        session.deps.onError('Security type not supported: unsupported security type');
+        session.deps.onStatus('error');
+      });
+      expect(screen.getByText('Security type not supported: unsupported security type')).toBeTruthy();
+    });
+
+    it('a drop right after the login was sent points at the login', async () => {
+      const session = await open();
+      await signIn(session);
+      await act(async () => { session.deps.onStatus('error'); session.deps.onError('Connection lost unexpectedly'); });
+      expect(screen.getByText(/closed while signing in/)).toBeTruthy();
+    });
+  });
+});
+
 describe('one outage has one limit (#15056)', () => {
   const drop = (peer: FakePeer) => act(async () => { peer.callbacks.onDisconnected(); });
   /** Every offer is answered; its peer fails 19 s later. */

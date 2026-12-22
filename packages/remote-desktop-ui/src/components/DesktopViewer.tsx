@@ -21,7 +21,7 @@ import { capabilitiesFor, type TransportCapabilities } from '../transports/types
 // connectVnc is loaded dynamically inside connectVncTransport so novnc's top-level await
 // is deferred until the VNC path is actually invoked.
 import type { VncSessionWrapper } from '../transports/vnc';
-import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo } from '../tunnel';
+import { createVncTunnel, closeTunnel, retryVncTunnel, type VncTunnelInfo, TunnelRequestError } from '../tunnel';
 import { pollDesktopAccess } from '../desktopAccess';
 import { createAttemptGeneration } from '../attemptGeneration';
 import {
@@ -160,6 +160,19 @@ function sessionEndedReasonText(err: SessionEndedError): string {
 // Retrying is safe and always mints a brand new one-time ticket.
 const HANDSHAKE_REJECTED_MESSAGE =
   'The connection was refused before it opened. Retry to reconnect.';
+
+// #15022: the connection closed after the macOS login was sent and before it
+// was accepted, and the device did not say why.
+const VNC_LOGIN_DROPPED_MESSAGE =
+  'The connection closed while signing in to macOS. Check the name and password.';
+
+// Why a VNC session that cannot get a new connection ended (enterSessionEnded
+// adds how to start it again).
+const VNC_ENDED_TEXT = 'The VNC connection closed, so the session ended.';
+const VNC_LOGIN_REJECTED_TEXT = {
+  rejected: 'The macOS name or password was not accepted, so the session ended.',
+  submitted: 'The connection closed while signing in to macOS, so the session ended. Check the name and password.',
+};
 
 // Shown when this WebView has no WebRTC implementation at all, so the session
 // runs on a fallback transport instead (issue #3410). This is normal on Linux,
@@ -397,6 +410,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   const vncContainerRef = useRef<HTMLDivElement>(null);
   const vncSessionRef = useRef<VncSessionWrapper | null>(null);
   const activeVncTunnelIdRef = useRef<string | null>(null);
+  // #15022: how the macOS login of the VNC connection stands: sent and not yet
+  // accepted, or refused. Null before it is asked for and once it is accepted.
+  const vncLoginRef = useRef<'submitted' | 'rejected' | null>(null);
   const switchingToRef = useRef<Transport | null>(null);
 
   // One controller per WebRTC clipboard channel (lib/clipboardSync.ts).
@@ -505,7 +521,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   }, []);
   const [webrtcNoticeDismissed, setWebrtcNoticeDismissed] = useState(false);
   const [remoteUserName, setRemoteUserName] = useState<string | null>(null);
-  const [credentialsPrompt, setCredentialsPrompt] = useState<{ requiresUsername: boolean; submit: (creds: { username?: string; password: string }) => void } | null>(null);
+  const [credentialsPrompt, setCredentialsPrompt] = useState<{ requiresUsername: boolean; rejected: boolean; submit: (creds: { username?: string; password: string }) => void } | null>(null);
   // Bumped every time a new WebRTC connection is established (initial connect
   // AND auto-reconnect). Effects that attach listeners to the control channel
   // must depend on this: `transport` alone stays 'webrtc' across a reconnect,
@@ -608,6 +624,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     // server refused the upgrade (401/403/409/429 — a status the browser never
     // exposes). That attempt is dead and its URL can never be replayed.
     let vncOpened = false;
+    // What the device itself said about the refusal, when it said something.
+    let refusal: string | null = null;
     let ownSession: VncSessionWrapper | null = null;
 
     // Tears down only this attempt's session; an older attempt's session (or a
@@ -644,6 +662,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           if (s === 'connecting') setStatus('connecting');
           else if (s === 'connected') {
             vncOpened = true;
+            vncLoginRef.current = null;
             setStatus('connected');
             setConnectedAt(new Date());
             setErrorMessage(null);
@@ -665,13 +684,23 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
               // back through retryVncTunnel, which mints a fresh ticket.
               vncAttemptRef.current += 1;
               disposeOwnSession();
-              setErrorMessage(HANDSHAKE_REJECTED_MESSAGE);
+              setErrorMessage(refusal ?? (vncLoginRef.current === 'submitted' ? VNC_LOGIN_DROPPED_MESSAGE : HANDSHAKE_REJECTED_MESSAGE));
             }
           }
         },
         onError: (message) => {
           if (isStale()) return;
+          refusal = message;
           setErrorMessage(message);
+        },
+        onCredentialsRejected: () => {
+          if (isStale()) return;
+          // The connection is spent. A new one asks for the login again.
+          vncAttemptRef.current += 1;
+          vncLoginRef.current = 'rejected';
+          setCredentialsPrompt(null);
+          disposeOwnSession();
+          startReconnectRef.current();
         },
         onAgentMoved: () => {
           if (isStale()) return;
@@ -684,7 +713,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         },
         onCredentialsRequired: (requiresUsername, submit) => {
           if (isStale()) return;
-          setCredentialsPrompt({ requiresUsername, submit });
+          setCredentialsPrompt({
+            requiresUsername,
+            rejected: vncLoginRef.current === 'rejected',
+            submit: (creds) => {
+              vncLoginRef.current = 'submitted';
+              submit(creds);
+            },
+          });
         },
         // The policy rides on the tunnel info; without one the clipboard stays off.
         clipboard: {
@@ -936,6 +972,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     setClipboardState(null);
     webrtcAttemptsRef.current.invalidate();
     vncAttemptRef.current += 1;
+    vncLoginRef.current = null;
     wsAttemptRef.current += 1;
     const prevVnc = vncSessionRef.current;
     vncSessionRef.current = null;
@@ -1473,6 +1510,12 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         reconnectInFlightRef.current = false;
         return;
       }
+      // #15022: this viewer may not open a new tunnel, so no attempt can work.
+      if (err instanceof TunnelRequestError && err.status === 401) {
+        enterSessionEnded(vncLoginRef.current ? VNC_LOGIN_REJECTED_TEXT[vncLoginRef.current] : VNC_ENDED_TEXT);
+        reconnectInFlightRef.current = false;
+        return;
+      }
       if (err instanceof AgentSessionError) {
         stopReconnect();
         setStatus('error');
@@ -1539,6 +1582,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     setEndedReason(null);
     cancelSwitch();
     setSwitchNotice(null);
+    vncLoginRef.current = null;
     reconnectInFlightRef.current = false;
     authRef.current = host.sessionEnd.track(null);
     wheelAccRef.current = DEFAULT_WHEEL_ACCUMULATOR;
@@ -3678,6 +3722,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         {credentialsPrompt && (
           <CredentialsPromptModal
             requiresUsername={credentialsPrompt.requiresUsername}
+            rejected={credentialsPrompt.rejected}
             onSubmit={(creds) => {
               credentialsPrompt.submit(creds);
               setCredentialsPrompt(null);
