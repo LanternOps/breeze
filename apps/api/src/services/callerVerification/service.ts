@@ -18,11 +18,10 @@ import { and, eq, desc, isNull, sql } from 'drizzle-orm';
 import { db, assertInTransaction, getCurrentDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { callerVerifications as v, callerVerificationSubjectBindings as b } from '../../db/schema/callerVerification';
 import { tickets } from '../../db/schema/portal';
-import { devices, deviceCommands } from '../../db/schema/devices';
+import { devices } from '../../db/schema/devices';
 import { incidents } from '../../db/schema/incidentResponse';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { callerVerificationEnabled, callerVerificationWorkstationEnabled } from '../../config/env';
-import { terminalPayloadErasureSet } from '../sensitiveCommandPayload';
 import type {
   CallerVerificationAction, CallerVerificationActor, CallerVerificationMethod, CallerVerificationStatus,
   CallerVerificationActionScope, VerificationRow,
@@ -38,6 +37,7 @@ import { callerVerificationPorts as ports } from './ports';
 import { fencedUntil } from './gate';
 import { recordEffect } from './effects';
 import { handleRejection } from './rejection';
+import { withdrawCommand } from './commandWithdrawal';
 import { deviceSuggestions } from './deviceSuggestions';
 import { administrativeProofFor } from './administrativeContext';
 
@@ -439,19 +439,11 @@ export async function cancel(actor: CallerVerificationActor, orgId: string, id: 
   if (row) await recordEffect(row, 'cancelled', actor.userId);
   // W02: a cancelled workstation challenge must not still pop up on the
   // user's screen. Withdraw its command if no agent has claimed it yet (a
-  // card already on screen expires on its own; its answer is a no-op).
+  // card already on screen expires on its own; its answer is a no-op). One
+  // that is being sent right now is withdrawn by its delivery, if it was not
+  // sent (`deliverWorkstation`).
   if (row?.agentCommandId) await withdrawCommand(row.agentCommandId, 'caller_verification_cancelled');
   return get(actor, orgId, id);
-}
-
-/** Withdraw a challenge's command that no agent has claimed. False when there is none to withdraw. */
-async function withdrawCommand(commandId: string, reason: string): Promise<boolean> {
-  const withdrawn = await db.update(deviceCommands).set({
-    status: 'cancelled', completedAt: new Date(),
-    result: { status: 'cancelled', reason },
-    ...terminalPayloadErasureSet(),
-  }).where(and(eq(deviceCommands.id, commandId), eq(deviceCommands.status, 'pending'))).returning({ id: deviceCommands.id });
-  return withdrawn.length === 1;
 }
 
 /** Callback attestation: the technician called the established number back. */

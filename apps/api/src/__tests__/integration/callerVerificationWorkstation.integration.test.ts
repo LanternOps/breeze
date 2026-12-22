@@ -44,6 +44,7 @@ vi.mock('../../services/agentCommandRelay', async (orig) => ({
   dispatchCommandToAgent: dispatch,
 }));
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sys = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn, 'callerVerification.workstation.integration');
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -541,5 +542,49 @@ describe('giving up on a prompt that cannot be delivered', () => {
     expect(audits).toEqual([]);
     await answer(f, t);
     expect((await loaded(t.id)).row.status).toBe('verified');
+  });
+});
+
+describe('a verification that is cancelled while its command is being sent', () => {
+  const cancel = (f: Fixture, id: string) => withDbAccessContext(f.context, () => service.cancel(f.actor, f.org.id, id));
+  const NOTHING_SENT = [
+    ['not_recorded', { status: 'infrastructure_error', reason: 'not_recorded', message: 'x' }],
+    ['offline', { status: 'offline' }],
+    ['a failed relay', { status: 'infrastructure_error', message: 'relay down' }],
+  ] as const;
+  const CANCELLED = { status: 'cancelled', executedAt: null, completedAt: expect.any(Date), result: { status: 'cancelled', reason: 'caller_verification_cancelled' } };
+
+  it.each(NOTHING_SENT)('withdraws the command too when nothing was sent (%s)', async (_name, outcome) => {
+    const f = await fixture();
+    const t = await begin(f);
+    dispatch.mockImplementation(async () => {
+      await cancel(f, t.id);
+      expect((await loaded(t.id)).command!.status).toBe('sent');
+      return outcome;
+    });
+    await publishCallerVerificationEffects();
+    const after = await loaded(t.id);
+    expect(after.row.status).toBe('cancelled');
+    expect(after.command).toMatchObject(CANCELLED);
+    expect(await heartbeat(f)).toEqual([]);
+  });
+
+  it.each(NOTHING_SENT.slice(0, 2))('ends the same whichever of the two comes first (%s)', async (_name, outcome) => {
+    const f = await fixture();
+    for (let round = 0; round < 15; round++) {
+      const t = await begin(f);
+      let cancelling!: Promise<unknown>;
+      dispatch.mockImplementation(async () => {
+        cancelling = cancel(f, t.id);
+        await sleep(round * 3); // from "the release is first" to "the cancel is"
+        return outcome;
+      });
+      await deliverWorkstation(t.id);
+      await cancelling;
+      const after = await loaded(t.id);
+      expect([after.row.status, after.command!.status], `round ${round}`).toEqual(['cancelled', 'cancelled']);
+      expect(await heartbeat(f)).toEqual([]);
+      await sys(() => db.delete(v).where(eq(v.id, t.id))); // the hourly limit on attempts
+    }
   });
 });

@@ -33,6 +33,7 @@ import { dispatchCommandToAgent } from '../../agentCommandRelay';
 import { captureException } from '../../sentry';
 import { CallerVerificationValidationError as Invalid } from '../errors';
 import type { CallerVerificationActionScope, VerificationRow } from '../types';
+import { withdrawCommand } from '../commandWithdrawal';
 import { workstationReadiness } from '../workstationCapabilities';
 import {
   CALLER_VERIFY_COMMAND,
@@ -181,7 +182,16 @@ export async function deliverWorkstation(verificationId: string): Promise<void> 
     // show a second prompt; the result or the expiry settles it instead.
     return;
   }
-  await system(() => releaseClaimedCommandDelivery(row.commandId, claim.executedAt), 'callerVerification.deliverWorkstation.release');
+  // The verification may have ended while the command was being sent: whoever ended it found no pending command to
+  // withdraw, so it is withdrawn here. The verification is locked first, so one that ends just after this finds it.
+  const ended = await system(async () => {
+    const [verification] = await db.select({ status: v.status }).from(v).where(eq(v.id, verificationId)).limit(1).for('update');
+    await releaseClaimedCommandDelivery(row.commandId, claim.executedAt);
+    if (verification?.status === 'pending') return false;
+    await withdrawCommand(row.commandId, `caller_verification_${verification?.status ?? 'deleted'}`);
+    return true;
+  }, 'callerVerification.deliverWorkstation.release');
+  if (ended) return;
   if (outcome.status === 'infrastructure_error' && outcome.reason !== 'not_recorded') {
     throw new Error(`caller_verify dispatch failed: ${outcome.message}`);
   }
