@@ -494,6 +494,110 @@ describe('the login window hands a Mac off to VNC (#15058)', () => {
   });
 });
 
+describe('going back from VNC to WebRTC by itself (#14990)', () => {
+  type Mode = 'user_session' | 'login_window';
+  /** What the device record says: the agent's last heartbeat, so it can be a minute old. */
+  let mode: Mode;
+  const access = () => ({ body: { desktopAccess: { mode }, lastUser: mode === 'user_session' ? 'olive' : null } });
+  const routes = { 'downgrade-to-vnc': GRANT_VNC, 'upgrade-to-webrtc': GRANT_WEBRTC, 'desktop-access': access, 'ice-servers': { body: { iceServers: [] } } };
+  beforeEach(() => { mode = 'user_session'; });
+
+  async function atTheLoginWindow() {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    serve(routes);
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].control.receive(LOGIN_WINDOW); });
+    await wait(10);
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    return { ...s, sessions };
+  }
+
+  it('login window: an old "user_session" does not end VNC', async () => {
+    const s = await atTheLoginWindow();
+    await wait(90_000);
+    expect(requests('desktop-access').length).toBeGreaterThan(10);
+    expect(requests('upgrade')).toHaveLength(0);
+    expect(s.sessions[0].close).not.toHaveBeenCalled();
+    expect(s.peers).toHaveLength(1);
+  });
+
+  it('login window: a user who signs in while the poll looks on brings WebRTC back', async () => {
+    const s = await atTheLoginWindow();
+    await wait(5_000);
+    mode = 'login_window';
+    await wait(5_000);
+    expect(requests('upgrade')).toHaveLength(0);
+    mode = 'user_session';
+    await wait(5_000);
+    expect(requests('upgrade')).toHaveLength(1);
+    expect(s.peers).toHaveLength(2);
+  });
+
+  it.each([
+    ['a user is signed in from the start', ['user_session']],
+    ['a user signs in later', ['login_window', 'user_session']],
+  ] as Array<[string, Mode[]]>)('after the reconnect limit only the person goes back: %s', async (_name, modes) => {
+    const s = await desktop('macos');
+    const sessions = stubVnc();
+    serve(routes);
+    mocks.connectWebRTC.mockResolvedValue(null);
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await wait(33_000);
+    expect(sessions).toHaveLength(1);
+    mode = modes[0];
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    for (mode of modes) await wait(70_000);
+    expect(requests('upgrade')).toHaveLength(0);
+    expect(sessions[0].close).not.toHaveBeenCalled();
+
+    stubWebRTC(mocks.connectWebRTC, log);
+    await pick('WebRTC');
+    await wait(10);
+    expect(requests('upgrade')).toHaveLength(1);
+  });
+
+  it('VNC refused at the limit does not hold back a later return from the login window', async () => {
+    const s = await desktop('macos');
+    serve({ ...routes, 'downgrade-to-vnc': { status: 400, body: { error: 'Agent is not connected' } } });
+    mocks.connectWebRTC.mockResolvedValue(null);
+    vi.useFakeTimers();
+    await act(async () => { s.peers[0].callbacks.onDisconnected(); });
+    await wait(33_000);
+    const peers = stubWebRTC(mocks.connectWebRTC, log);
+    await act(async () => { fireEvent.click(screen.getByText('Retry')); });
+    await wait(10);
+    await act(async () => { peers[0].callbacks.onConnected(); });
+    const sessions = stubVnc();
+    serve(routes);
+    mode = 'login_window';
+    await act(async () => { peers[0].control.receive(LOGIN_WINDOW); });
+    await wait(10);
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    await wait(3_000);
+    mode = 'user_session';
+    await wait(3_000);
+    expect(requests('upgrade')).toHaveLength(1);
+  });
+
+  it('a viewer opened over VNC goes to WebRTC at the first answer, as before', async () => {
+    mocks.exchangeVnc.mockResolvedValue({ accessToken: 'vnc-token', tunnelId: 'tun-1', wsUrl: 'wss://x/tun-1', deviceId: 'd1' });
+    const sessions = stubVnc();
+    const peers = stubWebRTC(mocks.connectWebRTC, log);
+    serve(routes);
+    await renderViewer(DesktopViewer, {
+      connection: { kind: 'deepLink', params: { mode: 'vnc', tunnelId: 'tun-1', deviceId: 'd1', apiUrl: API_URL, code: 'c' } },
+      host: fakeHost(NATIVE).host,
+    });
+    await act(async () => { await vi.waitFor(() => expect(sessions).toHaveLength(1)); });
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    await settle();
+    expect(requests('upgrade')).toHaveLength(1);
+    expect(peers).toHaveLength(1);
+  });
+});
+
 describe('Retry is offered only while it can work (#15057)', () => {
   const LIVE = { body: { status: 'active', terminationPhase: 'none' } };
   const OVER = 'The device refused. The session has ended. Start it again from the Breeze dashboard.';

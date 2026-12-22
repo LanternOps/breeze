@@ -50,14 +50,20 @@ export interface ShouldAutoHandoffToWebRTCInput {
   previousMode: DesktopAccessMode | null;
   /** The current value reported by pollDesktopAccess. */
   currentMode: DesktopAccessMode | null;
+  /**
+   * The viewer itself changed to VNC. The mode comes from the agent's last
+   * heartbeat, so a first `user_session` may be from before that change: only a
+   * transition from another reported mode counts.
+   */
+  cameToVncByItself?: boolean;
   now?: number;
   cooldownMs?: number;
 }
 
 /**
  * Decides whether to auto-hand off to WebRTC after a user logs in. Returns
- * true only when the mode *transitions* to `user_session` (first poll or
- * from another mode) and we are not already on WebRTC. Prevents looping
+ * true only when the mode *transitions* to `user_session` (from another mode,
+ * or on the first poll unless the viewer changed to VNC by itself) and we are not already on WebRTC. Prevents looping
  * back-and-forth if the user intentionally stays on VNC after login.
  */
 export function shouldAutoHandoffToWebRTC(input: ShouldAutoHandoffToWebRTCInput): boolean {
@@ -68,6 +74,7 @@ export function shouldAutoHandoffToWebRTC(input: ShouldAutoHandoffToWebRTCInput)
     userJustSwitchedAt,
     previousMode,
     currentMode,
+    cameToVncByItself = false,
     now = Date.now(),
     cooldownMs = DEFAULT_USER_CHOICE_COOLDOWN_MS,
   } = input;
@@ -78,5 +85,6 @@ export function shouldAutoHandoffToWebRTC(input: ShouldAutoHandoffToWebRTCInput)
   if (userJustSwitchedAt > 0 && now - userJustSwitchedAt < cooldownMs) return false;
   if (currentMode !== 'user_session') return false;
   if (previousMode === 'user_session') return false;
+  if (previousMode === null && cameToVncByItself) return false;
   return true;
 }

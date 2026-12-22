@@ -414,6 +414,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
   // accepted, or refused. Null before it is asked for and once it is accepted.
   const vncLoginRef = useRef<'submitted' | 'rejected' | null>(null);
   const switchingToRef = useRef<Transport | null>(null);
+  // The viewer changed to VNC by itself, not the operator.
+  const cameToVncByItselfRef = useRef(false);
 
   // One controller per WebRTC clipboard channel (lib/clipboardSync.ts).
   const clipboardSyncRef = useRef<ClipboardSync | null>(null);
@@ -952,6 +954,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     // also lets the automatic VNC→WebRTC handoff run again.
     if (reason === 'user') iceBudgetRef.current.userChoseTransport();
     else iceBudgetRef.current.resetFailures();
+    // WebRTC was given up: only the operator goes back to it (that would cycle).
+    if (gaveUp) iceBudgetRef.current.handedOffToVnc();
+    cameToVncByItselfRef.current = target === 'vnc' && reason === 'auto';
     stopReconnect();
     reconnectInFlightRef.current = false;
     approvalSinceRef.current = null;
@@ -1298,8 +1303,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
           });
           if (step === 'handoff_to_vnc') {
             console.warn(`WebRTC never connected; handing off to VNC. ${decision.message}`);
-            // Keeps the VNC poll from switching straight back (that would cycle).
-            iceBudgetRef.current.handedOffToVnc();
             void switchTransportRef.current('vnc', 'auto', decision);
             return;
           }
@@ -1579,6 +1582,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     webrtcFallbackAttemptedRef.current = false;
     // #11838: a new session, or this window reused for a new deep link.
     iceBudgetRef.current.newSession();
+    cameToVncByItselfRef.current = false;
     userDisconnectRef.current = false;
     // #12129: a hang-up still in flight belongs to the previous session.
     sessionGenerationRef.current += 1;
@@ -2165,7 +2169,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     const deviceId = auth.deviceId;
     // Tracked locally so a fresh VNC session always starts with "unknown"
     // previous mode — a user who logged in before opening the viewer still
-    // triggers the auto-switch on the first successful poll.
+    // triggers the auto-switch on the first successful poll. Not after the
+    // viewer changed to VNC by itself: that answer can be older than the change.
     let previousMode: 'user_session' | 'login_window' | 'unavailable' | null = null;
 
     const pollOnce = async () => {
@@ -2192,7 +2197,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
       // this saves a stray backstop log per login transition rather than one
       // per 2s tick — but it keeps the decision where the other gates live
       // instead of relying on the backstop to clean up (issue #3410).
-      // #11838: not after a never-connected WebRTC stop handed off to VNC.
+      // Not after a given-up WebRTC connection handed off to VNC (#11838, #14990).
       if (webrtcUsableRef.current && iceBudgetRef.current.autoWebRTCHandoffAllowed && shouldAutoHandoffToWebRTC({
         remoteOs,
         deviceId,
@@ -2200,6 +2205,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
         userJustSwitchedAt: lastUserTransportChoiceAtRef.current,
         previousMode,
         currentMode: mode,
+        cameToVncByItself: cameToVncByItselfRef.current,
       })) {
         void switchTransportRef.current?.('webrtc', 'auto');
       }
