@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"time"
 )
@@ -40,6 +41,27 @@ var geometryNow = time.Now
 // decodes a frame at the announced size.
 const geometryReasonResolutionChange = "resolution_change"
 
+// geometryReasonOriginChange is the reason carried by the monitor_switched an
+// origin change sends: the captured monitor moved without changing size.
+const geometryReasonOriginChange = "origin_change"
+
+// CaptureOriginReporter is a capturer whose frame can move within the virtual
+// screen without changing size: X11 follows the selected RandR monitor, so
+// two same-size monitors swapping positions move the grab (#13052). The
+// session re-applies the input offset when the origin moves.
+type CaptureOriginReporter interface {
+	CaptureOrigin() image.Point
+}
+
+// captureOrigin is cap's origin, or zero for a capturer that does not report
+// one.
+func captureOrigin(cap ScreenCapturer) image.Point {
+	if r, ok := cap.(CaptureOriginReporter); ok {
+		return r.CaptureOrigin()
+	}
+	return image.Point{}
+}
+
 // sendGeometryAnnouncement sends a geometry announcement on the control
 // channel. A var so tests can record what the viewer would be told.
 var sendGeometryAnnouncement = func(s *Session, body map[string]any) { s.sendControlJSON(body) }
@@ -69,14 +91,18 @@ func (s *Session) followFrameGeometry(cap ScreenCapturer, enc *VideoEncoder, fra
 		s.adoptCaptureSize(cap, w, h)
 	case w != s.captureW || h != s.captureH:
 		s.applyCaptureGeometry(cap, w, h, geometryReasonResolutionChange)
+	case captureOrigin(cap) != s.captureOrigin:
+		s.applyCaptureGeometry(cap, w, h, geometryReasonOriginChange)
 	}
 	return s.ensureEncoderDimensions(enc, w, h)
 }
 
-// adoptCaptureSize records w x h as cap's streamed size without a transition.
+// adoptCaptureSize records w x h and cap's origin as cap's streamed geometry
+// without a transition.
 func (s *Session) adoptCaptureSize(cap ScreenCapturer, w, h int) {
 	s.captureW, s.captureH = w, h
 	s.captureCap = cap
+	s.captureOrigin = captureOrigin(cap)
 }
 
 // followBoundsGeometry is followFrameGeometry for the GPU texture path, where
@@ -94,8 +120,8 @@ func (s *Session) followBoundsGeometry(cap ScreenCapturer, enc *VideoEncoder) bo
 	return s.followFrameGeometry(cap, enc, w, h)
 }
 
-// applyCaptureGeometry is the geometry transition for a capture size change on
-// the current monitor. It takes geometryMu, so it is serialised with monitor
+// applyCaptureGeometry is the geometry transition for a capture size or origin
+// change on the current monitor. It takes geometryMu, so it is serialised with monitor
 // and desktop switches.
 func (s *Session) applyCaptureGeometry(cap ScreenCapturer, w, h int, reason string) {
 	s.geometryMu.Lock()
@@ -112,7 +138,7 @@ func (s *Session) applyCaptureGeometry(cap ScreenCapturer, w, h int, reason stri
 		return
 	}
 
-	slog.Info("Display resolution changed mid-session",
+	slog.Info("Capture geometry changed mid-session",
 		"session", s.id, "display", index, "reason", reason,
 		"from", fmt.Sprintf("%dx%d", s.captureW, s.captureH),
 		"to", fmt.Sprintf("%dx%d", w, h))
