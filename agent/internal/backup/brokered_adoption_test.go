@@ -319,3 +319,29 @@ func TestBrokeredConditionalManifestReplacement(t *testing.T) {
 		})
 	}
 }
+
+// The last upload of a stopped attempt can reach storage after the next
+// attempt of the same job looked for it. The third attempt must not take that
+// manifest for its own: the second one has already replaced a file.
+func TestBrokeredAdoptionLateManifest(t *testing.T) {
+	defer setUploadConcurrencyForTest(1)()
+	fastUploadRetries(t)
+	src := t.TempDir()
+	settledFile(t, src, "a", "old")
+	one := &interruptedPublisher{fakeIssuer: newFakeIssuer(brokeredIssuedID)}
+	one.interrupt(t, brokeredManager(one, src, "", testJobID), "after publish")
+	key := path.Join(snapshotRootDir, brokeredIssuedID, snapshotManifestKey)
+	late := one.backing.files[key]
+	delete(one.backing.files, key)
+	settledFile(t, src, "a", "tonight")
+	two := &interruptedPublisher{fakeIssuer: newFakeIssuer(brokeredIssuedID)}
+	two.backing = one.backing
+	two.interrupt(t, brokeredManager(two, src, "", testJobID), "content")
+	one.backing.files[key] = late
+	three := newFakeIssuer(brokeredIssuedID)
+	three.backing = one.backing
+	job, err := brokeredManager(three, src, "", testJobID).RunBackupContext(t.Context(), nil)
+	if err != nil || job.BytesBackedUp != int64(len("tonight")) {
+		t.Fatalf("adopted the late manifest: %v bytes=%d", err, job.BytesBackedUp)
+	}
+}

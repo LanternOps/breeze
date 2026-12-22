@@ -934,7 +934,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			log.Warn("Breeze could not remove the old checkpoint. Check the backup folder permissions before retrying.", "error", err)
 		}
 		journalOwned = true
-		return failRun(errors.New("could not confirm that this job published the read-only snapshot. Breeze left it unchanged. Start a new backup"))
+		return failRun(errors.New("this backup did not save today's changes: it tried to continue an earlier backup that was already finished. The next scheduled backup starts fresh. Run a backup now to protect today's changes"))
 	}
 	if _, brokered := snapshotIDIssuerOf(m.config.Provider); !brokered && journal.VerifyStoredEntries() && m.config.JobID != "" {
 		// A direct writer may share the same journal identity, but it
