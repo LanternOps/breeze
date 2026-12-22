@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -254,7 +255,7 @@ func TestSeedRootFileReplacedNested(t *testing.T) {
 func TestSeedRootFileReplacedInterrupted(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, mode := range []string{"window during scan", "killed", "lost result", "fresh helper"} {
-			t.Run(mode, func(t *testing.T) {
+			test := func(t *testing.T) {
 				name := settledFile(t, t.TempDir(), "selected", "one file")
 				s := kindSeries(t, name, auto, false)
 				s.startKind(t, auto)
@@ -266,13 +267,13 @@ func TestSeedRootFileReplacedInterrupted(t *testing.T) {
 				switch mode {
 				case "window during scan":
 					prev := rawWinAttrsFor
-					end := time.Now().Add(700 * time.Millisecond)
+					end := time.Now().Add(time.Hour)
 					s.next.WindowClosesAt = &end
 					scanned := false
 					rawWinAttrsFor = func(info os.FileInfo) uint32 {
 						if info.Name() == "important-1" && !scanned {
 							scanned = true
-							time.Sleep(time.Until(end) + 50*time.Millisecond)
+							time.Sleep(time.Until(end) + time.Second)
 						}
 						return prev(info)
 					}
@@ -298,7 +299,12 @@ func TestSeedRootFileReplacedInterrupted(t *testing.T) {
 					s.stage = privateStreamStage(t, t.TempDir())
 				}
 				s.settleKind(t, again)
-			})
+			}
+			if mode == "window during scan" {
+				real := test
+				test = func(t *testing.T) { synctest.Test(t, real) }
+			}
+			t.Run(mode, test)
 		}
 	})
 }
