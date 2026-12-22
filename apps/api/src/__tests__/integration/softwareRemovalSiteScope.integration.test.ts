@@ -283,6 +283,45 @@ describe('what the summary says about stopped, returned and automatic removals (
     expect((await read(f)).stoppedCounts).toEqual({ uninstalled: 1 });
   });
 
+  it('keeps counting a completed removal\'s devices that wait for inventory until they settle (#14840)', async () => {
+    const f = await seed();
+    await run(f.orgId, f.title, 'completed', { [f.ids.a1]: 'uninstalled', [f.ids.a2]: 'removed', [f.ids.b1]: 'uninstalled' });
+    expect(await read(f)).toMatchObject({ activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: { uninstalled: 2 } });
+
+    // Each caller sees the devices whose current site is theirs, wherever they were when the removal ran.
+    await setSiteCeiling(f.env, [f.siteB]);
+    expect((await read(f)).finishedCounts).toEqual({ uninstalled: 1 });
+    await getTestDb().update(devices).set({ siteId: f.siteB }).where(eq(devices.id, f.ids.a1));
+    expect((await read(f)).finishedCounts).toEqual({ uninstalled: 2 });
+    await setSiteCeiling(f.env, null);
+
+    // A day later it still waits.
+    await getTestDb().update(softwareRemovalRunTargets).set({ completedAt: new Date(Date.now() - 25 * 3600_000) })
+      .where(eq(softwareRemovalRunTargets.targetDeviceUuid, f.ids.a1));
+    expect((await read(f)).finishedCounts).toEqual({ uninstalled: 2 });
+
+    // Settled, decommissioned, or taken over by a later removal: no longer waiting.
+    await getTestDb().update(softwareRemovalRunTargets).set({ status: 'removed' }).where(eq(softwareRemovalRunTargets.targetDeviceUuid, f.ids.a1));
+    expect((await read(f)).finishedCounts).toEqual({ uninstalled: 1 });
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, f.ids.b1));
+    expect((await read(f)).finishedCounts).toEqual({});
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, f.ids.b1));
+    await run(f.orgId, f.title, 'running', { [f.ids.b1]: 'queued' }, new Date(Date.now() + 1000));
+    expect(await read(f)).toMatchObject({ counts: { queued: 1 }, finishedCounts: {} });
+  });
+
+  it('no longer waits for a completed removal\'s device that left the organization (#14840)', async () => {
+    const partner = await setupTestEnvironment({ scope: 'partner', rolePermissions: permissions, sessionWithSecondFactor: true });
+    const second = (await createOrganization({ partnerId: partner.partner.id }))!;
+    const sfx = randomUUID().slice(0, 8);
+    const stays = await device(partner.organization.id, partner.site.id, `stays-${sfx}`);
+    const moved = await device(second.id, (await createSite({ orgId: second.id })).id, `gone-${sfx}`);
+    const name = `Finished App ${sfx}`;
+    await run(partner.organization.id, name, 'completed', { [stays]: 'uninstalled', [moved]: 'uninstalled' });
+    const res = await call(partner, '/removals/summary', { titles: [{ name, vendor: 'Example' }] });
+    expect(((await res.json()) as { data: SoftwareRemovalSummary }).data[softwareRemovalTitleKey(name, 'Example')]!.finishedCounts).toEqual({ uninstalled: 1 });
+  });
+
   it('counts a removed device that reports the title again as found again', async () => {
     const f = await seed();
     await run(f.orgId, f.title, 'running', { [f.ids.a1]: 'removed', [f.ids.a2]: 'removed', [f.ids.b1]: 'queued' });

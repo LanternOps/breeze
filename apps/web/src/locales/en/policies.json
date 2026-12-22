@@ -2599,6 +2599,7 @@
       "stopFailed": "Could not turn off keep removing",
       "removing": "Removing:",
       "stopped": "Removal stopped:",
+      "finished": "Removal finished:",
       "automatic": "Automatic:",
       "keepRemovingOn": "Keep removing: on",
       "recentFailures": "{{formatted}} failed in the last 24 hours",

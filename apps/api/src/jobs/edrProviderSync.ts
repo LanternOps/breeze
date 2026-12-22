@@ -10,6 +10,7 @@ import { captureException } from '../services/sentry';
 import { decryptEdrSecret } from '../services/edrProviders/credentials';
 import { getEdrProvider } from '../services/edrProviders/registry';
 import { buildEdrAdapterContext } from '../services/edrProviders/context';
+import { checkTenantHost } from '../services/edrProviders/guardedFetch';
 import { isStreamDue, planCadence } from '../services/edrProviders/scheduler';
 import {
   EdrProviderRequestError,
@@ -25,6 +26,7 @@ import {
   loadOpenDetectionRefs,
   persistDetections,
   persistInventory,
+  persistTenantHosts,
   pruneMissingTenantEndpoints,
   refreshDetectionDeviceLinks,
   upsertTenants,
@@ -484,6 +486,35 @@ async function fetchInstallerOutcomes(
   });
 }
 
+type InventoryResult = TenantFetch<InventoryFetch>;
+
+/**
+ * `closed` updates are opt-in (`capabilities.closesAbsentDetections`): from any
+ * other adapter they are dropped here, before anything is written. Their refs
+ * stay in `reread.refs`, so the writer rotates them like any unanswered ref.
+ */
+function dropUndeclaredClosures(adapter: EdrProviderAdapter, connectionId: string, results: InventoryResult[]): InventoryResult[] {
+  if (adapter.capabilities.closesAbsentDetections) return results;
+  let updates = 0;
+  let tenants = 0;
+  const kept = results.map((r): InventoryResult => {
+    if (!r.ok || !r.value.reread) return r;
+    const rest = r.value.reread.updates.filter((u) => u.kind !== 'closed');
+    const dropped = r.value.reread.updates.length - rest.length;
+    if (dropped === 0) return r;
+    updates += dropped;
+    tenants += 1;
+    return { ...r, value: { ...r.value, reread: { ...r.value.reread, updates: rest } } };
+  });
+  if (updates > 0) {
+    console.warn(
+      `[EdrProviderSync] Connection ${connectionId}: dropped ${updates} closed update(s) for ${tenants} tenant(s); `
+      + `the ${adapter.key} adapter does not declare closesAbsentDetections`,
+    );
+  }
+  return kept;
+}
+
 interface LoadedConnection {
   row: typeof edrConnections.$inferSelect;
   tenants: LoadedTenant[];
@@ -664,6 +695,32 @@ async function runPhase3<T>(
   }
 }
 
+/**
+ * For a run in which every tenant fetch failed (Phase 3 will not run): move the
+ * stored hosts to the ones the vendor listed, behind the same fence. Writes
+ * nothing when no host changed, which is always so for a single-host vendor.
+ * A failed write is logged, never thrown: the run must record why its tenants
+ * failed, not this.
+ */
+async function persistMovedHosts(
+  loaded: LoadedConnection,
+  hosts: ReadonlyMap<string, ReturnType<typeof checkTenantHost>>,
+): Promise<void> {
+  const moved = loaded.tenants.flatMap((t) => {
+    const host = hosts.get(t.vendorTenantId);
+    if (!host) return []; // not listed this run: nothing new is known about it
+    const apiHost = host.ok ? host.apiHost : null;
+    return apiHost === t.apiHost ? [] : [{ tenantId: t.id, apiHost }];
+  });
+  if (moved.length === 0) return;
+  try {
+    await runPhase3(loaded, 'edrProviderSync.persistHosts', (tx) => persistTenantHosts(tx, moved, new Date()));
+  } catch (error) {
+    console.error(`[EdrProviderSync] Connection ${loaded.row.id}: failed to store ${moved.length} changed tenant hosts:`, error);
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
 async function recordSyncFailure(
   loaded: LoadedConnection,
   stream: EdrSyncStream,
@@ -792,12 +849,17 @@ export async function syncEdrInventory(
     const fetched = await dbModule.runOutsideDbContext(async () => {
       // listTenants is all-or-nothing: a failure throws and nothing is written.
       const vendorTenants = await adapter.listTenants(ctx, { id: rootId, type: loaded.row.vendorRootType });
+      // The host the vendor lists THIS run is the only one used: a tenant that moved region answers at
+      // its new host, and a rejected host must not fall back to the one stored last time.
+      const hosts = new Map(vendorTenants.map((t) => [t.vendorTenantId, checkTenantHost(t.apiHost, adapter.hostAllowlist)]));
       const results = await mapWithConcurrency(
         vendorTenants,
         adapter.capabilities.tenantFetchConcurrency,
-        async (t): Promise<TenantFetch<InventoryFetch>> => {
+        async (t): Promise<InventoryResult> => {
           const known = byVendorId.get(t.vendorTenantId);
-          const ref = { vendorTenantId: t.vendorTenantId, apiHost: known?.apiHost ?? t.apiHost };
+          const host = hosts.get(t.vendorTenantId)!;
+          if (!host.ok) return { vendorTenantId: t.vendorTenantId, ok: false, error: host.error, scope: 'tenant' };
+          const ref = { vendorTenantId: t.vendorTenantId, apiHost: host.apiHost };
           try {
             if (!known?.orgId) {
               // Unmapped: counted, never stored (D5).
@@ -833,11 +895,14 @@ export async function syncEdrInventory(
           }
         },
       );
-      // Only tenants the vendor still lists this run; a tombstone is not worth a call.
-      const listed = new Set(vendorTenants.map((t) => t.vendorTenantId));
+      // Only tenants the vendor still lists this run, at a host it may be asked at; a tombstone is not worth a call.
+      const reachable = loaded.tenants.flatMap((t) => {
+        const host = hosts.get(t.vendorTenantId);
+        return host?.ok ? [{ ...t, apiHost: host.apiHost }] : [];
+      });
       const now = new Date();
       const installerDue = installerProvider
-        ? loaded.tenants.filter((t) => listed.has(t.vendorTenantId) && installerRefreshDue({
+        ? reachable.filter((t) => installerRefreshDue({
             orgId: t.orgId,
             hasMaterial: t.installerHasMaterial,
             fetchedAt: t.installerFetchedAt,
@@ -846,10 +911,12 @@ export async function syncEdrInventory(
           }, now))
         : [];
       const installerOutcomes = await fetchInstallerOutcomes(adapter, ctx, pickInstallerFetches(installerDue));
-      return { vendorTenants, results, installerOutcomes };
+      return { vendorTenants, hosts, results, installerOutcomes };
     });
 
+    if (fetched.results.every((r) => !r.ok)) await persistMovedHosts(loaded, fetched.hosts);
     throwIfAllFailed(fetched.results);
+    const results = dropUndeclaredClosures(adapter, connectionId, fetched.results);
 
     // ---- phase 3 -------------------------------------------------------
     const done = await runPhase3(loaded, 'edrProviderSync.persistInventory', async (tx, current) => {
@@ -862,12 +929,12 @@ export async function syncEdrInventory(
       // Per-tenant fence: a tenant remapped (remapEdrTenant) or auto-mapped since Phase 1 must not
       // get its Phase-2 result (fetched under the OLD org / unmapped state) written.
       const currentTenants = await readCurrentTenants(tx, conn.id);
-      const keep = fetched.results.filter((r) => {
+      const keep = results.filter((r) => {
         const snap = byVendorId.get(r.vendorTenantId);
         const cur = currentTenants.get(r.vendorTenantId);
         return (cur?.orgId ?? null) === (snap?.orgId ?? null);
       });
-      const dropped = fetched.results.length - keep.length;
+      const dropped = results.length - keep.length;
       const inv = await persistInventory(tx, conn, keep, now);
       if (installerProvider) {
         // The same fence: a tenant unmapped since Phase 1 had its material cleared on purpose.
@@ -939,10 +1006,16 @@ export async function syncEdrInventory(
           updatedAt: now,
         })
         .where(eq(edrConnections.id, conn.id));
-      return { dropped };
+      return { dropped, skippedClaimed: mapped.skippedClaimed };
     });
 
     if (done && done.dropped > 0) await reenqueueStream(connectionId, 'inventory');
+    if (done && done.skippedClaimed > 0) {
+      console.warn(
+        `[EdrProviderSync] Connection ${connectionId}: ${done.skippedClaimed} tenant(s) not auto-mapped, `
+        + 'another connection already maps the same vendor tenant',
+      );
+    }
     if (done) await runPhase4('evaluateEdrEndpointHealth', connectionId, () => evaluateEdrEndpointHealth(connectionId));
 
     if (!done) {

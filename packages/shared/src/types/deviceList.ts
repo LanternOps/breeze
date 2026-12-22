@@ -114,6 +114,26 @@ export interface DeviceListQuarantineProjection {
 }
 
 /**
+ * `projections.brokenInstall` of a row (#14618): the apps a winget update left
+ * missing on the device, from its open `device_broken_installs` records, for the
+ * Patches page's Missing apps list. The projection takes no args. A device with
+ * no open record, and every network or manual row, has `count: 0` and every
+ * other field null.
+ */
+export interface DeviceListBrokenInstallProjection {
+  /** Open records of the device: one per missing package. */
+  count: number;
+  /** Every open record's package id, sorted case-insensitively and joined with ", ". */
+  packages: string | null;
+  /** The newest open record's package id (for example `Zoom.Zoom`). */
+  packageId: string | null;
+  /** The version the newest open record's app had before the update; null when unknown. */
+  fromVersion: string | null;
+  /** The version the update to the newest open record's app was meant to install. */
+  failedVersion: string | null;
+}
+
+/**
  * `projections.onedrive` of a row: the device's reported OneDrive state
  * (`onedrive_device_state`, one row per device), as the OneDrive page shows it.
  * The `onedrive` projection takes no args. A device with no reported state has
