@@ -62,8 +62,11 @@ function fakeHost(): RemoteDesktopHost {
 let root: Root;
 let container: HTMLDivElement;
 let nextSession = 0;
+/** Every WebRTC session the viewer opened, oldest first. */
+let opened: Array<{ control: FakeChannel; drop: () => void }>;
 
 beforeEach(() => {
+  opened = [];
   mocks.connectWebRTC.mockReset();
   // jsdom has no WebRTC; the viewer only checks that the constructor exists.
   vi.stubGlobal('RTCPeerConnection', class {});
@@ -81,14 +84,17 @@ afterEach(() => {
 /** Connects a session whose server answers the exchange with `extra` beside the token. */
 async function connect(extra: Record<string, unknown>) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    // A reconnect announces itself here and waits for the answer.
+    if (String(url).endsWith('/viewer/ice-servers')) return new Response('{}', { status: 200 });
     if (!String(url).endsWith('/desktop-ws/connect/exchange')) return new Promise<Response>(() => {});
     return new Response(
       JSON.stringify({ accessToken: 'tok', expiresInSeconds: 900, hostname: 'PC-1', osType: 'windows', ...extra }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
   }));
-  const control = new FakeChannel();
   mocks.connectWebRTC.mockImplementation(async (_auth, deps) => {
+    const control = new FakeChannel();
+    opened.push({ control, drop: () => deps.onDisconnected() });
     // The transport reports the connection once the viewer has installed this session.
     setTimeout(() => deps.onConnected(), 0);
     return {
@@ -107,17 +113,36 @@ async function connect(extra: Record<string, unknown>) {
     mode: 'desktop', sessionId: `picker-${nextSession++}`, connectCode: 'code', apiUrl: 'https://api.example.test', deviceId: 'd1',
   };
   await act(async () => {
-    root.render(<DesktopViewer params={params} host={fakeHost()} onDisconnect={() => {}} onError={() => {}} />);
+    root.render(<DesktopViewer connection={{ kind: 'deepLink', params }} host={fakeHost()} onDisconnect={() => {}} onError={() => {}} />);
   });
-  await act(async () => {
-    await vi.waitFor(() => expect(control.sent.map((m) => m.type)).toContain('list_sessions'));
+  return attached(0);
+}
+
+/** The control channel of the nth session, once the viewer listens on it. */
+async function attached(n: number) {
+  // act() renders when it ends, so every look at the channel comes after one of its own.
+  await vi.waitFor(async () => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(opened[n]?.control.sent.map((m) => m.type)).toContain('list_sessions');
   });
-  return control;
+  return opened[n]!.control;
 }
 
 const types = (control: FakeChannel) => control.sent.map((m) => m.type);
 const pickerButtons = () =>
   container.querySelectorAll<HTMLButtonElement>('button[title*="1920x1080"], button[title*="2560x1440"]');
+/** The numbers on the highlighted buttons. */
+const highlighted = () =>
+  [...pickerButtons()].filter((b) => b.className.includes('bg-accent/20')).map((b) => b.textContent);
+
+/** Connects, lists both displays and moves the session to display 2. */
+async function connectOnDisplay2() {
+  const control = await connect({});
+  act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
+  act(() => control.receive({ type: 'monitor_switched', index: 1 }));
+  expect(highlighted()).toEqual(['2']);
+  return control;
+}
 
 describe('DesktopViewer display picker (#15033)', () => {
   it.each([
@@ -140,5 +165,75 @@ describe('DesktopViewer display picker (#15033)', () => {
     expect(types(control)).toContain('list_monitors');
     act(() => control.receive({ type: 'monitors', monitors: [DISPLAYS[0]] }));
     expect(pickerButtons()).toHaveLength(0);
+  });
+});
+
+describe('DesktopViewer display picker across WebRTC sessions (#15083)', () => {
+  it('highlights display 1 on the first connect and follows monitor_switched', async () => {
+    const control = await connect({});
+    act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
+    expect(highlighted()).toEqual(['1']);
+    act(() => control.receive({ type: 'monitor_switched', index: 1 }));
+    expect(highlighted()).toEqual(['2']);
+  });
+
+  it('starts over after an automatic reconnect and fills from the new channel', async () => {
+    await connectOnDisplay2();
+
+    act(() => opened[0]!.drop());
+    const control = await attached(1);
+    expect(pickerButtons()).toHaveLength(0);
+    expect(types(control)).toContain('list_monitors');
+    // The earlier display is not selected again on the operator's behalf.
+    expect(types(control)).not.toContain('switch_monitor');
+
+    act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
+    expect(highlighted()).toEqual(['1']);
+    act(() => control.receive({ type: 'monitor_switched', index: 1 }));
+    expect(highlighted()).toEqual(['2']);
+  });
+
+  it.each([
+    ['monitors', { type: 'monitors', monitors: DISPLAYS }, []],
+    ['monitor_switched', { type: 'monitor_switched', index: 1 }, ['1']],
+  ])('ignores a late %s message from the old channel', async (type, late, expected) => {
+    const old = await connectOnDisplay2();
+
+    // Inside one act() React does not render, so the old channel's listener is still attached
+    // after the viewer has adopted the new session: the gap a late message can arrive in.
+    await act(async () => {
+      opened[0]!.drop();
+      await vi.waitFor(() => expect(opened).toHaveLength(2));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const before = old.sent.length;
+      old.receive(late);
+      // The old listener did run: it still asks for a keyframe after a switch.
+      if (type === 'monitor_switched') expect(old.sent.length).toBe(before + 1);
+    });
+    const control = await attached(1);
+    if (type === 'monitor_switched') act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
+    expect(highlighted()).toEqual(expected);
+    expect(pickerButtons()).toHaveLength(type === 'monitors' ? 0 : 2);
+  });
+
+  it('starts over on a user-session switch', async () => {
+    const old = await connectOnDisplay2();
+    act(() => old.receive({
+      type: 'sessions',
+      sessions: [
+        { sessionId: 1, username: 'one', state: 'active', type: 'console' },
+        { sessionId: 2, username: 'two', state: 'active', type: 'rdp' },
+      ],
+    }));
+
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Session"]')!;
+    act(() => {
+      select.value = '2';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const control = await attached(1);
+    expect(pickerButtons()).toHaveLength(0);
+    act(() => control.receive({ type: 'monitors', monitors: DISPLAYS }));
+    expect(highlighted()).toEqual(['1']);
   });
 });
