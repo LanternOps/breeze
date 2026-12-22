@@ -37,6 +37,7 @@ export type BackupSnapshotCleanupOptions = {
   gcDeadlineMs?: number;
   retentionCursor?: string | null;
   gcCursor?: string | null;
+  onGcCapReached?: (cap: number) => void;
   // Called once per run with where the next run should resume, before the
   // run fails for a per-row delete failure, so a failed run still advances.
   saveCursors?: (cursors: BackupSnapshotCleanupCursors) => Promise<void>;
@@ -170,6 +171,7 @@ export async function processCleanupExpiredSnapshots(
     const gcResult = await sweepUnreferencedBackupObjects({
       deadlineMs: options.gcDeadlineMs,
       resumeCursor: options.gcCursor ?? null,
+      onCapReached: options.onGcCapReached,
     });
     gcDeleted = gcResult.deleted;
     gcSkippedIdentities = gcResult.skippedIdentities;
