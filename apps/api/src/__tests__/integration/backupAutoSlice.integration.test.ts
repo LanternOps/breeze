@@ -379,7 +379,7 @@ it.each(['mismatch', 'retired', 'dropped'])('rejects a fit with an unavailable b
   const publish = await dispatch(t);
   if (reason === 'mismatch') await finish(t.base.id, 'mismatch');
   if (reason === 'retired') await getTestDb().execute(sql`INSERT INTO backup_snapshot_retirements
-    (org_id, storage_identity, snapshot_id) VALUES (${t.orgId}, ${WRITE_IDENTITY}, ${t.base.snapshotId})`);
+    (org_id, storage_identity, snapshot_id, backup_type, reason) VALUES (${t.orgId}, ${WRITE_IDENTITY}, ${t.base.snapshotId}, 'file', 'expired')`);
   if (reason === 'dropped') await getTestDb().update(backupSnapshots).set({seedDroppedAt: new Date()})
     .where(eq(backupSnapshots.id, t.base.id));
   expect((await publish(fit)).snapshotDbId).toBeNull();
