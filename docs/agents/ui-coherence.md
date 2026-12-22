@@ -216,6 +216,9 @@ draft, and see only one editor for the same thing?
 **15. Every state is designed.** A page has five states and all five are built:
 loading, empty, error with a retry, no permission, and organization required.
 Empty uses `shared/EmptyState.tsx` and says what to do next.
+The parts for the other states are in `shared/states/`.
+Draw a read's states and its content inside one `StateRegion`, so that Retry shows
+the loading state at once and keyboard focus stays there.
 *Test:* with no data, with the API failing, and with a read-only role, what does
 the page show?
 
@@ -251,6 +254,8 @@ this table decides the English noun it translates.
 | **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
 | **Keep removing** | a blocklist rule's flag (`autoRemove`) that uninstalls the application from every device the list governs whenever it is found, while enforcement is on; the removal dialog's checkbox and the inventory action | auto-remove, auto-uninstall for one application | In the policy editor the same flag is the rule's **Uninstall when found** toggle. **Auto-uninstall** is the policy-level option that covers every rule. **Stop removing** turns the flag off. |
 | **Found again** | a device where a removal cleared the application and the inventory reports it again | Removed, reinstalled | Read from the current inventory, never stored. "Reinstalled" claims a cause Breeze does not know. |
+| **Not reported** | a value that could exist and that the device or service has not sent | N/A, -, Unknown, blank | Drawn by `MissingValue` (`components/shared/states/`): the words in a column with a "Not reported" filter, a dash elsewhere, always the words for screen readers. **Unknown** is a value that arrived and that Breeze cannot read; **None** is a known empty value. |
+| **Not applicable** | a value this kind of object does not have, such as the agent version of a network asset | N/A, Not reported | Always a dash, with the words for screen readers. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
@@ -412,6 +417,8 @@ baseline and fails only on new ones:
 - no new component that renders its own table of devices (rule 1): every device
   list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
   enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
+- no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
+  `no-local-missing-value.test.ts`;
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the

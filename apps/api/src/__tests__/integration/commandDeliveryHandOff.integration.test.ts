@@ -373,7 +373,7 @@ describe('the paths to the socket write', () => {
     expect(frames).toHaveLength(2);
   });
 
-  it('the relay owner records with its own connection; a failed record acks offline and gives the claim back', async () => {
+  it('the relay owner records with its own connection; a failed record is an infrastructure error and gives the claim back', async () => {
     openSocket();
     const sent = command();
     expect(await relay(sent)).toMatchObject({ status: 'sent' });
@@ -382,7 +382,7 @@ describe('the paths to the socket write', () => {
 
     breakRecords('fail');
     const refused = command();
-    expect(await relay(refused)).toMatchObject({ status: 'offline' });
+    expect(await relay(refused)).toMatchObject({ status: 'infrastructure_error' });
     expect(frames).toHaveLength(1);
     expect(await getTestRedis().exists(`agent-relay-claim:${agentId}:${refused.id}`)).toBe(0);
     vi.mocked(getRedis()!.eval).mockRestore();
