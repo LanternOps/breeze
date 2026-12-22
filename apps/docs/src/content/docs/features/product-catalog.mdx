@@ -122,6 +122,10 @@ Rather than typing in hardware by hand, you can pull products straight from a co
 
 ### Default markup
 
+The import windows of the catalog and the distributor lookups in the quote editor fill in a start price: your cost plus the **Default markup (%)**, rounded to the minor unit of the currency. When no markup is set, or the cost is 0 or missing, it is the distributor's list price. When the markup could not be read, a note says so and the list price is used.
+
+Whether a TD SYNNEX import is taxable follows **Auto-tax hardware items** in **Settings → Billing**, for an import from the catalog and from a quote.
+
 Partners can set a **Default markup (%)** in **Settings → Billing**. A distributor import stores the feed's currency as the **Cost currency** and applies the markup only to the price-book row in that same currency. You can override that calculated price before saving or at any time afterward. Per-item markup overrides always take precedence over the partner default. For a sell price in another currency, add it explicitly to the price book; Breeze does not convert the distributor cost.
 
 ### TD SYNNEX EC Express (live pricing)

@@ -21,6 +21,11 @@ vi.mock('../../../lib/api/catalog', async (orig) => ({
   ...(await orig<typeof import('../../../lib/api/catalog')>()),
   listCatalog: (...a: unknown[]) => listCatalog(...a),
 }));
+const fetchWithAuth = vi.fn();
+vi.mock('../../../stores/auth', async (orig) => ({
+  ...(await orig<typeof import('../../../stores/auth')>()),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+}));
 const canMock = vi.fn((_resource: string, _action: string) => true);
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ can: (r: string, a: string) => canMock(r, a) }) }));
 
@@ -45,6 +50,8 @@ beforeEach(() => {
   ecExpressImport.mockReset();
   addCatalogLine.mockReset();
   listCatalog.mockReset();
+  fetchWithAuth.mockReset();
+  fetchWithAuth.mockResolvedValue(new Response('{}', { status: 200 }));
   canMock.mockReset();
   canMock.mockImplementation(() => true);
   ecExpressStatus.mockResolvedValue(ok({ configured: true, enabled: true }));
@@ -86,6 +93,17 @@ describe('QuoteEditor distributor mode', () => {
     fireEvent.click(screen.getByTestId('quote-distributor-add-ABC123'));
     await waitFor(() => expect(ecExpressImport).toHaveBeenCalled());
     expect(addCatalogLine).toHaveBeenCalledWith('q1', expect.objectContaining({ catalogItemId: 'cat-1', blockId: 'blk1' }));
+  });
+
+  it.each([[false, 1], [true, 0]])('says when the default markup could not be read (read: %s)', async (read, notes) => {
+    fetchWithAuth.mockImplementation(async (url: string) => url === '/orgs/partners/me' && !read
+      ? new Response('{}', { status: 500 })
+      : new Response(JSON.stringify({ defaultMarkupPercent: null }), { status: 200 }));
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('quote-block-add-line-toggle-blk1'));
+    fireEvent.click(await screen.findByTestId('quote-line-mode-blk1-distributor'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.map(([url]) => url)).toContain('/orgs/partners/me'));
+    await waitFor(() => expect(screen.queryAllByTestId('quote-lookup-markup-error-blk1')).toHaveLength(notes));
   });
 
   it('hides the distributor mode when EC Express is inactive', async () => {
