@@ -292,7 +292,7 @@
       "targetTooLarge": "The target folder holds more items than the device can list, so it is not known which names exist there. Nothing was copied, moved or uploaded.",
       "upload": "Failed to upload",
       "uploadTimeout": "Upload timed out after 2 minutes. The file may still be written on the device — refresh to verify.",
-      "uploadUnknown": "There was no clear answer, so the file may have been written. Check the folder before you try again."
+      "uploadUnknown": "It is not known whether the file was written, and it may still be. Check the folder before you try again."
     },
     "folderPath": "Folder path",
     "freeOf": "{{free}} free of {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "{{failed}} of {{total}} items could not be copied.",
       "moveFailed": "{{failed}} of {{total}} items could not be moved.",
       "deleteFailed": "{{failed}} of {{total}} items could not be deleted.",
-      "unverified": "The device did not confirm {{unverified}} of {{total}} items. Check the folder before you try again."
+      "unverified": "It is not known whether {{unverified}} of {{total}} items were done, and it may still happen. Check the folder before you try again."
     },
     "truncated_one": "This folder holds more than the device listed. Only {{count}} item is shown. A file that is missing here may still exist.",
     "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist."
@@ -585,7 +585,7 @@
       "queryEvents": "Failed to query events",
       "registryKeys": "Failed to load registry keys",
       "registryListNotExact": "The agent on this device did not confirm that it can read every entry of this list. Nothing was saved, so that no entry is lost.",
-      "registryUnverified": "The device did not confirm in time, so the change may have been made. Check the list before you try again.",
+      "registryUnverified": "It is not known whether the change was made, and it may still happen. Check the list before you try again.",
       "registryValueChanged": "The value on the device has changed since you opened it. Nothing was saved, and the key has been read again.",
       "registryValueChangedDelete": "The value on the device is no longer the one you saw. Nothing was deleted, and the key has been read again.",
       "registryValueExists": "The device already has a value with this name in this key. Nothing was saved, and the key has been read again.",
@@ -836,7 +836,7 @@
       "load": "Failed to load",
       "purge": "Failed to purge",
       "restore": "Failed to restore",
-      "unverified": "There was no clear answer, so the change may have been made. Check the list before you try again."
+      "unverified": "It is not known whether the change was made, and it may still happen. Check the list before you try again."
     },
     "itemCount": "Item Count",
     "loading": "Loading",

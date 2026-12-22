@@ -97,7 +97,7 @@ describe('RemoteToolsPage registry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('0x00000002 (2)')).toBeInTheDocument();
     expect(screen.queryByTestId('registry-number-input')).toBeNull();
-    expect(screen.getByTestId('registry-action-error')).toHaveTextContent(/may have been made/);
+    expect(screen.getByTestId('registry-action-error')).toHaveTextContent(/not known.*may still/);
     expect(screen.queryByText(/Failed to save registry value/)).toBeNull();
     // The API may ask the device twice; the request must not give up before it.
     const put = requests('/registry/value').find(({ init }) => init?.method === 'PUT')!;

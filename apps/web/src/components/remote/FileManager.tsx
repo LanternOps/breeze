@@ -885,7 +885,7 @@ export default function FileManager({
         errorFallback: fallback,
         successMessage: t('fileManager.newFolder.created', { name }),
         // Told below, in words that say it is not known.
-        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body) && !isUnverifiedBody(body),
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
         friendly: agentReason,
       });
       addActivity('mkdir', [path], 'success');
@@ -894,12 +894,11 @@ export default function FileManager({
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       const unknown = outcomeUnknown(err);
-      const told = !unknown || isUnverifiedBody(err.body);
-      if (told) handleActionError(err, fallback);
-      const message = told
-        ? err instanceof Error ? err.message : fallback
-        : t('fileManager.outcome.unverified', { unverified: formatNumber(1), total: formatNumber(1) });
-      if (!told) showToast({ type: 'error', message });
+      const message = unknown
+        ? t('fileManager.outcome.unverified', { unverified: formatNumber(1), total: formatNumber(1) })
+        : err instanceof Error ? err.message : fallback;
+      if (unknown) showToast({ type: 'error', message });
+      else handleActionError(err, fallback);
       if (unknown) {
         // The folder may exist by now, so the listing is the way to find out.
         addActivity('mkdir', [path], 'unverified', message);

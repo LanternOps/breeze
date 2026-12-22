@@ -292,7 +292,7 @@
       "targetTooLarge": "La carpeta de destino contiene más elementos de los que el dispositivo puede enumerar, así que no se sabe qué nombres ya existen allí. No se copió, movió ni cargó nada.",
       "upload": "No se pudo cargar",
       "uploadTimeout": "La carga expiró después de 2 minutos. Es posible que el archivo aún esté escrito en el dispositivo; actualice para verificarlo.",
-      "uploadUnknown": "No hubo una respuesta clara, así que es posible que el archivo se haya escrito. Revise la carpeta antes de volver a intentarlo."
+      "uploadUnknown": "No se sabe si el archivo se escribió, y todavía puede escribirse. Revise la carpeta antes de volver a intentarlo."
     },
     "folderPath": "Ruta de la carpeta",
     "freeOf": "{{free}} libre de {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "No se pudieron copiar {{failed}} de {{total}} elementos.",
       "moveFailed": "No se pudieron mover {{failed}} de {{total}} elementos.",
       "deleteFailed": "No se pudieron eliminar {{failed}} de {{total}} elementos.",
-      "unverified": "El dispositivo no confirmó {{unverified}} de {{total}} elementos. Revise la carpeta antes de volver a intentarlo."
+      "unverified": "No se sabe si la acción se realizó en {{unverified}} de {{total}} elementos, y todavía puede realizarse. Revise la carpeta antes de volver a intentarlo."
     },
     "truncated_one": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Un archivo que falta aquí puede existir de todos modos.",
     "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos."
@@ -585,7 +585,7 @@
       "queryEvents": "No se pudieron consultar los eventos",
       "registryKeys": "No se pudieron cargar las claves del registro",
       "registryListNotExact": "El agente de este dispositivo no confirmó que puede leer todas las entradas de esta lista. No se guardó nada, para que no se pierda ninguna entrada.",
-      "registryUnverified": "El dispositivo no confirmó a tiempo, por lo que es posible que el cambio se haya realizado. Revise la lista antes de volver a intentarlo.",
+      "registryUnverified": "No se sabe si el cambio se realizó, y todavía puede realizarse. Revise la lista antes de volver a intentarlo.",
       "registryValueChanged": "El valor en el dispositivo cambió desde que lo abrió. No se guardó nada y la clave se volvió a leer.",
       "registryValueChangedDelete": "El valor en el dispositivo ya no es el que vio. No se eliminó nada y la clave se volvió a leer.",
       "registryValueExists": "El dispositivo ya tiene un valor con este nombre en esta clave. No se guardó nada y la clave se volvió a leer.",
@@ -836,7 +836,7 @@
       "load": "No se pudo cargar",
       "purge": "No se pudo purgar",
       "restore": "No se pudo restaurar",
-      "unverified": "No hubo una respuesta clara, así que es posible que el cambio se haya hecho. Revise la lista antes de volver a intentarlo."
+      "unverified": "No se sabe si el cambio se realizó, y todavía puede realizarse. Revise la lista antes de volver a intentarlo."
     },
     "itemCount": "Cantidad de elementos",
     "loading": "Cargando",

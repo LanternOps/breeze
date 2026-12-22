@@ -332,6 +332,38 @@ describe('buildBulkItemFailure', () => {
   });
 });
 
+describe('an action whose command was written but not answered', () => {
+  const unreachable: CommandResult = { status: 'failed', error: DEVICE_UNREACHABLE_ERROR, commandId: 'c1', provenance: 'server_outcome' };
+
+  it('is unverified when the device was not reachable: the next heartbeat can still deliver it', () => {
+    const failure = classifyCommandFailure(unreachable, { mutating: true });
+    expect(failure).toMatchObject({ code: ERROR_CODES.DEVICE_UNREACHABLE, status: 503, unverified: true });
+    expect(failure.message).toMatch(/may still .*check/i);
+    expect(buildBulkItemFailure(unreachable)).toMatchObject({ unverified: true });
+    expect(buildSingleItemUploadBody(unreachable, 'x')).toMatchObject({ unverified: true, code: ERROR_CODES.DEVICE_UNREACHABLE });
+    expect(auditErrorMessage(unreachable)).toBe(`[unverified] ${DEVICE_UNREACHABLE_ERROR}`);
+  });
+
+  it('is unverified when it was cancelled after it may have been sent', () => {
+    const cancelled: CommandResult = { status: 'failed', error: 'Command cancelled', provenance: 'server_outcome' };
+    expect(classifyCommandFailure(cancelled, { mutating: true })).toMatchObject({ code: ERROR_CODES.AGENT_EXECUTION_FAILED, unverified: true });
+  });
+
+  it.each(['no_row', 'refused_before_send', 'agent_result', undefined] as const)('stays a failure with provenance %s', (provenance) => {
+    for (const error of [DEVICE_UNREACHABLE_ERROR, 'Permission denied', 'Device is offline, cannot execute command']) {
+      const failure = classifyCommandFailure({ status: 'failed', error, provenance }, { mutating: true });
+      expect(failure.unverified, error).toBeUndefined();
+    }
+    expect(classifyCommandFailure({ ...unreachable, provenance }, { mutating: true }).message).toBe(DEVICE_UNREACHABLE_ERROR);
+  });
+
+  it('stays a failure for a read, which changes nothing', () => {
+    expect(classifyCommandFailure(unreachable)).toEqual({
+      kind: ERROR_CODES.DEVICE_UNREACHABLE, code: ERROR_CODES.DEVICE_UNREACHABLE, message: DEVICE_UNREACHABLE_ERROR, status: 503,
+    });
+  });
+});
+
 describe('auditErrorMessage', () => {
   it('tags timeouts with [unverified] so admins can spot them in audit logs', () => {
     const result: CommandResult = { status: 'timeout', error: 'Command timed out after 60000ms' };

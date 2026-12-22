@@ -292,7 +292,7 @@
       "targetTooLarge": "A pasta de destino contém mais itens do que o dispositivo consegue listar, por isso não se sabe quais nomes já existem nela. Nada foi copiado, movido nem enviado.",
       "upload": "Falha ao enviar",
       "uploadTimeout": "O envio expirou após 2 minutos. O arquivo ainda pode ser gravado no dispositivo — atualize para verificar.",
-      "uploadUnknown": "Não houve uma resposta clara, por isso o arquivo pode ter sido gravado. Verifique a pasta antes de tentar novamente."
+      "uploadUnknown": "Não se sabe se o arquivo foi gravado, e ele ainda pode ser gravado. Verifique a pasta antes de tentar novamente."
     },
     "folderPath": "Caminho da pasta",
     "freeOf": "{{free}} livres de {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "Não foi possível copiar {{failed}} de {{total}} itens.",
       "moveFailed": "Não foi possível mover {{failed}} de {{total}} itens.",
       "deleteFailed": "Não foi possível excluir {{failed}} de {{total}} itens.",
-      "unverified": "O dispositivo não confirmou {{unverified}} de {{total}} itens. Verifique a pasta antes de tentar novamente."
+      "unverified": "Não se sabe se a ação foi realizada em {{unverified}} de {{total}} itens, e ela ainda pode ser realizada. Verifique a pasta antes de tentar novamente."
     },
     "truncated_one": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Um arquivo ausente aqui ainda pode existir.",
     "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir."
@@ -585,7 +585,7 @@
       "queryEvents": "Falha ao consultar os eventos",
       "registryKeys": "Falha ao carregar as chaves do registro",
       "registryListNotExact": "O agente deste dispositivo não confirmou que consegue ler todas as entradas desta lista. Nada foi salvo, para que nenhuma entrada se perca.",
-      "registryUnverified": "O dispositivo não confirmou a tempo, portanto a alteração pode ter sido feita. Confira a lista antes de tentar novamente.",
+      "registryUnverified": "Não se sabe se a alteração foi feita, e ela ainda pode ser feita. Verifique a lista antes de tentar novamente.",
       "registryValueChanged": "O valor no dispositivo mudou desde que você o abriu. Nada foi salvo e a chave foi lida novamente.",
       "registryValueChangedDelete": "O valor no dispositivo não é mais o que você viu. Nada foi excluído e a chave foi lida novamente.",
       "registryValueExists": "O dispositivo já tem um valor com este nome nesta chave. Nada foi salvo e a chave foi lida novamente.",
@@ -836,7 +836,7 @@
       "load": "Falha ao carregar a lixeira",
       "purge": "Falha ao excluir permanentemente",
       "restore": "Falha ao restaurar",
-      "unverified": "Não houve uma resposta clara, por isso a alteração pode ter sido feita. Verifique a lista antes de tentar novamente."
+      "unverified": "Não se sabe se a alteração foi feita, e ela ainda pode ser feita. Verifique a lista antes de tentar novamente."
     },
     "itemCount": "Quantidade de itens",
     "loading": "Carregando...",

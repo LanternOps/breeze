@@ -47,13 +47,13 @@ export function isUnverifiedWrite(status: number, body: unknown): boolean {
     || (status >= 500 && (typeof answer.code !== 'string' || answer.code === ''));
 }
 
-/** The error for a write that was not answered with success. `unknown` is said when the server has no text for it. */
+/** The error for a write that was not answered with success. `unknown` is what is said when its outcome is not known. */
 async function writeError(response: Response, fallback: string, unknown: string): Promise<Error> {
   const json = await response.json().catch(() => null);
   const told: unknown = json?.error;
   const message = typeof told === 'string' && told ? told : fallback;
   if (!isUnverifiedWrite(response.status, json)) return new Error(message);
-  return new UnverifiedOperationError(json?.unverified === true ? message : unknown);
+  return new UnverifiedOperationError(unknown);
 }
 
 /** Sends a write. A request that ends without an answer is an unverified one, but for a cancel. */

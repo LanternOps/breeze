@@ -292,7 +292,7 @@
       "targetTooLarge": "Der Zielordner enthält mehr Elemente, als das Gerät auflisten kann. Deshalb ist nicht bekannt, welche Namen es dort schon gibt. Es wurde nichts kopiert, verschoben oder hochgeladen.",
       "upload": "Hochladen fehlgeschlagen",
       "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung.",
-      "uploadUnknown": "Es kam keine eindeutige Antwort, die Datei kann also geschrieben worden sein. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
+      "uploadUnknown": "Es ist nicht bekannt, ob die Datei geschrieben wurde; sie kann noch geschrieben werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
     },
     "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "{{failed}} von {{total}} Elementen konnten nicht kopiert werden.",
       "moveFailed": "{{failed}} von {{total}} Elementen konnten nicht verschoben werden.",
       "deleteFailed": "{{failed}} von {{total}} Elementen konnten nicht gelöscht werden.",
-      "unverified": "Das Gerät hat {{unverified}} von {{total}} Elementen nicht bestätigt. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
+      "unverified": "Bei {{unverified}} von {{total}} Elementen ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
     },
     "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
     "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein."
@@ -585,7 +585,7 @@
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
       "registryListNotExact": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Es wurde nichts gespeichert, damit kein Eintrag verloren geht.",
-      "registryUnverified": "Das Gerät hat nicht rechtzeitig bestätigt; die Änderung wurde möglicherweise trotzdem vorgenommen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
+      "registryUnverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "registryValueChanged": "Der Wert auf dem Gerät hat sich geändert, seit Sie ihn geöffnet haben. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
       "registryValueChangedDelete": "Der Wert auf dem Gerät ist nicht mehr der, den Sie gesehen haben. Es wurde nichts gelöscht, und der Schlüssel wurde neu gelesen.",
       "registryValueExists": "Das Gerät hat in diesem Schlüssel bereits einen Wert mit diesem Namen. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
@@ -836,7 +836,7 @@
       "load": "Laden fehlgeschlagen",
       "purge": "Endgültiges Löschen fehlgeschlagen",
       "restore": "Wiederherstellung fehlgeschlagen",
-      "unverified": "Es kam keine eindeutige Antwort, die Änderung kann also erfolgt sein. Prüfen Sie die Liste, bevor Sie es erneut versuchen."
+      "unverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen."
     },
     "itemCount": "Anzahl der Elemente",
     "loading": "Laden",

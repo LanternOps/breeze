@@ -292,7 +292,7 @@
       "targetTooLarge": "Le dossier de destination contient plus d'éléments que l'appareil ne peut en lister ; on ne sait donc pas quels noms y existent déjà. Rien n'a été copié, déplacé ni téléversé.",
       "upload": "Impossible de téléverser",
       "uploadTimeout": "Le téléchargement expirait après 2 minutes. Le fichier peut toujours être écrit sur l’appareil — rafraîchir pour vérifier.",
-      "uploadUnknown": "Il n'y a pas eu de réponse claire ; le fichier a peut-être été écrit. Vérifiez le dossier avant de réessayer."
+      "uploadUnknown": "On ne sait pas si le fichier a été écrit, et il peut encore l'être. Vérifiez le dossier avant de réessayer."
     },
     "folderPath": "Chemin du dossier",
     "freeOf": "{{free}} libre de {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être copiés.",
       "moveFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être déplacés.",
       "deleteFailed": "{{failed}} éléments sur {{total}} n'ont pas pu être supprimés.",
-      "unverified": "L'appareil n'a pas confirmé {{unverified}} éléments sur {{total}}. Vérifiez le dossier avant de réessayer."
+      "unverified": "On ne sait pas si l'action a été effectuée pour {{unverified}} éléments sur {{total}}, et elle peut encore l'être. Vérifiez le dossier avant de réessayer."
     },
     "truncated_one": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Un fichier absent ici peut tout de même exister.",
     "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut tout de même exister."
@@ -585,7 +585,7 @@
       "queryEvents": "Impossible d’interroger les événements",
       "registryKeys": "Impossible de charger les clés du registre",
       "registryListNotExact": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste. Rien n'a été enregistré, afin qu'aucune entrée ne soit perdue.",
-      "registryUnverified": "L’appareil n’a pas confirmé à temps ; la modification a peut-être été effectuée. Vérifiez la liste avant de réessayer.",
+      "registryUnverified": "On ne sait pas si la modification a été effectuée, et elle peut encore l'être. Vérifiez la liste avant de réessayer.",
       "registryValueChanged": "La valeur sur l'appareil a changé depuis que vous l'avez ouverte. Rien n'a été enregistré et la clé a été relue.",
       "registryValueChangedDelete": "La valeur sur l'appareil n'est plus celle que vous avez vue. Rien n'a été supprimé et la clé a été relue.",
       "registryValueExists": "L'appareil a déjà une valeur de ce nom dans cette clé. Rien n'a été enregistré et la clé a été relue.",
@@ -836,7 +836,7 @@
       "load": "Impossible de charger",
       "purge": "Impossible de purger",
       "restore": "Impossible de restaurer",
-      "unverified": "Il n'y a pas eu de réponse claire ; la modification a peut-être été faite. Vérifiez la liste avant de réessayer."
+      "unverified": "On ne sait pas si la modification a été effectuée, et elle peut encore l'être. Vérifiez la liste avant de réessayer."
     },
     "itemCount": "Nombre d’éléments",
     "loading": "Chargement",

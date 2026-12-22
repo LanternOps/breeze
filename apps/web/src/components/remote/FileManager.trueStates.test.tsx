@@ -252,7 +252,7 @@ describe('FileManager says when an action failed', () => {
     await pick('a.txt');
     await run('Copy to');
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledTimes(1));
-    expect(mockShowToast.mock.calls[0]![0].message).toMatch(/did not confirm 1 of 1/);
+    expect(mockShowToast.mock.calls[0]![0].message).toMatch(/not known whether 1 of 1/);
   });
 
   it('no answer in time is unconfirmed, not failed, and the folder is read again', async () => {
@@ -260,7 +260,7 @@ describe('FileManager says when an action failed', () => {
     await pick('a.txt');
     await run('Move to');
     await waitFor(() => expect(errorToasts()).toHaveLength(1));
-    expect(errorToasts()[0].message).toMatch(/did not confirm 1 of 1/);
+    expect(errorToasts()[0].message).toMatch(/not known whether 1 of 1/);
     const listings = () => mockFetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => /\/files\?/.test(url)).length;
     await waitFor(() => expect(listings()).toBeGreaterThanOrEqual(2));
     // Nothing stays picked: the same click must not run the action twice.
@@ -275,7 +275,7 @@ describe('FileManager says when an action failed', () => {
     await pick('a.txt');
     await run('Copy to');
     await waitFor(() => expect(errorToasts()).toHaveLength(1));
-    expect(errorToasts()[0].message).toMatch(/did not confirm 1 of 1/);
+    expect(errorToasts()[0].message).toMatch(/not known whether 1 of 1/);
   });
 
   it('a request that failed as a whole says why', async () => {
@@ -383,6 +383,33 @@ describe('FileManager checks the open folder before an upload', () => {
     await waitFor(() => expect(errorToasts()).toHaveLength(1));
     expect(errorToasts()[0].message).toContain(said);
     expect(posts()).toHaveLength(0);
+  });
+});
+
+describe('FileManager and a device that could not be reached', () => {
+  // The command was written: the next heartbeat of the device can still deliver it.
+  const waiting = { error: 'The device could not be reached.', code: 'DEVICE_UNREACHABLE', unverified: true };
+  const said = /not known.*may still.*Check the folder/;
+
+  it.each(['Copy to', 'Move to', 'Delete'] as const)('%s: says that it is not known and may still happen', async (label) => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => answer({ results: [{ sourcePath: '/srv/a.txt', path: '/srv/a.txt', status: 'failure', ...waiting }] }));
+    await pick('a.txt');
+    if (label === 'Delete') {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Move To Trash' }));
+    } else {
+      await run(label);
+    }
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(said);
+    expect(errorToasts()[0].message).not.toMatch(/fail/i);
+  });
+
+  it('an upload says so too', async () => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => answer(waiting, 503));
+    await screen.findByText('a.txt');
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'b.txt')] } });
+    expect(await screen.findByText(said)).toBeInTheDocument();
   });
 });
 

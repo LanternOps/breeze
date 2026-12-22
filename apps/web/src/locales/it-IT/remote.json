@@ -292,7 +292,7 @@
       "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato, spostato né caricato nulla.",
       "upload": "Impossibile caricare",
       "uploadTimeout": "Il caricamento è scaduto dopo 2 minuti. Il file potrebbe essere stato comunque scritto sul dispositivo: aggiorna la pagina per verificare.",
-      "uploadUnknown": "Non c'è stata una risposta chiara, quindi il file potrebbe essere stato scritto. Controlla la cartella prima di riprovare."
+      "uploadUnknown": "Non si sa se il file sia stato scritto, e potrebbe ancora esserlo. Controlla la cartella prima di riprovare."
     },
     "folderPath": "Percorso cartella",
     "freeOf": "{{free}} liberi di {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "Impossibile copiare {{failed}} elementi su {{total}}.",
       "moveFailed": "Impossibile spostare {{failed}} elementi su {{total}}.",
       "deleteFailed": "Impossibile eliminare {{failed}} elementi su {{total}}.",
-      "unverified": "Il dispositivo non ha confermato {{unverified}} elementi su {{total}}. Controlla la cartella prima di riprovare."
+      "unverified": "Non si sa se l'azione sia stata eseguita per {{unverified}} elementi su {{total}}, e potrebbe ancora essere eseguita. Controlla la cartella prima di riprovare."
     },
     "truncated_one": "Questa cartella contiene più di quanto il dispositivo ha elencato. È mostrato solo {{count}} elemento. Un file che qui manca può comunque esistere.",
     "truncated_other": "Questa cartella contiene più di quanto il dispositivo ha elencato. Sono mostrati solo {{count}} elementi, senza un criterio di scelta. Un file che qui manca può comunque esistere."
@@ -585,7 +585,7 @@
       "queryEvents": "Impossibile interrogare gli eventi",
       "registryKeys": "Impossibile caricare le chiavi di registro",
       "registryListNotExact": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco. Non è stato salvato nulla, così nessuna voce va persa.",
-      "registryUnverified": "Il dispositivo non ha confermato in tempo, quindi la modifica potrebbe essere stata eseguita. Controlla l’elenco prima di riprovare.",
+      "registryUnverified": "Non si sa se la modifica sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare.",
       "registryValueChanged": "Il valore sul dispositivo è cambiato da quando lo hai aperto. Non è stato salvato nulla e la chiave è stata riletta.",
       "registryValueChangedDelete": "Il valore sul dispositivo non è più quello che hai visto. Non è stato eliminato nulla e la chiave è stata riletta.",
       "registryValueExists": "Il dispositivo ha già un valore con questo nome in questa chiave. Non è stato salvato nulla e la chiave è stata riletta.",
@@ -836,7 +836,7 @@
       "load": "Impossibile caricare",
       "purge": "Impossibile eliminare definitivamente",
       "restore": "Impossibile ripristinare",
-      "unverified": "Non c'è stata una risposta chiara, quindi la modifica potrebbe essere avvenuta. Controlla l'elenco prima di riprovare."
+      "unverified": "Non si sa se la modifica sia stata eseguita, e potrebbe ancora esserlo. Controlla l'elenco prima di riprovare."
     },
     "itemCount": "Numero di elementi",
     "loading": "Caricamento",

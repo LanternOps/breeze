@@ -292,7 +292,7 @@
       "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "upload": "Yükleme başarısız oldu",
       "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin.",
-      "uploadUnknown": "Net bir yanıt alınamadı; dosya yazılmış olabilir. Yeniden denemeden önce klasörü kontrol edin."
+      "uploadUnknown": "Dosyanın yazılıp yazılmadığı bilinmiyor; dosya hâlâ yazılabilir. Yeniden denemeden önce klasörü kontrol edin."
     },
     "folderPath": "Klasör yolu",
     "freeOf": "{{free}} ücretsiz {{total}}",
@@ -321,7 +321,7 @@
       "copyFailed": "{{total}} öğeden {{failed}} tanesi kopyalanamadı.",
       "moveFailed": "{{total}} öğeden {{failed}} tanesi taşınamadı.",
       "deleteFailed": "{{total}} öğeden {{failed}} tanesi silinemedi.",
-      "unverified": "Cihaz {{total}} öğeden {{unverified}} tanesini doğrulamadı. Yeniden denemeden önce klasörü kontrol edin."
+      "unverified": "İşlemin {{total}} öğeden {{unverified}} tanesinde yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce klasörü kontrol edin."
     },
     "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
     "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir."
@@ -585,7 +585,7 @@
       "queryEvents": "Etkinlikler sorgulanamadı",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
       "registryListNotExact": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
-      "registryUnverified": "Cihaz zamanında onay vermedi, bu nedenle değişiklik yapılmış olabilir. Yeniden denemeden önce listeyi kontrol edin.",
+      "registryUnverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "registryValueChanged": "Cihazdaki değer, siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
       "registryValueChangedDelete": "Cihazdaki değer artık gördüğünüz değer değil. Hiçbir şey silinmedi ve anahtar yeniden okundu.",
       "registryValueExists": "Cihazda bu anahtarda bu adla bir değer zaten var. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
@@ -836,7 +836,7 @@
       "load": "yüklenemedi",
       "purge": "Temizlenemedi",
       "restore": "Geri yüklenemedi",
-      "unverified": "Net bir yanıt alınamadı; değişiklik yapılmış olabilir. Yeniden denemeden önce listeyi kontrol edin."
+      "unverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin."
     },
     "itemCount": "Öğe Sayısı",
     "loading": "Yükleniyor",

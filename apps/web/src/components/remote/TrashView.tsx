@@ -133,7 +133,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
       if (result === 'failure') {
         setError(summary ?? t('trashView.errors.restore'));
       } else if (result === 'unverified') {
-        setWarning(summary ?? t('trashView.errors.unverified'));
+        setWarning([summary, t('trashView.errors.unverified')].filter(Boolean).join('. '));
       }
     } catch (err) {
       if (await wasUnverified(err)) return;

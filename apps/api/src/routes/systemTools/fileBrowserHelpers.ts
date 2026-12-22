@@ -231,13 +231,20 @@ function matchesAny(patterns: readonly RegExp[], raw: string): boolean {
 /**
  * Single source of truth for "the agent did not do what we asked".
  *
- * `mutating` marks routes that change state on the device. It only affects
- * timeouts: on a timeout we genuinely cannot tell whether the device completed
- * the operation (the queue marks the row failed, and a late result only
- * updates rows still marked `sent`), so a mutation is reported as
- * `unverified` and the message tells the user to verify before retrying.
- * Re-running a delete/move/purge against a half-completed state can compound
- * the damage.
+ * `mutating` marks routes that change state on the device. It affects two
+ * outcomes, which are then `unverified`, with a message that tells the user to
+ * verify before retrying (a delete, move or purge run again on a half-completed
+ * state can compound the damage):
+ *
+ * - a timeout: we genuinely cannot tell whether the device completed the
+ *   operation (the queue marks the row failed, and a late result only updates
+ *   rows still marked `sent`);
+ * - any other outcome that is not the agent's own although the command was
+ *   written (`provenance: 'server_outcome'`). When the push does not reach the
+ *   device, the row waits again and the next heartbeat can still deliver it.
+ *
+ * Without that provenance nothing was written, or the agent answered: a plain
+ * failure.
  */
 export function classifyCommandFailure(
   result: CommandResult,
@@ -256,12 +263,17 @@ export function classifyCommandFailure(
     };
   }
 
+  const mayStillHappen = opts.mutating === true && result.provenance === 'server_outcome';
+
   if (raw === DEVICE_UNREACHABLE_ERROR) {
     return {
       kind: ERROR_CODES.DEVICE_UNREACHABLE,
-      message: DEVICE_UNREACHABLE_ERROR,
+      message: mayStillHappen
+        ? 'The device could not be reached. The operation may still happen when it connects — check before trying again.'
+        : DEVICE_UNREACHABLE_ERROR,
       status: 503,
       code: ERROR_CODES.DEVICE_UNREACHABLE,
+      ...(mayStillHappen ? { unverified: true as const } : {}),
     };
   }
 
@@ -278,6 +290,16 @@ export function classifyCommandFailure(
       status: 503,
       code: ERROR_CODES.AGENT_TIMEOUT,
       ...(opts.mutating ? { unverified: true as const } : {}),
+    };
+  }
+
+  if (mayStillHappen) {
+    return {
+      kind: ERROR_CODES.AGENT_EXECUTION_FAILED,
+      message: 'It is not known whether the device did this, and it may still happen — check before trying again.',
+      status: 503,
+      code: ERROR_CODES.AGENT_EXECUTION_FAILED,
+      unverified: true,
     };
   }
 
@@ -451,8 +473,12 @@ export function buildCommandFailureResponse(
 
 // Tag audit-log errorMessage so admins reviewing the audit trail can spot
 // commands whose final state on the device is unverified. Returns undefined
-// for successes so callers can pass the result through unchanged.
-export function auditErrorMessage(result: CommandResult): string | undefined {
+// for successes so callers can pass the result through unchanged. `mutating:
+// false` is for a read that a write starts with: nothing can happen later.
+export function auditErrorMessage(
+  result: CommandResult,
+  opts: { mutating?: boolean } = { mutating: true },
+): string | undefined {
   // Classified rather than testing `status === 'timeout'` directly, so a
   // prose-only timeout is tagged `[unverified]` in the audit trail too — the
   // trail and the API response must not disagree about whether a device's
@@ -461,7 +487,7 @@ export function auditErrorMessage(result: CommandResult): string | undefined {
   // Gated on isCommandFailure so classification never runs on a COMPLETED
   // command: the prose test would otherwise tag a successful command whose
   // output merely mentions "timed out" as unverified.
-  if (isCommandFailure(result) && classifyCommandFailure(result).kind === ERROR_CODES.AGENT_TIMEOUT) {
+  if (isCommandFailure(result) && classifyCommandFailure(result, opts).unverified) {
     return `[unverified] ${result.error || 'Command timed out — agent state not confirmed.'}`;
   }
   return result.error || undefined;

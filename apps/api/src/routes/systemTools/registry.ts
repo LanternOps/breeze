@@ -321,7 +321,7 @@ registryRoutes.put(
       };
       const missing = isCommandFailure(current) && isRegistryValueMissing(current);
       if (isCommandFailure(current) && !missing) {
-        await auditWrite({ result: 'failure', errorMessage: auditErrorMessage(current) });
+        await auditWrite({ result: 'failure', errorMessage: auditErrorMessage(current, { mutating: false }) });
         // Not `mutating`: nothing was written.
         const failure = buildCommandFailureResponse(current, 'Failed to read the registry value before writing it');
         return c.json(failure.body, failure.status);
@@ -427,7 +427,7 @@ registryRoutes.delete(
       const failed = isCommandFailure(current);
       const oversized = failed && isOversizedRegistryValue(current);
       if (failed && !oversized && !isRegistryValueMissing(current)) {
-        await auditDelete({ result: 'failure', errorMessage: auditErrorMessage(current) });
+        await auditDelete({ result: 'failure', errorMessage: auditErrorMessage(current, { mutating: false }) });
         // Not `mutating`: nothing was deleted.
         const failure = buildCommandFailureResponse(current, 'Failed to read the registry value before deleting it');
         return c.json(failure.body, failure.status);
