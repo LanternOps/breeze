@@ -117,7 +117,7 @@ export function ConditionGroup({
           <select
             value={value.operator}
             onChange={(e) => handleOperatorChange(e.target.value as 'AND' | 'OR')}
-            className="h-7 rounded border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
+            className="h-7 py-0 rounded border bg-background px-2 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring"
           >
             <option value="AND">{t('filters.group.all')}</option>
             <option value="OR">{t('filters.group.any')}</option>
