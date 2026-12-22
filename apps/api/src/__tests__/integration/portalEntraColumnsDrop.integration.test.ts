@@ -95,17 +95,23 @@ describe(MIGRATION, () => {
     const tid = randomUUID();
     await inRolledBackTx(async (tx, notices) => {
       expect(await legacyObjects(tx)).toEqual({ columns: 2, index: true, trigger: true, fn: true });
-      await seedLogin(tx, orgId, { tid, oid: randomUUID() }); // missing identity
+      const missing = await seedLogin(tx, orgId, { tid, oid: randomUUID() }); // missing identity
       const orphan = await seedLogin(tx, orgId, { tid: null, oid: null });
       await tx`INSERT INTO portal_user_identities (org_id, portal_user_id, provider, issuer, subject, entra_tenant_id, linked_via)
                VALUES (${orgId}, ${orphan}, 'entra', ${entraIssuer(tid)}, ${randomUUID()}, ${tid}, 'jit')`;
       await seedLogin(tx, orgId, { tid: null, oid: randomUUID() }); // half-populated
+      const mismatched = await seedLogin(tx, orgId, { tid, oid: randomUUID() }); // identity names another subject
+      await tx`INSERT INTO portal_user_identities (org_id, portal_user_id, provider, issuer, subject, entra_tenant_id, linked_via)
+               VALUES (${orgId}, ${mismatched}, 'entra', ${entraIssuer(tid)}, ${randomUUID()}, ${tid}, 'jit')`;
 
       await tx.unsafe(await loadMigration());
 
       expect(await legacyObjects(tx)).toEqual({ columns: 0, index: false, trigger: false, fn: false });
-      expect(notices.some((n) => /missing_identity=1 orphan_identity=1 mismatched=0 half_populated=1/.test(n))).toBe(true);
-      expect(notices.some((n) => /WARNING: portal_users: dropping 1 legacy Entra pair\(s\) with no identity row/.test(n))).toBe(true);
+      expect(notices.some((n) => /missing_identity=1 orphan_identity=1 mismatched=1 half_populated=1/.test(n))).toBe(true);
+      // The sample names the one row whose pair is lost, and no other.
+      const lost = notices.filter((n) => /WARNING: portal_users: dropping 1 legacy Entra pair\(s\) with no identity row/.test(n));
+      expect(lost).toHaveLength(1);
+      expect(lost[0]).toContain(`(sample portal_user ids: ${missing})`);
       expect(notices.some((n) => /WARNING: portal_users: dropping 1 half-populated legacy Entra row/.test(n))).toBe(true);
     });
   });
@@ -154,10 +160,12 @@ describe(MIGRATION, () => {
       expect(notices.some((n) => /already dropped \(or partly\): nothing to report/.test(n))).toBe(true);
       expect(await legacyObjects(tx)).toEqual({ columns: 0, index: false, trigger: false, fn: false });
     });
-    await inRolledBackTx(async (tx) => {
-      await tx.unsafe('DROP INDEX public.portal_users_entra_identity_uniq; ALTER TABLE public.portal_users DROP COLUMN entra_oid');
-      await tx.unsafe(await loadMigration());
-      expect(await legacyObjects(tx)).toEqual({ columns: 0, index: false, trigger: false, fn: false });
-    });
+    for (const column of ['entra_oid', 'entra_tenant_id']) {
+      await inRolledBackTx(async (tx) => {
+        await tx.unsafe(`DROP INDEX public.portal_users_entra_identity_uniq; ALTER TABLE public.portal_users DROP COLUMN ${column}`);
+        await tx.unsafe(await loadMigration());
+        expect(await legacyObjects(tx), column).toEqual({ columns: 0, index: false, trigger: false, fn: false });
+      });
+    }
   });
 });
