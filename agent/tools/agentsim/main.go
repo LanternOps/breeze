@@ -59,6 +59,11 @@ func parseArgs(args []string, getenv func(string) string, dryRun *bool) (sim.Con
 	fs.Float64Var(&cfg.Gates.LostPct, "gate-lost-pct", 0, "fail when more than this percent of requests are lost after retries (off when 0)")
 	fs.Float64Var(&cfg.LegacyRetryFraction, "legacy-retry-fraction", 0, "fraction of agents that ignore Retry-After (agents older than v0.64.3)")
 	fs.Float64Var(&cfg.PreW09Fraction, "pre-w09-fraction", 0, "fraction of agents that pace reconnects like the #9145 agent (no start jitter, 1-5 s after a server close, drain hints ignored)")
+	fs.Float64Var(&cfg.Faults.DropCommand, "fault-drop-command", 0, "fraction of commands lost after the server wrote them")
+	fs.Float64Var(&cfg.Faults.DropResult, "fault-drop-result", 0, "fraction of results lost after the agent wrote them")
+	fs.Float64Var(&cfg.Faults.Kill, "fault-kill", 0, "fraction of commands during which the agent is restarted, before its result")
+	fs.DurationVar(&cfg.LedgerDrain, "ledger-drain", cfg.LedgerDrain, "stop queueing commands this long before the run ends (capped at a tenth of the run)")
+	fs.DurationVar(&cfg.LedgerWait, "ledger-wait", 0, "after the run, wait up to this long for rows still sent to time out")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -176,6 +181,35 @@ func printStorm(w io.Writer, s *sim.StormReport) {
 	}
 }
 
+func printLedger(w io.Writer, l *sim.LedgerReport) {
+	_, _ = fmt.Fprintf(w, "  ledger: %d commands, %d deliveries, %d executions, duplicate executions %d, transport duplicates %d\n",
+		l.Commands, l.Deliveries, l.Executions, l.DuplicateExecutions, l.TransportDuplicates)
+	switch l.Losses {
+	case nil:
+		_, _ = fmt.Fprintln(w, "  WARNING: losses not measured: no command row was read (needs --admin-email and --admin-password)")
+	default:
+		total := "INCONCLUSIVE, at least:"
+		if l.Conclusive {
+			total = "lost " + fmt.Sprint(*l.LostCommands) + ":"
+		}
+		_, _ = fmt.Fprintf(w, "  %s never accepted %d, result lost %d, uncertain %d; still open: never accepted %d, result lost %d, uncertain %d\n",
+			total, l.Losses.NeverAccepted, l.Losses.ResultLost, l.Losses.Uncertain,
+			l.Open.NeverAccepted, l.Open.ResultLost, l.Open.Uncertain)
+	}
+	r := l.Rows
+	_, _ = fmt.Fprintf(w, "  rows: other terminal %d, completed but never executed %d, no row %d, cut off by run end %d, unreadable %d, unknown dispatches %d\n",
+		r.OtherTerminal, r.CompletedNeverExecuted, r.NotFound, r.CutOffByRunEnd, r.Unreadable, l.UnknownDispatches)
+	if l.CommanderError != "" {
+		_, _ = fmt.Fprintf(w, "  WARNING: the commander stopped early: %s\n", l.CommanderError)
+	}
+	if r.FailedAfterFinish > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d finished command(s) have a failed row\n", r.FailedAfterFinish)
+	}
+	if l.JoinError != "" {
+		_, _ = fmt.Fprintf(w, "  WARNING: the ledger join failed: %s\n", l.JoinError)
+	}
+}
+
 func printSummary(w io.Writer, path string, r sim.Report) {
 	_, _ = fmt.Fprintf(w, "agentsim %s: %d/%d agents started, %.1f agent-minutes in the steady window\n",
 		r.RunID, r.Agents.Started, r.Agents.Configured, r.Window.AgentMinutes)
@@ -184,6 +218,9 @@ func printSummary(w io.Writer, path string, r sim.Report) {
 		r.Totals.Non2xx, r.Totals.TransportErrors)
 	_, _ = fmt.Fprintf(w, "  ws connects %d (reconnects %d, failures %d); commands dispatched %d, results %v\n",
 		r.WS.Connects, r.WS.Reconnects, r.WS.ConnectFailures, r.Commands.Dispatched, r.Commands.ResultsSent)
+	if r.Ledger != nil {
+		printLedger(w, r.Ledger)
+	}
 	if r.Storm != nil {
 		printStorm(w, r.Storm)
 	}

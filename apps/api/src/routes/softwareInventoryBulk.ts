@@ -106,6 +106,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
       if (outcome.target) extra.policyId = outcome.target.id;
       if (outcome.overrides.length > 0) extra.overrides = outcome.overrides;
       if (outcome.link && !outcome.link.linked) extra.defaultConfigPolicyLink = outcome.link;
+      if (outcome.uninstallsCancelled > 0) extra.uninstallsCancelled = outcome.uninstallsCancelled;
     }
 
     const result: SoftwareTitleBulkResult = {

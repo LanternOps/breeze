@@ -324,6 +324,68 @@ describe('operator drain of one API process (#14262)', () => {
     });
   });
 
+  it('paces on the survivor: refused while it sheds, then closes hold while it reports a level above 0 and resume once it reads clear (#14773)', async () => {
+    // The survivor publishes its own admission level, with an expiry.
+    const loadKey = `api-instance-load:${api1Instance}`;
+    await eventually('api-1 to publish its level', 15_000, async () => {
+      const raw = await redis.get(loadKey);
+      return raw && typeof (JSON.parse(raw) as { level?: unknown }).level === 'number' ? raw : undefined;
+    });
+    const ttl = await redis.pttl(loadKey);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(15_000);
+
+    const agents = await Promise.all(Array.from({ length: 4 }, () => SimAgent.enroll(PROXY, key).then((a) => { opened.push(a); return a; })));
+    for (const agent of agents) await agent.connect(API_2);
+    await eventually('the leases name api-2', 15_000, async () =>
+      (await Promise.all(agents.map((a) => ownerOf(redis, a.agentId)))).every((o) => o === api2Instance) || undefined);
+
+    // From here api-1's record says level 2: re-written well inside its own
+    // 10 s refresh, so a drain reading once a second never sees two clear
+    // reads in a row, let alone a redial window of them.
+    const overloaded = JSON.stringify({ v: 1, level: 2 });
+    await redis.set(loadKey, overloaded, 'PX', 15_000);
+    const forge = setInterval(() => { void redis.set(loadKey, overloaded, 'PX', 15_000).catch(() => undefined); }, 100);
+    let heldUntil = 0;
+    try {
+      // Refused before anything changes: the withdrawal would move api-2's HTTP to a process that sheds.
+      const refused = drainCliResult(API_2_CONTAINER, 'drain', '--window-ms', '0');
+      expect(refused.code).toBe(1);
+      expect(refused.first).toMatchObject({ error: 'survivors_overloaded' });
+      expect(refused.out).toMatch(/--ignore-load/);
+      expect(await servingStatus(API_2)).toEqual({ code: 200, status: 'ok' });
+
+      expect(drainCli(API_2_CONTAINER, 'drain', '--window-ms', '0', '--ignore-load')).toMatchObject({ started: true });
+      // Well past the withdrawal and a redial window: nothing closed, and it says why.
+      await sleep(PROXY_CONVERGENCE_MS + 12_000);
+      for (const agent of agents) expect(agent.closed).toBeNull();
+      const status = drainCli(API_2_CONTAINER, 'status').status as DrainAnswer['status'] & { hold: { held: boolean; reason: string; takers: Array<{ slot: string; level: number | null }> } };
+      expect(status).toMatchObject({ state: 'draining', closed: 0, hold: { held: true, reason: 'takers_overloaded', takers: [{ slot: 'api-1', level: 2 }] } });
+      expect(await labelledMetric(API_2, 'breeze_api_drain_hold', 'reason="takers_overloaded"')).toBe(1);
+    } finally {
+      clearInterval(forge);
+      // api-1 reads clear again (its own refresh then keeps the record).
+      await redis.set(loadKey, JSON.stringify({ v: 1, level: 0 }), 'PX', 15_000);
+      heldUntil = Date.now();
+    }
+    try {
+      await eventually('every agent on api-2 closed', 45_000, async () => agents.every((a) => a.closed) || undefined);
+      for (const agent of agents) {
+        expect(agent.closed!.code).toBe(1001);
+        // Not before the takers had read clear for a redial window.
+        expect(agent.closed!.at - heldUntil).toBeGreaterThanOrEqual(10_000 - 1_500);
+      }
+      expect(await labelledMetric(API_2, 'breeze_api_drain_held_seconds_total', 'mode="drain"')).toBeGreaterThanOrEqual(10);
+      for (const agent of agents) await agent.connect(PROXY);
+      await eventually('the leases name api-1', 15_000, async () =>
+        (await Promise.all(agents.map((a) => ownerOf(redis, a.agentId)))).every((o) => o === api1Instance) || undefined);
+    } finally {
+      drainCliResult(API_2_CONTAINER, 'cancel');
+    }
+    expect(await servingStatus(API_2)).toEqual({ code: 200, status: 'ok' });
+    for (const agent of agents) agent.close();
+  }, 120_000);
+
   it('refuses to drain the last serving process (409, nothing changes), and force drains it, audited as forced', async () => {
     const drainRows = (result: string, extra: string) => Number(sql(
       `select count(*) from audit_logs where action = 'api_process.drain' and result = '${result}' and details->>'slot' = 'api-2' and ${extra}`,

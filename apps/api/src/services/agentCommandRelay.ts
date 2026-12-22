@@ -743,10 +743,14 @@ async function dispatchUnguarded(
           // With no such process proven, `offline`, as the direct send answered.
           if (provenPeerInstances().length === 0) return { status: 'offline' };
           break;
+        case 'write_failed':
+          // The write threw: the frame may be partly or wholly on the wire.
+          // `indeterminate` keeps the caller's claim so it is not written
+          // again, as the relay consumer's `send_failed` does (#14621 W2).
+          recordAgentRelayOutcome('local_write_failed');
+          return { status: 'indeterminate' };
         default:
-          // Not open, refused, or a write that threw: `offline`, as the
-          // direct send answered on main. (The relay consumer acks a throw
-          // `send_failed`; this path keeps its one-process answer.)
+          // Not open or refused: nothing was written.
           return { status: 'offline' };
       }
     }

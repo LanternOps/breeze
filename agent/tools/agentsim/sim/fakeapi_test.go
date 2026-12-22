@@ -54,6 +54,14 @@ type fakeAPI struct {
 	nextCommand  int
 	// holdHeartbeat, when set, blocks every heartbeat until it is closed.
 	holdHeartbeat chan struct{}
+	// The row a command with no result reads as; "" = sent.
+	unansweredStatus   string
+	unansweredTimedOut bool
+	refuseLogin        bool
+	rowFailures        []int // statuses answered to the next row reads
+	lostAnswers        int   // dispatches committed, never delivered, answered 502
+	created            []string
+	createdFor         map[string]string // commandId -> deviceId
 	// /metrics/scrape: 401 unless "Bearer scrapeToken", else scrapeBody.
 	scrapeToken, scrapeBody string
 }
@@ -125,6 +133,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case route == RouteEnroll:
 		f.enroll(w, r)
 	case route == "POST /auth/login":
+		f.mu.Lock()
+		refuse := f.refuseLogin
+		f.mu.Unlock()
+		if refuse {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
 		// The real API answers a login that carries no auth-binding cookie with
 		// 428 auth_binding_rotation_required plus Set-Cookie; the client must
 		// retry with the cookie (found against a live stack, not in the plan).
@@ -134,6 +149,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"tokens": map[string]string{"accessToken": "admin-jwt"}})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/devices/"):
+		f.commandRow(w, r)
 	case strings.HasPrefix(route, "POST /devices/"):
 		f.dispatch(w, r)
 	case route == RouteCrawlConfig:
@@ -340,9 +357,25 @@ func (f *fakeAPI) dispatch(w http.ResponseWriter, r *http.Request) {
 	agentID, ok := f.devices[pathSegment(r.URL.Path, 3)]
 	f.nextCommand++
 	cmdID := fmt.Sprintf("cmd-%04d", f.nextCommand)
+	lost := ok && f.lostAnswers > 0
+	if ok {
+		f.created = append(f.created, cmdID)
+		if f.createdFor == nil {
+			f.createdFor = map[string]string{}
+		}
+		f.createdFor[cmdID] = pathSegment(r.URL.Path, 3)
+	}
+	if lost {
+		f.lostAnswers--
+		f.unansweredStatus, f.unansweredTimedOut = "failed", true
+	}
 	f.mu.Unlock()
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if lost {
+		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
 	if f.pushWS(agentID, cmdID) != nil {
@@ -467,3 +500,51 @@ func (f *fakeAPI) failCodeOrDefault() string {
 }
 
 func (f *fakeAPI) setFailCode(code string) { f.mu.Lock(); f.failCode = code; f.mu.Unlock() }
+
+// commandRow is GET /devices/:id/commands/:commandId.
+func (f *fakeAPI) commandRow(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer admin-jwt" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.rowFailures) > 0 {
+		code := f.rowFailures[0]
+		f.rowFailures = f.rowFailures[1:]
+		w.WriteHeader(code)
+		return
+	}
+	if pathSegment(r.URL.Path, 5) == "" { // GET /devices/:id/commands
+		rows := []map[string]any{}
+		for _, id := range f.created {
+			if f.createdFor[id] == pathSegment(r.URL.Path, 3) {
+				rows = append(rows, map[string]any{"id": id, "type": "refresh_inventory", "createdAt": time.Now().UTC()})
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": rows, "pagination": map[string]any{"total": len(rows)}})
+		return
+	}
+	status, result := "completed", map[string]any{"status": "completed"}
+	if f.results[pathSegment(r.URL.Path, 5)] == "" {
+		status, result = f.unansweredStatus, nil
+		if status == "" {
+			status = "sent"
+		}
+		if f.unansweredTimedOut {
+			result = map[string]any{"status": "timeout", "timedOutBy": "server"}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"status": status, "result": result}})
+}
+
+func (f *fakeAPI) setUnansweredRow(status string, timedOut bool) {
+	f.mu.Lock()
+	f.unansweredStatus, f.unansweredTimedOut = status, timedOut
+	f.mu.Unlock()
+}
+
+func (f *fakeAPI) setRowFailures(codes ...int)  { f.mu.Lock(); f.rowFailures = codes; f.mu.Unlock() }
+func (f *fakeAPI) setLostDispatchAnswers(n int) { f.mu.Lock(); f.lostAnswers = n; f.mu.Unlock() }
+
+func (f *fakeAPI) setRefuseLogin(v bool) { f.mu.Lock(); f.refuseLogin = v; f.mu.Unlock() }

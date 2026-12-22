@@ -155,7 +155,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       disabled={actionsDisabled}
                       data-testid={`broken-install-latest-${record.id}`}
                       onClick={() =>
-                        void run(record, 'latest', () => repairBrokenInstall(deviceId, record.id, 'latest'), t('brokenInstall.toasts.repairQueued'))
+                        void run(record, 'latest', () => repairBrokenInstall(deviceId, record.id, 'latest'), t('brokenInstall.toasts.latestQueued'))
                       }
                     >
                       {t('brokenInstall.actions.latest')}

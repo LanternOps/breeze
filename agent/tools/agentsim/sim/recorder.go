@@ -34,6 +34,8 @@ type Recorder struct {
 
 	wsConnectLatency *Histogram
 
+	ledger *Ledger
+
 	// timeline is nil unless a storm or --timeline asked for it; every hook
 	// checks. lastOK is each agent's last successful heartbeat (under mu).
 	timeline *Timeline
@@ -57,10 +59,13 @@ func NewRecorder(runID string, start, windowOpen, windowClose time.Time) *Record
 	return &Recorder{
 		RunID: runID, Start: start, WindowOpen: windowOpen, WindowClose: windowClose,
 		routes: map[string]*routeStats{}, spans: map[int]*span{}, frames: map[string]uint64{},
-		cmdVia: map[string]uint64{}, resVia: map[string]uint64{}, wsConnectLatency: NewHistogram(),
+		cmdVia: map[string]uint64{}, resVia: map[string]uint64{}, wsConnectLatency: NewHistogram(), ledger: NewLedger(),
 		phases: map[string]*Histogram{}, phaseTransport: map[string]uint64{},
 	}
 }
+
+// Ledger is the run's execution ledger.
+func (r *Recorder) Ledger() *Ledger { return r.ledger }
 
 func phaseKey(event, phase string) string { return event + "/" + phase }
 

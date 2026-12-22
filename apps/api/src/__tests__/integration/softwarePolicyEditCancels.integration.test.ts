@@ -26,7 +26,7 @@ vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
 }));
 
 import { runOutsideDbContext, withDbAccessContext } from '../../db';
-import { deviceCommands, softwarePolicies, softwarePolicyAudit } from '../../db/schema';
+import { deviceCommands, softwareComplianceStatus, softwarePolicies, softwarePolicyAudit } from '../../db/schema';
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
@@ -285,6 +285,166 @@ describe('PATCH /software-policies/:id cancels the queued automatic uninstalls o
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ orgId: null, partnerId });
     expect(audits[0]!.details).toMatchObject({ cancelled: 2 });
+  });
+});
+
+/**
+ * #14794: the compliance row of a cancelled automatic uninstall. The
+ * remediation worker writes `pending` and adds one attempt when it queues the
+ * command; a cancel is not a failure, so the row goes back to `none` and the
+ * attempt is given back.
+ */
+describe('a cancelled automatic uninstall leaves its compliance row as no attempt was made', () => {
+  async function seedComplianceRow(deviceId: string, policyId: string, over: {
+    remediationStatus?: string;
+    attempts?: number;
+  } = {}): Promise<string> {
+    const [row] = await getTestDb().insert(softwareComplianceStatus).values({
+      deviceId,
+      policyId,
+      status: 'violation',
+      lastChecked: new Date(),
+      violations: [],
+      remediationStatus: over.remediationStatus ?? 'pending',
+      lastRemediationAttempt: new Date(Date.now() - 60_000),
+      uninstallRemediationAttempts: over.attempts ?? 3,
+    }).returning({ id: softwareComplianceStatus.id });
+    return row!.id;
+  }
+
+  async function queueRowUninstall(deviceId: string, policyId: string, complianceStatusId: string, status: 'pending' | 'sent' = 'pending') {
+    const [row] = await getTestDb().insert(deviceCommands).values({
+      deviceId,
+      type: 'software_uninstall',
+      status,
+      payload: { name: TITLE, version: '1.0', policyId, complianceStatusId, source: 'software_policy' },
+      createdBy: null,
+    }).returning({ id: deviceCommands.id });
+    return row!.id;
+  }
+
+  async function complianceRow(id: string) {
+    const [row] = await getTestDb().select({
+      remediationStatus: softwareComplianceStatus.remediationStatus,
+      attempts: softwareComplianceStatus.uninstallRemediationAttempts,
+      lastRemediationAttempt: softwareComplianceStatus.lastRemediationAttempt,
+    }).from(softwareComplianceStatus).where(eq(softwareComplianceStatus.id, id));
+    return row!;
+  }
+
+  it('a policy save that unticks the rule: the row reads none, not failed, and the attempt is not counted', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 3 });
+    const command = await queueRowUninstall(f.deviceId, f.policyId, rowId);
+    const before = await complianceRow(rowId);
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await statusOf(command)).toBe('cancelled');
+    const after = await complianceRow(rowId);
+    expect(after.remediationStatus).toBe('none');
+    expect(after.attempts).toBe(2);
+    // The cooldown still runs from the dispatch.
+    expect(after.lastRemediationAttempt?.getTime()).toBe(before.lastRemediationAttempt?.getTime());
+  });
+
+  it('one job\'s several queued uninstalls cancelled by one save give back its one attempt, once', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }, { name: 'Other Tool', autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 3 });
+    const first = await queueRowUninstall(f.deviceId, f.policyId, rowId);
+    const [second] = await getTestDb().insert(deviceCommands).values({
+      deviceId: f.deviceId,
+      type: 'software_uninstall',
+      status: 'pending',
+      payload: { name: 'Other Tool', version: '1.0', policyId: f.policyId, complianceStatusId: rowId, source: 'software_policy' },
+      createdBy: null,
+    }).returning({ id: deviceCommands.id });
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }, { name: 'Other Tool' }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await statusOf(first)).toBe('cancelled');
+    expect(await statusOf(second!.id)).toBe('cancelled');
+    expect(await complianceRow(rowId)).toMatchObject({ remediationStatus: 'none', attempts: 2 });
+  });
+
+  it('the attempt count never goes below zero', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 0 });
+    await queueRowUninstall(f.deviceId, f.policyId, rowId);
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await complianceRow(rowId)).toMatchObject({ remediationStatus: 'none', attempts: 0 });
+  });
+
+  it('an attempt still in flight on the device keeps the row waiting on it', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 3 });
+    const command = await queueRowUninstall(f.deviceId, f.policyId, rowId);
+    await queueRowUninstall(f.deviceId, f.policyId, rowId, 'sent');
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await statusOf(command)).toBe('cancelled');
+    expect(await complianceRow(rowId)).toMatchObject({ remediationStatus: 'pending', attempts: 3 });
+  });
+
+  it('a row that already failed keeps its failure and its attempt', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { remediationStatus: 'failed', attempts: 3 });
+    const command = await queueRowUninstall(f.deviceId, f.policyId, rowId);
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await statusOf(command)).toBe('cancelled');
+    expect(await complianceRow(rowId)).toMatchObject({ remediationStatus: 'failed', attempts: 3 });
+  });
+});
+
+/**
+ * #14794: the Software Policies violations list shows the last recorded reason
+ * beside a failed or given-up automatic uninstall, from the list answer itself
+ * (no request per row).
+ */
+describe('GET /software-policies/violations carries the last recorded remediation reason', () => {
+  it('the newest entry of remediation_errors, and null when there is none', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const quietDevice = (await createDevice({ orgId: f.orgId, siteId: f.env.site.id })).id;
+    await getTestDb().insert(softwareComplianceStatus).values([
+      {
+        deviceId: f.deviceId,
+        policyId: f.policyId,
+        status: 'violation',
+        lastChecked: new Date(),
+        violations: [],
+        remediationStatus: 'gave_up',
+        uninstallRemediationAttempts: 5,
+        remediationErrors: [
+          { softwareName: TITLE, message: 'Access is denied' },
+          { softwareName: TITLE, message: 'Example Toolbar has no QuietUninstallString; refusing to guess silent switches' },
+        ],
+      },
+      { deviceId: quietDevice, policyId: f.policyId, status: 'violation', lastChecked: new Date(), violations: [], remediationStatus: 'none' },
+    ]);
+
+    const instance = new Hono();
+    instance.route('/software-policies', softwarePoliciesRoutes);
+    const res = await instance.request(`/software-policies/violations?policyId=${f.policyId}`, {
+      headers: { Authorization: `Bearer ${f.env.token}` },
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as { data: Array<{ device: { id: string }; compliance: Record<string, unknown> }> };
+    const byDevice = new Map(body.data.map((row) => [row.device.id, row.compliance]));
+    expect(byDevice.get(f.deviceId)?.lastRemediationError)
+      .toBe('Example Toolbar has no QuietUninstallString; refusing to guess silent switches');
+    expect(byDevice.get(quietDevice)?.lastRemediationError).toBeNull();
+    // The list answer does not carry the whole error history.
+    expect(byDevice.get(f.deviceId)).not.toHaveProperty('remediationErrors');
   });
 });
 

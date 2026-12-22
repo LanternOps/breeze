@@ -1824,7 +1824,10 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 
 // SetWebSocketClient sets the WebSocket client for terminal output streaming
 func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
+	// Start's goroutines may already be running (flushOutboxIfConnected).
+	h.mu.Lock()
 	h.wsClient = ws
+	h.mu.Unlock()
 	// Opt-in diagnostic logger that reports per-tunnel bytesRecv/bytesSent
 	// and the WS binary-frame channel depth every 5s. Off by default; set
 	// BREEZE_TUNNEL_DIAG=1 in the agent's environment to enable when
@@ -2063,6 +2066,19 @@ func (h *Heartbeat) flushBackupResultOutbox() {
 		return
 	}
 	h.backupOutbox.Flush(h.wsClient.SendResult)
+}
+
+// flushOutboxIfConnected sends pending results over a live socket instead of
+// waiting for the next reconnect, which can be days away (#14818). Without one
+// they stay on disk for that reconnect: the client would only hold them in
+// memory.
+func (h *Heartbeat) flushOutboxIfConnected() {
+	h.mu.Lock()
+	ws := h.wsClient
+	h.mu.Unlock()
+	if ws != nil && ws.IsConnected() {
+		h.flushBackupResultOutbox()
+	}
 }
 
 // SetAuthMonitor sets the shared auth-failure monitor.
@@ -8225,14 +8241,7 @@ func toWSCommandResult(commandID string, result tools.CommandResult) websocket.C
 // HandleCommand processes a command from WebSocket and returns a result
 func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResult {
 	if !h.accepting.Load() {
-		return websocket.CommandResult{
-			CommandID: wsCmd.ID,
-			Status:    "failed",
-			// Synthetic exit code: no process ran. ExitCode is not omitempty,
-			// so leaving it zero would persist a false "exited 0".
-			ExitCode: 1,
-			Error:    "agent is shutting down",
-		}
+		return h.refuseWhileStopping(wsCmd, "agent is shutting down")
 	}
 	// #8382 — about to restart for a new identity: refuse new work the
 	// restart would cut off, as a shutting-down agent does. Commands that
@@ -8240,12 +8249,7 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	if h.identityIntakePaused() && !admittedDuringIdentityRestart(wsCmd.Type) {
 		log.Debug("refusing command, restarting to apply a server-assigned identity",
 			logging.KeyCommandID, wsCmd.ID, "type", wsCmd.Type)
-		return websocket.CommandResult{
-			CommandID: wsCmd.ID,
-			Status:    "failed",
-			ExitCode:  1, // synthetic: no process ran
-			Error:     identityRestartRefusal,
-		}
+		return h.refuseWhileStopping(wsCmd, identityRestartRefusal)
 	}
 
 	cmd := Command{
@@ -8277,6 +8281,23 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	}
 
 	return wsResult
+}
+
+// refuseWhileStopping answers a command that arrives when the agent takes no
+// new work. A second delivery of a vendor run still going on gets no answer: a
+// refusal would close that run on the server (#14818).
+func (h *Heartbeat) refuseWhileStopping(wsCmd websocket.Command, reason string) websocket.CommandResult {
+	if h.reportsOwnResultLater(Command{ID: wsCmd.ID, Type: wsCmd.Type}) {
+		return websocket.CommandResult{CommandID: wsCmd.ID, Status: tools.StatusResultHandedOff}
+	}
+	return websocket.CommandResult{
+		CommandID: wsCmd.ID,
+		Status:    "failed",
+		// Synthetic exit code: no process ran. ExitCode is not omitempty, so
+		// leaving it zero would persist a false "exited 0".
+		ExitCode: 1,
+		Error:    reason,
+	}
 }
 
 func (h *Heartbeat) executeCommandViaPool(cmd Command) tools.CommandResult {
@@ -8315,7 +8336,13 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 	}
 
 	resultCh := make(chan tools.CommandResult, 1)
+	// claimed goes to whichever comes first: a worker starting the command, or
+	// a stop reporting that it never ran.
+	var claimed atomic.Bool
 	if !pool.Submit(func() {
+		if claimed.Swap(true) {
+			return
+		}
 		resultCh <- h.runTrackedCommand(cmd)
 	}) {
 		return tools.CommandResult{
@@ -8353,12 +8380,18 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 			)
 			watchdog.Reset(warnAfter)
 		case <-h.stopChan:
+			if h.keepResultAtStop(cmd, &claimed, resultCh) {
+				return tools.CommandResult{Status: tools.StatusResultHandedOff}, false
+			}
 			return tools.CommandResult{
 				Status:   "failed",
 				ExitCode: 1, // synthetic: no exit code observed (shutdown)
 				Error:    "agent is shutting down",
 			}, false
 		case <-pool.Context().Done():
+			if h.keepResultAtStop(cmd, &claimed, resultCh) {
+				return tools.CommandResult{Status: tools.StatusResultHandedOff}, false
+			}
 			return tools.CommandResult{
 				Status:   "failed",
 				ExitCode: 1, // synthetic: no exit code observed (shutdown)
@@ -8366,6 +8399,51 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (result 
 			}, false
 		}
 	}
+}
+
+// keepResultAtStop reports whether cmd, still unfinished as the agent stops,
+// must send nothing now: its type's work goes on outside the agent
+// (deferredResults), and its own result follows (#14818). The stand-in failure
+// would close the run on the server, and the copy in the outbox would make the
+// next start's Recover drop the journal entry the real result needs.
+//
+// The journal entry stays for the next start. Should the command still finish
+// in this process, its result goes to the outbox instead.
+//
+// A command no worker has started never will be now, so it is false for it,
+// unless another delivery of the same id is the one running.
+func (h *Heartbeat) keepResultAtStop(cmd Command, claimed *atomic.Bool, resultCh <-chan tools.CommandResult) bool {
+	if _, ok := deferredResults[cmd.Type]; !ok {
+		return false
+	}
+	if !claimed.Swap(true) {
+		return h.reportsOwnResultLater(cmd)
+	}
+	if h.commandJournal.Running(cmd.ID) {
+		log.Info("agent stopping while a command's work continues outside it; its result follows when that work ends",
+			logging.KeyCommandID, cmd.ID, "type", cmd.Type)
+	} else {
+		log.Warn("agent stopping while a command's work continues outside it, with no journal entry; unless it ends before the agent does, only the server's timeout closes it",
+			logging.KeyCommandID, cmd.ID, "type", cmd.Type)
+	}
+	go func() {
+		result := <-resultCh
+		if result.Status == "duplicate" || result.Status == tools.StatusResultHandedOff {
+			return
+		}
+		late := toWSCommandResult(cmd.ID, result)
+		late.Type = "command_result"
+		h.preserveUndeliveredResult(late)
+		h.commandJournal.End(cmd.ID)
+	}()
+	return true
+}
+
+// reportsOwnResultLater reports whether this process is running cmd and its
+// type's result may only come from the work itself.
+func (h *Heartbeat) reportsOwnResultLater(cmd Command) bool {
+	_, ok := deferredResults[cmd.Type]
+	return ok && h.commandJournal.Running(cmd.ID)
 }
 
 // defaultCommandInFlightWarnAfter is how long a pool-dispatched command may
