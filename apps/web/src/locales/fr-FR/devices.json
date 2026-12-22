@@ -786,16 +786,9 @@
     "uniqueTo": "Unique à",
     "noUniqueSoftware": "Aucun logiciel unique.",
     "patchStatusComparison": "Comparaison de l’état des correctifs",
-    "trackMissingAndInstalledPatchesPer": "Suivez les correctifs manquants et installés par appareil.",
     "patchesTracked": "correctifs suivis",
-    "installed": "installé",
-    "pending": "En attente",
-    "missing": "Manquante",
-    "missing2": "Manquants :",
     "patch": "Correctif",
     "noPatchDataAvailable": "Aucune donnée de correctif disponible.",
-    "installed2": "Installé",
-    "missing3": "Manquants",
     "pending2": "En attente",
     "performanceComparison": "Comparaison des performances",
     "compareCpuRamAndDiskUtilization": "Comparez CPU, RAM et les tendances d’utilisation des disques.",
@@ -810,9 +803,7 @@
     "deviceCount_one": "dispositif {{count}}",
     "deviceCount_other": "{{count}} dispositifs",
     "values": {
-      "device": "Dispositif",
-      "unknown": "Inconnu",
-      "none": "Aucun"
+      "device": "Dispositif"
     },
     "status": {
       "online": "En ligne",
@@ -858,8 +849,6 @@
     "timeRangeSelectLabel": "Plage de temps",
     "compareHardwareSoftwarePatchesAndPerformance": "Comparez le matériel, les logiciels, les correctifs et les performances de toute votre flotte.",
     "notReported": "Non communiqué",
-    "failed": "en échec",
-    "failed2": "En échec",
     "loadingSoftware": "Chargement des logiciels...",
     "loadingPatches": "Chargement des correctifs...",
     "noSoftwareRecorded": "Aucun logiciel enregistré pour ces appareils.",
@@ -868,7 +857,7 @@
     "tooFewDevicesRead": "Moins de deux des appareils sélectionnés ont pu être lus ; il n’y a donc rien à comparer.",
     "softwareNotLoaded": "Impossible de charger les logiciels de {{hostnames}}.",
     "patchesNotLoaded": "Impossible de charger les correctifs de {{hostnames}}.",
-    "noDataRecorded": "{{hostname}} : aucune donnée enregistrée.",
+    "noDataInLast24Hours": "{{hostname}} : aucune donnée au cours des dernières 24 heures.",
     "noDataRecordedInRange": "{{hostname}} : aucune donnée enregistrée sur cette période.",
     "dataStartsLater": "{{hostname}} : les données disponibles commencent le {{time}}, après le début de cette période."
   },

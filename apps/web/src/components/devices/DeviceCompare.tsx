@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   Search,
   X,
@@ -23,7 +23,7 @@ import {
   formatTime as formatUserTime,
 } from "@/lib/dateTimeFormat";
 import { formatNumber } from "@/lib/i18n/format";
-import type { Device, DeviceStatus, OSType } from "./deviceTypes";
+import type { DeviceStatus, OSType } from "./deviceTypes";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
@@ -31,14 +31,14 @@ import { useOrgScope } from '../../hooks/useOrgScope';
 import { replaceUrl } from '../../lib/replaceUrl';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, type EntityLinkTone } from '../shared/EntityLink';
 import { DeviceCell } from '../shared/list/DeviceCell';
 import Breadcrumbs from '../layout/Breadcrumbs';
 import {
   TIME_RANGES,
   buildPerformance,
   comparePatches,
-  patchesWithStatus,
+  countPatches,
   compareSoftware,
   readDevice,
   readPatches,
@@ -47,6 +47,7 @@ import {
   type ComparedDevice,
   type CoverageNote,
   type MetricKey,
+  type PatchState,
   type SectionRead,
   type TimeRange,
 } from './deviceCompareData';
@@ -70,11 +71,11 @@ const statusColors: Record<DeviceStatus, string> = {
 
 const metricColors = ["#3b82f6", "#22c55e", "#f97316", "#a855f7"];
 
-const patchStatusStyles: Record<string, string> = {
+const patchStateStyles: Record<PatchState, string> = {
   installed: "text-emerald-700",
-  missing: "text-red-700",
   pending: "text-amber-700",
-  failed: "text-red-700",
+  installFailed: "text-red-700",
+  awaitingRestart: "text-emerald-700",
 };
 
 const MAX_READ_AGE_MS = 5 * 60 * 1000;
@@ -109,7 +110,31 @@ function formatDateTime(value: number, timezone?: string): string {
   );
 }
 
-function ReadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+type NamedDevice = { id: string; name: string };
+
+/** A translated sentence with each device name in it as a link. `sentence` puts the names where it is told to. */
+function withDeviceLinks(
+  sentence: (names: string) => string,
+  devices: NamedDevice[],
+  tone?: EntityLinkTone,
+): ReactNode {
+  const marker = "\uE000";
+  const [before, ...after] = sentence(marker).split(marker);
+  return (
+    <>
+      {before}
+      {devices.map((device, index) => (
+        <Fragment key={device.id}>
+          {index > 0 && ", "}
+          <EntityLink kind="device" id={device.id} name={device.name} tone={tone} />
+        </Fragment>
+      ))}
+      {after.join("")}
+    </>
+  );
+}
+
+function ReadError({ message, onRetry }: { message: ReactNode; onRetry: () => void }) {
   const { t } = useTranslation("devices");
   const messageId = useId();
   return (
@@ -158,7 +183,6 @@ export default function DeviceCompare(props: DeviceCompareProps = {}) {
 
 function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const { t } = useTranslation("devices");
-  const unknownLabel = t("deviceCompare.values.unknown");
   const statusLabels: Record<DeviceStatus, string> = {
     online: t("deviceCompare.status.online"),
     offline: t("deviceCompare.status.offline"),
@@ -195,22 +219,14 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     search: query,
     includeIds: selectedIds,
   });
-  const availableDevices = useMemo<Device[]>(() => deviceOptions.options.map((device) => ({
+  // Only what the option holds: the list carries no version, and a device can lack a system or a site.
+  const availableDevices = useMemo(() => deviceOptions.options.map((device) => ({
     id: device.id,
     hostname: device.displayName ?? device.hostname,
-    os: (['windows', 'macos', 'linux'].includes(device.osType) ? device.osType : 'windows') as OSType,
-    osVersion: unknownLabel,
+    os: !device.osType || device.osType === 'unknown' ? null : device.osType,
     status: device.status as DeviceStatus,
-    cpuPercent: 0,
-    ramPercent: 0,
-    lastSeen: '',
-    orgId: '',
-    orgName: unknownLabel,
-    siteId: device.siteId ?? '',
-    siteName: device.siteName ?? unknownLabel,
-    agentVersion: '-',
-    tags: [],
-  })), [deviceOptions.options, unknownLabel]);
+    siteName: device.siteName,
+  })), [deviceOptions.options]);
 
   // Use provided timezone or browser default
   const effectiveTimezone =
@@ -221,6 +237,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const nameOf = (id: string) =>
     availableDevices.find((device) => device.id === id)?.hostname ??
     `${t("deviceCompare.values.device")} ${id}`;
+  const osLabel = (os: string) => osLabels[os as OSType] ?? os;
 
   // Only devices that were read are compared; the rest are named above the comparison.
   const { devices, failedIds, loadingDetails } = useMemo(() => {
@@ -351,7 +368,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     {
       label: t("deviceCompare.os"),
       value: (device) =>
-        [device.os && (osLabels[device.os] ?? device.os), device.osVersion]
+        [device.os && osLabel(device.os), device.osVersion]
           .filter(Boolean)
           .join(" ") || notReported,
     },
@@ -373,34 +390,36 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     },
   ];
 
-  const patchStatusLabels: Record<string, string> = {
-    installed: t("deviceCompare.installed2"),
-    missing: t("deviceCompare.missing3"),
+  // The words of the device record's Patches tab.
+  const patchStateLabels: Record<PatchState, string> = {
+    installed: t("devicePatchStatusTab.table.installed"),
     pending: t("deviceCompare.pending2"),
-    failed: t("deviceCompare.failed2"),
+    installFailed: t("devicePatchStatusTab.installFailure.badge"),
+    awaitingRestart: t("devicePatchStatusTab.awaitingRestart.badge"),
   };
-  const patchStatusLabel = (status: string | undefined) =>
-    status === undefined ? notReported : (patchStatusLabels[status] ?? status);
+  const patchStateLabel = (state: PatchState | undefined) =>
+    state === undefined ? notReported : patchStateLabels[state];
   const patchesOf = (device: ComparedDevice) =>
-    patchRead.state === "ready" ? (patchRead.byDevice.get(device.id) ?? []) : [];
-  const patchesWith = (device: ComparedDevice, status: string) =>
-    patchesWithStatus(patchesOf(device), status);
-  const hasPatchData = (device: ComparedDevice) => patchesOf(device).length > 0;
+    patchRead.state === "ready" ? patchRead.byDevice.get(device.id) : undefined;
+  const patchCounts = (device: ComparedDevice) =>
+    countPatches(patchesOf(device)?.patches ?? []);
+  const hasPatchData = (device: ComparedDevice) =>
+    patchesOf(device)?.recorded === true;
   const anyPatchData = devices.some(hasPatchData);
 
-  const deviceNotRead = (id: string) =>
-    t("deviceCompare.deviceNotRead", { hostname: nameOf(id) });
+  // Each sentence takes the names as text: the exports write them, the page puts links there.
   const namesOf = (failed: ComparedDevice[]) =>
     failed.map((device) => device.name).join(", ");
-  const softwareError = (failed: ComparedDevice[]) =>
-    t("deviceCompare.softwareNotLoaded", { hostnames: namesOf(failed) });
-  const patchError = (failed: ComparedDevice[]) =>
-    t("deviceCompare.patchesNotLoaded", { hostnames: namesOf(failed) });
-  const coverageText = (note: CoverageNote) => {
-    const hostname = note.device.name;
+  const deviceNotRead = (hostname: string) =>
+    t("deviceCompare.deviceNotRead", { hostname });
+  const softwareError = (hostnames: string) =>
+    t("deviceCompare.softwareNotLoaded", { hostnames });
+  const patchError = (hostnames: string) =>
+    t("deviceCompare.patchesNotLoaded", { hostnames });
+  const coverageText = (note: CoverageNote, hostname: string) => {
     switch (note.kind) {
       case "none":
-        return t("deviceCompare.noDataRecorded", { hostname });
+        return t("deviceCompare.noDataInLast24Hours", { hostname });
       case "outside":
         return t("deviceCompare.noDataRecordedInRange", { hostname });
       case "late":
@@ -436,7 +455,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       sections.push({
         title: t("deviceCompare.selectedDevices"),
         rows: [],
-        notes: failedIds.map(deviceNotRead),
+        notes: failedIds.map((id) => deviceNotRead(nameOf(id))),
       });
     }
 
@@ -461,7 +480,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       sections.push({
         title: softwareTitle,
         rows: [],
-        notes: [softwareError(softwareRead.failed)],
+        notes: [softwareError(namesOf(softwareRead.failed))],
       });
     } else if (software) {
       sections.push(
@@ -494,7 +513,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       sections.push({
         title: patchTitle,
         rows: [],
-        notes: [patchError(patchRead.failed)],
+        notes: [patchError(namesOf(patchRead.failed))],
       });
     } else if (!anyPatchData) {
       sections.push({
@@ -503,25 +522,19 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
         notes: [t("deviceCompare.noPatchDataAvailable")],
       });
     } else {
-      const count = (status: string) => (device: ComparedDevice) =>
+      const count = (state: "installed" | "pending") => (device: ComparedDevice) =>
         hasPatchData(device)
-          ? String(patchesWith(device, status).length)
+          ? String(patchCounts(device)[state])
           : t("deviceCompare.noPatchDataAvailable");
       sections.push({
         title: patchTitle,
         columns,
         rows: [
-          ...Object.entries(patchStatusLabels)
-            // As on the cards: failed is counted only when a patch has failed.
-            .filter(
-              ([status]) =>
-                status !== "failed" ||
-                devices.some((device) => patchesWith(device, status).length > 0),
-            )
-            .map(([status, label]) => perDevice(label, count(status))),
+          perDevice(patchStateLabels.installed, count("installed")),
+          perDevice(patchStateLabels.pending, count("pending")),
           ...patchRows.map((row) =>
             perDevice(row.name, (device) =>
-              patchStatusLabel(row.statuses[device.id]),
+              patchStateLabel(row.states[device.id]),
             ),
           ),
         ],
@@ -536,7 +549,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
           device.id in row ? formatPercent(row[device.id]) : "",
         ),
       ),
-      notes: performance.notes.map(coverageText),
+      notes: performance.notes.map((note) => coverageText(note, note.device.name)),
     });
     return sections;
   };
@@ -739,8 +752,9 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                             </span>
                           </div>
                           <div className="mt-1 text-xs text-muted-foreground">
-                            {osLabels[device.os]} {device.osVersion} ·{" "}
-                            {device.siteName}
+                            {[device.os && osLabel(device.os), device.siteName]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </div>
                         </div>
                       </div>
@@ -790,7 +804,9 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                       className="flex items-center justify-between rounded-md border px-3 py-2"
                     >
                       <div>
-                        <div className="text-sm font-medium">{name}</div>
+                        <div className="text-sm font-medium">
+                          <EntityLink kind="device" id={id} name={name} />
+                        </div>
                         {read.state === "ready" && (
                           <div className="text-xs text-muted-foreground">
                             {specRows[0].value(read.data)}
@@ -832,7 +848,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
       {failedIds.map((id) => (
         <ReadError
           key={id}
-          message={deviceNotRead(id)}
+          message={withDeviceLinks(deviceNotRead, [{ id, name: nameOf(id) }])}
           onRetry={() => retryDevice(id)}
         />
       ))}
@@ -911,7 +927,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               )}
               {softwareRead.state === "error" && (
                 <ReadError
-                  message={softwareError(softwareRead.failed)}
+                  message={withDeviceLinks(softwareError, softwareRead.failed)}
                   onRetry={() =>
                     softwareRead.failed.forEach(({ id }) => softwareReads.retry(id))
                   }
@@ -974,7 +990,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                   {t("deviceCompare.patchStatusComparison")}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  {t("deviceCompare.trackMissingAndInstalledPatchesPer")}
+                  {t("devicePatchStatusTab.compliance.description")}
                 </p>
               </div>
               {patchRead.state === "ready" && (
@@ -989,7 +1005,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               )}
               {patchRead.state === "error" && (
                 <ReadError
-                  message={patchError(patchRead.failed)}
+                  message={withDeviceLinks(patchError, patchRead.failed)}
                   onRetry={() =>
                     patchRead.failed.forEach(({ id }) => patchReads.retry(id))
                   }
@@ -1005,40 +1021,25 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
               <>
                 <div className="grid gap-4 lg:grid-cols-3">
                   {devices.map((device) => {
-                    const failed = patchesWith(device, "failed").length;
+                    const counts = patchCounts(device);
                     return (
                       <div key={device.id} className="rounded-md border p-4">
                         <h3 className="text-sm font-semibold">
                           <EntityLink kind="device" id={device.id} name={device.name} />
                         </h3>
                         {hasPatchData(device) ? (
-                          <>
-                            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                            <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                               <div className="rounded-md bg-emerald-500/10 px-2 py-1 text-emerald-700">
-                                {patchesWith(device, "installed").length}{" "}
-                                {t("deviceCompare.installed")}
+                                {t("devicePatchStatusTab.compliance.installed", {
+                                  count: counts.installed,
+                                })}
                               </div>
                               <div className="rounded-md bg-amber-500/10 px-2 py-1 text-amber-700">
-                                {patchesWith(device, "pending").length}{" "}
-                                {t("deviceCompare.pending")}
+                                {t("devicePatchStatusTab.compliance.pending", {
+                                  count: counts.pending,
+                                })}
                               </div>
-                              <div className="rounded-md bg-red-500/10 px-2 py-1 text-red-700">
-                                {patchesWith(device, "missing").length}{" "}
-                                {t("deviceCompare.missing")}
-                              </div>
-                              {failed > 0 && (
-                                <div className="rounded-md bg-red-500/10 px-2 py-1 text-red-700">
-                                  {failed} {t("deviceCompare.failed")}
-                                </div>
-                              )}
                             </div>
-                            <div className="mt-3 text-xs text-muted-foreground">
-                              {t("deviceCompare.missing2")}{" "}
-                              {patchesWith(device, "missing")
-                                .map((patch) => patch.name)
-                                .join(", ") || t("deviceCompare.values.none")}
-                            </div>
-                          </>
                         ) : (
                           <p className="mt-3 text-xs text-muted-foreground">
                             {t("deviceCompare.noPatchDataAvailable")}
@@ -1068,13 +1069,13 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                             {row.name}
                           </td>
                           {devices.map((device) => {
-                            const status = row.statuses[device.id];
+                            const state = row.states[device.id];
                             return (
                               <td
                                 key={device.id}
-                                className={`py-3 ${patchStatusStyles[status ?? ""] ?? "text-muted-foreground"}`}
+                                className={`py-3 ${state ? patchStateStyles[state] : "text-muted-foreground"}`}
                               >
-                                {patchStatusLabel(status)}
+                                {patchStateLabel(state)}
                               </td>
                             );
                           })}
@@ -1202,7 +1203,13 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
             {performance.notes.length > 0 && (
               <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
                 {performance.notes.map((note) => (
-                  <li key={note.device.id}>{coverageText(note)}</li>
+                  <li key={note.device.id}>
+                    {withDeviceLinks(
+                      (name) => coverageText(note, name),
+                      [note.device],
+                      "muted",
+                    )}
+                  </li>
                 ))}
               </ul>
             )}

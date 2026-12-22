@@ -786,16 +786,9 @@
     "uniqueTo": "Einzigartig für",
     "noUniqueSoftware": "Keine einzigartige Software.",
     "patchStatusComparison": "Vergleich des Patch-Status",
-    "trackMissingAndInstalledPatchesPer": "Verfolgen Sie fehlende und installierte Patches pro Gerät.",
     "patchesTracked": "Patches verfolgt",
-    "installed": "installiert",
-    "pending": "ausstehend",
-    "missing": "fehlt",
-    "missing2": "Fehlt:",
     "patch": "Patch",
     "noPatchDataAvailable": "Keine Patch-Daten verfügbar.",
-    "installed2": "Installiert",
-    "missing3": "Fehlt",
     "pending2": "Ausstehend",
     "performanceComparison": "Leistungsvergleich",
     "compareCpuRamAndDiskUtilization": "Vergleichen Sie CPU-, RAM- und Festplattenauslastungstrends.",
@@ -810,9 +803,7 @@
     "deviceCount_one": "{{count}} Gerät",
     "deviceCount_other": "{{count}} Geräte",
     "values": {
-      "device": "Gerät",
-      "unknown": "Unbekannt",
-      "none": "Keine"
+      "device": "Gerät"
     },
     "status": {
       "online": "Online",
@@ -858,8 +849,6 @@
     "timeRangeSelectLabel": "Zeitraum",
     "compareHardwareSoftwarePatchesAndPerformance": "Vergleichen Sie Hardware, Software, Patches und Leistung Ihrer gesamten Flotte.",
     "notReported": "Nicht gemeldet",
-    "failed": "fehlgeschlagen",
-    "failed2": "Fehlgeschlagen",
     "loadingSoftware": "Software wird geladen...",
     "loadingPatches": "Patches werden geladen...",
     "noSoftwareRecorded": "Für diese Geräte ist keine Software erfasst.",
@@ -868,7 +857,7 @@
     "tooFewDevicesRead": "Weniger als zwei der ausgewählten Geräte konnten gelesen werden, daher gibt es nichts zu vergleichen.",
     "softwareNotLoaded": "Die Software von {{hostnames}} konnte nicht geladen werden.",
     "patchesNotLoaded": "Die Patches von {{hostnames}} konnten nicht geladen werden.",
-    "noDataRecorded": "{{hostname}}: keine Daten aufgezeichnet.",
+    "noDataInLast24Hours": "{{hostname}}: keine Daten in den letzten 24 Stunden.",
     "noDataRecordedInRange": "{{hostname}}: in diesem Zeitraum keine Daten aufgezeichnet.",
     "dataStartsLater": "{{hostname}}: Die verfügbaren Daten beginnen am {{time}}, also nach dem Anfang dieses Zeitraums."
   },

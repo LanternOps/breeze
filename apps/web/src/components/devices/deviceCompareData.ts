@@ -1,6 +1,8 @@
 import { fetchWithAuth } from "@/stores/auth";
+import { readInstallFailure } from "../patches/patchHelpers";
 import type { OSType } from "./deviceTypes";
 import { formatDisk, formatRam } from "./hardwareFormat";
+import { readAwaitingRestart } from "./patchInstallPolling";
 import type { DeviceRead } from "./useDeviceReads";
 
 export type MetricKey = "cpu" | "ram" | "disk";
@@ -25,19 +27,32 @@ export type ComparedDevice = {
   readAt: number;
 };
 
+/** What the device record's Patches tab says of a patch: its status, or the marker of the latest install. */
+export type PatchState =
+  | "installed"
+  | "pending"
+  | "installFailed"
+  | "awaitingRestart";
+
 type PatchItem = {
   id: string;
   name: string;
-  status: string;
+  state: PatchState;
   /** The device record's Patches tab leaves installed Linux packages out. */
   installedLinuxPackage: boolean;
+};
+
+export type DevicePatches = {
+  /** False when the device has no patch record at all, not even an old one. */
+  recorded: boolean;
+  patches: PatchItem[];
 };
 
 export type PatchRow = {
   id: string;
   name: string;
-  /** Status by device id; no entry when the device did not report the patch. */
-  statuses: Record<string, string>;
+  /** State by device id; no entry when the device did not report the patch. */
+  states: Record<string, PatchState>;
 };
 
 const MINUTE = 60 * 1000;
@@ -114,20 +129,39 @@ export async function readSoftware(id: string): Promise<string[]> {
   }
 }
 
-export async function readPatches(id: string): Promise<PatchItem[]> {
+export async function readPatches(id: string): Promise<DevicePatches> {
   // approvalView=0 skips the approval evaluation, which this page does not show.
   const body = await readJson(
     `/devices/${encodeURIComponent(id)}/patches?approvalView=0`,
   );
-  const list = (body.data as { patches?: unknown } | undefined)?.patches;
+  const data = body.data as { patches?: unknown; pending?: unknown } | undefined;
+  const list = data?.patches;
   if (!Array.isArray(list)) throw new Error("Patches answer was malformed");
-  return list.map((item: Record<string, unknown>) => ({
-    id: String(item.id),
-    name: text(item.name) ?? String(item.id),
-    status: String(item.status),
-    installedLinuxPackage:
-      item.status === "installed" && item.source === "linux",
-  }));
+  // Only the pending list carries the markers of the latest install.
+  const marked = new Map<string, PatchState>();
+  for (const item of Array.isArray(data?.pending) ? data.pending : []) {
+    if (readInstallFailure(item.installFailure)) marked.set(String(item.id), "installFailed");
+    else if (readAwaitingRestart(item.awaitingRestart)) marked.set(String(item.id), "awaitingRestart");
+  }
+  return {
+    recorded: list.length > 0,
+    // Like the Patches tab, only pending and installed. "missing" is not an outstanding patch
+    // but an old record that the latest scan no longer lists.
+    patches: list.flatMap((item: Record<string, unknown>) => {
+      if (item.status !== "pending" && item.status !== "installed") return [];
+      const patchId = String(item.id);
+      const state: PatchState =
+        item.status === "pending" ? (marked.get(patchId) ?? "pending") : "installed";
+      return [
+        {
+          id: patchId,
+          name: text(item.name) ?? patchId,
+          state,
+          installedLinuxPackage: state === "installed" && item.source === "linux",
+        },
+      ];
+    }),
+  };
 }
 
 /** One state for a section: it is ready only when the read of every device succeeded. */
@@ -168,23 +202,25 @@ export function compareSoftware(byDevice: Map<string, string[]>) {
   return { common, unique, empty: lists.every((names) => names.size === 0) };
 }
 
-/** Patches of one status, counted as the device record's Patches tab counts them. */
-export const patchesWithStatus = (patches: PatchItem[], status: string) =>
-  patches.filter(
-    (patch) => patch.status === status && !patch.installedLinuxPackage,
-  );
+/** Counted as the device record's Patches tab counts them: a marked patch is still pending. */
+export const countPatches = (patches: PatchItem[]) => ({
+  installed: patches.filter(
+    (patch) => patch.state === "installed" && !patch.installedLinuxPackage,
+  ).length,
+  pending: patches.filter((patch) => patch.state !== "installed").length,
+});
 
-export function comparePatches(byDevice: Map<string, PatchItem[]>): PatchRow[] {
+export function comparePatches(byDevice: Map<string, DevicePatches>): PatchRow[] {
   const rows = new Map<string, PatchRow & { listed: boolean }>();
-  byDevice.forEach((patches, deviceId) => {
+  byDevice.forEach(({ patches }, deviceId) => {
     for (const patch of patches) {
       const row = rows.get(patch.id) ?? {
         id: patch.id,
         name: patch.name,
-        statuses: {},
+        states: {},
         listed: false,
       };
-      row.statuses[deviceId] = patch.status;
+      row.states[deviceId] = patch.state;
       row.listed ||= !patch.installedLinuxPackage;
       rows.set(patch.id, row);
     }

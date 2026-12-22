@@ -786,16 +786,9 @@
     "uniqueTo": "Único para",
     "noUniqueSoftware": "Ningún software único.",
     "patchStatusComparison": "Comparación del estado del parche",
-    "trackMissingAndInstalledPatchesPer": "Realice un seguimiento de los parches instalados y faltantes por dispositivo.",
     "patchesTracked": "parches rastreados",
-    "installed": "instalado",
-    "pending": "pendiente",
-    "missing": "faltantes",
-    "missing2": "Faltante:",
     "patch": "Parche",
     "noPatchDataAvailable": "No hay datos de parche disponibles.",
-    "installed2": "Instalado",
-    "missing3": "Faltante",
     "pending2": "Pendiente",
     "performanceComparison": "Comparación de rendimiento",
     "compareCpuRamAndDiskUtilization": "Compare CPU, RAM y las tendencias de utilización del disco.",
@@ -810,9 +803,7 @@
     "deviceCount_one": "dispositivo {{count}}",
     "deviceCount_other": "dispositivos {{count}}",
     "values": {
-      "device": "Dispositivo",
-      "unknown": "Desconocido",
-      "none": "Ninguno"
+      "device": "Dispositivo"
     },
     "status": {
       "online": "En línea",
@@ -858,8 +849,6 @@
     "timeRangeSelectLabel": "Rango de tiempo",
     "compareHardwareSoftwarePatchesAndPerformance": "Compare hardware, software, parches y rendimiento en toda su flota.",
     "notReported": "No reportado",
-    "failed": "con error",
-    "failed2": "Con error",
     "loadingSoftware": "Cargando software...",
     "loadingPatches": "Cargando parches...",
     "noSoftwareRecorded": "No hay software registrado para estos dispositivos.",
@@ -868,7 +857,7 @@
     "tooFewDevicesRead": "Se pudieron leer menos de dos de los dispositivos seleccionados, por lo que no hay nada que comparar.",
     "softwareNotLoaded": "No se pudo cargar el software de {{hostnames}}.",
     "patchesNotLoaded": "No se pudieron cargar los parches de {{hostnames}}.",
-    "noDataRecorded": "{{hostname}}: no hay datos registrados.",
+    "noDataInLast24Hours": "{{hostname}}: no hay datos en las últimas 24 horas.",
     "noDataRecordedInRange": "{{hostname}}: no hay datos registrados en este intervalo.",
     "dataStartsLater": "{{hostname}}: los datos disponibles comienzan el {{time}}, después del inicio de este intervalo."
   },

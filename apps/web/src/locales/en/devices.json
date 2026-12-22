@@ -786,16 +786,9 @@
     "uniqueTo": "Unique to",
     "noUniqueSoftware": "No unique software.",
     "patchStatusComparison": "Patch status comparison",
-    "trackMissingAndInstalledPatchesPer": "Track missing and installed patches per device.",
     "patchesTracked": "patches tracked",
-    "installed": "installed",
-    "pending": "pending",
-    "missing": "missing",
-    "missing2": "Missing:",
     "patch": "Patch",
     "noPatchDataAvailable": "No patch data available.",
-    "installed2": "Installed",
-    "missing3": "Missing",
     "pending2": "Pending",
     "performanceComparison": "Performance comparison",
     "compareCpuRamAndDiskUtilization": "Compare CPU, RAM, and disk utilization trends.",
@@ -810,9 +803,7 @@
     "deviceCount_one": "{{count}} device",
     "deviceCount_other": "{{count}} devices",
     "values": {
-      "device": "Device",
-      "unknown": "Unknown",
-      "none": "None"
+      "device": "Device"
     },
     "status": {
       "online": "Online",
@@ -858,8 +849,6 @@
     },
     "compareHardwareSoftwarePatchesAndPerformance": "Compare hardware, software, patches, and performance across your fleet.",
     "notReported": "Not reported",
-    "failed": "failed",
-    "failed2": "Failed",
     "loadingSoftware": "Loading software...",
     "loadingPatches": "Loading patches...",
     "noSoftwareRecorded": "No software recorded for these devices.",
@@ -868,7 +857,7 @@
     "tooFewDevicesRead": "Fewer than two of the selected devices could be read, so there is nothing to compare.",
     "softwareNotLoaded": "Could not load the software of {{hostnames}}.",
     "patchesNotLoaded": "Could not load the patches of {{hostnames}}.",
-    "noDataRecorded": "{{hostname}}: no data recorded.",
+    "noDataInLast24Hours": "{{hostname}}: no data in the last 24 hours.",
     "noDataRecordedInRange": "{{hostname}}: no data recorded in this range.",
     "dataStartsLater": "{{hostname}}: the available data starts at {{time}}, later than the start of this range."
   },

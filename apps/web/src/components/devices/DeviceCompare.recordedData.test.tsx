@@ -51,8 +51,14 @@ const software = (...names: string[]) => ({
   data: names.map((name) => ({ id: name, name, version: '1' })),
   pagination: { page: 1, limit: 1000, total: names.length },
 });
-const patches = (...rows: [id: string, name: string, status: string, source?: string][]) => ({
-  data: { patches: rows.map(([id, name, status, source = 'microsoft']) => ({ id, name, status, source })) },
+type PatchRow = [id: string, name: string, status: string, source?: string, markers?: Record<string, unknown>];
+/** As the API answers: `patches` holds every record, `pending` alone carries the install markers. */
+const patches = (...rows: PatchRow[]) => ({
+  data: {
+    patches: rows.map(([id, name, status, source = 'microsoft']) => ({ id, name, status, source })),
+    pending: rows.filter(([, , status]) => status === 'pending')
+      .map(([id, name, status, source = 'microsoft', markers]) => ({ id, name, status, source, installFailure: null, awaitingRestart: null, ...markers })),
+  },
 });
 
 /** URL → body, or a number for a failing status. A test overrides single entries. */
@@ -76,6 +82,8 @@ const drawn = () => {
   }
   return runs;
 };
+/** The item under the chart that names this device. */
+const note = (name: string) => screen.getAllByRole('listitem').find((item) => item.textContent?.startsWith(`${name}:`));
 const settled = () => screen.findByText('Specs at a glance');
 
 beforeEach(() => {
@@ -112,7 +120,7 @@ describe('performance chart', () => {
     await settled();
     expect(drawn()).toEqual({ alpha: [[20, 30]] });
     expect((chart.rows ?? []).some((row) => 'b' in row)).toBe(false);
-    expect(screen.getByText('bravo: no data recorded.')).toBeInTheDocument();
+    expect(note('bravo')).toHaveTextContent('bravo: no data in the last 24 hours.');
   });
 
   it('draws no chart at all when no device has recorded values', async () => {
@@ -120,8 +128,8 @@ describe('performance chart', () => {
     await settled();
     expect(screen.queryByTestId('chart')).toBeNull();
     expect(chart.rows).toBeNull();
-    expect(screen.getByText('alpha: no data recorded.')).toBeInTheDocument();
-    expect(screen.getByText('bravo: no data recorded.')).toBeInTheDocument();
+    expect(note('alpha')).toHaveTextContent('alpha: no data in the last 24 hours.');
+    expect(note('bravo')).toHaveTextContent('bravo: no data in the last 24 hours.');
   });
 
   it('keeps each value at its own time, oldest first, whatever the other device recorded', async () => {
@@ -158,12 +166,12 @@ describe('performance chart', () => {
     open('a,b');
     await settled();
     expect(drawn().alpha!.map((run) => run.length)).toEqual([37]); // the default six hours
-    expect(screen.getByText(/^alpha: the available data starts at .+, later than the start of this range\.$/)).toBeInTheDocument();
+    expect(note('alpha')).toHaveTextContent(/^alpha: the available data starts at .+, later than the start of this range\.$/);
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), { target: { value: '1h' } });
     expect(drawn().alpha!.map((run) => run.length)).toEqual([12]);
-    expect(screen.queryByText(/^alpha: the available data/)).toBeNull();
-    expect(screen.getByText('bravo: no data recorded in this range.')).toBeInTheDocument();
+    expect(note('alpha')).toBeUndefined();
+    expect(note('bravo')).toHaveTextContent('bravo: no data recorded in this range.');
   });
 });
 
@@ -295,13 +303,35 @@ describe('patches', () => {
     return within(cell.closest('tr')!).getAllByRole('cell').slice(1).map((c) => c.textContent);
   };
 
-  it('shows the status each device record holds', async () => {
-    answers['/devices/a/patches'] = patches(['p1', 'KB1', 'installed'], ['p2', 'KB2', 'pending'], ['p3', 'KB3', 'failed']);
-    answers['/devices/b/patches'] = patches(['p1', 'KB1', 'missing']);
+  const card = async (name: string) => (await screen.findByRole('heading', { name })).parentElement!;
+
+  it('shows each patch in the words of the Patches tab', async () => {
+    answers['/devices/a/patches'] = patches(
+      ['p1', 'KB1', 'installed'],
+      ['p2', 'KB2', 'pending'],
+      ['p3', 'KB3', 'pending', 'microsoft', { installFailure: { deviceCount: 1, error: 'on battery', failedAt: at(5) } }],
+      ['p4', 'KB4', 'pending', 'microsoft', { awaitingRestart: { installedAt: at(5) } }],
+    );
     open('a,b');
-    expect(await patchCells('KB1')).toEqual(['Installed', 'Missing']);
+    expect(await patchCells('KB1')).toEqual(['Installed', 'Installed']);
     expect(await patchCells('KB2')).toEqual(['Pending', 'Not reported']);
-    expect(await patchCells('KB3')).toEqual(['Failed', 'Not reported']);
+    expect(await patchCells('KB3')).toEqual(['Install failed', 'Not reported']);
+    expect(await patchCells('KB4')).toEqual(['Installed, reboot required', 'Not reported']);
+    // The tab counts every pending record as pending, whatever its marker says.
+    expect(await card('alpha')).toHaveTextContent(/^alpha1 installed3 pending$/);
+  });
+
+  it.each(['missing', 'skipped', 'failed'])('leaves out a record with the status %s, as the Patches tab does', async (status) => {
+    answers['/devices/a/patches'] = patches(['p1', 'KB1', 'installed'], ['p2', 'KB2', status]);
+    answers['/devices/b/patches'] = patches(['p1', 'KB1', status]);
+    open('a,b');
+    expect(await patchCells('KB1')).toEqual(['Installed', 'Not reported']);
+    expect(screen.queryByRole('cell', { name: 'KB2' })).toBeNull();
+    expect(screen.getByText('1 patches tracked')).toBeInTheDocument();
+    expect(await card('alpha')).toHaveTextContent(/^alpha1 installed0 pending$/);
+    // Only old records: the device was scanned, and nothing is outstanding.
+    expect(await card('bravo')).toHaveTextContent(/^bravo0 installed0 pending$/);
+    expect(screen.queryByText(/missing|skipped/i)).toBeNull();
   });
 
   it('lists a Linux package only where it is outstanding on a compared device', async () => {
@@ -316,9 +346,8 @@ describe('patches', () => {
     answers['/devices/a/patches'] = patches(['l2', 'bash', 'installed', 'linux']);
     answers['/devices/b/patches'] = patches();
     open('a,b');
-    const card = async (name: string) => (await screen.findByRole('heading', { name })).parentElement!;
     // The device record leaves installed Linux packages out of its count too.
-    expect(await card('alpha')).toHaveTextContent('0 installed0 pending0 missing');
+    expect(await card('alpha')).toHaveTextContent(/^alpha0 installed0 pending$/);
     expect(await card('bravo')).toHaveTextContent('No patch data available.');
     expect(screen.getAllByText('No patch data available.')).toHaveLength(1);
   });
@@ -368,6 +397,24 @@ describe('choosing devices', () => {
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
   });
 
+  it('shows the system and site of a device only when the device has them', async () => {
+    const option = (id: string, osType: unknown, siteName: string | null) =>
+      ({ id, hostname: id, displayName: null, osType, status: 'online', siteId: null, siteName });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options?')
+      ? reply({
+        data: [option('one', 'macos', 'Main site'), option('two', 'linux', null), option('three', null, 'Main site'), option('four', 'unknown', null)],
+        page: { nextCursor: null, returned: 4, total: 4, hasMore: false, observedAt: at(0) },
+      })
+      : answer(input, init)));
+    open('');
+    const row = async (name: string) => (await screen.findByText(name)).closest('button')!;
+    expect(await row('one')).toHaveTextContent(/^oneOnlinemacOS · Main siteAdd$/);
+    expect(await row('two')).toHaveTextContent(/^twoOnlineLinuxAdd$/);
+    expect(await row('three')).toHaveTextContent(/^threeOnlineMain siteAdd$/);
+    expect(await row('four')).toHaveTextContent(/^fourOnlineAdd$/);
+  });
+
   it('chooses no device by itself when the address names none', async () => {
     open('');
     expect(await screen.findByText('alpha')).toBeInTheDocument();
@@ -392,6 +439,24 @@ it('reads older device answers again when a device is added, so that one range f
   answers['/devices/a'] = detail('a', { recentMetrics: [{ ...sample(0, 64), timestamp: new Date(later - MINUTE).toISOString() }] });
   fireEvent.click(screen.getByRole('button', { name: /charlie/ }));
   await waitFor(() => expect(drawn()).toEqual({ alpha: [[64]] }));
+});
+
+it('links the device names in the selected list, the errors and the notes under the chart', async () => {
+  answers['/devices/b/software'] = 500;
+  answers['/devices/a/patches'] = 500;
+  answers['/devices/b/patches'] = 500;
+  answers['/devices/c'] = 404;
+  open('a,b,c');
+  await settled();
+  await screen.findByText(/Could not load the patches/);
+  const hrefs = (area: HTMLElement) => within(area).getAllByRole('link').map((link) => link.getAttribute('href'));
+  const alert = (text: RegExp) => screen.getAllByRole('alert').find((item) => text.test(item.textContent ?? ''))!;
+  expect(hrefs(screen.getByRole('heading', { name: 'Selected devices' }).parentElement!.parentElement!))
+    .toEqual(['/devices/a', '/devices/b', '/devices/c']);
+  expect(hrefs(alert(/^charlie could not be read/))).toEqual(['/devices/c']);
+  expect(hrefs(alert(/^Could not load the software of bravo\./))).toEqual(['/devices/b']);
+  expect(hrefs(alert(/^Could not load the patches of alpha, bravo\./))).toEqual(['/devices/a', '/devices/b']);
+  expect(hrefs(note('alpha')!)).toEqual(['/devices/a']);
 });
 
 describe('exports', () => {
@@ -424,7 +489,7 @@ describe('exports', () => {
     const files = await exported();
     expect(files).toHaveLength(2);
     for (const file of files) {
-      for (const part of ['alpha', 'bravo', 'Customer a', 'Customer b', '16.0 GB', '512.0 GB', 'Shared App', 'Only a', 'Only b', 'KB1', 'Installed', 'Pending', '31.3%', 'bravo: no data recorded.', 'charlie could not be read and is left out of the comparison.']) {
+      for (const part of ['alpha', 'bravo', 'Customer a', 'Customer b', '16.0 GB', '512.0 GB', 'Shared App', 'Only a', 'Only b', 'KB1', 'Installed', 'Pending', '31.3%', 'bravo: no data in the last 24 hours.', 'charlie could not be read and is left out of the comparison.']) {
         expect(file).toContain(part);
       }
       for (const absent of ['Unknown', 'Config', 'Customer c', 'Only c']) expect(file).not.toContain(absent);
@@ -434,7 +499,7 @@ describe('exports', () => {
   it('say that a section could not be read instead of leaving it empty', async () => {
     answers['/devices/b/software'] = 500;
     open('a,b');
-    await screen.findByText('Could not load the software of bravo.');
+    await screen.findByText(/Could not load the software of/);
     for (const file of await exported()) {
       expect(file).toContain('Could not load the software of bravo.');
       expect(file).not.toContain('No shared software');
@@ -445,10 +510,24 @@ describe('exports', () => {
   it('say so when the patches of a device could not be read', async () => {
     answers['/devices/b/patches'] = 500;
     open('a,b');
-    await screen.findByText('Could not load the patches of bravo.');
+    await screen.findByText(/Could not load the patches of/);
     for (const file of await exported()) {
       expect(file).toContain('Could not load the patches of bravo.');
       expect(file).not.toContain('KB1');
+    }
+  });
+
+  it('leave out stale patch records and use the words of the page', async () => {
+    answers['/devices/a/patches'] = patches(['p1', 'KB1', 'installed'], ['p2', 'KB2', 'missing'],
+      ['p3', 'KB3', 'pending', 'microsoft', { installFailure: { deviceCount: 1, error: null, failedAt: at(5) } }]);
+    open('a,b');
+    await screen.findByRole('cell', { name: 'KB1' });
+    const files = await exported();
+    expect(files).toHaveLength(2);
+    for (const file of files) {
+      expect(file).toContain('Install failed');
+      expect(file).not.toContain('KB2');
+      expect(file).not.toMatch(/missing/i);
     }
   });
 

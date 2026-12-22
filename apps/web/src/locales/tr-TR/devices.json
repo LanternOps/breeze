@@ -786,16 +786,9 @@
     "uniqueTo": "Benzersiz",
     "noUniqueSoftware": "Benzersiz bir yazılım yok.",
     "patchStatusComparison": "Yama durumu karşılaştırması",
-    "trackMissingAndInstalledPatchesPer": "Cihaz başına eksik ve yüklü yamaları takip edin.",
     "patchesTracked": "yamaları takip edildi",
-    "installed": "yüklü",
-    "pending": "beklemede",
-    "missing": "eksik",
-    "missing2": "Eksik:",
     "patch": "Yama",
     "noPatchDataAvailable": "Yama verisi yok.",
-    "installed2": "Yüklendi",
-    "missing3": "Eksik",
     "pending2": "Beklemede",
     "performanceComparison": "Performans karşılaştırması",
     "compareCpuRamAndDiskUtilization": "CPU, RAM ve disk kullanım eğilimlerini karşılaştırın.",
@@ -810,9 +803,7 @@
     "deviceCount_one": "{{count}} cihaz",
     "deviceCount_other": "{{count}} cihazlar",
     "values": {
-      "device": "Cihaz",
-      "unknown": "Bilinmiyor",
-      "none": "Hiçbiri"
+      "device": "Cihaz"
     },
     "status": {
       "online": "Çevrimiçi",
@@ -858,8 +849,6 @@
     "timeRangeSelectLabel": "Zaman aralığı",
     "compareHardwareSoftwarePatchesAndPerformance": "Filonuz genelinde donanım, yazılım, yamalar ve performansı karşılaştırın.",
     "notReported": "Bildirilmedi",
-    "failed": "başarısız",
-    "failed2": "Başarısız",
     "loadingSoftware": "Yazılımlar yükleniyor...",
     "loadingPatches": "Yamalar yükleniyor...",
     "noSoftwareRecorded": "Bu cihazlar için kayıtlı yazılım yok.",
@@ -868,7 +857,7 @@
     "tooFewDevicesRead": "Seçilen cihazlardan ikiden azı okunabildi, bu nedenle karşılaştırılacak bir şey yok.",
     "softwareNotLoaded": "Şu cihazların yazılımları yüklenemedi: {{hostnames}}.",
     "patchesNotLoaded": "Şu cihazların yamaları yüklenemedi: {{hostnames}}.",
-    "noDataRecorded": "{{hostname}}: kaydedilmiş veri yok.",
+    "noDataInLast24Hours": "{{hostname}}: son 24 saatte veri yok.",
     "noDataRecordedInRange": "{{hostname}}: bu aralıkta kaydedilmiş veri yok.",
     "dataStartsLater": "{{hostname}}: kullanılabilir veriler {{time}} tarihinde, yani bu aralığın başlangıcından sonra başlıyor."
   },

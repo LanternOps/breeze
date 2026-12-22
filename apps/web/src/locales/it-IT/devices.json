@@ -786,17 +786,10 @@
     "uniqueTo": "Unico per",
     "noUniqueSoftware": "Nessun software univoco.",
     "patchStatusComparison": "Confronto dello stato delle patch",
-    "trackMissingAndInstalledPatchesPer": "Monitora le patch mancanti e installate per dispositivo.",
     "patchesTracked": "patch monitorate",
-    "installed": "installato",
-    "pending": "in attesa",
-    "missing": "mancante",
-    "missing2": "Mancante:",
     "patch": "Patch",
     "noPatchDataAvailable": "Nessun dato di patch disponibile.",
-    "installed2": "Installato",
-    "missing3": "Mancante",
-    "pending2": "In attesa",
+    "pending2": "In sospeso",
     "performanceComparison": "Confronto delle prestazioni",
     "compareCpuRamAndDiskUtilization": "Confronta le tendenze di utilizzo di CPU, RAM e disco.",
     "noPerformanceDataAvailable": "Non sono disponibili dati sulle prestazioni.",
@@ -810,9 +803,7 @@
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivi",
     "values": {
-      "device": "Dispositivo",
-      "unknown": "Sconosciuto",
-      "none": "Nessuno"
+      "device": "Dispositivo"
     },
     "status": {
       "online": "Online",
@@ -858,8 +849,6 @@
     "timeRangeSelectLabel": "Intervallo di tempo",
     "compareHardwareSoftwarePatchesAndPerformance": "Confronta hardware, software, patch e prestazioni in tutta la flotta.",
     "notReported": "Non segnalato",
-    "failed": "non riuscita",
-    "failed2": "Non riuscita",
     "loadingSoftware": "Caricamento del software...",
     "loadingPatches": "Caricamento delle patch...",
     "noSoftwareRecorded": "Nessun software registrato per questi dispositivi.",
@@ -868,7 +857,7 @@
     "tooFewDevicesRead": "È stato possibile leggere meno di due dei dispositivi selezionati, quindi non c'è nulla da confrontare.",
     "softwareNotLoaded": "Impossibile caricare il software di {{hostnames}}.",
     "patchesNotLoaded": "Impossibile caricare le patch di {{hostnames}}.",
-    "noDataRecorded": "{{hostname}}: nessun dato registrato.",
+    "noDataInLast24Hours": "{{hostname}}: nessun dato nelle ultime 24 ore.",
     "noDataRecordedInRange": "{{hostname}}: nessun dato registrato in questo intervallo.",
     "dataStartsLater": "{{hostname}}: i dati disponibili iniziano il {{time}}, dopo l'inizio di questo intervallo."
   },

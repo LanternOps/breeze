@@ -45,7 +45,7 @@ it('draws one run per unbroken stretch, one legend entry per recorded device, an
   expect(container.querySelectorAll('.recharts-line-dots circle')).toHaveLength(1); // the single sample stays visible
   const legend = [...container.querySelectorAll('.recharts-legend-item-text')].map((item) => item.textContent);
   expect(legend).toEqual(['host-a', 'host-b']);
-  expect(screen.getByText('host-c: no data recorded.')).toBeInTheDocument();
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toContain('host-c: no data in the last 24 hours.');
 
   const ticks = [...container.querySelectorAll('svg text')].map((item) => item.textContent).filter((label) => label?.includes(':'));
   expect(ticks).toHaveLength(7); // the axis spans the whole chosen range
