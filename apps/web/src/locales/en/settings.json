@@ -2540,7 +2540,7 @@
         "target": "Target",
         "duration": "Duration"
       },
-      "unnamedDevice": "Device without a name"
+      "openDevice": "Open device"
     },
     "errors": {
       "loadAllowlist": "Failed to load allowlist",

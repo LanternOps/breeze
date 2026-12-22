@@ -2540,7 +2540,7 @@
         "target": "Ziel",
         "duration": "Dauer"
       },
-      "unnamedDevice": "Gerät ohne Namen"
+      "openDevice": "Gerät öffnen"
     },
     "errors": {
       "loadAllowlist": "Die Zulassungsliste konnte nicht geladen werden",

@@ -829,7 +829,7 @@ tunnelRoutes.get(
     // Join `devices` for the bridge device's siteId — tunnel_sessions has no
     // siteId column of its own (OrgRemoteAccessSettings groups rows by site).
     const rows = await db
-      .select({ session: tunnelSessions, siteId: devices.siteId, deviceHostname: devices.hostname, deviceDisplayName: devices.displayName })
+      .select({ session: tunnelSessions, siteId: devices.siteId })
       .from(tunnelSessions)
       .leftJoin(devices, eq(tunnelSessions.deviceId, devices.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -838,10 +838,10 @@ tunnelRoutes.get(
 
     // Server-computed idle time, never raw timestamps: the client must not
     // diff a server timestamp against its own clock (clock-skew review finding).
-    const result = rows.map(({ session, siteId, deviceHostname, deviceDisplayName }) => {
+    const result = rows.map(({ session, siteId }) => {
       const lastActive = session.lastActivityAt ?? session.createdAt;
       const idleSeconds = Math.max(0, Math.floor((now.getTime() - new Date(lastActive).getTime()) / 1000));
-      return { ...session, siteId: siteId ?? null, deviceName: deviceDisplayName || deviceHostname || null, idleSeconds };
+      return { ...session, siteId: siteId ?? null, idleSeconds };
     });
 
     return c.json(result);

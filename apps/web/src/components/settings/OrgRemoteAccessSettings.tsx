@@ -18,7 +18,8 @@ type AllowlistRule = {
 };
 type ActiveTunnel = {
   id: string; siteId: string | null; type: 'vnc' | 'proxy'; targetHost: string; targetPort: number;
-  deviceId: string; deviceName: string | null; startedAt: string | null; createdAt: string;
+  deviceId: string; /** Absent from an API that does not send it. */
+  deviceName?: string | null; startedAt: string | null; createdAt: string;
 };
 type Props = {
   orgId: string;
@@ -418,7 +419,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                                       )}
                                     </td>
                                     <td className="py-2 pr-3 text-xs">
-                                      <EntityLink kind="device" id={tunnel.deviceId} name={tunnel.deviceName ?? t('orgRemoteAccessSettings.tunnels.unnamedDevice')} />
+                                      <EntityLink kind="device" id={tunnel.deviceId} name={tunnel.deviceName ?? t('orgRemoteAccessSettings.tunnels.openDevice')} />
                                     </td>
                                     <td className="py-2 pr-3 text-xs tabular-nums">
                                       {(() => {

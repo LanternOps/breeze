@@ -1030,7 +1030,7 @@ describe('GET /tunnels — site-scope enforcement (partner-scope callers)', () =
         { id: DEVICE_IN_A, siteId: SITE_A },
         { id: DEVICE_IN_B, siteId: SITE_B },
       ],
-      [{ session: { ...sessionRecord, deviceId: DEVICE_IN_A }, siteId: SITE_A, deviceHostname: 'ws-01', deviceDisplayName: null } as never]
+      [{ session: { ...sessionRecord, deviceId: DEVICE_IN_A }, siteId: SITE_A }]
     );
 
     const res = await app.request('/tunnels', {
@@ -1041,7 +1041,6 @@ describe('GET /tunnels — site-scope enforcement (partner-scope callers)', () =
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toHaveLength(1);
-    expect(body[0].deviceName).toBe('ws-01');
     expect(body[0].deviceId).toBe(DEVICE_IN_A);
     expect(listWhere).toHaveBeenCalledTimes(1);
   });

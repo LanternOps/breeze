@@ -42,7 +42,6 @@ const VNC_TUNNEL = {
   targetHost: '127.0.0.1',
   targetPort: 5900,
   deviceId: 'dev-b',
-  deviceName: 'agent-b',
   startedAt: null,
   createdAt: new Date().toISOString(),
 };
@@ -245,7 +244,8 @@ describe('OrgRemoteAccessSettings: shows what the server sends', () => {
     render(<OrgRemoteAccessSettings orgId="org-1" sites={[SITE]} />);
     fireEvent.click(await screen.findByText('HQ'));
     expect(await screen.findByRole('link', { name: 'agent-a' })).toHaveAttribute('href', '/devices/dev-a');
-    expect(screen.getByRole('link', { name: 'agent-b' })).toHaveAttribute('href', '/devices/dev-b');
+    // An answer without the name still leads to the device.
+    expect(screen.getByRole('link', { name: 'Open device' })).toHaveAttribute('href', '/devices/dev-b');
     expect(screen.queryByText('Bytes')).toBeNull();
     expect(screen.queryByText(/NaN/)).toBeNull();
   });

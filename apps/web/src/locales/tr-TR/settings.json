@@ -2540,7 +2540,7 @@
         "target": "Hedef",
         "duration": "Süre"
       },
-      "unnamedDevice": "Adsız cihaz"
+      "openDevice": "Cihazı aç"
     },
     "errors": {
       "loadAllowlist": "İzin verilenler listesi yüklenemedi",

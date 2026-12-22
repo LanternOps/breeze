@@ -2540,7 +2540,7 @@
         "target": "Destinazione",
         "duration": "Durata"
       },
-      "unnamedDevice": "Dispositivo senza nome"
+      "openDevice": "Apri dispositivo"
     },
     "errors": {
       "loadAllowlist": "Impossibile caricare l'allowlist",

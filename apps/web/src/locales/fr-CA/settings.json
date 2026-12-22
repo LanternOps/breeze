@@ -2540,7 +2540,7 @@
         "target": "Cible",
         "duration": "Durée"
       },
-      "unnamedDevice": "Appareil sans nom"
+      "openDevice": "Ouvrir l'appareil"
     },
     "errors": {
       "loadAllowlist": "Impossible de charger la liste des autorisations",

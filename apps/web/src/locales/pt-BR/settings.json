@@ -2540,7 +2540,7 @@
         "target": "Destino",
         "duration": "Duração"
       },
-      "unnamedDevice": "Dispositivo sem nome"
+      "openDevice": "Abrir dispositivo"
     },
     "errors": {
       "loadAllowlist": "Falha ao carregar a lista de permissões",

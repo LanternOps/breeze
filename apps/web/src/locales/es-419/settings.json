@@ -2540,7 +2540,7 @@
         "target": "Objetivo",
         "duration": "Duración"
       },
-      "unnamedDevice": "Dispositivo sin nombre"
+      "openDevice": "Abrir dispositivo"
     },
     "errors": {
       "loadAllowlist": "No se pudo cargar la lista de permitidos",
