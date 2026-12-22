@@ -45,6 +45,7 @@ describe('EndpointMessageDetailView delivery rows', () => {
       />,
     );
     expect(within(screen.getByTestId('endpoint-delivery-row-d1')).getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(within(screen.getByTestId('endpoint-delivery-row-d1')).getByText('host-1')).toHaveAttribute('title', 'host-1');
     expect(within(screen.getByTestId('endpoint-delivery-row-d2')).getByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });

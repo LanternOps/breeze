@@ -515,7 +515,7 @@ export default function SessionHistory({
                     </td>
                     <td className="px-4 py-3">
                       <div>
-                        <DeviceCell device={{ id: session.deviceId, name: deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId) }} showOrg={false} />
+                        <DeviceCell device={{ id: session.deviceId, name: deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId), hostname: session.deviceHostname }} showOrg={false} />
                         <p className="text-xs text-muted-foreground capitalize">{session.deviceOsType}</p>
                       </div>
                     </td>

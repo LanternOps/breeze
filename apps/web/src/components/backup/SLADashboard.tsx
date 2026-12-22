@@ -39,6 +39,7 @@ type SLAEvent = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   eventType: 'rpo' | 'rpo_breach' | 'rto' | 'rto_breach' | 'missed' | 'missed_backup';
   notificationHeld?: boolean;
   detectedAt: string;
@@ -356,7 +357,7 @@ export default function SLADashboard() {
                     <tr key={evt.id} className="border-b last:border-0">
                       <td className="py-2.5 pr-4 font-medium text-foreground">
                         {evt.deviceId ? (
-                          <DeviceCell device={{ id: evt.deviceId, name: evt.deviceName ?? evt.deviceId.slice(0, 8) }} showOrg={false} />
+                          <DeviceCell device={{ id: evt.deviceId, name: evt.deviceName ?? evt.deviceId.slice(0, 8), hostname: evt.deviceHostname }} showOrg={false} />
                         ) : (evt.deviceName ?? '--')}
                       </td>
                       <td className="py-2.5 pr-4">

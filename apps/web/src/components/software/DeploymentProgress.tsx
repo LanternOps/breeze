@@ -581,7 +581,7 @@ export default function DeploymentProgress({
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
                       <DeviceCell
-                        device={{ id: result.deviceId, name: result.deviceDisplayName || result.hostname || result.deviceId }}
+                        device={{ id: result.deviceId, name: result.deviceDisplayName || result.hostname || result.deviceId, hostname: result.hostname }}
                         showOrg={false}
                       />
                     </td>

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useOrgScope } from '../../../hooks/useOrgScope';
+import { deviceSecondaryHostname } from '../../../lib/deviceDisplayLabel';
 import { cn } from '../../../lib/utils';
 import { EntityLink } from '../EntityLink';
 import { RowActions, type RowActionsProps } from './RowActions';
@@ -9,6 +10,8 @@ import type { RowFacts } from './types';
 export interface DeviceCellDevice {
   id: string;
   name: string;
+  /** `devices.hostname`; a second line, drawn when `name` is something else. */
+  hostname?: string | null;
   /** `devices.status`; no dot is drawn when absent. */
   status?: string | null;
   orgId?: string | null;
@@ -50,8 +53,8 @@ const DOT_FALLBACK = 'bg-muted-foreground';
 /**
  * The standard device cell for a table whose rows mention a device without
  * being devices (a run, an alert, a deployment result): the device name as a
- * link, a status dot, the organization in the all-organizations view, and the
- * same row menu a device list row has. Group C of the shared list feature
+ * link, a status dot, the hostname under a display name, the organization in
+ * the all-organizations view, and the same row menu a device list row has. Group C of the shared list feature
  * (docs/superpowers/specs/web-ui/2026-12-11-shared-list-component-spec.md §3.11).
  */
 export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, showOrg, linkTabIndex, className }: DeviceCellProps<Row, Q>) {
@@ -59,6 +62,7 @@ export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, sho
   const scope = useOrgScope();
   const orgVisible = (showOrg ?? scope.scope === 'all') && Boolean(device.orgName) && Boolean(device.orgId);
   const status = device.status ?? null;
+  const secondaryHostname = deviceSecondaryHostname(device.name, device.hostname);
 
   return (
     <div className={cn('flex min-w-0 items-center justify-between gap-2', className)}>
@@ -78,6 +82,11 @@ export function DeviceCell<Row = unknown, Q = unknown>({ device, rowActions, sho
             <EntityLink kind="device" id={device.id} name={device.name} tabIndex={linkTabIndex} />
           </span>
         </div>
+        {secondaryHostname && (
+          <span className="block truncate text-xs text-muted-foreground" title={secondaryHostname}>
+            {secondaryHostname}
+          </span>
+        )}
         {orgVisible && (
           <div className="truncate text-xs">
             <EntityLink kind="org" id={device.orgId!} name={device.orgName!} tone="muted" tabIndex={linkTabIndex} />

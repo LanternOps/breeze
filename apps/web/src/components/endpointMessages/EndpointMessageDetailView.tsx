@@ -101,7 +101,7 @@ export default function EndpointMessageDetailView({ detail, canSend, busy, onRet
                 return (
                   <tr key={d.id} data-testid={`endpoint-delivery-row-${d.id}`} className="align-top">
                     <td className="px-3 py-2 font-medium">
-                      <DeviceCell device={{ id: d.deviceId, name: deviceDisplayLabel(d.displayName, d.hostname, d.deviceId) }} showOrg={false} />
+                      <DeviceCell device={{ id: d.deviceId, name: deviceDisplayLabel(d.displayName, d.hostname, d.deviceId), hostname: d.hostname }} showOrg={false} />
                     </td>
                     <td className="px-3 py-2">{t(/* i18n-dynamic */ `endpointMessages.history.statuses.${d.status}`)}</td>
                     <td className="px-3 py-2">{d.surface ? (d.surface === 'assist' ? t('endpointMessages.history.surface.assist') : t('endpointMessages.history.surface.native')) : '-'}</td>

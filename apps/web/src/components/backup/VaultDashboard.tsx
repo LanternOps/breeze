@@ -32,6 +32,7 @@ type Vault = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   vaultPath: string;
   type: VaultType;
   status: VaultStatus;
@@ -94,6 +95,7 @@ export default function VaultDashboard() {
                 id: String(raw.id ?? ''),
                 deviceId: String(raw.deviceId ?? ''),
                 deviceName: typeof raw.deviceName === 'string' ? raw.deviceName : null,
+                deviceHostname: typeof raw.deviceHostname === 'string' ? raw.deviceHostname : null,
                 vaultPath: String(raw.vaultPath ?? ''),
                 type: (raw.vaultType === 'smb' || raw.vaultType === 'usb' ? raw.vaultType : 'local') as VaultType,
                 status,
@@ -281,7 +283,7 @@ export default function VaultDashboard() {
                     <tr key={vault.id} className="border-b last:border-0">
                       <td className="px-4 py-3 font-medium text-foreground">
                         {vault.deviceId ? (
-                          <DeviceCell device={{ id: vault.deviceId, name: vault.deviceName ?? vault.deviceId.slice(0, 8) }} showOrg={false} />
+                          <DeviceCell device={{ id: vault.deviceId, name: vault.deviceName ?? vault.deviceId.slice(0, 8), hostname: vault.deviceHostname }} showOrg={false} />
                         ) : (vault.deviceName ?? '')}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
