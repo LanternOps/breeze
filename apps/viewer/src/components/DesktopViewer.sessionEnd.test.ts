@@ -120,22 +120,23 @@ describe('hang-up ends the session as the operator (#11931)', () => {
   // hung page can still close and the hang-up is still recorded.
   it('leaves the window close to the native hook instead of a page listener', () => {
     // A page close listener makes Tauri hold every close until the page
-    // destroys the window, which a hung page never does.
-    expect(source).not.toContain('.onCloseRequested(');
-    expect(source).toContain("listen('session-window-closing'");
+    // destroys the window, which a hung page never does. The host member of
+    // the same name only listens (host/tauriHost.test.ts guards that).
+    expect(source.match(/\.onCloseRequested(\?\.)?\(/g)).toHaveLength(1);
+    expect(source).toContain('return host.onCloseRequested(');
   });
 
   it('every auth the viewer adopts is reported to the native close hook', () => {
     const assignments = [...source.matchAll(/authRef\.current = (.+)/g)].map((m) => m[1]);
     expect(assignments.length).toBeGreaterThanOrEqual(5);
     for (const rhs of assignments) {
-      expect(rhs, `authRef assignment must go through nativeSessionEnd.track: ${rhs}`).toMatch(/^nativeSessionEndRef\.current\.track\(/);
+      expect(rhs, `authRef assignment must go through host.sessionEnd.track: ${rhs}`).toMatch(/^host\.sessionEnd\.track\(/);
     }
   });
 
   it('handleDisconnect disarms the native End after sending its own, before closing the window', () => {
     const body = callbackBody('handleDisconnect');
-    expect(body).toMatch(/hangUp: async \(\) => \{\s+await hangUpRef\.current\(auth\);\s+await nativeSessionEndRef\.current\.disarm\(auth\?\.sessionId\);\s+\}/);
+    expect(body).toMatch(/hangUp: async \(\) => \{\s+await hangUpRef\.current\(auth\);\s+await host\.sessionEnd\.disarm\(auth\?\.sessionId\);\s+\}/);
   });
 });
 

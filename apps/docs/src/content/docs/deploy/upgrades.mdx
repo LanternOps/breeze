@@ -776,6 +776,18 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased: old Microsoft sign-in columns removed from portal logins
+
+**Take a database backup before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
+
+| Change | Required action |
+|---|---|
+| v0.130.0 and older instances still read and write the two columns, so they fail once the columns are gone. | Stop every API and `worker` instance on v0.130.0 or older before you upgrade. |
+| Rolling back to v0.130.0 or earlier fails after this upgrade, because that version still selects both columns. | To go back that far, restore the backup you took before the upgrade. |
+| A portal sign-in link that exists only in the old columns is lost. The migration does not copy it, because it can be a link that an administrator removed on purpose. If it finds any, the API start log shows `portal_users: dropping N legacy Entra pair(s) with no identity row` with up to 20 portal user ids. | Take the backup first: it is the only copy of those values. |
+| The migration waits at most 5 seconds for a lock on `portal_users`. If a long transaction, such as a database dump, holds the table for longer, nothing is changed and the API start fails with `canceling statement due to lock timeout`. The next start tries again; the shipped Compose files restart the API automatically. | Do not upgrade while a long dump or export is running. |
+| With `AUTO_MIGRATE=false`, organization export fails until the migration is applied, because the new release does not know the two columns. | Apply the file with your other migrations, in one transaction (`psql -1`), as the database owner. |
+
 ### v0.133.0: new Devices list, device chat retired, reviewed device groups
 
 No new required variable: an `.env` from v0.132.1 works unchanged. Read [Before you upgrade to v0.133.0](#before-you-upgrade-to-v01330) first: device chat is retired, a PostgreSQL server you built yourself needs ICU support, saved filters convert to device groups by default, and device groups keyed on device-reported fields run on no device until a person admits devices.

@@ -9,19 +9,13 @@
 // under the `defaults` key).
 
 import { isViewScaling, type ViewScaling } from '@breeze/remote-desktop-ui';
-import { DEFAULT_KEYBOARD_MODE, isKeyboardMode, type KeyboardMode } from '@breeze/remote-desktop-ui';
+import { DEFAULT_KEYBOARD_MODE, isKeyboardMode, type KeyboardMode, type PrefsStore } from '@breeze/remote-desktop-ui';
 
 export interface DevicePrefs {
   remapCmdCtrl?: boolean;
   viewScaling?: ViewScaling;
   audio?: boolean;
   keyboardMode?: KeyboardMode;
-}
-
-/** The subset of the Tauri Store API used here, so tests can swap it. */
-export interface PrefsStore {
-  get(key: string): Promise<unknown>;
-  set(key: string, value: unknown): Promise<void>;
 }
 
 const STORE_FILE = 'viewer-prefs.json';
