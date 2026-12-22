@@ -1590,10 +1590,12 @@
       "placeholder": "Enter second approval token"
     },
     "result": {
+      "failedList": "Failed:",
+      "nothingQueued": "Nothing was queued.",
+      "partial": "Only part of the remediation went through.",
+      "queuedOf": "Queued: {{queued}} of {{total}}",
       "success": "Remediation initiated successfully.",
-      "updated": "{{count}} finding(s) updated",
-      "queued": "{{count}} command(s) queued",
-      "failed": "{{count}} failed"
+      "updated": "{{count}} finding(s) updated"
     }
   },
   "sensitiveDataScansTab": {

@@ -1590,10 +1590,12 @@
       "placeholder": "Inserisci secondo token di approvazione"
     },
     "result": {
+      "failedList": "Non riusciti:",
+      "nothingQueued": "Nulla è stato accodato.",
+      "partial": "La remediation è stata avviata solo in parte.",
+      "queuedOf": "Accodati: {{queued}} di {{total}}",
       "success": "Remediation avviata correttamente.",
-      "updated": "{{count}} rilevamento/i aggiornati",
-      "queued": "{{count}} comando/i accodati",
-      "failed": "{{count}} falliti"
+      "updated": "{{count}} rilevamento/i aggiornati"
     }
   },
   "sensitiveDataScansTab": {

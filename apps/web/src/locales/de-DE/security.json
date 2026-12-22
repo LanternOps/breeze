@@ -1590,10 +1590,12 @@
       "placeholder": "Geben Sie das zweite Genehmigungstoken ein"
     },
     "result": {
+      "failedList": "Fehlgeschlagen:",
+      "nothingQueued": "Es wurde nichts in die Warteschlange gestellt.",
+      "partial": "Die Behebung wurde nur teilweise eingeleitet.",
+      "queuedOf": "In der Warteschlange: {{queued}} von {{total}}",
       "success": "Die Behebung wurde erfolgreich eingeleitet.",
-      "updated": "{{count}} Befund(e) aktualisiert",
-      "queued": "{{count}} Befehl(e) in der Warteschlange",
-      "failed": "{{count}} fehlgeschlagen"
+      "updated": "{{count}} Befund(e) aktualisiert"
     }
   },
   "sensitiveDataScansTab": {

@@ -1590,10 +1590,12 @@
       "placeholder": "Saisissez le deuxième jeton d’approbation"
     },
     "result": {
+      "failedList": "Échecs :",
+      "nothingQueued": "Rien n’a été mis en file d’attente.",
+      "partial": "La remédiation n’a été lancée qu’en partie.",
+      "queuedOf": "En file d’attente : {{queued}} sur {{total}}",
       "success": "La remédiation a été lancée avec succès.",
-      "updated": "{{count}} constat(s) mis à jour",
-      "queued": "{{count}} commande(s) en file d’attente",
-      "failed": "{{count}} échoué"
+      "updated": "{{count}} constat(s) mis à jour"
     }
   },
   "sensitiveDataScansTab": {

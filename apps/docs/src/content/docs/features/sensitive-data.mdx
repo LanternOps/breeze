@@ -417,6 +417,8 @@ For destructive actions, the response includes queued commands and any failures:
 }
 ```
 
+The dialog in the console says how many of the selected findings were queued and lists each finding that failed with its reason. It reports success only when all of them were queued. `updated` counts the findings the request looked at, including the failed ones.
+
 <Aside>
   When findings are remediated with `mark_remediated`, a `compliance.sensitive_data_remediated` event is published through the event bus for integration with alerting and compliance tracking systems.
 </Aside>

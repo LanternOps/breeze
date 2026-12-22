@@ -385,6 +385,7 @@ export default function FindingsTab() {
       {showRemediation && (
         <RemediationModal
           findingIds={Array.from(selectedIds)}
+          findingLabels={Object.fromEntries(findings.map((f) => [f.id, f.filePath]))}
           onClose={() => setShowRemediation(false)}
           onComplete={handleRemediationComplete}
         />

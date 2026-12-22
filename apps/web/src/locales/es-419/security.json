@@ -1590,10 +1590,12 @@
       "placeholder": "Ingrese el segundo token de aprobación"
     },
     "result": {
+      "failedList": "Con error:",
+      "nothingQueued": "No se puso nada en cola.",
+      "partial": "Solo se inició una parte de la corrección.",
+      "queuedOf": "En cola: {{queued}} de {{total}}",
       "success": "La corrección se inició correctamente.",
-      "updated": "Hallazgos {{count}} actualizados",
-      "queued": "Comando(s) {{count}} en cola",
-      "failed": "{{count}} falló"
+      "updated": "Hallazgos {{count}} actualizados"
     }
   },
   "sensitiveDataScansTab": {

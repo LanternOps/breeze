@@ -1590,10 +1590,12 @@
       "placeholder": "İkinci onay jetonunu girin"
     },
     "result": {
+      "failedList": "Başarısız olanlar:",
+      "nothingQueued": "Hiçbir şey sıraya alınmadı.",
+      "partial": "Düzeltmenin yalnızca bir kısmı başlatıldı.",
+      "queuedOf": "Sıraya alınan: {{queued}} / {{total}}",
       "success": "Düzeltme başarıyla başlatıldı.",
-      "updated": "{{count}} bulgu(lar) güncellendi",
-      "queued": "{{count}} komutları sıraya alındı",
-      "failed": "{{count}} başarısız oldu"
+      "updated": "{{count}} bulgu(lar) güncellendi"
     }
   },
   "sensitiveDataScansTab": {

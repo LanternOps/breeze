@@ -1590,10 +1590,12 @@
       "placeholder": "Informe o segundo token de aprovação"
     },
     "result": {
+      "failedList": "Com falha:",
+      "nothingQueued": "Nada foi enfileirado.",
+      "partial": "Apenas parte da remediação foi iniciada.",
+      "queuedOf": "Enfileirados: {{queued}} de {{total}}",
       "success": "Remediação iniciada com sucesso.",
-      "updated": "{{count}} achado(s) atualizado(s)",
-      "queued": "{{count}} comando(s) enfileirado(s)",
-      "failed": "{{count}} falhou"
+      "updated": "{{count}} achado(s) atualizado(s)"
     }
   },
   "sensitiveDataScansTab": {
