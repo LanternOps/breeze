@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TrashView from './TrashView';
+import { UnverifiedOperationError } from './fileOperations';
 
 const mockListTrash = vi.fn();
 const mockRestoreFromTrash = vi.fn();
@@ -53,6 +54,16 @@ describe('TrashView restore outcomes', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('reads the trash again and does not say "failed" when nobody knows the outcome', async () => {
+    mockRestoreFromTrash.mockRejectedValueOnce(new UnverifiedOperationError('may have been made'));
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    await screen.findByText('/tmp/one.txt');
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(screen.getByText(/Restore Selected/));
+    expect((await screen.findByText('may have been made')).className).toMatch(/amber/);
+    expect(mockListTrash).toHaveBeenCalledTimes(2);
   });
 
   it('shows an amber warning when restore results are all unverified', async () => {

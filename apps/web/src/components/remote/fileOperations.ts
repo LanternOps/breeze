@@ -36,33 +36,59 @@ export async function listTrash(deviceId: string): Promise<TrashList> {
   return { items: json.data || [], truncated: json.truncated === true };
 }
 
+/**
+ * Whether nobody can say if the device made a change: no answer (status 0), an
+ * answer that says so, or a server error without a code of ours. The command may
+ * have been on its way when something between the page and the API gave up.
+ */
+export function isUnverifiedWrite(status: number, body: unknown): boolean {
+  const answer = typeof body === 'object' && body !== null ? (body as { unverified?: unknown; code?: unknown }) : {};
+  return status === 0 || answer.unverified === true
+    || (status >= 500 && (typeof answer.code !== 'string' || answer.code === ''));
+}
+
+/** The error for a write that was not answered with success. `unknown` is said when the server has no text for it. */
+async function writeError(response: Response, fallback: string, unknown: string): Promise<Error> {
+  const json = await response.json().catch(() => null);
+  const told: unknown = json?.error;
+  const message = typeof told === 'string' && told ? told : fallback;
+  if (!isUnverifiedWrite(response.status, json)) return new Error(message);
+  return new UnverifiedOperationError(json?.unverified === true ? message : unknown);
+}
+
+/** Sends a write. A request that ends without an answer is an unverified one, but for a cancel. */
+async function sendWrite(url: string, init: RequestInit, unknown: string): Promise<Response> {
+  try {
+    return await fetchWithAuth(url, init);
+  } catch (error) {
+    if ((error as { name?: unknown } | null)?.name === 'AbortError') throw error;
+    throw new UnverifiedOperationError(unknown);
+  }
+}
+
 export async function restoreFromTrash(
   deviceId: string,
-  trashIds: string[]
+  trashIds: string[],
+  unknown: string,
 ): Promise<{ results: FileOpResult[] }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash/restore`, {
+  const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/restore`, {
     method: 'POST',
     body: JSON.stringify({ trashIds }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Restore failed' }));
-    throw new Error(json.error || 'Restore failed');
-  }
+  }, unknown);
+  if (!response.ok) throw await writeError(response, 'Restore failed', unknown);
   return response.json();
 }
 
 export async function purgeTrash(
   deviceId: string,
-  trashIds?: string[]
+  trashIds: string[] | undefined,
+  unknown: string,
 ): Promise<{ success: boolean; purged?: number }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash/purge`, {
+  const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/purge`, {
     method: 'POST',
     body: JSON.stringify({ trashIds }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Purge failed' }));
-    throw new Error(json.error || 'Purge failed');
-  }
+  }, unknown);
+  if (!response.ok) throw await writeError(response, 'Purge failed', unknown);
   return response.json();
 }
 
@@ -80,20 +106,15 @@ export class UnverifiedOperationError extends Error {
 export async function uploadFile(
   deviceId: string,
   body: { path: string; content: string; encoding?: string },
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; unknown?: string },
 ): Promise<{ path: string; size?: number }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/upload`, {
+  const unknown = opts?.unknown ?? 'Upload unverified';
+  const response = await sendWrite(`/system-tools/devices/${deviceId}/files/upload`, {
     method: 'POST',
     body: JSON.stringify(body),
     signal: opts?.signal,
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Upload failed' }));
-    if (json?.unverified) {
-      throw new UnverifiedOperationError(json.error || 'Upload unverified');
-    }
-    throw new Error(json?.error || 'Upload failed');
-  }
+  }, unknown);
+  if (!response.ok) throw await writeError(response, 'Upload failed', unknown);
   const json = await response.json();
   return json.data ?? { path: body.path };
 }

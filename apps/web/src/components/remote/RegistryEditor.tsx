@@ -25,6 +25,7 @@ import { cn, paddingLeftPxClass } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { ActionError } from '@/lib/runAction';
 import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
 
@@ -50,8 +51,17 @@ export type RegistryValue = {
   exact?: boolean;
 };
 
-/** The value an edit started from. The device is asked again before anything is written. */
+/**
+ * The value an edit or a delete started from, or null when there must be none.
+ * The device is asked again before anything is changed.
+ */
 export type RegistryExpectedValue = { type: RegistryValueType; data: unknown };
+
+/** A value that was not read whole can be deleted too: `exact` says which one it was. */
+export type RegistryShownValue = RegistryExpectedValue & { exact: boolean };
+
+/** What the device listed. `truncated`: the key holds more. */
+export type RegistryListing<T> = { items: T[]; truncated: boolean };
 
 export type RegistryKey = {
   name: string;
@@ -70,10 +80,10 @@ export type RegistryEditorProps = {
   deviceName?: string;
   initialPath?: string;
   onNavigate?: (hive: string, path: string) => void;
-  onGetKeys?: (hive: string, path: string) => Promise<RegistryKey[]>;
-  onGetValues?: (hive: string, path: string) => Promise<RegistryValue[]>;
-  onSetValue?: (hive: string, path: string, name: string, type: RegistryValueType, data: unknown, expected?: RegistryExpectedValue) => Promise<void>;
-  onDeleteValue?: (hive: string, path: string, name: string) => Promise<void>;
+  onGetKeys?: (hive: string, path: string) => Promise<RegistryListing<RegistryKey>>;
+  onGetValues?: (hive: string, path: string) => Promise<RegistryListing<RegistryValue>>;
+  onSetValue?: (hive: string, path: string, name: string, type: RegistryValueType, data: unknown, expected: RegistryExpectedValue | null) => Promise<void>;
+  onDeleteValue?: (hive: string, path: string, name: string, expected: RegistryShownValue) => Promise<void>;
   onCreateKey?: (hive: string, path: string) => Promise<void>;
   onDeleteKey?: (hive: string, path: string) => Promise<void>;
   className?: string;
@@ -126,7 +136,26 @@ function numberOf(value: RegistryValue): bigint | null {
 
 function wasReadExactly(value: RegistryValue): boolean {
   if (value.exact === false || !(value.type in VALUE_TYPE_CONFIG)) return false;
+  // A list is whole only when the agent said so: older agents drop its empty entries unseen.
+  if (value.type === 'REG_MULTI_SZ' && value.exact !== true) return false;
   return (value.type !== 'REG_QWORD' && value.type !== 'REG_DWORD') || numberOf(value) !== null;
+}
+
+/** The value as the device is asked about it before a change. */
+const expectedOf = (value: RegistryValue): RegistryExpectedValue =>
+  ({ type: value.type, data: value.type === 'REG_QWORD' ? value.dataText ?? value.data : value.data });
+
+/** Registry names are the same whatever their case. */
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The API's codes for "the device holds something else than you saw; nothing was changed". */
+const CONFLICT_CODES: ReadonlySet<string> = new Set(['registry_value_changed', 'registry_value_exists', 'registry_list_not_exact']);
+
+/** The entries of a list, one a line; null when one is blank or has white space around it. */
+function parseListEntries(text: string): string[] | null {
+  if (text === '') return [];
+  const entries = text.replace(/\n$/, '').split('\n');
+  return entries.every((entry) => entry !== '' && entry === entry.trim()) ? entries : null;
 }
 
 /** The one kind of line break a text uses ('' for none), or null when it mixes them. */
@@ -157,6 +186,8 @@ function formatValueData(value: RegistryValue): string {
   return String(value.data);
 }
 
+const pathOf = (hive: string, path: string) => (path ? `${hive}\\${path}` : hive);
+
 // ============================================================================
 // Tree Node Component
 // ============================================================================
@@ -168,7 +199,7 @@ type TreeNodeProps = {
   expandedKeys: Set<string>;
   selectedPath: string;
   loadingPath: string | null;
-  keyCache: Record<string, RegistryKey[]>;
+  keyCache: Record<string, RegistryListing<RegistryKey>>;
   onToggle: (path: string) => void;
   onSelect: (hive: string, path: string) => void;
   currentHive: string;
@@ -186,6 +217,7 @@ function TreeNode({
   onSelect,
   currentHive,
 }: TreeNodeProps) {
+  const { t } = useTranslation('remote');
   const path = hive ? hive.path : keyData?.path || '';
   const name = hive ? hive.name : keyData?.name || '';
   const fullPath = hive ? hive.path : currentHive + '\\' + path;
@@ -193,7 +225,7 @@ function TreeNode({
   const isExpanded = expandedKeys.has(fullPath);
   const isSelected = selectedPath === fullPath;
   const isLoading = loadingPath === fullPath;
-  const children = keyCache[fullPath] || [];
+  const children = keyCache[fullPath]?.items ?? [];
 
   const handleToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -259,6 +291,11 @@ function TreeNode({
               currentHive={currentHive}
             />
           ))}
+          {keyCache[fullPath]?.truncated && (
+            <p data-testid="registry-keys-truncated" className={cn('py-1 pr-2 text-xs text-warning', paddingLeftPxClass((level + 1) * 16 + 8))}>
+              {t('registryEditor.keysTruncated', { count: children.length })}
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -273,11 +310,15 @@ type ValueEditorModalProps = {
   isOpen: boolean;
   isNew: boolean;
   value: RegistryValue | null;
+  /** Names the open key has already. */
+  takenNames: string[];
+  /** A write runs: nothing here can be used until it has ended. */
+  busy: boolean;
   onClose: () => void;
   onSave: (name: string, type: RegistryValueType, data: unknown) => void;
 };
 
-function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditorModalProps) {
+function ValueEditorModal({ isOpen, isNew, value, takenNames, busy, onClose, onSave }: ValueEditorModalProps) {
   const { t } = useTranslation('remote');
   const [name, setName] = useState(value?.name || '');
   const [type, setType] = useState<RegistryValueType>(value?.type || 'REG_SZ');
@@ -321,6 +362,10 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
       setError(t('registryEditor.errors.valueNameRequired'));
       return;
     }
+    if (isNew && takenNames.some((taken) => sameName(taken, name))) {
+      setError(t('registryEditor.errors.valueNameTaken', { name }));
+      return;
+    }
 
     let data: unknown;
     try {
@@ -348,9 +393,14 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
           }
           break;
         case 'REG_MULTI_SZ':
-          data = multiValue.split('\n').filter(line => line.length > 0);
+          data = parseListEntries(multiValue);
+          if (data === null) {
+            setError(t('registryEditor.errors.listEntries'));
+            return;
+          }
           break;
       }
+      setError(null);
       onSave(name, type, data);
     } catch (e) {
       setError(t('registryEditor.errors.invalidFormat'));
@@ -379,7 +429,8 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+            disabled={busy}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -490,16 +541,19 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted"
+            disabled={busy}
+            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted disabled:opacity-50"
           >
             {t('common:actions.cancel')}
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
+            disabled={busy}
+            aria-busy={busy}
+            className="flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
           >
-            <Save className="h-4 w-4" />
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {t('common:actions.save')}
           </button>
         </div>
@@ -514,12 +568,13 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
 
 type CreateKeyModalProps = {
   isOpen: boolean;
+  busy: boolean;
   parentPath: string;
   onClose: () => void;
   onCreate: (name: string) => void;
 };
 
-function CreateKeyModal({ isOpen, parentPath, onClose, onCreate }: CreateKeyModalProps) {
+function CreateKeyModal({ isOpen, busy, parentPath, onClose, onCreate }: CreateKeyModalProps) {
   const { t } = useTranslation('remote');
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -530,6 +585,7 @@ function CreateKeyModal({ isOpen, parentPath, onClose, onCreate }: CreateKeyModa
   }, [isOpen]);
 
   const handleCreate = () => {
+    if (busy) return;
     if (!name.trim()) {
       setError(t('registryEditor.errors.keyNameRequired'));
       return;
@@ -551,7 +607,8 @@ function CreateKeyModal({ isOpen, parentPath, onClose, onCreate }: CreateKeyModa
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+            disabled={busy}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -590,16 +647,19 @@ function CreateKeyModal({ isOpen, parentPath, onClose, onCreate }: CreateKeyModa
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted"
+            disabled={busy}
+            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted disabled:opacity-50"
           >
             {t('common:actions.cancel')}
           </button>
           <button
             type="button"
             onClick={handleCreate}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
+            disabled={busy}
+            aria-busy={busy}
+            className="flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
           >
-            <Plus className="h-4 w-4" />
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             {t('common:actions.create')}
           </button>
         </div>
@@ -614,13 +674,14 @@ function CreateKeyModal({ isOpen, parentPath, onClose, onCreate }: CreateKeyModa
 
 type ConfirmDeleteModalProps = {
   isOpen: boolean;
+  busy: boolean;
   title: string;
   message: string;
   onClose: () => void;
   onConfirm: () => void;
 };
 
-function ConfirmDeleteModal({ isOpen, title, message, onClose, onConfirm }: ConfirmDeleteModalProps) {
+function ConfirmDeleteModal({ isOpen, busy, title, message, onClose, onConfirm }: ConfirmDeleteModalProps) {
   const { t } = useTranslation('remote');
   if (!isOpen) return null;
 
@@ -632,7 +693,8 @@ function ConfirmDeleteModal({ isOpen, title, message, onClose, onConfirm }: Conf
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
+            disabled={busy}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -646,16 +708,19 @@ function ConfirmDeleteModal({ isOpen, title, message, onClose, onConfirm }: Conf
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted"
+            disabled={busy}
+            className="px-4 py-2 text-sm font-medium rounded-md hover:bg-muted disabled:opacity-50"
           >
             {t('common:actions.cancel')}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-red-600 text-white rounded-md hover:bg-red-700"
+            disabled={busy}
+            aria-busy={busy}
+            className="flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-sm font-medium bg-red-600 text-white rounded-md hover:bg-red-700"
           >
-            <Trash2 className="h-4 w-4" />
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
             {t('common:actions.delete')}
           </button>
         </div>
@@ -687,8 +752,11 @@ export default function RegistryEditor({
   const [currentHive, setCurrentHive] = useState<string>('HKEY_LOCAL_MACHINE');
   const [currentPath, setCurrentPath] = useState<string>('');
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
-  const [keyCache, setKeyCache] = useState<Record<string, RegistryKey[]>>({});
+  const [keyCache, setKeyCache] = useState<Record<string, RegistryListing<RegistryKey>>>({});
   const [values, setValues] = useState<RegistryValue[]>([]);
+  const [valuesTruncated, setValuesTruncated] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const writeRunning = useRef(false);
   const [loading, setLoading] = useState(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -703,10 +771,13 @@ export default function RegistryEditor({
   const [isNewValue, setIsNewValue] = useState(false);
   const [showValueEditor, setShowValueEditor] = useState(false);
   const [showCreateKey, setShowCreateKey] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ type: 'key' | 'value'; name: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ type: 'key'; name: string } | { type: 'value'; name: string; value: RegistryValue } | null>(null);
 
   // Computed
-  const fullPath = currentPath ? currentHive + '\\' + currentPath : currentHive;
+  const fullPath = pathOf(currentHive, currentPath);
+  // An answer that arrives late compares its key with the one that is open now.
+  const openKey = useRef(fullPath);
+  openKey.current = fullPath;
 
   const pathSegments = useMemo(() => {
     const segments = [{ name: currentHive, path: '' }];
@@ -744,9 +815,9 @@ export default function RegistryEditor({
   }, [values, searchQuery, sortBy, sortOrder]);
 
   // Load keys for a path
-  const loadKeys = useCallback(async (hive: string, path: string): Promise<RegistryKey[] | null> => {
-    const cacheKey = path ? hive + '\\' + path : hive;
-    if (keyCache[cacheKey]) {
+  const loadKeys = useCallback(async (hive: string, path: string, mode: 'cached' | 'fresh' = 'cached'): Promise<RegistryListing<RegistryKey> | null> => {
+    const cacheKey = pathOf(hive, path);
+    if (mode === 'cached' && keyCache[cacheKey]) {
       return keyCache[cacheKey];
     }
 
@@ -773,26 +844,39 @@ export default function RegistryEditor({
   // delete goes to the open key, so another key's values must never show there.
   const valuesSeq = useRef(0);
   const loadValues = useCallback(async () => {
+    const asked = pathOf(currentHive, currentPath);
+    // A write that ends late asks for the key it was for, which may be closed by now.
+    if (asked !== openKey.current) return;
     const seq = ++valuesSeq.current;
+    const isLate = () => seq !== valuesSeq.current || asked !== openKey.current;
     setLoading(true);
     try {
       if (!onGetValues) {
         throw new Error(stableT('registryEditor.errors.valueProvider'));
       }
-      const vals = await onGetValues(currentHive, currentPath);
-      if (seq !== valuesSeq.current) return;
-      setValues(vals);
+      const listing = await onGetValues(currentHive, currentPath);
+      if (isLate()) return;
+      setValues(listing.items);
+      setValuesTruncated(listing.truncated);
       setLoadError(null);
     } catch (error) {
-      if (seq !== valuesSeq.current) return;
+      if (isLate()) return;
       const message = error instanceof Error ? error.message : stableT('registryEditor.errors.loadValues');
       setLoadError(stableT('registryEditor.errors.loadValuesDetail', { message }));
       console.error('Failed to load values:', error);
       setValues([]);
+      setValuesTruncated(false);
     } finally {
       if (seq === valuesSeq.current) setLoading(false);
     }
   }, [currentHive, currentPath, onGetValues, stableT]);
+
+  // A dialog belongs to the key it was opened in.
+  useEffect(() => {
+    setShowValueEditor(false);
+    setShowCreateKey(false);
+    setDeleteTarget(null);
+  }, [currentHive, currentPath]);
 
   // Load values when path changes
   useEffect(() => {
@@ -860,18 +944,55 @@ export default function RegistryEditor({
     }
   };
 
-  // Says what went wrong. True when the change may have been made all the same:
-  // the caller then closes its dialog and reads the key again.
-  const actionFailed = (error: unknown, detail: string): boolean => {
-    const unverified = error instanceof UnverifiedOperationError;
-    setActionError(unverified ? error.message : detail);
-    return unverified;
+  /**
+   * Runs one change. Its dialog stays, locked, until the device has answered, and
+   * a change that ends after another key was opened leaves that key alone. After
+   * an outcome nobody knows, or when the device holds something else than was
+   * shown, `reread` asks the device again.
+   */
+  const runWrite = async (
+    write: () => Promise<void> | undefined,
+    { fallback, detail, close, reread }: {
+      fallback: string;
+      detail: (message: string) => string;
+      close: () => void;
+      reread: (outcome: 'done' | 'unknown') => void;
+    },
+  ) => {
+    if (writeRunning.current) return;
+    writeRunning.current = true;
+    setWriting(true);
+    const isOpen = () => openKey.current === fullPath;
+    try {
+      await write();
+      if (isOpen()) {
+        setActionError(null);
+        close();
+      }
+      reread('done');
+    } catch (error) {
+      console.error('[RegistryEditor] A change failed:', error);
+      const unknown = error instanceof UnverifiedOperationError;
+      const conflict = error instanceof ActionError && CONFLICT_CODES.has(error.code ?? '');
+      const message = error instanceof Error ? error.message : fallback;
+      if (isOpen()) {
+        setActionError(unknown || conflict ? message : detail(message));
+        // What it was opened with is no longer what the device holds.
+        if (unknown || conflict) close();
+      }
+      if (unknown || conflict) reread('unknown');
+    } finally {
+      writeRunning.current = false;
+      setWriting(false);
+    }
   };
-  const forgetKeys = (path: string) => setKeyCache(prev => {
-    const next = { ...prev };
-    delete next[path ? currentHive + '\\' + path : currentHive];
-    return next;
-  });
+
+  /** Asks the device for the keys below `path` again, and opens it once they are known. */
+  const rereadKeys = async (path: string) => {
+    if (await loadKeys(currentHive, path, 'fresh') === null) return;
+    const parent = pathOf(currentHive, path);
+    setExpandedKeys(prev => new Set([...prev, parent]));
+  };
 
   // Value operations
   const handleEditValue = (value: RegistryValue) => {
@@ -887,101 +1008,52 @@ export default function RegistryEditor({
     setShowValueEditor(true);
   };
 
-  const handleSaveValue = async (name: string, type: RegistryValueType, data: unknown) => {
-    try {
-      if (onSetValue) {
-        const expected = !isNewValue && editingValue
-          ? { type: editingValue.type, data: editingValue.type === 'REG_QWORD' ? editingValue.dataText : editingValue.data }
-          : undefined;
-        await onSetValue(currentHive, currentPath, name, type, data, expected);
-      }
-      setActionError(null);
-      setShowValueEditor(false);
-      loadValues();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t('registryEditor.errors.saveValue');
-      console.error('Failed to save value:', error);
-      if (actionFailed(error, t('registryEditor.errors.saveValueDetail', { message }))) {
-        setShowValueEditor(false);
-        void loadValues();
-      }
-    }
-  };
+  const handleSaveValue = (name: string, type: RegistryValueType, data: unknown) => runWrite(
+    // A new value must not exist yet, whatever this page has listed.
+    () => onSetValue?.(currentHive, currentPath, name, type, data, !isNewValue && editingValue ? expectedOf(editingValue) : null),
+    {
+      fallback: t('registryEditor.errors.saveValue'),
+      detail: (message) => t('registryEditor.errors.saveValueDetail', { message }),
+      close: () => setShowValueEditor(false),
+      reread: () => void loadValues(),
+    },
+  );
 
   const handleDeleteValue = async () => {
-    if (!deleteTarget || deleteTarget.type !== 'value') return;
-    try {
-      if (onDeleteValue) {
-        await onDeleteValue(currentHive, currentPath, deleteTarget.name);
-      }
-      setActionError(null);
-      setDeleteTarget(null);
-      loadValues();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t('registryEditor.errors.deleteValue');
-      console.error('Failed to delete value:', error);
-      if (actionFailed(error, t('registryEditor.errors.deleteValueDetail', { message }))) {
-        setDeleteTarget(null);
-        void loadValues();
-      }
-    }
+    if (deleteTarget?.type !== 'value') return;
+    const { name, value } = deleteTarget;
+    await runWrite(() => onDeleteValue?.(currentHive, currentPath, name, { ...expectedOf(value), exact: wasReadExactly(value) }), {
+      fallback: t('registryEditor.errors.deleteValue'),
+      detail: (message) => t('registryEditor.errors.deleteValueDetail', { message }),
+      close: () => setDeleteTarget(null),
+      reread: () => void loadValues(),
+    });
   };
 
   // Key operations
-  const handleCreateKey = async (name: string) => {
-    try {
-      const newPath = currentPath ? currentPath + '\\' + name : name;
-      if (onCreateKey) {
-        await onCreateKey(currentHive, newPath);
-      }
-      setActionError(null);
-      setShowCreateKey(false);
-      // Clear cache to refresh
-      const cacheKey = currentPath ? currentHive + '\\' + currentPath : currentHive;
-      setKeyCache(prev => {
-        const next = { ...prev };
-        delete next[cacheKey];
-        return next;
-      });
-      // Expand parent
-      setExpandedKeys(prev => new Set([...prev, fullPath]));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t('registryEditor.errors.createKey');
-      console.error('Failed to create key:', error);
-      if (actionFailed(error, t('registryEditor.errors.createKeyDetail', { message }))) {
-        setShowCreateKey(false);
-        forgetKeys(currentPath);
-        void loadKeys(currentHive, currentPath);
-      }
-    }
-  };
+  const handleCreateKey = (name: string) => runWrite(
+    () => onCreateKey?.(currentHive, currentPath ? currentPath + '\\' + name : name),
+    {
+      fallback: t('registryEditor.errors.createKey'),
+      detail: (message) => t('registryEditor.errors.createKeyDetail', { message }),
+      close: () => setShowCreateKey(false),
+      reread: () => void rereadKeys(currentPath),
+    },
+  );
 
   const handleDeleteKey = async () => {
-    if (!deleteTarget || deleteTarget.type !== 'key') return;
-    try {
-      if (onDeleteKey) {
-        await onDeleteKey(currentHive, currentPath);
-      }
-      setActionError(null);
-      setDeleteTarget(null);
-      // Navigate to parent
-      const parentPath = currentPath.split('\\').slice(0, -1).join('\\');
-      const cacheKey = parentPath ? currentHive + '\\' + parentPath : currentHive;
-      setKeyCache(prev => {
-        const next = { ...prev };
-        delete next[cacheKey];
-        return next;
-      });
-      setCurrentPath(parentPath);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : t('registryEditor.errors.deleteKey');
-      console.error('Failed to delete key:', error);
-      if (actionFailed(error, t('registryEditor.errors.deleteKeyDetail', { message }))) {
-        setDeleteTarget(null);
-        forgetKeys(currentPath.split('\\').slice(0, -1).join('\\'));
-        void loadValues();
-      }
-    }
+    if (deleteTarget?.type !== 'key') return;
+    const parentPath = currentPath.split('\\').slice(0, -1).join('\\');
+    await runWrite(() => onDeleteKey?.(currentHive, currentPath), {
+      fallback: t('registryEditor.errors.deleteKey'),
+      detail: (message) => t('registryEditor.errors.deleteKeyDetail', { message }),
+      close: () => setDeleteTarget(null),
+      reread: (outcome) => {
+        void rereadKeys(parentPath);
+        if (outcome === 'unknown') void loadValues();
+        else if (openKey.current === fullPath) setCurrentPath(parentPath);
+      },
+    });
   };
 
   // Copy path to clipboard
@@ -1139,6 +1211,12 @@ export default function RegistryEditor({
             </div>
           )}
 
+          {valuesTruncated && !loading && !loadError && (
+            <p data-testid="registry-values-truncated" className="border-b bg-warning/10 px-4 py-2 text-sm text-warning">
+              {t('registryEditor.valuesTruncated', { count: values.length })}
+            </p>
+          )}
+
           {/* Values Table */}
           <div className="flex-1 overflow-auto">
             <table className="min-w-full divide-y">
@@ -1193,7 +1271,9 @@ export default function RegistryEditor({
                     // A type outside the table (REG_NONE, REG_LINK) is listed, not edited.
                     const typeConfig = VALUE_TYPE_CONFIG[value.type] ?? { icon: Binary, color: 'text-muted-foreground' };
                     const exact = wasReadExactly(value);
-                    const reason = !exact ? t('registryEditor.notExactReason')
+                    const notExactReason = value.type === 'REG_MULTI_SZ'
+                      ? t('registryEditor.listNotExactReason') : t('registryEditor.notExactReason');
+                    const reason = !exact ? notExactReason
                       : fitsTheDialog(value) ? null : t('registryEditor.lineBreaksReason');
                     const TypeIcon = typeConfig.icon;
 
@@ -1224,7 +1304,7 @@ export default function RegistryEditor({
                         <td className="px-4 py-2 text-sm text-muted-foreground font-mono truncate max-w-md">
                           {formatValueData(value) || (exact ? t('registryEditor.valueNotSet') : null)}
                           {!exact && (
-                            <span className="ml-1 font-sans italic" title={t('registryEditor.notExactReason')}>
+                            <span className="ml-1 font-sans italic" title={notExactReason}>
                               {t('registryEditor.notExact')}
                             </span>
                           )}
@@ -1244,7 +1324,7 @@ export default function RegistryEditor({
                             {value.name !== '(Default)' && (
                               <button
                                 type="button"
-                                onClick={() => setDeleteTarget({ type: 'value', name: value.name })}
+                                onClick={() => setDeleteTarget({ type: 'value', name: value.name, value })}
                                 className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted text-red-500"
                                 title={t('common:actions.delete')}
                               >
@@ -1274,12 +1354,15 @@ export default function RegistryEditor({
         isOpen={showValueEditor}
         isNew={isNewValue}
         value={editingValue}
+        takenNames={values.map((value) => value.name)}
+        busy={writing}
         onClose={() => setShowValueEditor(false)}
         onSave={handleSaveValue}
       />
 
       <CreateKeyModal
         isOpen={showCreateKey}
+        busy={writing}
         parentPath={fullPath}
         onClose={() => setShowCreateKey(false)}
         onCreate={handleCreateKey}
@@ -1287,6 +1370,7 @@ export default function RegistryEditor({
 
       <ConfirmDeleteModal
         isOpen={deleteTarget !== null}
+        busy={writing}
         title={deleteTarget?.type === 'key' ? t('registryEditor.deleteKey') : t('registryEditor.deleteValue')}
         message={
           deleteTarget?.type === 'key'

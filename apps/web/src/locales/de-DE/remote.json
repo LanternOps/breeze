@@ -286,8 +286,12 @@
       "loadDirectory": "Das Verzeichnis konnte nicht geladen werden",
       "move": "Fehler beim Verschieben",
       "readFile": "Datei konnte nicht gelesen werden",
+      "readTarget": "Der Zielordner konnte nicht gelesen werden. Es wurde nichts kopiert oder verschoben.",
+      "sameFolder": "Die ausgewählten Elemente liegen bereits in diesem Ordner.",
+      "targetTooLarge": "Der Zielordner enthält mehr Elemente, als das Gerät auflisten kann. Deshalb ist nicht bekannt, welche Namen es dort schon gibt. Es wurde nichts kopiert oder verschoben.",
       "upload": "Hochladen fehlgeschlagen",
-      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung."
+      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung.",
+      "uploadUnknown": "Es kam keine eindeutige Antwort, die Datei kann also geschrieben worden sein. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
     },
     "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
@@ -433,6 +437,7 @@
       "keyNameBackslash": "Der Schlüsselname darf keinen Backslash enthalten",
       "keyNameRequired": "Schlüsselname ist erforderlich",
       "keyProvider": "Der Registrierungsschlüssel-Provider ist nicht konfiguriert",
+      "listEntries": "Schreiben Sie einen Eintrag pro Zeile, ohne Leerzeile und ohne Leerzeichen am Anfang oder Ende eines Eintrags.",
       "loadKeys": "Registrierungsschlüssel konnten nicht geladen werden",
       "loadKeysDetail": "Registrierungsschlüssel konnten nicht geladen werden: {{message}}",
       "loadValues": "Registrierungswerte konnten nicht geladen werden",
@@ -441,6 +446,7 @@
       "saveValue": "Registrierungswert konnte nicht gespeichert werden",
       "saveValueDetail": "Registrierungswert konnte nicht gespeichert werden: {{message}}",
       "valueNameRequired": "Wertname ist erforderlich",
+      "valueNameTaken": "Dieser Schlüssel hat bereits einen Wert mit dem Namen „{{name}}“.",
       "valueProvider": "Der Registrierungswert-Provider ist nicht konfiguriert"
     },
     "hexadecimal": "Hexadezimal",
@@ -463,7 +469,12 @@
     "valueCount_other": "{{count}} Werte",
     "notExact": "Nicht genau gelesen",
     "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert.",
-    "lineBreaksReason": "Dieser Wert enthält Zeilenumbrüche oder leere Zeilen, die dieser Dialog nicht erhalten kann, und lässt sich deshalb hier nicht bearbeiten. Beim Speichern würde er sich ändern."
+    "lineBreaksReason": "Dieser Wert enthält Zeilenumbrüche oder leere Zeilen, die dieser Dialog nicht erhalten kann, und lässt sich deshalb hier nicht bearbeiten. Beim Speichern würde er sich ändern.",
+    "keysTruncated_one": "Das Gerät hat nur {{count}} Schlüssel aufgelistet. Es gibt weitere.",
+    "keysTruncated_other": "Das Gerät hat nur die ersten {{count}} Schlüssel aufgelistet. Es gibt weitere.",
+    "valuesTruncated_one": "Das Gerät hat nur {{count}} Wert aufgelistet. Dieser Schlüssel enthält weitere.",
+    "valuesTruncated_other": "Das Gerät hat nur {{count}} Werte aufgelistet. Dieser Schlüssel enthält weitere.",
+    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig."
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -572,8 +583,11 @@
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
+      "registryListNotExact": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Es wurde nichts gespeichert, damit kein Eintrag verloren geht.",
       "registryUnverified": "Das Gerät hat nicht rechtzeitig bestätigt; die Änderung wurde möglicherweise trotzdem vorgenommen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
-      "registryValueChanged": "Der Wert auf dem Gerät hat sich seit dem Öffnen geändert. Es wurde nichts gespeichert. Aktualisieren Sie und bearbeiten Sie ihn erneut.",
+      "registryValueChanged": "Der Wert auf dem Gerät hat sich geändert, seit Sie ihn geöffnet haben. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
+      "registryValueChangedDelete": "Der Wert auf dem Gerät ist nicht mehr der, den Sie gesehen haben. Es wurde nichts gelöscht, und der Schlüssel wurde neu gelesen.",
+      "registryValueExists": "Das Gerät hat in diesem Schlüssel bereits einen Wert mit diesem Namen. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
       "registryValues": "Registrierungswerte konnten nicht geladen werden",
       "restartService": "Der Dienst konnte nicht neu gestartet werden",
       "runTask": "Aufgabe konnte nicht ausgeführt werden",
@@ -821,7 +835,7 @@
       "load": "Laden fehlgeschlagen",
       "purge": "Endgültiges Löschen fehlgeschlagen",
       "restore": "Wiederherstellung fehlgeschlagen",
-      "unverified": "Die Überprüfung konnte nicht aufgehoben werden"
+      "unverified": "Es kam keine eindeutige Antwort, die Änderung kann also erfolgt sein. Prüfen Sie die Liste, bevor Sie es erneut versuchen."
     },
     "itemCount": "Anzahl der Elemente",
     "loading": "Laden",
@@ -974,5 +988,12 @@
     "announcement_one": "{{names}} hat eine Sitzung auf diesem Gerät",
     "announcement_other": "{{names}} haben Sitzungen auf diesem Gerät",
     "announcementNone": "Niemand sonst hat eine Sitzung auf diesem Gerät"
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} Name ist im Zielordner bereits vorhanden",
+    "heading_other": "{{count}} Namen sind im Zielordner bereits vorhanden",
+    "explanation": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ordner können zusammengeführt werden; gleichnamige Dateien darin werden dann ebenfalls ersetzt.",
+    "replace": "Ersetzen",
+    "skip": "Diese überspringen"
   }
 }

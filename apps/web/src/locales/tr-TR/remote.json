@@ -286,8 +286,12 @@
       "loadDirectory": "Dizin yüklenemedi",
       "move": "Taşınamadı",
       "readFile": "Dosya okunamadı",
+      "readTarget": "Hedef klasör okunamadı. Hiçbir şey kopyalanmadı veya taşınmadı.",
+      "sameFolder": "Seçilen öğeler zaten bu klasörde.",
+      "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı veya taşınmadı.",
       "upload": "Yükleme başarısız oldu",
-      "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin."
+      "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin.",
+      "uploadUnknown": "Net bir yanıt alınamadı; dosya yazılmış olabilir. Yeniden denemeden önce klasörü kontrol edin."
     },
     "folderPath": "Klasör yolu",
     "freeOf": "{{free}} ücretsiz {{total}}",
@@ -433,6 +437,7 @@
       "keyNameBackslash": "Anahtar adı ters eğik çizgi içeremez",
       "keyNameRequired": "Anahtar adı gereklidir",
       "keyProvider": "Kayıt defteri anahtar sağlayıcısı yapılandırılmamış",
+      "listEntries": "Her satıra bir girdi yazın; boş satır ve girdinin başında ya da sonunda boşluk olmasın.",
       "loadKeys": "Kayıt defteri anahtarları yüklenemedi",
       "loadKeysDetail": "Kayıt defteri anahtarları yüklenemedi: {{message}}",
       "loadValues": "Kayıt defteri değerleri yüklenemedi",
@@ -441,6 +446,7 @@
       "saveValue": "Kayıt defteri değeri kaydedilemedi",
       "saveValueDetail": "Kayıt değeri kaydedilemedi: {{message}}",
       "valueNameRequired": "Değer adı gereklidir",
+      "valueNameTaken": "Bu anahtarda \"{{name}}\" adlı bir değer zaten var.",
       "valueProvider": "Kayıt defteri değer sağlayıcısı yapılandırılmamış"
     },
     "hexadecimal": "Onaltılı",
@@ -463,7 +469,12 @@
     "valueCount_other": "{{count}} değerleri",
     "notExact": "Tam olarak okunamadı",
     "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir.",
-    "lineBreaksReason": "Bu değer, bu iletişim kutusunun koruyamadığı satır sonları veya boş satırlar içeriyor; bu yüzden burada düzenlenemez. Kaydetmek değeri değiştirir."
+    "lineBreaksReason": "Bu değer, bu iletişim kutusunun koruyamadığı satır sonları veya boş satırlar içeriyor; bu yüzden burada düzenlenemez. Kaydetmek değeri değiştirir.",
+    "keysTruncated_one": "Cihaz yalnızca {{count}} anahtar listeledi. Daha fazlası var.",
+    "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
+    "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
+    "valuesTruncated_other": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
+    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir."
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -572,8 +583,11 @@
       "processDetails": "İşlem ayrıntıları alınamadı",
       "queryEvents": "Etkinlikler sorgulanamadı",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
+      "registryListNotExact": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
       "registryUnverified": "Cihaz zamanında onay vermedi, bu nedenle değişiklik yapılmış olabilir. Yeniden denemeden önce listeyi kontrol edin.",
-      "registryValueChanged": "Cihazdaki değer siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi. Yenileyip tekrar düzenleyin.",
+      "registryValueChanged": "Cihazdaki değer, siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
+      "registryValueChangedDelete": "Cihazdaki değer artık gördüğünüz değer değil. Hiçbir şey silinmedi ve anahtar yeniden okundu.",
+      "registryValueExists": "Cihazda bu anahtarda bu adla bir değer zaten var. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
       "registryValues": "Kayıt defteri değerleri yüklenemedi",
       "restartService": "Hizmet yeniden başlatılamadı",
       "runTask": "Görev çalıştırılamadı",
@@ -821,7 +835,7 @@
       "load": "yüklenemedi",
       "purge": "Temizlenemedi",
       "restore": "Geri yüklenemedi",
-      "unverified": "Doğrulanamadı"
+      "unverified": "Net bir yanıt alınamadı; değişiklik yapılmış olabilir. Yeniden denemeden önce listeyi kontrol edin."
     },
     "itemCount": "Öğe Sayısı",
     "loading": "Yükleniyor",
@@ -974,5 +988,12 @@
     "announcement_one": "{{names}} bu cihazda bir oturuma sahip",
     "announcement_other": "{{names}} bu cihazda oturumlara sahip",
     "announcementNone": "Bu cihazda başka kimsenin oturumu yok"
+  },
+  "replaceNamesDialog": {
+    "heading_one": "Hedef klasörde {{count}} ad zaten var",
+    "heading_other": "Hedef klasörde {{count}} ad zaten var",
+    "explanation": "Değiştirilen dosyalar geri getirilemez. Klasörler birleştirilebilir; bu durumda içlerindeki aynı adlı dosyalar da değiştirilir.",
+    "replace": "Değiştir",
+    "skip": "Bunları Atla"
   }
 }

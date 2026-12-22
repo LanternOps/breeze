@@ -78,6 +78,8 @@ describe('RemoteToolsPage registry', () => {
   it.each([
     ['no answer in time', () => { throw new DOMException('Request timed out', 'TimeoutError'); }],
     ['an answer that the write is unverified', () => answer({ error: 'Outcome unverified', unverified: true }, 504)],
+    ['a server error without a code of ours', () => answer({ error: 'Internal Server Error' }, 500)],
+    ['a page from something in between', () => new Response('<html>Bad gateway</html>', { status: 502 })],
   ])('%s: says the value may be written, closes the dialog and reads the key again', async (_label, outcome) => {
     let held = 1;
     on((url) => (url.pathname.endsWith('/registry/values')
@@ -100,6 +102,39 @@ describe('RemoteToolsPage registry', () => {
     // The API may ask the device twice; the request must not give up before it.
     const put = requests('/registry/value').find(({ init }) => init?.method === 'PUT')!;
     expect(put.init!.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('a server error with a code of ours did not happen: it is told as a failure', async () => {
+    on((url) => (url.pathname.endsWith('/registry/values') ? answer({ data: [{ name: 'Flag', type: 'REG_DWORD', data: 1, exact: true }] }) : undefined));
+    on((_url, init) => (init?.method === 'PUT' ? answer({ error: 'The agent refused.', code: 'agent_said_no' }, 500) : undefined));
+    open('registry');
+    await screen.findByText('Flag');
+    fireEvent.click(screen.getByTitle('Edit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByTestId('registry-action-error')).toHaveTextContent('The agent refused.');
+    expect(screen.getByTestId('registry-number-input')).toBeInTheDocument();
+  });
+
+  it('deletes with the value that was shown, and says when the device holds another one', async () => {
+    on((url) => (url.pathname.endsWith('/registry/values')
+      ? answer({ data: [{ name: 'Counter', type: 'REG_QWORD', data: '9007199254740993', dataText: '9007199254740993', exact: true }] })
+      : undefined));
+    on((_url, init) => (init?.method === 'DELETE' ? answer({ error: 'changed', code: 'registry_value_changed' }, 409) : undefined));
+    open('registry');
+    await screen.findByText('Counter');
+    fireEvent.click(screen.getByTitle('Delete'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).at(-1)!);
+    expect(await screen.findByTestId('registry-action-error')).toHaveTextContent(/Nothing was deleted/);
+    const sent = requests('/registry/value').find(({ init }) => init?.method === 'DELETE')!;
+    expect(JSON.parse(String(sent.init!.body))).toEqual({ expected: { type: 'REG_QWORD', data: '9007199254740993', exact: true } });
+  });
+
+  it('says when the device did not list every value', async () => {
+    on((url) => (url.pathname.endsWith('/registry/values')
+      ? answer({ data: [{ name: 'Flag', type: 'REG_DWORD', data: 1, exact: true }], truncated: true })
+      : undefined));
+    open('registry');
+    expect(await screen.findByTestId('registry-values-truncated')).toBeInTheDocument();
   });
 });
 

@@ -164,8 +164,7 @@ export function validateFolderName(
   if (name === '.' || name === '..' || /[\u0000-\u001f/\\]/.test(name)) return 'invalid';
   if (windows && (/[<>:"|?*]|[. ]$/.test(name) || isReservedWindowsName(name))) return 'invalid';
 
-  const ignoreCase = windows || osType === 'macos' || osType === 'darwin';
-  const comparable = (value: string) => (ignoreCase ? value.toLowerCase() : value);
+  const comparable = nameComparer(parentPath, osType);
   const taken = existingNames.some((existing) => comparable(existing) === comparable(name));
   return taken ? 'exists' : null;
 }
@@ -220,4 +219,21 @@ export function getInitialFilePath(os: DeviceOs): string {
       return '/';
     }
   }
+}
+
+/** The form in which two names, or two paths, of a device are the same when it finds the same item under them. */
+export function nameComparer(path: string, osType?: string): (value: string) => string {
+  const mac = osType === 'macos' || osType === 'darwin';
+  if (mac) return (value) => value.normalize('NFC').toLowerCase();
+  return isWindowsPath(path) ? (value) => value.toLowerCase() : (value) => value;
+}
+
+export function isSameRemoteFolder(a: string, b: string, osType?: string): boolean {
+  const comparable = nameComparer(a, osType);
+  const plain = (path: string) => comparable(
+    isWindowsPath(path)
+      ? stripTrailingSeparators(normalizeWindowsPath(path), '\\')
+      : stripTrailingSeparators(normalizePosixPath(path), '/')
+  );
+  return plain(a) === plain(b);
 }

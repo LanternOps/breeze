@@ -17,13 +17,23 @@ vi.mock('@/components/shared/Toast', async (importOriginal) => ({
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const file = (path: string, name = path.split(/[\\/]/).pop()!) => ({ name, path, type: 'file', size: 1 });
 
-/** Listings answer with `listing`; a copy, move or delete with `action`. */
+const under = (path: string, name: string) => `${path.replace(/[\\/]$/, '')}${path.startsWith('/') ? '/' : '\\'}${name}`;
+/** What the folder "Target" below the opened one answers. */
+let target: () => Response = () => answer({ data: [] });
+
+/**
+ * The opened folder answers with `listing` and has a subfolder "Target"; a copy,
+ * move or delete answers with `action`.
+ */
 function open(path: string, listing: Record<string, unknown>, action?: () => Response) {
+  const targetPath = under(path, 'Target');
+  const data = listing.data as unknown[];
+  const opened = { ...listing, data: listing.truncated ? data : [...data, { name: 'Target', path: targetPath, type: 'directory' }] };
   mockFetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return action!();
     if (url.includes('/files/drives')) return answer({ data: [] });
     if (url.includes('/files/trash')) return answer(listing);
-    return answer(listing);
+    return new URL(url, 'http://x').searchParams.get('path') === targetPath ? target() : answer(opened);
   });
   render(<FileManager deviceId="device-1" deviceHostname="host-1" initialPath={path} osType={path.startsWith('/') ? 'linux' : 'windows'} />);
 }
@@ -33,22 +43,31 @@ const posted = () => {
   return { url: String(call[0]), body: JSON.parse(String((call[1] as RequestInit).body)) };
 };
 const pick = async (name: string) => fireEvent.click(await screen.findByText(name));
-const run = async (action: 'Copy to' | 'Move to') => {
+const posts = () => mockFetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+const openPicker = async (action: 'Copy to' | 'Move to') => {
   fireEvent.click(screen.getByRole('button', { name: new RegExp(action, 'i') }));
-  fireEvent.click(await screen.findByRole('button', { name: /select folder/i }));
+  return within(await screen.findByRole('dialog'));
+};
+const selectFolder = () => screen.getByRole('button', { name: /select folder/i });
+const run = async (action: 'Copy to' | 'Move to') => {
+  const picker = await openPicker(action);
+  fireEvent.click(await picker.findByText('Target'));
+  await picker.findByText('No Subdirectories');
+  fireEvent.click(selectFolder());
 };
 const errorToasts = () => mockShowToast.mock.calls.map(([toast]) => toast).filter((toast) => toast.type === 'error');
 
 beforeEach(() => {
   mockFetchWithAuth.mockReset();
   mockShowToast.mockReset();
+  target = () => answer({ data: [] });
 });
 
 describe('FileManager copy and move', () => {
   it.each([
-    ['Copy to', 'copy', 'C:\\My Files\\year end.xlsx', 'C:\\My Files', 'C:\\My Files\\year end.xlsx'],
-    ['Move to', 'move', 'C:\\report.txt', 'C:\\', 'C:\\report.txt'],
-    ['Copy to', 'copy', '/srv/report.txt', '/srv', '/srv/report.txt'],
+    ['Copy to', 'copy', 'C:\\My Files\\year end.xlsx', 'C:\\My Files', 'C:\\My Files\\Target\\year end.xlsx'],
+    ['Move to', 'move', 'C:\\report.txt', 'C:\\', 'C:\\Target\\report.txt'],
+    ['Copy to', 'copy', '/srv/report.txt', '/srv', '/srv/Target/report.txt'],
   ] as const)('%s: sends %s of %s with a path the device can use', async (label, verb, source, folder, destination) => {
     open(folder, { path: folder, data: [file(source)] }, () => answer({ results: [{ sourcePath: source, status: 'success' }] }));
     await pick(source.split(/[\\/]/).pop()!);
@@ -56,6 +75,112 @@ describe('FileManager copy and move', () => {
     await waitFor(() => expect(posted().url).toContain(`/files/${verb}`));
     expect(posted().body).toEqual({ items: [{ sourcePath: source, destPath: destination }] });
     expect(errorToasts()).toEqual([]);
+  });
+});
+
+describe('FileManager checks the target folder first', () => {
+  const opened = (path: string, names: string[]) => ({ path, data: names.map((name) => file(under(path, name), name)) });
+  const done = () => answer({ results: [{ status: 'success' }] });
+
+  it.each(['Copy to', 'Move to'] as const)('%s: the folder the items are in cannot be chosen, and nothing is sent', async (label) => {
+    open('/srv', opened('/srv', ['a.txt']), done);
+    await pick('a.txt');
+    const picker = await openPicker(label);
+    await picker.findByText('Target');
+    expect(selectFolder()).toBeDisabled();
+    expect(screen.getByTestId('folder-picker-refusal')).toHaveTextContent('already in this folder');
+    fireEvent.click(selectFolder());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts()).toHaveLength(0);
+    // Another folder can be chosen.
+    fireEvent.click(picker.getByText('Target'));
+    await waitFor(() => expect(selectFolder()).toBeEnabled());
+    expect(screen.queryByTestId('folder-picker-refusal')).toBeNull();
+  });
+
+  it('sends nothing when the device says the target is the folder of the items', async () => {
+    target = () => answer({ path: '/srv/', data: [] });
+    open('/srv', opened('/srv', ['a.txt']), done);
+    await pick('a.txt');
+    const picker = await openPicker('Copy to');
+    fireEvent.click(await picker.findByText('Target'));
+    await waitFor(() => expect(screen.getByTestId('folder-picker-refusal')).toBeInTheDocument());
+    expect(selectFolder()).toBeDisabled();
+    expect(posts()).toHaveLength(0);
+  });
+
+  const pickBoth = async () => {
+    await pick('a.txt');
+    fireEvent.click(screen.getByText('b.txt'), { ctrlKey: true });
+  };
+
+  it.each([
+    ['Copy to', 'replace', ['a.txt', 'b.txt']],
+    ['Move to', 'skip', ['b.txt']],
+  ] as const)('%s: names what exists there and asks; "%s" sends %j', async (label, choice, sent) => {
+    target = () => answer({ data: [file('/srv/Target/a.txt')] });
+    open('/srv', opened('/srv', ['a.txt', 'b.txt']), done);
+    await pickBoth();
+    await run(label);
+    const names = await screen.findByTestId('replace-names-list');
+    expect(names).toHaveTextContent(/^a\.txt$/);
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId(`replace-names-${choice}`));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posted().body.items.map((item: { destPath: string }) => item.destPath)).toEqual(sent.map((name) => `/srv/Target/${name}`));
+    expect(screen.queryByTestId('replace-names-list')).toBeNull();
+  });
+
+  it.each(['cancel', 'skip'])('sends nothing on "%s" when every name exists', async (choice) => {
+    target = () => answer({ data: [file('/srv/Target/a.txt')] });
+    open('/srv', opened('/srv', ['a.txt']), done);
+    await pick('a.txt');
+    await run('Copy to');
+    await screen.findByTestId('replace-names-list');
+    fireEvent.click(choice === 'skip' ? screen.getByTestId('replace-names-skip') : screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('replace-names-list')).toBeNull());
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('takes names as the device does: another case is the same name on Windows, not on Linux', async () => {
+    target = () => answer({ data: [{ name: 'A.TXT', path: 'x', type: 'file' }] });
+    open('C:\\Data', opened('C:\\Data', ['a.txt']), done);
+    await pick('a.txt');
+    await run('Copy to');
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent('a.txt');
+  });
+
+  it('sends a name that only differs in case on Linux', async () => {
+    target = () => answer({ data: [{ name: 'A.TXT', path: 'x', type: 'file' }] });
+    open('/srv', opened('/srv', ['a.txt']), done);
+    await pick('a.txt');
+    await run('Copy to');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it.each([
+    ['cannot be read', () => answer({ error: 'permission denied', code: 'AGENT_EXECUTION_FAILED' }, 500), /could not be read/],
+    ['does not answer', () => { throw new TypeError('network down'); }, /could not be read/],
+    ['is larger than the device lists', () => answer({ data: [], truncated: true }), /more items than the device can list/],
+  ])('says so and sends nothing when the target %s', async (_label, reply, message) => {
+    open('/srv', opened('/srv', ['a.txt']), done);
+    await pick('a.txt');
+    const picker = await openPicker('Copy to');
+    fireEvent.click(await picker.findByText('Target'));
+    await picker.findByText('No Subdirectories');
+    target = reply;
+    fireEvent.click(selectFolder());
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(message);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('asks the device for all the names it can list', async () => {
+    open('/srv', opened('/srv', ['a.txt']), done);
+    await pick('a.txt');
+    await run('Copy to');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(mockFetchWithAuth.mock.calls.some(([url]) => String(url).includes('limit=5000'))).toBe(true);
   });
 });
 
@@ -109,6 +234,17 @@ describe('FileManager says when an action failed', () => {
     await waitFor(() => expect(listings()).toBeGreaterThanOrEqual(2));
     // Nothing stays picked: the same click must not run the action twice.
     expect(screen.queryByRole('button', { name: /move to/i })).toBeNull();
+  });
+
+  it.each([
+    ['an answer without a code of ours', () => answer({ error: 'Internal Server Error' }, 500)],
+    ['a page from something in between', () => new Response('<html>Bad gateway</html>', { status: 502 })],
+  ])('%s is unconfirmed, not failed', async (_label, reply) => {
+    open('/srv', listing, reply);
+    await pick('a.txt');
+    await run('Copy to');
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(/did not confirm 1 of 1/);
   });
 
   it('a request that failed as a whole says why', async () => {

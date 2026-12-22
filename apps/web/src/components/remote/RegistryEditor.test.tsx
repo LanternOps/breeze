@@ -1,7 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RegistryEditor, { type RegistryValue } from './RegistryEditor';
+import { ActionError } from '@/lib/runAction';
+import { UnverifiedOperationError } from './fileOperations';
+
+const listed = <T,>(items: T[], truncated = false) => ({ items, truncated });
 
 describe('RegistryEditor error handling', () => {
   beforeEach(() => {
@@ -14,7 +18,7 @@ describe('RegistryEditor error handling', () => {
 
   it('shows a visible error and allows retry when registry values fail to load', async () => {
     const onGetValues = vi.fn().mockRejectedValue(new Error('Registry service unavailable'));
-    const onGetKeys = vi.fn().mockResolvedValue([]);
+    const onGetKeys = vi.fn().mockResolvedValue(listed([]));
 
     render(
       <RegistryEditor
@@ -44,8 +48,8 @@ describe('RegistryEditor 64-bit numbers', () => {
     render(
       <RegistryEditor
         deviceId="device-1"
-        onGetKeys={vi.fn().mockResolvedValue([])}
-        onGetValues={vi.fn().mockResolvedValue(values)}
+        onGetKeys={vi.fn().mockResolvedValue(listed([]))}
+        onGetValues={vi.fn().mockResolvedValue(listed(values))}
         onSetValue={onSetValue}
       />
     );
@@ -142,7 +146,7 @@ describe('RegistryEditor 64-bit numbers', () => {
     fireEvent.click(screen.getByTitle('New Value'));
     fireEvent.change(screen.getByPlaceholderText('Enter value name'), { target: { value: 'Fresh' } });
     save();
-    await waitFor(() => expect(onSetValue).toHaveBeenCalledWith('HKEY_LOCAL_MACHINE', '', 'Fresh', 'REG_SZ', '', undefined));
+    await waitFor(() => expect(onSetValue).toHaveBeenCalledWith('HKEY_LOCAL_MACHINE', '', 'Fresh', 'REG_SZ', '', null));
   });
 
   it.each(['1g', 'ABC'])('does not turn the bytes "%s" into other bytes', async (typed) => {
@@ -169,8 +173,8 @@ describe('RegistryEditor keeps each key to its own values', () => {
   it('a slow answer for the key before does not replace the values of the open one', async () => {
     const slow = Promise.withResolvers<RegistryValue[]>();
     const onGetValues = vi.fn(async (_hive: string, path: string) =>
-      path === 'A' ? slow.promise : path === 'B' ? [text('ofB', 'b')] : [text('ofRoot', 'r')]);
-    render(<RegistryEditor deviceId="d" onGetKeys={vi.fn().mockResolvedValue(keys)} onGetValues={onGetValues} />);
+      listed(path === 'A' ? await slow.promise : path === 'B' ? [text('ofB', 'b')] : [text('ofRoot', 'r')]));
+    render(<RegistryEditor deviceId="d" onGetKeys={vi.fn().mockResolvedValue(listed(keys))} onGetValues={onGetValues} />);
     await screen.findByText('ofRoot');
     fireEvent.click(screen.getAllByRole('button').find((b) => b.className.includes('h-4 w-4'))!);
     fireEvent.click(await screen.findByText('A'));
@@ -183,7 +187,7 @@ describe('RegistryEditor keeps each key to its own values', () => {
   });
 
   it('a failed read is not "No Values", and a failed key list does not open as an empty folder', async () => {
-    const onGetKeys = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(keys);
+    const onGetKeys = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(listed(keys));
     render(<RegistryEditor deviceId="d" onGetKeys={onGetKeys} onGetValues={vi.fn().mockRejectedValue(new Error('no answer'))} />);
     await screen.findByText('Failed to load registry values: no answer');
     expect(screen.queryByText('No Values')).toBeNull();
@@ -199,7 +203,7 @@ describe('RegistryEditor keeps each key to its own values', () => {
 
   const edit = async (value: RegistryValue) => {
     const onSetValue = vi.fn().mockResolvedValue(undefined);
-    render(<RegistryEditor deviceId="d" onGetKeys={vi.fn().mockResolvedValue([])} onGetValues={vi.fn().mockResolvedValue([value])} onSetValue={onSetValue} />);
+    render(<RegistryEditor deviceId="d" onGetKeys={vi.fn().mockResolvedValue(listed([]))} onGetValues={vi.fn().mockResolvedValue(listed([value]))} onSetValue={onSetValue} />);
     fireEvent.doubleClick(await screen.findByText(value.name));
     return onSetValue;
   };
@@ -227,5 +231,178 @@ describe('RegistryEditor keeps each key to its own values', () => {
     await edit(value);
     expect(screen.queryByText('Edit Value')).toBeNull();
     expect(screen.getByTitle(/line breaks or empty lines/)).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('RegistryEditor changes', () => {
+  const text = (name: string, data: string): RegistryValue => ({ name, type: 'REG_SZ', data, exact: true });
+  const A = { name: 'A', path: 'A', hasChildren: false };
+  const B = { name: 'B', path: 'B', hasChildren: false };
+  const expand = () => fireEvent.click(screen.getAllByRole('button').find((b) => b.className.includes('h-4 w-4'))!);
+  const button = (name: string) => screen.getByRole('button', { name });
+  type Props = React.ComponentProps<typeof RegistryEditor>;
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Keys A and B below the hive; each key holds the value `of<key>`. */
+  const setup = (props: Partial<Props> = {}) => {
+    const onGetValues = vi.fn(async (_hive: string, path: string) => listed([text(`of${path || 'Root'}`, `data of ${path}`)]));
+    const onGetKeys = vi.fn(async () => listed([A, B]));
+    render(<RegistryEditor deviceId="d" onGetKeys={onGetKeys} onGetValues={onGetValues} {...props} />);
+    return { onGetValues, onGetKeys };
+  };
+  const openA = async () => {
+    await screen.findByText('ofRoot');
+    expand();
+    fireEvent.click(await screen.findByText('A'));
+    await screen.findByText('ofA');
+  };
+
+  it.each(['resolve', 'unverified'] as const)('a write in A that ends (%s) after B was opened leaves the values of B', async (end) => {
+    const write = Promise.withResolvers<void>();
+    const onDeleteValue = vi.fn().mockResolvedValue(undefined);
+    setup({ onSetValue: vi.fn(() => write.promise), onDeleteValue });
+    await openA();
+    fireEvent.doubleClick(screen.getByText('ofA'));
+    fireEvent.click(button('Save'));
+    fireEvent.click(screen.getByText('B'));
+    await screen.findByText('ofB');
+    if (end === 'resolve') write.resolve(); else write.reject(new UnverifiedOperationError('may have been made'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.queryByText('ofA')).toBeNull();
+    expect(screen.queryByTestId('registry-action-error')).toBeNull();
+    fireEvent.click(screen.getByTitle('Delete'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).at(-1)!);
+    await waitFor(() => expect(onDeleteValue).toHaveBeenCalledWith('HKEY_LOCAL_MACHINE', 'B', 'ofB', { type: 'REG_SZ', data: 'data of B', exact: true }));
+  });
+
+  it('closes a dialog that was opened in another key', async () => {
+    const onSetValue = vi.fn();
+    setup({ onSetValue });
+    await openA();
+    fireEvent.doubleClick(screen.getByText('ofA'));
+    fireEvent.click(screen.getByText('B'));
+    await screen.findByText('ofB');
+    expect(screen.queryByText('Edit Value')).toBeNull();
+  });
+
+  it('locks the dialog while a write runs, so that it is sent once', async () => {
+    const write = Promise.withResolvers<void>();
+    const onSetValue = vi.fn(() => write.promise);
+    setup({ onSetValue });
+    fireEvent.doubleClick(await screen.findByText('ofRoot'));
+    const save = button('Save');
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    expect(button('Cancel')).toBeDisabled();
+    expect(onSetValue).toHaveBeenCalledTimes(1);
+    write.resolve();
+    await waitFor(() => expect(screen.queryByText('Edit Value')).toBeNull());
+  });
+
+  it('refuses a new value whose name the key has already, whatever its case', async () => {
+    const onSetValue = vi.fn();
+    setup({ onSetValue });
+    await screen.findByText('ofRoot');
+    fireEvent.click(screen.getByTitle('New Value'));
+    fireEvent.change(screen.getByPlaceholderText('Enter value name'), { target: { value: 'OFROOT' } });
+    fireEvent.click(button('Save'));
+    expect(screen.getByRole('alert')).toHaveTextContent('already has a value named "OFROOT"');
+    expect(onSetValue).not.toHaveBeenCalled();
+  });
+
+  it('reads the key again when the device held something else', async () => {
+    const { onGetValues } = setup({ onSetValue: vi.fn().mockRejectedValue(new ActionError('It has changed.', 409, 'registry_value_changed')) });
+    fireEvent.doubleClick(await screen.findByText('ofRoot'));
+    const before = onGetValues.mock.calls.length;
+    fireEvent.click(button('Save'));
+    expect(await screen.findByTestId('registry-action-error')).toHaveTextContent(/^It has changed\.$/);
+    expect(onGetValues.mock.calls.length).toBe(before + 1);
+    expect(screen.queryByText('Edit Value')).toBeNull();
+  });
+
+  it('keeps the dialog, and reads nothing, when a write failed for another reason', async () => {
+    const { onGetValues } = setup({ onSetValue: vi.fn().mockRejectedValue(new ActionError('The device is offline.', 409, 'DEVICE_OFFLINE')) });
+    fireEvent.doubleClick(await screen.findByText('ofRoot'));
+    const before = onGetValues.mock.calls.length;
+    fireEvent.click(button('Save'));
+    expect(await screen.findByTestId('registry-action-error')).toHaveTextContent('The device is offline.');
+    expect(onGetValues.mock.calls.length).toBe(before);
+    expect(button('Save')).toBeEnabled();
+  });
+
+  it.each([
+    ['confirmed', () => Promise.resolve()],
+    ['not confirmed', () => Promise.reject(new UnverifiedOperationError('may have been made'))],
+  ])('really asks for the keys again after a creation that was %s', async (_label, outcome) => {
+    const { onGetKeys } = setup({ onCreateKey: vi.fn(outcome) });
+    await screen.findByText('ofRoot');
+    expand();
+    await screen.findByText('A');
+    onGetKeys.mockResolvedValue(listed([A, B, { name: 'Fresh', path: 'Fresh', hasChildren: false }]));
+    fireEvent.click(screen.getByTitle('New Key'));
+    fireEvent.change(screen.getByPlaceholderText('Enter key name'), { target: { value: 'Fresh' } });
+    fireEvent.click(button('Create'));
+    expect(await screen.findByText('Fresh')).toBeInTheDocument();
+    expect(onGetKeys).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the keys again after a key was deleted', async () => {
+    const { onGetKeys } = setup({ onDeleteKey: vi.fn().mockResolvedValue(undefined) });
+    await openA();
+    onGetKeys.mockResolvedValue(listed([B]));
+    fireEvent.click(screen.getByTitle('Delete Key'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByText('A')).toBeNull());
+    expect(screen.getByText('B')).toBeInTheDocument();
+    expect(await screen.findByText('ofRoot')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['with a report that it is whole', true, true],
+    ['with a report that it is not', false, false],
+    ['without a report', undefined, false],
+  ])('offers a list for editing only %s', async (_label, exact, offered) => {
+    const list: RegistryValue = { name: 'Pending', type: 'REG_MULTI_SZ', data: ['a', 'b'], exact };
+    setup({ onGetValues: vi.fn().mockResolvedValue(listed([list])) });
+    fireEvent.doubleClick(await screen.findByText('Pending'));
+    expect(screen.queryByText('Edit Value') !== null).toBe(offered);
+    if (!offered) expect(screen.getByRole('button', { name: /did not confirm that it can read every entry/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each([
+    ['a\n\nb', null],
+    ['a\n b', null],
+    [' ', null],
+    ['a\nb\n', ['a', 'b']],
+    ['', []],
+  ])('takes the list text %j as %j', async (typed, entries) => {
+    const onSetValue = vi.fn().mockResolvedValue(undefined);
+    const list: RegistryValue = { name: 'L', type: 'REG_MULTI_SZ', data: ['x'], exact: true };
+    setup({ onSetValue, onGetValues: vi.fn().mockResolvedValue(listed([list])) });
+    fireEvent.doubleClick(await screen.findByText('L'));
+    fireEvent.change(screen.getByDisplayValue('x'), { target: { value: typed } });
+    fireEvent.click(button('Save'));
+    if (entries) await waitFor(() => expect(onSetValue.mock.calls[0]![4]).toEqual(entries));
+    else {
+      expect(screen.getByRole('alert')).toHaveTextContent('one entry per line');
+      expect(onSetValue).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says when the device listed only a part', async () => {
+    setup({
+      onGetKeys: vi.fn().mockResolvedValue(listed([A], true)),
+      onGetValues: vi.fn().mockResolvedValue(listed([text('V', 'v')], true)),
+    });
+    expect(await screen.findByTestId('registry-values-truncated')).toHaveTextContent('1');
+    expand();
+    expect(await screen.findByTestId('registry-keys-truncated')).toHaveTextContent('1');
   });
 });

@@ -41,8 +41,16 @@ export const registryValueBodySchema = z.object({
   type: registryTypeSchema,
   /** A REG_QWORD goes as decimal or 0x text: a JSON number is exact only up to 2^53 and refused above it. */
   data: registryDataSchema,
-  /** The value an edit started from. When given, the write is refused unless the device still holds it. */
-  expected: z.object({ type: registryTypeSchema, data: registryDataSchema }).optional()
+  /**
+   * The value an edit started from: the write is refused unless the device still
+   * holds it. `null` for a new value: refused when one of that name exists.
+   */
+  expected: z.object({ type: registryTypeSchema, data: registryDataSchema }).nullable().optional()
+});
+
+/** Optional body of a delete: the value as it was shown. Any type can be shown, so any can be named. */
+export const registryValueDeleteBodySchema = z.object({
+  expected: z.object({ type: z.string().min(1).max(64), data: registryDataSchema, exact: z.boolean().optional() }).optional()
 });
 
 export const registryKeyBodySchema = z.object({
@@ -105,7 +113,9 @@ const filePathString = z.string().min(1).max(2048).refine(
 );
 
 export const fileListQuerySchema = z.object({
-  path: filePathString
+  path: filePathString,
+  /** At most this many entries; the agent answers with 1,000 when it is left out. */
+  limit: z.coerce.number().int().min(1).max(5000).optional()
 });
 
 export const fileDownloadQuerySchema = z.object({

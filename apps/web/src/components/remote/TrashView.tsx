@@ -13,6 +13,7 @@ import {
   restoreFromTrash,
   purgeTrash,
   summarizeBulkResults,
+  UnverifiedOperationError,
   type TrashItem,
 } from './fileOperations';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -109,6 +110,14 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     });
   }, [items]);
 
+  // The device may have done it: read the trash again, and say so rather than "failed".
+  const wasUnverified = useCallback(async (err: unknown): Promise<boolean> => {
+    if (!(err instanceof UnverifiedOperationError)) return false;
+    await fetchTrash();
+    setWarning(err.message);
+    return true;
+  }, [fetchTrash]);
+
   const handleRestore = useCallback(async () => {
     const ids = Array.from(selected);
     if (ids.length === 0) return;
@@ -117,7 +126,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     setError(null);
     setWarning(null);
     try {
-      const response = await restoreFromTrash(deviceId, ids);
+      const response = await restoreFromTrash(deviceId, ids, t('trashView.errors.unverified'));
       const { result, summary } = summarizeBulkResults(response.results);
       await fetchTrash();
       onRestore();
@@ -127,12 +136,13 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
         setWarning(summary ?? t('trashView.errors.unverified'));
       }
     } catch (err) {
+      if (await wasUnverified(err)) return;
       const message = err instanceof Error ? err.message : t('trashView.errors.restore');
       setError(message);
     } finally {
       setActionLoading(null);
     }
-  }, [deviceId, selected, fetchTrash, onRestore, t]);
+  }, [deviceId, selected, fetchTrash, wasUnverified, onRestore, t]);
 
   const handlePurgeSelected = useCallback(() => {
     const ids = Array.from(selected);
@@ -150,22 +160,25 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     const action = confirmAction;
     setConfirmAction(null);
     setActionLoading(action);
+    setError(null);
+    setWarning(null);
     try {
       if (action === 'purge') {
         const ids = Array.from(selected);
-        await purgeTrash(deviceId, ids);
+        await purgeTrash(deviceId, ids, t('trashView.errors.unverified'));
       } else {
-        await purgeTrash(deviceId);
+        await purgeTrash(deviceId, undefined, t('trashView.errors.unverified'));
       }
       await fetchTrash();
     } catch (err) {
+      if (await wasUnverified(err)) return;
       const message =
         err instanceof Error ? err.message : action === 'purge' ? t('trashView.errors.purge') : t('trashView.errors.empty');
       setError(message);
     } finally {
       setActionLoading(null);
     }
-  }, [confirmAction, deviceId, selected, fetchTrash, t]);
+  }, [confirmAction, deviceId, selected, fetchTrash, wasUnverified, t]);
 
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;

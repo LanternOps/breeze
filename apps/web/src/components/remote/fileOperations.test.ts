@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   UnverifiedOperationError,
+  isUnverifiedWrite,
+  purgeTrash,
+  restoreFromTrash,
   uploadFile,
   summarizeBulkResults,
   type FileOpResult,
@@ -82,6 +85,54 @@ describe('uploadFile', () => {
     await expect(
       uploadFile('dev-1', { path: '/tmp/x', content: 'Zm9v', encoding: 'base64' }),
     ).rejects.toThrow(/Upload failed/);
+  });
+});
+
+describe('a write whose outcome nobody knows', () => {
+  const answer = (status: number, body: string) => new Response(body, { status });
+
+  it.each([
+    [0, undefined, true],
+    [500, { error: 'Internal Server Error' }, true],
+    [502, undefined, true],
+    [503, { code: 'agent_timeout', unverified: true }, true],
+    [500, { code: 'agent_execution_failed' }, false],
+    [503, { code: 'DB_POOL_SATURATED' }, false],
+    [409, { error: 'conflict' }, false],
+  ])('status %s with %j: %s', (status, body, unknown) => {
+    expect(isUnverifiedWrite(status, body)).toBe(unknown);
+  });
+
+  const writes = {
+    upload: () => uploadFile('d', { path: '/x', content: '' }, { unknown: 'not known' }),
+    restore: () => restoreFromTrash('d', ['1'], 'not known'),
+    purge: () => purgeTrash('d', ['1'], 'not known'),
+  };
+  describe.each(Object.keys(writes) as Array<keyof typeof writes>)('%s', (name) => {
+    it('is unverified after a server error without a code, and after no answer', async () => {
+      for (const reply of [
+        async () => answer(500, '{"error":"Internal Server Error"}'),
+        async () => answer(502, '<html>'),
+        async () => { throw new TypeError('network down'); },
+      ]) {
+        mockFetch.mockImplementationOnce(reply);
+        const error = await writes[name]().catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(UnverifiedOperationError);
+        expect((error as Error).message).toBe('not known');
+      }
+    });
+
+    it('is a failure when the API says so with its code', async () => {
+      mockFetch.mockResolvedValueOnce(answer(500, '{"error":"disk full","code":"agent_execution_failed"}'));
+      const error = await writes[name]().catch((err: unknown) => err);
+      expect(error).not.toBeInstanceOf(UnverifiedOperationError);
+      expect((error as Error).message).toBe('disk full');
+    });
+  });
+
+  it('a cancelled upload stays a cancel', async () => {
+    mockFetch.mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
+    await expect(writes.upload()).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
 

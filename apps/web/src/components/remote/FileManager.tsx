@@ -34,8 +34,9 @@ import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
-import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isWindowsPath, joinRemotePath } from './filePathUtils';
+import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer } from './filePathUtils';
 import {
+  isUnverifiedWrite,
   uploadFile,
   summarizeBulkResults,
   UnverifiedOperationError,
@@ -44,6 +45,7 @@ import {
 import FolderPickerDialog from './FolderPickerDialog';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
 import NewFolderDialog from './NewFolderDialog';
+import ReplaceNamesDialog from './ReplaceNamesDialog';
 import TrashView from './TrashView';
 import FileActivityPanel from './FileActivityPanel';
 import type { FileActivity } from './FileActivityPanel';
@@ -116,8 +118,12 @@ const AGENT_REASON_CODES: ReadonlySet<string> = new Set([
   ERROR_CODES.AGENT_EXECUTION_FAILED,
 ]);
 
-/** The request ended without an answer: the device may still have done the work. */
-const hadNoAnswer = (err: unknown) => err instanceof ActionError && err.status === 0;
+/** The device may have done the work, and nobody can say: see `isUnverifiedWrite`. */
+const outcomeUnknown = (err: unknown): err is ActionError =>
+  err instanceof ActionError && isUnverifiedWrite(err.status, err.body);
+
+/** The most entries the agent lists. A copy or a move needs all names of its target. */
+const FULL_LISTING_LIMIT = 5000;
 
 function isUnverifiedBody(body: unknown): boolean {
   return typeof body === 'object' && body !== null
@@ -209,6 +215,10 @@ export default function FileManager({
   const [isDragging, setIsDragging] = useState(false);
   const [sortBy, setSortBy] = useState<'name' | 'size' | 'modified'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  /** A copy or a move that waits for an answer: `taken` are the items whose name exists in the folder. */
+  const [replaceQuestion, setReplaceQuestion] = useState<{
+    action: 'copy' | 'move'; folder: string; paths: string[]; taken: string[];
+  } | null>(null);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [folderPickerMode, setFolderPickerMode] = useState<'copy' | 'move'>('copy');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -233,6 +243,24 @@ export default function FileManager({
   const cancelledTransfersRef = useRef<Set<string>>(new Set());
 
   // Fetch directory contents
+  // Why the device did not list a folder.
+  const listingError = async (response: Response): Promise<Error> => {
+    const json = await response.json().catch(() => ({ error: t('fileManager.errors.loadDirectory') }));
+    // The API rides a stable `code` (e.g. DEVICE_OFFLINE, DEVICE_UNREACHABLE
+    // — shared ERROR_CODES, #6317) alongside an English `error` string.
+    // Prefer the localized copy for the code when one exists; fall back to
+    // the server's English string, then the generic fallback.
+    // An agent-side failure keeps the agent's own reason (a folder that
+    // does not exist, a denied path) the same way the mutations do: the
+    // code's translation says the agent could not be reached (#12800).
+    const code: unknown = json?.code;
+    const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
+    const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
+      ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
+      : undefined;
+    return new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
+  };
+
   const fetchDirectory = useCallback(async (path: string, mode: 'navigate' | 'refresh' = 'navigate') => {
     const directory = displayedDirectory.current;
     // A completed write may have started in a folder the user has since left.
@@ -243,24 +271,8 @@ export default function FileManager({
     setSelectedItems(new Set());
 
     try {
-      const params = new URLSearchParams({ path });
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
-      if (!response.ok) {
-        const json = await response.json().catch(() => ({ error: t('fileManager.errors.loadDirectory') }));
-        // The API rides a stable `code` (e.g. DEVICE_OFFLINE, DEVICE_UNREACHABLE
-        // — shared ERROR_CODES, #6317) alongside an English `error` string.
-        // Prefer the localized copy for the code when one exists; fall back to
-        // the server's English string, then the generic fallback.
-        // An agent-side failure keeps the agent's own reason (a folder that
-        // does not exist, a denied path) the same way the mutations do: the
-        // code's translation says the agent could not be reached (#12800).
-        const code: unknown = json?.code;
-        const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
-        const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
-          ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
-          : undefined;
-        throw new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
-      }
+      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${new URLSearchParams({ path })}`);
+      if (!response.ok) throw await listingError(response);
       const json = await response.json();
       if (requestId !== directoryRequestId.current) return;
       const entriesData = Array.isArray(json.data) ? json.data : [];
@@ -511,7 +523,7 @@ export default function FileManager({
           await uploadFile(
             deviceId,
             { path: remotePath, content, encoding: 'base64' },
-            { signal: controller.signal },
+            { signal: controller.signal, unknown: t('fileManager.errors.uploadUnknown') },
           );
         } finally {
           clearTimeout(uploadTimeout);
@@ -671,8 +683,7 @@ export default function FileManager({
   // Copy, move and delete answer 200 with one result per item: a refused item is
   // in the results, not in the status. What did not work is said in a toast and,
   // item by item, in the Activity list, which opens for it.
-  const runBulk = useCallback(async (action: 'copy' | 'move' | 'delete', buildBody: (paths: string[]) => unknown) => {
-    const paths = Array.from(selectedItems);
+  const runBulk = useCallback(async (action: 'copy' | 'move' | 'delete', paths: string[], body: unknown) => {
     const fallback = {
       copy: t('fileManager.errors.copy'),
       move: t('fileManager.errors.move'),
@@ -680,14 +691,13 @@ export default function FileManager({
     }[action];
     setOperationLoading(true);
     try {
-      const body = buildBody(paths);
       const { results } = await runAction<{ results: FileOpResult[] }>({
         request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/files/${action}`, {
           method: 'POST',
           body: JSON.stringify(body),
         }),
         errorFallback: fallback,
-        suppressErrorToast: (status) => status === 0,
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
         friendly: agentReason,
         parseSuccess: (data) => {
           const parsed = data as { results?: unknown };
@@ -724,7 +734,7 @@ export default function FileManager({
       setSelectedItems(new Set());
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (hadNoAnswer(err)) {
+      if (outcomeUnknown(err)) {
         const count = formatNumber(paths.length);
         const message = t('fileManager.outcome.unverified', { unverified: count, total: count });
         showToast({ type: 'error', message });
@@ -740,25 +750,76 @@ export default function FileManager({
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity, t]);
+  }, [deviceId, currentPath, refreshDirectory, addActivity, t]);
 
-  const intoFolder = (destPath: string) => (paths: string[]) => ({
-    items: paths.map((sourcePath) => ({ sourcePath, destPath: joinRemotePath(destPath, getPathBaseName(sourcePath)) })),
+  const intoFolder = (paths: string[], folder: string) => ({
+    items: paths.map((sourcePath) => ({ sourcePath, destPath: joinRemotePath(folder, getPathBaseName(sourcePath)) })),
   });
 
-  const handleCopyTo = (destPath: string) => {
+  /** Whether `folder` is where one of the items is: a copy or a move would then name the item itself. */
+  const holds = (folder: string, paths: string[]) =>
+    paths.some((path) => isSameRemoteFolder(getParentPath(path), folder, osType));
+  const holdsTheChosen = (folder: string) => holds(folder, Array.from(selectedItems));
+
+  // The device replaces what it finds under the same name without a word, so its
+  // target folder is read first. What cannot be known is not sent.
+  const sendInto = async (action: 'copy' | 'move', chosenFolder: string) => {
     setShowFolderPicker(false);
-    void runBulk('copy', intoFolder(destPath));
+    const paths = Array.from(selectedItems);
+    const refuse = (message: string, detail?: string) => {
+      showToast({ type: 'error', message, detail });
+      addActivity(action, paths, 'failure', detail ? `${message}\n${detail}` : message);
+      setShowActivity(true);
+    };
+    setOperationLoading(true);
+    let folder = chosenFolder;
+    let present: string[];
+    try {
+      const params = new URLSearchParams({ path: chosenFolder, limit: String(FULL_LISTING_LIMIT) });
+      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
+      if (!response.ok) throw await listingError(response);
+      const json = await response.json();
+      if (!Array.isArray(json.data)) throw new Error(t('fileManager.errors.loadDirectory'));
+      if (json.truncated === true) {
+        refuse(t('fileManager.errors.targetTooLarge'));
+        return;
+      }
+      // The device may have followed an alias to the real folder.
+      if (typeof json.path === 'string' && json.path) folder = json.path;
+      present = (json.data as FileEntry[]).map((entry) => entry.name);
+    } catch (err) {
+      console.error('[FileManager] Failed to read the target folder:', err);
+      refuse(t('fileManager.errors.readTarget'), err instanceof Error ? err.message : undefined);
+      return;
+    } finally {
+      setOperationLoading(false);
+    }
+    if (holds(folder, paths)) {
+      refuse(t('fileManager.errors.sameFolder'));
+      return;
+    }
+    const comparable = nameComparer(folder, osType);
+    const names = new Set(present.map(comparable));
+    const taken = paths.filter((path) => names.has(comparable(getPathBaseName(path))));
+    if (taken.length > 0) setReplaceQuestion({ action, folder, paths, taken });
+    else await runBulk(action, paths, intoFolder(paths, folder));
   };
 
-  const handleMoveTo = (destPath: string) => {
-    setShowFolderPicker(false);
-    void runBulk('move', intoFolder(destPath));
+  const answerReplace = (answer: 'replace' | 'skip') => {
+    if (!replaceQuestion) return;
+    const { action, folder, paths, taken } = replaceQuestion;
+    setReplaceQuestion(null);
+    const wanted = answer === 'replace' ? paths : paths.filter((path) => !taken.includes(path));
+    if (wanted.length > 0) void runBulk(action, wanted, intoFolder(wanted, folder));
   };
+
+  const handleCopyTo = (folder: string) => void sendInto('copy', folder);
+  const handleMoveTo = (folder: string) => void sendInto('move', folder);
 
   const handleDelete = (permanent: boolean) => {
     setShowDeleteConfirm(false);
-    void runBulk('delete', (paths) => ({ paths, permanent }));
+    const paths = Array.from(selectedItems);
+    void runBulk('delete', paths, { paths, permanent });
   };
 
   // Create a folder in the current directory
@@ -774,6 +835,8 @@ export default function FileManager({
         }),
         errorFallback: fallback,
         successMessage: t('fileManager.newFolder.created', { name }),
+        // Told below, in words that say it is not known.
+        suppressErrorToast: (status, code, body) => status >= 500 && !code && isUnverifiedWrite(status, body) && !isUnverifiedBody(body),
         friendly: agentReason,
       });
       addActivity('mkdir', [path], 'success');
@@ -781,9 +844,14 @@ export default function FileManager({
       refreshDirectory(currentPath);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      handleActionError(err, fallback);
-      const message = err instanceof Error ? err.message : fallback;
-      if (err instanceof ActionError && isUnverifiedBody(err.body)) {
+      const unknown = outcomeUnknown(err) && err.status !== 0;
+      const told = !unknown || isUnverifiedBody(err.body);
+      if (told) handleActionError(err, fallback);
+      const message = told
+        ? err instanceof Error ? err.message : fallback
+        : t('fileManager.outcome.unverified', { unverified: formatNumber(1), total: formatNumber(1) });
+      if (!told) showToast({ type: 'error', message });
+      if (unknown) {
         // The folder may exist by now, so the listing is the way to find out.
         addActivity('mkdir', [path], 'unverified', message);
         setShowNewFolder(false);
@@ -1454,9 +1522,19 @@ export default function FileManager({
         title={folderPickerMode === 'copy' ? t('fileManager.copyTo') : t('fileManager.moveTo')}
         deviceId={deviceId}
         initialPath={currentPath}
+        refuse={(path) => (holdsTheChosen(path) ? t('fileManager.errors.sameFolder') : null)}
         onSelect={folderPickerMode === 'copy' ? handleCopyTo : handleMoveTo}
         onClose={() => setShowFolderPicker(false)}
       />
+      {replaceQuestion && (
+        <ReplaceNamesDialog
+          names={replaceQuestion.taken.map(getPathBaseName)}
+          folder={replaceQuestion.folder}
+          onReplace={() => answerReplace('replace')}
+          onSkip={() => answerReplace('skip')}
+          onClose={() => setReplaceQuestion(null)}
+        />
+      )}
       <DeleteConfirmDialog
         open={showDeleteConfirm}
         items={entries.filter(e => selectedItems.has(e.path)).map(e => ({ name: e.name, path: e.path, size: e.size, type: e.type }))}

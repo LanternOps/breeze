@@ -567,6 +567,9 @@ type RegistryValue struct {
 	Name string `json:"name"`
 	Type string `json:"type"` // REG_SZ, REG_DWORD, REG_BINARY, etc.
 	Data string `json:"data"`
+	// Exact is set for a REG_MULTI_SZ only: whether Data carries every entry of
+	// the list, so that writing it back would not change it.
+	Exact *bool `json:"exact,omitempty"`
 }
 
 type RegistryKeysResponse struct {

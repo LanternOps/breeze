@@ -57,7 +57,7 @@ fileBrowserRoutes.get(
   zValidator('query', fileListQuerySchema),
   async (c) => {
     const { deviceId } = c.req.valid('param');
-    const { path } = c.req.valid('query');
+    const { path, limit } = c.req.valid('query');
     const auth = c.get('auth');
 
     const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
@@ -69,7 +69,8 @@ fileBrowserRoutes.get(
     }
 
     const result = await executeCommand(deviceId, CommandTypes.FILE_LIST, {
-      path
+      path,
+      ...(limit === undefined ? {} : { limit })
     }, { userId: auth.user?.id, timeoutMs: 30000 });
 
     if (isCommandFailure(result)) {

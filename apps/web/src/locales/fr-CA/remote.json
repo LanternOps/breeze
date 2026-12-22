@@ -286,8 +286,12 @@
       "loadDirectory": "Impossible de charger le répertoire",
       "move": "Impossible de déplacer l’élément",
       "readFile": "Impossible de lire le fichier",
+      "readTarget": "Impossible de lire le dossier de destination. Rien n'a été copié ni déplacé.",
+      "sameFolder": "Les éléments choisis sont déjà dans ce dossier.",
+      "targetTooLarge": "Le dossier de destination contient plus d'éléments que l'appareil ne peut en lister; on ne sait donc pas quels noms y existent déjà. Rien n'a été copié ni déplacé.",
       "upload": "Impossible de téléverser",
-      "uploadTimeout": "Le téléversement a expiré après 2 minutes. Le fichier pourrait tout de même avoir été enregistré sur l’appareil — actualisez pour le vérifier."
+      "uploadTimeout": "Le téléversement a expiré après 2 minutes. Le fichier pourrait tout de même avoir été enregistré sur l’appareil — actualisez pour le vérifier.",
+      "uploadUnknown": "Il n'y a pas eu de réponse claire; le fichier a peut-être été écrit. Vérifiez le dossier avant de réessayer."
     },
     "folderPath": "Chemin du dossier",
     "freeOf": "{{free}} libre de {{total}}",
@@ -433,6 +437,7 @@
       "keyNameBackslash": "Le nom de la clé ne peut pas contenir de barre oblique inversée",
       "keyNameRequired": "Le nom de la clé est requis",
       "keyProvider": "Le fournisseur de clés de registre n'est pas configuré",
+      "listEntries": "Écrivez une entrée par ligne, sans ligne vide ni espace au début ou à la fin d'une entrée.",
       "loadKeys": "Impossible de charger les clés du registre",
       "loadKeysDetail": "Impossible de charger les clés du registre : {{message}}",
       "loadValues": "Impossible de charger les valeurs du registre",
@@ -441,6 +446,7 @@
       "saveValue": "Impossible d'enregistrer la valeur du registre",
       "saveValueDetail": "Impossible d’enregistrer la valeur du registre : {{message}}",
       "valueNameRequired": "Le nom de la valeur est requis",
+      "valueNameTaken": "Cette clé a déjà une valeur nommée « {{name}} ».",
       "valueProvider": "Le fournisseur de valeurs de registre n'est pas configuré"
     },
     "hexadecimal": "Hexadécimal",
@@ -463,7 +469,12 @@
     "valueCount_other": "{{count}} valeurs",
     "notExact": "Lecture inexacte",
     "notExactReason": "Cette valeur n'a pas pu être lue exactement et ne peut donc pas être modifiée ici. L'enregistrer la changerait.",
-    "lineBreaksReason": "Cette valeur contient des sauts de ligne ou des lignes vides que cette fenêtre ne peut pas conserver; elle n’est donc pas modifiable ici. L’enregistrer la changerait."
+    "lineBreaksReason": "Cette valeur contient des sauts de ligne ou des lignes vides que cette fenêtre ne peut pas conserver; elle n’est donc pas modifiable ici. L’enregistrer la changerait.",
+    "keysTruncated_one": "L'appareil n'a listé que {{count}} clé. Il y en a d'autres.",
+    "keysTruncated_other": "L'appareil n'a listé que les {{count}} premières clés. Il y en a d'autres.",
+    "valuesTruncated_one": "L'appareil n'a listé que {{count}} valeur. Cette clé en contient d'autres.",
+    "valuesTruncated_other": "L'appareil n'a listé que {{count}} valeurs. Cette clé en contient d'autres.",
+    "listNotExactReason": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste; elle ne peut donc pas être modifiée ici. L'enregistrer pourrait supprimer des entrées. Une mise à jour de l'agent peut être nécessaire."
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -572,8 +583,11 @@
       "processDetails": "Impossible d'obtenir les détails du processus",
       "queryEvents": "Impossible d’interroger les événements",
       "registryKeys": "Impossible de charger les clés du registre",
+      "registryListNotExact": "L'agent de cet appareil n'a pas confirmé qu'il peut lire toutes les entrées de cette liste. Rien n'a été enregistré, afin qu'aucune entrée ne soit perdue.",
       "registryUnverified": "L’appareil n’a pas confirmé à temps; la modification a peut-être été effectuée. Vérifiez la liste avant de réessayer.",
-      "registryValueChanged": "La valeur sur l'appareil a changé depuis que vous l'avez ouverte. Rien n'a été enregistré. Actualisez et modifiez-la de nouveau.",
+      "registryValueChanged": "La valeur sur l'appareil a changé depuis que vous l'avez ouverte. Rien n'a été enregistré et la clé a été relue.",
+      "registryValueChangedDelete": "La valeur sur l'appareil n'est plus celle que vous avez vue. Rien n'a été supprimé et la clé a été relue.",
+      "registryValueExists": "L'appareil a déjà une valeur de ce nom dans cette clé. Rien n'a été enregistré et la clé a été relue.",
       "registryValues": "Impossible de charger les valeurs du registre",
       "restartService": "Impossible de relancer le service",
       "runTask": "Impossible d’exécuter la tâche",
@@ -821,7 +835,7 @@
       "load": "Impossible de charger",
       "purge": "Impossible de purger",
       "restore": "Impossible de restaurer",
-      "unverified": "Impossible de non vérifier"
+      "unverified": "Il n'y a pas eu de réponse claire; la modification a peut-être été faite. Vérifiez la liste avant de réessayer."
     },
     "itemCount": "Nombre d’éléments",
     "loading": "Chargement",
@@ -974,5 +988,12 @@
     "announcement_one": "{{names}} a une session sur cet appareil",
     "announcement_other": "{{names}} ont des sessions sur cet appareil",
     "announcementNone": "Personne d'autre n'a de session sur cet appareil"
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} nom existe déjà dans le dossier de destination",
+    "heading_other": "{{count}} noms existent déjà dans le dossier de destination",
+    "explanation": "Les fichiers remplacés ne peuvent pas être récupérés. Les dossiers peuvent être fusionnés, et les fichiers du même nom qu'ils contiennent sont alors remplacés aussi.",
+    "replace": "Remplacer",
+    "skip": "Ignorer ceux-ci"
   }
 }

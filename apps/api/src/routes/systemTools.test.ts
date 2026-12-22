@@ -811,12 +811,196 @@ describe('system tools routes', () => {
       ['REG_DWORD', 7, '7'],
     ])('compares %s as the agent writes it', async (type, expected, agentData) => {
       mockExecuteCommand
-        .mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', type, data: agentData }) })
+        .mockResolvedValueOnce({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', type, data: agentData, ...(type === 'REG_MULTI_SZ' ? { exact: true } : {}) }) })
         .mockResolvedValueOnce({ status: 'completed', stdout: '{"success":true}' });
       const res = await put({ type, data: expected, expected: { type, data: expected } });
       expect(res.status).toBe(200);
       expect(writes()).toHaveLength(1);
     });
+
+    const answer = (value: Record<string, unknown>) => ({ status: 'completed', stdout: JSON.stringify({ name: 'Counter', ...value }) });
+    const MISSING = { status: 'failed', error: 'value not found: The system cannot find the file specified.' };
+    const sent = () => mockExecuteCommand.mock.calls.map((call) => call[1]);
+
+    it.each([
+      ['says it is whole', { exact: true }, true],
+      ['says it is not', { exact: false }, false],
+      ['says nothing, as an older one', {}, false],
+    ])('calls a list exact only when the agent %s', async (_label, report, exact) => {
+      const [value] = await readValues([{ name: 'V', type: 'REG_MULTI_SZ', data: 'a\nb', ...report }]);
+      expect(value).toMatchObject({ data: ['a', 'b'], exact });
+    });
+
+    it.each([
+      ['with what it started from', { expected: { type: 'REG_MULTI_SZ', data: ['a', 'b'] } }],
+      ['without it', {}],
+    ])('does not write over a list the agent did not call whole, %s', async (_label, extra) => {
+      mockExecuteCommand.mockResolvedValueOnce(answer({ type: 'REG_MULTI_SZ', data: 'a\nb' }));
+      const res = await put({ type: 'REG_MULTI_SZ', data: ['a'], ...extra });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_list_not_exact');
+      expect(sent()).toEqual(['REGISTRY_GET']);
+    });
+
+    it('creates a list where there is none', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(MISSING).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+      const res = await put({ type: 'REG_MULTI_SZ', data: ['a', 'b'], expected: null });
+      expect(res.status).toBe(200);
+      expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_SET']);
+      expect(writes()[0]![2]).toMatchObject({ data: 'a\nb' });
+    });
+
+    it.each([
+      ['a blank entry', ['a', '', 'b']],
+      ['only a blank entry', ['']],
+      ['an entry of spaces', ['a', '  ']],
+      ['white space in front', [' a']],
+      ['white space behind', ['a\t']],
+      ['a line break', ['a\nb']],
+      ['a carriage return', ['a\rb']],
+      ['a blank line in text', 'a\n\nb'],
+    ])('refuses a list with %s', async (_label, data) => {
+      const res = await put({ type: 'REG_MULTI_SZ', data });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('invalid_registry_data');
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('refuses a new value whose name exists', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(answer({ type: 'REG_SZ', data: 'here' }));
+      const res = await put({ type: 'REG_SZ', data: 'new', expected: null });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_exists');
+      expect(sent()).toEqual(['REGISTRY_GET']);
+    });
+
+    it('writes a new value when the device has none of that name', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(MISSING).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+      expect((await put({ type: 'REG_SZ', data: 'new', expected: null })).status).toBe(200);
+      expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_SET']);
+    });
+
+    it.each([
+      ['the key cannot be opened', 'failed to open key: Access is denied.'],
+      ['the value is too large to read', 'registry value exceeds maximum readable size of 65536 bytes'],
+    ])('writes no new value when %s', async (_label, error) => {
+      mockExecuteCommand.mockResolvedValueOnce({ status: 'failed', error });
+      expect((await put({ type: 'REG_SZ', data: 'new', expected: null })).status).toBeGreaterThanOrEqual(400);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('answers 409 when the value an edit started from is gone', async () => {
+      mockExecuteCommand.mockResolvedValueOnce(MISSING);
+      const res = await put({ type: 'REG_SZ', data: 'new', expected: { type: 'REG_SZ', data: 'old' } });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_changed');
+    });
+
+    describe('delete with the value that was shown', () => {
+      const remove = async (body?: string) => {
+        mockDeviceSelect();
+        return app.request(
+          `/system-tools/devices/${deviceId}/registry/value?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE&name=Counter`,
+          { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body }
+        );
+      };
+      const shown = (type: string, data: unknown, exact?: boolean) => JSON.stringify({ expected: { type, data, exact } });
+      const LEFT_OUT = '<omitted: registry value is 70000 bytes; max readable size is 65536 bytes>';
+
+      it.each([
+        ['text', 'REG_SZ', 'a', { type: 'REG_SZ', data: 'a' }],
+        ['a 64-bit number', 'REG_QWORD', MAX_U64, { type: 'REG_QWORD', data: MAX_U64 }],
+        ['a list that is not whole', 'REG_MULTI_SZ', ['a', 'b'], { type: 'REG_MULTI_SZ', data: 'a\nb' }],
+        ['binary', 'REG_BINARY', [0, 171], { type: 'REG_BINARY', data: '00 AB' }],
+      ])('deletes %s the device still holds', async (_label, type, data, held) => {
+        mockExecuteCommand.mockResolvedValueOnce(answer(held)).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+        expect((await remove(shown(type, data))).status).toBe(200);
+        expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_DELETE']);
+      });
+
+      it.each([
+        ['other data', { type: 'REG_SZ', data: 'b' }],
+        ['another type', { type: 'REG_EXPAND_SZ', data: 'a' }],
+      ])('deletes nothing when the device holds %s', async (_label, held) => {
+        mockExecuteCommand.mockResolvedValueOnce(answer(held));
+        const res = await remove(shown('REG_SZ', 'a'));
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('registry_value_changed');
+        expect(sent()).toEqual(['REGISTRY_GET']);
+        expect(createAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: 'delete_registry_value', result: 'failure' }));
+      });
+
+      it('answers 409 when the value is already gone', async () => {
+        mockExecuteCommand.mockResolvedValueOnce(MISSING);
+        expect((await remove(shown('REG_SZ', 'a'))).status).toBe(409);
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it('deletes nothing, and does not call it unverified, when the check gets no answer', async () => {
+        mockExecuteCommand.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+        const res = await remove(shown('REG_SZ', 'a'));
+        expect(res.status).toBe(503);
+        expect((await res.json()).unverified).toBeUndefined();
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it.each([
+        ['text', 'REG_SZ', LEFT_OUT],
+        ['binary', 'REG_BINARY', []],
+        ['a list', 'REG_MULTI_SZ', [LEFT_OUT]],
+      ])('can still delete %s that was too large to show', async (_label, type, data) => {
+        mockExecuteCommand
+          .mockResolvedValueOnce({ status: 'failed', error: 'registry value exceeds maximum readable size of 65536 bytes' })
+          .mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+        expect((await remove(shown(type, data, false))).status).toBe(200);
+        expect(sent()).toEqual(['REGISTRY_GET', 'REGISTRY_DELETE']);
+      });
+
+      it.each([
+        ['became too large to read', { status: 'failed', error: 'registry value exceeds maximum readable size of 65536 bytes' }],
+        ['can no longer be read whole', answer({ type: 'REG_BINARY', data: '<omitted: registry value is 70000 bytes>' })],
+      ])('deletes nothing when a value that was shown whole %s', async (_label, held) => {
+        mockExecuteCommand.mockResolvedValueOnce(held);
+        expect((await remove(shown('REG_BINARY', [], true))).status).toBe(409);
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
+      it('refuses a body it cannot read, and deletes nothing', async () => {
+        for (const body of ['{', '[]', '{"expected":{"type":"REG_SZ"}}', '{"expected":null}']) {
+          expect((await remove(body)).status, body).toBe(400);
+        }
+        expect(mockExecuteCommand).not.toHaveBeenCalled();
+      });
+
+      it('deletes without a check for a caller that sends no body', async () => {
+        mockExecuteCommand.mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
+        expect((await remove()).status).toBe(200);
+        expect(sent()).toEqual(['REGISTRY_DELETE']);
+      });
+    });
+
+    it('says when the agent left keys or values out', async () => {
+      const read = async (what: 'keys' | 'values', payload: Record<string, unknown>) => {
+        mockDeviceSelect();
+        mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify(payload) });
+        const res = await app.request(`/system-tools/devices/${deviceId}/registry/${what}?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE`);
+        return (await res.json()).truncated;
+      };
+      const value = { name: 'V', type: 'REG_SZ', data: 'a' };
+      expect(await read('keys', { keys: [{ name: 'A' }], truncated: true })).toBe(true);
+      expect(await read('keys', { keys: [{ name: 'A' }] })).toBe(false);
+      expect(await read('values', { values: Array(256).fill(value), truncated: true })).toBe(true);
+      expect(await read('values', { values: [value] })).toBe(false);
+      // Only the text of one value was cut: the list itself is complete.
+      expect(await read('values', { values: [value, { ...value, data: `${'a'.repeat(4093)}...` }], truncated: true })).toBe(false);
+    });
+  });
+
+  it('passes the asked number of entries on to the agent', async () => {
+    mockDeviceSelect();
+    mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: JSON.stringify({ entries: [] }) });
+    await app.request(`/system-tools/devices/${deviceId}/files?path=/data&limit=5000`);
+    expect(mockExecuteCommand.mock.calls.at(-1)![2]).toEqual({ path: '/data', limit: 5000 });
   });
 
   it('deletes a registry value and logs audit', async () => {
@@ -1636,6 +1820,14 @@ describe('system tools routes', () => {
         mutating: false,
       },
       { label: 'registry:value:delete', path: `/registry/value?${registryQs}&name=TestValue`, init: { method: 'DELETE' }, mutating: true, audit: 'delete_registry_value' },
+      {
+        // The read before a delete that says which value was shown: nothing was deleted yet.
+        label: 'registry:value:delete:check',
+        path: `/registry/value?${registryQs}&name=TestValue`,
+        init: { method: 'DELETE', body: JSON.stringify({ expected: { type: 'REG_SZ', data: 'x' } }) },
+        mutating: false,
+        audit: 'delete_registry_value',
+      },
       { label: 'registry:key:create', path: '/registry/key', init: jsonPost({ hive: 'HKEY_LOCAL_MACHINE', path: 'SOFTWARE\\Breeze' }), mutating: true, audit: 'create_registry_key' },
       { label: 'registry:key:delete', path: `/registry/key?${registryQs}\\Breeze`, init: { method: 'DELETE' }, mutating: true, audit: 'delete_registry_key' },
       // eventLogs.ts

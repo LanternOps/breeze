@@ -21,6 +21,8 @@ export type FolderPickerDialogProps = {
   title: string;
   deviceId: string;
   initialPath: string;
+  /** Why this folder cannot be chosen, or null when it can. */
+  refuse?: (path: string) => string | null;
   onSelect: (path: string) => void;
   onClose: () => void;
 };
@@ -30,6 +32,7 @@ export default function FolderPickerDialog({
   title,
   deviceId,
   initialPath,
+  refuse,
   onSelect,
   onClose
 }: FolderPickerDialogProps) {
@@ -104,6 +107,7 @@ export default function FolderPickerDialog({
   if (!open) return null;
 
   const breadcrumbs = buildBreadcrumbs(currentPath);
+  const refusal = refuse?.(currentPath) ?? null;
 
   return (
     <Dialog open={true} onClose={onClose} title={title} maxWidth="xl" className="flex max-h-[80vh] flex-col">
@@ -209,6 +213,11 @@ export default function FolderPickerDialog({
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-3 border-t px-4 py-3">
+          {refusal && (
+            <p id="folder-picker-refusal" data-testid="folder-picker-refusal" className="mr-auto text-sm text-muted-foreground">
+              {refusal}
+            </p>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -219,7 +228,10 @@ export default function FolderPickerDialog({
           <button
             type="button"
             onClick={handleSelect}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            // Until the device has answered, the folder shown is not the one it would be.
+            disabled={loading || refusal !== null}
+            aria-describedby={refusal ? 'folder-picker-refusal' : undefined}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('folderPickerDialog.selectFolder')}
           </button>

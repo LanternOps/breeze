@@ -286,8 +286,12 @@
       "loadDirectory": "Impossibile caricare la directory",
       "move": "Impossibile spostare",
       "readFile": "Impossibile leggere il file",
+      "readTarget": "Impossibile leggere la cartella di destinazione. Non è stato copiato né spostato nulla.",
+      "sameFolder": "Gli elementi scelti sono già in questa cartella.",
+      "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato né spostato nulla.",
       "upload": "Impossibile caricare",
-      "uploadTimeout": "Il caricamento è scaduto dopo 2 minuti. Il file potrebbe essere stato comunque scritto sul dispositivo: aggiorna la pagina per verificare."
+      "uploadTimeout": "Il caricamento è scaduto dopo 2 minuti. Il file potrebbe essere stato comunque scritto sul dispositivo: aggiorna la pagina per verificare.",
+      "uploadUnknown": "Non c'è stata una risposta chiara, quindi il file potrebbe essere stato scritto. Controlla la cartella prima di riprovare."
     },
     "folderPath": "Percorso cartella",
     "freeOf": "{{free}} liberi di {{total}}",
@@ -433,6 +437,7 @@
       "keyNameBackslash": "Il nome della chiave non può contenere una barra rovesciata",
       "keyNameRequired": "Il nome della chiave è obbligatorio",
       "keyProvider": "Il provider delle chiavi di registro non è configurato",
+      "listEntries": "Scrivi una voce per riga, senza righe vuote e senza spazi all'inizio o alla fine di una voce.",
       "loadKeys": "Impossibile caricare le chiavi di registro",
       "loadKeysDetail": "Impossibile caricare le chiavi del registro: {{message}}",
       "loadValues": "Impossibile caricare i valori di registro",
@@ -441,6 +446,7 @@
       "saveValue": "Impossibile salvare il valore di registro",
       "saveValueDetail": "Impossibile salvare il valore del registro: {{message}}",
       "valueNameRequired": "Il nome del valore è obbligatorio",
+      "valueNameTaken": "Questa chiave ha già un valore di nome \"{{name}}\".",
       "valueProvider": "Il provider dei valori di registro non è configurato"
     },
     "hexadecimal": "Esadecimale",
@@ -463,7 +469,12 @@
     "valueCount_other": "{{count}} valori",
     "notExact": "Non letto con esattezza",
     "notExactReason": "Non è stato possibile leggere questo valore con esattezza, quindi qui non si può modificare. Salvandolo cambierebbe.",
-    "lineBreaksReason": "Questo valore contiene interruzioni di riga o righe vuote che questa finestra non può conservare, quindi non è modificabile qui. Salvandolo cambierebbe."
+    "lineBreaksReason": "Questo valore contiene interruzioni di riga o righe vuote che questa finestra non può conservare, quindi non è modificabile qui. Salvandolo cambierebbe.",
+    "keysTruncated_one": "Il dispositivo ha elencato solo {{count}} chiave. Ce ne sono altre.",
+    "keysTruncated_other": "Il dispositivo ha elencato solo le prime {{count}} chiavi. Ce ne sono altre.",
+    "valuesTruncated_one": "Il dispositivo ha elencato solo {{count}} valore. Questa chiave ne contiene altri.",
+    "valuesTruncated_other": "Il dispositivo ha elencato solo {{count}} valori. Questa chiave ne contiene altri.",
+    "listNotExactReason": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco, quindi non può essere modificato qui. Salvarlo potrebbe eliminare delle voci. Potrebbe servire un aggiornamento dell'agente."
   },
   "remoteDeviceLauncherPage": {
     "action": "Azione",
@@ -572,8 +583,11 @@
       "processDetails": "Impossibile ottenere i dettagli del processo",
       "queryEvents": "Impossibile interrogare gli eventi",
       "registryKeys": "Impossibile caricare le chiavi di registro",
+      "registryListNotExact": "L'agente su questo dispositivo non ha confermato di poter leggere tutte le voci di questo elenco. Non è stato salvato nulla, così nessuna voce va persa.",
       "registryUnverified": "Il dispositivo non ha confermato in tempo, quindi la modifica potrebbe essere stata eseguita. Controlla l’elenco prima di riprovare.",
-      "registryValueChanged": "Il valore sul dispositivo è cambiato da quando l'hai aperto. Non è stato salvato nulla. Aggiorna e modificalo di nuovo.",
+      "registryValueChanged": "Il valore sul dispositivo è cambiato da quando lo hai aperto. Non è stato salvato nulla e la chiave è stata riletta.",
+      "registryValueChangedDelete": "Il valore sul dispositivo non è più quello che hai visto. Non è stato eliminato nulla e la chiave è stata riletta.",
+      "registryValueExists": "Il dispositivo ha già un valore con questo nome in questa chiave. Non è stato salvato nulla e la chiave è stata riletta.",
       "registryValues": "Impossibile caricare i valori di registro",
       "restartService": "Impossibile riavviare il servizio",
       "runTask": "Impossibile eseguire l'attività",
@@ -821,7 +835,7 @@
       "load": "Impossibile caricare",
       "purge": "Impossibile eliminare definitivamente",
       "restore": "Impossibile ripristinare",
-      "unverified": "Impossibile verificare"
+      "unverified": "Non c'è stata una risposta chiara, quindi la modifica potrebbe essere avvenuta. Controlla l'elenco prima di riprovare."
     },
     "itemCount": "Numero di elementi",
     "loading": "Caricamento",
@@ -974,5 +988,12 @@
     "announcement_one": "{{names}} ha una sessione su questo dispositivo",
     "announcement_other": "{{names}} hanno sessioni su questo dispositivo",
     "announcementNone": "Nessun altro ha una sessione su questo dispositivo"
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} nome esiste già nella cartella di destinazione",
+    "heading_other": "{{count}} nomi esistono già nella cartella di destinazione",
+    "explanation": "I file sostituiti non possono essere recuperati. Le cartelle possono essere unite, e in tal caso vengono sostituiti anche i file con lo stesso nome al loro interno.",
+    "replace": "Sostituisci",
+    "skip": "Ignora questi"
   }
 }

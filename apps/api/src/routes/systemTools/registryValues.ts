@@ -107,8 +107,14 @@ function normalizeRegistryValueData(type: string, data: unknown): string | numbe
   }
 }
 
-/** Whether the data the agent sent is the whole value, in a type that can be written back. */
-function wasReadExactly(type: string, data: unknown): boolean {
+/**
+ * Whether the data the agent sent is the whole value, in a type that can be
+ * written back. A list is whole only when the agent says so (`agentSaysExact`):
+ * its text form has no place for an empty entry, and in a list such as
+ * PendingFileRenameOperations an empty entry has a meaning of its own.
+ */
+function wasReadExactly(type: string, data: unknown, agentSaysExact: unknown): boolean {
+  if (type === 'REG_MULTI_SZ' && agentSaysExact !== true) return false;
   switch (type) {
     case 'REG_DWORD':
     case 'REG_QWORD':
@@ -147,7 +153,7 @@ export function mapRegistryValueFromAgent(value: unknown): RegistryValue | null 
     name: presentRegistryValueName(name),
     type: type as RegistryValue['type'],
     data: normalizeRegistryValueData(type, record.data),
-    exact: wasReadExactly(type, record.data),
+    exact: wasReadExactly(type, record.data, record.exact),
     ...(type === 'REG_QWORD' ? { dataText: exactInteger(type, record.data) } : {})
   };
 }
@@ -170,32 +176,87 @@ export function registryDataForDevice(type: RegistryValue['type'], data: unknown
         : record && Object.keys(record).map((_, index) => record[String(index)]);
       return bytes && bytes.every(isByte) ? formatBytes(bytes) : null;
     }
-    case 'REG_MULTI_SZ':
-      return Array.isArray(data) ? data.map((entry) => String(entry)).join('\n') : textOf(data);
+    case 'REG_MULTI_SZ': {
+      const entries = Array.isArray(data) ? data.map(String) : typeof data === 'string' ? data.split('\n') : null;
+      if (!entries) return null;
+      if (entries.length === 0 || data === '') return '';
+      // The agent drops a blank entry, trims the others and splits at a line break.
+      return entries.every((entry) => entry !== '' && !UNSTORABLE_ENTRY.test(entry)) ? entries.join('\n') : null;
+    }
     default:
       return textOf(data);
   }
 }
 
+/** White space around an entry (U+0085 is white space to the agent), a line break or a NUL in it. */
+const UNSTORABLE_ENTRY = /^[\s\u0085]|[\s\u0085]$|[\r\n\0]/;
+
 const textOf = (data: unknown): string | null =>
   typeof data === 'string' || typeof data === 'number' ? String(data) : null;
+
+/** The agent's answer to a read of one value, or null when it is not one. */
+function parseRegistryValue(stdout: string | undefined): Record<string, unknown> | null {
+  try {
+    return asRecord(JSON.parse(stdout || '{}')) ?? null;
+  } catch (error) {
+    console.error('Failed to parse agent response for registry value before a write:', error);
+    return null;
+  }
+}
+
+/** Whether the device holds a list that the agent did not say it sent whole. Writing over it would lose entries. */
+export function isUnreadableRegistryList(stdout: string | undefined): boolean {
+  const record = parseRegistryValue(stdout);
+  return record?.type === 'REG_MULTI_SZ' && !wasReadExactly('REG_MULTI_SZ', record.data, record.exact);
+}
 
 /** Whether the agent's answer to a read of the value is, exactly, what the edit started from. */
 export function registryValueUnchanged(
   stdout: string | undefined,
   expected: { type: RegistryValue['type']; data: unknown },
 ): boolean {
-  let record: Record<string, unknown> | null | undefined;
-  try {
-    record = asRecord(JSON.parse(stdout || '{}'));
-  } catch (error) {
-    console.error('Failed to parse agent response for registry value before a write:', error);
-    return false;
-  }
-  if (!record || record.type !== expected.type || !wasReadExactly(expected.type, record.data)) return false;
+  const record = parseRegistryValue(stdout);
+  if (!record || record.type !== expected.type || !wasReadExactly(expected.type, record.data, record.exact)) return false;
   // Both in the form the console is given and sends back.
   const inOneForm = (data: unknown) =>
     registryDataForDevice(expected.type, normalizeRegistryValueData(expected.type, data));
   const then = inOneForm(expected.data);
   return then !== null && inOneForm(record.data) === then;
+}
+
+/** `exact`: whether the whole value was shown, as the list said. */
+type ShownRegistryValue = { type: string; data: unknown; exact?: boolean };
+
+/**
+ * Whether the device still holds the value as it was shown. For a delete: a
+ * value that was not read exactly can be deleted too, so what is compared is
+ * what the page had, not the whole value.
+ */
+export function registryValueAsShown(stdout: string | undefined, shown: ShownRegistryValue): boolean {
+  const record = parseRegistryValue(stdout);
+  if (!record || record.type !== shown.type) return false;
+  if (shown.exact === true && !wasReadExactly(shown.type, record.data, record.exact)) return false;
+  const inOneForm = (data: unknown) => JSON.stringify(normalizeRegistryValueData(shown.type, data));
+  return inOneForm(record.data) === inOneForm(shown.data);
+}
+
+/** Whether the agent refused to read the value for its size. In a list it leaves out the data of such a value. */
+export function isOversizedRegistryValue(result: { error?: string }): boolean {
+  return /exceeds maximum readable size/i.test(result.error ?? '');
+}
+
+/** Whether the agent answered that there is no value of this name (it opened the key). */
+export function isRegistryValueMissing(result: { error?: string }): boolean {
+  return /^value not found:/i.test(result.error ?? '');
+}
+
+/** A list the agent cut holds this many entries. */
+const AGENT_REGISTRY_LIST_MAX = 256;
+
+/**
+ * Whether the agent left values out. Its `truncated` is also set when only the
+ * text of one value was cut, which that value's `exact` already says.
+ */
+export function isRegistryValueListCut(payload: { truncated?: unknown }, values: RegistryValue[]): boolean {
+  return payload.truncated === true && (values.length >= AGENT_REGISTRY_LIST_MAX || values.every((value) => value.exact));
 }
