@@ -21,6 +21,7 @@
  *
  * Exit codes: 0 printed, 1 fatal error, 2 usage error.
  */
+import './ai-action-review-report.stdout';
 import { readFileSync } from 'node:fs';
 import { and, inArray, isNull, sql } from 'drizzle-orm';
 import { closeDb, db, withSystemDbAccessContext } from '../src/db';
@@ -38,7 +39,7 @@ const readOnly = <T>(label: string, fn: () => Promise<T>): Promise<T> => withSys
 }, `ai-action-review-report.${label}`);
 
 function print(text: string): void {
-  console.log(redactEmails(text));
+  process.stdout.write(`${redactEmails(text)}\n`);
 }
 
 async function report(): Promise<void> {

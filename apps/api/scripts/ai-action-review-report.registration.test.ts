@@ -22,6 +22,12 @@ describe('the action review report is CLI only', () => {
     expect(scripts['ai:action-review-report']).toBe('tsx scripts/ai-action-review-report.ts');
   });
 
+  it('keeps stdout to its result: the log redirect is imported before anything that logs while loading', () => {
+    const script = readFileSync(path.join(apiRoot, 'scripts', 'ai-action-review-report.ts'), 'utf8');
+    expect(script.match(/^import .*$/m)?.[0]).toBe("import './ai-action-review-report.stdout';");
+    expect(script).not.toContain('console.log(');
+  });
+
   it('is not a tool and has no tool tier', () => {
     expect([...aiTools.keys()].filter((n) => NAME.test(n))).toEqual([]);
     expect(Object.keys(TOOL_TIERS).filter((n) => NAME.test(n))).toEqual([]);
