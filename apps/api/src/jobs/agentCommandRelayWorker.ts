@@ -258,11 +258,15 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
     case 'not_connected':
     case 'superseded':
     case 'refused':
-    case 'not_recorded':
       // Nothing was written: give the claim back so a later delivery of this
       // command (the heartbeat) can take it.
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'offline' });
+    case 'not_recorded':
+      // The socket is there, so not `offline`, which a caller may try again
+      // under the same claim: this command waits for the heartbeat (#14948).
+      await releaseRelaySendClaim(d.agentId, d.commandId);
+      return ack({ status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' });
     case 'withdrawn':
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'expired' });
