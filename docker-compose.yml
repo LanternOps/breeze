@@ -483,6 +483,10 @@ x-api-env: &api-env
   # BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED also on. Default false, empty list.
   BREEZE_WISP_ASSESSMENT_ACT_ENABLED: ${BREEZE_WISP_ASSESSMENT_ACT_ENABLED:-false}
   BREEZE_WISP_ACT_ORG_IDS: ${BREEZE_WISP_ACT_ORG_IDS:-}
+  # AI approval quality check (#11990, aiActionReviewShadowPartnerIds() in
+  # config/env.ts): partners whose already decided AI approvals are scored in the
+  # background. Records results only; changes no approval. Default empty = off.
+  BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: ${BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS:-}
   # Vendor updates (#11065). Dark by default; the manifest gates in code stay
   # closed until a lab wave opens them. DISABLED_LANES stops new runs with no deploy.
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}

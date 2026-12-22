@@ -3601,6 +3601,16 @@ describe('validateConfig', () => {
   });
 
   // Vendor canary (#11065 observe-first): who may run best-guess vendor code.
+  describe('BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (#11990)', () => {
+    const key = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+    it.each(['', '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'])('accepts %s', (value) => {
+      withEnv({ ...validEnv, [key]: value }, () => { expect(() => validateConfig()).not.toThrow(); });
+    });
+    it('rejects a non-UUID entry', () => {
+      withEnv({ ...validEnv, [key]: 'all' }, () => { expect(() => validateConfig()).toThrow(new RegExp(key)); });
+    });
+  });
+
   describe('BREEZE_VENDOR_CANARY_PARTNER_IDS', () => {
     const a = 'aaaaaaaa-0000-4000-8000-000000000001';
     const b = 'bbbbbbbb-0000-4000-8000-000000000002';

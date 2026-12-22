@@ -426,7 +426,10 @@ const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  * refuses it at boot). Empty or absent → empty set. Read at CALL time.
  */
 export function wispActOrgIds(): ReadonlySet<string> {
-  const raw = process.env.BREEZE_WISP_ACT_ORG_IDS;
+  return uuidList(process.env.BREEZE_WISP_ACT_ORG_IDS);
+}
+
+function uuidList(raw: string | undefined): ReadonlySet<string> {
   const ids = new Set<string>();
   if (!raw) return ids;
   for (const entry of raw.split(',')) {
@@ -434,6 +437,18 @@ export function wispActOrgIds(): ReadonlySet<string> {
     if (CANONICAL_UUID.test(id)) ids.add(id);
   }
   return ids;
+}
+
+/**
+ * AI auto mode, wave 1 (#11990): the partners whose already decided AI
+ * approvals jobs/aiActionReviewShadow.ts reviews, from
+ * BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (comma-separated UUIDs, parsed as
+ * above). Empty or absent = the job reads nothing and calls no model. Each
+ * review is paid from the AI budget of the conversation's org, so list only
+ * partners whose AI use you pay for. Read at CALL time.
+ */
+export function aiActionReviewShadowPartnerIds(): ReadonlySet<string> {
+  return uuidList(process.env.BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS);
 }
 
 export type WispActingAvailability = 'available' | 'off' | 'org_not_listed';

@@ -159,6 +159,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BREEZE_ADMISSION_WS_BURST: 'agent admission control tuning',
   BREEZE_ADMISSION_WS_MAX_SETUPS: 'agent admission control tuning',
   BREEZE_ADMISSION_WS_RATE_PER_SEC: 'agent admission control tuning',
+  BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: 'partner list of the background AI approval quality check (#11990, empty = off)',
   BREEZE_ALLOW_UNSAFE_DB_ROLE: 'non-production safety opt-out',
   BREEZE_BOOTSTRAP_ADMIN_EMAIL: 'one-time first-boot seed',
   BREEZE_BOOTSTRAP_ADMIN_NAME: 'one-time first-boot seed',
