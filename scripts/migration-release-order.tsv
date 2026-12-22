@@ -1,3 +1,4 @@
 # Migrations that must ship one release after another (scripts/check-migration-release-order.sh).
 # <later migration>	<earlier migration>	<reason>
 2027-02-28-120000-portal-users-drop-entra-columns.sql	2027-01-30-140000-portal-identity-final-backfill.sql	The earlier release stops every read and write of the portal_users Entra columns and backfills identities; dropping them in the same release would break instances still running the older code (#11387).
+2027-02-28-150000-unifi-integrations-drop-legacy-key.sql	2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql	The earlier release stops every read and write of unifi_integrations.api_key_encrypted; v0.133.0 names the column, so dropping it in the same release would break a rollback and instances still running it (#12279).
