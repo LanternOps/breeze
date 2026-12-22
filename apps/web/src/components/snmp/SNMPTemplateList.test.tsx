@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SNMPTemplateList from './SNMPTemplateList';
@@ -125,5 +125,71 @@ describe('SNMPTemplateList', () => {
     await waitFor(() => {
       expect(screen.queryAllByText('Edge Custom')).toHaveLength(0);
     });
+  });
+});
+
+describe('SNMPTemplateList — reads that failed', () => {
+  const TEMPLATES = { data: [
+    { id: 'tpl-1', name: 'Cisco Core', vendor: 'Cisco', deviceClass: 'Core Switch', oidCount: 24, source: 'builtin' },
+    { id: 'tpl-2', name: 'Edge Custom', vendor: 'Juniper', deviceClass: 'Edge Router', oidCount: 12, source: 'custom' },
+  ] };
+  const USAGE = { data: { templateUsage: [{ templateId: 'tpl-1', deviceCount: 9 }, { templateId: 'tpl-2', deviceCount: 4 }] } };
+  type Answer = () => Promise<Response>;
+  const ok = (payload: unknown): Answer => async () => makeJsonResponse(payload);
+  const fails = (status = 500): Answer => async () => makeJsonResponse({}, false, status);
+  const wire = (templates: Answer, usage: Answer) => fetchWithAuthMock.mockImplementation(async (input, init) => {
+    if (init?.method) return makeJsonResponse({});
+    return String(input).startsWith('/snmp/dashboard') ? usage() : templates();
+  });
+  const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
+  const customRow = () => within(desktop().getByText('Edge Custom').closest('tr')!);
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each<[string, Answer]>([
+    ['refused with a 500', fails()],
+    ['that threw', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['without the usage in its answer', ok({ data: {} })],
+  ])('a usage read %s: no number, and no delete', async (_name, usage) => {
+    wire(ok(TEMPLATES), usage);
+    render(<SNMPTemplateList />);
+    await screen.findAllByText('Edge Custom');
+    expect(customRow().getByText('Unknown')).toBeInTheDocument();
+    expect(customRow().queryByText('0')).toBeNull();
+    const del = customRow().getByRole('button', { name: 'Delete' });
+    expect(del).toBeDisabled();
+    expect(del).toHaveAccessibleDescription(/not known how many devices use/);
+    expect(customRow().getByRole('button', { name: 'Edit' })).toBeEnabled();
+  });
+
+  it('Retry reads the usage again, and gives the number and the delete back', async () => {
+    wire(ok(TEMPLATES), fails());
+    render(<SNMPTemplateList />);
+    const state = await screen.findByTestId('snmp-templates-usage-error');
+    wire(ok(TEMPLATES), ok(USAGE));
+    fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(customRow().getByText('4')).toBeInTheDocument());
+    expect(customRow().getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(screen.queryByTestId('snmp-templates-usage-error')).toBeNull();
+  });
+
+  it('a template that the answer does not name is used by no device', async () => {
+    wire(ok(TEMPLATES), ok({ data: { templateUsage: [{ templateId: 'tpl-1', deviceCount: 9 }] } }));
+    render(<SNMPTemplateList />);
+    await screen.findAllByText('Edge Custom');
+    expect(customRow().getByText('0')).toBeInTheDocument();
+    expect(customRow().getByRole('button', { name: 'Delete' })).toBeEnabled();
+  });
+
+  it('a failed read of the templates stands in place of the list and its count', async () => {
+    wire(fails(), ok(USAGE));
+    render(<SNMPTemplateList />);
+    const state = await screen.findByTestId('snmp-templates-load-error');
+    expect(screen.queryByText(/templates available/)).toBeNull();
+    expect(screen.queryByTestId('responsive-table')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add template' })).toBeInTheDocument();
+    wire(ok(TEMPLATES), ok(USAGE));
+    fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findAllByText('Edge Custom')).not.toHaveLength(0);
   });
 });

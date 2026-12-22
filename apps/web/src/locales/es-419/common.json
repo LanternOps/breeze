@@ -1115,7 +1115,6 @@
         },
         "errors": {
           "fetchMonitors": "No se pudieron recuperar los monitores",
-          "generic": "Se produjo un error",
           "triggerCheck": "No se pudo activar la verificación"
         },
         "filters": {
@@ -1150,7 +1149,8 @@
           "icmpPing": "ICMP Ping",
           "tcpPort": "Puerto TCP"
         },
-        "notConverted": "Sin convertir"
+        "notConverted": "Sin convertir",
+        "regionLabel": "Resultados de las comprobaciones de red"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} verificación de red requiere revisión.",
@@ -2035,7 +2035,6 @@
         },
         "oidList": "lista OID",
         "oidListDescription": "Configure los OID que potencian las métricas y los umbrales.",
-        "importFromFile": "Importar desde archivo",
         "addOid": "Añadir OID",
         "emptyOids": "No hay OID configurados. Haga clic en \"Agregar OID\" para comenzar.",
         "oid": "OID",
@@ -2061,9 +2060,9 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "No se pudieron recuperar las plantillas SNMP",
           "loadTemplates": "No se pudieron cargar las plantillas SNMP",
-          "deleteTemplate": "No se pudo eliminar la plantilla"
+          "deleteTemplate": "No se pudo eliminar la plantilla",
+          "loadUsage": "No se pudo leer el uso de las plantillas"
         },
         "toasts": {
           "templateDeleted": "Plantilla \"{{name}}\" eliminada"
@@ -2082,7 +2081,9 @@
           "title": "Eliminar plantilla SNMP",
           "message": "¿Está seguro de que desea eliminar \"{{name}}\"? Todos los dispositivos que utilicen esta plantilla deberán reasignarse.",
           "confirmLabel": "Eliminar plantilla"
-        }
+        },
+        "usageUnknown": "No se pudo leer el uso",
+        "deleteHeld": "No se sabe cuántos dispositivos usan esta plantilla, por lo que ahora no se puede eliminar"
       }
     },
     "monitoring": {

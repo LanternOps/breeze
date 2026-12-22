@@ -1115,7 +1115,6 @@
         },
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
-          "generic": "Si è verificato un errore",
           "triggerCheck": "Impossibile attivare il controllo"
         },
         "filters": {
@@ -1150,7 +1149,8 @@
           "icmpPing": "ICMP Ping",
           "tcpPort": "TCP Porta"
         },
-        "notConverted": "Non convertito"
+        "notConverted": "Non convertito",
+        "regionLabel": "Risultati dei controlli di rete"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} controllo di rete da esaminare.",
@@ -2035,7 +2035,6 @@
         },
         "oidList": "Elenco OID",
         "oidListDescription": "Configura gli OID che alimentano metriche e soglie.",
-        "importFromFile": "Importa da file",
         "addOid": "Aggiungi OID",
         "emptyOids": "Nessun OID configurato. Fai clic su \"Aggiungi OID\" per iniziare.",
         "oid": "OID",
@@ -2061,9 +2060,9 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Impossibile recuperare i modelli SNMP.",
           "loadTemplates": "Impossibile caricare i modelli SNMP.",
-          "deleteTemplate": "Impossibile eliminare il modello"
+          "deleteTemplate": "Impossibile eliminare il modello",
+          "loadUsage": "Non è stato possibile leggere l'utilizzo dei modelli"
         },
         "toasts": {
           "templateDeleted": "Modello \"{{name}}\" eliminato"
@@ -2082,7 +2081,9 @@
           "title": "Elimina il modello SNMP",
           "message": "Sei sicuro di voler eliminare \"{{name}}\"? Tutti i dispositivi che utilizzano questo modello dovranno essere riassegnati.",
           "confirmLabel": "Elimina modello"
-        }
+        },
+        "usageUnknown": "Non è stato possibile leggere l'utilizzo",
+        "deleteHeld": "Non si sa quanti dispositivi usano questo modello, quindi ora non può essere eliminato"
       }
     },
     "monitoring": {

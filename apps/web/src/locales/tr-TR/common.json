@@ -1115,7 +1115,6 @@
         },
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
-          "generic": "Bir hata oluştu",
           "triggerCheck": "Denetim tetiklenemedi"
         },
         "filters": {
@@ -1150,7 +1149,8 @@
           "icmpPing": "ICMP Ping'i",
           "tcpPort": "TCP Bağlantı Noktası"
         },
-        "notConverted": "Dönüştürülmedi"
+        "notConverted": "Dönüştürülmedi",
+        "regionLabel": "Ağ denetimi sonuçları"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} ağ denetimi inceleme bekliyor.",
@@ -2035,7 +2035,6 @@
         },
         "oidList": "OID listesi",
         "oidListDescription": "Ölçümleri ve eşikleri destekleyen OID'leri yapılandırın.",
-        "importFromFile": "Dosyadan içe aktar",
         "addOid": "OID ekle",
         "emptyOids": "Yapılandırılmış OID yok. Başlamak için \"OID Ekle\"yi tıklayın.",
         "oid": "OID",
@@ -2061,9 +2060,9 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "SNMP şablonları getirilemedi",
           "loadTemplates": "SNMP şablonları yüklenemedi",
-          "deleteTemplate": "Şablon silinemedi"
+          "deleteTemplate": "Şablon silinemedi",
+          "loadUsage": "Şablonların kullanımı okunamadı"
         },
         "toasts": {
           "templateDeleted": "\"{{name}}\" şablonu silindi"
@@ -2082,7 +2081,9 @@
           "title": "SNMP Şablonunu Sil",
           "message": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz? Bu şablonu kullanan tüm cihazların yeniden atanması gerekecektir.",
           "confirmLabel": "Şablonu Sil"
-        }
+        },
+        "usageUnknown": "Kullanım okunamadı",
+        "deleteHeld": "Bu şablonu kaç cihazın kullandığı bilinmiyor, bu nedenle şu anda silinemez"
       }
     },
     "monitoring": {

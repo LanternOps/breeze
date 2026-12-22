@@ -119,6 +119,9 @@ Lab checks owed before the next tag:
 - **Network asset: health says "Nothing is being monitored yet" only when that is known** (#14916). While the monitoring data loads, the health card shows that it is loading; when the read failed, it says so and offers Retry.
 - **Printers: a supply history that is too long to read is named as such.** The Printers page now says that the run-out estimates are missing, and why; "Runs out in 14 days" reads "Unknown" instead of 0, and the CSV export warns that it has no estimates. The notice about a cut list of printers appears only when the list is cut. The estimates are now computed in the database, so a longer history still gives them.
 - **Printers: "Open Web UI" on every printer row with an address**, with the same panel as on the network asset record.
+- **Network monitoring: a tab that could not be read says so** (#14916). Assets, Results and SNMP Templates show the failure with Retry in place of zeros and an empty list, and a failed refresh keeps the rows that are already there.
+- **SNMP templates: no usage number when the usage could not be read** (#14916). The list then shows "Unknown" instead of 0, and deleting a template waits until its usage is known.
+- **SNMP templates: the "Import from file" button is gone** (#14916). It did nothing; there is no template file format to import.
 
 ## Migrations
 
