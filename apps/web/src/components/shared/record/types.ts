@@ -90,6 +90,11 @@ export interface RecordHeaderSpec<T> {
     /** The `h1`'s id; focus can be sent to it. */
     id?: string;
     muted?: boolean;
+    /**
+     * For titles as long as a hostname: at most two lines, one from `md` up, with
+     * the whole title on hover. Below `md` the status goes under it.
+     */
+    clamp?: boolean;
     /** Beside the title: the button that starts an edit. */
     edit?: ReactNode;
     /** In place of the title and `edit` while it is edited. */

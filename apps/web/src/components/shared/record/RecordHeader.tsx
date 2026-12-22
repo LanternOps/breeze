@@ -165,7 +165,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
         className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between"
       >
         <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className={`flex flex-wrap items-center gap-x-3 gap-y-1${spec.heading?.clamp ? ' flex-col max-md:items-start md:flex-row' : ''}`}>
             <Heading title={spec.title} heading={spec.heading} testId={slot('title', 'title')} />
             {spec.status && (
               <StatusPill role={spec.status.role} label={spec.status.label} testId={spec.status.testId ?? `${testId}-status`} />
@@ -258,7 +258,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
 
 /** The page's one `h1`. While `field` stands in its place it is there for assistive technology only. */
 function Heading({ title, heading, testId }: { title: string; heading: RecordHeaderSpec<unknown>['heading']; testId: string }): JSX.Element {
-  const { id, muted, edit, field } = heading ?? {};
+  const { id, muted, clamp, edit, field } = heading ?? {};
   const editing = field !== undefined && field !== null && field !== false;
   const tabIndex = id === undefined ? undefined : -1;
   if (editing) {
@@ -275,7 +275,8 @@ function Heading({ title, heading, testId }: { title: string; heading: RecordHea
         id={id}
         tabIndex={tabIndex}
         data-testid={testId}
-        className={`min-w-0 break-words text-xl font-semibold tracking-tight focus:outline-none ${muted ? 'text-muted-foreground' : ''}`.trim()}
+        title={clamp ? title : undefined}
+        className={`min-w-0 ${clamp ? 'line-clamp-2 [overflow-wrap:anywhere] md:line-clamp-1' : 'break-words'} text-xl font-semibold tracking-tight focus:outline-none ${muted ? 'text-muted-foreground' : ''}`.trim()}
       >
         {title}
       </h1>
