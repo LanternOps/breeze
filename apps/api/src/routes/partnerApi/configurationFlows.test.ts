@@ -56,7 +56,7 @@ import { flowVersions } from '../../db/schema/flowRuns';
 import { partnerApiRoutes } from './index';
 import { flowExportEnvelopeSchema } from './schemas';
 
-const MIGRATION = join(__dirname, '../../../migrations/2027-02-28-160000-partner-export-flows.sql');
+const MIGRATION = join(__dirname, '../../../migrations/2027-02-28-180000-partner-export-flows.sql');
 const documentOf = (tool: string) => ({
   version: 1, name: 'Disk cleanup', trigger: { type: 'manual' }, inputs: [], steps: [{ id: 'cleanup', tool, input: {} }],
 });

@@ -40,7 +40,7 @@ SELECT set_config('breeze.scope', 'system', true);
 -- What an operator sees when a wait runs out: the API stops during start with
 -- "canceling statement due to lock timeout" (55P03; "deadlock detected", 40P01,
 -- in the case above) after "[auto-migrate] Applying:
--- 2027-02-28-160000-partner-export-flows.sql". Nothing of this file is kept, and
+-- 2027-02-28-180000-partner-export-flows.sql". Nothing of this file is kept, and
 -- the next start tries it again.
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE public.flows, public.flow_versions, public.organizations IN SHARE ROW EXCLUSIVE MODE;

@@ -10,7 +10,7 @@ import { createOrganization, createPartner } from './db-utils';
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
 
-const FILE = '2027-02-28-160000-partner-export-flows.sql';
+const FILE = '2027-02-28-180000-partner-export-flows.sql';
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 async function waitForFlowsWaiter(): Promise<void> {

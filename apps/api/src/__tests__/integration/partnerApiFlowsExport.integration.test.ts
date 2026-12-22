@@ -31,7 +31,7 @@ vi.mock('../../config/env', async (importOriginal) => ({
 }));
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
-const MIGRATION_FILE = '2027-02-28-160000-partner-export-flows.sql';
+const MIGRATION_FILE = '2027-02-28-180000-partner-export-flows.sql';
 
 beforeAll(() => { process.env.FLOWS_ENABLED = 'true'; });
 

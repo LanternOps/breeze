@@ -14,7 +14,7 @@ import { flowExportEnvelopeSchema } from './schemas';
  * accessible organization with sourceScope 'partner'.
  *
  * Every column read here must be in the UPDATE triggers' compare list
- * (migration 2027-02-28-160000), or an incremental read misses its change;
+ * (migration 2027-02-28-180000), or an incremental read misses its change;
  * configurationFlows.test.ts pins the lists to each other. `live` is joined by
  * the flow's live publication pointer, which a paused flow keeps.
  */
