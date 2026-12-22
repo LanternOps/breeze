@@ -114,7 +114,9 @@ suite alert sources apps/api/src/routes/alert*
 suite alert sources apps/api/src/jobs/alert*
 # import evidence: owned by another suite and imported by a test here
 suite alert sources apps/api/src/jobs/automationWorker.ts
+suite alert sources apps/api/src/services/deviceHierarchy.ts
 suite alert sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
+suite alert sources apps/api/src/services/devicePolicySet.ts
 suite alert sources apps/api/src/services/flows/flowExecutionContext.ts
 suite alert sources apps/api/src/services/metricAnomalyPromotion.ts
 suite alert sources apps/api/src/services/orgMerge.ts

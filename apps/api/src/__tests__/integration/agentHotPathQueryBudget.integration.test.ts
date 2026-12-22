@@ -273,7 +273,7 @@ const BUCKET_MATCHERS = {
     s.includes('from "config_policy_assignments"') && s.includes('left join "config_policy_effective_feature_links"'),
   perFeatureAssignmentRead: (s: string) =>
     s.includes('"config_policy_assignments"') && !s.includes('left join "config_policy_effective_feature_links"'),
-  // Monitoring's raw-link secondaries (intervals, attachments, replace links) and definitions.
+  // Monitoring's raw-link secondaries (intervals, attachments) and definitions.
   monitoringSecondary: (s: string) =>
     s.includes('from "config_policy_feature_links"') || s.includes('from "monitor_definitions"'),
   onedriveRead: (s: string) =>

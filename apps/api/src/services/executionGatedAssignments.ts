@@ -55,16 +55,20 @@ export async function candidateGroupIdsForDevice(deviceId: string, passed?: Devi
 
 /**
  * Keep a `device_group` row only when the device executes in that group;
- * every other level is kept. Judges only the groups the rows name.
+ * every other level is kept. Judges only the groups the rows name; with the
+ * device's `set`, only those the set has not judged yet.
  */
 export async function keepExecutionGroupAssignments<T extends { level: string; targetId: string }>(
   deviceId: string,
   rows: readonly T[],
   executor?: DbExecutor,
+  set?: DevicePolicySet,
 ): Promise<T[]> {
   const groupTargets = [...new Set(rows.filter((row) => row.level === 'device_group').map((row) => key(row.targetId)))];
   if (groupTargets.length === 0) return [...rows];
-  const runs = await executionGroupKeys(deviceId, groupTargets, executor);
+  const runs = set
+    ? await executionGroupsOfSet(set, groupTargets, executor)
+    : await executionGroupKeys(deviceId, groupTargets, executor);
   return rows.filter((row) => row.level !== 'device_group' || runs.has(key(row.targetId)));
 }
 
@@ -80,8 +84,28 @@ export function withAdmittedGroups(set: DevicePolicySet): DevicePolicySet {
   return { ...set, hierarchy: { ...set.hierarchy, groupIds: [...new Set([...set.hierarchy.groupIds, ...admitted])] } };
 }
 
-/** The execution groups of one beat's set, judged once for every execution-gated feature it delivers. */
-const executionGroupsOfSet = new WeakMap<DevicePolicySet, Promise<Set<string>>>();
+/** Per set, the judgement that decided each group (lower-case id): the execution groups among those judged together. */
+const judgedGroupsOfSet = new WeakMap<DevicePolicySet, Map<string, Promise<Set<string>>>>();
+
+/**
+ * The device's execution groups among `groupKeys`, each group judged once per
+ * set, whichever resolver asks first. A failed judgement is forgotten, so the
+ * next resolver given the set judges again.
+ */
+async function executionGroupsOfSet(set: DevicePolicySet, groupKeys: readonly string[], executor?: DbExecutor): Promise<Set<string>> {
+  const judged = judgedGroupsOfSet.get(set) ?? new Map<string, Promise<Set<string>>>();
+  judgedGroupsOfSet.set(set, judged);
+  const unjudged = groupKeys.filter((group) => !judged.has(group));
+  if (unjudged.length > 0) {
+    const judgement = executionGroupKeys(set.deviceId, unjudged, executor).catch((err: unknown) => {
+      for (const group of unjudged) judged.delete(group);
+      throw err;
+    });
+    for (const group of unjudged) judged.set(group, judgement);
+  }
+  const judgements = await Promise.all(new Set(groupKeys.map((group) => judged.get(group)!)));
+  return new Set(judgements.flatMap((runs) => [...runs]));
+}
 
 /** The set's group candidates that carry a link of an execution-gated feature. */
 function gatedGroupTargets(set: DevicePolicySet): string[] {
@@ -96,25 +120,12 @@ function gatedGroupTargets(set: DevicePolicySet): string[] {
   return [...targets];
 }
 
-function setExecutionGroups(set: DevicePolicySet): Promise<Set<string>> {
-  let groups = executionGroupsOfSet.get(set);
-  if (!groups) {
-    // A failed judgement is forgotten, so the next feature of the beat judges again.
-    groups = executionGroupKeys(set.deviceId, gatedGroupTargets(set)).catch((err: unknown) => {
-      executionGroupsOfSet.delete(set);
-      throw err;
-    });
-    executionGroupsOfSet.set(set, groups);
-  }
-  return groups;
-}
-
 /**
  * `candidatesWithLink` for an execution-gated feature: group candidates come
  * from the device's stored and admitted groups, and a group's assignment is
  * kept only where the device executes in that group. The set's groups are
- * judged once per set, and only when a group candidate carries an
- * execution-gated link.
+ * judged once per set, all that carry an execution-gated link together, and
+ * only when a group candidate carries one.
  */
 export async function executionCandidatesWithLink(
   set: DevicePolicySet,
@@ -123,6 +134,6 @@ export async function executionCandidatesWithLink(
 ): Promise<Array<{ candidate: PolicyCandidate; link: PolicySetLink }>> {
   const linked = candidatesWithLink(withAdmittedGroups(set), featureType, rule);
   if (!linked.some(({ candidate }) => candidate.level === 'device_group')) return linked;
-  const runs = await setExecutionGroups(set);
+  const runs = await executionGroupsOfSet(set, gatedGroupTargets(set));
   return linked.filter(({ candidate }) => candidate.level !== 'device_group' || runs.has(key(candidate.targetId)));
 }

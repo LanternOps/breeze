@@ -25,4 +25,12 @@ describe('MissingAppsTab', () => {
     });
     expect(hosted.props?.list.hashPrefix).toBe('missing');
   });
+
+  // #14618 item 2: the list says which app is missing, not only which device.
+  it('reads the brokenInstall projection and adds the Missing app column, shown by default', () => {
+    render(<MissingAppsTab />);
+    expect(hosted.props?.list.include).toEqual([{ name: 'brokenInstall' }]);
+    expect(hosted.props?.list.extraColumns.map((c: { id: string }) => c.id)).toEqual(['missingApp']);
+    expect(hosted.props?.list.defaultColumns).toContain('missingApp');
+  });
 });

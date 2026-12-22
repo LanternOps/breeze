@@ -304,7 +304,7 @@ describe('Software Inventory title removal actions', () => {
     fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
       const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
       return json({ data: Object.fromEntries(titles.map((t) => [softwareRemovalTitleKey(t.name, t.vendor), {
-        activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: t.name === 'Zoom' || t.name === 'Guarded on', recentFailures: 0, refusal: refusals[t.name] ?? null,
+        activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: t.name === 'Zoom' || t.name === 'Guarded on', recentFailures: 0, refusal: refusals[t.name] ?? null,
       }])) });
     });
     const stable = ctx({ orgId: 'org-1' });

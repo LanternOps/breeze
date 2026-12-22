@@ -2599,6 +2599,7 @@
       "stopFailed": "Impossible de désactiver « Continuer à retirer »",
       "removing": "Suppression en cours :",
       "stopped": "Suppression arrêtée :",
+      "finished": "Suppression terminée :",
       "automatic": "Automatiques :",
       "keepRemovingOn": "Continuer à retirer : activé",
       "recentFailures": "{{formatted}} en échec dans les dernières 24 heures",

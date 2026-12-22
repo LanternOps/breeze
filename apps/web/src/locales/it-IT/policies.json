@@ -2599,6 +2599,7 @@
       "stopFailed": "Impossibile disattivare \"Continua a rimuovere\"",
       "removing": "Rimozione in corso:",
       "stopped": "Rimozione interrotta:",
+      "finished": "Rimozione completata:",
       "automatic": "Automatiche:",
       "keepRemovingOn": "Continua a rimuovere: attivo",
       "recentFailures": "{{formatted}} non riuscite nelle ultime 24 ore",

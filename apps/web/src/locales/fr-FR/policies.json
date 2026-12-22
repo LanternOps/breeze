@@ -2599,6 +2599,7 @@
       "stopFailed": "Impossible de désactiver « Continuer à supprimer »",
       "removing": "Suppression en cours :",
       "stopped": "Suppression arrêtée :",
+      "finished": "Suppression terminée :",
       "automatic": "Automatiques :",
       "keepRemovingOn": "Continuer à supprimer : activé",
       "recentFailures": "{{formatted}} en échec au cours des dernières 24 heures",
