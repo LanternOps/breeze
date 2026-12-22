@@ -132,6 +132,79 @@ describe('typing during a paced paste', () => {
     expect(v.got()).toBe('a b +1 -1 +2 -2 +3 -3 +4 -4');
   });
 
+  it('a modifier stays down for the held keys it belongs to', async () => {
+    const v = await opened();
+    void v.paste('ab');
+    await vi.advanceTimersByTimeAsync(0);
+    v.down('ctrl'); v.down('a'); v.up('a'); v.down('c'); v.up('c');
+    await vi.advanceTimersByTimeAsync(65); // ctrl has gone out, c has not
+    expect(v.got()).toBe('a b +ctrl +a');
+    v.up('ctrl');
+    v.up('ctrl'); // a lost focus releases it once more
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(v.got()).toBe('a b +ctrl +a -a +c -c -ctrl');
+  });
+
+  it('a letter typed twice arrives twice, also while the held keys go out', async () => {
+    const v = await opened();
+    void v.paste('ab');
+    await vi.advanceTimersByTimeAsync(0);
+    v.down('l'); v.up('l');
+    await vi.advanceTimersByTimeAsync(45);
+    expect(v.got()).toBe('a b +l');
+    v.down('l'); v.up('l');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(v.got()).toBe('a b +l -l +l -l');
+  });
+
+  it('a key held down while a second paste is asked for is released before that text', async () => {
+    const v = await opened();
+    void v.paste('ab');
+    await vi.advanceTimersByTimeAsync(0);
+    v.down('ctrl');
+    void v.paste('cd');
+    v.up('ctrl');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(v.got()).toBe('a b +ctrl -ctrl c d');
+  });
+
+  it('a paste does not go on in the session that follows', async () => {
+    let v = await opened();
+    const { sendInput, ...rest } = {
+      sendInput: (e: Event) => { v.send({ ...e }); return true; }, // the caller cannot tell
+      supportsTypeText: false, sendControl: null, onProgress: () => {}, isCancelled: () => false, yieldToUi: async () => {},
+    };
+    const first = sendPasteText({ ...rest, sendInput, text: 'abc' });
+    const queued = sendPasteText({ ...rest, sendInput, text: 'xyz' });
+    await vi.advanceTimersByTimeAsync(0);
+    v.session.close();
+    v = await opened();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await Promise.all([first, queued]);
+    expect(v.got()).toBe('');
+    v.down('q');
+    expect(v.got()).toBe('+q');
+  });
+
+  it('a held key that cannot be sent does not hold up the keys after it', async () => {
+    const v = await opened();
+    let broken = false;
+    void sendPasteText({
+      text: 'a', supportsTypeText: false, sendControl: null, onProgress: () => {},
+      isCancelled: () => false, yieldToUi: async () => {},
+      sendInput: (e) => {
+        if (broken) throw new Error('no');
+        v.send({ ...e });
+        broken = true;
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    v.down('y');
+    await vi.advanceTimersByTimeAsync(1_000);
+    v.down('z');
+    expect(v.got()).toMatch(/\+z$/);
+  });
+
   it('keys typed before a second paste was asked for come between the two', async () => {
     const v = await opened();
     void v.paste('ab');
@@ -182,10 +255,13 @@ describe('typing during a paced paste', () => {
     void v.paste('ab');
     await vi.advanceTimersByTimeAsync(0);
     for (let i = 0; i < MAX_HELD_KEY_EVENTS; i++) { v.down(`k${i}`); v.up(`k${i}`); }
+    await vi.advanceTimersByTimeAsync(200);
+    v.down('late'); v.up('late');
     await vi.advanceTimersByTimeAsync(60_000);
     const typed = v.socket.sent.filter((e) => e.type === 'key_down').map((e) => e.key);
     expect(typed).toEqual(Array.from({ length: MAX_HELD_KEY_EVENTS / 2 }, (_, i) => `k${i}`));
     expect(warn).toHaveBeenCalledTimes(1);
+    // Full until all of it is out: no press gets in between.
     const held = new Set<string>();
     for (const e of v.socket.sent) {
       if (e.type === 'key_down') held.add(e.key!);

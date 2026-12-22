@@ -3,6 +3,7 @@ package websocket
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -429,6 +430,41 @@ func TestInputThatWaitedBehindAStuckHandlerIsSkipped(t *testing.T) {
 	eventually(t, "the lane is empty", func() bool { return c.streams.count() == 0 })
 	if got, want := r.ids("desktop_input"), []string{"x-0", "x-1", "x-3", "x-20", "x-21"}; !slices.Equal(got, want) {
 		t.Fatalf("ran %v, want %v: the releases and what is fresh", got, want)
+	}
+}
+
+// What is too late is decided once, when the stuck handler returns. Decided key
+// by key it would skip every second one of a run.
+func TestNoGapsInTheKeysAfterAStuckHandler(t *testing.T) {
+	clock := &laneClock{now: time.Unix(1000, 0)}
+	r := &laneRecorder{}
+	started, gate := make(chan struct{}), make(chan struct{})
+	c := New(&Config{}, func(cmd Command) CommandResult {
+		if cmd.ID == "x-0" {
+			close(started)
+			<-gate
+		}
+		clock.advance(30 * time.Millisecond)
+		return r.handle(cmd)
+	})
+	defer c.Stop()
+	c.streams.clock = clock.Now
+	c.dispatchCommand(inputCmd("x", 0, "key_press"))
+	<-started
+	for i := 1; i <= 180; i++ {
+		clock.advance(time.Second / 60)
+		c.dispatchCommand(inputCmd("x", i, "key_press"))
+	}
+	close(gate)
+	eventually(t, "the lane is empty", func() bool { return c.streams.count() == 0 })
+	got := r.ids("desktop_input")[1:]
+	if len(got) < 100 || len(got) > 125 {
+		t.Fatalf("%d keys ran, want those of the last two seconds", len(got))
+	}
+	for i, id := range got {
+		if want := "x-" + strconv.Itoa(180-len(got)+1+i); id != want {
+			t.Fatalf("key %d is %s, want %s: a gap", i, id, want)
+		}
 	}
 }
 

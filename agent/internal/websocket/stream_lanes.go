@@ -63,9 +63,10 @@ type streamLane struct {
 	key   string
 	queue []laneItem
 	bytes int
-	// stuckUntil is when a handler last returned that had run longer than
-	// maxDesktopInputAge.
-	stuckUntil time.Time
+	// staleBefore is set when a handler returns that was stuck: input that
+	// arrived before it is skipped. Decided then and not key by key, or a run of
+	// keys would lose every second one.
+	staleBefore time.Time
 	// refusing: a desktop lane was full. Until it is empty again it takes
 	// releases only, so that no fragments of the input are typed.
 	refusing bool
@@ -109,7 +110,7 @@ func (s *streamLanes) tooLate(lane *streamLane, item laneItem) bool {
 		s.now().Sub(item.arrived) <= maxDesktopInputAge {
 		return false
 	}
-	return isPointerPress(eventType) || !item.arrived.After(lane.stuckUntil)
+	return isPointerPress(eventType) || item.arrived.Before(lane.staleBefore)
 }
 
 // end takes the lane out of use. The caller holds mu.
@@ -271,7 +272,7 @@ func (c *Client) runLane(lane *streamLane) {
 		c.runInLane(lane, item.cmd)
 		s.mu.Lock()
 		if now := s.now(); now.Sub(started) > maxDesktopInputAge {
-			lane.stuckUntil = now
+			lane.staleBefore = now.Add(-maxDesktopInputAge)
 		}
 		s.mu.Unlock()
 	}
