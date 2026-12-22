@@ -1220,14 +1220,16 @@ runDb('hands off the running pin to the publishing transaction while retention w
 
 runDb('keeps the original row and private marker after a device move detaches the series', async () => {
   const f = await laterBackup();
-  const target = await withSystemDbAccessContext(async () => {
+  const {target, siteId} = await withSystemDbAccessContext(async () => {
     const [source] = await db.select().from(organizations).where(eq(organizations.id, f.selection.orgId));
     const [org] = await db.insert(organizations).values({partnerId: source!.partnerId, name: 'Moved',
       slug: crypto.randomUUID(), currencyCode: 'USD', type: 'customer', status: 'active'}).returning();
     const [site] = await db.insert(sites).values({orgId: org!.id, name: 'Destination'}).returning();
-    await db.update(devices).set({orgId: org!.id, siteId: site!.id}).where(eq(devices.id, f.selection.deviceId));
-    return org!.id;
+    return {target: org!.id, siteId: site!.id};
   });
+  // Its own transaction: the move locks both organizations in id order, and
+  // creating the site above already holds one of them.
+  await withSystemDbAccessContext(() => db.update(devices).set({orgId: target, siteId}).where(eq(devices.id, f.selection.deviceId)));
   expect((await cleanupExpiredSnapshots(target)).skippedPinned).toBeGreaterThan(0);
   expect(await f.retained()).toBe(true);
   await withSystemDbAccessContext(async () => {
