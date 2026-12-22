@@ -83,8 +83,9 @@ type Layout = {
   incarnationStartedAt: Date | null;
   payload: Record<string, unknown>;
 };
-type Candidate = {snapshotId: string; baseAttestation: {manifestSha256: string} | null};
+type Candidate = {id?: string; snapshotId: string; baseAttestation: {manifestSha256: string} | null};
 type Stamp = ReturnType<typeof seedFingerprints> & {
+  autoSlice?: boolean;
   ordinal: number;
   baseEpoch: number;
   seriesId: string | null;
@@ -105,7 +106,7 @@ export function seedFingerprints({payload, storageIdentity, root, incarnationSta
 }
 
 export function buildSeedBlock(stamp: Stamp, candidate: Candidate | null, close: Date | null = null, now = new Date()) {
-  const max = stamp.ordinal === 1 ? 3600 : 28800;
+  const max = stamp.ordinal === 1 && !stamp.autoSlice ? 3600 : 28800;
   const sliceMaxSeconds = close ? Math.min(max, Math.floor((close.getTime() - now.getTime()) / 1000)) : max;
   if (sliceMaxSeconds <= 0) throw new Error('seed_window_closed');
   if (candidate ? !candidate.baseAttestation?.manifestSha256 : stamp.ordinal !== 1 || !stamp.seriesId) {
@@ -126,14 +127,20 @@ export function seedSelectionLock(s: Selection, version: string | null) {
   return sql`select pg_advisory_xact_lock(hashtext('backup-job'), hashtext(${key}))`;
 }
 
-async function priorComplete(tx: Tx, selection: Selection, since?: Date) {
+async function priorComplete(tx: Tx, selection: Selection, since?: Date, previousBase?: string | null) {
   const [prior] = await tx.select({id: backupSnapshots.id}).from(backupSnapshots)
     .innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(
       eq(backupSnapshots.orgId, selection.orgId), eq(backupSnapshots.deviceId, selection.deviceId),
       eq(backupSnapshots.configId, selection.configId), isNull(backupSnapshots.seedDroppedAt),
       sql`${backupJobs.featureLinkId} IS NOT DISTINCT FROM ${selection.featureLinkId}`,
       sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${selection.backupMode}`,
-      inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
+      previousBase ? and(
+        inArray(backupJobs.status, ['completed', 'completed_with_errors']),
+        sql`${backupSnapshots.id} <> ${previousBase}`,
+        isNull(backupSnapshots.coverageKind),
+        sql`EXISTS (SELECT 1 FROM backup_snapshot_attestations a
+          WHERE a.snapshot_db_id = ${backupSnapshots.id} AND a.job_id = ${backupJobs.id} AND a.status = 'verified')`,
+      ) : inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
       since ? sql`coalesce(${backupJobs.completedAt}, ${backupJobs.createdAt}) >= ${since.toISOString()}::timestamptz` : undefined,
       sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
     )).limit(1);
@@ -161,12 +168,13 @@ export async function supersedeSeed(
 }
 
 export async function prepareSeedDispatch(tx: Tx, input: Layout & {
-  jobId: string; deviceId: string; orgId: string; configId: string;
+  jobId: string; deviceId: string; orgId: string; configId: string; autoSlice?: boolean;
 }) {
   const {jobId, deviceId, orgId, configId, storageIdentity} = input;
   const [job] = await tx.select({
     featureLinkId: backupJobs.featureLinkId, backupMode: backupJobs.backupMode,
-    seedSeriesId: backupJobs.seedSeriesId, seedOrdinal: backupJobs.seedOrdinal, backupVersion: devices.backupVersion,
+    seedSeriesId: backupJobs.seedSeriesId, seedOrdinal: backupJobs.seedOrdinal, seedResult: backupJobs.seedResult,
+    backupVersion: devices.backupVersion,
   }).from(backupJobs).innerJoin(devices, eq(backupJobs.deviceId, devices.id)).where(and(
     eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), eq(backupJobs.orgId, orgId),
     eq(backupJobs.configId, configId), eq(devices.orgId, orgId),
@@ -203,7 +211,12 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const now = new Date();
   const schedule = (policy?.settings?.schedule ?? {}) as BackupWindow;
   const close = backupWindowCloseAt(schedule, now, policy?.resolvedTimezone);
-  const first = { ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
+  const saved = (job.seedResult as {dispatch?: Record<string, unknown>} | null)?.dispatch;
+  const previousTrial = saved?.autoSlice === true ? saved : undefined;
+  if (previousTrial && (!input.autoSlice || previousTrial.orgId !== orgId ||
+      previousTrial.layoutFingerprint !== fingerprints.layoutFingerprint ||
+      previousTrial.filterFingerprint !== fingerprints.filterFingerprint)) throw new Error('base_unavailable');
+  const first = { autoSlice: input.autoSlice, previousTrial, ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
     retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
   const windowClosed = close && close <= now;
   if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
@@ -219,8 +232,9 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
 
   // An ordinary backup can finish while seeding is disabled. Limit this to
   // completions since opening so a layout restart may still retry from zero.
-  const stale = !layoutChanged && series.epoch === 0 && !series.baseSnapshotDbId &&
-    await priorComplete(tx, selection, series.openedAt);
+  const stale = !layoutChanged && series.epoch === 0 &&
+    (!series.baseSnapshotDbId || series.phase === 'reconciling') &&
+    await priorComplete(tx, selection, series.openedAt, series.baseSnapshotDbId);
   if (layoutChanged || stale) {
     await supersedeSeed(tx, series.id, orgId, deviceId, now,
       layoutChanged ? 'layout_changed' : 'ordinary_backup_completed', layoutChanged);
@@ -256,9 +270,13 @@ export async function stampSeedDispatch(
   const {jobId, fingerprints, ordinal, baseEpoch, sliceKind, ...identity} = plan;
   let {seriesId} = identity;
   if (plan.priorCompleteBase && !candidate) throw new Error('base_unavailable');
+  const retry = !!seriesId && !!plan.priorCompleteBase && sliceKind === 'reconcile';
+  const auto = !!plan.autoSlice && !!candidate && (retry || (!seriesId && (!plan.retryStamped || !!plan.previousTrial)));
+  if (plan.previousTrial && (!auto || plan.previousTrial.baseSnapshotDbId !== candidate?.id ||
+      plan.previousTrial.baseManifestSha256 !== candidate?.baseAttestation?.manifestSha256)) throw new Error('base_unavailable');
   // A seed pass skips covered names until reconciliation. Use the ordinary
   // incremental path unless an older dispatch already stamped this job.
-  if (!seriesId && candidate && !plan.retryStamped) {
+  if (!auto && !seriesId && candidate && !plan.retryStamped) {
     if (!candidate.baseAttestation?.manifestSha256) throw new Error('base_unavailable');
     return undefined;
   }
@@ -274,12 +292,23 @@ export async function stampSeedDispatch(
     if (!opened) throw new Error('base_unavailable');
     seriesId = opened.id;
   }
-  const block = buildSeedBlock({seriesId, ordinal, baseEpoch, sliceKind, ...fingerprints}, candidate, plan.close);
+  if (auto && !candidate?.id) throw new Error('base_unavailable');
+  // Even on an epoch-zero retry the helper requires a null wire series.
+  // Keep the existing series on the job so publication can lock it again.
+  const block = buildSeedBlock({
+    seriesId: auto ? null : seriesId, ordinal, baseEpoch, sliceKind: auto ? 'reconcile' : sliceKind,
+    ...(auto ? {autoSlice: true} : {}), ...fingerprints,
+  }, candidate, plan.close);
+  const dispatch = plan.previousTrial ?? (auto ? {
+    ...fingerprints, autoSlice: true, orgId: plan.orgId, baseSnapshotDbId: candidate!.id,
+    baseManifestSha256: block.baseManifestSha256, dispatchedAt: new Date().toISOString(),
+    ...(seriesId ? {retrySeriesId: seriesId} : {}),
+  } : fingerprints);
   const [stamped] = await tx.update(backupJobs).set({
-    seedSeriesId: seriesId, seedOrdinal: ordinal, seedBaseEpoch: baseEpoch, seedSliceKind: sliceKind,
+    seedSeriesId: seriesId, seedOrdinal: ordinal, seedBaseEpoch: baseEpoch, seedSliceKind: block.sliceKind,
     // A later run may need to open a series at publish. Keep its dispatch-time
     // fingerprints through progress updates, never reconstruct them from mutable policy.
-    seedResult: {dispatch: fingerprints}, fullBackupReason: null,
+    seedResult: {dispatch}, fullBackupReason: null,
   }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, plan.orgId), eq(backupJobs.deviceId, plan.deviceId),
     inArray(backupJobs.status, IN_FLIGHT_BACKUP_JOB_STATUSES))).returning({id: backupJobs.id});
   if (!stamped) throw new Error('base_unavailable');

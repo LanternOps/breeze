@@ -246,3 +246,55 @@ it.each(['base_lost', 'layout_changed'] as const)('queues held breaches on %s wi
   await supersedeSeed(tx, 'series', input.orgId, input.deviceId, new Date(), reason);
   expect(set).toHaveBeenCalledWith(expect.objectContaining({notificationHeld: false, details: expect.anything()}));
 });
+
+const verified = {id: 'prior-complete', snapshotId: 'base', baseAttestation: {manifestSha256: 'b'.repeat(64)}};
+const auto = {autoSlice: true, ordinal: 1, baseEpoch: 0, sliceKind: 'reconcile', seriesId: null,
+  sliceMaxSeconds: 28800, protocolVersion: 1, baseSnapshotId: 'base', baseManifestSha256: 'b'.repeat(64)};
+
+it('stamps a verified later run without opening a series, retaining its dispatch identity', async () => {
+  const {tx, set, values} = fakeTx();
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject({...auto, ...seedFingerprints(layout)});
+  expect(values).not.toHaveBeenCalled();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({
+    seedSliceKind: 'reconcile', seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0,
+    seedResult: {dispatch: expect.objectContaining({...seedFingerprints(layout), autoSlice: true,
+      orgId: input.orgId, baseSnapshotDbId: verified.id, baseManifestSha256: verified.baseAttestation.manifestSha256})},
+  }));
+  const close = new Date(9000_000);
+  expect(buildSeedBlock({...auto, sliceKind: 'reconcile', ...seedFingerprints(layout)}, verified, close, new Date(0)))
+    .toMatchObject({sliceMaxSeconds: 9000, windowClosesAt: close.toISOString()});
+});
+
+it('keeps the original auto stamp on redispatch and refuses a different base or selection', async () => {
+  const dispatch = {...seedFingerprints(layout), autoSlice: true, orgId: input.orgId,
+    baseSnapshotDbId: verified.id, baseManifestSha256: verified.baseAttestation.manifestSha256,
+    dispatchedAt: new Date(0).toISOString()};
+  const job = {seedOrdinal: 1, seedResult: {dispatch}};
+  const {tx, set} = fakeTx([], [], job);
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject(auto);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedResult: {dispatch}}));
+  await expect(stampSeedDispatch(tx, plan!, {...verified, id: 'other'})).rejects.toThrow('base_unavailable');
+  const changed = fakeTx([], [], job);
+  await expect(async () => {
+    const retry = await prepareSeedDispatch(changed.tx, {...input, autoSlice: true, payload: {paths: ['changed']}});
+    await stampSeedDispatch(changed.tx, retry!, verified);
+  }).rejects.toThrow('base_unavailable');
+});
+
+it('retries a dropped reconcile checkpoint with the same wire mode and keeps the series on the job', async () => {
+  const {tx, set} = fakeTx([{...openSeries, phase: 'reconciling', epoch: 0, nextOrdinal: 1,
+    baseSnapshotDbId: verified.id}], [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(await stampSeedDispatch(tx, plan!, verified)).toMatchObject(auto);
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: 'series', seedSliceKind: 'reconcile'}));
+});
+
+it('supersedes an automatic retry after a more recent ordinary completion', async () => {
+  const {tx, set} = fakeTx([{...openSeries, phase: 'reconciling', epoch: 0, nextOrdinal: 1,
+    baseSnapshotDbId: verified.id, openedAt: new Date(1)}], [{id: 'newer'}], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  expect(plan?.seriesId).toBeNull();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({phase: 'superseded', closeReason: 'ordinary_backup_completed'}));
+});

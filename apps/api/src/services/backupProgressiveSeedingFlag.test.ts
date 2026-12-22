@@ -13,7 +13,7 @@ vi.mock('../db', () => ({
     select: () => ({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: read }) }) }) }),
     update: () => ({
       set: (value: Record<string, unknown>) => ({
-        where: () => 'status' in value ? { returning: () => updateJob(value) } : updateSeries(value),
+        where: () => 'status' in value || 'seedOrdinal' in value ? { returning: () => updateJob(value) } : updateSeries(value),
       }),
     }),
   },
@@ -60,7 +60,7 @@ describe('progressive seed rollout', () => {
     expect(updateJob).not.toHaveBeenCalled();
   });
 
-  it.each([0, 2, undefined])('cancels on a downgrade beat %p even if the stored report is 1', async (reported) => {
+  it.each([0, 3, undefined])('cancels on a downgrade beat %p even if the stored report is 1', async (reported) => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
     read.mockResolvedValue([{ orgId, capability: 1 }]);
     updateJob.mockResolvedValue([{ seriesId }]);
@@ -93,4 +93,38 @@ describe('progressive seed rollout', () => {
     expect(await checkSeedDelivery(jobId, deviceId)).toBe('helper_downgraded');
     expect(updateSeries).not.toHaveBeenCalled();
   });
+});
+
+it('allows both kinds of seeding at capability two', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  for (const autoSlice of [false, true]) {
+    read.mockResolvedValue([{orgId, capability: 2, autoSlice}]);
+    expect(await checkSeedDelivery(jobId, deviceId)).toBeNull();
+  }
+  expect(updateJob).not.toHaveBeenCalled();
+});
+
+it.each([1, 0, null, undefined])('clears only the auto stamp on a downgrade (%p)', async reported => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  read.mockResolvedValue([{orgId, capability: reported === undefined ? 1 : 2, autoSlice: true}]);
+  updateJob.mockResolvedValue([{seriesId: null}]);
+  expect(await checkSeedDelivery(jobId, deviceId, reported)).toBe('ordinary');
+  expect(updateJob).toHaveBeenCalledWith({seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null,
+    seedSliceKind: null, seedResult: null, updatedAt: expect.any(Date)});
+});
+
+it('retries delivery as an ordinary incremental if the refresher deferred after clearing the stamp', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  read.mockResolvedValue([{orgId, capability: 2, autoSlice: false, seedOrdinal: null, baseSnapshotId: 'parent'}]);
+  expect(await checkSeedDelivery(jobId, deviceId, 2, 'parent')).toBe('ordinary');
+  expect(await checkSeedDelivery(jobId, deviceId, 2, 'other')).toBe('seed_job_unavailable');
+  expect(updateJob).not.toHaveBeenCalled();
+});
+
+it('keeps a retry series on hold and runs the downgraded job as an incremental', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  read.mockResolvedValue([{orgId, capability: 2, autoSlice: true, seedOrdinal: 1, seriesId}]);
+  updateJob.mockResolvedValue([{seriesId}]);
+  expect(await checkSeedDelivery(jobId, deviceId, 1)).toBe('ordinary');
+  expect(updateSeries).toHaveBeenCalledWith(expect.objectContaining({hold: 'helper_downgraded'}));
 });

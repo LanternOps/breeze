@@ -1385,7 +1385,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     data.backupHypervCheckpointProtocolVersion,
   );
 
-  deviceUpdates.backupSeedProtocolVersion = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion);
+  const seedCapability = backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion, data.backupSeedAutoSlice);
+  deviceUpdates.backupSeedProtocolVersion = seedCapability;
   deviceUpdates.backupManifestProtocolVersion = manifestProtocolColumnWrite(data.backupManifestProtocolVersion);
 
   // #6449 — persist the edition-gate withhold on the device row so stranded
@@ -1970,8 +1971,10 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
       // as a state change (backups for the device now wait for a report).
       if (data[field] === null) {
         const stored = device[field] ?? null;
-        if (field in deviceUpdates && deviceUpdates[field] === null && stored !== null) {
-          changes.push({ field, before: stored, after: null });
+        // A failed seed probe clears the capability to 0 without reporting a downgrade.
+        const after = deviceUpdates[field];
+        if (after !== undefined && after !== stored) {
+          changes.push({ field, before: stored, after });
         }
         continue;
       }
@@ -2599,7 +2602,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // The checkpoint capability's null is carried through: a checkpoint
     // command delivered on a beat whose probe got no answer is deferred
     // (services/hypervCheckpointDelivery.ts).
-    reportedBackupSeedProtocolVersion: backupSeedProtocolColumnWrite(data.backupSeedProtocolVersion),
+    // A failed probe still defers an ordinary seed on this beat.
+    reportedBackupSeedProtocolVersion: data.backupSeedProtocolVersion === null ? null : seedCapability,
     reportedBackupManifestProtocolVersion: manifestProtocolColumnWrite(data.backupManifestProtocolVersion),
     reportedBackupHypervCheckpointProtocolVersion: hypervCheckpointProtocolColumnWrite(
       data.backupHypervCheckpointProtocolVersion,

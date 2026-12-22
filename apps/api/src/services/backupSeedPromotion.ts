@@ -4,6 +4,7 @@ import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessConte
 import { backupJobs, backupSnapshots, backupSeedSeries, devices, backupSnapshotAttestations, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { retryFields } from './backupSeedContinuation';
 import { deferredSlice } from './backupSeedOutcome';
+import { AUTO_RESULT_REFUSAL, autoDispatch } from './backupAutoSlice';
 import { seedSelectionLock } from './backupSeedBlock';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 
@@ -12,6 +13,7 @@ type Stamp = Pick<typeof backupJobs.$inferSelect, 'seedSeriesId' | 'seedOrdinal'
 // A legacy result, decline or bounded failure may omit fields at ingress. A
 // publish cannot. Validate against the job before deriving any terminal status.
 export const seedPublishSchema = seedResultSchema.omit({
+  seedFit: true,
   seedFilesCoveredOnly: true, seedBytesCoveredCumulative: true, seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
 }).required().extend({
   seedFilesCoveredOnly: seedResultSchema.shape.seedFilesCoveredOnly,
@@ -19,7 +21,7 @@ export const seedPublishSchema = seedResultSchema.omit({
   seedCutoffAt: seedResultSchema.shape.seedCutoffAt,
   seedBytesRemaining: seedResultSchema.shape.seedBytesRemaining,
 });
-export type SeedPublish = ReturnType<typeof seedPublishSchema.parse>;
+export type SeedPublish = ReturnType<typeof seedPublishSchema.parse> & {warning?: string};
 
 export function checkSeedResult(job: Stamp & {baseSnapshotId?: string | null}, result: SeedResult, hasSnapshot = false) {
   if (result.seedDeclinedReason && !result.seedCoverageKind) {
@@ -36,7 +38,8 @@ export function checkSeedResult(job: Stamp & {baseSnapshotId?: string | null}, r
     if (job.seedSeriesId !== result.seedSeriesId || job.seedOrdinal !== result.seedOrdinal ||
         job.seedBaseEpoch !== result.seedBaseEpoch) return 'seed_result_mismatch';
     // A later run starts with an ordinary pinned base, before a series exists.
-    const later = job.seedSeriesId === null && job.seedSliceKind === 'seed' &&
+    const later = job.seedSeriesId === null && (job.seedSliceKind === 'seed' ||
+      (!hasSnapshot && job.seedSliceKind === 'reconcile')) &&
       job.seedOrdinal === 1 && job.seedBaseEpoch === 0 && !!job.baseSnapshotId;
     if (hasSnapshot) return later && result.seedStopReason === 'base_unavailable' ? null : 'seed_result_missing';
     if ((!job.seedSeriesId && !later) || !job.seedSliceKind ||
@@ -79,6 +82,7 @@ export async function publishSeedSnapshot(
 ) {
   const {orgId, deviceId, configId, featureLinkId, backupMode, storageIdentity} = job;
   const selection = {orgId, deviceId, configId, featureLinkId, backupMode};
+  const automatic = !!autoDispatch(job);
   try {
     return await withDbTransaction(async () => {
       if (!storageIdentity || !job.seedOrdinal || job.seedBaseEpoch === null) throw new PublicationConflict();
@@ -112,7 +116,7 @@ export async function publishSeedSnapshot(
           throw new PublicationConflict();
         }
         const [opened] = await db.insert(backupSeedSeries).values({
-          ...selection, storageIdentity, phase: 'inventorying', baseSnapshotDbId: base!.id,
+          ...selection, storageIdentity, phase: automatic ? 'reconciling' : 'inventorying', baseSnapshotDbId: base!.id,
           layoutFingerprint: fp.layoutFingerprint, filterFingerprint: fp.filterFingerprint,
         }).onConflictDoNothing().returning({id: backupSeedSeries.id});
         if (!opened) throw new PublicationConflict();
@@ -126,8 +130,12 @@ export async function publishSeedSnapshot(
         : Math.max(result.seedBytesCovered, values.size ?? 0, job.seedOrdinal > 1 ? base?.floor ?? 0 : 0);
       // One statement. A missing RETURNING row from either write aborts the
       // savepoint, so a losing publish never leaves an unrooted snapshot row.
+      const notice = 'This backup is large and will continue in parts. Use the previous complete backup to restore files until this one finishes.';
+      const details = automatic && checkpoint
+        ? {...result, warning: [notice, result.warning].filter(Boolean).join(' ')}
+        : result;
       const finish = db.update(backupJobs).set({
-        ...update, seedSeriesId: seriesId, seedResult: {...result, seedBytesCovered: covered},
+        ...update, seedSeriesId: seriesId, seedResult: {...details, seedBytesCovered: covered},
         totalSize: covered, publishLeaseExpiresAt: null,
         ...(checkpoint ? {status: 'checkpointed' as const} : {}),
       }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, orgId),
@@ -163,7 +171,7 @@ export async function publishSeedSnapshot(
     if (!(err instanceof PublicationConflict) &&
         !isPgUniqueViolation(err, 'backup_snapshots_storage_identity_snapshot_id_uq') &&
         !isPgUniqueViolation(err, reservationConstraint)) throw err;
-    const reason = err instanceof PublicationConflict && err.message || 'seed_epoch_conflict';
+    const reason = automatic ? AUTO_RESULT_REFUSAL : err instanceof PublicationConflict && err.message || 'seed_epoch_conflict';
     await db.update(backupJobs).set({
       status: 'failed', publishLeaseExpiresAt: null, errorLog: reason, errorCount: 1, completedAt: new Date(), updatedAt: new Date(), seedResult: result,
     }).where(and(eq(backupJobs.id, job.id), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), guard));
@@ -219,8 +227,8 @@ export function promotionFields(
 
 // Ordinary incremental attestation permits a fallback to full. Once a
 // checkpoint is the base, such a fallback would lose carried entries.
-export function matchesSeedParent(ordinal: number, pinned: string | null, parent: string | null) {
-  if (ordinal === 1 && parent === null) return true;
+export function matchesSeedParent(ordinal: number, pinned: string | null, parent: string | null, kind?: string | null) {
+  if (ordinal === 1 && kind !== 'reconcile' && parent === null) return true;
   return pinned !== null && parent === pinned;
 }
 
@@ -268,7 +276,7 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       parsed.data.seedCoverageKind === snapshot.coverageKind &&
       parsed.data.seedOrdinal === job.seedOrdinal && parsed.data.seedBaseEpoch === series.epoch &&
       attestation?.verificationMode === 'server_fetched' && attestation.jobId === job.id &&
-      matchesSeedParent(series.nextOrdinal, job.baseSnapshotId, attestation.parentProviderSnapshotId) &&
+      matchesSeedParent(series.nextOrdinal, job.baseSnapshotId, attestation.parentProviderSnapshotId, job.seedSliceKind) &&
       attestation.deviceId === job.deviceId && attestation.providerSnapshotId === snapshot.snapshotId &&
       attestation.storageIdentity === series.storageIdentity && snapshot.integrityStatus === 'attested';
     const [moved] = await db.update(backupSeedSeries).set({

@@ -2374,6 +2374,8 @@ export async function processOrphanedCommandResult(
             snapshot: backupData?.snapshot,
             attestation: backupData?.attestation,
             ...(backupData && Object.keys(backupData).some(key => key.startsWith('seed')) ? {
+              ...(backupData.jobId ? {jobId: backupData.jobId} : {}),
+              seedFit: backupData.seedFit,
               seedCoverageKind: backupData.seedCoverageKind,
               seedSeriesId: backupData.seedSeriesId,
               seedOrdinal: backupData.seedOrdinal,

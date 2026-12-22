@@ -58,7 +58,7 @@ import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
 import { isCommandDeliveryDeferral } from '../services/commandDeliveryRefusal';
-import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
+import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported, supportsBackupSeed } from '../services/backupHelperProtocols';
 import {
   backupWriteHelperRefusal,
   hypervCheckpointHelperRefusal,
@@ -1230,6 +1230,9 @@ function logFullBackupFallback(
 /** The attested base manifest a capable helper checks its downloaded base against. */
 export type BaseAttestation = { manifestKey: string; manifestSha256: string; manifestSize: number };
 
+// Part A removes this switch once retention protects the previous complete backup.
+const AUTO_SLICE_ENABLED = false;
+
 class SeedGateChanged extends Error {
   constructor(readonly seriesId: string, readonly reason: 'seeding_disabled' | 'helper_downgraded') {
     super(reason);
@@ -1309,10 +1312,11 @@ async function stampDispatchPinAndIdentity(params: {
     })
       .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
     if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
-    const plan = rollout && params.dispatch && mintRoot.ok && deviceRow?.seedVersion === 1
+    const plan = rollout && params.dispatch && mintRoot.ok && supportsBackupSeed(deviceRow?.seedVersion)
       ? await prepareSeedDispatch(tx, {
           jobId: params.jobId, deviceId: params.deviceId, configId: params.configId,
           orgId: params.dispatch.orgId, storageIdentity, root: mintRoot.root,
+          autoSlice: AUTO_SLICE_ENABLED && deviceRow.seedVersion === 2,
           incarnationStartedAt: deviceRow.incarnationStartedAt, payload: params.dispatch.payload,
         })
       : undefined;
@@ -1321,10 +1325,13 @@ async function stampDispatchPinAndIdentity(params: {
       if (!progressiveSeedingEnabledForOrg(params.dispatch.orgId)) {
         throw new SeedGateChanged(job.seedSeriesId, 'seeding_disabled');
       }
-      if (rollout && deviceRow?.seedVersion !== 1) {
+      if (rollout && !supportsBackupSeed(deviceRow?.seedVersion)) {
         throw new SeedGateChanged(job.seedSeriesId, 'helper_downgraded');
       }
       throw new Error('base_unavailable');
+    }
+    if (plan?.priorCompleteBase && plan.sliceKind === 'reconcile' && plan.seriesId && !plan.autoSlice) {
+      throw new SeedGateChanged(plan.seriesId, 'helper_downgraded');
     }
     const seriesId = plan ? plan.seriesId : job.seedSeriesId;
     const [series] = seriesId ? await tx.select({
@@ -1709,8 +1716,9 @@ async function prepareBackupDispatchTargets(
 
   // A retry after the pre-relay check still owns its stamp, even when a
   // later run has no series yet. Don't rebuild it as an ordinary command.
-  if (job.seedOrdinal != null && await checkSeedDelivery(data.jobId, data.deviceId)) {
-    return { status: 'done', result: { dispatched: false } };
+  if (job.seedOrdinal != null) {
+    const decision = await checkSeedDelivery(data.jobId, data.deviceId);
+    if (decision && decision !== 'ordinary') return { status: 'done', result: { dispatched: false } };
   }
 
   let backupMode = 'file';
@@ -2225,7 +2233,9 @@ async function processDispatchBackup(
           // Phase 3 already claimed any catch-up window.
           return holdForHelperReport({...data, catchUpDispatch: undefined});
         }
-        if (reason) {
+        if (reason === 'ordinary') {
+          delete target.command.payload.seed;
+        } else if (reason) {
           sendState.set(target.commandJobId, 'failed');
           dispatchRefusal = reason;
           failedTargets.push(`${target.commandType} (${reason})`);

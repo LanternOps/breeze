@@ -247,6 +247,7 @@ export type ReconcileResult = {
 
 type ClaimingJob = {
   seedSeriesId: string | null;
+  seedSliceKind: string | null;
   jobId: string;
   orgId: string;
   deviceId: string;
@@ -287,6 +288,7 @@ type SnapshotClaims = {
 
 type AdoptableJob = {
   seedSeriesId: string | null;
+  seedSliceKind: string | null;
   id: string;
   deviceId: string;
   startedAt: Date | null;
@@ -582,6 +584,7 @@ async function loadClaimsAndSharing(params: {
             configId: backupJobs.configId,
             status: backupJobs.status,
             seedSeriesId: backupJobs.seedSeriesId,
+            seedSliceKind: backupJobs.seedSliceKind,
             createdAt: backupJobs.createdAt,
             snapshotId: backupJobs.snapshotId,
             errorLog: backupJobs.errorLog,
@@ -593,6 +596,7 @@ async function loadClaimsAndSharing(params: {
           const claim: ClaimingJob = {
             jobId: row.id,
             seedSeriesId: row.seedSeriesId,
+            seedSliceKind: row.seedSliceKind,
             orgId: row.orgId,
             deviceId: row.deviceId,
             configId: row.configId ?? null,
@@ -667,6 +671,7 @@ async function loadUnattributedJobs(params: {
       deviceId: backupJobs.deviceId,
       startedAt: backupJobs.startedAt,
       seedSeriesId: backupJobs.seedSeriesId,
+      seedSliceKind: backupJobs.seedSliceKind,
       completedAt: backupJobs.completedAt,
       createdAt: backupJobs.createdAt,
     })
@@ -1044,6 +1049,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
   const candidates: ReconcileCandidate[] = [];
   const adoptable: {
     seedSeriesId: string | null;
+    seedSliceKind: string | null;
     snapshotId: string;
     jobId: string;
     deviceId: string;
@@ -1154,6 +1160,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         snapshotId,
         jobId: claimingJob.jobId,
         seedSeriesId: claimingJob.seedSeriesId,
+        seedSliceKind: claimingJob.seedSliceKind,
         deviceId: claimingJob.deviceId,
         matchedBy: 'job-snapshot-id',
         writtenAt,
@@ -1206,6 +1213,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
       snapshotId,
       jobId: job.id,
       seedSeriesId: job.seedSeriesId,
+      seedSliceKind: job.seedSliceKind,
       deviceId: job.deviceId,
       matchedBy: 'time-window',
       writtenAt,
@@ -1343,6 +1351,13 @@ export async function reconcileOrphanedBackupSnapshots(params: {
     // completed without skips or errors. Report the same refusal in previews.
     if (coverageKind === 'seed_checkpoint' || (coverageKind === 'selection_complete' && entry.seedSeriesId)) {
       candidate.skipReason = coverageKind === 'seed_checkpoint' ? 'seed-checkpoint' : 'seed-series-job';
+      candidates.push(candidate);
+      continue;
+    }
+    // An automatic first slice has no series yet. Only the helper's result
+    // can confirm a fit or open the series, even if storage shows no coverage.
+    if (!entry.seedSeriesId && entry.seedSliceKind === 'reconcile') {
+      candidate.skipReason = 'job-not-adoptable';
       candidates.push(candidate);
       continue;
     }

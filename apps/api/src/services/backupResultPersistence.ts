@@ -23,6 +23,8 @@ import {
 } from '../jobs/backupRetention';
 import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileIndexWorker';
 import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
+import { AUTO_RESULT_REFUSAL, autoDispatch, matchesAutoPublication } from './backupAutoSlice';
+import { supersedeSeed } from './backupSeedBlock';
 import { pickSeedResult } from './backupSeedResultSchema';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
@@ -1034,9 +1036,11 @@ async function applyBackupCommandResult(params: {
   // issued (or resumed onto). A result naming any other id is refused
   // outright — the job fails and the refusal is audited — before anything is
   // recorded for it.
+  let reserved = false;
   if (resultStatus === 'completed' && providerSnapshotId) {
     const allowed = await allowedSnapshotIdsForJob(jobId);
-    if (allowed && !allowed.includes(providerSnapshotId)) {
+    reserved = !!allowed?.includes(providerSnapshotId);
+    if (allowed && !reserved) {
       await refuseSnapshotReservationMismatch({ jobId, orgId, deviceId, reportedSnapshotId: providerSnapshotId, source });
       return { applied: true, snapshotDbId: null, providerSnapshotId };
     }
@@ -1368,6 +1372,7 @@ async function applyBackupCommandResult(params: {
   >;
   let updatedJob: MainUpdateRow | undefined;
   let publishing: SeedJob | undefined;
+  let fitting: SeedJob | undefined;
   let declined: SeedJob | undefined;
 
   if (source === 'agent' && isSuccessResult) {
@@ -1431,7 +1436,8 @@ async function applyBackupCommandResult(params: {
         }
       }
 
-      if (isSeedJob) {
+      const reportsCheckpoint = result.seedCoverageKind === 'seed_checkpoint' || result.snapshot?.coverageKind === 'seed_checkpoint';
+      if (currentJob && (isSeedJob || result.seedFit || reportsCheckpoint)) {
         if (!isReapedTerminal && !(IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(currentJob.status)) {
           const [committed] = providerSnapshotId ? await tx.select({id: backupSnapshots.id})
             .from(backupSnapshots).where(and(eq(backupSnapshots.jobId, jobId),
@@ -1440,20 +1446,35 @@ async function applyBackupCommandResult(params: {
         }
         const seedResult = pickSeedResult(result);
         const hasSnapshot = providerSnapshotId !== null;
-        const invalid = checkSeedResult(currentJob, seedResult, hasSnapshot);
+        const automatic = !!autoDispatch(currentJob);
+        const firstReconcile = currentJob.seedSliceKind === 'reconcile' && currentJob.seedOrdinal === 1;
+        const autoPublication = result.seedFit || (reportsCheckpoint && (!isSeedJob || firstReconcile)) ||
+          (automatic && hasSnapshot && !seedResult.seedDeclinedReason);
+        const matches = !autoPublication || (reserved && dispatchExpectationVerified && !snapshotOwnershipConflict &&
+          await matchesAutoPublication(tx, currentJob, result, orgId));
+        const wireJob = automatic ? {...currentJob, seedSeriesId: null} : currentJob;
+        const invalid = !matches ? AUTO_RESULT_REFUSAL : result.seedFit ? null : checkSeedResult(wireJob, seedResult, hasSnapshot);
         const withoutCoverage = !seedResult.seedCoverageKind && !seedResult.seedDeclinedReason;
-        const empty = !invalid && withoutCoverage && !hasSnapshot;
+        const empty = !invalid && !result.seedFit && withoutCoverage && !hasSnapshot;
         const refusal = invalid ??
-          (withoutCoverage && result.snapshot?.baseSnapshotId ? 'seed_result_mismatch' : null) ??
+          (!result.seedFit && withoutCoverage && result.snapshot?.baseSnapshotId ? 'seed_result_mismatch' : null) ??
           (!providerSnapshotId || snapshotOwnershipConflict ? 'seed_result_missing' : null);
         if (refusal) {
           // Like a deferral, an empty job is not a restore point. Only the
           // server can add emptySlice after checking the locked dispatch stamp.
           await tx.update(backupJobs).set({
-            status: 'failed', publishLeaseExpiresAt: null, errorLog: empty ? 'seed_empty_slice' : refusal, errorCount: 1, completedAt: now, updatedAt: now,
+            status: 'failed', publishLeaseExpiresAt: null, errorLog: empty ? 'seed_empty_slice' : automatic ? AUTO_RESULT_REFUSAL : refusal, errorCount: 1, completedAt: now, updatedAt: now,
             seedResult: empty ? {...seedResult, emptySlice: true} : seedResult,
           }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
           return { rejected: true as const };
+        }
+        if (result.seedFit) {
+          // Remove the trial and its transient progress before ordinary accounting.
+          const details = {...uploadMarker, ...(warning ? {warning} : {})};
+          Object.assign(updateData, {seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null,
+            seedSliceKind: null, seedResult: Object.keys(details).length ? details : null});
+          // As for a checkpoint, finish only after the insert wins its reservation.
+          return {rejected: false as const, row: currentJob, fitting: currentJob};
         }
         if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
         updateData.seedResult = { ...seedResult, ...uploadMarker, ...(warning ? { warning } : {}) };
@@ -1479,6 +1500,7 @@ async function applyBackupCommandResult(params: {
 
     if (outcome.duplicate) return { applied: false, snapshotDbId: outcome.snapshotDbId, providerSnapshotId };
     publishing = outcome.publishing;
+    fitting = outcome.fitting;
     if (outcome.rejected) {
       return { applied: true, snapshotDbId: null, providerSnapshotId };
     }
@@ -1754,9 +1776,9 @@ async function applyBackupCommandResult(params: {
 
   // A seed publication is insert-only. A repeat for this job was handled
   // under the job lock. Never rewrite a different run's publication.
-  if (publishing && existingSnapshot) {
+  if ((publishing || fitting) && existingSnapshot) {
     await db.update(backupJobs).set({
-      status: 'failed', publishLeaseExpiresAt: null, errorLog: 'seed_epoch_conflict', errorCount: 1, updatedAt: now, completedAt: now,
+      status: 'failed', publishLeaseExpiresAt: null, errorLog: fitting || (publishing && autoDispatch(publishing)) ? AUTO_RESULT_REFUSAL : 'seed_epoch_conflict', errorCount: 1, updatedAt: now, completedAt: now,
       seedResult: updateData.seedResult,
     }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
     return { applied: true, snapshotDbId: null, providerSnapshotId };
@@ -1875,7 +1897,19 @@ async function applyBackupCommandResult(params: {
           // fail with 25P02 "current transaction is aborted". The SAVEPOINT
           // is what lets the catch below swallow the conflict and leave the
           // rest of this request's transaction usable.
-          return await db.transaction((tx) => tx.insert(backupSnapshots).values(insertValues).returning());
+          return await db.transaction(async tx => {
+            const rows = await tx.insert(backupSnapshots).values(insertValues).returning();
+            if (fitting && rows.length) {
+              const [finished] = await tx.update(backupJobs).set({...updateData, publishLeaseExpiresAt: null})
+                .where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), statusGuard))
+                .returning({id: backupJobs.id});
+              if (!finished) throw new Error(AUTO_RESULT_REFUSAL);
+              if (fitting.seedSeriesId) {
+                await supersedeSeed(tx, fitting.seedSeriesId, orgId, deviceId, now, 'ordinary_backup_completed');
+              }
+            }
+            return rows;
+          });
         } catch (err) {
           if (
             !isPgUniqueViolation(err, 'backup_snapshots_storage_identity_snapshot_id_uq')
@@ -1896,6 +1930,14 @@ async function applyBackupCommandResult(params: {
           // transaction (#2417/#6671 pool-double-hold shape) just to learn a
           // detail this response never needs to surface.
           refusedForeignClaim = true;
+          if (fitting) {
+            await db.update(backupJobs).set({
+              status: 'failed', errorLog: AUTO_RESULT_REFUSAL, errorCount: 1,
+              publishLeaseExpiresAt: null, completedAt: now, updatedAt: now,
+            }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
+            recordSnapshotPublishRefused('foreign_claim');
+            return [];
+          }
           // A server-issued id this organization's reservation now names
           // another job for (it took the unfinished id over): an expected
           // refusal, reported as such. Visible in this session's own context
@@ -1921,7 +1963,7 @@ async function applyBackupCommandResult(params: {
   if (publishing && !snapshot) return { applied: true, snapshotDbId: null, providerSnapshotId };
   // A job update alone is not proof of publication. Only release once the
   // snapshot is a GC root. Seed publication includes this in its atomic CTE.
-  if (snapshot && !publishing && updatedJob.publishLeaseExpiresAt) {
+  if (snapshot && !publishing && !fitting && updatedJob.publishLeaseExpiresAt) {
     await db.update(backupJobs).set({publishLeaseExpiresAt: null}).where(and(
       eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId),
       inArray(backupJobs.status, ['completed', 'completed_with_errors', 'partial']),

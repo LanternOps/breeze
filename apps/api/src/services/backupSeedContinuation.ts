@@ -3,6 +3,7 @@ import type { db } from '../db';
 import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
+import { supportsBackupSeed } from './backupHelperProtocols';
 import { isWithinBackupWindow, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
 
@@ -55,7 +56,12 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const applies = !key.featureLinkId || (policy?.featureLinkId === key.featureLinkId && policy.configId === key.configId &&
     !policy.selectionError && (key.backupMode ? !!spec : !policy.selectionSpecs));
   const within = isWithinBackupWindow((policy?.settings?.schedule ?? {}) as BackupWindow, now, policy?.resolvedTimezone);
-  const next = seedHold(series, enabled, capability === 1, within);
+  // Before the first checkpoint verifies, a retry needs the same automatic
+  // decision. Later reconciliations use the ordinary seed protocol.
+  const autoRetry = series.phase === 'reconciling' && series.epoch === 0 &&
+    series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
+  const capable = autoRetry ? capability === 2 : supportsBackupSeed(capability);
+  const next = seedHold(series, enabled, capable, within);
   if (next.hold !== series.hold || next.holdReason !== series.holdReason) {
     await tx.update(seeds).set({...next, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, next);
@@ -69,7 +75,7 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   }
   // A downgraded helper must still run ordinary jobs. An unsupported
   // destination can be probed again at dispatch after a layout change.
-  if (!monitor && (capability !== 1 || series.hold === 'unsupported_destination')) return null;
+  if (!monitor && (!capable || series.hold === 'unsupported_destination')) return null;
   return {series, targets: spec?.targets ?? null, allowed: applies && !series.hold &&
     !(series.reconcileAttempts >= 3) && !series.pendingSnapshotDbId && (!monitor || status === 'online')};
 }

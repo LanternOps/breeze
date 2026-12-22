@@ -88,6 +88,8 @@ vi.mock('../db/schema', () => ({
     deviceId: 'backup_jobs.device_id',
     configId: 'backup_jobs.config_id',
     status: 'backup_jobs.status',
+    seedSeriesId: 'backup_jobs.seed_series_id',
+    seedSliceKind: 'backup_jobs.seed_slice_kind',
     snapshotId: 'backup_jobs.snapshot_id',
     startedAt: 'backup_jobs.started_at',
     completedAt: 'backup_jobs.completed_at',
@@ -883,6 +885,31 @@ describe('reconcileOrphanedBackupSnapshots', () => {
   // --- time-window attribution ----------------------------------------------
 
   describe.each(['job-snapshot-id', 'time-window'])('seed refusals by %s', matchedBy => {
+    describe.each([true, false])('lost auto-slice result (preview=%s)', dryRun => {
+      it.each([
+        ['seed_checkpoint', 'seed-checkpoint'],
+        ['selection_complete', 'job-not-adoptable'],
+        [undefined, 'job-not-adoptable'],
+      ] as const)('does not adopt with coverage %s', async (coverageKind, skipReason) => {
+        oneManifest();
+        const job = claimingJob({
+          snapshotId: matchedBy === 'job-snapshot-id' ? 'snap-1' : null,
+          seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedSliceKind: 'reconcile',
+          startedAt: new Date('2026-08-01T08:00:00Z'), completedAt: new Date('2026-08-01T11:00:00Z'),
+        });
+        const claims = matchedBy === 'job-snapshot-id' ? baseSelects([job]) : [...baseSelects(), [job], []];
+        queueSelects([...claims, [{ id: 'base', keyLayout: 'legacy_flat', keyPrefix: null }]]);
+        fetchBackupObjectTextMock.mockResolvedValue(JSON.stringify({
+          ...JSON.parse(manifest('snap-1')), baseSnapshotId: 'previous', coverageKind,
+        }));
+        const result = await reconcileOrphanedBackupSnapshots({ orgId: ORG_ID, configId: CONFIG_ID, dryRun });
+        expect(result.candidates[0]).toMatchObject({ matchedBy, skipReason, adopted: false });
+        expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+        expect(selectMock).toHaveBeenNthCalledWith(matchedBy === 'job-snapshot-id' ? 3 : 6,
+          expect.objectContaining({ seedSliceKind: 'backup_jobs.seed_slice_kind' }));
+      });
+    });
+
     it.each([
       [undefined, null, null],
       ['seed_checkpoint', null, 'seed-checkpoint'],
