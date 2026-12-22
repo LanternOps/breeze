@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MailWarning } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
@@ -69,6 +69,14 @@ export default function SendingDomainsAdmin() {
   /** The action that waits for its confirmation; Unsuspend asks nothing. */
   const [confirming, setConfirming] = useState<{ row: AdminSendingDomain; action: 'suspend' | 'force-release' } | null>(null);
 
+  /** The button that opened the dialog is disabled or gone after the action: where the focus goes instead. */
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (confirming || !focusNext.current) return;
+    document.querySelector<HTMLElement>(`[data-testid="${focusNext.current}"]`)?.focus();
+    focusNext.current = null;
+  }, [confirming]);
+
   const load = useCallback(async () => {
     setLoadState('loading');
     try {
@@ -109,6 +117,8 @@ export default function SendingDomainsAdmin() {
         successMessage,
       });
 
+      if (action === 'suspend') focusNext.current = `sending-domains-admin-unsuspend-${row.id}`;
+      if (action === 'force-release') focusNext.current = 'sending-domains-admin-title';
       if (action === 'force-release') {
         setRows((current) => current.filter((candidate) => candidate.id !== row.id));
       } else if (result?.status) {
@@ -127,8 +137,8 @@ export default function SendingDomainsAdmin() {
         handleActionError(error, `Unable to ${ACTION_LABEL[action].toLowerCase()} ${row.domain}`);
       }
     } finally {
-      setActingOn(null);
-      setConfirming(null);
+      setActingOn((current) => (current === row.id ? null : current));
+      setConfirming((current) => (current?.row.id === row.id && current.action === action ? null : current));
     }
   };
 
@@ -162,7 +172,7 @@ export default function SendingDomainsAdmin() {
     <div className="space-y-6" data-testid="sending-domains-admin">
       <div className="flex items-center gap-2">
         <MailWarning className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-        <h1 className="text-2xl font-semibold tracking-tight">Partner sending domains</h1>
+        <h1 tabIndex={-1} data-testid="sending-domains-admin-title" className="text-2xl font-semibold tracking-tight outline-none">Partner sending domains</h1>
       </div>
 
       {rows.length === 0 ? (

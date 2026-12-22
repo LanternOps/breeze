@@ -707,7 +707,6 @@
       "pending": "Verifica delle organizzazioni…",
       "partial": "Non è stato possibile verificare alcune organizzazioni.",
       "unlinked": "Non collegati",
-      "atLeast": "{{value}}+",
       "partialMark": "I numeri con un + non le includono."
     },
     "chips": {
@@ -841,9 +840,12 @@
       "hint": "Non compaiono in questo elenco, anche se potrebbero farne parte."
     },
     "mergeNotice": {
-      "text": "Impossibile leggere l’avanzamento dell’unione di {{loser}} con {{survivor}}. L’unione continua; aggiorna l’elenco per vedere quando è terminata.",
-      "refresh": "Aggiorna elenco",
-      "dismiss": "Ignora"
+      "dismiss": "Ignora",
+      "unknown": "Impossibile leggere l’avanzamento dell’unione di {{loser}} con {{survivor}}. L’unione continua; controlla di nuovo per vedere quando è terminata.",
+      "running": "L’unione di {{loser}} con {{survivor}} è ancora in corso.",
+      "done": "{{loser}} è stata unita a {{survivor}}.",
+      "failed": "{{loser}} non è stata unita a {{survivor}}.",
+      "check": "Controlla di nuovo"
     }
   },
   "shared": {

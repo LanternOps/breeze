@@ -707,7 +707,6 @@
       "pending": "Vérification des organisations…",
       "partial": "Certaines organisations n'ont pas pu être vérifiées.",
       "unlinked": "Non liés",
-      "atLeast": "{{value}}+",
       "partialMark": "Les nombres suivis d’un + ne les comptent pas."
     },
     "chips": {
@@ -841,9 +840,12 @@
       "hint": "Elles ne figurent pas dans cette liste, alors qu’elles pourraient en faire partie."
     },
     "mergeNotice": {
-      "text": "Impossible de lire la progression de la fusion de {{loser}} avec {{survivor}}. La fusion se poursuit; actualisez la liste pour voir quand elle est terminée.",
-      "refresh": "Actualiser la liste",
-      "dismiss": "Fermer"
+      "dismiss": "Fermer",
+      "unknown": "Impossible de lire la progression de la fusion de {{loser}} avec {{survivor}}. La fusion se poursuit; vérifiez de nouveau pour voir quand elle est terminée.",
+      "running": "La fusion de {{loser}} avec {{survivor}} est toujours en cours.",
+      "done": "{{loser}} a été fusionnée avec {{survivor}}.",
+      "failed": "{{loser}} n’a pas été fusionnée avec {{survivor}}.",
+      "check": "Vérifier de nouveau"
     }
   },
   "shared": {

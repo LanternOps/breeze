@@ -142,6 +142,33 @@ describe('SendingDomainsAdmin', () => {
     expect(toasted()).toBe('Force released mail.acme.test');
   });
 
+  it('an action that ends does not close the confirmation of another domain', async () => {
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) => options?.method === 'POST'
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(jsonResponse({ data: [row({ status: 'suspended' }), row({ id: OTHER, domain: 'mail.beta.test' })] })));
+    render(<SendingDomainsAdmin />);
+    fireEvent.click(await screen.findByTestId(`sending-domains-admin-unsuspend-${DOMAIN_ID}`));
+    fireEvent.click(screen.getByTestId(`sending-domains-admin-suspend-${OTHER}`));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('mail.beta.test');
+    answer(jsonResponse({ success: true, status: 'pending', statusReason: null }));
+    await waitFor(() => expect(statusText()).toBe('pending'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('mail.beta.test');
+  });
+
+  it('keeps the focus on the page: Unsuspend after Suspend, the heading after Force release', async () => {
+    render(<SendingDomainsAdmin />);
+    fireEvent.click(await screen.findByTestId(`sending-domains-admin-suspend-${DOMAIN_ID}`));
+    fetchWithAuth.mockResolvedValue(jsonResponse({ success: true, status: 'suspended', statusReason: 'platform_suspended' }));
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(screen.getByTestId(`sending-domains-admin-unsuspend-${DOMAIN_ID}`)).toHaveFocus());
+
+    fireEvent.click(screen.getByTestId(`sending-domains-admin-force-release-${DOMAIN_ID}`));
+    fireEvent.click(await screen.findByTestId('sending-domains-admin-confirm'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('shows the auto-suspension reason so the operator can tell it from a manual one', async () => {
     fetchWithAuth.mockResolvedValue(jsonResponse({ data: [row({ status: 'suspended', statusReason: 'abuse_auto' })] }));
     render(<SendingDomainsAdmin />);

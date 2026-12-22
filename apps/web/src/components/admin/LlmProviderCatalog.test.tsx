@@ -206,6 +206,26 @@ describe('LlmProviderCatalog', () => {
       expect(posted()).toBeUndefined();
     });
 
+    it('refuses an empty price also when the models arrived after the form was opened', async () => {
+      let answer: ((response: Response) => void) | null = null;
+      let first = true;
+      mockApi([draftEntry]);
+      const route = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (url !== '/admin/ai-models') return route(url, options);
+        if (first) { first = false; return Promise.resolve(jsonRes({}, 503)); }
+        return new Promise<Response>((resolve) => { answer = resolve; });
+      });
+      render(<LlmProviderCatalog />);
+      fireEvent.click(await screen.findByTestId('llm-catalog-models-error-retry'));
+      fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-add-revision'));
+      type('llm-catalog-revision-baseurl', 'https://gateway.example/api');
+      answer!(jsonRes({ models: [{ modelId: 'vendor-new-model', lifecycle: 'available' }] }));
+      fireEvent.click(await screen.findByTestId(`${MODEL}-included`));
+      fireEvent.click(screen.getByTestId('llm-catalog-revision-submit'));
+      await waitFor(() => expect(screen.getByTestId(`${MODEL}-input`)).toHaveAttribute('aria-invalid', 'true'));
+    });
+
     it('a 0 that was typed is saved as 0', async () => {
       await openForm();
       type(`${MODEL}-input`, '300');

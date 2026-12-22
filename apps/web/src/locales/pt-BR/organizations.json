@@ -707,7 +707,6 @@
       "pending": "Verificando organizações…",
       "partial": "Não foi possível verificar algumas organizações.",
       "unlinked": "Sem vínculo",
-      "atLeast": "{{value}}+",
       "partialMark": "Os números com + não as incluem."
     },
     "chips": {
@@ -841,9 +840,12 @@
       "hint": "Elas não aparecem nesta lista, embora possam fazer parte dela."
     },
     "mergeNotice": {
-      "text": "Não foi possível ler o andamento da mesclagem de {{loser}} com {{survivor}}. A mesclagem continua; atualize a lista para ver quando ela terminar.",
-      "refresh": "Atualizar lista",
-      "dismiss": "Dispensar"
+      "dismiss": "Dispensar",
+      "unknown": "Não foi possível ler o andamento da mesclagem de {{loser}} com {{survivor}}. A mesclagem continua; verifique novamente para ver quando ela terminar.",
+      "running": "{{loser}} ainda está sendo mesclada com {{survivor}}.",
+      "done": "{{loser}} foi mesclada com {{survivor}}.",
+      "failed": "{{loser}} não foi mesclada com {{survivor}}.",
+      "check": "Verificar novamente"
     }
   },
   "shared": {

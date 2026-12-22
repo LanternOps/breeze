@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
 import OrganizationForm from '@/components/settings/OrganizationForm';
-import MergeOrgModal from '@/components/settings/MergeOrgModal';
+import MergeOrgModal, { type UnknownMerge } from '@/components/settings/MergeOrgModal';
+import { MergeNotice } from './MergeNotice';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
 import BulkOrgImport from '@/components/organizations/BulkOrgImport';
 import { Dialog } from '@/components/shared/Dialog';
@@ -142,7 +143,7 @@ export default function OrganizationsBoardPage() {
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
   /** A merge that goes on after its dialog closed without knowing the result. */
-  const [mergeNotice, setMergeNotice] = useState<{ loser: Organization; survivor?: Organization } | null>(null);
+  const [mergeNotice, setMergeNotice] = useState<UnknownMerge | null>(null);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<BoardSort>('manual');
@@ -338,7 +339,7 @@ export default function OrganizationsBoardPage() {
 
   /** A figure of the check: "12+" while some organizations are left out of it. */
   const checkedFigure = useCallback(
-    (value: number) => (figuresPartial ? t('orgBoard.band.atLeast', { value: formatNumber(value) }) : formatNumber(value)),
+    (value: number) => (figuresPartial ? `${formatNumber(value)}+` : formatNumber(value)),
     [figuresPartial, t],
   );
 
@@ -434,9 +435,6 @@ export default function OrganizationsBoardPage() {
   };
   /** NOT a refetch: the loser ends up a terminal `status='merging'` shell that a refetch would still return. */
   const handleMergeComplete = (loserId: string) => setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
-  /** The merge goes on on the server; reading the list again shows when it is done. */
-  const handleMergeProgressUnknown = (loser: Organization, survivor?: Organization) => setMergeNotice({ loser, survivor });
-  const mergeUnderWay = mergeNotice !== null && organizations.some((o) => o.id === mergeNotice.loser.id) ? mergeNotice : null;
   const handleMergeDoneClose = () => {
     setTargetOrg(null);
     handleCloseModal();
@@ -725,23 +723,13 @@ export default function OrganizationsBoardPage() {
 
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
 
-      {mergeUnderWay && (
-        <div role="status" data-testid="org-board-merge-notice" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <span>
-            {t('orgBoard.mergeNotice.text', { loser: mergeUnderWay.loser.name, survivor: mergeUnderWay.survivor?.name ?? '—' })}
-          </span>
-          <button
-            type="button"
-            data-testid="org-board-merge-notice-refresh"
-            onClick={() => void Promise.allSettled([refetchSilently(), useOrgStore.getState().fetchOrganizations()])}
-            className="font-medium text-primary hover:underline"
-          >
-            {t('orgBoard.mergeNotice.refresh')}
-          </button>
-          <button type="button" data-testid="org-board-merge-notice-dismiss" onClick={() => setMergeNotice(null)} className="font-medium text-primary hover:underline">
-            {t('orgBoard.mergeNotice.dismiss')}
-          </button>
-        </div>
+      {mergeNotice && (
+        <MergeNotice
+          key={mergeNotice.jobId}
+          merge={mergeNotice}
+          onChecked={() => void Promise.allSettled([refetchSilently(), useOrgStore.getState().fetchOrganizations()])}
+          onDismiss={() => setMergeNotice(null)}
+        />
       )}
 
       {isSystem && partnerIds.length > 1 && (
@@ -847,7 +835,7 @@ export default function OrganizationsBoardPage() {
         <ArchiveOrgModal org={targetOrg} onClose={handleCloseModal} onArchived={handleArchiveComplete} onDoneClose={handleArchiveDoneClose} />
       )}
       {modalMode === 'merge' && targetOrg && (
-        <MergeOrgModal loserOrg={targetOrg} orgs={organizations} onClose={handleCloseModal} onMerged={handleMergeComplete} onDoneClose={handleMergeDoneClose} onProgressUnknown={handleMergeProgressUnknown} />
+        <MergeOrgModal loserOrg={targetOrg} orgs={organizations} onClose={handleCloseModal} onMerged={handleMergeComplete} onDoneClose={handleMergeDoneClose} onProgressUnknown={setMergeNotice} />
       )}
     </div>
   );

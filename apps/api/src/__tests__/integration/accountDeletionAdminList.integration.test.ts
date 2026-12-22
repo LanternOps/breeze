@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import './setup';
 import { getTestDb } from './setup';
-import { assignUserToPartner, createPartner, createRole } from './db-utils';
+import { assignUserToOrganization, assignUserToPartner, createOrganization, createPartner, createRole } from './db-utils';
 import { accountDeletionRequests, users } from '../../db/schema';
 
 const caller = vi.hoisted(() => ({ auth: null as unknown }));
@@ -73,6 +73,33 @@ describe('GET /admin/account-deletion-requests', () => {
   it('an administrator with nobody in reach gets an empty list', async () => {
     caller.auth = { scope: 'organization', partnerId: null, accessibleOrgIds: [], user: { id: 'admin' } };
     expect(await list('limit=2')).toEqual({ ids: [], total: 0 });
+  });
+
+  it('reaches the members of accessible organizations once each, and of no other organization', async () => {
+    const tdb = getTestDb();
+    const { partnerId, requestIds } = mine;
+    const [org, otherOrg] = [await createOrganization({ partnerId }), await createOrganization({ partnerId })];
+    const orgRole = await createRole({ scope: 'organization', orgId: org!.id });
+    const member = async (orgId: string, email: string) => {
+      const [user] = await tdb.insert(users).values({ partnerId, orgId, email, name: email, status: 'active' }).returning({ id: users.id });
+      await assignUserToOrganization(user!.id, orgId, orgRole!.id);
+      const [request] = await tdb
+        .insert(accountDeletionRequests)
+        .values({ userId: user!.id, orgId, requestedAt: new Date(), processBy: new Date(Date.now() + 30 * DAY) })
+        .returning({ id: accountDeletionRequests.id });
+      return { userId: user!.id, requestId: request!.id };
+    };
+    const inOrg = await member(org!.id, 'in-org@example.test');
+    await member(otherOrg!.id, 'other-org@example.test');
+
+    caller.auth = { scope: 'organization', partnerId: null, accessibleOrgIds: [org!.id], user: { id: 'admin' } };
+    expect(await list('limit=10')).toEqual({ ids: [inOrg.requestId], total: 1 });
+
+    // Reachable through the partner and through the organization: listed once.
+    const partnerRole = await createRole({ scope: 'partner', partnerId });
+    await assignUserToPartner(inOrg.userId, partnerId, partnerRole!.id);
+    caller.auth = { scope: 'partner', partnerId, accessibleOrgIds: [org!.id], user: { id: 'admin' } };
+    expect(await list('limit=10')).toEqual({ ids: [inOrg.requestId, ...requestIds], total: 4 });
   });
 
   it('system scope pages over every request', async () => {

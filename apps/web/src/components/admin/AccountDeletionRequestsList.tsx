@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, RefreshCw, ShieldAlert, UserX } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
@@ -48,21 +48,28 @@ export default function AccountDeletionRequestsList() {
     completed: t('admin.accountDeletionRequestsList.status.completed'),
   };
 
+  const latestRead = useRef(0);
+
   const load = useCallback(async () => {
+    const read = ++latestRead.current;
+    const isLatest = () => read === latestRead.current;
     setState({ kind: 'loading' });
     try {
       const url = `/admin/account-deletion-requests?status=${statusFilter}&limit=${PAGE_SIZE}&offset=${offset}`;
       const res = await fetchWithAuth(url);
+      if (!isLatest()) return;
       if (res.status === 403) {
         setState({ kind: 'unauthorized' });
         return;
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!isLatest()) return;
         setState({ kind: 'error', message: body.error ?? stableT('admin.accountDeletionRequestsList.errors.requestFailed', { status: res.status }) });
         return;
       }
       const body = (await res.json()) as { requests: AdminDeletionRequest[]; total?: number };
+      if (!isLatest()) return;
       const requests = body.requests ?? [];
       const total = body.total ?? offset + requests.length;
       if (requests.length === 0 && total > 0 && offset > 0) {
@@ -72,6 +79,7 @@ export default function AccountDeletionRequestsList() {
       }
       setState({ kind: 'ready', requests, total, offset });
     } catch (err) {
+      if (!isLatest()) return;
       setState({ kind: 'error', message: err instanceof Error ? err.message : stableT('admin.accountDeletionRequestsList.errors.network') });
     }
   }, [statusFilter, offset, stableT]);

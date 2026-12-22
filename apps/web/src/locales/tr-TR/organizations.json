@@ -707,7 +707,6 @@
       "pending": "Kuruluşlar denetleniyor…",
       "partial": "Bazı kuruluşlar denetlenemedi.",
       "unlinked": "Bağlı olmayan",
-      "atLeast": "{{value}}+",
       "partialMark": "+ işaretli sayılara bunlar dahil değildir."
     },
     "chips": {
@@ -841,9 +840,12 @@
       "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar."
     },
     "mergeNotice": {
-      "text": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin ilerlemesi okunamadı. Birleştirme sürüyor; ne zaman bittiğini görmek için listeyi yenileyin.",
-      "refresh": "Listeyi yenile",
-      "dismiss": "Kapat"
+      "dismiss": "Kapat",
+      "unknown": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin ilerlemesi okunamadı. Birleştirme sürüyor; ne zaman bittiğini görmek için yeniden denetleyin.",
+      "running": "{{loser}} hâlâ {{survivor}} ile birleştiriliyor.",
+      "done": "{{loser}}, {{survivor}} ile birleştirildi.",
+      "failed": "{{loser}}, {{survivor}} ile birleştirilmedi.",
+      "check": "Yeniden denetle"
     }
   },
   "shared": {

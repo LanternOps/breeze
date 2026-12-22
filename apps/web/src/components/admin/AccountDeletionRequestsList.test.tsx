@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -34,7 +34,7 @@ function serve(held: { count: number }) {
 const next = () => screen.getByRole('button', { name: 'Next' });
 
 describe('AccountDeletionRequestsList pages', () => {
-  beforeEach(() => fetchWithAuth.mockReset());
+  beforeEach(() => { fetchWithAuth.mockReset(); });
 
   it('says how many requests there are and reaches the last one', async () => {
     serve({ count: 60 });
@@ -65,5 +65,29 @@ describe('AccountDeletionRequestsList pages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('Member 50')).toBeInTheDocument();
     await waitFor(() => expect(fetchWithAuth.mock.lastCall![0]).toContain('offset=0'));
+  });
+
+  it('a late answer for the filter before changes neither the rows nor the page', async () => {
+    let late: ((response: unknown) => void) | null = null;
+    serve({ count: 120 });
+    const route = fetchWithAuth.getMockImplementation()!;
+    render(<AccountDeletionRequestsList />);
+    await screen.findByText('Member 50');
+    fireEvent.click(next());
+    await screen.findByText('Member 100');
+    fetchWithAuth.mockImplementation((url: string) => url.includes('status=pending')
+      ? new Promise((resolve) => { late = resolve; })
+      : route(url));
+    fireEvent.click(next());
+    await waitFor(() => expect(late).not.toBeNull());
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'completed' } });
+    expect(await screen.findByText('Showing 1–50 of 120')).toBeInTheDocument();
+
+    await act(async () => {
+      late!({ ok: true, status: 200, json: async () => ({ requests: [], total: 51, limit: 50, offset: 100 }) });
+    });
+    await act(async () => {});
+    expect(screen.getByText('Showing 1–50 of 120')).toBeInTheDocument();
+    expect(fetchWithAuth.mock.lastCall![0]).toContain('status=completed&limit=50&offset=0');
   });
 });

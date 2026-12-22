@@ -707,7 +707,6 @@
       "pending": "Checking organizations…",
       "partial": "Some organizations could not be checked.",
       "unlinked": "Unlinked",
-      "atLeast": "{{value}}+",
       "partialMark": "Numbers with a + leave them out."
     },
     "chips": {
@@ -847,9 +846,12 @@
       "hint": "They are not in this list, although they may belong in it."
     },
     "mergeNotice": {
-      "text": "The progress of merging {{loser}} into {{survivor}} could not be read. The merge goes on; refresh the list to see when it is done.",
-      "refresh": "Refresh list",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "unknown": "The progress of merging {{loser}} into {{survivor}} could not be read. The merge goes on; check again to see when it is done.",
+      "running": "{{loser}} is still being merged into {{survivor}}.",
+      "done": "{{loser}} was merged into {{survivor}}.",
+      "failed": "{{loser}} was not merged into {{survivor}}.",
+      "check": "Check again"
     }
   },
   "shared": {

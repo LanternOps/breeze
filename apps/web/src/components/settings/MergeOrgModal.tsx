@@ -59,6 +59,13 @@ interface MergeRunStatus {
   failedReason?: string;
 }
 
+/** A merge that was started and whose outcome this window does not know. */
+export interface UnknownMerge {
+  loser: Organization;
+  survivor: Organization | undefined;
+  jobId: string;
+}
+
 export interface MergeOrgModalProps {
   loserOrg: Organization;
   orgs: Organization[];
@@ -86,7 +93,7 @@ export interface MergeOrgModalProps {
    * not be read, and the merge goes on on the server. Fired before `onClose`,
    * so the page can say so after the dialog is gone.
    */
-  onProgressUnknown?: (loser: Organization, survivor: Organization | undefined) => void;
+  onProgressUnknown?: (merge: UnknownMerge) => void;
 }
 
 type Phase = 'pick' | 'progress' | 'done' | 'failed';
@@ -363,7 +370,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
   const canSubmit = Boolean(survivorId) && Boolean(preview) && preview?.verdict === 'ok' && nameMatches && !submitting;
 
   const closeWithUnknownProgress = () => {
-    onProgressUnknown?.(loserOrg, orgs.find((org) => org.id === survivorId));
+    if (jobId) onProgressUnknown?.({ loser: loserOrg, survivor: orgs.find((org) => org.id === survivorId), jobId });
     onClose();
   };
 

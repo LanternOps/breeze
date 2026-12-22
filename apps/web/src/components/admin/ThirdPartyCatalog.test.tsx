@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ThirdPartyCatalog from './ThirdPartyCatalog';
@@ -116,6 +116,39 @@ describe('ThirdPartyCatalog', () => {
     fireEvent.click(screen.getByTestId('catalog-refresh'));
     expect(await screen.findByTestId('catalog-load-error')).toBeInTheDocument();
     expect(screen.getByTestId('catalog-row-1')).toBeInTheDocument();
+  });
+
+  it('Refresh clears the message of an action that failed', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-row-1');
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
+    fireEvent.click(screen.getByTestId('catalog-row-1-delete'));
+    await screen.findByText('Failed to delete entry');
+    fireEvent.click(screen.getByTestId('catalog-refresh'));
+    await waitFor(() => expect(screen.queryByText('Failed to delete entry')).toBeNull());
+    confirmSpy.mockRestore();
+  });
+
+  it('a read that takes longer than the poll of a running test still lands', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('121.0');
+    try {
+      render(<ThirdPartyCatalog />);
+      await screen.findByTestId('catalog-row-1');
+      fetchMock.mockImplementation((_url, init) => (init as RequestInit | undefined)?.method === 'POST'
+        ? Promise.resolve(makeJsonResponse({ testId: 'rt' }))
+        : new Promise((resolve) => { setTimeout(() => resolve(makeJsonResponse({ items: sampleItems, total: 3 })), 7000); }));
+      fireEvent.click(screen.getByTestId('catalog-row-1-retest'));
+      await screen.findByTestId('catalog-notice');
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.queryByTestId('catalog-row-1')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(7500); });
+      expect(screen.getByTestId('catalog-row-1')).toBeInTheDocument();
+    } finally {
+      promptSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('an answer without a list is a failed read', async () => {

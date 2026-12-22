@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { UnknownMerge } from '@/components/settings/MergeOrgModal';
+import { fetchWithAuth } from '@/stores/auth';
+
+type RunState = 'unknown' | 'running' | 'done' | 'failed';
+
+interface MergeNoticeProps {
+  merge: UnknownMerge;
+  /** After each check, whatever it found: the list may have changed. */
+  onChecked(): void;
+  onDismiss(): void;
+}
+
+/**
+ * A merge that goes on after its dialog was closed without a result. What it
+ * says comes from the merge run, not from the list: the organization leaves
+ * the list when the merge starts, long before it is done.
+ */
+export function MergeNotice({ merge, onChecked, onDismiss }: MergeNoticeProps) {
+  const { t } = useTranslation('organizations');
+  const [state, setState] = useState<RunState>('unknown');
+  const [reason, setReason] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const names = { loser: merge.loser.name, survivor: merge.survivor?.name ?? '—' };
+
+  const check = async () => {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const response = await fetchWithAuth(`/orgs/organizations/merge-runs/${merge.jobId}`);
+      const run = response.ok ? ((await response.json()) as { state?: string; failedReason?: string } | null) : null;
+      if (run?.state === 'completed') setState('done');
+      else if (run?.state === 'failed') {
+        setReason(run.failedReason);
+        setState('failed');
+      } else setState(run?.state === 'waiting' || run?.state === 'active' ? 'running' : 'unknown');
+    } catch (err) {
+      console.warn('[MergeNotice] the progress of the merge could not be read', err);
+      setState('unknown');
+    } finally {
+      setChecking(false);
+      onChecked();
+    }
+  };
+
+  const text = {
+    unknown: t('orgBoard.mergeNotice.unknown', names),
+    running: t('orgBoard.mergeNotice.running', names),
+    done: t('orgBoard.mergeNotice.done', names),
+    failed: t('orgBoard.mergeNotice.failed', names),
+  }[state];
+
+  return (
+    <div role="status" data-testid="org-board-merge-notice" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+      <span>
+        {text} {state === 'failed' && reason}
+      </span>
+      {(state === 'unknown' || state === 'running') && (
+        <button
+          type="button"
+          data-testid="org-board-merge-notice-refresh"
+          aria-disabled={checking || undefined}
+          onClick={() => void check()}
+          className="font-medium text-primary hover:underline aria-disabled:opacity-50"
+        >
+          {t('orgBoard.mergeNotice.check')}
+        </button>
+      )}
+      <button type="button" data-testid="org-board-merge-notice-dismiss" onClick={onDismiss} className="font-medium text-primary hover:underline">
+        {t('orgBoard.mergeNotice.dismiss')}
+      </button>
+    </div>
+  );
+}

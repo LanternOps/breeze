@@ -707,7 +707,6 @@
       "pending": "Organisationen werden geprüft…",
       "partial": "Einige Organisationen konnten nicht geprüft werden.",
       "unlinked": "Nicht verknüpft",
-      "atLeast": "{{value}}+",
       "partialMark": "Zahlen mit einem + enthalten sie nicht."
     },
     "chips": {
@@ -841,9 +840,12 @@
       "hint": "Sie fehlen in dieser Liste, obwohl sie dazugehören könnten."
     },
     "mergeNotice": {
-      "text": "Der Fortschritt der Zusammenführung von {{loser}} mit {{survivor}} konnte nicht gelesen werden. Die Zusammenführung läuft weiter. Aktualisieren Sie die Liste, um zu sehen, wann sie fertig ist.",
-      "refresh": "Liste aktualisieren",
-      "dismiss": "Ausblenden"
+      "dismiss": "Ausblenden",
+      "unknown": "Der Fortschritt der Zusammenführung von {{loser}} mit {{survivor}} konnte nicht gelesen werden. Die Zusammenführung läuft weiter. Prüfen Sie erneut, um zu sehen, wann sie fertig ist.",
+      "running": "{{loser}} wird noch mit {{survivor}} zusammengeführt.",
+      "done": "{{loser}} wurde mit {{survivor}} zusammengeführt.",
+      "failed": "{{loser}} wurde nicht mit {{survivor}} zusammengeführt.",
+      "check": "Erneut prüfen"
     }
   },
   "shared": {

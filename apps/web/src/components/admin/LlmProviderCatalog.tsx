@@ -275,7 +275,11 @@ export default function LlmProviderCatalog() {
   };
 
   const updateModelMapRow = (modelId: string, patch: Partial<ModelMapDraftRow>) => {
-    setModelMapDraft((prev) => ({ ...prev, [modelId]: { ...prev[modelId], ...patch } }));
+    // The models can arrive after the form was opened, so the draft may not hold this one yet.
+    setModelMapDraft((prev) => ({
+      ...prev,
+      [modelId]: { ...(prev[modelId] ?? emptyModelMapDraft([modelId])[modelId]!), ...patch },
+    }));
   };
 
   const handleCreateRevision = async (entry: CatalogEntry) => {

@@ -57,7 +57,7 @@ export function RollupBand({ cells, status, onRetry, connectors }: RollupBandPro
                 {t(/* i18n-dynamic */ `orgBoard.band.${cell.key}`)}
               </span>
               <span className="mt-1 block text-2xl font-semibold tabular-nums" data-testid={`org-board-band-${cell.key}-count`}>
-                {cell.count === null ? '—' : cell.atLeast ? t('orgBoard.band.atLeast', { value: formatNumber(cell.count) }) : formatNumber(cell.count)}
+                {cell.count === null ? '—' : cell.atLeast ? `${formatNumber(cell.count)}+` : formatNumber(cell.count)}
               </span>
               {cell.sub && (
                 <span className={`mt-0.5 block text-xs ${cell.subTone === 'destructive' ? 'text-destructive' : 'text-muted-foreground'}`}>

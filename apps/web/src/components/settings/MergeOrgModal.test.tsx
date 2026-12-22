@@ -705,7 +705,7 @@ describe('MergeOrgModal: progress that cannot be read', () => {
     expect(run.polls()).toBe(MERGE_POLL_MAX_FAILURES);
 
     fireEvent.click(screen.getByTestId('org-merge-progress-close'));
-    expect(run.onProgressUnknown).toHaveBeenCalledWith(LOSER, SURVIVOR);
+    expect(run.onProgressUnknown).toHaveBeenCalledWith({ loser: LOSER, survivor: SURVIVOR, jobId: 'job-1' });
     expect(run.onClose).toHaveBeenCalledTimes(1);
     expect(run.onMerged).not.toHaveBeenCalled();
   });

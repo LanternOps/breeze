@@ -60,6 +60,7 @@ export default function ThirdPartyCatalog() {
   const [readQuery, setReadQuery] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const latestRead = useRef(0);
+  const reading = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
@@ -82,6 +83,7 @@ export default function ThirdPartyCatalog() {
     const read = ++latestRead.current;
     const isLatest = () => read === latestRead.current;
     try {
+      reading.current = true;
       setLoading(true);
       setLoadError(null);
       const response = await fetchWithAuth(`/third-party-catalog?${query}`);
@@ -115,7 +117,10 @@ export default function ThirdPartyCatalog() {
     } catch (err) {
       if (isLatest()) setLoadError(loadErrorFromThrown(err));
     } finally {
-      if (isLatest()) setLoading(false);
+      if (isLatest()) {
+        reading.current = false;
+        setLoading(false);
+      }
     }
   }, [query]);
 
@@ -128,7 +133,8 @@ export default function ThirdPartyCatalog() {
   useEffect(() => {
     if (pendingTests.length === 0) return;
     const interval = setInterval(() => {
-      fetchCatalog();
+      // A new read would drop the answer of the one under way.
+      if (!reading.current) void fetchCatalog();
     }, 5000);
     return () => clearInterval(interval);
   }, [pendingTests.length, fetchCatalog]);
@@ -276,7 +282,10 @@ export default function ThirdPartyCatalog() {
         <div className="flex gap-2">
           <button
             data-testid="catalog-refresh"
-            onClick={fetchCatalog}
+            onClick={() => {
+              setError(undefined);
+              void fetchCatalog();
+            }}
             className="px-3 py-2 text-sm border rounded hover:bg-muted/50 flex items-center gap-1"
           >
             <RefreshCw className="w-4 h-4" /> {t('admin.thirdPartyCatalog.refresh')}
@@ -492,6 +501,7 @@ export default function ThirdPartyCatalog() {
           onClose={() => setEditor({ kind: 'closed' })}
           onSaved={() => {
             setEditor({ kind: 'closed' });
+            setError(undefined);
             fetchCatalog();
           }}
         />
