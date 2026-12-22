@@ -1335,7 +1335,8 @@
         "today": "Hoje",
         "last7Days": "Últimos 7 dias",
         "last30Days": "Últimos 30 dias",
-        "custom": "Personalizado"
+        "custom": "Personalizado",
+        "any": "Qualquer data"
       },
       "actions": {
         "login": "login",
@@ -1372,13 +1373,13 @@
         "details": "Detalhes:",
         "ip": "IP:",
         "userAgent": "Agente do usuário:",
-        "session": "Sessão:"
+        "session": "Sessão:",
+        "result": "Resultado:"
       }
     },
     "auditLogViewer": {
       "title": "Trilha de auditoria",
       "description": "Acompanhe ações de usuários, operações sensíveis e alterações do sistema.",
-      "retry": "Tentar novamente",
       "filters": "Filtros",
       "clear": "Limpar",
       "exportLogs": "Exportar logs",
@@ -1386,8 +1387,7 @@
       "viewDetails": "Ver detalhes",
       "errors": {
         "export": "Falha ao exportar os logs de auditoria",
-        "fetch": "Falha ao buscar logs de auditoria",
-        "load": "Falha ao carregar logs de auditoria"
+        "fetch": "Falha ao buscar logs de auditoria"
       },
       "columns": {
         "timestamp": "Data/hora",
@@ -1395,7 +1395,8 @@
         "action": "Ação",
         "resource": "Recurso",
         "details": "Detalhes",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Resultado"
       },
       "expanded": {
         "fullDetails": "Detalhes completos",
@@ -1412,6 +1413,19 @@
         "previous": "Anterior",
         "page": "Página {{page}}",
         "next": "Próximo"
+      },
+      "results": {
+        "success": "Bem-sucedida",
+        "failure": "Falhou",
+        "denied": "Negada"
+      },
+      "object": "logs de auditoria",
+      "exportCut": "{{total}} linhas correspondem. A exportação grava apenas as {{limit}} mais recentes e informa isso no arquivo. Filtre por um período menor para obter o restante.",
+      "exportLimit": "Uma exportação grava no máximo as {{limit}} linhas mais recentes. Se houver mais, o arquivo informa isso.",
+      "timeout": {
+        "addDates": "Com um intervalo de datas, a busca é mais rápida.",
+        "lastSevenDays": "Mostrar os últimos 7 dias",
+        "shortenDates": "Escolha um intervalo de datas menor para que a busca seja mais rápida."
       }
     },
     "userActivityReport": {

@@ -92,7 +92,7 @@ describe('AuditFilters (#9672)', () => {
 
   it('opens with the defaults when no filters are applied', () => {
     render(<AuditFilters initialFilters={null} />);
-    expect(screen.getByTestId('audit-date-preset-7d').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('audit-date-preset-any').getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelectorAll('input[type="date"]').length).toBe(0);
   });
 });

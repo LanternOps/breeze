@@ -1335,7 +1335,8 @@
         "today": "Bugün",
         "last7Days": "Son 7 gün",
         "last30Days": "Son 30 gün",
-        "custom": "Özel"
+        "custom": "Özel",
+        "any": "Tüm zamanlar"
       },
       "actions": {
         "login": "giriş yap",
@@ -1372,13 +1373,13 @@
         "details": "Ayrıntılar:",
         "ip": "IP:",
         "userAgent": "Kullanıcı Aracısı:",
-        "session": "Oturum:"
+        "session": "Oturum:",
+        "result": "Sonuç:"
       }
     },
     "auditLogViewer": {
       "title": "Denetim İzi",
       "description": "Kullanıcı eylemlerini, hassas işlemleri ve sistem değişikliklerini izleyin.",
-      "retry": "Tekrar deneyin",
       "filters": "Filtreler",
       "clear": "Temizle",
       "exportLogs": "Günlükleri Dışa Aktar",
@@ -1386,8 +1387,7 @@
       "viewDetails": "Ayrıntıları görüntüle",
       "errors": {
         "export": "Denetim günlükleri dışa aktarılamadı",
-        "fetch": "Denetim günlükleri getirilemedi",
-        "load": "Denetim günlükleri yüklenemedi"
+        "fetch": "Denetim günlükleri getirilemedi"
       },
       "columns": {
         "timestamp": "Zaman Damgası",
@@ -1395,7 +1395,8 @@
         "action": "Eylem",
         "resource": "Kaynak",
         "details": "Ayrıntılar",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Sonuç"
       },
       "expanded": {
         "fullDetails": "Tüm Ayrıntılar",
@@ -1412,6 +1413,19 @@
         "previous": "Önceki",
         "page": "Sayfa {{page}}",
         "next": "Sonraki"
+      },
+      "results": {
+        "success": "Başarılı",
+        "failure": "Başarısız",
+        "denied": "Reddedildi"
+      },
+      "object": "denetim günlükleri",
+      "exportCut": "{{total}} satır eşleşiyor. Dışa aktarma yalnızca en yeni {{limit}} satırı yazar ve bunu dosyada belirtir. Kalanları almak için daha kısa bir tarih aralığına göre filtreleyin.",
+      "exportLimit": "Bir dışa aktarma en fazla en yeni {{limit}} satırı yazar. Daha fazlası eşleşirse dosya bunu belirtir.",
+      "timeout": {
+        "addDates": "Bir tarih aralığı seçmek aramayı hızlandırır.",
+        "lastSevenDays": "Son 7 günü göster",
+        "shortenDates": "Aramayı hızlandırmak için daha kısa bir tarih aralığı seçin."
       }
     },
     "userActivityReport": {

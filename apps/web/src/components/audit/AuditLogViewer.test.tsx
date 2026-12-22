@@ -114,7 +114,8 @@ describe('AuditLogViewer', () => {
   it('reopens the filter panel seeded with the applied filters (#9941)', async () => {
     render(<AuditLogViewer />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const filtersToggle = () => screen.getByRole('button', { name: /filters/i });
+    // Not "Clear filters" of the no-match state.
+    const filtersToggle = () => screen.getByRole('button', { name: /^filters/i });
 
     fireEvent.click(filtersToggle());
     expect(JSON.parse(screen.getByTestId('mock-initial-filters').textContent!)).toBeNull();
