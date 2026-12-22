@@ -367,3 +367,43 @@ func TestAutoNameUnansweredThirdSpelling(t *testing.T) {
 		})
 	}
 }
+
+// A file that could not be read is not held. Its last good copy stays, under
+// the spelling it has.
+func TestAutoNameUnansweredUnreadable(t *testing.T) {
+	for _, closing := range []bool{false, true} {
+		roots := []string{"C:/DATA"}
+		a := windowsSelection(t, roots...)
+		a.rel = windowsRel
+		lookupResult(t, a, func(string) bool { return true }, false)
+		m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, "C:/Data/locked", "C:/Data/saved")
+		m.c.reconcile.pending = !closing
+		m.uploaded(t, "C:/DATA/saved")
+		m.walked(t, walkedPath, "C:/DATA/locked")
+		if err := m.c.add(SnapshotFile{SourcePath: filepath.FromSlash("C:/DATA/locked"), Size: 1}, true); err != nil {
+			t.Fatal(err)
+		}
+		_, got := m.run(t)
+		if slices.Sort(got); !slices.Equal(got, []string{"new:C:/DATA/saved", "old:C:/Data/locked"}) {
+			t.Errorf("closing=%t: files %q", closing, got)
+		}
+	}
+}
+
+// One folder without an answer does not cast doubt on another whose lookup
+// was answered: that one is a folder of its own, and its files are deleted.
+func TestAutoNameUnansweredBesideDistinct(t *testing.T) {
+	roots := []string{"U", "U/R1", "V/DATA"}
+	a := windowsSelection(t, roots...)
+	a.rel = windowsRel
+	lookupResult(t, a, func(p string) bool { return strings.HasPrefix(p, "V") }, true)
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, "U/r1/gone", "V/Data/unseen")
+	m.uploaded(t, "U/R1/f")
+	s, got := m.run(t)
+	if !slices.Equal(got, []string{"new:U/R1/f", "old:V/Data/unseen"}) || m.c.outcomes != (seedOutcomes{Carried: 1, DroppedDeleted: 1}) {
+		t.Errorf("files %q, outcomes %+v", got, m.c.outcomes)
+	}
+	if want := []string{filepath.FromSlash("V/Data")}; !slices.Equal(s.Coverage.UnknownSubtrees, want) {
+		t.Errorf("unknown folders %q", s.Coverage.UnknownSubtrees)
+	}
+}
