@@ -35,8 +35,8 @@ What the marks without a finding rest on:
 ### F1. Leaving the form throws away what was typed, without asking
 - Rule: 14. Mark: Partial.
 - Evidence: Cancel is a plain link (`components/tickets/CreateTicketPage.tsx:486`), and a search of the file for `beforeunload`, `useUnsavedGuard` and `useRegisterDirtyForm` finds nothing, so a sidebar link does the same. The guard exists: `components/settings/partnerSettings/useUnsavedGuard.ts:12`. Verified in code.
-- Cost: B. Size: S.
-- Fix: `useUnsavedGuard`. Filed: . Fixed: .
+- Cost: B. Size: M.
+- Fix: `useUnsavedGuard`, once it asks with `ConfirmDialog`: today it uses `window.confirm` and is on that rule's list of debt (`apps/web/src/lib/__tests__/baselines/no-window-confirm.txt`). Filed: . Fixed: .
 
 ### F2. Changing the organization silently clears the device, the requester and the answers of an intake form
 - Rule: 9. Mark: Partial.
@@ -52,7 +52,7 @@ What the marks without a finding rest on:
 
 ### F4. When categories, requesters or intake forms fail to load, the form just looks shorter
 - Rule: 15. Mark: Partial.
-- Evidence: categories: `components/tickets/CreateTicketPage.tsx:124-136`; intake forms: `:217-228`, which only log to the console. The alert's form already says so and offers Retry for categories (`components/alerts/CreateTicketFromAlertDialog.tsx:201-207`). Verified in code.
+- Evidence: categories, when the server answers with an error: `components/tickets/CreateTicketPage.tsx:124-136`; intake forms: `:217-228`; requesters: `lib/ticketRequesters.ts:28-31`. The last two only log to the console. The alert's form already says so and offers Retry for categories (`components/alerts/CreateTicketFromAlertDialog.tsx:201-207`). Verified in code.
 - Cost: B. Size: S.
 - Fix: a line at the field with Retry. Filed: . Fixed: .
 

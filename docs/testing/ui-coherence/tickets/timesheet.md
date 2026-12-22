@@ -7,7 +7,7 @@
 | # | Rule | Mark | Checked |
 |---|---|---|---|
 | 1 | One object, one view | Pass | code |
-| 2 | Everything named is a link | Partial | code |
+| 2 | Everything named is a link | Pass | code |
 | 3 | An object carries its actions | Pass | code |
 | 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | Partial | code |
@@ -26,6 +26,7 @@ Paths below start at `apps/web/src/` unless they name another folder.
 
 What the marks without a finding rest on:
 
+- Rule 2: the ticket number is a link (`components/time/TimesheetPage.tsx:688-693`). What a row leaves out is finding F3, under rule 10.
 - Rule 11: in the sidebar (`components/layout/Sidebar.tsx:481`) and in the palette by words such as "hours" (`lib/paletteIndex.ts:72`).
 - Rule 12: week and technician are in the hash (`components/time/TimesheetPage.tsx:155-159`).
 - Rule 14: deleting uses `ConfirmDialog` (`components/time/TimesheetPage.tsx:817-841`); editing is in the row.
@@ -45,7 +46,7 @@ What the marks without a finding rest on:
 - Fix: "Log time" in the header with `TicketQuickTimeEntry`, extended by a ticket and a date. Filed: . Fixed: .
 
 ### F3. Entries do not name the organization, or even the ticket's subject
-- Rules: 2 and 10. Mark: Partial and Fail.
+- Rule: 10. Mark: Fail.
 - Evidence: a row shows the ticket number and the description (`components/time/TimesheetPage.tsx:685-699`); the subject is loaded and not shown (`:57`), and the row has no organization at all (`:52-58`). An approver opens each ticket to see whose time it is. Verified in code.
 - Cost: B. Size: M.
 - Fix: show the subject now; add the organization to the API's entry and show it as an `EntityLink`. Filed: . Fixed: .
@@ -62,7 +63,7 @@ What the marks without a finding rest on:
 - Cost: B. Size: S.
 - Fix: Select all for the week and per day. Filed: . Fixed: .
 
-### F6. Edit is offered on an approved entry and for anyone but an approver fails only on Save
+### F6. Edit is offered on an approved entry, but for anyone except an approver it fails on Save
 - Rule: 9. Mark: Partial.
 - Evidence: `components/time/TimesheetPage.tsx:740-748` always shows Edit; the API answers that only an approver can change it (`apps/api/src/services/timeEntryService.ts:1400-1401`). Verified in code.
 - Cost: B. Size: S.

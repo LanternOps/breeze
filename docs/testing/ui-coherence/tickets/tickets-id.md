@@ -92,23 +92,23 @@ What the marks without a finding rest on:
 - Cost: B. Size: S.
 - Fix: "5 of N" with Show more. Filed: . Fixed: .
 
-### F11. The tab strip and the record header are the ticket's own
+### F11. The record header, and below 1024 px the tab strip, are the ticket's own
 - Rule: 13. Mark: Partial.
 - Evidence: tab strip at `components/tickets/TicketWorkbench.tsx:837-861` (listed in the baseline `no-handwritten-tablist.txt`); the subject is an `h2` (`components/tickets/TicketFocusHeader.tsx:121`). Verified in code.
 - Cost: C. Size: M.
-- Fix: C4a: the record header and `OverflowTabs`. Filed: . Fixed: .
+- Fix: plan wave C4a: the record header and `OverflowTabs`. Filed: . Fixed: .
 
-### F12. The Details tab and the queue tab are not in the link
+### F12. Below 1024 px the Details tab is not in the link
 - Rule: 12. Mark: Partial.
-- Evidence: `components/tickets/TicketWorkbench.tsx:129` keeps the tab in memory; the queue tab comes from local storage (`components/tickets/TicketsPage.tsx:134-143`). Verified in code.
-- Cost: B. Size: S.
-- Fix: C4a adds `tab=details`; F3 adds `queue=`. Filed: . Fixed: .
+- Evidence: `components/tickets/TicketWorkbench.tsx:129` keeps the tab in memory. On a wider screen both parts are visible. The queue tab is finding F3 of [tickets.md](tickets.md). Verified in code.
+- Cost: C. Size: S.
+- Fix: plan wave C4a adds `tab=details`. Filed: . Fixed: .
 
-### F13. A ticket you may not open and a ticket that does not exist show the same message
+### F13. A refusal (403) is shown as "Ticket not found"
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/TicketWorkbench.tsx:216-221`. Verified in code.
 - Cost: C. Size: S.
-- Fix: C4a: access denied apart from not found. Filed: . Fixed: .
+- Fix: plan wave C4a: `AccessDenied` for a 403; the text for a 404 stays as it is. Filed: . Fixed: .
 
 ### F14. A link by ticket number that fails for a moment says the ticket "is not in this view"
 - Rule: 15. Mark: Partial.

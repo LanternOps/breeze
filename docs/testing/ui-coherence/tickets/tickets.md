@@ -48,19 +48,19 @@ What the marks without a finding rest on:
 - Rule: 12. Mark: Partial.
 - Evidence: plain state at `components/tickets/TicketsPage.tsx:134`, `:181`, `:187-189`. Type, sort, site and the five toggles are kept in the hash (`components/tickets/ticketsPageHash.ts:47`). Archived and Review queue are tabs too, so no link can open them. Verified in code.
 - Cost: B. Size: M.
-- Fix: F3 moves filters, search and tab into the hash. Filed: . Fixed: .
+- Fix: plan wave F3 moves the filters and the search into the hash; whether the tab goes with them is an open owner decision in that plan (OD-P4). Filed: . Fixed: .
 
 ### F4. The filter controls are the page's own, not the shared filter bar
 - Rule: 6. Mark: Partial.
 - Evidence: `components/tickets/TicketQueueFilters.tsx:67-181`. Verified in code.
 - Cost: B. Size: M.
-- Fix: F3 replaces them with the shared bar and deletes the file. Filed: . Fixed: .
+- Fix: plan wave F3 replaces them with the shared bar and deletes the file. Filed: . Fixed: .
 
 ### F5. A technician cannot filter by status, requester or device, although rows show them
 - Rule: 6. Mark: Partial.
 - Evidence: the controls are search, priority, category, type, assignee and five toggles (`components/tickets/TicketQueueFilters.tsx:72-179`); requester and device are on the row (`components/tickets/TicketQueueList.tsx:128-129`). "Pending" and "On hold" can only be found by reading the list. The API already takes `status` and `deviceId` (`packages/shared/src/validators/tickets.ts:300`, `:303`), not a requester. Verified in code.
 - Cost: B. Size: M.
-- Fix: add status and device to the F3 catalog, or right after it; a requester filter needs the API. Filed: . Fixed: .
+- Fix: add status and device to the filter catalog of plan wave F3, or right after it; a requester filter needs the API. Filed: . Fixed: .
 
 ### F6. "Select all" takes only the loaded rows, at most 100, and does not say so
 - Rule: 5. Mark: Partial.
@@ -74,9 +74,9 @@ What the marks without a finding rest on:
 - Cost: B. Size: L.
 - Fix: extend the bulk action in the API, then the bar. Filed: . Fixed: .
 
-### F8. A row shows no actions: reply, note, resolve and assign to me exist only as keys
+### F8. A row shows no actions: from the list, reply, note and resolve exist only as keys
 - Rule: 3. Mark: Partial.
-- Evidence: the row is drawn without a menu (`components/tickets/TicketQueueList.tsx:226-321`); the actions are keyboard handlers (`components/tickets/TicketsPage.tsx:893-896`). A "Shortcuts" button opens the list of keys (`:1079-1089`). Verified in code.
+- Evidence: the row is drawn without a menu (`components/tickets/TicketQueueList.tsx:226-321`); the actions are keyboard handlers (`components/tickets/TicketsPage.tsx:893-896`). Assigning by mouse means ticking the row and using the bulk bar (`components/tickets/TicketBulkBar.tsx:49-61`). A "Shortcuts" button opens the list of keys (`components/tickets/TicketsPage.tsx:1079-1089`). Verified in code.
 - Cost: B. Size: M.
 - Fix: `ActionMenu` on the row, with the same four actions and Move, Merge and Delete from the open ticket. Filed: . Fixed: .
 
@@ -116,10 +116,10 @@ What the marks without a finding rest on:
 - Cost: C. Size: S.
 - Fix: a title: "Choose an assignee or a status". Filed: . Fixed: .
 
-### F15. A search that finds nothing offers no way to clear it
+### F15. The empty result of a search has no Clear button, and Clear filters keeps the search
 - Rule: 15. Mark: Partial.
-- Evidence: `filtersActive` leaves the search out (`components/tickets/TicketsPage.tsx:231`), so the empty list has no Clear button (`:1104`), and Clear filters keeps the search (`:252-259`). Verified in code.
-- Cost: B. Size: S.
+- Evidence: `filtersActive` leaves the search out (`components/tickets/TicketsPage.tsx:231`), so the empty list has no Clear button (`:1104`), and Clear filters keeps the search (`:252-259`). The search field itself can be emptied (`components/tickets/TicketQueueFilters.tsx:72-79`). Verified in code.
+- Cost: C. Size: S.
 - Fix: `NoMatchState`, and include the search in both places. Filed: . Fixed: .
 
 ### F16. With every ticket closed the queue says "No tickets yet"; Archived says it is empty when a filter hides its rows
@@ -132,7 +132,7 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/TicketsPage.tsx:355-364`, `:1031-1037`, `:1059-1065`; `components/tickets/InboundReviewQueue.tsx:180-217`. Verified in code.
 - Cost: C. Size: S.
-- Fix: the S1 state parts with the error mapper. Filed: . Fixed: .
+- Fix: the state parts of plan wave S1 with the error mapper. Filed: . Fixed: .
 
 ### F18. When organizations fail to load, an inbound email cannot become a ticket and nothing says why
 - Rule: 15. Mark: Partial.
