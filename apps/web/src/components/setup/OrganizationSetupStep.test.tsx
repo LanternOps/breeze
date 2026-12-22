@@ -8,8 +8,9 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: authMocks.fetchWithAuth,
 }));
 
-import { applyOrgId, type FetchWithAuthOptions } from '../../stores/auth';
+import { applyOrgId, useAuthStore, type FetchWithAuthOptions } from '../../stores/auth';
 import OrganizationSetupStep from './OrganizationSetupStep';
+import SetupWizard from './SetupWizard';
 
 type Reply = { status?: number; body?: unknown; unreadable?: boolean; throws?: boolean };
 const ORG = { id: 'org-1', name: 'Contoso', slug: 'contoso' };
@@ -215,6 +216,50 @@ describe('OrganizationSetupStep: which organization it reads and writes', () => 
     type(/site name/i, 'Alpha Main');
     await submit();
     await waitFor(() => expect(namesOf(server.db.sites)).toEqual({ 'site-a': 'Alpha Main', 'site-b': 'Beta HQ' }));
+  });
+
+  it.each([['reached the server', true], ['never reached it', 'dropped']] as const)(
+    'after a rename and a site create without an answer that %s, Retry and Save go on with the same organization',
+    async (_name, lose) => {
+      const server = serveRecords('org-b');
+      server.db.loseSiteAnswer = lose;
+      const onNext = vi.fn();
+      render(<OrganizationSetupStep onNext={onNext} />);
+      await screen.findByLabelText(/site name/i);
+      // Renamed, it is the last of the list by name.
+      type(/organization name/i, 'Zeta');
+      type(/site name/i, 'Main');
+      await submit();
+      fireEvent.click(await screen.findByTestId('setup-organization-error-retry'));
+      expect(await screen.findByLabelText(/organization name/i)).toHaveValue('Zeta');
+      await submit();
+      await waitFor(() => expect(onNext).toHaveBeenCalledWith('org-a', expect.any(String), 'Zeta', 'Main'), { timeout: 2000 });
+      expect(namesOf(server.db.orgs)).toEqual({ 'org-a': 'Zeta', 'org-b': 'Beta' });
+      expect(server.db.sites.map(({ orgId, name }) => `${orgId} ${name}`)).toEqual(['org-b Beta HQ', 'org-a Main']);
+    },
+  );
+
+  it('Back from a later step returns to the organization and the site that were saved', async () => {
+    localStorage.clear();
+    localStorage.setItem('breeze-setup-step', '1');
+    useAuthStore.setState({ isAuthenticated: true, isLoading: false });
+    const server = serveRecords('org-b');
+    render(<SetupWizard />);
+    await screen.findByLabelText(/organization name/i);
+    type(/organization name/i, 'Zeta');
+    type(/site name/i, 'Main');
+    await submit();
+    fireEvent.click(await screen.findByRole('button', { name: /back/i }, { timeout: 2000 }));
+    // By name, this one now comes before the site that was saved.
+    server.db.sites.push({ id: 'site-c', name: 'Annex', orgId: 'org-a' });
+
+    expect(await screen.findByLabelText(/organization name/i)).toHaveValue('Zeta');
+    expect(screen.getByLabelText(/site name/i)).toHaveValue('Main');
+    type(/organization name/i, 'Zeta Two');
+    type(/site name/i, 'Main Two');
+    await submit();
+    await waitFor(() => expect(namesOf(server.db.sites)).toEqual({ 'site-b': 'Beta HQ', 'site-2': 'Main Two', 'site-c': 'Annex' }));
+    expect(namesOf(server.db.orgs)).toEqual({ 'org-a': 'Zeta Two', 'org-b': 'Beta' });
   });
 
   it.each([
