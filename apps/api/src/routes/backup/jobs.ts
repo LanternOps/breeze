@@ -5,7 +5,8 @@ import { db } from '../../db';
 import { backupJobs, backupConfigs, devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { createManualBackupJobIfIdle, deviceHelperQueues } from '../../services/backupJobCreation';
+import { createManualBackupJobIfIdle, deviceHelperQueues, loadActiveBackupSelections } from '../../services/backupJobCreation';
+import { backupHelperSupportsQueue } from '../../services/backupHelperCapabilities';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob } from '../../services/backupJobCancel';
@@ -48,7 +49,7 @@ async function loadSiteVisibleAssignedDevices(
   orgId: string,
   deviceIds: string[],
   permissions: UserPermissions | undefined,
-): Promise<Array<{ id: string; status: string; name: string | null }>> {
+): Promise<Array<{ id: string; status: string; name: string | null; backupVersion: string | null }>> {
   const rows = await db
     .select({
       id: devices.id,
@@ -56,12 +57,13 @@ async function loadSiteVisibleAssignedDevices(
       status: devices.status,
       displayName: devices.displayName,
       hostname: devices.hostname,
+      backupVersion: devices.backupVersion,
     })
     .from(devices)
     .where(and(eq(devices.orgId, orgId), inArray(devices.id, deviceIds)));
   return rows
     .filter((device) => canAccessDeviceSite(device, permissions))
-    .map((device) => ({ id: device.id, status: device.status, name: device.displayName ?? device.hostname ?? null }));
+    .map((device) => ({ id: device.id, status: device.status, name: device.displayName ?? device.hostname ?? null, backupVersion: device.backupVersion }));
 }
 
 /** Why a device got no backup job (or not all of its jobs) from a run-all. */
@@ -438,25 +440,20 @@ jobsRoutes.get('/jobs/run-all/preview', requireOrgReadOrOwnOrgRead(BACKUP_OWN_OR
     c.get('permissions') as UserPermissions | undefined,
   );
 
-  // Check which devices already have a running/pending job
-  const activeJobs = await db
-    .select({ deviceId: backupJobs.deviceId })
-    .from(backupJobs)
-    .where(
-      and(
-        eq(backupJobs.orgId, orgId),
-        sql`${backupJobs.status} IN ('running', 'pending')`
-      )
-    );
-  const activeDeviceIds = new Set(activeJobs.map((j) => j.deviceId));
+  const isActive = await loadActiveBackupSelections(orgId);
 
   // The order of the checks is the one the run itself uses.
-  const leftOutReason = (device: { id: string; status: string }): RunAllNotStartedReason | null => {
+  const leftOutReason = (device: typeof visibleDevices[number]): RunAllNotStartedReason | null => {
     const assignment = assignedById.get(device.id);
     if (!assignment?.configId) return 'no_config';
     if (device.status !== 'online') return 'offline';
     if (assignment.selectionError) return 'broken_profile';
-    return activeDeviceIds.has(device.id) ? 'already_running' : null;
+    // Left out only when every selection already has its job: the run starts the others.
+    const helperQueues = backupHelperSupportsQueue(device.backupVersion);
+    const { configId, featureLinkId } = assignment;
+    const busy = (assignment.selectionSpecs ?? [undefined]).every((spec) =>
+      isActive({ deviceId: device.id, configId, featureLinkId: featureLinkId ?? null, backupMode: spec?.backupMode }, helperQueues));
+    return busy ? 'already_running' : null;
   };
   const eligibleIds: string[] = [];
   const leftOut: Array<{ deviceId: string; deviceName: string | null; reason: RunAllNotStartedReason }> = [];

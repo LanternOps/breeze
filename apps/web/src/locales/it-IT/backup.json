@@ -235,7 +235,7 @@
     "highReadiness": "Prontezza elevata",
     "lowReadiness": "Prontezza bassa",
     "recentFailures": "Errori recenti",
-    "failedVerificationChecksAcrossAllDevices": "Controlli non riusciti che nessun controllo successivo superato dello stesso dispositivo e tipo ha sostituito.",
+    "failedVerificationChecksAcrossAllDevices": "Controlli non riusciti che nessun controllo successivo superato dello stesso backup, o di un backup più recente degli stessi dati, ha sostituito.",
     "noFailedVerificationsAllChecksPassing": "Nessuna verifica non riuscita. Tutti i controlli sono superati.",
     "device": "Dispositivo",
     "type": "Tipo",

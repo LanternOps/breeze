@@ -235,7 +235,7 @@
     "highReadiness": "Hohe Bereitschaft",
     "lowReadiness": "Geringe Bereitschaft",
     "recentFailures": "Aktuelle Fehler",
-    "failedVerificationChecksAcrossAllDevices": "Fehlgeschlagene Prüfungen, die noch keine spätere bestandene Prüfung desselben Geräts und derselben Art ersetzt hat.",
+    "failedVerificationChecksAcrossAllDevices": "Fehlgeschlagene Prüfungen, die noch keine spätere bestandene Prüfung desselben Backups oder eines neueren Backups derselben Daten ersetzt hat.",
     "noFailedVerificationsAllChecksPassing": "Keine fehlgeschlagenen Verifizierungen. Alle Prüfungen wurden bestanden.",
     "device": "Gerät",
     "type": "Typ",

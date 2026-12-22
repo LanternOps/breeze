@@ -23,10 +23,11 @@ import RecentActivity from './RecentActivity';
 import RecentlyViewedCard, { RECENTLY_VIEWED_LIMIT } from './RecentlyViewedCard';
 import DashboardGroupsCard from './DashboardGroupsCard';
 import { dashboardGroupCountsById, dashboardGroupCountsRequest, dashboardGroupsInScope } from './dashboardGroupCounts';
+import { OPEN_ALERT_STATUSES } from './dashboardLinks';
 import { DASHBOARD_GROUPS_PATH } from '../../lib/dashboardGroups';
 import { useRecentsStore, selectRecentEntries } from '../../stores/recentsStore';
 import type {
-  AlertRow,
+  AlertsFeedData,
   AlertsSummary,
   AuditLogEntry,
   DeviceStats,
@@ -43,6 +44,8 @@ function getGreetingKey(): string {
   if (hour < 17) return 'dashboard.greeting.afternoon';
   return 'dashboard.greeting.evening';
 }
+
+const ALERTS_PATH = `/alerts?status=${OPEN_ALERT_STATUSES.join(',')}&limit=6`;
 
 const AUDIT_PATH = `/audit-logs/logs?limit=5&skipCount=true&excludeActions=${encodeURIComponent(
   DEFAULT_DASHBOARD_EXCLUDE_ACTIONS.join(',')
@@ -86,10 +89,10 @@ export default function DashboardPage() {
   const devices = useDashboardQuery<DeviceStats>('/devices/stats', tick, (j: any) => j.data);
   const alertsSummary = useDashboardQuery<AlertsSummary>('/alerts/summary', tick, (j: any) => j);
   // No sort param: the alerts list always orders by triggeredAt desc.
-  const alerts = useDashboardQuery<AlertRow[]>(
-    '/alerts?status=active,acknowledged&limit=6',
+  const alerts = useDashboardQuery<AlertsFeedData>(
+    ALERTS_PATH,
     tick,
-    (j: any) => j.data ?? []
+    (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null })
   );
   const offline = useDashboardQuery<OfflineDevice[]>(
     '/devices?status=offline&limit=25',
@@ -228,7 +231,7 @@ export default function DashboardPage() {
             onRetry={refresh}
           />
         </div>
-        <FleetStatusCard devices={devices} offline={offline} />
+        <FleetStatusCard devices={devices} offline={offline} alerts={alertsSummary} />
       </div>
 
       {showPosture && (

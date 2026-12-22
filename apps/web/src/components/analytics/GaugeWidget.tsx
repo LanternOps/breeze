@@ -13,9 +13,13 @@ type GaugeWidgetProps = {
   max?: number;
   unit?: string;
   thresholds?: GaugeThresholds;
+  /** A low value is the bad one (a compliance rate): the thresholds are then floors, not ceilings. */
+  lowerIsWorse?: boolean;
   description?: string;
   /** Nothing to evaluate: render an empty state, not a (green) 0%. */
   empty?: boolean;
+  /** The figure could not be read: say so, and draw no gauge. */
+  failed?: boolean;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -27,16 +31,18 @@ export default function GaugeWidget({
   max = 100,
   unit = '%',
   thresholds,
+  lowerIsWorse = false,
   description,
-  empty = false
+  empty = false,
+  failed = false
 }: GaugeWidgetProps) {
   const { t } = useTranslation('reports');
-  if (empty) {
+  if (empty || failed) {
     return (
       <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-xs">
         <p className="text-sm font-semibold">{title}</p>
         <div className="mt-4 flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
-          {t('analytics.gaugeWidget.noData')}
+          {failed ? t('analytics.gaugeWidget.loadFailed') : t('analytics.gaugeWidget.noData')}
         </div>
       </div>
     );
@@ -46,18 +52,21 @@ export default function GaugeWidget({
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - normalized * circumference;
 
-  let status: 'good' | 'warning' | 'critical' = 'good';
-  if (thresholds?.critical !== undefined && value >= thresholds.critical) {
-    status = 'critical';
-  } else if (thresholds?.warning !== undefined && value >= thresholds.warning) {
-    status = 'warning';
-  }
+  // Judged as shown: a drawn "90%" is never below a floor of 90.
+  const shown = Math.round(value);
+  const past = (limit: number | undefined) =>
+    limit !== undefined && (lowerIsWorse ? shown < limit : shown >= limit);
+  const status = past(thresholds?.critical) ? 'critical' : past(thresholds?.warning) ? 'warning' : 'good';
 
   const statusColor =
     status === 'critical' ? 'text-destructive' : status === 'warning' ? 'text-warning' : 'text-success';
 
   return (
-    <div className="flex h-full flex-col justify-between rounded-lg border bg-card p-4 shadow-xs">
+    <div
+      className="flex h-full flex-col justify-between rounded-lg border bg-card p-4 shadow-xs"
+      data-testid="analytics-gauge"
+      data-status={status}
+    >
       <div className="space-y-1">
         <p className="text-sm font-semibold">{title}</p>
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
@@ -87,7 +96,7 @@ export default function GaugeWidget({
         </svg>
         <div className="absolute text-center">
           <div className={cn('text-2xl font-semibold', statusColor)}>
-            {Math.round(value)}{unit}
+            {shown}{unit}
           </div>
           <div className="text-xs text-muted-foreground">
             {min}-{max}{unit}
@@ -96,8 +105,16 @@ export default function GaugeWidget({
       </div>
       {thresholds && (
         <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span>{t('analytics.gaugeWidget.warnValue', { value: thresholds.warning ?? '-' })}</span>
-          <span>{t('analytics.gaugeWidget.criticalValue', { value: thresholds.critical ?? '-' })}</span>
+          <span>
+            {lowerIsWorse
+              ? t('analytics.gaugeWidget.warnBelow', { value: `${thresholds.warning ?? '-'}${unit}` })
+              : t('analytics.gaugeWidget.warnValue', { value: thresholds.warning ?? '-' })}
+          </span>
+          <span>
+            {lowerIsWorse
+              ? t('analytics.gaugeWidget.criticalBelow', { value: `${thresholds.critical ?? '-'}${unit}` })
+              : t('analytics.gaugeWidget.criticalValue', { value: thresholds.critical ?? '-' })}
+          </span>
         </div>
       )}
     </div>

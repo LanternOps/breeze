@@ -126,9 +126,10 @@ async function claimInSavepoint(
     // The WebSocket push applies EXACTLY the claim-time eligibility the
     // heartbeat claim applies (`partitionClaimable`): parked-org, org drift
     // (`submitted_org_id` vs the device's CURRENT org), erased submitter org,
-    // device lifecycle, partner trust, requester still active, the per-type
-    // delivery revalidation, per-type holds and the power-state barrier. A row
-    // it cancels is terminalised (and its owning record propagated) on this
+    // device lifecycle, partner trust, requester still active and still holding
+    // the permission the command was queued on (#5137), the per-type delivery
+    // revalidation, per-type holds and the power-state barrier. A row it
+    // cancels is terminalised (and its owning record propagated) on this
     // transaction with the same `result` the heartbeat writes; a held row stays
     // `pending` for the next heartbeat.
     //
@@ -161,6 +162,8 @@ async function claimInSavepoint(
         deviceOsType: devices.osType,
         deviceAgentVersion: devices.agentVersion,
         bitlockerSuspend: deviceCommands.bitlockerSuspend,
+        // #5137: the requester, re-checked like on the heartbeat claim.
+        authorizationSubject: deviceCommands.authorizationSubject,
         orgType: organizations.type,
       })
       .from(deviceCommands)
@@ -216,6 +219,7 @@ async function claimInSavepoint(
           deliverBy: candidate.deliverBy,
           payload: candidate.payload,
           bitlockerSuspend: candidate.bitlockerSuspend,
+          authorizationSubject: candidate.authorizationSubject,
         },
       ],
       { inFlight, prepared },

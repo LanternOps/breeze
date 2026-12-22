@@ -1656,7 +1656,7 @@
       {
         "heading": "Verification & Recovery",
         "anchor": "verification--recovery",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |\n| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `currentFailures=true` returns only failed and partial checks that no later passed check of the same device and type has replaced, with their number in `total`. `readFailed: true` means the list could not be read in full |\n| GET | `/backup/health` | Organization backup health summary (query: `refresh`) |\n| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`). `readFailed: true` means the scores could not be read in full |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |\n| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `currentFailures=true` returns only failed and partial checks of devices still in use that no later passed check has replaced. A pass replaces a failure when both are of the same type and it checked the same backup job, or a job that finished no earlier and backed up the same thing; a job that does not record what it backed up (Hyper-V, SQL Server, a policy with custom settings instead of a backup profile, and older jobs) is matched only by itself. The rows come with their number in `total`. `readFailed: true` means the list could not be read in full |\n| GET | `/backup/health` | Organization backup health summary (query: `refresh`) |\n| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`). `readFailed: true` means the scores could not be read in full |\n\n---"
       },
       {
         "heading": "Local Vaults",
@@ -2350,7 +2350,7 @@
       {
         "heading": "All Devices",
         "anchor": "all-devices",
-        "text": "Click the **Run all backups** button at the top of the Overview tab. A confirmation dialog shows how many devices will be included and names every device that is left out, with the reason: it is offline, it already runs a backup, its policy has no backup destination, or its backup profile has no usable data source. Confirm to trigger immediate backups across your fleet."
+        "text": "Click the **Run all backups** button at the top of the Overview tab. A confirmation dialog shows how many devices will be included and names every device that is left out, with the reason: it is offline, every backup its policy asks for already runs, its policy has no backup destination, or its backup profile has no usable data source. Confirm to trigger immediate backups across your fleet."
       },
       {
         "heading": "Single Device",

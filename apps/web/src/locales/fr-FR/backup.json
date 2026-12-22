@@ -235,7 +235,7 @@
     "highReadiness": "Haute préparation",
     "lowReadiness": "Faible préparation",
     "recentFailures": "Échecs récents",
-    "failedVerificationChecksAcrossAllDevices": "Contrôles en échec qu’aucun contrôle ultérieur réussi du même appareil et du même type n’a remplacés.",
+    "failedVerificationChecksAcrossAllDevices": "Contrôles en échec qu’aucun contrôle ultérieur réussi de la même sauvegarde, ou d’une sauvegarde plus récente des mêmes données, n’a remplacés.",
     "noFailedVerificationsAllChecksPassing": "Aucune vérification en échec. Tous les contrôles sont réussis.",
     "device": "Dispositif",
     "type": "Type",

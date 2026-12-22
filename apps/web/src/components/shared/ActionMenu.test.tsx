@@ -120,6 +120,14 @@ describe('ActionMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
+  it('text longer than the menu may be wide wraps, also without a space to break at', () => {
+    render(<ActionMenu label="Row actions" items={[{ id: 'a', label: 'Contact', description: `${'long.name.'.repeat(12)}@example.test`, href: 'mailto:x@example.test' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
+    expect(screen.getByRole('menuitem').className).toContain('[overflow-wrap:anywhere]');
+    expect(screen.getByRole('menuitem').className).not.toContain('whitespace-nowrap');
+    expect(screen.getByRole('menu').className).toContain('w-max');
+  });
+
   it('draws a separator above items that ask for one, and the arrow keys skip it', () => {
     render(
       <ActionMenu

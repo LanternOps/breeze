@@ -4,8 +4,10 @@
  * device, for the Fleet posture report's drill-down
  * (`GET /devices/management-posture/devices`, `services/managementPostureReport.ts`).
  *
- * Args `{ category, product, status? }`, strict. `product` is compared exactly
+ * Args `{ category, product?, status? }`, strict. `product` is compared exactly
  * and `status` absent matches any status, as the drill-down compares them.
+ * `product` absent matches any product of the category: the report's lists of
+ * devices never scanned or with an old scan ask about the scan, not a product.
  *
  * - `projections.managementPosture = { detected, status, version, scannedAt }`.
  *   The detection shown is the drill-down's: among the category's entries
@@ -55,7 +57,7 @@ void sharedCategoriesMatchIngest;
 const argsSchema = z
   .object({
     category: z.enum(MANAGEMENT_POSTURE_CATEGORIES),
-    product: z.string().min(1).max(255),
+    product: z.string().min(1).max(255).optional(),
     status: z.enum(['active', 'installed', 'unknown']).optional(),
   })
   .strict();
@@ -98,6 +100,16 @@ export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs,
   // name or status, matches nothing instead of raising an error.
   const first = (path: string, vars: SQL): SQL =>
     sql`jsonb_path_query_first(${entries}, ${`strict ${path}`}::jsonpath, ${vars}, true)`;
+  if (args.product === undefined) {
+    if (args.status !== undefined) {
+      return first('$[*] ? (@.status == $s)', sql`jsonb_build_object('s', ${args.status}::text)`);
+    }
+    const none = sql`'{}'::jsonb`;
+    return sql`coalesce(
+    ${first('$[*] ? (@.status == "active")', none)},
+    ${first('$[*] ? (@.status == "installed")', none)},
+    ${first('$[*]', none)})`;
+  }
   if (args.status !== undefined) {
     return first('$[*] ? (@.name == $p && @.status == $s)', sql`jsonb_build_object('p', ${args.product}::text, 's', ${args.status}::text)`);
   }
@@ -115,8 +127,13 @@ export function postureEntrySql(args: DeviceListManagementPostureProjectionArgs,
  */
 const ISO_DATE_TIME = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)$';
 
-/** When the device's scan was collected, or NULL when never scanned or not such a date-time (never an error). */
-function scannedAtSql(posture: SQL = listedPosture): SQL {
+/**
+ * When the device's scan was collected, or NULL when never scanned or not such
+ * a date-time (never an error). The Fleet posture report counts its devices
+ * never scanned and with an old scan on this value too, so a count and the list
+ * it opens hold the same devices.
+ */
+export function scannedAtSql(posture: SQL = listedPosture): SQL {
   const text = sql`(${posture}->>'collectedAt')`;
   return sql`(CASE WHEN ${text} ~ ${ISO_DATE_TIME}::text AND pg_input_is_valid(${text}, 'timestamptz') THEN ${text}::timestamptz END)`;
 }
