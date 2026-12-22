@@ -37,7 +37,8 @@ import type { db } from '../db';
 import { organizations, softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { bumpApprovalGeneration } from './approvalGeneration';
 import { checkDefaultListPlacement, type SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
-import { matchesSoftwareRule } from './softwarePolicyService';
+import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
+import { evaluateRuleArming, matchesSoftwareRule } from './softwarePolicyService';
 
 export type DefaultListTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -52,6 +53,8 @@ export interface DefaultListRow {
   name: string;
   mode: 'allowlist' | 'blocklist' | 'audit';
   isActive: boolean;
+  enforceMode: boolean;
+  remediationOptions: unknown;
   rules: unknown;
 }
 
@@ -103,10 +106,13 @@ function ruleForTitle(title: SoftwareTitleKey, action: 'approve' | 'deny'): Stor
 /**
  * The rules left on the active Default Blocklist, after `plan`, that cover the
  * title in some version: a wildcard, or the name without a vendor. They are
- * not the title's own rule, so an Approve leaves them and the answer names them.
+ * not the title's own rule, so an Approve leaves them and the answer names
+ * them, and says whether each uninstalls the title now (`removes`): the
+ * workers' own arming of the rule, and never for a protected title.
  */
 export function blocklistRulesStillCovering(rows: DefaultListRow[], plan: DefaultListPlan, title: SoftwareTitleKey): SoftwareTitleCoveringRule[] {
   const installed = { name: title.name, vendor: title.vendor ?? null, version: null, catalogId: null };
+  const removable = !isProtectedSoftwareTitle(title.name);
   const found = new Map<string, SoftwareTitleCoveringRule>();
   for (const row of rows) {
     if (!row.isActive || row.name !== DEFAULT_BLOCKLIST_NAME || row.mode !== 'blocklist') continue;
@@ -116,7 +122,9 @@ export function blocklistRulesStillCovering(rows: DefaultListRow[], plan: Defaul
       const vendor = typeof rule.vendor === 'string' && rule.vendor.trim() !== '' ? rule.vendor : null;
       // The evaluation's own match, without the version and catalog bounds: this is about the title.
       if (!matchesSoftwareRule(installed, { name, ...(vendor ? { vendor } : {}), ...(literalName === true ? { literalName } : {}) })) continue;
-      found.set(titleKeyIdentity({ name, vendor }), { name, vendor });
+      const identity = titleKeyIdentity({ name, vendor });
+      const removes = removable && evaluateRuleArming(row, { name, autoRemove: rule.autoRemove === true }).armed;
+      found.set(identity, { name, vendor, removes: removes || found.get(identity)?.removes === true });
     }
   }
   return [...found.values()];
@@ -295,6 +303,8 @@ async function lockDefaultListRows(tx: DefaultListTx, orgId: string): Promise<De
       name: softwarePolicies.name,
       mode: softwarePolicies.mode,
       isActive: softwarePolicies.isActive,
+      enforceMode: softwarePolicies.enforceMode,
+      remediationOptions: softwarePolicies.remediationOptions,
       rules: softwarePolicies.rules,
     })
     .from(softwarePolicies)

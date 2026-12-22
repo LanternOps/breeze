@@ -410,7 +410,7 @@ describe('approve on a denied title', () => {
       orgId: f.orgId, siteId: f.siteA, mode: 'blocklist', rules: [{ name: 'Zoom', vendor: 'Zoom Inc' }, ...other],
     });
     const approve = () => withDbAccessContext(ctx, () => approveInventorySoftware({ ...writeParams(f.orgId, 'Zoom'), vendor: 'Zoom Inc' }));
-    const stillCoveredBy = [{ name: 'Zoom*', vendor: null }, { name: 'zoom', vendor: null }];
+    const stillCoveredBy = [{ name: 'Zoom*', vendor: null, removes: false }, { name: 'zoom', vendor: null, removes: false }];
     expect((await approve()).body).toMatchObject({ success: true, approval: 'allowed', stillCoveredBy });
     expect((await defaultLists(f.orgId)).find((row) => row.id === blocklistId)!.software).toEqual(other);
     // Also when there is nothing left to change; not from a list that is off.
@@ -430,7 +430,24 @@ describe('approve on a denied title', () => {
     await getTestDb().update(softwarePolicies).set({ rules: { software: [{ name: 'Zoom' }, { name: 'Slack' }, { name: 'Zo*' }] } }).where(eq(softwarePolicies.id, list!.id));
     const body = await (await bulk('approve')).json();
     expect(body).toMatchObject({ succeeded: 2, approval: { allowed: 0, takenOffBlocklist: 2 } });
-    expect(body.stillCovered).toEqual([{ title: { name: 'Zoom', vendor: null }, rules: [{ name: 'Zo*', vendor: null }] }]);
+    expect(body.stillCovered).toEqual([{ title: { name: 'Zoom', vendor: null }, rules: [{ name: 'Zo*', vendor: null, removes: false }] }]);
+  });
+
+  it('says of each covering rule whether it uninstalls the title now', async () => {
+    const f = await seedOrg({ sites: 2 });
+    const rules = [{ name: 'Zoom*', autoRemove: true }, { name: 'Zoo*' }, { name: 'Breeze *', autoRemove: true }];
+    const blocklistId = await seedSiteDefaultList({ orgId: f.orgId, siteId: f.siteA, mode: 'blocklist', rules });
+    const removes = async (set: Partial<typeof softwarePolicies.$inferInsert>, title = 'Zoom') => {
+      await getTestDb().update(softwarePolicies).set(set).where(eq(softwarePolicies.id, blocklistId));
+      const { body } = await withDbAccessContext(orgContext(f.orgId, f.partnerId), () => approveInventorySoftware(writeParams(f.orgId, title)));
+      return (body.stillCoveredBy as Array<{ name: string; removes: boolean }>).map((rule) => [rule.name, rule.removes]);
+    };
+    // Enforcement off: no rule removes anything, whatever its flag.
+    expect(await removes({ enforceMode: false })).toEqual([['Zoom*', false], ['Zoo*', false]]);
+    expect(await removes({ enforceMode: true })).toEqual([['Zoom*', true], ['Zoo*', false]]);
+    // The list removes every title it blocks, but never the agent.
+    expect(await removes({ remediationOptions: { autoUninstall: true } })).toEqual([['Zoom*', true], ['Zoo*', true]]);
+    expect(await removes({ enforceMode: true }, 'Breeze Agent')).toEqual([['Breeze *', false]]);
   });
 
   it('bulk: the denied titles leave the blocklist, the others are skipped, and the answer counts both', async () => {

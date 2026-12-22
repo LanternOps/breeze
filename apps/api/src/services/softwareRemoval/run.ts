@@ -184,9 +184,10 @@ async function postedIdsOutsideSites(scope: RemovalScope, deviceIds: readonly st
   return deviceIds.some((id) => !inSites.has(id));
 }
 
-/** Compliance rows of the devices whose unauthorized violations name the title (any policy). */
-const rowsNamingTitle = (deviceIds: readonly string[], name: string): SQL => sql`(
+/** Compliance rows of the devices with attempts to reset, whose unauthorized violations name the title (any policy). */
+const rowsToReset = (deviceIds: readonly string[], name: string): SQL => sql`(
   device_id IN (${sql.join(deviceIds.map((id) => sql`${id}::uuid`), sql`, `)})
+  AND (uninstall_remediation_attempts > 0 OR remediation_status = 'gave_up')
   AND EXISTS (
     SELECT 1 FROM jsonb_array_elements(
       CASE WHEN jsonb_typeof(violations) = 'array' THEN violations ELSE '[]'::jsonb END
@@ -203,25 +204,28 @@ const rowsNamingTitle = (deviceIds: readonly string[], name: string): SQL => sql
  *  - the devices' rows that name the title leave `gave_up` and count from zero:
  *    a person's removal starts the automatic path's attempt budget again on
  *    the devices it reached (spec §4.4).
- * All rows of both are locked first, in one statement by id
- * (`softwareComplianceRowLock.ts`).
+ * The rows of both are locked first, in one statement by id
+ * (`softwareComplianceRowLock.ts`), and no other: a row that names the title
+ * and was never attempted is not written, so a compliance pass that holds it
+ * is not waited for.
  */
 async function settleAutomaticAttempts(deviceIds: readonly string[], name: string, replacedCommandIds: readonly string[]): Promise<void> {
   if (deviceIds.length === 0) return;
-  const naming = rowsNamingTitle(deviceIds, name);
+  const toReset = rowsToReset(deviceIds, name);
   const replaced = inArray(deviceCommands.id, [...replacedCommandIds]);
-  await lockComplianceRows(replacedCommandIds.length > 0 ? await complianceRowIdsOfCommands(replaced) : [], naming);
+  const locked = await lockComplianceRows(replacedCommandIds.length > 0 ? await complianceRowIdsOfCommands(replaced) : [], toReset);
   if (replacedCommandIds.length > 0) {
     await cancelDeviceCommands({
       where: and(replaced, eq(deviceCommands.status, 'pending'))!,
       result: { status: 'cancelled', error: REPLACED_BY_REMOVAL_REASON },
     });
   }
+  if (locked.length === 0) return;
   await db.execute(sql`
     UPDATE software_compliance_status
        SET uninstall_remediation_attempts = 0,
            remediation_status = CASE WHEN remediation_status = 'gave_up' THEN 'none' ELSE remediation_status END
-     WHERE ${naming} AND (uninstall_remediation_attempts > 0 OR remediation_status = 'gave_up')`);
+     WHERE id IN (${sql.join(locked.map((id) => sql`${id}::uuid`), sql`, `)}) AND ${toReset}`);
 }
 
 export async function createRemovalRuns(params: {

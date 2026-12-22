@@ -46,10 +46,12 @@ export interface SoftwareTitleApprovalCounts {
   allowed: number;
   takenOffBlocklist: number;
 }
-/** Another rule of the Default Blocklist that still covers an approved title, which can then still be removed. */
+/** Another rule of the Default Blocklist that still covers an approved title. */
 export interface SoftwareTitleCoveringRule {
   name: string;
   vendor: string | null;
+  /** The rule uninstalls the title as the list is set now; false when it only marks the title as blocked. */
+  removes: boolean;
 }
 /** Approve in bulk: a title other rules of the Default Blocklist still cover. */
 export interface SoftwareTitleStillCovered {

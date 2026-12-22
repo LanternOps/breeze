@@ -20,10 +20,10 @@ const ORG = '11111111-1111-1111-1111-111111111111';
 const USER = '22222222-2222-2222-2222-222222222222';
 
 function allowlist(software: Array<Record<string, unknown>>, extra: Partial<DefaultListRow> = {}): DefaultListRow {
-  return { id: 'allow-1', name: 'Default Allowlist', mode: 'allowlist', isActive: true, rules: { software, allowUnknown: false }, ...extra };
+  return { id: 'allow-1', name: 'Default Allowlist', mode: 'allowlist', isActive: true, enforceMode: false, remediationOptions: null, rules: { software, allowUnknown: false }, ...extra };
 }
 function blocklist(software: Array<Record<string, unknown>>, extra: Partial<DefaultListRow> = {}): DefaultListRow {
-  return { id: 'block-1', name: 'Default Blocklist', mode: 'blocklist', isActive: true, rules: { software }, ...extra };
+  return { id: 'block-1', name: 'Default Blocklist', mode: 'blocklist', isActive: true, enforceMode: false, remediationOptions: null, rules: { software }, ...extra };
 }
 function softwareOf(rules: unknown): Array<Record<string, unknown>> {
   return (rules as { software: Array<Record<string, unknown>> }).software;

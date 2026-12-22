@@ -46,9 +46,10 @@ vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
 }));
 
 import type { KeepRemovingResult, SoftwareRemovalRunResult } from '@breeze/shared';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   deviceCommands, deviceGroupMemberships, deviceGroups, devices, softwareComplianceStatus, softwareInventory, softwarePolicies,
+  softwareRemovalRuns, softwareRemovalRunTargets,
 } from '../../db/schema';
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
@@ -57,7 +58,7 @@ import { checkDeviceMaintenanceWindow } from '../../services/featureConfigResolv
 import { checkDeviceMaintenanceWindows } from '../../services/maintenanceWindowBatch';
 import { buildRemovalPreview } from '../../services/softwareRemoval/preview';
 import { createRemovalRuns, type QueueFn } from '../../services/softwareRemoval/run';
-import { createSite } from './db-utils';
+import { createOrganization, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { call, commandsOf, compliance, names, ok, openWindow, seed, sources, type Seed } from './softwareRemovalHeld.fixtures';
 
@@ -194,6 +195,61 @@ describe('two removals under one policy do not deadlock on its compliance rows',
   });
 });
 
+describe('a removal waits only for compliance rows it writes', () => {
+  it('another transaction holds an untouched row that names the title: the removal does not wait for it', async () => {
+    const f = await seed();
+    const d = await f.device(f.siteA, 'held');
+    const own = await f.automatic(d.id);
+    await openWindow(f.orgId, 'organization', f.orgId);
+    // The same title under another policy, never attempted: what a compliance pass upserts.
+    const [other] = await getTestDb().insert(softwarePolicies).values({
+      orgId: f.orgId, name: `Other ${randomUUID().slice(0, 8)}`, mode: 'blocklist', isActive: true, rules: { software: [{ name: f.title }] },
+    }).returning({ id: softwarePolicies.id });
+    const [untouched] = await getTestDb().insert(softwareComplianceStatus).values({
+      deviceId: d.id, policyId: other!.id, status: 'violation', lastChecked: new Date(), remediationStatus: 'none', uninstallRemediationAttempts: 0,
+      violations: [{ type: 'unauthorized', software: { name: f.title, version: '1.0' } }] as never,
+    }).returning({ id: softwareComplianceStatus.id });
+
+    let removal: Promise<unknown> | undefined;
+    const first = await asSystem(async () => {
+      await db.select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(eq(softwareComplianceStatus.id, untouched!.id)).for('update');
+      removal = asSystem(() => createRuns(f, [d.id]));
+      removal.catch(() => {});
+      return Promise.race([removal, wait(5000).then(() => 'still waiting')]);
+    });
+    await removal;
+    expect(first).toMatchObject({ ok: true, runs: [{ queued: 1, replaced: 1 }] });
+    expect(await compliance(own.complianceId)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
+  });
+});
+
+describe('a push that is refused after the commit', () => {
+  it('settles the command, the target and the run, and leaves the compliance row free', async () => {
+    const f = await seed();
+    const d = await f.device(f.siteA, 'refused');
+    const held = await f.automatic(d.id);
+    await openWindow(f.orgId, 'organization', f.orgId);
+    const result = await asSystem(async () => {
+      const created = await createRemovalRuns({
+        scope: { orgCondition: eq(devices.orgId, f.orgId), allowedSiteIds: null, orgWideGovernance: true },
+        title: { name: f.title, vendor: 'Example' }, deviceIds: [d.id], userId: f.env.user.id,
+      });
+      // Committed with the removal: the claim behind the push refuses a device that is retired.
+      await db.update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, d.id));
+      return created;
+    });
+    // The first answer is given before the push.
+    expect(result).toMatchObject({ ok: true, runs: [{ queued: 1, replaced: 1, failed: 0 }] });
+    const runId = (result as { runs: Array<{ runId: string }> }).runs[0]!.runId;
+    const target = async () => (await getTestDb().select().from(softwareRemovalRunTargets).where(eq(softwareRemovalRunTargets.runId, runId)))[0]!;
+    await expect.poll(async () => (await target()).status, { timeout: 5000 }).toBe('cancelled');
+    expect((await getTestDb().select().from(softwareRemovalRuns).where(eq(softwareRemovalRuns.id, runId)))[0]).toMatchObject({ status: 'completed', devicesCancelled: 1 });
+    expect(h.pushes).toEqual([]);
+    expect((await commandsOf(d.id)).map((c) => c.status)).toEqual(['cancelled', 'cancelled']);
+    expect(await compliance(held.complianceId)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
+  });
+});
+
 describe('the windows of many held devices are read in batches', () => {
   /** `count` devices of a static group with a held uninstall each; the window is the group's. */
   async function heldDevices(count: number): Promise<{ f: Seed; ids: string[] }> {
@@ -266,6 +322,83 @@ describe('the windows of many held devices are read in batches', () => {
     for (const [name, d] of Object.entries(device)) expect(batch.get(d.id), name).toEqual(single.get(d.id));
     const suppressed = Object.entries(device).filter(([, d]) => batch.get(d.id)?.active && batch.get(d.id)?.suppressAutomations).map(([name]) => name);
     expect(suppressed).toEqual(['site', 'member']);
+  });
+
+  it('gives the claim path\'s answer at every level, for two organizations, in an organization\'s, a partner\'s and the system\'s context', async () => {
+    const f = await seed();
+    const pg = getTestDb();
+    const partnerId = f.env.partner.id;
+    const tag = randomUUID().slice(0, 8);
+    const orgB = (await createOrganization({ partnerId })).id;
+    const orgC = (await createOrganization({ partnerId })).id;
+    const addDevice = async (orgId: string, siteId: string, label: string) => (await pg.insert(devices).values({
+      orgId, siteId, agentId: `lv-${randomUUID()}`, hostname: `${label}-${tag}`,
+      osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0', status: 'online',
+    }).returning({ id: devices.id }))[0]!.id;
+    const siteOf = async (orgId: string) => (await createSite({ orgId, name: `Site ${randomUUID().slice(0, 8)}` })).id;
+    const groupSite = await siteOf(f.orgId);
+    const [siteB, siteC] = [await siteOf(orgB), await siteOf(orgC)];
+    const ids = {
+      organization: await addDevice(f.orgId, f.siteA, 'organization'),
+      staticGroup: await addDevice(f.orgId, groupSite, 'static'),
+      siteRuleGroup: await addDevice(f.orgId, groupSite, 'siterule'),
+      hostnameRuleGroup: await addDevice(f.orgId, groupSite, 'hostrule'),
+      otherOrganization: await addDevice(orgB, siteB, 'other'),
+      partnerOnly: await addDevice(orgC, siteC, 'partner'),
+    };
+    // Each window has its own length, so a wrong winner gives another end.
+    // Two policies of the organization with one priority: the tie rule decides.
+    await openWindow(f.orgId, 'organization', f.orgId, true, { durationHours: 3 });
+    await openWindow(f.orgId, 'organization', f.orgId, false, { durationHours: 5 });
+    await openWindow(orgB, 'organization', orgB, true, { durationHours: 6 });
+    await openWindow('', 'partner', partnerId, true, { partnerId, durationHours: 7 });
+    const group = async (type: 'static' | 'dynamic', deviceId: string, durationHours: number, field?: string, value?: string) => {
+      const [row] = await pg.insert(deviceGroups).values({
+        orgId: f.orgId, name: `Group ${randomUUID().slice(0, 8)}`, type,
+        ...(field ? { filterConditions: { operator: 'AND', conditions: [{ field, operator: 'equals', value }] } as never, filterFieldsUsed: [field] } : {}),
+      }).returning({ id: deviceGroups.id });
+      await pg.insert(deviceGroupMemberships).values({ deviceId, groupId: row!.id, orgId: f.orgId, addedBy: type === 'static' ? 'manual' : 'dynamic_rule' });
+      await openWindow(f.orgId, 'device_group', row!.id, true, { durationHours });
+    };
+    await group('static', ids.staticGroup, 8);
+    await group('dynamic', ids.siteRuleGroup, 9, 'siteId', groupSite);
+    // A name the device reports itself: such a group may not choose a window.
+    await group('dynamic', ids.hostnameRuleGroup, 10, 'hostname', `hostrule-${tag}`);
+
+    const now = new Date();
+    const inactive = { active: false, windowEndsAt: null };
+    const all = Object.entries(ids);
+    const contexts: Record<string, <T>(fn: () => Promise<T>) => Promise<T>> = {
+      system: asSystem,
+      organization: (fn) => runOutsideDbContext(() => withDbAccessContext({
+        scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [], currentPartnerId: partnerId, userId: f.env.user.id,
+      } as DbAccessContext, fn)),
+      partner: (fn) => runOutsideDbContext(() => withDbAccessContext({
+        scope: 'partner', orgId: null, accessibleOrgIds: [f.orgId, orgB, orgC], accessiblePartnerIds: [partnerId], userId: f.env.user.id,
+      } as DbAccessContext, fn)),
+    };
+    const hours: Record<string, Record<string, number | null>> = {};
+    for (const [context, run] of Object.entries(contexts)) {
+      const { batch, single } = await run(async () => {
+        const one = new Map<string, Awaited<ReturnType<typeof checkDeviceMaintenanceWindow>>>();
+        for (const [, id] of all) one.set(id, await checkDeviceMaintenanceWindow(id, now));
+        return { batch: await checkDeviceMaintenanceWindows(all.map(([, id]) => id), now), single: one };
+      });
+      hours[context] = {};
+      for (const [name, id] of all) {
+        // A device the context cannot see is absent from the batch and in no window alone.
+        if (batch.has(id)) expect(batch.get(id), `${context}: ${name}`).toEqual(single.get(id));
+        else expect(single.get(id), `${context}: ${name}`).toMatchObject(inactive);
+        const endsAt = batch.get(id)?.windowEndsAt;
+        hours[context][name] = endsAt ? Math.round((endsAt.getTime() - now.getTime()) / 3600_000) + 1 : null;
+      }
+    }
+    const own = { organization: 3, staticGroup: 8, siteRuleGroup: 9, hostnameRuleGroup: 3 };
+    expect(hours).toEqual({
+      system: { ...own, otherOrganization: 6, partnerOnly: 7 },
+      organization: { ...own, otherOrganization: null, partnerOnly: null },
+      partner: { ...own, otherOrganization: 6, partnerOnly: 7 },
+    });
   });
 });
 

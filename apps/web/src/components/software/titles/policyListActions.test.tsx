@@ -169,17 +169,25 @@ describe('software title row actions', () => {
     expect(c.refresh).toHaveBeenCalledTimes(2);
   });
 
-  it('Approve says which other rules still cover the title, and that it can still be removed', async () => {
+  it('Approve says which other rules still cover the title, and only of one that uninstalls it that it can still be removed', async () => {
     const c = ctx();
     fetchMock.mockResolvedValueOnce(json({
       success: true, policyId: 'block-1', approval: 'taken_off_blocklist',
-      stillCoveredBy: [{ name: 'Zoom*', vendor: null }, { name: 'Zoom', vendor: 'Zoom Inc' }],
+      stillCoveredBy: [{ name: 'Zoom*', vendor: null, removes: true }, { name: 'Zoom', vendor: 'Zoom Inc', removes: false }],
     }));
     await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
-    expect(showToastMock).toHaveBeenLastCalledWith({
-      type: 'warning',
-      message: '"Zoom" is still covered by another rule on the Default Blocklist: Zoom*, Zoom (Zoom Inc). It can still be removed.',
-    });
+    expect(showToastMock.mock.calls.slice(-2)).toEqual([
+      [{ type: 'warning', message: '"Zoom" is still covered by another rule on the Default Blocklist: Zoom*. It can still be removed.' }],
+      [{ type: 'warning', message: '"Zoom" is still blocked by another rule on the Default Blocklist: Zoom (Zoom Inc).' }],
+    ]);
+
+    showToastMock.mockClear();
+    fetchMock.mockResolvedValueOnce(json({
+      success: true, policyId: 'allow-1', approval: 'allowed', stillCoveredBy: [{ name: 'Zoom*', vendor: null, removes: false }],
+    }));
+    await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
+    expect(showToastMock).toHaveBeenCalledTimes(2);
+    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'warning', message: '"Zoom" is still blocked by another rule on the Default Blocklist: Zoom*.' });
   });
 
   it("a 409 placement refusal toasts the row's message", async () => {

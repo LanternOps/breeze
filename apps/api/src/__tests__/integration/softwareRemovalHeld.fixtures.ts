@@ -40,15 +40,19 @@ export async function ok<T>(res: Response): Promise<T> {
 }
 
 /** A window that opened an hour ago and suppresses automations, assigned to `target`. */
-export async function openWindow(orgId: string, level: 'organization' | 'site' | 'device' | 'device_group', targetId: string, suppressAutomations = true): Promise<string> {
+export async function openWindow(
+  orgId: string, level: 'organization' | 'site' | 'device' | 'device_group' | 'partner', targetId: string, suppressAutomations = true,
+  /** A partner-wide policy: owned by this partner instead of the organization. */
+  opts: { partnerId?: string; durationHours?: number } = {},
+): Promise<string> {
   const pg = getTestDb();
   const [policy] = await pg.insert(configurationPolicies).values({
-    orgId, name: `Window ${randomUUID().slice(0, 8)}`, status: 'active',
+    ...(opts.partnerId ? { partnerId: opts.partnerId } : { orgId }), name: `Window ${randomUUID().slice(0, 8)}`, status: 'active',
   }).returning({ id: configurationPolicies.id });
   const [link] = await pg.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'maintenance' })
     .returning({ id: configPolicyFeatureLinks.id });
   const [settings] = await pg.insert(configPolicyMaintenanceSettings).values({
-    featureLinkId: link!.id, recurrence: 'once', durationHours: 4, timezone: 'UTC', suppressAutomations,
+    featureLinkId: link!.id, recurrence: 'once', durationHours: opts.durationHours ?? 4, timezone: 'UTC', suppressAutomations,
     windowStart: new Date(Date.now() - 3600_000).toISOString().slice(0, 19),
   }).returning({ id: configPolicyMaintenanceSettings.id });
   await pg.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level, targetId, priority: 0 });

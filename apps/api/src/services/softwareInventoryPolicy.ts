@@ -350,7 +350,7 @@ type InventoryListWriteParams = InventoryPolicyWriteParams & {
  * the title is now allowed or only left the Default Blocklist (#14797), and
  * `uninstallsCancelled` how many queued automatic uninstalls that ended;
  * `stillCoveredBy` names the other Default Blocklist rules that still cover the
- * title, so it can still be removed. `overrides` (only when non-empty) names
+ * title, and whether each uninstalls it now. `overrides` (only when non-empty) names
  * the software policies a newly created org default now wins devices from —
  * e.g. a partner-wide policy (#9635), so the caller can say so.
  */

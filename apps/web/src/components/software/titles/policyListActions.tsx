@@ -94,6 +94,14 @@ function ruleNames(rules: SoftwareTitleCoveringRule[]): string {
   return [...new Set(rules.map((rule) => (rule.vendor ? `${rule.name} (${rule.vendor})` : rule.name)))].join(', ');
 }
 
+/** The rules that uninstall the title now, and the ones that only mark it as blocked, each with its message. */
+function coverMessages(rules: SoftwareTitleCoveringRule[]): Array<['stillCovered' | 'stillBlocked', SoftwareTitleCoveringRule[]]> {
+  return [
+    ['stillCovered', rules.filter((rule) => rule.removes)],
+    ['stillBlocked', rules.filter((rule) => !rule.removes)],
+  ];
+}
+
 /** #14794: the toast detail for the automatic uninstalls a Clear or an Approve cancelled, or null when it cancelled none. */
 function cancelledDetail(result: ListWriteResult | undefined, t: Translate): string | null {
   const cancelled = result?.uninstallsCancelled ?? 0;
@@ -130,11 +138,10 @@ async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: T
   const detail = cancelledDetail(result, t);
   showToast(detail ? { type: 'success', message, detail } : { type: 'success', message });
   noteListWrite(action, result, t);
-  if (result?.stillCoveredBy && result.stillCoveredBy.length > 0) {
-    showToast({
-      type: 'warning',
-      message: t('software.softwareInventory.stillCovered', { name: title.name, rules: ruleNames(result.stillCoveredBy) }),
-    });
+  const covering = result?.stillCoveredBy ?? [];
+  for (const [key, rules] of coverMessages(covering)) {
+    if (rules.length === 0) continue;
+    showToast({ type: 'warning', message: t(`software.softwareInventory.${key}`, { name: title.name, rules: ruleNames(rules) }) });
   }
 }
 
@@ -195,13 +202,13 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
   try {
     showBulkWriteResult(action, result, t);
     noteListWrite(action, result, t);
-    if (result.stillCovered && result.stillCovered.length > 0) {
+    const covered = result.stillCovered ?? [];
+    for (const [key, rules] of coverMessages(covered.flatMap((title) => title.rules))) {
+      if (rules.length === 0) continue;
+      const titles = covered.filter((title) => title.rules.some((rule) => rules.includes(rule))).length;
       showToast({
         type: 'warning',
-        message: t('software.softwareInventory.bulk.stillCovered', {
-          formatted: formatNumber(result.stillCovered.length),
-          rules: ruleNames(result.stillCovered.flatMap((covered) => covered.rules)),
-        }),
+        message: t(`software.softwareInventory.bulk.${key}`, { formatted: formatNumber(titles), rules: ruleNames(rules) }),
       });
     }
   } catch (err) {
