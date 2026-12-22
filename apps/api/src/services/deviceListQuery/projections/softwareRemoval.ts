@@ -47,6 +47,7 @@ import { z } from 'zod';
 import {
   SOFTWARE_REMOVAL_AUTOMATIC_STATES,
   SOFTWARE_REMOVAL_DEVICE_STATES,
+  type DeviceListQueryInput,
   type DeviceListSoftwareRemovalProjectionArgs,
 } from '@breeze/shared';
 import { db, withDbTransaction } from '../../../db';
@@ -144,14 +145,16 @@ function compileState(field: string, allowed: readonly string[], actual: SQL, op
   }
 }
 
-/** The devices in the caller's reach whose queued automatic uninstall of the title a maintenance window holds now. */
-async function readHeld(name: string, auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<HeldDevices> {
+/** The devices in the request's scope whose queued automatic uninstall of the title a maintenance window holds now. */
+async function readHeld(
+  name: string, auth: DeviceListAuth, permissions: DeviceListPermissions, scope: DeviceListQueryInput['scope'],
+): Promise<HeldDevices> {
   const result = await db.execute(sql`
     SELECT c.id, c.device_id AS "deviceId", c.type, c.payload, c.created_by AS "createdBy"
       FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
      WHERE c.status = 'pending' AND ${isOpenAutomaticUninstall(sql`${devices.orgId}`)}
        AND ${openAutomaticName} = lower(btrim(${name}::text))
-       AND ${and(...deviceListScopeConditions(auth, permissions, { scope: {} }))}
+       AND ${and(...deviceListScopeConditions(auth, permissions, { scope }))}
      ORDER BY c.device_id
      LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`);
   return readHeldDevices(result as unknown as TypeHoldRow[], HELD_BUDGET_MS);
@@ -160,12 +163,12 @@ async function readHeld(name: string, auth: DeviceListAuth, permissions: DeviceL
 export const softwareRemovalProjection: DeviceListProjection = {
   name: 'softwareRemoval',
   argsSchema,
-  async resolveArgs(args, auth, permissions): Promise<RemovalArgs> {
+  async resolveArgs(args, auth, permissions, scope): Promise<RemovalArgs> {
     const { name, vendor } = parsed(args);
     const base: RemovalArgs = { name, ...(vendor === undefined ? {} : { vendor }) };
     try {
       // A savepoint, so a failed read (a cancelled statement included) leaves the list's own reads working.
-      return { ...base, held: await withDbTransaction(() => readHeld(name, auth, permissions)) };
+      return { ...base, held: await withDbTransaction(() => readHeld(name, auth, permissions, scope)) };
     } catch (err) {
       console.error('[softwareRemoval projection] the held automatic uninstalls could not be read; they show as queued', err);
       return base;

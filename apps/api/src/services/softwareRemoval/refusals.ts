@@ -15,7 +15,7 @@
  */
 import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { deviceCommands, organizations, softwarePolicies } from '../../db/schema';
+import { deviceCommands, devices, organizations, softwarePolicies } from '../../db/schema';
 import type { SoftwarePolicyRuleDefinition } from '../../db/schema';
 import { CommandTypes } from '../commandQueue';
 import {
@@ -173,7 +173,9 @@ export interface OpenUninstalls {
  * count either: a person's removal replaces it. One already sent does.
  *
  * With `lock` (the removal itself) the pending automatic rows are locked
- * first, until the caller's transaction ends. A claim skips a locked row, and
+ * first, until the caller's transaction ends. The devices come before them, in
+ * the mode the later command insert takes: an organization move, a purge and a
+ * deletion lock the device first and its commands after. A claim skips a locked row, and
  * a claim that came first makes this wait and then read the row as sent, so
  * an uninstall is either replaced or delivered, never both. Only a row locked
  * here can be replaced: one queued in between counts as being removed.
@@ -185,7 +187,13 @@ export async function findOpenUninstalls(
 ): Promise<OpenUninstalls> {
   const out: OpenUninstalls = { alreadyQueued: new Set(), held: new Map() };
   const byId = new Map(candidates.map((c) => [c.deviceId, c]));
-  for (const ids of chunks([...byId.keys()])) {
+  // Every device before any command, in one order.
+  if (opts.lock) {
+    for (const ids of chunks([...byId.keys()].sort())) {
+      await db.select({ id: devices.id }).from(devices).where(inArray(devices.id, ids)).orderBy(devices.id).for('key share');
+    }
+  }
+  for (const ids of chunks([...byId.keys()].sort())) {
     const ofTitle = and(
       inArray(deviceCommands.deviceId, ids),
       eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),

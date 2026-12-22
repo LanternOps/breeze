@@ -110,14 +110,24 @@ async function setSites(env: TestEnvironment, siteIds: string[]): Promise<void> 
   await clearPermissionCache(env.user.id);
 }
 
+/** The heartbeat's claim, as the device's current install. */
+const claim = (d: { id: string; agentId: string }) => withSystemDbAccessContext(async () => {
+  const [row] = await db.select({ installIncarnation: devices.installIncarnation }).from(devices).where(eq(devices.id, d.id));
+  return claimPendingCommandsForDevice({ deviceId: d.id, agentId: d.agentId, installIncarnation: row!.installIncarnation } as never);
+});
+
 describe("a person's removal and a held automatic uninstall (#14841)", () => {
   it('replaces the held one: cancelled with a reason, no failed attempt, the removal queued', async () => {
     const f = await seed();
     const d = await f.device(f.siteA, 'held');
     const held = await f.automatic(d.id);
+    // Two attempts, and no violation naming the title: the removal's own reset
+    // of the counter leaves this row alone, so what changes it is the cancel.
+    await getTestDb().update(softwareComplianceStatus).set({ uninstallRemediationAttempts: 2, violations: [] as never })
+      .where(eq(softwareComplianceStatus.id, held.complianceId));
     await openWindow(f.orgId, 'organization', f.orgId);
     // The claim path holds it.
-    expect(await withSystemDbAccessContext(() => claimPendingCommandsForDevice({ deviceId: d.id, agentId: d.agentId, installIncarnation: 0 } as never))).toEqual([]);
+    expect(await claim(d)).toEqual([]);
 
     const shown = await preview(f);
     expect(shown.orgs[0]).toMatchObject({ deviceIds: [d.id], replacesWaiting: 1, skipped: {} });
@@ -136,7 +146,7 @@ describe("a person's removal and a held automatic uninstall (#14841)", () => {
     expect(target).toMatchObject({ status: 'queued', deviceCommandId: open[0]!.id });
 
     const row = await compliance(held.complianceId);
-    expect(row).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
+    expect(row).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 1 });
     expect(row.remediationErrors ?? []).toEqual([]);
   });
 
@@ -246,20 +256,16 @@ describe("a person's removal and a held automatic uninstall (#14841)", () => {
 });
 
 describe('the replacement and a claim race on two connections (#14841)', () => {
-  const claim = (d: { id: string; agentId: string }) => withSystemDbAccessContext(async () => {
-    const [row] = await db.select({ installIncarnation: devices.installIncarnation }).from(devices).where(eq(devices.id, d.id));
-    return claimPendingCommandsForDevice({ deviceId: d.id, agentId: d.agentId, installIncarnation: row!.installIncarnation } as never);
-  });
-  /** Resolves once another backend waits for a lock some other transaction holds on device_commands. */
-  const someoneWaits = async () => {
+  /** Resolves once another backend waits for a lock while it reads or writes `table`. */
+  const someoneWaits = async (table = 'device_commands') => {
     for (let i = 0; i < 200; i += 1) {
       const rows = (await getTestDb().execute(sql`
         SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
-          AND query ILIKE '%device_commands%'`)) as unknown as unknown[];
+          AND query ILIKE ${`%${table}%`}`)) as unknown as unknown[];
       if (rows.length > 0) return;
       await new Promise((r) => setTimeout(r, 25));
     }
-    throw new Error('nobody waited for the row lock');
+    throw new Error('nobody waited for a row lock');
   };
 
   it('the claim first: the removal waits for it, then counts the device as already being removed', async () => {
@@ -304,9 +310,29 @@ describe('the replacement and a claim race on two connections (#14841)', () => {
       },
     }));
     expect(during).toEqual([]);
-    const after = await claim(d);
+    // The push after the commit may hold the row for a moment; a heartbeat simply asks again.
+    let after: Awaited<ReturnType<typeof claim>> = [];
+    await expect.poll(async () => (after = await claim(d)).length, { timeout: 5000 }).toBe(1);
     expect(sources(after)).toEqual(['software_inventory']);
     expect((await commandsOf(d.id)).find((r) => r.id === held.commandId)!.status).toBe('cancelled');
+  });
+
+  it('a transaction that locked the device first and then its commands, as an organization move does, does not deadlock with a removal', async () => {
+    const f = await seed();
+    const d = await f.device(f.siteA, 'device-lock');
+    const held = await f.automatic(d.id);
+    await openWindow(f.orgId, 'organization', f.orgId);
+    let removal: Promise<Response> | undefined;
+    await withSystemDbAccessContext(async () => {
+      await db.select({ id: devices.id }).from(devices).where(eq(devices.id, d.id)).for('update');
+      removal = runOutsideDbContext(async () => remove(f, [d.id]));
+      // At the device row, wherever the removal first asks for it.
+      await someoneWaits('device');
+      await db.update(deviceCommands).set({ status: 'cancelled', completedAt: new Date() }).where(eq(deviceCommands.id, held.commandId));
+    });
+    const result = await ok<SoftwareRemovalRunResult>(await removal!);
+    // The other transaction cancelled it first, so there was nothing left to replace.
+    expect(result.runs[0]).toMatchObject({ queued: 1, replaced: 0 });
   });
 
   it('two removals at once: one replaces the held uninstall, the other finds the first', async () => {

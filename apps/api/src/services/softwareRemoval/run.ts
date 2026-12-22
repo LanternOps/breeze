@@ -11,8 +11,9 @@
  * An automatic uninstall of the title that a maintenance window holds does not
  * stop a person's removal (#14841): it is cancelled in this transaction once
  * the person's uninstall is queued on the device, under the row locks
- * `findOpenUninstalls` took, so the two can never both run. The cancel settles
- * its compliance row without counting a failed attempt.
+ * `findOpenUninstalls` took. On such a device the person's uninstall is pushed
+ * only after the commit, so the two can never both run, a rollback included.
+ * The cancel settles its compliance row without counting a failed attempt.
  *
  * Runs in the request's DB context. Commands are queued one at a time (the
  * dispatch seam may open a savepoint on the shared connection), in batches of
@@ -20,7 +21,7 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { SoftwareRemovalSkipReason } from '@breeze/shared';
-import { db } from '../../db';
+import { db, runAfterDbContextCommit } from '../../db';
 import { deviceCommands, devices, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import { cancelDeviceCommands } from '../commandCancelPropagation';
 import { CommandTypes, queueCommandForExecution } from '../commandQueue';
@@ -39,6 +40,11 @@ export interface RemovalCommandPlan {
   deviceId: string;
   hostname: string;
   versions: string[];
+  /**
+   * Write the commands but leave the push to the caller, after its transaction
+   * committed (`RemovalQueueOutcome.deliveries`).
+   */
+  deferDelivery?: boolean;
 }
 
 export interface QueuedRemovalCommand {
@@ -61,6 +67,8 @@ export interface RemovalQueueOutcome extends RemovalCommandPlan {
   commandIds: string[];
   commands: QueuedRemovalCommand[];
   refused: RefusedRemovalCommand[];
+  /** The pushes left to the caller (`deferDelivery`); none for a device that takes its commands with the heartbeat. */
+  deliveries: Array<() => Promise<unknown>>;
   /** Every refused version's reason, joined; absent when all queued. */
   error?: string;
 }
@@ -84,7 +92,7 @@ export async function queueRemovalCommands(
     const batch = plans.slice(i, i + REMOVAL_QUEUE_BATCH_SIZE);
     opts.onBatch?.(batch.length);
     for (const plan of batch) {
-      const outcome: RemovalQueueOutcome = { ...plan, commandIds: [], commands: [], refused: [] };
+      const outcome: RemovalQueueOutcome = { ...plan, commandIds: [], commands: [], refused: [], deliveries: [] };
       const versions: Array<string | null> = plan.versions.length > 0 ? plan.versions : [null];
       for (const version of versions) {
         const payload: Record<string, unknown> = {
@@ -97,6 +105,7 @@ export async function queueRemovalCommands(
         const queued = await queue(plan.deviceId, CommandTypes.SOFTWARE_UNINSTALL, payload, {
           userId: opts.userId,
           preferHeartbeat: false,
+          ...(plan.deferDelivery ? { deferDelivery: true } : {}),
         });
         // A refusal can come with a row the seam already cancelled: it will
         // never run, so it is a refusal, not a queued command.
@@ -111,6 +120,7 @@ export async function queueRemovalCommands(
         }
         outcome.commandIds.push(queued.command.id);
         outcome.commands.push({ commandId: queued.command.id, version, payload });
+        if (queued.deliver) outcome.deliveries.push(queued.deliver);
       }
       if (outcome.refused.length > 0) {
         outcome.error = outcome.refused
@@ -281,7 +291,10 @@ export async function createRemovalRuns(params: {
     }));
 
     const outcomes = await queueRemovalCommands(
-      toQueue.map((c) => ({ runId, orgId, deviceId: c.deviceId, hostname: c.hostname, versions: c.versions })),
+      toQueue.map((c) => ({
+        runId, orgId, deviceId: c.deviceId, hostname: c.hostname, versions: c.versions,
+        ...(held.has(c.deviceId) ? { deferDelivery: true } : {}),
+      })),
       { name: title.name, userId, ...(policyId ? { policyId } : {}) },
       params.queue,
     );
@@ -296,6 +309,13 @@ export async function createRemovalRuns(params: {
           eq(deviceCommands.status, 'pending'),
         )!,
         result: { status: 'cancelled', error: REPLACED_BY_REMOVAL_REASON },
+      });
+    }
+    // One at a time; a push that fails leaves the committed row for the heartbeat.
+    const deliveries = outcomes.flatMap((o) => o.deliveries);
+    if (deliveries.length > 0) {
+      runAfterDbContextCommit('software removal push', async () => {
+        for (const deliver of deliveries) await deliver();
       });
     }
 

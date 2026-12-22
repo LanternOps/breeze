@@ -40,7 +40,7 @@ import {
   type SoftwareRemovalDeviceState,
   type SoftwareRemovalSummary,
 } from '@breeze/shared';
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
 import { devices, softwareInventory, softwarePolicies, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { DEFAULT_BLOCKLIST_NAME } from '../softwareInventoryDefaultLists';
@@ -225,14 +225,19 @@ export async function summarizeRemovals(params: {
       GROUP BY idx, rank`));
     let automatic = await readAutomatic({});
     if (automatic.some((row) => row.state === 'queued')) {
-      const pending = rows<TypeHoldRow>(await db.execute(sql`
+      const readHeld = async () => readHeldDevices(rows<TypeHoldRow>(await db.execute(sql`
         SELECT c.id, c.device_id AS "deviceId", c.type, c.payload, c.created_by AS "createdBy"
         FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
         WHERE c.status = 'pending' AND ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
           AND ${openAutomaticName} IN (${sql.join(titles.map((t) => sql`${t.name.trim().toLowerCase()}`), sql`, `)})
         ORDER BY c.device_id
-        LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`));
-      const held = await readHeldDevices(pending, HELD_BUDGET_MS);
+        LIMIT ${HELD_DISPLAY_MAX_DEVICES * 4}`)), HELD_BUDGET_MS);
+      let held: HeldDevices = {};
+      try {
+        held = await withDbTransaction(readHeld);
+      } catch (err) {
+        console.error('[softwareRemoval summary] the held automatic uninstalls could not be read; they count as queued', err);
+      }
       if (Object.keys(held).length > 0) automatic = await readAutomatic(held);
     }
     for (const row of automatic) {

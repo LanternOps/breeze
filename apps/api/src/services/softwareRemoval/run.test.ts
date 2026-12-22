@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../db', () => ({ db: {} }));
+vi.mock('../../db', () => ({ db: {}, runAfterDbContextCommit: vi.fn() }));
 vi.mock('../commandQueue', () => ({
   CommandTypes: { SOFTWARE_UNINSTALL: 'software_uninstall' },
   queueCommandForExecution: vi.fn(),
@@ -63,6 +63,21 @@ describe('queueRemovalCommands', () => {
     expect(queue).toHaveBeenCalledTimes(120);
     expect(maxInFlight).toBe(1);
     expect(batches).toEqual([50, 50, 20]);
+  });
+
+  it('a device whose held automatic uninstall is replaced defers its push, and hands the push back (#14841)', async () => {
+    const deliver = vi.fn(async () => undefined);
+    const queue = vi.fn(async () => ({ command: { id: 'cmd', status: 'pending' }, deliver }));
+    const out = await queueRemovalCommands(
+      [{ ...plan(1), deferDelivery: true }, plan(2)], { name: 'Example App', userId: 'user-1' }, queue as never,
+    );
+    expect(queue.mock.calls.map((call) => (call as unknown[])[3])).toEqual([
+      { userId: 'user-1', preferHeartbeat: false, deferDelivery: true },
+      { userId: 'user-1', preferHeartbeat: false },
+    ]);
+    // Not pushed here: the caller runs it once its transaction has committed.
+    expect(deliver).not.toHaveBeenCalled();
+    expect(out[0]!.deliveries).toEqual([deliver]);
   });
 
   it('a device whose command could not be queued is reported with the refusal and the rest still queue', async () => {

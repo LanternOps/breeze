@@ -473,6 +473,8 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
   const actor = params.actor ?? 'user';
   const names = action === 'clear' ? null : LIST_NAMES[action];
 
+  // Asked of every Approve and Deny before anything is read under a lock, so
+  // also of an Approve that turns out to only take titles off the blocklist.
   if (names) {
     const relinkRefusal = await inventoryRelinkRefusal(params.auth, orgId, names.mode);
     if (relinkRefusal) return { refusal: relinkRefusal };
