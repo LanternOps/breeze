@@ -34,16 +34,27 @@ func (r *streamRun) reconcileRoots(ctx context.Context, paths []string) (map[int
 	if err != nil || len(checks) == len(paths) || r.base == nil {
 		return checks, err
 	}
-	err = r.visitBaseRoots(ctx, func(i int, rel string, f SnapshotFile) error {
+	infer := func(i int, file bool) {
 		if _, ok := checks[i]; !ok {
-			checks[i] = seedinventory.RootIdentity{File: rel == "." && f.Kind != KindDir}
+			checks[i] = seedinventory.RootIdentity{File: file}
 		}
+	}
+	err = r.visitBaseRoots(ctx, func(i int, rel string, f SnapshotFile) error {
+		infer(i, rel == "." && f.Kind != KindDir)
 		return nil
 	})
+	for _, j := range r.base.metadata.Junctions {
+		err = errors.Join(err, r.visitRoots(r.base.names.liveKey(junctionKey(j)), func(i int, rel string) error {
+			infer(i, rel == ".")
+			return nil
+		}))
+	}
 	return checks, err
 }
 
-// Visit every base ordinal, including duplicates and tainted entries.
+// Visit every base ordinal, including duplicates and tainted entries, for
+// every selected folder that contains it. SeedRoot names only the folder that
+// uploaded it, and a part can end before an overlapping folder does the same.
 // This extra pass is only needed for empty roots or missing local inventory.
 func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, SnapshotFile) error) error {
 	return r.base.entries.Drain(func(row []byte) error {
@@ -54,20 +65,20 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 		if err != nil {
 			return err
 		}
-		key := r.base.names.entryKey(f)
-		for i, root := range r.seed.roots {
-			if !r.seed.changedRoots && f.SeedRoot != "" && f.SeedRoot != fmt.Sprintf("path_%d", i) {
-				continue
-			}
-			rel, err := r.base.names.relative(root, key)
-			if err == nil && filepath.IsLocal(rel) {
-				if err := visit(i, rel, f); err != nil {
-					return err
-				}
+		return r.visitRoots(r.base.names.entryKey(f), func(i int, rel string) error { return visit(i, rel, f) })
+	})
+}
+
+func (r *streamRun) visitRoots(key string, visit func(int, string) error) error {
+	for i, root := range r.seed.roots {
+		rel, err := r.base.names.relative(root, key)
+		if err == nil && filepath.IsLocal(rel) {
+			if err := visit(i, rel); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // replacedRoots are the selected folders with a file or link in their place,
@@ -250,7 +261,11 @@ func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) err
 			return nil
 		}
 		alreadyReported, candidate := empty[i]
-		if !candidate || r.seed.excluded(r.base.names.entryKey(f), f.SeedRoot) {
+		label := f.SeedRoot
+		if label != "" {
+			label = fmt.Sprintf("path_%d", i) // the exclusions of this folder count
+		}
+		if !candidate || r.seed.excluded(r.base.names.entryKey(f), label) {
 			return nil
 		}
 		delete(empty, i)

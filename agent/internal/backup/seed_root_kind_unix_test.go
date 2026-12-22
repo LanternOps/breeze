@@ -35,15 +35,20 @@ func TestSeedRootEmptyInsideAnother(t *testing.T) {
 // Junctions are kept in a list of their own. A folder that held nothing else
 // still had content.
 func TestSeedRootFolderOfJunctionsReplaced(t *testing.T) {
-	s := kindSeries(t, t.TempDir(), false, false)
-	name := s.extraRoots[0]
-	stubJunctionClassifier(t, `C:\Users\a\Music`)
-	mustKind(t, syscall.Mkfifo(filepath.Join(name, "link"), 0600))
-	s.startKind(t, false)
-	mustKind(t, os.RemoveAll(name))
-	settledFile(t, filepath.Dir(name), filepath.Base(name), "one file")
-	j, err := s.run(t, 100, "")
-	if closed := autoManifest(t, s, j, err); j.Status != jobStatusPartial || len(closed.Junctions) != 1 || closed.Junctions[0].SourcePath != filepath.Join(name, "link") {
-		t.Errorf("status %s junctions %+v", j.Status, closed.Junctions)
+	for _, fresh := range []bool{false, true} {
+		s := kindSeries(t, t.TempDir(), false, false)
+		name := s.extraRoots[0]
+		stubJunctionClassifier(t, `C:\Users\a\Music`)
+		mustKind(t, syscall.Mkfifo(filepath.Join(name, "link"), 0600))
+		s.startKind(t, false)
+		mustKind(t, os.RemoveAll(name))
+		settledFile(t, filepath.Dir(name), filepath.Base(name), "one file")
+		if fresh {
+			s.stage = privateStreamStage(t, t.TempDir())
+		}
+		j, err := s.run(t, 100, "")
+		if closed := autoManifest(t, s, j, err); j.Status != jobStatusPartial || len(closed.Junctions) != 1 || closed.Junctions[0].SourcePath != filepath.Join(name, "link") {
+			t.Errorf("fresh helper %t: status %s junctions %+v", fresh, j.Status, closed.Junctions)
+		}
 	}
 }
