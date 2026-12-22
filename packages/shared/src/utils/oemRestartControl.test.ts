@@ -5,8 +5,11 @@ import {
   OEM_CATEGORIES,
   OEM_LANES,
   OEM_RESTART_CONTROLLED_CATEGORIES,
+  OEM_VENDOR_RESTART_RESERVE_MINUTES,
   oemCategoryNeedsRestartControl,
   oemLaneNeedsRestartControlForEveryCategory,
+  oemMinWindowHours,
+  oemWindowTooShort,
 } from './oemUpdates';
 
 // The TS half of the #14673 contract. The Go half
@@ -41,5 +44,27 @@ describe('OEM_RESTART_CONTROLLED_CATEGORIES', () => {
       const list = OEM_RESTART_CONTROLLED_CATEGORIES[lane];
       expect(list, lane).toEqual(OEM_CATEGORIES.filter((category) => list.includes(category)));
     }
+  });
+});
+
+// #14713: a run on a lane whose tool restarts the device by itself has to end, restart
+// included, before the window closes.
+describe('the room a restarting lane needs before its window closes', () => {
+  it('is the 110 minutes the agent allows one run plus 10 for the vendor tool to restart the device', () => {
+    const runner = readFileSync(join(__dirname, '../../../../agent/internal/oemupdates/runner.go'), 'utf8');
+    const limit = /maxRunDuration\s*=\s*(\d+)\s*\*\s*time\.Minute/.exec(runner);
+    expect(limit, 'maxRunDuration moved: re-read the comment on OEM_VENDOR_RESTART_RESERVE_MINUTES').not.toBeNull();
+    expect(OEM_VENDOR_RESTART_RESERVE_MINUTES).toBe(Number(limit![1]) + 10);
+    expect(OEM_VENDOR_RESTART_RESERVE_MINUTES).toBe(120);
+  });
+
+  it('makes 3 hours the shortest window that holds a Dell run', () => {
+    expect(oemMinWindowHours('dell')).toBe(3);
+    expect([1, 2, 3, 4, 8].map((hours) => oemWindowTooShort('dell', hours))).toEqual([true, true, false, false, false]);
+  });
+
+  it.each(['hp', 'surface', 'lenovo'] as const)('leaves %s able to use the shortest window', (lane) => {
+    expect(oemMinWindowHours(lane)).toBe(1);
+    expect(oemWindowTooShort(lane, 1)).toBe(false);
   });
 });

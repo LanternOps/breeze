@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Without a restart Breeze controls, BIOS and firmware updates are skipped.",
         "restartNeverVendorRestartsItself": "{{vendor}} updates are not run with this choice. The {{vendor}} tool restarts a device by itself when nobody is signed in.",
         "restartOvernightVendorRestartsItself": "{{vendor}} updates restart the device inside the window. When nobody is signed in, the {{vendor}} tool restarts it within a few minutes of the install, without the countdown.",
+        "windowTooShortForVendor": "This window is too short for {{vendor}} updates, so none will run. Set the window to at least {{hours}} hours.",
         "weeks": {
           "first": "First",
           "second": "Second",

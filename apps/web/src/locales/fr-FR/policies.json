@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Sans redémarrage piloté par Breeze, les mises à jour du BIOS et des micrologiciels sont ignorées.",
         "restartNeverVendorRestartsItself": "Les mises à jour {{vendor}} ne sont pas exécutées avec ce choix. L’outil {{vendor}} redémarre l’appareil de lui-même quand personne n’a ouvert de session.",
         "restartOvernightVendorRestartsItself": "Les mises à jour {{vendor}} redémarrent l’appareil dans la fenêtre. Quand personne n’a ouvert de session, l’outil {{vendor}} le redémarre quelques minutes après l’installation, sans le compte à rebours.",
+        "windowTooShortForVendor": "Cette fenêtre est trop courte pour les mises à jour {{vendor}} : aucune ne sera exécutée. Choisissez une fenêtre d’au moins {{hours}} heures.",
         "weeks": {
           "first": "Première",
           "second": "Deuxième",
