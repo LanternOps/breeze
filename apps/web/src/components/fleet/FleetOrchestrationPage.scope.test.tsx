@@ -85,8 +85,8 @@ describe('Fleet page stat strip follows the switcher', () => {
     setSwitcher(ORG_A);
 
     await waitFor(() => expect(screen.queryByTestId('fleet-stats-loading')).not.toBeInTheDocument());
-    // One round of the nine stat endpoints (maintenance included: one org is picked).
-    expect(h.fetchWithAuth).toHaveBeenCalledTimes(9);
+    // One round of the ten stat reads (maintenance included: one org is picked).
+    expect(h.fetchWithAuth).toHaveBeenCalledTimes(10);
   });
 
   it('drops a late stat answer for the previous organization', async () => {
@@ -97,9 +97,9 @@ describe('Fleet page stat strip follows the switcher', () => {
       const mine = path === '/groups' ? ++round : round;
       if (path === '/groups' && mine === 1) {
         await firstGate;
-        return json({ data: [1, 2, 3, 4, 5, 6, 7] }); // org A: 7 groups
+        return json({ data: [], total: 7 }); // org A: 7 groups
       }
-      if (path === '/groups') return json({ data: [1, 2] }); // org B: 2 groups
+      if (path === '/groups') return json({ data: [], total: 2 }); // org B: 2 groups
       return json({ data: [] });
     });
     render(<FleetOrchestrationPage />);
