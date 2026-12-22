@@ -208,19 +208,19 @@ export function storedProfileFacts(profile: ApiDiscoveryProfile, t: TFunction): 
   const otherMethods = (profile.methods ?? []).filter((method) => !FORM_METHODS.includes(method));
 
   const kept: string[] = [];
-  if (profile.enabled === false) kept.push(t('discoveryProfileForm.kept.paused'));
-  if (profile.description) kept.push(t('discoveryProfileForm.kept.description'));
-  if (otherMethods.length > 0) kept.push(t('discoveryProfileForm.kept.methods', { methods: otherMethods.join(', ') }));
-  if (profile.excludeIps?.length) kept.push(t('discoveryProfileForm.kept.excludeIps', { addresses: profile.excludeIps.join(', ') }));
-  if (profile.portRanges) kept.push(t('discoveryProfileForm.kept.portRanges'));
-  if (profile.networkId) kept.push(t('discoveryProfileForm.kept.network'));
-  if (profile.deepScan) kept.push(t('discoveryProfileForm.kept.deepScan'));
-  if (profile.identifyOS) kept.push(t('discoveryProfileForm.kept.identifyOs'));
-  if (profile.resolveHostnames) kept.push(t('discoveryProfileForm.kept.resolveHostnames'));
-  if (profile.timeout) kept.push(t('discoveryProfileForm.kept.timeout'));
-  if (profile.concurrency) kept.push(t('discoveryProfileForm.kept.concurrency'));
-  if (severalLogins) kept.push(t('discoveryProfileForm.kept.severalLogins'));
-  if (otherLoginFields.length > 0) kept.push(t('discoveryProfileForm.kept.loginFields', { fields: otherLoginFields.join(', ') }));
+  if (profile.enabled === false) kept.push(t('discovery:discoveryProfileForm.kept.paused'));
+  if (profile.description) kept.push(t('discovery:discoveryProfileForm.kept.description'));
+  if (otherMethods.length > 0) kept.push(t('discovery:discoveryProfileForm.kept.methods', { methods: otherMethods.join(', ') }));
+  if (profile.excludeIps?.length) kept.push(t('discovery:discoveryProfileForm.kept.excludeIps', { addresses: profile.excludeIps.join(', ') }));
+  if (profile.portRanges) kept.push(t('discovery:discoveryProfileForm.kept.portRanges'));
+  if (profile.networkId) kept.push(t('discovery:discoveryProfileForm.kept.network'));
+  if (profile.deepScan) kept.push(t('discovery:discoveryProfileForm.kept.deepScan'));
+  if (profile.identifyOS) kept.push(t('discovery:discoveryProfileForm.kept.identifyOs'));
+  if (profile.resolveHostnames) kept.push(t('discovery:discoveryProfileForm.kept.resolveHostnames'));
+  if (profile.timeout) kept.push(t('discovery:discoveryProfileForm.kept.timeout'));
+  if (profile.concurrency) kept.push(t('discovery:discoveryProfileForm.kept.concurrency'));
+  if (severalLogins) kept.push(t('discovery:discoveryProfileForm.kept.severalLogins'));
+  if (otherLoginFields.length > 0) kept.push(t('discovery:discoveryProfileForm.kept.loginFields', { fields: otherLoginFields.join(', ') }));
 
   return {
     communities: profile.snmpCommunities?.length ?? 0,
@@ -233,7 +233,7 @@ export function storedProfileFacts(profile: ApiDiscoveryProfile, t: TFunction): 
     loginHasCommunity: Boolean(login?.community),
     deepScan: profile.deepScan === true,
     schedule: schedule?.type === 'interval'
-      ? t('discoveryPage.schedule.everyMinutes', { count: schedule.intervalMinutes ?? 0 })
+      ? t('discovery:discoveryPage.schedule.everyMinutes', { count: schedule.intervalMinutes ?? 0 })
       : [schedule?.cron, schedule?.timezone].filter(Boolean).join(' · '),
     kept,
   };

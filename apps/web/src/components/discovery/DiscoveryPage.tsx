@@ -430,7 +430,7 @@ export default function DiscoveryPage() {
           setEditingProfile(current);
           void fetchProfiles();
         }
-        setProfileFormError(t(current ? 'discoveryPage.errors.profileChanged' : 'discoveryPage.errors.profileChangedUnread'));
+        setProfileFormError(current ? t('discoveryPage.errors.profileChanged') : t('discoveryPage.errors.profileChangedUnread'));
         return;
       }
       // runAction already toasted a non-401 ActionError; the modal stays open,
