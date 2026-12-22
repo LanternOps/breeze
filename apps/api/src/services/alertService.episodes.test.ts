@@ -170,6 +170,8 @@ vi.mock('./alertCooldown', () => ({
   isFlapping: isFlappingMock,
 }));
 
+// Nothing preloaded: the rule lookup reads through this file's db mock (#14571).
+vi.mock('./alertEvaluationPolicySet', () => ({ loadAlertEvaluationPolicies: vi.fn(async () => undefined) }));
 vi.mock('./featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(),
   isInMaintenanceWindow: vi.fn(),
@@ -581,7 +583,7 @@ describe('monitor maintenance suppression', () => {
     const ids = await evaluateDeviceAlerts(DEVICE_ID);
     expect(ids).toHaveLength(creates ? 1 : 0);
     expect(insertedAlerts).toHaveLength(creates ? 1 : 0);
-    expect(resolveMaintenanceConfigForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(resolveMaintenanceConfigForDevice).toHaveBeenCalledWith(DEVICE_ID, undefined);
     if (!creates) {
       expect(evaluateConditionsMock).not.toHaveBeenCalled();
       expect(recordMonitorEvaluationMock).not.toHaveBeenCalled();
