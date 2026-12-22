@@ -1382,6 +1382,52 @@ describe('system tools routes', () => {
     });
   });
 
+  describe.each([
+    ['copy', 'Nothing was copied', 'file_copy'],
+    ['move', 'Nothing was moved', 'file_rename'],
+  ])('POST /files/%s onto the source itself', (verb, said, command) => {
+    const send = async (osType: string, items: Array<[string, string]>) => {
+      mockDeviceSelect({ ...deviceRecord, osType } as any);
+      mockExecuteCommand.mockResolvedValue({ status: 'completed', stdout: '{}' });
+      const res = await app.request(`/system-tools/devices/${deviceId}/files/${verb}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: items.map(([sourcePath, destPath]) => ({ sourcePath, destPath })) }),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()).results;
+    };
+
+    it.each([
+      ['linux', '/srv/a.txt', '/srv/a.txt'],
+      ['linux', '/srv/a.txt', '/srv/./a.txt'],
+      ['linux', '/srv/a.txt', '/srv//a.txt'],
+      ['linux', '/srv/folder', '/srv/folder/'],
+      ['macos', '/Users/Shared/a.txt', '/Users/shared/A.txt'],
+      ['windows', 'C:\\Temp\\a.txt', 'C:/Temp/a.txt'],
+      ['windows', 'C:\\Temp\\a.txt', 'c:\\temp\\.\\A.TXT'],
+      ['windows', 'C:\\Temp\\folder\\', 'C:\\Temp\\folder'],
+    ])('on %s refuses %s to %s and sends nothing', async (osType, from, to) => {
+      const [result] = await send(osType, [[from, to]]);
+      expect(result).toMatchObject({ sourcePath: from, destPath: to, status: 'failure', code: 'same_path' });
+      expect(result.error).toContain(said);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it('runs the other items of the request', async () => {
+      const results = await send('linux', [['/srv/a.txt', '/srv/a.txt'], ['/srv/b.txt', '/srv/c.txt']]);
+      expect(results.map((r: { status: string }) => r.status)).toEqual(['failure', 'success']);
+      expect(mockExecuteCommand.mock.calls.map((call) => call[1])).toEqual([command]);
+    });
+
+    it.each([
+      ['/srv/a.txt', '/srv/A.txt'],
+      ['/srv/a\\b', '/srv/a/b'],
+    ])('on linux %s and %s are two files', async (from, to) => {
+      expect((await send('linux', [[from, to]]))[0].status).toBe('success');
+    });
+  });
+
   describe('POST /files/delete', () => {
     it('returns 404 when device not found', async () => {
       mockDeviceSelect(null as any);
