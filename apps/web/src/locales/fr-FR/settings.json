@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Facture avec avis de paiement automatique",
       "payment_reminder": "Rappel de paiement",
       "payment_overdue": "Rappel de paiement en retard"
-    }
+    },
+    "resetConfirm": "Votre objet, votre titre, votre libellé de bouton et votre texte pour cet e-mail sont supprimés, et les clients reçoivent ceux par défaut. Cette action est irréversible.",
+    "resetConfirmNoButton": "Votre objet, votre titre et votre texte pour cet e-mail sont supprimés, et les clients reçoivent ceux par défaut. Cette action est irréversible."
   },
   "inboundEmail": {
     "saveError": "Impossible d’enregistrer les paramètres des e-mails entrants : votre session peut nécessiter une nouvelle vérification MFA. Réessayez.",

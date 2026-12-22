@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Factura con aviso de pago automático",
       "payment_reminder": "Recordatorio de pago",
       "payment_overdue": "Recordatorio de pago vencido"
-    }
+    },
+    "resetConfirm": "Se eliminan su asunto, encabezado, etiqueta del botón y texto para este correo, y los clientes reciben los predeterminados. Esto no se puede deshacer.",
+    "resetConfirmNoButton": "Se eliminan su asunto, encabezado y texto para este correo, y los clientes reciben los predeterminados. Esto no se puede deshacer."
   },
   "inboundEmail": {
     "saveError": "No se pudo guardar la configuración del correo electrónico entrante; es posible que su sesión necesite una nueva verificación MFA. Reintentar.",

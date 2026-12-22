@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Otomatik ödeme bildirimi içeren fatura",
       "payment_reminder": "Ödeme hatırlatması",
       "payment_overdue": "Gecikmiş ödeme hatırlatması"
-    }
+    },
+    "resetConfirm": "Bu e-posta için konu, başlık, düğme etiketi ve metniniz silinir ve müşteriler varsayılanları alır. Bu işlem geri alınamaz.",
+    "resetConfirmNoButton": "Bu e-posta için konu, başlık ve metniniz silinir ve müşteriler varsayılanları alır. Bu işlem geri alınamaz."
   },
   "inboundEmail": {
     "saveError": "Gelen e-posta ayarları kaydedilemedi — oturumunuzun MFA'nın yeniden doğrulanması gerekebilir. Tekrar dene.",

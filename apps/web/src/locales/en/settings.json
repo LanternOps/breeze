@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Invoice with automatic payment notice",
       "payment_reminder": "Payment reminder",
       "payment_overdue": "Overdue payment reminder"
-    }
+    },
+    "resetConfirm": "Your subject, heading, button label and text for this email are deleted, and customers get the default ones. This cannot be undone.",
+    "resetConfirmNoButton": "Your subject, heading and text for this email are deleted, and customers get the default ones. This cannot be undone."
   },
   "inboundEmail": {
     "saveError": "Could not save inbound email settings — your session may need MFA re-verification. Retry.",

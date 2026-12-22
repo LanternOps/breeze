@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Fatura com aviso de pagamento automático",
       "payment_reminder": "Lembrete de pagamento",
       "payment_overdue": "Lembrete de pagamento em atraso"
-    }
+    },
+    "resetConfirm": "Seu assunto, título, rótulo do botão e texto deste e-mail são excluídos, e os clientes recebem os padrões. Esta ação não pode ser desfeita.",
+    "resetConfirmNoButton": "Seu assunto, título e texto deste e-mail são excluídos, e os clientes recebem os padrões. Esta ação não pode ser desfeita."
   },
   "inboundEmail": {
     "saveError": "Não foi possível salvar as configurações de e-mail de entrada — talvez sua sessão precise de nova verificação MFA. Tente novamente.",

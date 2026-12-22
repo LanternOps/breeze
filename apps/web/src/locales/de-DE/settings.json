@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Rechnung mit Benachrichtigung zur automatischen Zahlung",
       "payment_reminder": "Zahlungserinnerung",
       "payment_overdue": "Erinnerung an überfällige Zahlung"
-    }
+    },
+    "resetConfirm": "Ihr Betreff, Ihre Überschrift, Ihre Schaltflächenbeschriftung und Ihr Text für diese E-Mail werden gelöscht, und Kunden erhalten die Standardtexte. Dies kann nicht rückgängig gemacht werden.",
+    "resetConfirmNoButton": "Ihr Betreff, Ihre Überschrift und Ihr Text für diese E-Mail werden gelöscht, und Kunden erhalten die Standardtexte. Dies kann nicht rückgängig gemacht werden."
   },
   "inboundEmail": {
     "saveError": "Die Einstellungen für eingehende E-Mails konnten nicht gespeichert werden – Ihre Sitzung erfordert möglicherweise eine erneute Bestätigung für MFA. Wiederholen.",

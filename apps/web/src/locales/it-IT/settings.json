@@ -1808,7 +1808,9 @@
       "invoice_autopay": "Fattura con avviso di pagamento automatico",
       "payment_reminder": "Promemoria di pagamento",
       "payment_overdue": "Promemoria di pagamento scaduto"
-    }
+    },
+    "resetConfirm": "L’oggetto, l’intestazione, l’etichetta del pulsante e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata.",
+    "resetConfirmNoButton": "L’oggetto, l’intestazione e il testo di questa e-mail vengono eliminati e i clienti ricevono quelli predefiniti. L’operazione non può essere annullata."
   },
   "inboundEmail": {
     "saveError": "Impossibile salvare le impostazioni email in ingresso: la sessione potrebbe richiedere una nuova verifica MFA. Riprova.",
