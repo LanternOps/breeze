@@ -43,6 +43,7 @@ import {
   removeItemPrice,
   listItemPrices,
   listCatalogItems,
+  listCatalogItemsPage,
   getCatalogItem,
   resolvePrice,
   computeBundleEconomics,
@@ -1212,5 +1213,38 @@ describe('catalogService (breeze_app, real DB)', () => {
     const after = await withSystemDbAccessContext(() =>
       db.select().from(catalogBundleComponents).where(eq(catalogBundleComponents.bundleItemId, bundle.id)));
     expect(after).toHaveLength(0);
+  });
+
+  runDb('listCatalogItemsPage searches, orders and pages the whole catalog of one partner', async () => {
+    const fx = await seedFixture();
+    const add = (name: string, sku: string, price: number, cost: number) => withDbAccessContext(fx.ctxA, () =>
+      createCatalogItem({ ...dupInput(name, sku), unitPrice: price, costBasis: cost } as never, fx.actorA));
+    await add('alpha', 'ZZ-1', 100, 90); // margin 10 %
+    await add('Bravo', 'ZZ-2', 50, 10); // margin 80 %
+    await add('charlie', 'QQ-3', 200, 100); // margin 50 %
+    const actorB: CatalogActor = { userId: null as unknown as string, partnerId: fx.partnerB.id, accessibleOrgIds: null };
+    const ctxB: DbAccessContext = { scope: 'partner', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: [fx.partnerB.id], userId: null };
+    await withDbAccessContext(ctxB, () => createCatalogItem(dupInput('alpha of B', 'ZZ-9'), actorB));
+
+    const page = async (query: Record<string, unknown>) => {
+      const result = await withDbAccessContext(fx.ctxA, () =>
+        listCatalogItemsPage({ limit: 50, page: 1, ...query } as never, fx.actorA));
+      return { names: result.rows.map((row) => row.name), total: result.total };
+    };
+    expect(await page({ sort: 'name' })).toEqual({ names: ['alpha', 'Bravo', 'charlie'], total: 3 });
+    expect((await page({ sort: 'unitPrice', dir: 'desc' })).names).toEqual(['charlie', 'alpha', 'Bravo']);
+    expect((await page({ sort: 'margin', dir: 'asc' })).names).toEqual(['alpha', 'charlie', 'Bravo']);
+    // By SKU, and never an item of another partner.
+    expect(await page({ search: 'zz-' })).toEqual({ names: ['alpha', 'Bravo'], total: 2 });
+    expect(await page({ limit: 2, page: 2 })).toEqual({ names: ['charlie'], total: 3 });
+  });
+
+  runDb('getCatalogItem names the components of a bundle', async () => {
+    const fx = await seedFixture();
+    const { bundle, comp1 } = await seedBundleAndComponents(fx);
+    await withDbAccessContext(fx.ctxA, () =>
+      setBundleComponents(bundle.id, [{ componentItemId: comp1.id, quantity: 1, showOnInvoice: false }], fx.actorA));
+    const detail = await withDbAccessContext(fx.ctxA, () => getCatalogItem(bundle.id, fx.actorA));
+    expect(detail.components).toMatchObject([{ componentItemId: comp1.id, componentName: comp1.name }]);
   });
 });
