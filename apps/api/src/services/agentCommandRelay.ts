@@ -66,8 +66,8 @@ import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 // extra await on the local-first hot path is a cache hit thereafter.
 async function socketLocal(): Promise<{
   isAgentConnected: (agentId: string) => boolean;
-  writeCommandToLocalSocket: (agentId: string, command: AgentCommand) => LocalCommandWrite;
-  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome;
+  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, stillWanted?: () => boolean) => LocalCommandWrite | Promise<LocalCommandWrite>;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome | Promise<OneShotWriteOutcome>;
   disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
 }> {
   return import('../routes/agentWs');
@@ -733,8 +733,9 @@ async function dispatchUnguarded(
   if (!opts.forceRelay && breezeRole() !== 'worker') {
     const local = await socketLocal();
     if (local.isAgentConnected(agentId)) {
-      if (ownFollowUpTurn()?.expired) return followUpExpired(command);
-      switch (local.writeCommandToLocalSocket(agentId, command)) {
+      const turn = ownFollowUpTurn();
+      if (turn?.expired) return followUpExpired(command);
+      switch (await local.writeCommandToLocalSocket(agentId, command, () => !turn?.expired)) {
         case 'written':
           return { status: 'sent', via: 'local' };
         case 'superseded':
@@ -749,6 +750,12 @@ async function dispatchUnguarded(
           // again, as the relay consumer's `send_failed` does (#14621 W2).
           recordAgentRelayOutcome('local_write_failed');
           return { status: 'indeterminate' };
+        case 'not_recorded':
+          // Without its delivery record nothing was written (#14621): the
+          // caller gives its claim back and the heartbeat tries again.
+          return { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' };
+        case 'withdrawn':
+          return followUpExpired(command);
         default:
           // Not open or refused: nothing was written.
           return { status: 'offline' };
@@ -1045,12 +1052,13 @@ async function dispatchOnceUnguarded(
     // this instance and the bound token (a reconnect elsewhere replaces the
     // lease and closes nothing here). Read to refuse, never to re-bind. The
     // socket module is loaded first, so nothing yields between the lease check
-    // and the synchronous write.
+    // and the write. (A command that is recorded first, #14621, has its lease
+    // read again after that wait, inside the call.)
     const local = await socketLocal();
     const lease = await verifyOneShotLease(binding);
     if (lease !== 'holds') return notSent(lease);
     progress.left = true;
-    const written = local.sendCommandToAgentOnce(binding, command, clock);
+    const written = await local.sendCommandToAgentOnce(binding, command, clock);
     switch (written.outcome) {
       case 'written':
         return { kind: 'written', via: 'local' };

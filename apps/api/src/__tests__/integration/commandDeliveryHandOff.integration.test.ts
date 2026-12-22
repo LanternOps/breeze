@@ -1,0 +1,524 @@
+/**
+ * Every path that hands a command to an agent records it first (#14621 W5a),
+ * on real Redis and Postgres: the socket write (local, relayed, one-shot and
+ * with one API process) and the claims a heartbeat or a command poll returns.
+ * The record itself is commandDeliveryRecord.integration.test.ts.
+ *
+ * Run:
+ *   pnpm test-stack up
+ *   cd apps/api && npx vitest run --config vitest.integration.config.ts \
+ *     src/__tests__/integration/commandDeliveryHandOff.integration.test.ts
+ */
+import './setup';
+
+import { createHash, randomUUID } from 'node:crypto';
+import { AGENT_SESSION_HEADER } from '@breeze/shared';
+import { eq, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The statements of the API's own pool, while a test records them.
+const recorder = vi.hoisted(() => ({ statements: null as string[] | null }));
+vi.mock('postgres', async (importOriginal) => {
+  const actual = await importOriginal<{ default: (...args: unknown[]) => unknown }>();
+  const original = actual.default;
+  const wrapped = (url: unknown, options?: { connection?: { application_name?: string } }) => original(url, {
+    ...options,
+    ...(options?.connection?.application_name === 'breeze-api'
+      ? { debug: (_connection: number, query: string) => { recorder.statements?.push(query); } }
+      : {}),
+  });
+  return { ...actual, default: Object.assign(wrapped, original) };
+});
+
+import { withSystemDbAccessContext } from '../../db';
+import { deviceCommands, devices } from '../../db/schema';
+import * as agentWs from '../../routes/agentWs';
+import { processAgentCommandRelayJob } from '../../jobs/agentCommandRelayWorker';
+import { setAgentPresence } from '../../services/agentPresence';
+import { dispatchClaimedCommandOnce, dispatchCommandToAgent, pollRelayAck, sealRelayCommand } from '../../services/agentCommandRelay';
+import { dispatch as routedDispatch, sendIfConnected } from '../../services/agentRouting';
+import {
+  agentSessionEndedBefore,
+  COMMAND_DELIVERY_RECORD_WAIT_MS,
+  deviceHasOpenSentCommands,
+  readCommandDeliveries,
+} from '../../services/commandDeliveryRecord';
+import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
+import { getCommandTimeoutMs } from '../../services/commandTimeouts';
+import { INSTANCE_ID } from '../../services/instanceIdentity';
+import { getRedis } from '../../services/redis';
+import { createOrganization, createPartner, createSite } from './db-utils';
+import { getTestDb, getTestRedis } from './setup';
+import { insertDevice } from './unassignedPoolFixtures';
+
+const HOUR = 3_600_000;
+const ORG = '11111111-aaaa-4111-8111-111111111111';
+const OTHER_ORG = '22222222-bbbb-4222-8222-222222222222';
+const SESSION = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+const EPOCH = 1_790_000_000_000_123;
+
+let agentId: string;
+let frames: string[];
+/** What Redis held for the command at the moment `ws.send` ran. */
+let recordedAtSend: Array<Promise<string[]>>;
+
+const deliveryKey = (id: string) => `cmd-reconcile:delivery:${id}`;
+const command = (over: Partial<agentWs.AgentCommand> = {}): agentWs.AgentCommand =>
+  ({ id: randomUUID(), type: 'time_resync', payload: {}, ...over });
+
+function openSocket(over: { orgId?: string; agentSessionId?: string | null; presenceEpoch?: number; connectionToken?: string; send?: (data: string) => void } = {}) {
+  const socket = {
+    readyState: 1,
+    send: over.send ?? ((data: string) => {
+      frames.push(data);
+      // Issued on another connection before any later command of this process can arrive.
+      recordedAtSend.push(getTestRedis().lrange(deliveryKey(JSON.parse(data).id), 0, -1));
+    }),
+    close: vi.fn(),
+  };
+  agentWs.registerConnection(agentId, socket, {
+    partnerId: 'partner', trustState: 'trusted',
+    connectionToken: over.connectionToken ?? 'token-1',
+    presenceEpoch: over.presenceEpoch ?? EPOCH,
+    agentSessionId: over.agentSessionId === undefined ? SESSION : over.agentSessionId,
+    identity: { deviceId: 'd', orgId: over.orgId ?? ORG, siteId: null, partnerId: 'partner' } as never,
+  });
+  return socket;
+}
+
+/** Runs `act` and returns the names of the Redis commands it sent on the shared client. */
+async function redisCommandsOf<T>(act: () => Promise<T> | T): Promise<{ result: T; commands: string[] }> {
+  const spy = vi.spyOn(getRedis()!, 'sendCommand');
+  try {
+    const result = await act();
+    return { result, commands: spy.mock.calls.map(([c]) => c.name) };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** The delivery script fails (or never answers); every other command passes. */
+function breakRecords(how: 'fail' | 'hang'): void {
+  const client = getRedis()!;
+  const original = client.eval.bind(client);
+  vi.spyOn(client, 'eval').mockImplementation(((...args: unknown[]) => {
+    if (args.some((arg) => typeof arg === 'string' && arg.startsWith('cmd-reconcile:delivery:'))) {
+      return how === 'fail' ? Promise.reject(new Error('injected Redis error')) : new Promise(() => {});
+    }
+    return (original as (...a: unknown[]) => unknown)(...args);
+  }) as never);
+}
+
+beforeEach(() => {
+  agentId = `agent-handoff-${randomUUID().slice(0, 8)}`;
+  frames = [];
+  recordedAtSend = [];
+  vi.stubEnv('COMMAND_RECONCILE', 'on');
+  vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', '');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe('the socket write', () => {
+  it('records the connection\'s session and epoch, before the frame is written', async () => {
+    openSocket();
+    const cmd = command();
+    expect(await agentWs.writeCommandToLocalSocket(agentId, cmd)).toBe('written');
+
+    expect(frames).toEqual([JSON.stringify(cmd)]);
+    expect(await recordedAtSend[0]).toHaveLength(1);
+    expect(await readCommandDeliveries(cmd.id)).toEqual([
+      { sessionId: SESSION, epoch: EPOCH, transport: 'ws', atMs: expect.any(Number) },
+    ]);
+    expect(await getTestRedis().hkeys(`cmd-reconcile:session:${agentId}:${SESSION}`)).toEqual([`open:${EPOCH}`]);
+  });
+
+  it('the record expires at the command\'s deadline plus one hour', async () => {
+    openSocket();
+    const cmd = command({ type: 'script', payload: { timeoutSeconds: 600 } });
+    await agentWs.writeCommandToLocalSocket(agentId, cmd);
+    const expected = getCommandTimeoutMs('script', { timeoutSeconds: 600 }) + HOUR;
+    const ttl = await getTestRedis().pttl(deliveryKey(cmd.id));
+    expect(ttl).toBeGreaterThan(expected - 60_000);
+    expect(ttl).toBeLessThanOrEqual(expected);
+  });
+
+  it('a connection without the session header records sessionId null', async () => {
+    openSocket({ agentSessionId: null });
+    const cmd = command();
+    expect(await agentWs.writeCommandToLocalSocket(agentId, cmd)).toBe('written');
+    expect(await readCommandDeliveries(cmd.id)).toEqual([
+      { sessionId: null, epoch: EPOCH, transport: 'ws', atMs: expect.any(Number) },
+    ]);
+  });
+
+  it('a second write appends a second delivery', async () => {
+    const cmd = command();
+    openSocket();
+    await agentWs.writeCommandToLocalSocket(agentId, cmd);
+    const next = randomUUID();
+    openSocket({ agentSessionId: next, presenceEpoch: EPOCH + 5 });
+    await agentWs.writeCommandToLocalSocket(agentId, cmd);
+    expect((await readCommandDeliveries(cmd.id))!.map((d) => [d.sessionId, d.epoch])).toEqual([[SESSION, EPOCH], [next, EPOCH + 5]]);
+  });
+
+  it.each(['fail', 'hang'] as const)('a record that cannot be written (%s) writes no frame, within the bound', async (how) => {
+    const socket = openSocket();
+    breakRecords(how);
+    const started = performance.now();
+    expect(await agentWs.writeCommandToLocalSocket(agentId, command())).toBe('not_recorded');
+    expect(performance.now() - started).toBeLessThan(COMMAND_DELIVERY_RECORD_WAIT_MS + 1_000);
+    expect(frames).toEqual([]);
+    expect(socket.close).not.toHaveBeenCalled();
+    expect(agentWs.isAgentConnected(agentId)).toBe(true);
+  });
+
+  it.each([
+    ['closing', (socket: { readyState: number }) => { socket.readyState = 2; }],
+    ['replaced by a newer socket', () => { openSocket({ connectionToken: 'token-2', agentSessionId: randomUUID() }); }],
+  ])('a socket %s while the record was written gets no frame', async (_name, change) => {
+    const socket = openSocket();
+    const pending = agentWs.writeCommandToLocalSocket(agentId, command());
+    change(socket);
+    expect(await pending).toBe('not_connected');
+    expect(frames).toEqual([]);
+  });
+
+  it('a caller that gave up while the record was written gets no frame', async () => {
+    openSocket();
+    let wanted = true;
+    const pending = agentWs.writeCommandToLocalSocket(agentId, command(), () => wanted);
+    wanted = false;
+    expect(await pending).toBe('withdrawn');
+    expect(frames).toEqual([]);
+  });
+
+  it('the synchronous send never writes a command that needs a record', () => {
+    openSocket();
+    expect(agentWs.sendCommandToAgent(agentId, command())).toBe(false);
+    expect(frames).toEqual([]);
+  });
+
+  it('session-bound frames and probes are written at once, with no record', async () => {
+    openSocket();
+    const { result, commands } = await redisCommandsOf(() => agentWs.sendCommandToAgent(agentId, { id: 'term-1', type: 'terminal_data', payload: {} }));
+    expect(result).toBe(true);
+    expect(commands).toEqual([]);
+  });
+
+  it('with the switch off nothing is written to Redis, and the write is synchronous', async () => {
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    openSocket();
+    breakRecords('hang');
+    const cmd = command();
+    const { result, commands } = await redisCommandsOf(() => {
+      const written = agentWs.writeCommandToLocalSocket(agentId, cmd);
+      expect(written).toBe('written'); // not a promise
+      return written;
+    });
+    expect(result).toBe('written');
+    expect(commands).toEqual([]);
+    expect(frames).toHaveLength(1);
+    expect(agentWs.sendCommandToAgent(agentId, command())).toBe(true);
+    expect(await readCommandDeliveries(cmd.id)).toBeNull();
+  });
+
+  it('with canary only listed organizations\' deliveries are recorded', async () => {
+    vi.stubEnv('COMMAND_RECONCILE', 'canary');
+    vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', ORG);
+    const [listed, unlisted] = [command(), command()];
+    openSocket({ orgId: ORG });
+    await agentWs.writeCommandToLocalSocket(agentId, listed);
+    openSocket({ orgId: OTHER_ORG });
+    expect(agentWs.writeCommandToLocalSocket(agentId, unlisted)).toBe('written');
+    expect(await readCommandDeliveries(listed.id)).toHaveLength(1);
+    expect(await readCommandDeliveries(unlisted.id)).toBeNull();
+  });
+});
+
+describe('the paths to the socket write', () => {
+  it('the facade: a failed record is an infrastructure error, nothing sent', async () => {
+    openSocket();
+    const cmd = command();
+    await expect(dispatchCommandToAgent(agentId, cmd)).resolves.toEqual({ status: 'sent', via: 'local' });
+    expect(await recordedAtSend[0]).toHaveLength(1);
+    breakRecords('fail');
+    await expect(dispatchCommandToAgent(agentId, command())).resolves.toMatchObject({ status: 'infrastructure_error' });
+    expect(frames).toHaveLength(1);
+  });
+
+  it('one API process: the routed sends record too', async () => {
+    openSocket();
+    const [routed, connected] = [command(), command()];
+    await expect(routedDispatch(agentId, routed)).resolves.toEqual({ status: 'sent', via: 'local' });
+    await expect(sendIfConnected(agentId, connected)).resolves.toBe('delivered');
+    expect(await readCommandDeliveries(routed.id)).toHaveLength(1);
+    expect(await readCommandDeliveries(connected.id)).toHaveLength(1);
+    breakRecords('fail');
+    await expect(routedDispatch(agentId, command())).resolves.toMatchObject({ status: 'infrastructure_error' });
+    await expect(sendIfConnected(agentId, command())).resolves.toBe('not_delivered');
+    expect(frames).toHaveLength(2);
+  });
+
+  const relay = async (cmd: agentWs.AgentCommand) => {
+    await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
+    const relayId = randomUUID();
+    const expiresAt = Date.now() + 10_000;
+    const sealedCommand = sealRelayCommand(cmd, { agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, expiresAt });
+    await processAgentCommandRelayJob({
+      name: 'relay-send',
+      data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand },
+    } as never);
+    return pollRelayAck(relayId, 1_000);
+  };
+
+  it('the relay owner records with its own connection; a failed record acks offline and gives the claim back', async () => {
+    openSocket();
+    const sent = command();
+    expect(await relay(sent)).toMatchObject({ status: 'sent' });
+    expect(await recordedAtSend[0]).toHaveLength(1);
+    expect((await readCommandDeliveries(sent.id))![0]).toMatchObject({ sessionId: SESSION, epoch: EPOCH });
+
+    breakRecords('fail');
+    const refused = command();
+    expect(await relay(refused)).toMatchObject({ status: 'offline' });
+    expect(frames).toHaveLength(1);
+    expect(await getTestRedis().exists(`agent-relay-claim:${agentId}:${refused.id}`)).toBe(0);
+    vi.mocked(getRedis()!.eval).mockRestore();
+    expect(await relay(refused)).toMatchObject({ status: 'sent' });
+  });
+
+  it('a one-shot records before its write, and is not sent without a record', async () => {
+    openSocket();
+    await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
+    const binding = { agentId, instanceId: INSTANCE_ID, connectionToken: 'token-1', deadlineAt: Date.now() + 60_000 };
+    const sent = command({ type: 'restart_service', payload: { name: 'x' } });
+    await expect(dispatchClaimedCommandOnce(binding, sent)).resolves.toEqual({ kind: 'written', via: 'local' });
+    expect(await recordedAtSend[0]).toHaveLength(1);
+    breakRecords('fail');
+    await expect(dispatchClaimedCommandOnce(binding, command({ type: 'restart_service', payload: { name: 'x' } })))
+      .resolves.toEqual({ kind: 'not_sent', reason: 'not_recorded' });
+    expect(frames).toHaveLength(1);
+  });
+});
+
+async function seed(types: string[] = ['time_resync']) {
+  const partner = await createPartner({});
+  const org = await createOrganization({ partnerId: partner.id });
+  const site = await createSite({ orgId: org.id });
+  const device = await insertDevice(org.id, site.id);
+  const [row] = await getTestDb().select().from(devices).where(eq(devices.id, device.id));
+  const ids: string[] = [];
+  for (const type of types) {
+    const [inserted] = await getTestDb().insert(deviceCommands)
+      .values({ deviceId: device.id, type, payload: {}, status: 'pending', deviceIncarnation: row!.installIncarnation })
+      .returning({ id: deviceCommands.id });
+    ids.push(inserted!.id);
+  }
+  const claim = (agentSessionId: string | null = SESSION, role: 'agent' | 'watchdog' = 'agent') =>
+    withSystemDbAccessContext(() => claimPendingCommandsForDevice(
+      { deviceId: device.id, agentId: row!.agentId, installIncarnation: row!.installIncarnation, agentSessionId }, 10, role,
+    ));
+  const statuses = async () => (await getTestDb().select({ status: deviceCommands.status, executedAt: deviceCommands.executedAt })
+    .from(deviceCommands).where(eq(deviceCommands.deviceId, device.id)));
+  return { orgId: org.id, deviceId: device.id, agentId: row!.agentId, ids, claim, statuses };
+}
+
+describe('the HTTP claims', () => {
+  it('records the session from the request for every claimed command', async () => {
+    const t = await seed(['time_resync', 'refresh_inventory']);
+    expect((await t.claim()).map((c) => c.id).sort()).toEqual([...t.ids].sort());
+    for (const id of t.ids) {
+      expect(await readCommandDeliveries(id)).toEqual([
+        { sessionId: SESSION, epoch: null, transport: 'heartbeat', atMs: expect.any(Number) },
+      ]);
+    }
+  });
+
+  it('a second claim after a release to pending appends a second delivery', async () => {
+    const t = await seed();
+    const [first] = await t.claim();
+    await releaseClaimedCommandDelivery(first!.id, first!.executedAt!);
+    const next = randomUUID();
+    await t.claim(next);
+    expect((await readCommandDeliveries(t.ids[0]!))!.map((d) => d.sessionId)).toEqual([SESSION, next]);
+  });
+
+  it.each(['fail', 'hang'] as const)('a record that cannot be written (%s) returns no command; the claims are released and can be taken again', async (how) => {
+    const t = await seed(['time_resync', 'refresh_inventory']);
+    breakRecords(how);
+    const started = performance.now();
+    expect(await t.claim()).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(COMMAND_DELIVERY_RECORD_WAIT_MS + 3_000);
+    expect(await t.statuses()).toEqual([{ status: 'pending', executedAt: null }, { status: 'pending', executedAt: null }]);
+    for (const id of t.ids) expect(await readCommandDeliveries(id)).toBeNull();
+    vi.mocked(getRedis()!.eval).mockRestore();
+    expect(await t.claim()).toHaveLength(2);
+  });
+
+  it('a beat with nothing to deliver makes no record call', async () => {
+    const t = await seed([]);
+    breakRecords('hang');
+    const { result } = await redisCommandsOf(() => t.claim());
+    expect(result).toEqual([]);
+  });
+
+  it('with the switch off, or another organization listed, nothing is recorded and a Redis outage changes no delivery', async () => {
+    for (const [stage, orgs] of [['off', ''], ['canary', OTHER_ORG]] as const) {
+      vi.stubEnv('COMMAND_RECONCILE', stage);
+      vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', orgs);
+      const t = await seed();
+      breakRecords('hang');
+      expect(await t.claim()).toHaveLength(1);
+      vi.mocked(getRedis()!.eval).mockRestore();
+      expect(await readCommandDeliveries(t.ids[0]!)).toBeNull();
+    }
+  });
+
+  it('with canary the device\'s own organization decides', async () => {
+    const t = await seed();
+    vi.stubEnv('COMMAND_RECONCILE', 'canary');
+    vi.stubEnv('COMMAND_RECONCILE_ORG_IDS', t.orgId);
+    expect(await t.claim()).toHaveLength(1);
+    expect(await readCommandDeliveries(t.ids[0]!)).toHaveLength(1);
+  });
+
+  it('the push claim released for want of a record can be claimed again', async () => {
+    const t = await seed();
+    const claimed = await claimPendingCommandForDelivery(t.ids[0]!);
+    if (claimed.status !== 'claimed') throw new Error(`not claimed: ${claimed.status}`);
+    agentId = claimed.agentId;
+    openSocket({ orgId: t.orgId });
+    breakRecords('fail');
+    expect(await dispatchCommandToAgent(agentId, command({ id: claimed.id }))).toMatchObject({ status: 'infrastructure_error' });
+    await releaseClaimedCommandDelivery(claimed.id, claimed.executedAt);
+    vi.mocked(getRedis()!.eval).mockRestore();
+    expect(await readCommandDeliveries(claimed.id)).toBeNull();
+    expect((await t.claim()).map((c) => c.id)).toEqual([claimed.id]);
+  });
+});
+
+describe('a real connection', () => {
+  /** Connects through the real route and handlers; the stub upgrade hands them back. */
+  async function connect(t: Awaited<ReturnType<typeof seed>>, header?: string, api = agentWs) {
+    const token = `brz_${randomUUID()}`;
+    await getTestDb().update(devices).set({ agentTokenHash: createHash('sha256').update(token).digest('hex') }).where(eq(devices.id, t.deviceId));
+    let handlers!: ReturnType<typeof agentWs.createAgentWsHandlers>;
+    const app = api.createAgentWsRoutes((factory: (c: unknown) => typeof handlers) => (c: unknown) => {
+      handlers = factory(c);
+      return new Response('ok');
+    });
+    const res = await app.request(`/${t.agentId}/ws`, {
+      headers: { Authorization: `Bearer ${token}`, ...(header === undefined ? {} : { [AGENT_SESSION_HEADER]: header }) },
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const raw = { readyState: 1, send: (data: string) => { frames.push(data); }, close: () => { raw.readyState = 3; } };
+    const ws = raw as never;
+    const statements = await statementsOf(() => handlers.onOpen({}, ws));
+    return { statements, close: async () => { raw.readyState = 3; await handlers.onClose({}, ws); } };
+  }
+
+  async function statementsOf(act: () => unknown): Promise<string[]> {
+    const statements: string[] = [];
+    recorder.statements = statements;
+    try {
+      await act();
+    } finally {
+      recorder.statements = null;
+    }
+    return statements;
+  }
+
+  const markers = async (agent: string, session: string) => (await getTestRedis().hkeys(`cmd-reconcile:session:${agent}:${session}`)).sort();
+
+  it('takes the session from the upgrade header, in lower case, and marks it open and closed with its epoch', async () => {
+    const t = await seed([]);
+    const socket = await connect(t, SESSION.toUpperCase());
+    const epoch = agentWs.getAgentPresenceEpoch(t.agentId);
+    expect(epoch).toEqual(expect.any(Number));
+    await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`open:${epoch}`]));
+
+    const cmd = command();
+    await expect(dispatchCommandToAgent(t.agentId, cmd)).resolves.toMatchObject({ status: 'sent' });
+    expect(await readCommandDeliveries(cmd.id)).toEqual([{ sessionId: SESSION, epoch, transport: 'ws', atMs: expect.any(Number) }]);
+
+    await socket.close();
+    await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));
+    await expect(agentSessionEndedBefore(t.agentId, SESSION, epoch! + 1)).resolves.toBe(true);
+  });
+
+  it.each([undefined, '', 'not-a-uuid', `${SESSION}, ${SESSION}`])('a header of %j is an unknown session', async (header) => {
+    const t = await seed([]);
+    const socket = await connect(t, header);
+    const cmd = command();
+    await dispatchCommandToAgent(t.agentId, cmd);
+    expect((await readCommandDeliveries(cmd.id))![0]!.sessionId).toBeNull();
+    await socket.close();
+    expect(await getTestRedis().keys('cmd-reconcile:session:*')).toEqual([]);
+  });
+
+  it('with the switch off no marker is written and the device read is unchanged', async () => {
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    const t = await seed(['time_resync']);
+    const socket = await connect(t, SESSION);
+    expect(socket.statements.some((s) => /device_commands/.test(s))).toBe(false);
+    await socket.close();
+    expect(await getTestRedis().keys('cmd-reconcile:*')).toEqual([]);
+  });
+
+  it('the connect path\'s single device read carries hasOpenSentCommands, with no extra statement', async () => {
+    const t = await seed(['time_resync']);
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    const off = await connect(t, SESSION);
+    await off.close();
+    vi.stubEnv('COMMAND_RECONCILE', 'on');
+    const on = await connect(t, SESSION);
+    await on.close();
+    expect(on.statements.length).toBe(off.statements.length);
+    const reads = on.statements.filter((s) => /device_commands/.test(s));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatch(/from "devices"/i);
+    expect(reads[0]).toMatch(/backup_jobs/);
+  });
+
+  it('hasOpenSentCommands is true only for a sent command of the agent, and uses the open-rows partial index', async () => {
+    const t = await seed(['time_resync']);
+    const query = () => getTestDb().select({ has: deviceHasOpenSentCommands() }).from(devices).where(eq(devices.id, t.deviceId));
+    expect(await query()).toEqual([{ has: false }]);
+    await t.claim();
+    expect(await query()).toEqual([{ has: true }]);
+    await getTestDb().update(deviceCommands).set({ targetRole: 'watchdog' }).where(eq(deviceCommands.deviceId, t.deviceId));
+    expect(await query()).toEqual([{ has: false }]);
+    await getTestDb().update(deviceCommands).set({ targetRole: 'agent', status: 'completed' }).where(eq(deviceCommands.deviceId, t.deviceId));
+    expect(await query()).toEqual([{ has: false }]);
+
+    const plan = await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`); // the test table is too small to prefer an index
+      return JSON.stringify(await tx.execute(sql`EXPLAIN (FORMAT JSON) ${query().getSQL()}`));
+    });
+    expect(plan).toContain('idx_device_commands_device_open');
+  });
+
+  // Last: a second module graph stands in for the other process, and later dynamic imports would resolve to it.
+  it('one session connected to two API processes has not ended until both sockets have closed, whichever closes first', async () => {
+    const t = await seed([]);
+    const here = await connect(t, SESSION);
+    vi.resetModules();
+    const other = await import('../../routes/agentWs');
+    const there = await connect(t, SESSION, other);
+    const [older, newer] = [agentWs.getAgentPresenceEpoch(t.agentId)!, other.getAgentPresenceEpoch(t.agentId)!];
+    expect(newer).toBeGreaterThan(older);
+
+    await here.close(); // the older socket's close arrives after the newer one's open
+    await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${older}`, `open:${newer}`, `open:${older}`].sort()));
+    await expect(agentSessionEndedBefore(t.agentId, SESSION, newer + 1)).resolves.toBe(false);
+    await there.close();
+    await vi.waitFor(async () => expect(await agentSessionEndedBefore(t.agentId, SESSION, newer + 1)).toBe(true));
+    await (await import('../../services/redis')).closeRedis();
+  });
+});

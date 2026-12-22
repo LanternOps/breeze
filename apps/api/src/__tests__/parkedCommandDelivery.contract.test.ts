@@ -490,18 +490,28 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     markers: ['conn.parked', 'isParkedDeliverableCommandType('],
   },
   {
-    // sendCommandToAgent is this write, answered as written or not (#13656 W2b).
-    name: 'the ordinary socket send consults the shared send refusal',
+    name: 'the ordinary socket write consults the shared send refusal',
     file: 'routes/agentWs.ts',
-    anchor: 'export function writeCommandToLocalSocket(',
+    anchor: 'function writeAdmittedCommand(',
     markers: ['commandSendRefusal(conn, command)'],
   },
+  ...[
+    'export function sendCommandToAgent(', 'export function writeCommandToLocalSocket(', 'async function recordThenWrite(',
+  ].map((anchor) => ({
+    name: `${anchor} writes only through that check`, file: 'routes/agentWs.ts', anchor, markers: ['writeAdmittedCommand('],
+  })),
   {
     // W03b (#12956): the one-shot send of an unattended Wisp attempt.
     name: 'the one-shot socket send consults the shared send refusal',
     file: 'routes/agentWs.ts',
-    anchor: 'export function sendCommandToAgentOnce(',
+    anchor: 'function writeOnceIfBound(',
     markers: ['commandSendRefusal(conn, command)'],
+  },
+  {
+    name: 'sendCommandToAgentOnce writes only through that check',
+    file: 'routes/agentWs.ts',
+    anchor: 'export function sendCommandToAgentOnce(',
+    markers: ['writeOnceIfBound('],
   },
   {
     name: 'the single-row push claim hands the device org type to the shared claim-time eligibility (which cancels non-removal rows for a parked device)',
