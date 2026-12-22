@@ -8,11 +8,14 @@
  * technician states does not need one. The guard moves from a click to the
  * words: everything a later prompt would show must be the technician's own.
  *
- *  - `said` is one WHOLE sentence of this turn's typed message, copied. Not a
- *    clause: "never install updates or run scripts without asking" loses its
- *    "never" that way. Only a filler opener ("by the way,") may be left off.
- *    Not a question, and not from a message with quotation
- *    marks, where the words may be somebody else's.
+ *  - `said` is the WHOLE first sentence of this turn's typed message, copied.
+ *    Not a clause: "never install updates or run scripts without asking" loses
+ *    its "never" that way. Only a filler opener ("by the way,") may be left off.
+ *    Not a later sentence: a full stop does not prove that one ended ("Never
+ *    reboot servers, e.g. Install updates"), so nothing may stand before it.
+ *    What follows may be left off only after a word that is no short form.
+ *    Not a question, and not from a message with quotation marks, where the
+ *    words may be somebody else's.
  *  - The key is rendered beside the content, so its words are typed words too,
  *    apart from a fixed category ("hours:fridays"). The model may not call the
  *    fact certain.
@@ -44,7 +47,13 @@ export const STATED_FACT_CATEGORIES = [
 ] as const;
 const KEY_CATEGORIES: ReadonlySet<string> = new Set(STATED_FACT_CATEGORIES);
 /** Openers that say nothing, so a copy without them says the same. No word here may negate, doubt or limit. */
-const FILLER_OPENER = /^(?:(?:oh|and|also|so|ok|okay|btw|fyi|by the way|heads up|just so you know|for the record|note that|remember that|please remember that|please note that)[,:]? )+$/;
+const FILLER_OPENER = /^(?:(?:oh|and|also|so|ok|okay|btw|fyi|thanks|thank you|(?:hi|hey|hello)(?: wisp)?|by the way|heads up|just so you know|for the record|note that|remember that|please remember that|please note that)[,:.!]? )*$/;
+/** The last word before a full stop: a number or a time, or a word too long to be most short forms ("p.m.", "excl.", "Dr."). */
+const PLAIN_LAST_WORD = /(?:^|[^\p{L}\p{N}.])(\d+(?:am|pm)?|\p{L}{5,})$/u;
+/** The long ones. A miss here costs the words after the stop, never the ones before it. */
+const LONG_SHORT_FORMS: ReadonlySet<string> = new Set([
+  'approx', 'assoc', 'thurs', 'admin', 'maint', 'equip', 'sched', 'appts', 'accts', 'depts', 'treas', 'refrig', 'confid',
+]);
 
 const LINE_BREAK = /[\n\r\v\f\u0085\u2028\u2029]/;
 const QUOTATION = /["\u201C\u201D\u201E\u00AB\u00BB`]/;
@@ -53,19 +62,22 @@ const QUOTATION = /["\u201C\u201D\u201E\u00AB\u00BB`]/;
 const normalize = (text: string): string => text.replace(/[\u2018\u2019\u02BC]/g, "'").replace(/\s+/g, ' ').trim();
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-/** Does `said` stand in `message` as a sentence of its own? A lower-case letter after a full stop is an abbreviation ("etc. only if …"). */
-function isWholeSentenceOf(said: string, message: string): boolean {
+/** May the message stop here? At its end, or before a new sentence, when the full stop cannot belong to a short form. */
+function endsSentence(said: string, after: string): boolean {
+  if (/^[.!]?$/.test(after)) return true;
+  if (!/^[.!] (?!\p{Ll})/u.test(after)) return false;
+  if (after.startsWith('!')) return true;
+  const last = PLAIN_LAST_WORD.exec(said)?.[1];
+  return last !== undefined && !LONG_SHORT_FORMS.has(last);
+}
+
+/** Is `said` the first sentence of `message`, with nothing before it but filler? */
+function isFirstSentenceOf(said: string, message: string): boolean {
   const lowered = message.toLowerCase();
   // Case folding that changes a length would move the indexes: then there is no match to trust.
   if (lowered.length !== message.length) return false;
   for (let at = lowered.indexOf(said); at >= 0; at = lowered.indexOf(said, at + 1)) {
-    // From the last sentence end before it: nothing, or only filler.
-    const before = /(?:^|[.!?] )([^.!?]*)$/.exec(lowered.slice(0, at));
-    const start = before === null ? -1 : at - before[1]!.length;
-    const startsSentence = start === 0 || (start > 0 && !/^\p{Ll}/u.test(message.slice(start)));
-    const opens = startsSentence && (start === at || FILLER_OPENER.test(before![1]!));
-    const closes = /^(?:$|[.!](?:$| (?!\p{Ll})))/u.test(message.slice(at + said.length));
-    if (opens && closes) return true;
+    if (FILLER_OPENER.test(lowered.slice(0, at)) && endsSentence(said, message.slice(at + said.length))) return true;
   }
   return false;
 }
@@ -89,5 +101,5 @@ export function isStatedFact(input: Record<string, unknown>, typedMessage: strin
 
   const said = normalize(value).toLowerCase().replace(/[.!]+$/, '');
   if (said.endsWith('?') || wordsOf(said).length < FACT_MIN_WORDS) return false;
-  return isWholeSentenceOf(said, normalize(typedMessage));
+  return isFirstSentenceOf(said, normalize(typedMessage));
 }
