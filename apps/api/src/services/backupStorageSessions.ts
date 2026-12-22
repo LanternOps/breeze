@@ -102,6 +102,7 @@ import { assertHypervCheckpointDeliverable, loadDeviceHypervCheckpointCapability
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE, MIN_BACKUP_READ_PROTOCOL_VERSION } from './backupReadHelperGate';
 import { getCommandTimeoutMs } from './commandTimeouts';
 import { CommandTypes } from './commandTypes';
+import { createPresignBatch, type PresignBatch } from './backupStoragePresign';
 import { presignSnapshotObjectGet } from './recoveryDownloadService';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 
@@ -305,7 +306,7 @@ export interface BrokeredReadDeps {
   now(): Date;
   /** Opaque session token, >= 256 bits, base64url. */
   randomToken(): string;
-  presignGet(args: { providerConfig: Record<string, unknown>; key: string; expiresInSeconds: number }): Promise<string>;
+  presignGet(args: { batch?: PresignBatch; providerConfig: Record<string, unknown>; key: string; expiresInSeconds: number }): Promise<string>;
   requestIndexHydration(snapshotDbId: string): Promise<void>;
   /** API origins this deployment serves agents on. */
   publicOrigins(): string[];
@@ -1325,13 +1326,18 @@ export async function resolveStorageSessionObjects(
   const objects: ResolvedObject[] = [];
   const denied: string[] = [];
   const expiry = new Date(now.getTime() + ttl * 1000);
-  for (const key of keys) {
-    if (!granted.has(key)) {
-      denied.push(key);
-      continue;
+  const batch = createPresignBatch(destination.providerConfig, false);
+  try {
+    for (const key of keys) {
+      if (!granted.has(key)) {
+        denied.push(key);
+        continue;
+      }
+      const url = await deps.presignGet({ batch, providerConfig: destination.providerConfig, key: physicalKeyFor(ownRoot, key), expiresInSeconds: ttl });
+      objects.push({ key, method: 'GET', url, headers: {}, expiresAt: rfc3339(expiry), expiresIn: 0 });
     }
-    const url = await deps.presignGet({ providerConfig: destination.providerConfig, key: physicalKeyFor(ownRoot, key), expiresInSeconds: ttl });
-    objects.push({ key, method: 'GET', url, headers: {}, expiresAt: rfc3339(expiry), expiresIn: 0 });
+  } finally {
+    batch.destroy();
   }
   // Remaining lifetime as of the answer, after every URL has been signed.
   const answeredAt = deps.now();
