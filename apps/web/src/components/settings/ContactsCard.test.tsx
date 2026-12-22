@@ -829,6 +829,6 @@ describe('ContactsCard — Onboard a person launcher', () => {
     const astro = readFileSync(join(__dirname, '../../pages/organizations/[id].astro'), 'utf8');
     expect(astro).toMatch(/<OrganizationRecordPage[^>]*client:load/);
     const record = readFileSync(join(__dirname, '../organizations/record/OrganizationRecordPage.tsx'), 'utf8');
-    expect(record).toMatch(/effectiveTab === 'contacts' && \(?\s*<ContactsCard/);
+    expect(record).toMatch(/case 'contacts':\s*return <ContactsCard orgId=\{orgId\}/);
   });
 });
