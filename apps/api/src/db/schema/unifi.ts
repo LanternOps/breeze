@@ -28,9 +28,7 @@ export const unifiIntegrations = pgTable('unifi_integrations', {
   connectionType: text('connection_type').notNull().default('cloud'),
   baseUrl: text('base_url').notNull().default('https://api.ui.com'),
   // The legacy single-key column `api_key_encrypted` is deliberately NOT
-  // declared: keys live only in unifi_integration_keys. #12279 step 1 stopped
-  // every read and write; the drop follows one release later, because v0.133.0
-  // still names the column. Do not re-add it
+  // declared: #12279 dropped it; keys live only in unifi_integration_keys
   // (__tests__/unifiLegacyKeyColumn.contract.test.ts pins raw SQL).
   accountLabel: text('account_label'),
   isActive: boolean('is_active').notNull().default(true),
@@ -51,7 +49,7 @@ export const unifiIntegrations = pgTable('unifi_integrations', {
 
 // One encrypted UniFi Site Manager API key per row (#11808). Partner axis:
 // partner_id is pinned to the integration's by the composite FK. The ciphertext
-// keeps the AAD tag of the column it was moved out of (unused since #12279): seal and open it ONLY through
+// keeps the AAD tag of the column it was moved out of (dropped in #12279): seal and open it ONLY through
 // columnAad(UNIFI_KEY_COLUMN_SPEC) (services/unifi/unifiKeyService.ts), never
 // decryptForColumn('unifi_integration_keys', ...).
 export const unifiIntegrationKeys = pgTable('unifi_integration_keys', {

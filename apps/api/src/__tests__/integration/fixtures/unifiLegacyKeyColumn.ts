@@ -1,8 +1,7 @@
 /**
  * Runs `body` against a database that has the legacy column
- * `unifi_integrations.api_key_encrypted` (#11808). No code uses it since #12279
- * step 1 and a later release drops it, so the column is not in the Drizzle table
- * and is added back here if it is gone.
+ * `unifi_integrations.api_key_encrypted` (#11808). #12279 stopped using it
+ * and then dropped it, so it is added back here.
  *
  * Everything runs inside ONE transaction that is always rolled back, so the
  * live test schema stays exactly as a fresh migrate leaves it. A migration file
@@ -43,6 +42,13 @@ export async function withLegacyUnifiKeyColumn(body: (tx: LegacyTx, notices: str
 export async function runMigrationFile(tx: LegacyTx, fileName: string): Promise<void> {
   const content = await readFile(new URL(`../../../../migrations/${fileName}`, import.meta.url), 'utf8');
   await tx.execute(sql.raw(content));
+}
+
+export async function legacyColumnExists(tx: LegacyTx): Promise<boolean> {
+  const rows = await tx.execute(sql`
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'unifi_integrations' AND column_name = 'api_key_encrypted'`);
+  return rows.length > 0;
 }
 
 export async function legacyKeyOf(tx: LegacyTx, integrationId: string): Promise<string | null> {

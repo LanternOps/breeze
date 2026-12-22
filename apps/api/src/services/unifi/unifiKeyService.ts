@@ -4,7 +4,7 @@
  * `unifi_integration_keys` holds one encrypted key per row. Every seal and open
  * goes through `columnAad(UNIFI_KEY_COLUMN_SPEC)`, which is the tag of the
  * column the keys were moved out of, `unifi_integrations.api_key_encrypted`. That
- * column is unused since #12279, but its ciphertext was copied verbatim, so the
+ * column is gone (#12279), but its ciphertext was copied verbatim, so the
  * tag stays and the key table's own name is never the AAD.
  *
  * No function here returns, logs or stores a key's ciphertext or plaintext

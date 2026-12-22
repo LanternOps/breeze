@@ -100,6 +100,28 @@ Lab checks owed before the next tag:
     COMMIT;
     ```
     After upgrading again, enter the key again for each connection made or reconnected on v0.130.x or older, even if it still syncs.
+<!-- For the release that ships the drop, not the one that carries #14871. -->
+- **The old single UniFi key column is removed** (#12279, part of #11808). UniFi Site Manager keys have been stored in their own table since v0.131.0; this release drops the unused copy, `unifi_integrations.api_key_encrypted`. If a cloud connection has its key only in the old column (made on a pre-v0.131.0 instance during a rolling upgrade or a rollback), the upgrade copies the key first and logs `copied N key(s) that existed only in the legacy column`. If a connection's old value differs from its stored key, the upgrade keeps the stored key and logs the connection id. That is normal after a key change or a secret rotation; enter the key again only if that connection reports a rejected key. Nothing to do on upgrade from the release before, and nothing to do to go back to it. **Going back to v0.131.x, v0.132.x or v0.133.0** after this upgrade: the older version starts, but its UniFi pages, connecting and key changes (and, on v0.131.x and v0.132.x, syncs) fail until the column exists again. Before starting the older version, run this as the database owner. It leaves the column empty on purpose: v0.131.x and v0.132.x overwrite a connection's only key with whatever the column holds. No key is lost, because those versions sync from the key table.
+  ```sql
+  BEGIN;
+  SELECT set_config('breeze.scope', 'system', true);
+  ALTER TABLE unifi_integrations ADD COLUMN IF NOT EXISTS api_key_encrypted text;
+  UPDATE unifi_integrations SET api_key_encrypted = NULL WHERE api_key_encrypted IS NOT NULL;
+  COMMIT;
+  ```
+  **Going back to v0.130.x or older**: that code reads only the old column and can use one key per connection, so put the first enabled key back:
+  ```sql
+  BEGIN;
+  SELECT set_config('breeze.scope', 'system', true);
+  ALTER TABLE unifi_integrations ADD COLUMN IF NOT EXISTS api_key_encrypted text;
+  UPDATE unifi_integrations i
+     SET api_key_encrypted = (SELECT k.api_key_encrypted FROM unifi_integration_keys k
+                               WHERE k.integration_id = i.id
+                               ORDER BY k.is_enabled DESC, k.created_at, k.id LIMIT 1)
+   WHERE i.connection_type = 'cloud';
+  COMMIT;
+  ```
+  When you upgrade again, the migration does not run a second time, so the column stays, with any key in it. If you had gone back to v0.130.x or older, a connection made or reconnected there has its current key only in that column: enter the key again for each such connection, even if it still syncs. Then, before changing any other UniFi key, run `ALTER TABLE unifi_integrations DROP COLUMN IF EXISTS api_key_encrypted;`.
 
 ## Known issues (fold into the release body)
 
@@ -116,3 +138,4 @@ Lab checks owed before the next tag:
 - `2027-02-23-110000-device-reattachments-park-provenance.sql` (#8318 wave H follow-up): adds `device_reattachments.source_key_parked boolean` and `source_deploy_key_id uuid` (no FK), both nullable, with a CHECK that a named key goes only with `source_key_parked`. Each confirmed reattach now records whether its source counted as deploy-key parked (the rule that keeps a hint-only reattach of such a device with full partner administrators) and the deploy key that parked it, so adopting a key-parked device can be audited from the reattach row. Rows confirmed earlier keep both NULL; nothing is backfilled.
 - `2027-02-24-100300-patch-advisories.sql` (#14135): creates `patch_advisories` (instance-level, forced row-level security, written only by the system), replaces the `breeze_patch_held_versions` function to also return active advisories, and adds a partial index on `patch_install_outcomes (created_at)` for bound install rows. The outcome table is new and empty until agents report outcomes, so the index builds at once.
 - `2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql` (#12279): copies a cloud connection's key into `unifi_integration_keys` if it exists only in `unifi_integrations.api_key_encrypted`. Data only; the old column stays until a later release.
+- `2027-02-28-150000-unifi-integrations-drop-legacy-key.sql` (#12279; placeholder slot, ships in the release after #14871): repeats the copy of keys that exist only in `unifi_integrations.api_key_encrypted`, then drops that column. The table is locked while it runs; it holds at most a few rows per partner.

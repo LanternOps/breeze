@@ -1,11 +1,9 @@
 /**
- * #12279 step 1: no production file reads or writes the legacy column
- * `unifi_integrations.api_key_encrypted`. It stays in the database for one
- * release, for v0.133.0 instances, and is then dropped, so a new user of it would
- * break at the drop. Drizzle access is impossible (the field left the schema);
+ * #12279: no production file reads or writes the dropped legacy column
+ * `unifi_integrations.api_key_encrypted`. Drizzle access is impossible (the field left the schema);
  * this scan pins raw SQL. `unifi_integration_keys.api_key_encrypted` is the live
- * column and is not matched. The rotation registry still lists the legacy column
- * by design (services/encryptedColumnRegistry.ts); it is data, not SQL.
+ * column and is not matched. The encrypted-column registry names it in a comment and in the
+ * AAD tag that outlives the column; that is not SQL.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -16,7 +14,7 @@ import { unifiIntegrations } from '../db/schema/unifi';
 const REPO_ROOT = join(import.meta.dirname, '..', '..', '..', '..');
 const SCAN_ROOTS = ['apps/api/src', 'apps/api/scripts', 'ee'].map((p) => join(REPO_ROOT, p));
 
-/** Names both in prose and as rotation data, never in SQL: a rotation re-seals the column until the drop. */
+/** Names it in prose and in an AAD tag, never in SQL. */
 const REGISTRY = 'apps/api/src/services/encryptedColumnRegistry.ts';
 
 /** One SQL statement that names the table as a target or source, and then the column. */

@@ -2,8 +2,8 @@
  * UniFi multi-key W4 step 1 (#12279): code no longer uses
  * `unifi_integrations.api_key_encrypted`, and
  * 2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql copies a key
- * that exists ONLY there into `unifi_integration_keys`. The column itself stays
- * for one release, because v0.133.0 names it in its queries.
+ * that exists ONLY there into `unifi_integration_keys`. The column is
+ * dropped one release later (unifiLegacyKeyDrop.integration.test.ts).
  *
  * A key only in the legacy column is reachable: a connection first made by a
  * pre-v0.131.0 API instance after the W1 backfill ran (rolling upgrade, or a
@@ -15,10 +15,7 @@
 import './setup';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { db, withDbAccessContext } from '../../db';
-import { unifiIntegrationKeys } from '../../db/schema';
-import { upsertConnection } from '../../services/unifi/unifiConnectionService';
-import { getSyncKeys, openUnifiKey, sealUnifiKey, updateKey } from '../../services/unifi/unifiKeyService';
+import { openUnifiKey, sealUnifiKey } from '../../services/unifi/unifiKeyService';
 import { createPartner } from './db-utils';
 import {
   keyRowsOf,
@@ -27,19 +24,11 @@ import {
   seedLegacyIntegration,
   withLegacyUnifiKeyColumn,
 } from './fixtures/unifiLegacyKeyColumn';
-import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const MIGRATION = '2027-02-28-140000-unifi-integrations-copy-legacy-only-keys.sql';
 
 describe('unifi_integrations legacy-only key copy (#12279)', () => {
-  runDb('the legacy column stays for one release and is nullable without a default', async () => {
-    const rows = await (getTestDb() as any).execute(sql`
-      SELECT is_nullable, column_default FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'unifi_integrations' AND column_name = 'api_key_encrypted'`);
-    expect([...rows]).toEqual([{ is_nullable: 'YES', column_default: null }]);
-  });
-
   runDb('copies a key that exists only in the legacy column', async () => {
     const partner = await createPartner();
     const sealed = sealUnifiKey('only-in-legacy-0001');
@@ -150,45 +139,5 @@ describe('unifi_integrations legacy-only key copy (#12279)', () => {
       const keys = await keyRowsOf(tx, id);
       expect(keys.map((k) => openUnifiKey(k.apiKeyEncrypted))).toEqual(['plain-owner-key']);
     });
-  });
-});
-
-/**
- * The release where both exist: v0.133.0 may run beside this version (rolling
- * deploy) or after it (rollback). It reads key rows only, and writes the same
- * ciphertext to the legacy column and to the key row.
- */
-describe('coexistence with v0.133.0 (#12279 step 1)', () => {
-  const asPartner = <T>(partnerId: string, fn: () => Promise<T>) => withDbAccessContext(
-    { scope: 'partner', orgId: null, accessibleOrgIds: [], accessiblePartnerIds: [partnerId], userId: null }, fn);
-  const legacyOf = (id: string) => legacyKeyOf(getTestDb() as any, id);
-  const keysOf = (id: string) => keyRowsOf(getTestDb() as any, id);
-
-  runDb('a connection v0.133.0 created syncs, takes key changes and reconnects here', async () => {
-    const partner = await createPartner();
-    const sealed = sealUnifiKey('made-on-0133');
-    // What upsertConnection in v0.133.0 writes.
-    const id = await seedLegacyIntegration(getTestDb() as any, { partnerId: partner.id, legacyKey: sealed });
-    await (getTestDb() as any).insert(unifiIntegrationKeys).values({
-      integrationId: id, partnerId: partner.id, label: 'Global', apiKeyEncrypted: sealed, keyLast4: '0133', status: 'connected',
-    });
-    const [key] = await keysOf(id);
-
-    const sync = await asPartner(partner.id, () => getSyncKeys(db, id, partner.id));
-    expect(sync!.keys).toMatchObject([{ id: key!.id, apiKey: 'made-on-0133' }]);
-
-    await asPartner(partner.id, () => updateKey(db, { integrationId: id, partnerId: partner.id, keyId: key!.id, apiKey: 'changed-here', seenHostIds: [] }));
-    await asPartner(partner.id, () => upsertConnection(db, partner.id, { baseUrl: 'https://api.ui.com', apiKey: 'reconnected-here' }));
-    const after = await keysOf(id);
-    expect(after.map((k) => [k.id, openUnifiKey(k.apiKeyEncrypted)])).toEqual([[key!.id, 'reconnected-here']]);
-    // Nothing here writes the legacy column. v0.133.0 never reads its value, so the old one is harmless there.
-    expect(await legacyOf(id)).toBe(sealed);
-  });
-
-  runDb('a connection made here has a key row and an empty legacy column, which is what v0.133.0 reads', async () => {
-    const partner = await createPartner();
-    const conn = await asPartner(partner.id, () => upsertConnection(db, partner.id, { baseUrl: 'https://api.ui.com', apiKey: 'made-here' }));
-    expect(await legacyOf(conn.id)).toBeNull();
-    expect((await keysOf(conn.id)).map((k) => openUnifiKey(k.apiKeyEncrypted))).toEqual(['made-here']);
   });
 });
