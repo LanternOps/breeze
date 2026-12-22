@@ -113,7 +113,7 @@
       "noReasonGiven": "No se da ninguna razón",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Siguiente"
       }

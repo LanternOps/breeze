@@ -113,7 +113,7 @@
       "noReasonGiven": "Sebep belirtilmedi",
       "review": "İncele",
       "pagination": {
-        "showing": "Gösterilen {{from}}–{{to}}",
+        "showing": "{{from}}–{{to}} / {{total}} gösteriliyor",
         "previous": "Önceki",
         "next": "Sonraki"
       }

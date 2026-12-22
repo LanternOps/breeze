@@ -113,7 +113,7 @@
       "noReasonGiven": "Nenhum motivo informado",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Próximo"
       }

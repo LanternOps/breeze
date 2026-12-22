@@ -113,7 +113,7 @@
       "noReasonGiven": "Aucune raison donnée",
       "review": "Critique",
       "pagination": {
-        "showing": "Affichage de {{from}} à {{to}}",
+        "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
         "previous": "Précédent",
         "next": "Suivant"
       }
