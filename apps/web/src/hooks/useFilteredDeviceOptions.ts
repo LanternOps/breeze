@@ -135,8 +135,7 @@ export function useFilteredDeviceOptions(input: UseFilteredDeviceOptionsInput): 
       window.clearTimeout(timer);
       controller.abort();
     };
-    // `key` holds every input of the read.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `key` holds every input of the read, so it is the only dependency.
   }, [key]);
 
   const loadMore = useCallback(async () => {
