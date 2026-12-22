@@ -132,6 +132,71 @@ describe('DesktopViewer and its host (#12355)', () => {
     expect(calls).toEqual([['unregisterSession', 'unmount']]);
   });
 
+  /** Renders a desktop session that runs on a stubbed WebSocket transport. */
+  async function connected(sessionId: string) {
+    mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'tok', hostname: 'PC-1', osType: 'windows' });
+    const sent: unknown[] = [];
+    let transport!: Parameters<typeof import('@breeze/remote-desktop-ui').connectWebSocket>[1];
+    mocks.connectWebSocket.mockImplementationOnce(async (_auth, callbacks) => {
+      transport = callbacks;
+      callbacks.onConnected({ hostname: 'PC-1' });
+      return { close: () => {}, inputChannel: { send: (json: string) => { sent.push(JSON.parse(json)); } } };
+    });
+    // A reconnect never gets an answer.
+    mocks.connectWebSocket.mockReturnValue(new Promise(() => {}));
+    const fake = fakeHost();
+    const params = { ...PARAMS, sessionId };
+    await act(async () => {
+      root.render(<DesktopViewer params={params} host={fake.host} onDisconnect={() => {}} onError={() => {}} />);
+    });
+    expect(fake.calls).toContainEqual(['registerSession', sessionId]);
+    fake.calls.length = 0;
+    return { ...fake, transport, sent };
+  }
+
+  const button = (text: string) => {
+    const found = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+    if (!found) throw new Error(`no "${text}" button`);
+    return found;
+  };
+
+  it('unregisters the session once when its status leaves connected', async () => {
+    const { calls, transport } = await connected('s3');
+    await act(async () => { transport.onError('relay lost'); });
+    expect(calls).toEqual([['unregisterSession']]);
+
+    act(() => root.render(null));
+    expect(calls).toEqual([['unregisterSession']]);
+  });
+
+  it('keeps the session registered while reconnecting, and unregisters it once on disconnect', async () => {
+    const { calls, transport } = await connected('s4');
+    await act(async () => { transport.onDisconnected(); });
+    expect(container.textContent).toContain('Reconnecting...');
+    expect(calls).toEqual([]);
+
+    await act(async () => { button('Cancel').click(); });
+    expect(calls).toEqual([['unregisterSession', 'disconnect']]);
+
+    act(() => root.render(null));
+    expect(calls).toEqual([['unregisterSession', 'disconnect']]);
+  });
+
+  it('types the text the host read as keystrokes', async () => {
+    const { host, sent } = await connected('s5');
+    vi.mocked(host.readPasteText).mockResolvedValue('ab');
+    await act(async () => { button('Paste Text').click(); });
+    // The paste first waits a moment for the agent's input capabilities.
+    await act(async () => {
+      await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 3000 });
+    });
+    expect(sent).toEqual([
+      expect.objectContaining({ type: 'key_press', key: 'a' }),
+      expect.objectContaining({ type: 'key_press', key: 'b' }),
+    ]);
+    expect(host.readPasteText).toHaveBeenCalledTimes(1);
+  });
+
   it('registers a VNC window by its device only', async () => {
     mocks.exchangeVnc.mockResolvedValue({ accessToken: 'tok', deviceId: 'd1', tunnelId: 't1', wsUrl: 'wss://api.example.test/t1' });
     mocks.connectVnc.mockImplementation(async (_tunnel, { onStatus }) => {
