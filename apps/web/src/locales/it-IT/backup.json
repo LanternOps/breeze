@@ -210,7 +210,8 @@
         "no_config": "Nessuna destinazione di backup impostata",
         "create_failed": "Breeze non ha potuto creare il processo",
         "dispatch_failed": "Impossibile inviare il processo al dispositivo",
-        "request_failed": "La richiesta non è riuscita"
+        "request_failed": "La richiesta non è riuscita",
+        "seed_not_due": "La prossima parte del primo backup non è ancora prevista"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "Impossibile caricare il supporto di ripristino avviabile",
     "failedToLoadSnapshots": "Impossibile caricare gli snapshot",
     "failedToLoadRecoveryTokens": "Impossibile caricare i token di ripristino",
-    "failedToRefreshRecoveryArtifacts": "Impossibile aggiornare gli artefatti di ripristino",
     "failedToCreateRecoveryToken": "Impossibile creare il token di ripristino",
     "failedToLoadToken": "Impossibile caricare il token",
     "failedToRefreshToken": "Impossibile aggiornare il token",
@@ -878,7 +878,7 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configura le risorse della macchina virtuale.",
     "readingHardware": "Lettura dell'hardware del computer sottoposto a backup…",
-    "suggestedNotMeasured": "Breeze non conosce l'hardware del computer sottoposto a backup. Memoria, CPU e disco sono solo un suggerimento, non valori misurati. Controllali prima di iniziare."
+    "suggestedNotMeasured": "Memoria, CPU e disco sono solo un suggerimento, non i valori misurati del computer sottoposto a backup. Controllali prima di iniziare."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",

@@ -272,6 +272,9 @@ function BackupDashboardInner() {
       }
     } catch (err) {
       console.error('[BackupDashboard] fetchOverview:', err);
+      // What an earlier read found no longer says that all is well now.
+      setAttentionUnknown(true);
+      setOverdueUnknown(true);
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
       setLoading(false);
@@ -339,12 +342,19 @@ function BackupDashboardInner() {
           // runaction-exempt: one request per device; the result box below reports every outcome together.
           const response = await fetchWithAuth(`/backup/jobs/run/${id}`, { method: 'POST' });
           if (response.status === 401) return; // the auth redirect handles it
+          const body = await response.json().catch(() => null);
           if (response.ok) {
-            started += 1;
+            // One job per kind of data the device backs up.
+            started += typeof body?.jobCount === 'number' ? body.jobCount : 1;
             continue;
           }
-          const body = await response.json().catch(() => null);
-          notStarted.push({ name, reason: typeof body?.error === 'string' ? body.error : 'request_failed' });
+          // A refusal over one part of the backup can come after the others started.
+          const startedAnyway = Array.isArray(body?.jobIds) ? body.jobIds.length : 0;
+          if (startedAnyway > 0) {
+            started += startedAnyway;
+            continue;
+          }
+          notStarted.push({ name, reason: body?.code ?? body?.error ?? 'request_failed' });
         } catch (err) {
           // Keep going, and keep what already started: the jobs exist.
           console.error('[BackupDashboard] handleRunOverdueClick:', err);

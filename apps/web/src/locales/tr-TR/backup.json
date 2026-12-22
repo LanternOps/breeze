@@ -210,7 +210,8 @@
         "no_config": "Yedekleme hedefi ayarlanmamış",
         "create_failed": "Breeze işi oluşturamadı",
         "dispatch_failed": "İş cihaza gönderilemedi",
-        "request_failed": "İstek başarısız oldu"
+        "request_failed": "İstek başarısız oldu",
+        "seed_not_due": "İlk yedeklemenin sonraki bölümünün zamanı henüz gelmedi"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "Önyüklenebilir kurtarma ortamı yüklenemedi",
     "failedToLoadSnapshots": "Anlık görüntüler yüklenemedi",
     "failedToLoadRecoveryTokens": "Kurtarma belirteçleri yüklenemedi",
-    "failedToRefreshRecoveryArtifacts": "Kurtarma yapıları yenilenemedi",
     "failedToCreateRecoveryToken": "Kurtarma belirteci oluşturulamadı",
     "failedToLoadToken": "Belirteç yüklenemedi",
     "failedToRefreshToken": "Belirteç yenilenemedi",
@@ -878,7 +878,7 @@
     "diskGb": "Disk (GB)",
     "configureResourcesForTheVirtualMachine": "Sanal makinenin kaynaklarını yapılandırın.",
     "readingHardware": "Yedeklenen makinenin donanımı okunuyor…",
-    "suggestedNotMeasured": "Breeze, yedeklenen makinenin donanımını bilmiyor. Bellek, CPU ve disk yalnızca öneridir, ölçülmüş değerler değildir. Başlamadan önce bunları kontrol edin."
+    "suggestedNotMeasured": "Bellek, CPU ve disk yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",

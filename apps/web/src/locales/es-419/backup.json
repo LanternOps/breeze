@@ -210,7 +210,8 @@
         "no_config": "No hay un destino de copia de seguridad definido",
         "create_failed": "Breeze no pudo crear el trabajo",
         "dispatch_failed": "No se pudo enviar el trabajo al dispositivo",
-        "request_failed": "La solicitud falló"
+        "request_failed": "La solicitud falló",
+        "seed_not_due": "La siguiente parte de la primera copia de seguridad aún no corresponde"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "No se pudo cargar el medio de recuperación de arranque",
     "failedToLoadSnapshots": "No se pudieron cargar las instantáneas",
     "failedToLoadRecoveryTokens": "No se pudieron cargar los tokens de recuperación",
-    "failedToRefreshRecoveryArtifacts": "No se pudieron actualizar los artefactos de recuperación",
     "failedToCreateRecoveryToken": "No se pudo crear el token de recuperación",
     "failedToLoadToken": "No se pudo cargar el token",
     "failedToRefreshToken": "No se pudo actualizar el token",
@@ -878,7 +878,7 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configure los recursos de la máquina virtual.",
     "readingHardware": "Leyendo el hardware del equipo respaldado…",
-    "suggestedNotMeasured": "Breeze no conoce el hardware del equipo respaldado. La memoria, la CPU y el disco son solo una sugerencia, no valores medidos. Compruébelos antes de empezar."
+    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Cargando opciones de restauración de VM...",

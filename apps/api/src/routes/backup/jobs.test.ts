@@ -1026,6 +1026,41 @@ describe('backup jobs routes', () => {
     expect(JSON.stringify(data)).not.toMatch(/out-/);
   });
 
+  it('run-all names a device that has no backup destination and starts nothing on it', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'no-dest', configId: null, featureLinkId: 'feature-1' } as any,
+      { deviceId: 'out-no-dest', configId: null, featureLinkId: 'feature-1' } as any,
+    ]);
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      { id: 'no-dest', displayName: 'Front desk', siteId: SITE_A, status: 'online' },
+      { id: 'out-no-dest', displayName: 'Elsewhere', siteId: SITE_B, status: 'online' },
+    ]));
+
+    const res = await app.request('/jobs/run-all', { method: 'POST' });
+
+    expect(res.status).toBe(201);
+    const { data } = await res.json();
+    expect(data).toMatchObject({ created: 0, skippedBrokenProfile: 1 });
+    expect(data.notStarted).toEqual([{ deviceId: 'no-dest', deviceName: 'Front desk', reason: 'no_config' }]);
+    expect(createManualBackupJobIfIdle).not.toHaveBeenCalled();
+  });
+
+  it('run-all says that a seed series is not due, not that a backup is running', async () => {
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'device-seed', configId: 'config-1', featureLinkId: 'feature-1' } as any,
+    ]);
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-seed', displayName: 'Seed', status: 'online' }]));
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null as any);
+    vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: false, job: null, reason: 'seed_not_due' });
+
+    const res = await app.request('/jobs/run-all', { method: 'POST' });
+
+    const { data } = await res.json();
+    expect(data).toMatchObject({ created: 0, skipped: 1, skippedRunning: 0, failedToCreate: 0 });
+    expect(data.notStarted).toEqual([{ deviceId: 'device-seed', deviceName: 'Seed', reason: 'seed_not_due' }]);
+  });
+
   it('run-all reports no backup devices when none of the assigned devices is in the caller\'s sites', async () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
@@ -1074,6 +1109,20 @@ describe('backup jobs routes', () => {
     expect(updateMock).not.toHaveBeenCalled();
     expect(enqueueBackupDispatchMock).toHaveBeenCalledTimes(sibling ? 1 : 0);
     if (sibling) expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('sibling', 'config-1', 'org-a', DEVICE_ID);
+  });
+
+  it.each([
+    ['already_running', 'online'],
+    ['offline', 'offline'],
+  ])('gives a refused run the code %s, so that a page can say it in its own words', async (code, status) => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status }]));
+    if (status === 'online') {
+      vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' } as never);
+      vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: false, job: { id: 'running' } } as never);
+    }
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code, error: expect.any(String) });
   });
 
   it('marks the job failed and returns 502 when dispatch enqueue fails', async () => {

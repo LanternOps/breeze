@@ -210,7 +210,8 @@
         "no_config": "Nenhum destino de backup definido",
         "create_failed": "O Breeze não conseguiu criar a tarefa",
         "dispatch_failed": "A tarefa não pôde ser enviada ao dispositivo",
-        "request_failed": "A solicitação falhou"
+        "request_failed": "A solicitação falhou",
+        "seed_not_due": "A próxima parte do primeiro backup ainda não está prevista"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "Falha ao carregar mídia de recuperação inicializável",
     "failedToLoadSnapshots": "Falha ao carregar snapshots",
     "failedToLoadRecoveryTokens": "Falha ao carregar tokens de recuperação",
-    "failedToRefreshRecoveryArtifacts": "Falha ao atualizar os artefatos de recuperação",
     "failedToCreateRecoveryToken": "Falha ao criar token de recuperação",
     "failedToLoadToken": "Falha ao carregar token",
     "failedToRefreshToken": "Falha ao atualizar token",
@@ -878,7 +878,7 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configure os recursos da máquina virtual.",
     "readingHardware": "Lendo o hardware da máquina do backup…",
-    "suggestedNotMeasured": "O Breeze não conhece o hardware da máquina do backup. Memória, CPU e disco são apenas uma sugestão, não valores medidos. Confira-os antes de iniciar."
+    "suggestedNotMeasured": "Memória, CPU e disco são apenas uma sugestão, não os valores medidos da máquina do backup. Confira-os antes de iniciar."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",

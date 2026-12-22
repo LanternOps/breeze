@@ -210,7 +210,8 @@
         "no_config": "No backup destination is set",
         "create_failed": "Breeze could not create the job",
         "dispatch_failed": "The job could not be sent to the device",
-        "request_failed": "The request failed"
+        "request_failed": "The request failed",
+        "seed_not_due": "The next part of the first backup is not due yet"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "Failed to load bootable recovery media",
     "failedToLoadSnapshots": "Failed to load snapshots",
     "failedToLoadRecoveryTokens": "Failed to load recovery tokens",
-    "failedToRefreshRecoveryArtifacts": "Failed to refresh recovery artifacts",
     "failedToCreateRecoveryToken": "Failed to create recovery token",
     "failedToLoadToken": "Failed to load token",
     "failedToRefreshToken": "Failed to refresh token",
@@ -878,7 +878,7 @@
     "diskGb": "Disk (GB)",
     "configureResourcesForTheVirtualMachine": "Configure resources for the virtual machine.",
     "readingHardware": "Reading the hardware of the backed-up machine…",
-    "suggestedNotMeasured": "Breeze does not know the hardware of the backed-up machine. Memory, CPU and disk are only a suggestion, not measured values. Check them before you start."
+    "suggestedNotMeasured": "Memory, CPU and disk are only a suggestion, not the measured values of the backed-up machine. Check them before you start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",

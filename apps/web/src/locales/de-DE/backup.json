@@ -210,7 +210,8 @@
         "no_config": "Es ist kein Backup-Ziel festgelegt",
         "create_failed": "Breeze konnte den Job nicht anlegen",
         "dispatch_failed": "Der Job konnte nicht an das Gerät gesendet werden",
-        "request_failed": "Die Anfrage ist fehlgeschlagen"
+        "request_failed": "Die Anfrage ist fehlgeschlagen",
+        "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "Bootfähiges Wiederherstellungsmedium konnte nicht geladen werden",
     "failedToLoadSnapshots": "Snapshots konnten nicht geladen werden",
     "failedToLoadRecoveryTokens": "Wiederherstellungstoken konnten nicht geladen werden",
-    "failedToRefreshRecoveryArtifacts": "Wiederherstellungsartefakte konnten nicht aktualisiert werden",
     "failedToCreateRecoveryToken": "Wiederherstellungstoken konnte nicht erstellt werden",
     "failedToLoadToken": "Das Laden des Tokens ist fehlgeschlagen",
     "failedToRefreshToken": "Das Token konnte nicht aktualisiert werden",
@@ -878,7 +878,7 @@
     "diskGb": "Festplatte (GB)",
     "configureResourcesForTheVirtualMachine": "Konfigurieren Sie die Ressourcen der virtuellen Maschine.",
     "readingHardware": "Die Hardware des gesicherten Computers wird gelesen …",
-    "suggestedNotMeasured": "Breeze kennt die Hardware des gesicherten Computers nicht. Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, keine gemessenen Werte. Prüfen Sie sie vor dem Start."
+    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",

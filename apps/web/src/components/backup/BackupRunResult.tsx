@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import '../../lib/i18n';
 
 const REASONS = [
-  'offline', 'already_running', 'broken_profile', 'no_config', 'create_failed', 'dispatch_failed', 'request_failed',
+  'offline', 'already_running', 'broken_profile', 'no_config', 'create_failed', 'dispatch_failed', 'request_failed', 'seed_not_due',
 ] as const;
 type RunReason = (typeof REASONS)[number];
 

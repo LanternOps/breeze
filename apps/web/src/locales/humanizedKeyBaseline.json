@@ -548,7 +548,6 @@
   "backup.recoveryBootstrapTab.failedToLoadSnapshots",
   "backup.recoveryBootstrapTab.failedToLoadToken",
   "backup.recoveryBootstrapTab.failedToPreviewBootstrap",
-  "backup.recoveryBootstrapTab.failedToRefreshRecoveryArtifacts",
   "backup.recoveryBootstrapTab.failedToRefreshToken",
   "backup.recoveryBootstrapTab.failedToRevokeToken",
   "backup.recoveryBootstrapTab.filterByRestoreType",

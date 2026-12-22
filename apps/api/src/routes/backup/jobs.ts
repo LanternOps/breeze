@@ -66,7 +66,8 @@ async function loadSiteVisibleAssignedDevices(
 
 /** Why a device got no backup job (or not all of its jobs) from a run-all. */
 type RunAllNotStartedReason =
-  | 'offline' | 'already_running' | 'broken_profile' | 'no_config' | 'create_failed' | 'dispatch_failed';
+  | 'offline' | 'already_running' | 'broken_profile' | 'no_config' | 'create_failed' | 'dispatch_failed'
+  | 'seed_not_due';
 
 async function markBackupJobDispatchFailed(jobId: string, error: string) {
   const now = new Date();
@@ -260,7 +261,7 @@ jobsRoutes.post(
 
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_backup', 'device_offline');
-      return { response: c.json({ error: `Device is ${targetDevice.status}, cannot execute backup` }, 409) };
+      return { response: c.json({ code: 'offline', error: `Device is ${targetDevice.status}, cannot execute backup` }, 409) };
     }
 
     // Resolve backup config via configuration policy system
@@ -336,7 +337,7 @@ jobsRoutes.post(
     }
 
     if (!seedNotDue && createdJobs.length === 0) {
-      return { response: c.json({ error: 'A backup job is already pending or running for this device' }, 409) };
+      return { response: c.json({ code: 'already_running', error: 'A backup job is already pending or running for this device' }, 409) };
     }
 
     return { createdJobs, configId, featureLinkId, seedNotDue };
@@ -497,6 +498,7 @@ jobsRoutes.post(
   // in the response body, not laundered into "already running" or hidden behind
   // a sibling spec that did create. `modes` lists which selections failed.
   const failedToCreate: Array<{ deviceId: string; modes: string[] }> = [];
+  const seedNotDue: string[] = [];
   const nameByDeviceId = new Map<string, string | null>();
   // Every job created in phase 1, awaiting dispatch in phase 2.
   const toDispatch: Array<{ job: BackupJobRow; configId: string; deviceId: string }> = [];
@@ -507,7 +509,7 @@ jobsRoutes.post(
   const noPolicies = await withAuthDbAccessContext(auth, async (): Promise<boolean> => {
     const assigned = await resolveAllBackupAssignedDevices(orgId);
     const deviceConfigMap = new Map(
-      assigned.filter((a) => a.configId).map((a) => [a.deviceId, { configId: a.configId!, featureLinkId: a.featureLinkId }])
+      assigned.map((a) => [a.deviceId, { configId: a.configId, featureLinkId: a.featureLinkId }])
     );
 
     if (deviceConfigMap.size === 0) return true;
@@ -523,6 +525,13 @@ jobsRoutes.post(
 
     for (const { id: deviceId } of visibleDevices) {
       const { configId: fallbackConfigId, featureLinkId: fallbackFeatureLinkId } = deviceConfigMap.get(deviceId)!;
+      // A policy without a destination: nothing can start, and the preview did
+      // not count the device. Say so instead of leaving it out.
+      if (!fallbackConfigId) {
+        recordBackupDispatchFailure('manual_backup', 'no_config');
+        skippedBrokenProfile.push({ deviceId, reason: 'no_config' });
+        continue;
+      }
       if (!onlineDeviceIds.has(deviceId)) {
         recordBackupDispatchFailure('manual_backup', 'device_offline');
         skippedOffline.push(deviceId);
@@ -554,13 +563,6 @@ jobsRoutes.post(
       const configId = resolved?.configId ?? fallbackConfigId;
       const featureLinkId = resolved?.featureLinkId ?? fallbackFeatureLinkId;
 
-      if (!configId) {
-        console.error(`[BackupJobs] Run-all for device ${deviceId}: no backup config could be resolved`);
-        recordBackupDispatchFailure('manual_backup', 'no_config');
-        skippedBrokenProfile.push({ deviceId, reason: 'no_config' });
-        continue;
-      }
-
       // Profile fan-out: one manual job per enabled selection (idle-checked per
       // device+mode), mirroring POST /jobs/run/:deviceId. Legacy custom links
       // create a single NULL-mode job as before.
@@ -568,6 +570,7 @@ jobsRoutes.post(
       let deviceJobCount = 0;
       // Selections whose job creation returned null (DB error / lost idle race).
       const failedModes: string[] = [];
+      let notDue = false;
 
       const helperQueues = await deviceHelperQueues(deviceId);
       for (const spec of specs) {
@@ -577,6 +580,7 @@ jobsRoutes.post(
           featureLinkId,
           deviceId,
           helperQueues,
+          reportSeedNotDue: true,
           ...(spec ? { backupMode: spec.backupMode, modeTargets: spec.targets } : {}),
         });
         if (!result) {
@@ -585,7 +589,9 @@ jobsRoutes.post(
           failedModes.push(spec?.backupMode ?? 'legacy');
           continue;
         }
-        if (result.created) {
+        if ('reason' in result) {
+          notDue = true;
+        } else if (result.created) {
           // Dispatch whatever WAS created for this device — a create failure
           // on one spec must not strand a sibling spec's real job (a
           // created-but-unenqueued row sits `pending` forever and blocks that
@@ -600,6 +606,8 @@ jobsRoutes.post(
         // instead of laundering it into skippedRunning (if nothing created) or
         // hiding it behind the sibling jobs that did create.
         failedToCreate.push({ deviceId, modes: failedModes });
+      } else if (deviceJobCount === 0 && notDue) {
+        seedNotDue.push(deviceId);
       } else if (deviceJobCount === 0) {
         // Every spec already had an active job for this device+mode — benign,
         // nothing new to dispatch.
@@ -653,8 +661,9 @@ jobsRoutes.post(
   for (const { deviceId, reason } of skippedBrokenProfile) addNotStarted(deviceId, reason);
   for (const { deviceId } of failedToCreate) addNotStarted(deviceId, 'create_failed');
   for (const id of dispatchFailedDeviceIds) addNotStarted(id, 'dispatch_failed');
+  for (const id of seedNotDue) addNotStarted(id, 'seed_not_due');
 
-  const skipped = skippedOffline.length + skippedRunning.length + skippedBrokenProfile.length;
+  const skipped = skippedOffline.length + skippedRunning.length + skippedBrokenProfile.length + seedNotDue.length;
 
   writeRouteAudit(c, {
     orgId,

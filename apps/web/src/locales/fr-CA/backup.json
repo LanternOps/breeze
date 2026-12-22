@@ -210,7 +210,8 @@
         "no_config": "Aucune destination de sauvegarde n'est définie",
         "create_failed": "Breeze n'a pas pu créer la tâche",
         "dispatch_failed": "La tâche n'a pas pu être envoyée à l'appareil",
-        "request_failed": "La requête a échoué"
+        "request_failed": "La requête a échoué",
+        "seed_not_due": "La prochaine partie de la première sauvegarde n’est pas encore due"
       }
     }
   },
@@ -607,7 +608,6 @@
     "failedToLoadBootableRecoveryMedia": "Impossible de charger un support de récupération amorçable",
     "failedToLoadSnapshots": "Impossible de charger les instantanés",
     "failedToLoadRecoveryTokens": "Impossible de charger les jetons de récupération",
-    "failedToRefreshRecoveryArtifacts": "Impossible de rafraîchir les artefacts de récupération",
     "failedToCreateRecoveryToken": "Impossible de créer un jeton de récupération",
     "failedToLoadToken": "Impossible de charger le jeton",
     "failedToRefreshToken": "Impossible de rafraîchir le jeton",
@@ -878,7 +878,7 @@
     "diskGb": "Disque (GB)",
     "configureResourcesForTheVirtualMachine": "Configurez les ressources de la machine virtuelle.",
     "readingHardware": "Lecture du matériel de la machine sauvegardée…",
-    "suggestedNotMeasured": "Breeze ne connaît pas le matériel de la machine sauvegardée. La mémoire, le processeur et le disque sont une simple suggestion, pas des valeurs mesurées. Vérifiez-les avant de commencer."
+    "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
