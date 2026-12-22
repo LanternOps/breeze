@@ -109,11 +109,19 @@ export const voidInvoiceSchema = z.object({
   reissue: z.boolean().optional()
 });
 
+// The list compares these with a DATE column, so 2026-13-40 has to be a 400 here
+// and not an error from the database.
+const calendarDate = isoDate.refine((s) => {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}, 'invalid calendar date');
+
 export const listInvoicesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
   status: z.enum([...INVOICE_STATUSES]).optional(),
-  from: isoDate.optional(),
-  to: isoDate.optional(),
+  /** Issue date, both ends included. An invoice without an issue date (a draft) never matches. */
+  from: calendarDate.optional(),
+  to: calendarDate.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().guid().optional()
 });

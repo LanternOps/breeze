@@ -113,6 +113,7 @@ Lab checks owed before the next tag:
 - **CIS Benchmarks shows no score before the first scan** (#14912). The Average Score card says "Nothing scanned yet" instead of 100%, and a summary that cannot be read shows an error with Retry instead of zeros. API: `summary.averageScore` of `GET /cis/compliance`, and of the assistant tool `get_cis_compliance`, is now `null` when there are no results (it was `100`).
 - **Compliance rules no longer offer "Deploy software" as a remedy** (#14912). It installed nothing. A new rule that requires software now starts with **None**, which only reports. A stored rule that has it keeps its value and is shown as "Not available yet, only reports" until someone changes it. To install missing software, use a software policy.
 - **Maintenance settings no longer offer notifications** (#14912). "Notify before", "Notify on start" and "Notify on end" in a configuration policy could be saved, but no notification was ever sent. They are gone from the form; stored values are kept.
+- **The invoice date range filters** (#14918). The dates above the Invoices list now narrow it by issue date, both days included. A draft has no issue date, so it is left out while a date is set. API: `from` and `to` of `GET /invoices` apply to the issue date, and a date that is not on the calendar is a 400.
 
 ## Migrations
 

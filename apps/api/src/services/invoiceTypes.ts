@@ -157,3 +157,11 @@ export class InvoiceServiceError extends Error {
     this.name = 'InvoiceServiceError';
   }
 }
+
+/** Lives here, not in invoiceService.ts, so the list query module can use it
+ *  without a module cycle through the service. */
+export function requireOrgAccess(actor: InvoiceActor, orgId: string): void {
+  if (actor.accessibleOrgIds !== null && !actor.accessibleOrgIds.includes(orgId)) {
+    throw new InvoiceServiceError('Organization access denied', 403, 'ORG_DENIED');
+  }
+}
