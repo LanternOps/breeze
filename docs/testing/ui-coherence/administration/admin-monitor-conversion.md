@@ -25,10 +25,10 @@
 
 ## Findings
 
-### F1. While the list loads, and when it fails, the page shows a table with only its headings; an empty list looks the same.
+### F1. While the list loads, and when it is empty, the page shows only the headings of a table; after a failure they stay below the error.
 
 - Rule: 15. Mark: Fail.
-- Evidence: `components/admin/MonitorConversionAdmin.tsx:8`, `:47-53`. Verified in code.
+- Evidence: `components/admin/MonitorConversionAdmin.tsx:8`, `:49-53`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
 - Fix: `LoadingState`, `ErrorState` and `EmptyState`. Filed: . Fixed: .

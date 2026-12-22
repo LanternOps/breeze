@@ -33,15 +33,15 @@
 
 ## Findings
 
-### F1. The same two background jobs have other names and other states on Connections and on Health, for example "Stale" and "Degraded".
+### F1. The same two background jobs have other names and other states on Connections and on Health, for example a late job is "Stale" on one and "Unknown" on the other.
 
 - Rule: 4. Mark: Partial.
-- Evidence: `locales/en/admin.json` `systemPage.connectionHealthJobs.state` and `systemPage.health.status`, drawn at `components/admin/system/ConnectionHealthJobsCard.tsx:136`, `:148` and `components/admin/system/HealthTab.tsx:148`. Verified in code.
+- Evidence: `locales/en/admin.json` `systemPage.connectionHealthJobs.state` and `systemPage.health.status`, drawn at `components/admin/system/ConnectionHealthJobsCard.tsx:136`, `:148` and `components/admin/system/HealthTab.tsx:148`; `apps/api/src/services/systemHealth/backgroundWork.ts:122-129`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: show the jobs on Health only, or use the same words. Filed: . Fixed: .
 
-### F2. The errors of the three tabs have no Retry (shared fault 3).
+### F2. The errors of the three tabs have no Retry of their own; only Refresh at the top reads again (shared fault 3).
 
 - Rule: 15. Mark: Fail.
 - Evidence: `components/admin/system/ConnectionsTab.tsx:311-318`; `components/admin/system/DeprecationsTab.tsx:129-132`; `components/admin/system/HealthTab.tsx:171-174`. Verified in code.

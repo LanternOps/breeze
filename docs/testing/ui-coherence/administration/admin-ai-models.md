@@ -41,10 +41,10 @@
 - Belongs to: this area.
 - Fix: say what the default does today. Filed: . Fixed: .
 
-### F3. "Model refresh queued." is the last the user hears: the list does not update, and only a reload of the browser shows new models.
+### F3. "Model refresh queued." is the last the user hears: the list does not update, and no button reads it again; new models appear after a reload of the browser or after saving a model.
 
 - Rule: 9. Mark: Partial.
-- Evidence: `components/admin/AiModels.tsx:218-233`; `fetchModels` runs at opening (`:195-197`). Verified in code.
+- Evidence: `components/admin/AiModels.tsx:218-233`; `fetchModels` runs at opening (`:195-197`) and after a save (`:275`). Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: read the list again when the refresh ends, or offer a button that does. Filed: . Fixed: .

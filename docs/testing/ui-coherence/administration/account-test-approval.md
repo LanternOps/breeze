@@ -25,11 +25,11 @@
 
 ## Findings
 
-### F1. The green message "Sent. Check your phone within a few seconds." is shown even when the push reached no phone.
+### F1. The green heading "Sent. Check your phone within a few seconds." is shown even when the line below it says that the push went to 0 phones.
 
 - Rule: 9. Mark: Fail.
 - Evidence: `components/account/TestApprovalPage.tsx:53-57`, `:123-134`: only "no phone registered" is told apart; the answer carries `errors` (`:16`), which the page never shows. `apps/api/src/routes/auth/testApproval.ts:97-125`. Verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: a warning when fewer pushes were sent than phones are registered, with the number that failed. Filed: . Fixed: .
 

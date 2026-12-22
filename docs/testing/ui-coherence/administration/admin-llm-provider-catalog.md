@@ -41,7 +41,7 @@
 - Belongs to: this area.
 - Fix: start empty and refuse to save without a price. Filed: . Fixed: .
 
-### F3. When the models cannot be read, nothing says so, and the form for a revision has no model to map.
+### F3. When the server refuses the list of models, nothing says so, and the form for a revision has no model to map.
 
 - Rule: 15. Mark: Fail.
 - Evidence: `components/admin/LlmProviderCatalog.tsx:173-182`, `:731`. Verified in code.

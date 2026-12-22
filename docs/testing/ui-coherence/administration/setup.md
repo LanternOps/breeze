@@ -31,7 +31,7 @@
 | Organization | The first organization and site: F1, F9. |
 | Regional | Language, time zone and currency: F2, F4. |
 | Install agent: installer | Download or a link to share: F3, F4, F5, F7, F10. |
-| Install agent: command line | Token and command per system: F3, F4, F7. |
+| Install agent: command line | Token and command per system: F3, F4, F5, F7, F10. |
 
 ## Findings
 
@@ -59,7 +59,7 @@
 - Belongs to: this area.
 - Fix: show the expiry that the server returns. Filed: . Fixed: .
 
-### F4. Messages of the wizard are never seen: a failed copy of the token, the link or the command looks like nothing happened.
+### F4. The toast messages of the wizard are never seen: a failed copy of the token, the link or the command looks like nothing happened.
 
 - Rule: 9. Mark: Fail.
 - Evidence: `pages/setup.astro` and `layouts/SetupLayout.astro` do not mount `ToastContainer` (search in `apps/web/src`); `components/setup/EnrollDeviceStep.tsx:234-256`; `components/setup/RegionalSetupStep.tsx:193`. Verified in code.

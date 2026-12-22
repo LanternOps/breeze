@@ -33,7 +33,7 @@
 - Belongs to: this area.
 - Fix: read the grants of the open partner again, and drop the others. Filed: . Fixed: .
 
-### F2. The scope of a grant is the id of the organization, not its name.
+### F2. The scope of a grant for one organization is the id of the organization, not its name.
 
 - Rule: 4. Mark: Partial.
 - Evidence: `components/admin/WispAdminPage.tsx:374-376`; `apps/api/src/services/wisp/adminOverview.ts:231-246` returns only the id. Verified in code.

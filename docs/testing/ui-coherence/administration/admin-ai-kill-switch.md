@@ -25,10 +25,10 @@
 
 ## Findings
 
-### F1. When the state cannot be read, the page shows only an error line: no state, no switch, no Retry (shared fault 3).
+### F1. When the state cannot be read, the page shows only an error line, without the state or the switch; the only way to try again is Refresh at the top (shared fault 3).
 
 - Rule: 15. Mark: Fail.
-- Evidence: `components/admin/AiKillSwitch.tsx:181-227`. Verified in code.
+- Evidence: `components/admin/AiKillSwitch.tsx:172-178`, `:181-227`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
 - Fix: `ErrorState` with Retry. Filed: . Fixed: .
@@ -41,7 +41,7 @@
 - Belongs to: this area.
 - Fix: repeat the page's note in the dialog. Filed: . Fixed: .
 
-### F3. The button in the dialog stays off until the reason has 3 characters, and nothing says so.
+### F3. The dialog says that a reason is required, but not that it needs 3 characters before the button works.
 
 - Rule: 9. Mark: Partial.
 - Evidence: `components/admin/AiKillSwitch.tsx:22`, `:155`, `:270-277`. Verified in code.

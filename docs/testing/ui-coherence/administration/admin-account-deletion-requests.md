@@ -25,13 +25,13 @@
 
 ## Findings
 
-### F1. A page can come back short or empty while more requests exist: the list then says "You're all caught up." or switches Next off.
+### F1. A page can come back short or empty while more requests exist: the list then says "You're all caught up." or offers no Next.
 
 - Rule: 15. Mark: Fail.
-- Evidence: the server cuts the page before it narrows the rows, and returns no total (`apps/api/src/routes/auth/accountDeletion.ts:532-557`); `components/admin/AccountDeletionRequestsList.tsx:147-157`, `:257-261`. Verified in code.
+- Evidence: the server applies the page size before its last filter, and returns no total (`apps/api/src/routes/auth/accountDeletion.ts:532-557`); `components/admin/AccountDeletionRequestsList.tsx:147-157`, `:161`, `:257-261`. Verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: cut the page after narrowing, and return a total. Filed: . Fixed: .
+- Fix: apply the page size last, and return a total. Filed: . Fixed: .
 
 ### F2. "Processing" says that approved requests are being carried out, and "Completed" can never have a row (F1 of `/account/delete`).
 

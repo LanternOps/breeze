@@ -25,10 +25,10 @@
 
 ## Findings
 
-### F1. Suspend stops the mail of a partner at once, without asking.
+### F1. Suspend at once holds the mail that a partner sends from the domain, without asking.
 
 - Rule: 9. Mark: Fail.
-- Evidence: `components/admin/SendingDomainsAdmin.tsx:87-94`, `:199-207`: only Force release asks. Verified in code.
+- Evidence: `components/admin/SendingDomainsAdmin.tsx:87-94`, `:199-207`: only Force release asks; `apps/api/src/services/emailDomains/senderResolution.ts:183-191`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: `ConfirmDialog` with the domain and the partner. Filed: . Fixed: .
@@ -49,7 +49,15 @@
 - Belongs to: this area.
 - Fix: return a total, or page the list. Filed: . Fixed: .
 
-### F4. After Unsuspend the row says "pending", which the page guesses; the server may have set "provisioning".
+### F4. The messages, bounce rate and complaints on the row of a domain are those of the whole partner; with two domains, both rows show the same numbers.
+
+- Rule: 15. Mark: Fail.
+- Evidence: `apps/api/src/services/emailDomains/sendingDomainService.ts:528-546`; `components/admin/SendingDomainsAdmin.tsx:168-196` does not say so. Verified in code.
+- Cost: B. Size: M.
+- Belongs to: this area.
+- Fix: count per domain, or say in the headings that the numbers are for the partner. Filed: . Fixed: .
+
+### F5. After Unsuspend the row says "pending", which the page guesses; the server may have set "provisioning".
 
 - Rule: 15. Mark: Partial.
 - Evidence: `components/admin/SendingDomainsAdmin.tsx:109-116`; `apps/api/src/services/emailDomains/sendingDomainService.ts:590-593`. Verified in code.
@@ -57,7 +65,7 @@
 - Belongs to: this area.
 - Fix: return the new status and show it. Filed: . Fixed: .
 
-### F5. The messages read "Suspendd" and "Unsuspendd".
+### F6. The messages read "Suspendd" and "Unsuspendd".
 
 - Rule: 9. Mark: Partial.
 - Evidence: `components/admin/SendingDomainsAdmin.tsx:46-50`, `:104`. Verified in code.
@@ -65,7 +73,7 @@
 - Belongs to: this area.
 - Fix: a full sentence for each action. Filed: . Fixed: .
 
-### F6. A domain that sent nothing has a bounce rate of 0.00%, like a healthy one.
+### F7. A partner that sent nothing has a bounce rate of 0.00%, like a healthy one.
 
 - Rule: 15. Mark: Partial.
 - Evidence: `components/admin/SendingDomainsAdmin.tsx:191-193`; `apps/api/src/services/emailDomains/deliveryStats.ts:119`. Verified in code.
@@ -73,7 +81,7 @@
 - Belongs to: S1.
 - Fix: `MissingValue`. Filed: . Fixed: .
 
-### F7. The whole page is English in every language, with raw status codes and numbers in US format (shared faults 2 and 6).
+### F8. The whole page is English in every language, with raw status codes and numbers in US format (shared faults 2 and 6).
 
 - Rule: 4. Mark: Fail.
 - Evidence: `components/admin/SendingDomainsAdmin.tsx:46-58`, `:159-178`, `:186`. Verified in code.
@@ -81,7 +89,7 @@
 - Belongs to: this area.
 - Fix: translation keys and `lib/i18n/format.ts`. Filed: . Fixed: .
 
-### F8. Force release asks in a browser dialog (shared fault 4).
+### F9. Force release asks in a browser dialog (shared fault 4).
 
 - Rule: 14. Mark: Fail.
 - Evidence: `components/admin/SendingDomainsAdmin.tsx:91-93`. Verified in code.
@@ -89,7 +97,7 @@
 - Belongs to: this area.
 - Fix: `ConfirmDialog`. Filed: . Fixed: .
 
-### F9. The "platform administrator" and empty panels are written by hand (shared fault 5).
+### F10. The "platform administrator" and empty panels are written by hand (shared fault 5).
 
 - Rule: 15. Mark: Partial.
 - Evidence: `components/admin/SendingDomainsAdmin.tsx:132-138`, `:162-165`. Verified in code.
