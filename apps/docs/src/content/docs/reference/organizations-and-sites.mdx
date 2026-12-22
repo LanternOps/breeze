@@ -463,10 +463,10 @@ For each policy, **Also applies here** shows:
 |---|---|
 | **Configuration policy** | The policy's name, with a link to the policy. |
 | **Level** | **All organizations** (assigned at the partner), **Organization**, or **Device group** with the group's name. A group you cannot open is shown as **Device group** without a name. |
-| **Devices here** | How many of the site's devices the assignment covers: **All 40**, or **3 of 40** for a device group or an assignment limited to operating systems or device roles. The limit is named under the count, for example **Windows only**. The count opens the site's **Devices** tab on those devices. |
+| **Devices here** | How many of the site's devices the assignment covers: **All 40**, or **3 of 40** for a device group or an assignment limited to operating systems or device roles. The limit is named under the count, for example **Windows only**. The count opens the site's **Devices** tab on those devices, except for a device group shown without a name. A site without devices shows **No devices**. |
 | **Features** | The features the policy carries. |
 
-A policy assigned to the partner or the organisation is listed even when it covers none of the site's devices. A policy assigned to a device group is listed when at least one of the group's devices is at the site. Only devices with an agent are counted, and removed devices are left out.
+A policy assigned to the partner or the organisation is listed even when it covers none of the site's devices. A policy assigned to a device group is listed when it covers at least one of the group's devices at the site. Only devices with an agent are counted, and removed devices are left out.
 
 For most features the closest level wins, so a policy on this list can be overridden by one assigned at the site, to a device group or to a device. Open a device to see what is in effect on it, including policies assigned to that device alone.
 

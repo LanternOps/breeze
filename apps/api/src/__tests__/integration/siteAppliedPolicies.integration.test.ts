@@ -363,6 +363,7 @@ describe('GET /orgs/sites/:id/applied-policies (#14513)', () => {
       await assign(await policy(own, 'Inactive', { status: 'inactive' }), 'organization', t.p1.orgA);
       await assign(await policy(own, 'Archived', { status: 'archived' }), 'organization', t.p1.orgA);
       await assign(await policy(own, 'Featureless', { features: [] }), 'organization', t.p1.orgA);
+      await assign(await policy(own, 'Retired feature', { features: ['monitoring'] }), 'organization', t.p1.orgA);
       await assign(await policy(own, 'At the site'), 'site', t.p1.siteA1);
       await assign(await policy(own, 'On a device'), 'device', t.devices.win);
       const parentPolicyId = await policy({ partnerId: t.p1.id }, 'Parent', { features: ['warranty'] });
@@ -494,10 +495,11 @@ describe('GET /orgs/sites/:id/applied-policies (#14513)', () => {
   });
 
   describe('the time limit', () => {
-    for (const table of ['devices', 'device_group_memberships']) {
-      runDb(`a count that runs over it answers 503, not a failed request (${table})`, async () => {
+    // The read rule of an organization user's policies also reads devices and memberships.
+    for (const [table, who] of [['devices', 'partner'], ['device_group_memberships', 'partner'], ['device_group_memberships', 'organization']] as const) {
+      runDb(`a read that runs over it answers 503, not a failed request (${table}, ${who} user)`, async () => {
         const t = await seed();
-        const caller = await partnerUser(t.p1.id);
+        const caller = who === 'partner' ? await partnerUser(t.p1.id) : await orgUser(t.p1.id, t.p1.orgA);
         await applied(caller, t.p1.siteA1);
         const response = await getTestDb().transaction(async (tx) => {
           await tx.execute(sql.raw(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`));

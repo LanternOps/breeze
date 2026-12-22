@@ -13,7 +13,7 @@
  * | site outside the caller's organization access | 403 `ACCESS_DENIED` |
  * | site outside the caller's site allowlist, an empty allowlist included | 403 `ACCESS_DENIED` |
  * | a credential pinned to exact devices | 403 `ACCESS_DENIED` |
- * | counting the devices ran over its time limit | 503 `LIST_QUERY_TIMEOUT` |
+ * | a read of the devices ran over its time limit | 503 `LIST_QUERY_TIMEOUT` |
  * | any other failure | 500 |
  */
 import { Hono } from 'hono';

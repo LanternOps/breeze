@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 const h = vi.hoisted(() => ({
   results: [] as unknown[],
@@ -52,7 +54,8 @@ describe('listSiteAppliedPolicies', () => {
     vi.clearAllMocks();
     h.results.length = 0;
     h.transaction.mockImplementation((fn: () => unknown) => fn());
-    h.tighten.mockResolvedValue(0);
+    h.tighten.mockReset().mockResolvedValue(0);
+    h.execute.mockReset();
     h.readablePolicies.mockImplementation(async (_auth: unknown, ids: string[]) => ids);
     h.readableGroups.mockImplementation(async (_tx: unknown, _auth: unknown, _p: unknown, ids: string[]) => new Set(ids));
   });
@@ -104,19 +107,31 @@ describe('listSiteAppliedPolicies', () => {
     h.transaction.mockImplementation(async (fn: () => Promise<unknown>) => {
       try { return await fn(); } catch (error) { settled = 'rejected'; throw error; }
     });
-    h.results.push(org, Object.assign(new Error('canceling statement'), { code: '57014' }));
+    h.results.push(org, Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }));
     await expect(run()).rejects.toBeInstanceOf(SiteAppliedPoliciesTimeoutError);
     expect(settled).toBe('rejected');
-    const fault = Object.assign(new Error('no such column'), { code: '42703' });
-    h.results.push(org, fault);
-    await expect(run()).rejects.toBe(fault);
+    for (const fault of [
+      Object.assign(new Error('no such column'), { code: '42703' }),
+      // Cancelled on purpose: the same SQLSTATE, not a read that took too long.
+      Object.assign(new Error('canceling statement due to user request'), { code: '57014' }),
+    ]) {
+      h.results.push(org, fault);
+      await expect(run()).rejects.toBe(fault);
+    }
   });
 
-  it('puts the limit on both device reads and restores the one it replaced', async () => {
+  it('limits every read of devices, the policy read rule included, and restores the limit it replaced', async () => {
+    let limitedReads = 0;
+    let limited = false;
+    h.tighten.mockImplementation(async () => { limited = true; return 60_000; });
+    h.execute.mockImplementation(async () => { limited = false; });
+    h.readablePolicies.mockImplementation(async (_auth: unknown, ids: string[]) => { if (limited) limitedReads += 1; return ids; });
     h.results.push(org, siteDevices, [candidate('x', 'device_group', inGroup('g1'))], links('x'), []);
     await run();
-    expect(h.tighten.mock.calls).toEqual([[db, SITE_APPLIED_POLICIES_STATEMENT_TIMEOUT_MS], [db, SITE_APPLIED_POLICIES_STATEMENT_TIMEOUT_MS]]);
-    expect(h.execute).toHaveBeenCalledTimes(2);
+    expect(limitedReads).toBe(1);
+    expect(h.tighten.mock.calls).toEqual(Array.from({ length: 3 }, () => [db, SITE_APPLIED_POLICIES_STATEMENT_TIMEOUT_MS]));
+    expect(h.execute.mock.calls.map(([query]) => new PgDialect().sqlToQuery(query as SQL)).map(({ sql, params }) => [sql, params]))
+      .toEqual(Array.from({ length: 3 }, () => [`SELECT set_config('statement_timeout', $1, true)`, ['60000ms']]));
   });
 
   it('fails when the organization row cannot be read, rather than listing nothing', async () => {

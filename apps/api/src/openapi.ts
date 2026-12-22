@@ -2577,7 +2577,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listSiteAppliedPolicies',
         tags: ['Organizations'],
         summary: 'List the configuration policies that reach a site from above',
-        description: 'Active configuration policies assigned to the partner, the site\'s organization or a device group with devices at the site, each with the number of the site\'s devices it covers. Requires sites:read and devices:read.',
+        description: 'Active configuration policies assigned to the partner, the site\'s organization or a device group, each with the number of the site\'s devices it covers. A device group\'s policy is listed only when it covers at least one device at the site. Requires sites:read and devices:read.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         responses: {
           '200': {

@@ -26,10 +26,12 @@
  * only when the device list would let the caller filter on it
  * (`readableGroupIds`).
  *
- * Cost: a fixed number of statements, however many groups or devices. The two
- * that read devices run under their own time limit. Memberships are read only
- * for groups that carry an assignment, because the row security check on each
- * membership row is most of the time. No device id leaves the database.
+ * Cost: a fixed number of statements, however many groups or devices. The three
+ * that read devices (the two counts, and the read rule of the policies, which
+ * asks whether a policy reaches the caller's devices) each run under their own
+ * time limit. Memberships are read only for groups that carry an assignment,
+ * because the row security check on each membership row is most of the time. No
+ * device id leaves the database.
  *
  * The caller resolves and access-checks the site first and calls this inside
  * the request's DB access context, so every read runs under RLS.
@@ -37,6 +39,7 @@
 import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { SiteAppliedPolicies, SiteAppliedPolicyLevel, SiteAppliedPolicyRow } from '@breeze/shared';
 import { db, withDbTransaction } from '../db';
+import { isStatementTimeoutError } from '../db/requestStatementTimeout';
 import { lockTimeoutWasChanged, tightenStatementTimeout } from '../db/lockTimeout';
 import {
   configPolicyAssignments,
@@ -48,7 +51,6 @@ import {
   organizations,
 } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
-import { pgErrorCode } from '../utils/pgErrors';
 import { RETIRED_CONFIG_FEATURE_TYPES } from './configFeatureTypes';
 import { readablePolicyIds } from './configPolicyReadable';
 import { readableGroupIds } from './deviceListQuery/groups';
@@ -56,10 +58,10 @@ import { deviceListScopeConditions } from './deviceListQuery/scope';
 import { matchesRoleOsFilter, type DeviceRoleOs, type RoleOsFilterable } from './featureConfigResolver';
 import type { UserPermissions } from './permissions';
 
-/** The most each of the two device-reading statements may take. */
+/** The most each of the three device-reading statements may take. */
 export const SITE_APPLIED_POLICIES_STATEMENT_TIMEOUT_MS = 3000;
 
-/** One of the two device-reading statements ran past its limit: the route's 503. */
+/** One of the device-reading statements ran past its limit: the route's 503. */
 export class SiteAppliedPoliciesTimeoutError extends Error {
   constructor(options?: { cause?: unknown }) {
     super('Counting the devices at this site took too long. Try again.', options);
@@ -88,8 +90,8 @@ async function bounded<T>(read: () => Promise<T>): Promise<T> {
       return result;
     });
   } catch (error) {
-    // 57014 query_canceled: what statement_timeout raises.
-    if (pgErrorCode(error) === '57014') throw new SiteAppliedPoliciesTimeoutError({ cause: error });
+    // Not every 57014: a statement cancelled on purpose is not one that took too long.
+    if (isStatementTimeoutError(error)) throw new SiteAppliedPoliciesTimeoutError({ cause: error });
     throw error;
   }
 }
@@ -162,7 +164,7 @@ export async function listSiteAppliedPolicies(
 
   // 3. What those policies carry, and which policies and groups the caller may read.
   const policyIds = [...new Set(candidates.map((row) => row.policyId))];
-  const readablePolicies = new Set(await readablePolicyIds(auth, policyIds));
+  const readablePolicies = new Set(await bounded(() => readablePolicyIds(auth, policyIds)));
   const features = new Map<string, Set<string>>();
   if (readablePolicies.size > 0) {
     const links = await db
