@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Globe,
@@ -22,6 +22,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '../../lib/runAction';
 import MonitorDetailModal from './MonitorDetailModal';
 import { showToast } from '../shared/Toast';
+import { EmptyState } from '../shared/EmptyState';
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -91,9 +92,13 @@ function formatInterval(seconds: number) {
 
 type NetworkMonitorListProps = {
   assetId?: string | null;
+  /** Only the checks at this site (#14512). */
+  siteId?: string;
+  /** Drops the site filter; offered when the site has nothing to show. */
+  onClearSite?: () => void;
 };
 
-export default function NetworkMonitorList({ assetId }: NetworkMonitorListProps) {
+export default function NetworkMonitorList({ assetId, siteId, onClearSite }: NetworkMonitorListProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId } = useOrgStore();
@@ -110,26 +115,42 @@ export default function NetworkMonitorList({ assetId }: NetworkMonitorListProps)
     setFilterAssetId(assetId ?? null);
   }, [assetId]);
 
+  // The site can be dropped while a read for it is in flight: only the newest
+  // read may answer, and rows read for one site never stand in for another's.
+  const readSeq = useRef(0);
+  const rowsSite = useRef(siteId);
+
   const fetchMonitors = useCallback(async () => {
+    const seq = ++readSeq.current;
+    if (rowsSite.current !== siteId) {
+      rowsSite.current = siteId;
+      setMonitors([]);
+    }
     try {
       setLoading(true);
       setError(undefined);
       const params = new URLSearchParams();
       if (filterAssetId) params.set('assetId', filterAssetId);
       else if (currentOrgId) params.set('orgId', currentOrgId);
+      if (siteId) params.set('siteId', siteId);
       if (filterType) params.set('monitorType', filterType);
       if (filterStatus) params.set('status', filterStatus);
       const qs = params.toString();
       const response = await fetchWithAuth(`/monitors${qs ? `?${qs}` : ''}`);
       if (!response.ok) throw new Error(stableT('longTail.monitors.NetworkMonitorList.errors.fetchMonitors'));
       const data = await response.json();
+      if (seq !== readSeq.current) return;
       setMonitors(data.data ?? []);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.monitors.NetworkMonitorList.errors.generic'));
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
-  }, [filterAssetId, currentOrgId, filterType, filterStatus, stableT]);
+  }, [filterAssetId, currentOrgId, siteId, filterType, filterStatus, stableT]);
+  // The delayed refresh after Run check reads the list as it is by then.
+  const refetchMonitors = useRef(fetchMonitors);
+  refetchMonitors.current = fetchMonitors;
 
   useEffect(() => {
     fetchMonitors();
@@ -143,7 +164,7 @@ export default function NetworkMonitorList({ assetId }: NetworkMonitorListProps)
         successMessage: t('longTail.monitors.NetworkMonitorList.messages.checkQueued'),
         errorFallback: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck')
       });
-      setTimeout(() => fetchMonitors(), 3000);
+      setTimeout(() => refetchMonitors.current(), 3000);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck') });
@@ -243,6 +264,26 @@ export default function NetworkMonitorList({ assetId }: NetworkMonitorListProps)
               <tr>
                 <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">{t('longTail.monitors.NetworkMonitorList.loading')}</td>
               </tr>
+            ) : monitors.length === 0 && siteId ? (
+              // Under a site filter an empty list is about the site, and only once a read answered.
+              !error && (
+                <tr>
+                  <td colSpan={9}>
+                    <EmptyState
+                      size="sm"
+                      variant="plain"
+                      testId="network-monitors-site-empty"
+                      title={t('longTail.monitors.NetworkMonitorList.emptySite.title')}
+                      description={t('longTail.monitors.NetworkMonitorList.emptySite.hint')}
+                      action={onClearSite && (
+                        <button type="button" onClick={onClearSite} className="rounded-md border px-3 text-sm font-medium hover:bg-muted">
+                          {t('shared.siteScope.remove')}
+                        </button>
+                      )}
+                    />
+                  </td>
+                </tr>
+              )
             ) : monitors.length === 0 ? (
               <tr>
                 <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">

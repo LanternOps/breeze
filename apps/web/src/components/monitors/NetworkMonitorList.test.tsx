@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
 import NetworkMonitorList from './NetworkMonitorList';
@@ -30,5 +30,20 @@ describe('NetworkMonitorList read-only results', () => {
     expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
     await screen.findByText(/No network/i);
     expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
+  });
+  it('the refresh after Run check reads the list as it is by then, not the site it was started under (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
+    const { rerender } = render(<NetworkMonitorList siteId="site-1" />);
+    await screen.findByText('Gateway');
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByTitle('Run check now')); });
+      await act(async () => { rerender(<NetworkMonitorList />); });
+      vi.mocked(fetchWithAuth).mockClear();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1']);
   });
 });

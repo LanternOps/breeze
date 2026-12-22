@@ -423,7 +423,7 @@ The response includes per-OID validation results:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| **GET** | `/monitoring/assets` | List monitored assets with SNMP status |
+| **GET** | `/monitoring/assets` | List monitored assets with SNMP status (`?orgId=&siteId=&includeUnconfigured=`) |
 | **GET** | `/monitoring/assets/:id` | Get asset detail with recent metrics |
 | **PUT** | `/monitoring/assets/:id/snmp` | Create or replace SNMP configuration for an asset |
 | **PATCH** | `/monitoring/assets/:id/snmp` | Partially update SNMP configuration |

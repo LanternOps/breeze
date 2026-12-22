@@ -1108,6 +1108,10 @@
           "action": "Create a monitor.",
           "prefix": "No network checks yet."
         },
+        "emptySite": {
+          "hint": "Checks that run for all organizations have no site, so they are not listed here.",
+          "title": "No network checks to show at this site"
+        },
         "errors": {
           "fetchMonitors": "Failed to fetch monitors",
           "generic": "An error occurred",
@@ -2136,6 +2140,11 @@
         "snmp": "SNMP",
         "networkChecks": "Network checks",
         "emptyAssets": "No assets found.",
+        "emptySite": {
+          "allTitle": "No network assets at this site",
+          "monitoredHint": "Assets found at this site but not monitored are left out. Show all discovered assets to see them.",
+          "monitoredTitle": "No monitored assets at this site"
+        },
         "lastSeen": "Last seen {{time}}",
         "activeRatio": "{{active}}/{{total}} active",
         "loadingDetails": "Loading monitoring details...",

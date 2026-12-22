@@ -1108,6 +1108,10 @@
           "action": "Monitor erstellen.",
           "prefix": "Noch keine Netzwerkprüfungen."
         },
+        "emptySite": {
+          "hint": "Prüfungen, die für alle Organisationen laufen, haben keinen Standort und sind daher hier nicht aufgeführt.",
+          "title": "Keine Netzwerkprüfungen für diesen Standort"
+        },
         "errors": {
           "fetchMonitors": "Monitore konnten nicht abgerufen werden",
           "generic": "Ein Fehler ist aufgetreten",
@@ -2136,6 +2140,11 @@
         "snmp": "SNMP",
         "networkChecks": "Netzwerkprüfungen",
         "emptyAssets": "Keine Assets gefunden.",
+        "emptySite": {
+          "allTitle": "Keine Netzwerk-Assets an diesem Standort",
+          "monitoredHint": "An diesem Standort gefundene, aber nicht überwachte Assets sind nicht aufgeführt. Zeigen Sie alle entdeckten Assets an, um sie zu sehen.",
+          "monitoredTitle": "Keine überwachten Assets an diesem Standort"
+        },
         "lastSeen": "Zuletzt gesehen {{time}}",
         "activeRatio": "{{active}}/{{total}} aktiv",
         "loadingDetails": "Überwachungsdetails werden geladen...",

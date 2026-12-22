@@ -17,6 +17,8 @@ Network checks are authored as monitors of kind **Network check** under **Alerts
 
 Results lists checks with their last status and response time, and links managed checks to the monitor that owns them. Unconverted checks show a conversion note. **New check** opens the monitor editor with the kind pre-selected; opening it from an asset or network device page also pre-binds the asset. The old `/monitoring#checks` link lands on Results. Results and detail views retain history and operational checks; edit conditions in Monitors.
 
+**One site.** A site's **Overview** has a **Network monitoring** link that opens this page on that site (`/monitoring#assets&site=<site-uuid>`; Results is `#results&site=<site-uuid>`). **Assets** then lists the assets currently at the site, and **Results** the checks that belong to it: a check's own site, or the site of the asset it is bound to. Checks that run for all organizations have no site and are left out. The site stays while you change tabs; remove it with the **×** on the **Site** label. SNMP templates are not tied to a site.
+
 ## Network check fields
 
 | Field | API condition field | Range or behavior |
@@ -382,6 +384,7 @@ Confirm with the current preview hash. Authoring changes invalidate it; new tele
 |---|---|---|
 | `orgId` | UUID | Filter by organization. Required for `partner` and `system` scopes. |
 | `assetId` | UUID | Filter by discovered asset. Also infers `orgId` from the asset. |
+| `siteId` | UUID | Only checks at this site: the check's own site, else its asset's site. Without `orgId`, the site's organization is used. `403` for a site outside your site access, `404` for a site that is not found or not in the organization. |
 | `monitorType` | enum | Filter by type: `icmp_ping`, `tcp_port`, `http_check`, `dns_check`. |
 | `status` | enum | Filter by current status: `online`, `offline`, `degraded`, `unknown`. |
 | `search` | string | Search by monitor name or target (substring match). |
@@ -389,7 +392,7 @@ Confirm with the current preview hash. Authoring changes invalidate it; new tele
 
 ### Monitoring Assets Integration
 
-Network monitors also surface through the `/api/v1/monitoring/assets` endpoint, which returns discovered assets enriched with their monitoring configuration. Each asset includes a `network` object showing:
+Network monitors also surface through the `/api/v1/monitoring/assets` endpoint, which returns discovered assets enriched with their monitoring configuration. Add `siteId` to list only the assets currently at one site; the SNMP and check details follow the same assets, and the `403` and `404` answers are the same as for `GET /monitors`. Each asset includes a `network` object showing:
 
 ```json
 {

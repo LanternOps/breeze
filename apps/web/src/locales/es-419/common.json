@@ -1108,6 +1108,10 @@
           "action": "Crear un monitor.",
           "prefix": "Aún no hay verificaciones de red."
         },
+        "emptySite": {
+          "hint": "Las verificaciones que se ejecutan para todas las organizaciones no tienen sitio, por eso no aparecen aquí.",
+          "title": "No hay verificaciones de red para mostrar en este sitio"
+        },
         "errors": {
           "fetchMonitors": "No se pudieron recuperar los monitores",
           "generic": "Se produjo un error",
@@ -2136,6 +2140,11 @@
         "snmp": "SNMP",
         "networkChecks": "Comprobaciones de red",
         "emptyAssets": "No se encontraron activos.",
+        "emptySite": {
+          "allTitle": "No hay activos de red en este sitio",
+          "monitoredHint": "No se incluyen los activos encontrados en este sitio que no están monitoreados. Muestra todos los activos descubiertos para verlos.",
+          "monitoredTitle": "No hay activos monitoreados en este sitio"
+        },
         "lastSeen": "Visto por última vez {{time}}",
         "activeRatio": "{{active}}/{{total}} activo",
         "loadingDetails": "Cargando detalles de seguimiento...",

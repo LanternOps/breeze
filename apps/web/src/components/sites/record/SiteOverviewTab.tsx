@@ -1,6 +1,6 @@
 import { siteDeviceTickets } from '@/lib/siteLinks';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
+import { Activity, FileText, History, Monitor, Network, Printer, Radar, ScanSearch, Ticket } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { useJwtClaims } from '@/lib/authScope';
@@ -13,7 +13,7 @@ import {
   orgTickets,
   sitePoliciesTab,
 } from '@/lib/siteLinks';
-import { networkBaselines, sitePrinters } from '@/lib/siteLinks';
+import { networkBaselines, siteNetworkMonitoring, sitePrinters } from '@/lib/siteLinks';
 import { siteAlerts } from '@/lib/siteLinks';
 import { Bell } from 'lucide-react';
 import { useOrgStore } from '@/stores/orgStore';
@@ -171,6 +171,14 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
         icon: <Radar className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },
         ...countOf((x) => x.discoveredAssets?.total, t('siteRecord.overview.noNetworkAssets')),
+      },
+      {
+        // The Network page. No count: the summary read has none for it.
+        id: 'networkMonitoring',
+        label: t('devices:networkDeviceDetailPage.fields.networkMonitoring'),
+        href: siteNetworkMonitoring(site.id),
+        icon: <Activity className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
       },
       {
         id: 'printers',
