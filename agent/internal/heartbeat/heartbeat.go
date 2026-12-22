@@ -999,6 +999,8 @@ type Heartbeat struct {
 	order    intakeOrder
 	polled   offload.Queue
 	polledMu sync.Mutex
+	// reconciles answers what the server asks about commands (reconcile.go).
+	reconciles reconcileAnswers
 	// answers tracks what polled commands get answered beside their own results.
 	// Only tests wait for it.
 	answers sync.WaitGroup
@@ -1889,6 +1891,8 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 	if ws != nil {
 		ws.SessionID = h.commandJournal.Session
 		ws.BeginBackupStartup = h.beginBackupStartup
+		ws.OnReconcileOffered = h.sayHello
+		ws.OnReconcileRequest = h.onReconcileRequest
 		ws.OnConnected = h.replayUnacknowledgedResults
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
@@ -8629,8 +8633,12 @@ func (h *Heartbeat) refuseWhileStopping(cmd Command, reason string) websocket.Co
 			}
 		}
 		// From here on no other delivery of it runs either.
-		if !h.handled.add(cmd.ID) {
+		switch h.handled.take(cmd, handledCommand{}) {
+		case takenBefore:
 			return h.duplicateAnswer(cmd)
+		case takenBack:
+			h.ignore(cmd, "")
+			return duplicateResult(cmd)
 		}
 		defer h.commandRefused(cmd.ID, reason)
 		log.Warn("refusing a command", logging.KeyCommandID, cmd.ID, "type", cmd.Type, "reason", reason)

@@ -1,0 +1,503 @@
+package heartbeat
+
+import (
+	"errors"
+	"math/rand/v2"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/websocket"
+)
+
+const (
+	running       = websocket.ReconcileRunning
+	finished      = websocket.ReconcileFinished
+	neverAccepted = websocket.ReconcileNeverAccepted
+	indeterminate = websocket.ReconcileIndeterminate
+)
+
+func wantStates(t *testing.T, got []websocket.ReconcileState, want ...websocket.ReconcileState) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Fatalf("answered %v, want %v", got, want)
+	}
+}
+
+// --- the hello ---
+
+func TestHelloOnlyWhenCapabilityAdvertised(t *testing.T) {
+	api := newFakeAPI(t, false, restStatus(403, `{}`)) // an old server
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	connectWS(t, p.Heartbeat, api.URL)
+	stored := uuid.NewString()
+	mustPut(t, p.resultOutbox, testResult(stored))
+	api.writeFrame(t, newRequest(deliveryTestType, uuid.NewString())) // it would not
+	if !probeReadPump(t, api) {
+		t.Fatal("the read pump stopped")
+	}
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if n := len(api.others[api.conns[0]]); n != 0 {
+		t.Fatalf("%d frames an old server would refuse", n)
+	}
+}
+
+func TestHelloNamesTheStoreAndTheSessionOfTheUpgrade(t *testing.T) {
+	api := newSessionLog(t, false)
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	ws := connectWS(t, p.Heartbeat, api.URL)
+	for conn := range 2 {
+		hello, identity := api.awaitHello(t, conn), p.store.Identity()
+		checkHello(t, hello)
+		if hello.StoreID != identity.StoreID || hello.SessionID != identity.SessionID || hello.SessionID != api.seen()[conn] {
+			t.Fatalf("hello %+v on a connection of session %s, the store is %+v", hello, api.seen()[conn], identity)
+		}
+		if conn == 0 {
+			ws.ForceReconnect()
+		}
+	}
+}
+
+func TestNoHelloWithoutAStoreThatCanVouch(t *testing.T) {
+	for name, spoil := range map[string]func(t *testing.T, p *intakeAgentProcess){
+		"no store": func(_ *testing.T, p *intakeAgentProcess) { p.commandJournal.CloseStore(); p.commandJournal.store = nil },
+		"it cannot record": func(t *testing.T, p *intakeAgentProcess) {
+			failWrites(p)
+			p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType})
+			if p.commandJournal.Session() != "" {
+				t.Fatal("setup: it still has a session")
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newFakeAPI(t, false, restStatus(403, `{}`))
+			api.capabilities = []string{websocket.CommandReconcileCapability}
+			p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+			spoil(t, p)
+			connectWS(t, p.Heartbeat, api.URL)
+			awaitCond(t, "the connection", func() bool { return api.connections() == 1 })
+			id := uuid.NewString()
+			req := newRequest(deliveryTestType, id) // from a server that asks all the same
+			api.writeFrame(t, req)
+			if !probeReadPump(t, api) {
+				t.Fatal("the read pump stopped")
+			}
+			<-p.reconciles.requests.Flushed()
+			if n := len(api.framesOf(t, 0, websocket.ReconcileHelloType)) + len(api.answersTo(t, 0, req.RequestID)); n != 0 {
+				t.Fatalf("%d frames without a store that can vouch for them", n)
+			}
+		})
+	}
+}
+
+func TestHelloDegradedWhileStoreCannotWrite(t *testing.T) {
+	api := newFakeAPI(t, false, restStatus(403, `{}`))
+	api.capabilities = []string{websocket.CommandReconcileCapability}
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	p.store.degraded.Store(true)
+	connectWS(t, p.Heartbeat, api.URL)
+	if hello := api.awaitHello(t, 0); !hello.Degraded {
+		t.Fatalf("hello %+v", hello)
+	}
+}
+
+// --- the answer, beside the shared cases (reconcile_cases_test.go) ---
+
+// A command is given up on disk before the server hears of it, so a crash in
+// between leaves one the agent will neither run nor offer again.
+func TestKillAfterDisownFsyncBeforeAnswer_LaterAskAnswersIndeterminate(t *testing.T) {
+	asked := websocket.ReconcileRequest{Type: websocket.ReconcileRequestType, RequestID: testUUID(9),
+		Commands: []websocket.ReconcileRequestItem{{ID: testUUID(1), Type: deliveryTestType}}}
+	dead := newFakeAPI(t, false, restStatus(403, `{}`))
+	dead.capabilities = []string{websocket.CommandReconcileCapability}
+	dead.send = []any{asked}
+	dir := killHelperAt(t, "TestIntakeCrashHelper", "disowned-not-answered", dead.URL, nil)
+	if n := len(dead.answersTo(t, 0, asked.RequestID)); n != 0 {
+		t.Fatal("the answer overtook the disk")
+	}
+
+	p, api := startReconciling(t, dir)
+	p.wantState(t, testUUID(1), cmdstore.StateDisowned)
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, testUUID(1))), indeterminate)
+	p.deliver(websocket.Command{ID: testUUID(1), Type: deliveryTestType}) // the original, late
+	p.deliver(resend(testUUID(1), deliveryTestType, uuid.NewString()))
+	p.wantRuns(t, testUUID(1), 0)
+	for range 2 { // no server sends it, but nothing speaks against it
+		p.deliver(resend(testUUID(1), deliveryTestType, asked.RequestID))
+	}
+	p.wantRuns(t, testUUID(1), 1)
+}
+
+// Whatever this process knows a command by, it does not say that it never
+// accepted it, and does not give it up.
+func TestNothingThisProcessKnowsIsGivenUp(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	id := func() string { return uuid.NewString() }
+	ranUnrecorded, refused, cancelled, stored, waiting := id(), id(), id(), id(), id()
+	p.handled.add(ranUnrecorded)
+	p.handled.end(ranUnrecorded, "")
+	p.handled.take(Command{ID: refused}, handledCommand{over: true, refusal: acceptanceNotRecordedError})
+	p.handled.arrive(Command{ID: cancelled, Type: "run_script"})
+	if !p.handled.cancel(cancelled, id()) {
+		t.Fatal("setup")
+	}
+	p.handled.depart(cancelled)
+	mustPut(t, p.resultOutbox, testResult(stored)) // which the store does not list
+	p.handled.arrive(Command{ID: waiting, Type: deliveryTestType})
+	defer p.handled.depart(waiting)
+
+	ids := []string{ranUnrecorded, refused, cancelled, stored, waiting}
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, ids...)), indeterminate, indeterminate, indeterminate, finished, indeterminate)
+	for _, id := range ids {
+		p.wantUnlisted(t, id)
+	}
+	awaitCond(t, "the stored result", func() bool { return len(api.framesFor(stored)) == 1 })
+}
+
+func TestAnswerNeverRunsAnything(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	ids := newIDs(websocket.ReconcileCommandsPerRequest)
+	for i, state := range api.ask(t, newRequest(deliveryTestType, ids...)) {
+		if state != neverAccepted {
+			t.Fatalf("%d: %s", i, state)
+		}
+		p.wantRuns(t, ids[i], 0)
+		p.wantState(t, ids[i], cmdstore.StateDisowned)
+	}
+}
+
+// A request and the original of the command it asks about, at the same moment,
+// and then the re-send if there is to be one: the command runs once, whoever was
+// first, and "never accepted" is said only of a command that did not run.
+func TestRequestRacesTheOriginal(t *testing.T) {
+	const rounds = 60
+	unrecordable := func(call, _ string) error {
+		if call == "Intake" {
+			return errors.New("this one is not recorded")
+		}
+		return nil
+	}
+	for name, before := range map[string]func(call, id string) error{"recorded": nil, "without a record": unrecordable} {
+		t.Run(name, func(t *testing.T) {
+			p := startIntakeProcess(t, newRestAPI(t, 403).URL, t.TempDir(), nil)
+			told := map[websocket.ReconcileState]int{}
+			flush := time.Millisecond // how long it takes to give a command up
+			for range rounds {
+				p.store.hook(before, nil)
+				id := uuid.NewString()
+				req := newRequest(deliveryTestType, id)
+				var original sync.WaitGroup
+				wait := rand.N(3 * flush)
+				original.Go(func() {
+					time.Sleep(wait)
+					p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType,
+						// Where nothing was offered it runs without a record.
+						AgentSession: p.store.Identity().SessionID, Reconcile: websocket.KnownReconcileOffer(before == nil)}))
+				})
+				time.Sleep(rand.N(flush))
+				start := time.Now()
+				state := p.reconcileState(id, deliveryTestType, req.RequestID, p.store.Identity().StoreID, time.Now().Add(time.Minute))
+				if took := time.Since(start); took > time.Millisecond { // else it did not come to that
+					flush = min(took, 50*time.Millisecond)
+				}
+				told[state]++
+				original.Wait()
+				if state == neverAccepted {
+					p.wantRuns(t, id, 0)
+					p.store.hook(nil, nil)
+					p.deliver(resend(id, deliveryTestType, req.RequestID))
+				} else if state == indeterminate && p.runs.of(id) == 0 {
+					continue // given up and never told: it ends at its deadline
+				}
+				p.wantRuns(t, id, 1)
+			}
+			t.Logf("answered %v", told)
+			if told[neverAccepted] == 0 || told[neverAccepted] == rounds {
+				t.Errorf("one of the two always came first: %v", told)
+			}
+		})
+	}
+}
+
+// The two orders of that race that leave the least time, one after the other.
+func TestOriginalThatArrivesWhileItIsGivenUp(t *testing.T) {
+	setup := func(t *testing.T) (p *intakeAgentProcess, api *fakeAPI, id string, givenUp, goOn chan struct{}) {
+		p, api = startReconciling(t, t.TempDir())
+		id, givenUp, goOn = uuid.NewString(), make(chan struct{}), make(chan struct{})
+		return p, api, id, givenUp, goOn
+	}
+	t.Run("and runs without a record", func(t *testing.T) {
+		p, api, id, givenUp, goOn := setup(t)
+		p.store.hook(func(call, _ string) error {
+			if call == "Intake" {
+				return errors.New("not recorded")
+			}
+			return nil
+		}, func(call, _ string) {
+			if call == "Disown" { // it is on disk, and nobody was told
+				close(givenUp)
+				<-goOn
+			}
+		})
+		req := newRequest(deliveryTestType, id)
+		api.writeFrame(t, req)
+		<-givenUp
+		if p.handled.take(Command{ID: id, Type: deliveryTestType}, handledCommand{}) != takenOn {
+			t.Fatal("setup")
+		}
+		close(goOn)
+		wantStates(t, statesOf(api.awaitAnswer(t, 0, req.RequestID)), indeterminate)
+	})
+	t.Run("and is decided on after the answer", func(t *testing.T) {
+		p, api, id, _, goOn := setup(t)
+		asked := make(chan struct{})
+		req := newRequest(deliveryTestType, id)
+		// The request finds nothing of it yet ...
+		p.store.hook(func(call, _ string) error {
+			switch call {
+			case "Disown": // ... and it arrives while it is given up
+				go func() {
+					p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}))
+				}()
+				<-asked
+			case "Intake":
+				close(asked)
+				<-goOn
+				return errors.New("not recorded")
+			}
+			return nil
+		}, nil)
+		wantStates(t, api.ask(t, req), neverAccepted)
+		ignored := p.ignoredCommands.Load()
+		close(goOn)
+		awaitCond(t, "the original to be ignored", func() bool { return p.ignoredCommands.Load() == ignored+1 })
+		p.wantRuns(t, id, 0)
+		p.store.hook(nil, nil)
+		p.deliver(resend(id, deliveryTestType, req.RequestID))
+		p.wantRuns(t, id, 1)
+	})
+}
+
+// Only the identity the server knows can vouch, and it is the store that says at
+// the end which one it had.
+func TestRotationBetweenHelloAndAnswer(t *testing.T) {
+	for name, when := range map[string]string{"before the request": "", "while the command is given up": "Disown"} {
+		t.Run(name, func(t *testing.T) {
+			p, api := startReconciling(t, t.TempDir())
+			p.commandJournal.store.onSession = nil // it would reconnect
+			told := api.awaitHello(t, 0)
+			id := uuid.NewString()
+			if when == "" {
+				if err := p.store.Renew(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				p.store.hook(func(call, _ string) error {
+					if call == when {
+						return p.store.Store.Renew()
+					}
+					return nil
+				}, nil)
+			}
+			req := newRequest(deliveryTestType, id)
+			wantStates(t, api.ask(t, req), indeterminate)
+			if answer := api.awaitAnswer(t, 0, req.RequestID); answer.StoreID != told.StoreID {
+				t.Fatalf("answered under %s, the hello named %s", answer.StoreID, told.StoreID)
+			}
+			p.wantDisowned(t, id, when != "")
+		})
+	}
+}
+
+// A disk that hangs costs the commands that would have to be given up, not the
+// answer, nor the read pump, nor the commands that arrive.
+func TestStalledDiskDuringAnAnswer(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	known, first, second := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	p.deliver(websocket.Command{ID: known, Type: deliveryTestType})
+	p.reconciles.waitFor = time.Second
+	resume := make(chan struct{})
+	var hangs atomic.Int32
+	p.store.hook(func(call, _ string) error {
+		if call == "Disown" {
+			hangs.Add(1)
+			<-resume
+		}
+		return nil
+	}, nil)
+
+	req := newRequest(deliveryTestType, first, known, second)
+	start := time.Now()
+	api.writeFrame(t, req)
+	if !probeReadPump(t, api) {
+		t.Fatal("the read pump waits for the disk")
+	}
+	arrives := uuid.NewString()
+	p.deliver(websocket.Command{ID: arrives, Type: deliveryTestType})
+	p.wantRuns(t, arrives, 1)
+	wantStates(t, statesOf(api.awaitAnswer(t, 0, req.RequestID)), indeterminate, finished, indeterminate)
+	if took := time.Since(start); took > websocket.ReconcileAnswerTTL/2 {
+		t.Fatalf("the answer took %v", took)
+	}
+	// The next request does not go and wait too.
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, second)), indeterminate)
+	if n := hangs.Load(); n != 1 {
+		t.Fatalf("%d calls wait for the disk", n)
+	}
+
+	// The late write gives the command up all the same. Nobody was told.
+	close(resume)
+	awaitCond(t, "the late write", func() bool { _, ok := p.store.Lookup(first); return ok })
+	awaitCond(t, "the store to be free", func() bool { return !p.reconciles.hanging.Load() })
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, first, second)), indeterminate, neverAccepted)
+}
+
+func TestTwoRequestsAtOnce(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	ids := newIDs(20)
+	a, b := newRequest(deliveryTestType, ids...), newRequest(deliveryTestType, ids...)
+	api.writeFrame(t, a)
+	api.writeFrame(t, b)
+	of, also := statesOf(api.awaitAnswer(t, 0, a.RequestID)), statesOf(api.awaitAnswer(t, 0, b.RequestID))
+	for i, id := range ids {
+		if of[i] != neverAccepted || also[i] != indeterminate {
+			t.Fatalf("%s: %s and %s, want it given up for the first request only", id, of[i], also[i])
+		}
+		p.deliver(resend(id, deliveryTestType, b.RequestID))
+		p.wantRuns(t, id, 0)
+		p.deliver(resend(id, deliveryTestType, a.RequestID))
+		p.wantRuns(t, id, 1)
+	}
+}
+
+// What no honest server sends costs nothing but itself.
+func TestHostileRequests(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	many := newRequest(deliveryTestType, newIDs(500)...)
+	api.writeFrame(t, many)
+	twice, other := uuid.NewString(), uuid.NewString()
+	req := newRequest(deliveryTestType, twice, twice, other)
+	req.Commands = append(req.Commands, websocket.ReconcileRequestItem{ID: twice, Type: "another"},
+		websocket.ReconcileRequestItem{ID: "../../x", Type: deliveryTestType}, websocket.ReconcileRequestItem{})
+	answer := func() websocket.ReconcileAnswer { api.writeFrame(t, req); return api.awaitAnswer(t, 0, req.RequestID) }()
+	wantStates(t, statesOf(answer), neverAccepted, neverAccepted, indeterminate, indeterminate)
+	if answer.Answers[0].ID != twice || answer.Answers[1].ID != other {
+		t.Fatalf("answered %+v", answer.Answers)
+	}
+	if n := len(api.answersTo(t, 0, many.RequestID)); n != 0 {
+		t.Fatal("answered a request for 500 commands")
+	}
+	for _, item := range many.Commands {
+		p.wantUnlisted(t, item.ID)
+	}
+	// Two are used up. The three that are left are answered, no more.
+	var last websocket.ReconcileRequest
+	for range websocket.ReconcileRequestsPerConnection {
+		last = newRequest(deliveryTestType, uuid.NewString())
+		api.writeFrame(t, last)
+	}
+	if !probeReadPump(t, api) {
+		t.Fatal("the read pump stopped")
+	}
+	<-p.reconciles.requests.Flushed()
+	awaitCond(t, "the answers", func() bool { return len(api.framesOf(t, 0, websocket.ReconcileAnswerType)) == 4 })
+	p.wantUnlisted(t, last.Commands[0].ID)
+}
+
+// An answer belongs to the connection that asked. The command it was about to
+// give up on a later one stays as it is.
+func TestAnswerDoesNotMoveToTheNextConnection(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	first, second := uuid.NewString(), uuid.NewString()
+	entered, goOn := make(chan struct{}), make(chan struct{})
+	p.store.hook(func(call, _ string) error {
+		if call == "Disown" {
+			close(entered)
+			<-goOn
+		}
+		return nil
+	}, nil)
+	stale := newRequest(deliveryTestType, first, second)
+	api.writeFrame(t, stale)
+	<-entered
+	api.dropConnection()
+	api.awaitHello(t, 1)
+	p.store.hook(nil, nil)
+	close(goOn)
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, first, second)), indeterminate, neverAccepted)
+	if n := len(api.answersTo(t, 1, stale.RequestID)) + len(api.answersTo(t, 0, stale.RequestID)); n != 0 {
+		t.Fatalf("%d answers to a request of a connection that is over", n)
+	}
+}
+
+// A re-send is bound to its request and not to a connection: the agent runs it
+// wherever it comes from, once. (The server sends it on the one that answered.)
+func TestRedeliveryForThisRequestRunsOnce(t *testing.T) {
+	p, api := startReconciling(t, t.TempDir())
+	id := uuid.NewString()
+	req := newRequest(deliveryTestType, id)
+	wantStates(t, api.ask(t, req), neverAccepted)
+	api.dropConnection()
+	api.awaitHello(t, 1)
+	api.writeFrame(t, map[string]any{"id": id, "type": deliveryTestType})                                   // the original
+	api.writeFrame(t, map[string]any{"id": id, "type": deliveryTestType, "redeliveryOf": uuid.NewString()}) // for another request
+	awaitCond(t, "both to be ignored", func() bool { return p.ignoredCommands.Load() == 2 })
+	p.wantRuns(t, id, 0)
+	for range 3 {
+		api.writeFrame(t, map[string]any{"id": id, "type": deliveryTestType, "redeliveryOf": req.RequestID})
+	}
+	awaitCond(t, "the result", func() bool { return len(api.framesFor(id)) >= 1 })
+	wantStates(t, api.ask(t, newRequest(deliveryTestType, id)), finished)
+	p.wantRuns(t, id, 1)
+}
+
+// --- the results owed ---
+
+// A finished command is owed its result, once at a time: not beside the replay of
+// the connect, nor while the server has yet to answer for it.
+func TestOwedResultsAreSentOnceAndPaced(t *testing.T) {
+	root := t.TempDir()
+	early := newIDs(3)
+	seed := startIntakeProcess(t, "", root, nil)
+	for _, id := range early {
+		seed.deliver(websocket.Command{ID: id, Type: deliveryTestType})
+	}
+	seed.answers.Wait()
+	<-seed.commandJournal.cleaner.Flushed()
+	seed.commandJournal.CloseStore()
+
+	p, api := startReconciling(t, root) // which replays them
+	late := newIDs(5)
+	for _, id := range late { // stored, and never sent
+		putCommand(t, p, caseCommand{ID: id, Type: deliveryTestType, State: "finished"})
+	}
+	ids := append(slices.Clone(early), late...)
+	for range 2 {
+		wantStates(t, api.ask(t, newRequest(deliveryTestType, ids...)), slices.Repeat([]websocket.ReconcileState{finished}, len(ids))...)
+	}
+	awaitCond(t, "every result", func() bool {
+		return !slices.ContainsFunc(ids, func(id string) bool { return len(api.framesFor(id)) == 0 })
+	})
+	<-p.reconciles.replays.Flushed()
+	if !probeReadPump(t, api) {
+		t.Fatal("the read pump stopped")
+	}
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	seen := map[string]time.Time{}
+	for i, frame := range api.wsFrames {
+		if _, again := seen[frame.CommandID]; again && slices.Contains(ids, frame.CommandID) {
+			t.Fatalf("%s was sent twice", frame.CommandID)
+		}
+		seen[frame.CommandID] = api.wsAt[i]
+	}
+	if took := seen[late[4]].Sub(seen[late[0]]); took < 4*replayInterval*8/10 {
+		t.Fatalf("five results in %v, want one in %v", took, replayInterval)
+	}
+}

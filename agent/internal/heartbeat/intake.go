@@ -65,6 +65,9 @@ type handledCommand struct {
 	script, started bool
 	// cancelledBy is the script_cancel that stopped it before it started.
 	cancelledBy string
+	// givenUp: the server was told, or is about to be, that the agent never
+	// accepted it (reconcile.go).
+	givenUp bool
 }
 
 // arrival is the undecided deliveries of one command.
@@ -145,7 +148,7 @@ func (c *handledCommands) cancel(id, cancelID string) bool {
 	if a == nil || !a.script {
 		return false
 	}
-	c.putLocked(id, handledCommand{over: true, refusal: cancelledRefusal, script: true, cancelledBy: cancelID})
+	c.putLocked(id, handledCommand{over: true, refusal: cancelledRefusal, cancelledBy: cancelID})
 	close(a.cancelled)
 	return true
 }
@@ -164,29 +167,66 @@ func (c *handledCommands) start(id string) (cancelledBy string) {
 	return cmd.cancelledBy
 }
 
+// taken is what handledCommands makes of one delivery.
+type taken int
+
+const (
+	// takenOn: this delivery goes on, to run or to be refused.
+	takenOn taken = iota
+	// takenBefore: another one did.
+	takenBefore
+	// takenBack: the agent has told the server that it never accepted the
+	// command, and this is not the re-send that follows.
+	takenBack
+)
+
 // add reports whether this is the first delivery of id, which then goes on.
-func (c *handledCommands) add(id string) bool { return c.addAs(id, handledCommand{}) }
-
-// addCommand is add for a command that may yet wait in a pool.
-func (c *handledCommands) addCommand(cmd Command) bool {
-	return c.addAs(cmd.ID, handledCommand{script: isScriptCommand(cmd.Type)})
+func (c *handledCommands) add(id string) bool {
+	return c.take(Command{ID: id}, handledCommand{}) == takenOn
 }
 
-// refuse is add for a delivery that is refused for this reason. In one step:
-// between an add and an end the command would pass for one that runs, and adopt
-// would leave the record of another delivery open for it.
-func (c *handledCommands) refuse(id, reason string) bool {
-	return c.addAs(id, handledCommand{over: true, refusal: reason})
+// take lets the first delivery of a command go on, as the given entry: one that
+// is refused is over from the start, in one step, or it would pass for one that
+// runs, and adopt would leave the record of another delivery open for it.
+func (c *handledCommands) take(cmd Command, as handledCommand) taken {
+	id := strings.ToLower(cmd.ID)
+	as.script = isScriptCommand(cmd.Type)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch prev, known := c.byID[id]; {
+	case !known:
+		c.putLocked(id, as)
+	case !prev.givenUp:
+		return takenBefore
+	case cmd.RedeliveryOf == "":
+		return takenBack
+	default:
+		c.byID[id] = as
+	}
+	return takenOn
 }
 
-func (c *handledCommands) addAs(id string, as handledCommand) bool {
+// knows reports whether this process has to do with id, other than having given
+// it up.
+func (c *handledCommands) knows(id string) bool {
 	id = strings.ToLower(id)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.byID[id]; ok {
-		return false
+	cmd, known := c.byID[id]
+	return known && !cmd.givenUp || c.arriving[id] != nil
+}
+
+// giveUp has none but a re-send of id go on from now, and reports whether that
+// comes in time: no delivery of it was let through or refused. One that is not
+// decided on yet will not be let through.
+func (c *handledCommands) giveUp(id string) bool {
+	id = strings.ToLower(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cmd, known := c.byID[id]; known {
+		return cmd.givenUp
 	}
-	c.putLocked(id, as)
+	c.putLocked(id, handledCommand{over: true, givenUp: true})
 	return true
 }
 
@@ -377,20 +417,25 @@ func (h *Heartbeat) admit(cmd *Command) (decided admission) {
 	if unrecorded && errors.Is(err, cmdstore.ErrNotDurable) {
 		guard.cannotVouchFor(cmd.session)
 	}
-	first := func() bool {
-		if refused {
-			return h.handled.refuse(id, acceptanceNotRecordedError)
-		}
-		return h.handled.addCommand(delivery)
+	var as handledCommand
+	if refused {
+		as = handledCommand{over: true, refusal: acceptanceNotRecordedError}
 	}
 	// One that runs does so after all that arrived before it. A refusal and the
 	// answer to a duplicate need not wait.
 	if !refused && !h.hasStoredResult(id) {
 		cmd.turn.await(cancelled)
 	}
-	if h.hasStoredResult(id) || !first() {
+	took := takenBefore
+	if !h.hasStoredResult(id) {
+		took = h.handled.take(delivery, as)
+	}
+	if took != takenOn {
 		if recorded {
 			h.adopt(delivery)
+		}
+		if took == takenBack {
+			return h.ignore(delivery, "")
 		}
 		log.Debug("skipping duplicate command", logging.KeyCommandID, id)
 		return duplicate

@@ -158,6 +158,13 @@ type Client struct {
 	// is called on every dial. Set once before Start().
 	SessionID func() string
 
+	// OnReconcileOffered runs when a welcome offers command reconcile (#14621),
+	// at most once for a connection, before OnConnected. OnReconcileRequest runs
+	// for each request that follows a hello. Both run on the read pump and must not
+	// block. Set once before Start().
+	OnReconcileOffered func(*ReconcileConn)
+	OnReconcileRequest func(*ReconcileConn, ReconcileRequest)
+
 	config               *Config
 	serverURLMu          sync.RWMutex
 	tlsConfigMu          sync.RWMutex
@@ -174,6 +181,8 @@ type Client struct {
 	cmdHandler         CommandHandler
 	done               chan struct{}
 	sendChan           chan []byte
+	// boundChan carries the frames of a ReconcileConn.
+	boundChan chan boundFrame
 	// resultChan carries command results on a dedicated path (separate from the
 	// generic sendChan) so writePump can distinguish a terminal command result
 	// from an ephemeral status/progress frame. A result popped from this
@@ -468,6 +477,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		cmdHandler:      handler,
 		done:            make(chan struct{}),
 		sendChan:        make(chan []byte, 256),
+		boundChan:       make(chan boundFrame, 1+ReconcileRequestsPerConnection),
 		resultChan:      make(chan outboundResult, 256),
 		binaryFrameChan: make(chan []byte, 30),
 		orderedCmdChan:  make(chan Command, 512),
@@ -878,6 +888,8 @@ func (c *Client) readPump() error {
 	// A connection that ends without a welcome says nothing. What it brought may
 	// have been noted for reconcile.
 	defer offer.settle(true)
+	reconcile := &ReconcileConn{client: c, conn: conn, session: session, ended: make(chan struct{})}
+	defer close(reconcile.ended)
 
 	conn.SetReadDeadline(time.Now().Add(pongWait))
 	conn.SetPongHandler(func(string) error {
@@ -917,7 +929,7 @@ func (c *Client) readPump() error {
 		}
 
 		if msg.Type == "connected" {
-			c.handleConnectedMessage(message, offer)
+			c.handleConnectedMessage(message, offer, reconcile)
 			continue
 		}
 
@@ -955,6 +967,13 @@ func (c *Client) readPump() error {
 		// a drain frame is never run as a command. Agents before W09 skip it.
 		if msg.Type == "drain" {
 			c.handleDrainMessage(message)
+			continue
+		}
+
+		// Before the id-less skip, and before the command branch: whatever such a
+		// frame holds, it is not a command.
+		if msg.Type == ReconcileRequestType {
+			c.handleReconcileRequest(message, reconcile)
 			continue
 		}
 
@@ -1088,7 +1107,7 @@ func (c *Client) consumeOrderedCommands() (stopped bool) {
 }
 
 // handleConnectedMessage reads the welcome, and settles offer with it.
-func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer) {
+func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer, reconcile *ReconcileConn) {
 	var msg struct {
 		Type         string   `json:"type"`
 		Capabilities []string `json:"capabilities"`
@@ -1112,7 +1131,13 @@ func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer) {
 
 	// The session can have changed since the dial named one, when nobody could
 	// know yet whether this server cares.
-	if !c.ReconnectIfSessionChanged() && c.OnConnected != nil {
+	if c.ReconnectIfSessionChanged() {
+		return
+	}
+	if offer.Offered() && reconcile.storeID == "" && c.OnReconcileOffered != nil {
+		c.OnReconcileOffered(reconcile)
+	}
+	if c.OnConnected != nil {
 		c.OnConnected()
 	}
 }
@@ -1176,6 +1201,21 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 			conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				log.Warn("write error", "error", err.Error())
+				return
+			}
+
+		case frame := <-c.boundChan:
+			c.connMu.RLock()
+			conn := c.conn
+			c.connMu.RUnlock()
+
+			if conn == nil || conn != frame.conn {
+				continue // it means nothing on another connection
+			}
+
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := conn.WriteMessage(websocket.TextMessage, frame.data); err != nil {
+				log.Warn("reconcile write error", "error", err.Error())
 				return
 			}
 

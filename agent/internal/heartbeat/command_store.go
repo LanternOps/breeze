@@ -18,6 +18,7 @@ type commandStore interface {
 	Intake(id, typ, redeliveryOf string) (cmdstore.IntakeDecision, cmdstore.Identity, error)
 	Finish(id string) (cmdstore.Identity, error)
 	Acked(id string) error
+	Disown(id, requestID string) (cmdstore.Identity, error)
 	Renew() error
 	Close() error
 	// These never wait.
@@ -25,6 +26,7 @@ type commandStore interface {
 	Lookup(id string) (cmdstore.Entry, bool)
 	Unfinished() []cmdstore.CommandRef
 	Identity() cmdstore.Identity
+	Degraded() bool
 }
 
 const (
