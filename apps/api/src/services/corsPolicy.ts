@@ -9,6 +9,7 @@
  */
 import type { Context } from 'hono';
 import type { cors } from 'hono/cors';
+import { REPORT_NOTE_HEADER } from '@breeze/shared';
 import { createCorsOriginResolver } from './corsOrigins';
 
 // Built on first use, NOT at import: index.ts loads `.env` in its body, which
@@ -52,6 +53,8 @@ export const CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
   'Deprecation',
   'Sunset',
   'Link',
+  // A report download that is CSV because the run is too large for a PDF.
+  REPORT_NOTE_HEADER,
 ]);
 
 export const CORS_MIDDLEWARE_OPTIONS: Parameters<typeof cors>[0] = {

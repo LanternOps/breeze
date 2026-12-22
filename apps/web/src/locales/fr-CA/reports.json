@@ -531,6 +531,9 @@
         "generic": "Une erreur s’est produite",
         "noCompletedRun": "Aucune exécution terminée à ouvrir pour le moment"
       },
+      "notes": {
+        "pdfTooLarge": "Le rapport a été enregistré au format CSV : il est trop volumineux pour un PDF."
+      },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",
