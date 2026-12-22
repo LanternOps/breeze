@@ -7823,7 +7823,9 @@
       "dropdownChoices": "Dropdown fields need at least 2 choices",
       "save": "Failed to save custom field",
       "delete": "Failed to delete custom field",
-      "organizationRequired": "Choose the organization this field is for."
+      "organizationRequired": "Choose the organization this field is for.",
+      "organizationUnknown": "The organization could not be determined. Reload the page and try again.",
+      "limitsContradict": "The minimum cannot be larger than the maximum."
     },
     "empty": {
       "filtered": "No custom fields match your filters",
@@ -9451,6 +9453,7 @@
   },
   "notificationSettingsUnused": {
     "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
-    "link": "Open alert delivery"
+    "link": "Open alert delivery",
+    "partnerText": "The sender, mail server and Slack settings here are saved but not used yet: Breeze sends nothing with them. The Pushover settings are used. Alerts go out through the notification channels."
   }
 }

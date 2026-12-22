@@ -19,7 +19,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
 
   return (
     <div className="space-y-6">
-      <NotificationSettingsUnusedNote testId="partner-notifications-unused" />
+      <NotificationSettingsUnusedNote testId="partner-notifications-unused" level="partner" />
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="space-y-2">
           <label htmlFor="partner-notifications-from-address" className="text-sm font-medium">{t('partnerNotifications.fromAddress')}</label>

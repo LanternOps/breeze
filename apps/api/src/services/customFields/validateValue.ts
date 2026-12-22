@@ -85,12 +85,40 @@ function compiledPattern(pattern: string): RE2 | null {
 
 /** A pattern that no value write could check is refused instead of saved. */
 export const UNCHECKABLE_PATTERN_MESSAGE =
-  'The pattern is not a regular expression that can be checked (lookaround and backreferences are not supported)';
+  'The pattern cannot be checked: it must be a valid RE2 regular expression, without lookaround or backreferences and without very large repeat counts';
 
 /** The pattern a definition carries, when it is one that cannot be checked. */
 export function uncheckablePattern(options: unknown): string | null {
   const { pattern } = readOptions(options);
   return typeof pattern === 'string' && pattern !== '' && compiledPattern(pattern) === null ? pattern : null;
+}
+
+/** Limits that no value can keep are refused instead of saved. */
+export const CONTRADICTORY_LIMITS_MESSAGE = 'The minimum cannot be larger than the maximum';
+
+/** The pair of limits that contradict each other, if a definition carries one. */
+export function contradictoryLimits(options: unknown): string | null {
+  const { min, max, minLength, maxLength } = readOptions(options);
+  if (typeof min === 'number' && typeof max === 'number' && min > max) return `value:${min}:${max}`;
+  if (typeof minLength === 'number' && typeof maxLength === 'number' && minLength > maxLength) return `length:${minLength}:${maxLength}`;
+  return null;
+}
+
+/**
+ * Why a definition's options cannot be saved, or null. `stored` are the options
+ * the definition has now: a problem saved earlier may stay, a new one may not.
+ */
+export function refusedOptions(options: unknown, stored?: unknown): string | null {
+  const pattern = uncheckablePattern(options);
+  if (pattern !== null && pattern !== uncheckablePattern(stored)) return UNCHECKABLE_PATTERN_MESSAGE;
+  const limits = contradictoryLimits(options);
+  if (limits !== null && limits !== contradictoryLimits(stored)) return CONTRADICTORY_LIMITS_MESSAGE;
+  return null;
+}
+
+/** No value, or a text of only spaces. */
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 }
 
 /**
@@ -101,7 +129,7 @@ function brokenConstraint(
   definition: CustomFieldValidationTarget,
   value: string | number | boolean | null,
 ): CustomFieldValueRejection | null {
-  if (value === null || (typeof value === 'string' && value.trim() === '')) {
+  if (isBlank(value)) {
     if (definition.required === true) return 'required';
     if (value === null || value === '') return null;
   }
@@ -140,7 +168,9 @@ export function validateCustomFieldValue(
   stored?: unknown,
 ): CustomFieldValueResult {
   const coerced = coerceCustomFieldValue(definition, raw);
-  if (!coerced.ok || coerced.value === (stored ?? null)) return coerced;
+  if (!coerced.ok || coerced.value === stored) return coerced;
+  // Nothing before and nothing now: no value is taken away.
+  if ((coerced.value === null || coerced.value === '') && isBlank(stored)) return coerced;
   const reason = brokenConstraint(definition, coerced.value);
   return reason ? { ok: false, reason } : coerced;
 }

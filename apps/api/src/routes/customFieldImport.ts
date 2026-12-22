@@ -1,4 +1,9 @@
-import { uncheckablePattern, UNCHECKABLE_PATTERN_MESSAGE } from '../services/customFields/validateValue';
+import {
+  contradictoryLimits,
+  CONTRADICTORY_LIMITS_MESSAGE,
+  uncheckablePattern,
+  UNCHECKABLE_PATTERN_MESSAGE,
+} from '../services/customFields/validateValue';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -74,7 +79,7 @@ const customFieldOptionsSchema = z.object({
     .refine((pattern) => uncheckablePattern({ pattern }) === null, UNCHECKABLE_PATTERN_MESSAGE)
     .optional(),
   placeholder: z.string().max(255).optional(),
-});
+}).refine((options) => contradictoryLimits(options) === null, CONTRADICTORY_LIMITS_MESSAGE);
 
 const ORG_SCOPE_NEEDS_ORG_ID = 'organizationId is required when ownerScope is "organization"';
 const ALREADY_EXISTS_NEEDS_PIN =

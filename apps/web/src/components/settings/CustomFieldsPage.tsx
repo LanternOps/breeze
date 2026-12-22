@@ -285,8 +285,21 @@ export default function CustomFieldsPage() {
       return;
     }
 
+    const largerThan = (low?: number, high?: number) => low !== undefined && high !== undefined && low > high;
+    if (
+      (formType === 'number' && largerThan(formOptions.min, formOptions.max))
+      || (formType === 'text' && largerThan(formOptions.minLength, formOptions.maxLength))
+    ) {
+      setFormError(t('customFieldsPage.errors.limitsContradict'));
+      return;
+    }
+
     if (modalMode === 'create' && createsForOneOrg && !fleet.bodyOrgId) {
-      setFormError(t('customFieldsPage.errors.organizationRequired'));
+      // The picker is there only with all organizations in view. Without it the
+      // open organization is not known (yet), and there is nothing to choose.
+      setFormError(fleet.isFleetScope
+        ? t('customFieldsPage.errors.organizationRequired')
+        : t('customFieldsPage.errors.organizationUnknown'));
       return;
     }
 

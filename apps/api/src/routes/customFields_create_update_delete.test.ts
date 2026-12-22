@@ -802,6 +802,12 @@ describe('customFields routes: what a request names', () => {
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, partnerId: null }));
   });
 
+  it('refuses limits that no value can keep', async () => {
+    const res = await send('POST', '/custom-fields', { ...field, ownerScope: 'organization', orgId: ORG_ID, options: { minLength: 9, maxLength: 2 } });
+    expect(res.status).toBe(400);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it('refuses a new pattern that cannot be checked, but keeps one that is already stored', async () => {
     const options = { pattern: '(?=x)y' };
     const created = await send('POST', '/custom-fields', { ...field, ownerScope: 'organization', orgId: ORG_ID, options });

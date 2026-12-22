@@ -886,4 +886,9 @@ describe('rules of the definition in an import', () => {
     expect(await outcome('AB-12', 'update')).toBe('applied');
     expect(await outcome(null, 'skip')).toBe('skipped-already-set');
   });
+
+  it('in skip mode a stored value is kept, so a rule the file breaks is not a failure', async () => {
+    expect(await outcome('AB', 'skip')).toBe('skipped-already-set');
+    expect(await outcome({}, 'skip')).toBe('invalid_type');
+  });
 });

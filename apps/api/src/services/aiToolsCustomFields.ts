@@ -35,7 +35,7 @@ import {
   canEditField, createCustomFieldSchema, ensureOrgAccess, getCustomFieldWithAccess, mapCustomFieldRow, updateCustomFieldSchema,
 } from './customFields/definitionAdmin';
 import { customFieldWriteConflict } from './customFields/writeErrors';
-import { uncheckablePattern, UNCHECKABLE_PATTERN_MESSAGE } from './customFields/validateValue';
+import { refusedOptions } from './customFields/validateValue';
 import { validateCustomFieldMap } from './customFields/validateValueMap';
 import { persistDeviceCustomFieldValues } from './customFields/queries';
 import { CUSTOM_FIELD_ACTIONS } from './aiToolSchemasSoftware';
@@ -157,7 +157,8 @@ export function registerCustomFieldTools(aiTools: Map<string, AiTool>): void {
         if (action === 'create_definition') {
           const parsed = createCustomFieldSchema.safeParse(definitionBody(input));
           if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid definition', 'VALIDATION_ERROR');
-          if (uncheckablePattern(parsed.data.options)) return jsonError(UNCHECKABLE_PATTERN_MESSAGE, 'VALIDATION_ERROR');
+          const refused = refusedOptions(parsed.data.options);
+          if (refused) return jsonError(refused, 'VALIDATION_ERROR');
           const payload = parsed.data;
           // Ownership exactly as POST /custom-fields: org scope is its own org; partner scope names an org or,
           // with ownerScope 'partner', creates a partner-wide row behind canManagePartnerWidePolicies.
@@ -221,8 +222,8 @@ export function registerCustomFieldTools(aiTools: Map<string, AiTool>): void {
           delete body.type;
           const parsed = updateCustomFieldSchema.safeParse(body);
           if (!parsed.success) return jsonError(parsed.error.issues[0]?.message ?? 'Invalid update', 'VALIDATION_ERROR');
-          const badPattern = uncheckablePattern(parsed.data.options);
-          if (badPattern !== null && badPattern !== uncheckablePattern(field.options)) return jsonError(UNCHECKABLE_PATTERN_MESSAGE, 'VALIDATION_ERROR');
+          const refused = refusedOptions(parsed.data.options, field.options);
+          if (refused) return jsonError(refused, 'VALIDATION_ERROR');
           const changed = Object.keys(parsed.data);
           if (changed.length === 0) return jsonError('Nothing to update (fieldKey and type cannot change)', 'VALIDATION_ERROR');
           const [updated] = await db

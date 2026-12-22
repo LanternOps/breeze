@@ -392,8 +392,11 @@ function decideValue(
   const stored = state.storedByDevice.get(target.deviceId)?.get(definition.id);
   const result = validateCustomFieldValue(definition, entry.value, stored && plainStoredValue(stored));
   if (!result.ok) {
-    // An empty cell for a value `skip` mode would keep anyway asks for nothing.
-    if (result.reason === 'required' && stored && state.mode === 'skip') {
+    // `skip` mode keeps a stored value whatever the file says, so a rule of the
+    // definition is not broken by anything here. A cell of the wrong type is
+    // still reported: the column is probably mapped wrong.
+    const wrongType = result.reason === 'invalid_type' || result.reason === 'invalid_date';
+    if (!wrongType && stored && state.mode === 'skip') {
       return { annotation: { target: mapping, outcome: 'skipped-already-set' } };
     }
     return { annotation: { target: mapping, outcome: 'type-error', reason: asImportRejection(result.reason) } };

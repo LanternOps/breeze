@@ -7823,7 +7823,9 @@
       "dropdownChoices": "Açılan alanlarda en az 2 seçenek olmalıdır",
       "save": "Özel alan kaydedilemedi",
       "delete": "Özel alan silinemedi",
-      "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin."
+      "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin.",
+      "organizationUnknown": "Kuruluş belirlenemedi. Sayfayı yeniden yükleyip tekrar deneyin.",
+      "limitsContradict": "En düşük değer, en yüksek değerden büyük olamaz."
     },
     "empty": {
       "filtered": "Filtrelerinizle eşleşen özel alan yok",
@@ -9451,6 +9453,7 @@
   },
   "notificationSettingsUnused": {
     "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
-    "link": "Uyarı teslimatını aç"
+    "link": "Uyarı teslimatını aç",
+    "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
   }
 }

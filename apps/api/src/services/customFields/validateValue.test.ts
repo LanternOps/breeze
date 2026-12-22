@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { uncheckablePattern, validateCustomFieldValue } from './validateValue';
+import { refusedOptions, uncheckablePattern, validateCustomFieldValue } from './validateValue';
 
 const text = { fieldKey: 'note', type: 'text' as const, options: null };
 const num = { fieldKey: 'slots', type: 'number' as const, options: { min: 0, max: 8 } };
@@ -141,6 +141,26 @@ describe('constraints of the definition', () => {
     }
     expect(validateCustomFieldValue({ ...num, required: true }, null, 4)).toEqual({ ok: false, reason: 'required' });
     expect(validateCustomFieldValue({ ...bool, required: true }, false)).toEqual({ ok: true, value: false });
+  });
+
+  it('"required" does not refuse an empty value where there was none', () => {
+    const required = { ...tag, required: true };
+    for (const before of [undefined, null, '', ' ']) {
+      expect(validateCustomFieldValue(required, '', before)).toEqual({ ok: true, value: '' });
+      expect(validateCustomFieldValue(required, null, before)).toEqual({ ok: true, value: null });
+    }
+  });
+
+  it('refuses limits that contradict each other, unless they are stored already', () => {
+    const length = { minLength: 10, maxLength: 5 };
+    const value = { min: 3, max: 1 };
+    for (const options of [length, value]) {
+      expect(refusedOptions(options)).toMatch(/minimum/);
+      expect(refusedOptions(options, { pattern: 'a' })).toMatch(/minimum/);
+      expect(refusedOptions(options, options)).toBeNull();
+    }
+    expect(refusedOptions({ min: 1, max: 1, minLength: 0 })).toBeNull();
+    expect(refusedOptions(null)).toBeNull();
   });
 
   it('a stored value stays valid until it is changed', () => {

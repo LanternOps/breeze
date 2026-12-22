@@ -3,7 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
-import { uncheckablePattern, UNCHECKABLE_PATTERN_MESSAGE } from '../services/customFields/validateValue';
+import { refusedOptions } from '../services/customFields/validateValue';
 import { customFieldWriteConflict } from '../services/customFields/writeErrors';
 import {
   canEditField,
@@ -185,8 +185,9 @@ customFieldRoutes.post(
     if (payload.ownerScope === 'partner' && (payload.orgId || auth.scope === 'organization')) {
       return c.json({ error: 'A field for all organizations cannot name one organization' }, 400);
     }
-    if (uncheckablePattern(payload.options)) {
-      return c.json({ error: UNCHECKABLE_PATTERN_MESSAGE }, 400);
+    const refused = refusedOptions(payload.options);
+    if (refused) {
+      return c.json({ error: refused }, 400);
     }
 
     let orgId = payload.orgId ?? null;
@@ -300,10 +301,9 @@ customFieldRoutes.patch(
       return c.json({ error: 'Access to this custom field denied' }, 403);
     }
 
-    // A pattern saved earlier may stay; a new one has to be checkable.
-    const badPattern = uncheckablePattern(payload.options);
-    if (badPattern !== null && badPattern !== uncheckablePattern(field.options)) {
-      return c.json({ error: UNCHECKABLE_PATTERN_MESSAGE }, 400);
+    const refused = refusedOptions(payload.options, field.options);
+    if (refused) {
+      return c.json({ error: refused }, 400);
     }
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };

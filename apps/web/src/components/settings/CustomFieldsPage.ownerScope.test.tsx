@@ -273,7 +273,9 @@ describe('CustomFieldsPage partner-wide gating (#2135 step 6)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /create field/i }));
 
-    expect(await screen.findByText('Choose the organization this field is for.')).toBeInTheDocument();
+    // There is no picker here, so the message must not ask to choose.
+    expect(await screen.findByText(/The organization could not be determined/)).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-field-owner-org-select')).toBeNull();
     expect(fetchMock.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
 
@@ -366,5 +368,20 @@ describe('CustomFieldsPage organization column (#7122)', () => {
     render(<CustomFieldsPage />);
     const cells = await screen.findAllByTestId('custom-field-org');
     expect(cells.map((c) => c.textContent)).toEqual(['All organizations', 'Globex']);
+  });
+});
+
+describe('CustomFieldsPage limits that contradict each other', () => {
+  it('says so and sends nothing', async () => {
+    state.isPartnerScope = false;
+    render(<CustomFieldsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
+    fireEvent.change(await screen.findByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Rack units' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Number/ }));
+    fireEvent.change(screen.getByLabelText('Minimum Value'), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText('Maximum Value'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /create field/i }));
+    expect(await screen.findByText('The minimum cannot be larger than the maximum.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST')).toBe(false);
   });
 });

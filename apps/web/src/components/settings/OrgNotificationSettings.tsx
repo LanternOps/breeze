@@ -136,7 +136,7 @@ export default function OrgNotificationSettings({
         </button>
       </div>
 
-      <NotificationSettingsUnusedNote testId="org-notifications-unused" />
+      <NotificationSettingsUnusedNote testId="org-notifications-unused" level="organization" />
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
         <div className="space-y-6">

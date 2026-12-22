@@ -7760,7 +7760,9 @@
       "dropdownChoices": "Les champs déroulants nécessitent au moins 2 choix",
       "save": "Impossible d’enregistrer un champ personnalisé",
       "delete": "Impossible de supprimer un champ personnalisé",
-      "organizationRequired": "Choisissez l’organisation à laquelle ce champ est destiné."
+      "organizationRequired": "Choisissez l’organisation à laquelle ce champ est destiné.",
+      "organizationUnknown": "Impossible de déterminer l’organisation. Rechargez la page et réessayez.",
+      "limitsContradict": "Le minimum ne peut pas être supérieur au maximum."
     },
     "empty": {
       "filtered": "Aucun champ personnalisé ne correspond à vos filtres",
@@ -9451,6 +9453,7 @@
   },
   "notificationSettingsUnused": {
     "text": "Ces paramètres sont enregistrés, mais pas encore utilisés : Breeze n’envoie rien avec l’expéditeur, le serveur de messagerie, Slack, les webhooks et les types d’alerte définis ici. Les alertes partent par les canaux de notification.",
-    "link": "Ouvrir la livraison des alertes"
+    "link": "Ouvrir la livraison des alertes",
+    "partnerText": "Les paramètres d’expéditeur, de serveur de messagerie et de Slack sont enregistrés ici, mais pas encore utilisés : Breeze n’envoie rien avec eux. Les paramètres Pushover sont utilisés. Les alertes partent par les canaux de notification."
   }
 }

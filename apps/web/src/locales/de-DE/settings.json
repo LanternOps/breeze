@@ -7760,7 +7760,9 @@
       "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten",
       "save": "Das benutzerdefinierte Feld konnte nicht gespeichert werden",
       "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden",
-      "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt."
+      "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt.",
+      "organizationUnknown": "Die Organisation konnte nicht ermittelt werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "limitsContradict": "Das Minimum darf nicht größer als das Maximum sein."
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",
@@ -9450,7 +9452,8 @@
     }
   },
   "notificationSettingsUnused": {
-    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen gehen über die Benachrichtigungskanäle hinaus.",
-    "link": "Warnungszustellung öffnen"
+    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
+    "link": "Warnungszustellung öffnen",
+    "partnerText": "Die Einstellungen für Absender, Mailserver und Slack werden hier gespeichert, aber noch nicht verwendet: Breeze versendet nichts damit. Die Pushover-Einstellungen werden verwendet. Warnungen werden über die Benachrichtigungskanäle versendet."
   }
 }

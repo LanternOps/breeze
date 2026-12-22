@@ -7760,7 +7760,9 @@
       "dropdownChoices": "Los campos desplegables necesitan al menos 2 opciones",
       "save": "No se pudo guardar el campo personalizado",
       "delete": "No se pudo eliminar el campo personalizado",
-      "organizationRequired": "Elige la organización a la que pertenece este campo."
+      "organizationRequired": "Elige la organización a la que pertenece este campo.",
+      "organizationUnknown": "No se pudo determinar la organización. Vuelve a cargar la página e inténtalo de nuevo.",
+      "limitsContradict": "El mínimo no puede ser mayor que el máximo."
     },
     "empty": {
       "filtered": "Ningún campo personalizado coincide con sus filtros",
@@ -9451,6 +9453,7 @@
   },
   "notificationSettingsUnused": {
     "text": "Estas opciones se guardan, pero todavía no se usan: Breeze no envía nada con el remitente, el servidor de correo, Slack, los webhooks ni los tipos de alerta de esta página. Las alertas salen por los canales de notificación.",
-    "link": "Abrir la entrega de alertas"
+    "link": "Abrir la entrega de alertas",
+    "partnerText": "Las opciones de remitente, servidor de correo y Slack de esta página se guardan, pero todavía no se usan: Breeze no envía nada con ellas. Las opciones de Pushover sí se usan. Las alertas salen por los canales de notificación."
   }
 }
