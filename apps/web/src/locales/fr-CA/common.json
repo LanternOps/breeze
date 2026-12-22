@@ -312,14 +312,15 @@
     "refresh": "Actualiser le tableau de bord",
     "stats": {
       "totalDevices": "Nombre total d’appareils",
-      "warnings": "Avertissements",
       "critical": "Critique",
       "openTickets": "Tickets ouverts",
       "unassignedCount": "{{count}} non assignés",
       "unassignedCount_one": "{{count}} non assigné",
       "unassignedCount_other": "{{count}} non assignés",
       "patchCompliance": "Conformité aux correctifs",
-      "loadFailed": "Impossible de charger"
+      "loadFailed": "Impossible de charger",
+      "high": "Élevée",
+      "medium": "Moyenne"
     },
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Aucun appareil ne transmet encore de données",
       "noDevicesHint": "Les alertes s'afficheront dès qu'un appareil sera inscrit.",
       "noActiveAlerts": "Aucune alerte active",
-      "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc."
+      "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc.",
+      "shownOfTotal": "{{shown}} sur {{total}}"
     },
     "customizer": {
       "title": "Customizer de tableau de bord",

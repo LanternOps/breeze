@@ -312,14 +312,15 @@
     "refresh": "Refresh dashboard",
     "stats": {
       "totalDevices": "Total Devices",
-      "warnings": "Warnings",
       "critical": "Critical",
       "openTickets": "Open tickets",
       "unassignedCount": "{{count}} unassigned",
       "unassignedCount_one": "{{count}} unassigned",
       "unassignedCount_other": "{{count}} unassigned",
       "patchCompliance": "Patch compliance",
-      "loadFailed": "Couldn't load"
+      "loadFailed": "Couldn't load",
+      "high": "High",
+      "medium": "Medium"
     },
     "emptyDevices": {
       "title": "No devices enrolled yet",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "No devices reporting yet",
       "noDevicesHint": "Alerts will appear once a device is enrolled.",
       "noActiveAlerts": "No active alerts",
-      "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed."
+      "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed.",
+      "shownOfTotal": "{{shown}} of {{total}}"
     },
     "customizer": {
       "title": "Dashboard Customizer",

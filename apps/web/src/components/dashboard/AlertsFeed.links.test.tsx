@@ -10,14 +10,15 @@ vi.mock('@/lib/navigation', () => ({
 
 import AlertsFeed from './AlertsFeed';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
-import type { AlertRow, AlertsSummary, DeviceStats } from './types';
+import type { AlertRow, AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
 function loaded<T>(data: T): DashboardQueryState<T> {
   return { data, error: null, isLoading: false, isFetching: false, unavailable: false, staleScope: false };
 }
 
 const alertsSummary: AlertsSummary = {
-  bySeverity: { critical: 2, high: 13, medium: 0, low: 0, info: 0 },
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 2, high: 13, medium: 0, low: 0, info: 0 },
   byStatus: { active: 15, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 15,
 };
@@ -44,10 +45,10 @@ const baseRow: AlertRow = {
   triggeredAt: '2026-09-16T00:00:00.000Z',
 };
 
-function renderFeed(row: AlertRow) {
+function renderFeed(row: AlertRow, total: number | null = 1) {
   return render(
     <AlertsFeed
-      alerts={loaded<AlertRow[]>([row])}
+      alerts={loaded<AlertsFeedData>({ rows: [row], total })}
       summary={loaded(alertsSummary)}
       devices={loaded(devices)}
       showOrg
@@ -61,7 +62,7 @@ beforeEach(() => {
 });
 
 describe('AlertsFeed row links (ui-flow W03)', () => {
-  it('links a workload subject and its row to backup health without a device link', () => {
+  it('links a workload subject to backup health; the row opens the alert', () => {
     const workload = { ...baseRow, title: 'Backup failed', deviceId: null, deviceHostname: null,
       ownerKind: 'backup_workload' as const, ownerLabel: 'Microsoft 365 mail backup',
       subjectName: 'Microsoft 365 mail backup · Example organization' };
@@ -72,7 +73,7 @@ describe('AlertsFeed row links (ui-flow W03)', () => {
     expect(screen.queryByTestId('device-record-link')).toBeNull();
     expect(container.querySelector('a[href*="/devices/null"]')).toBeNull();
     fireEvent.click(screen.getByText('Backup failed'));
-    expect(navigateTo).toHaveBeenCalledExactlyOnceWith('/backup');
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith('/alerts/a1');
   });
 
   it('links a topology subject to its site instead of its provenance device', () => {
@@ -82,13 +83,14 @@ describe('AlertsFeed row links (ui-flow W03)', () => {
     expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/discovery#topology/site/site-1');
     expect(screen.queryByTestId('device-record-link')).toBeNull();
     fireEvent.click(screen.getByText('Site changed'));
-    expect(navigateTo).toHaveBeenCalledExactlyOnceWith('/discovery#topology/site/site-1');
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith('/alerts/a1');
   });
 
-  it('navigates to the device on row click and renders hostname and org as sibling links', () => {
+  it('opens the alert on row click and renders title, hostname and org as sibling links', () => {
     renderFeed(baseRow);
     fireEvent.click(screen.getByText('DESKTOP-8UG65K6 offline'));
-    expect(navigateTo).toHaveBeenCalledWith('/devices/d1');
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith('/alerts/a1');
+    expect(screen.getByTestId('alert-record-link')).toHaveAttribute('href', '/alerts/a1');
 
     const device = screen.getByTestId('device-record-link');
     const org = screen.getByTestId('org-record-link');
@@ -105,10 +107,10 @@ describe('AlertsFeed row links (ui-flow W03)', () => {
     expect(navigateTo).toHaveBeenCalledWith('/organizations/org-1');
   });
 
-  it('a row without deviceId is inert', () => {
+  it('a row without a deviceId still opens its alert', () => {
     renderFeed({ ...baseRow, deviceId: null });
     fireEvent.click(screen.getByText('DESKTOP-8UG65K6 offline'));
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith('/alerts/a1');
     expect(screen.queryByTestId('device-record-link')).toBeNull();
     expect(screen.getByText('DESKTOP-8UG65K6')).toBeInTheDocument();
   });
@@ -125,5 +127,16 @@ describe('AlertsFeed row links (ui-flow W03)', () => {
     renderFeed(noOrgId);
     expect(screen.queryByTestId('org-record-link')).toBeNull();
     expect(screen.getByText(/Example organization/)).toBeInTheDocument();
+  });
+
+  // Where the number leads: countParity.alertsVulns.test.tsx.
+  it('says how many more alerts there are', () => {
+    renderFeed(baseRow, 41);
+    expect(screen.getByText('dashboard.alerts.shownOfTotal')).toHaveAttribute('data-metric', 'alerts.shownOfTotal');
+  });
+
+  it.each([1, null])('claims no more alerts when the total is %s', (total) => {
+    renderFeed(baseRow, total);
+    expect(screen.queryByText('dashboard.alerts.shownOfTotal')).toBeNull();
   });
 });
