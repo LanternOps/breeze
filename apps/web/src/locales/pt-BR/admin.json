@@ -416,12 +416,12 @@
       },
       "errors": {
         "load": "Falha ao carregar o catálogo",
-        "generic": "Ocorreu um erro",
         "createEntry": "Falha ao criar o provedor",
         "createRevision": "Falha ao criar a revisão",
         "activate": "Falha ao ativar a revisão",
         "setStatus": "Falha ao atualizar o status",
-        "verify": "A solicitação de verificação falhou"
+        "verify": "A solicitação de verificação falhou",
+        "loadModels": "Não foi possível carregar os modelos que podem ser mapeados"
       },
       "notice": {
         "entryCreated": "Provedor \"{{name}}\" criado.",
@@ -505,7 +505,8 @@
         "submit": "Criar revisão",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão."
+          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão.",
+          "priceMissing": "Informe cada preço como um número inteiro de centavos. Digite 0 somente se o modelo não custar nada."
         }
       },
       "verifyForm": {

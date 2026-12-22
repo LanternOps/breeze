@@ -416,12 +416,12 @@
       },
       "errors": {
         "load": "Katalog yüklenemedi",
-        "generic": "Bir hata oluştu",
         "createEntry": "Sağlayıcı oluşturulamadı",
         "createRevision": "Revizyon oluşturulamadı",
         "activate": "Revizyon etkinleştirilemedi",
         "setStatus": "Durum güncellenemedi",
-        "verify": "Doğrulama isteği başarısız oldu"
+        "verify": "Doğrulama isteği başarısız oldu",
+        "loadModels": "Eşlenebilecek modeller yüklenemedi"
       },
       "notice": {
         "entryCreated": "\"{{name}}\" sağlayıcısı oluşturuldu.",
@@ -505,7 +505,8 @@
         "submit": "Revizyon oluştur",
         "cancel": "Vazgeç",
         "errors": {
-          "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin."
+          "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin.",
+          "priceMissing": "Her fiyatı tam sayı olarak sent cinsinden girin. Yalnızca model ücretsizse 0 yazın."
         }
       },
       "verifyForm": {

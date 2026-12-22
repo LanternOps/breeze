@@ -416,12 +416,12 @@
       },
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "generic": "Si è verificato un errore",
         "createEntry": "Impossibile creare il fornitore",
         "createRevision": "Impossibile creare la revisione",
         "activate": "Impossibile attivare la revisione",
         "setStatus": "Impossibile aggiornare lo stato",
-        "verify": "Richiesta di verifica non riuscita"
+        "verify": "Richiesta di verifica non riuscita",
+        "loadModels": "Impossibile caricare i modelli che si possono associare"
       },
       "notice": {
         "entryCreated": "Fornitore \"{{name}}\" creato.",
@@ -505,7 +505,8 @@
         "submit": "Crea revisione",
         "cancel": "Annulla",
         "errors": {
-          "noModelsMapped": "Mappa almeno un modello prima di creare una revisione."
+          "noModelsMapped": "Mappa almeno un modello prima di creare una revisione.",
+          "priceMissing": "Inserisci ogni prezzo come numero intero di centesimi. Digita 0 solo se il modello non costa nulla."
         }
       },
       "verifyForm": {

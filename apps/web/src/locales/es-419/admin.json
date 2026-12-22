@@ -416,12 +416,12 @@
       },
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "generic": "Ocurrió un error",
         "createEntry": "No se pudo crear el proveedor",
         "createRevision": "No se pudo crear la revisión",
         "activate": "No se pudo activar la revisión",
         "setStatus": "No se pudo actualizar el estado",
-        "verify": "La solicitud de verificación falló"
+        "verify": "La solicitud de verificación falló",
+        "loadModels": "No se pudieron cargar los modelos que se pueden asignar"
       },
       "notice": {
         "entryCreated": "Proveedor \"{{name}}\" creado.",
@@ -505,7 +505,8 @@
         "submit": "Crear revisión",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión."
+          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión.",
+          "priceMissing": "Ingrese cada precio como un número entero de centavos. Escriba 0 solo si el modelo no cuesta nada."
         }
       },
       "verifyForm": {

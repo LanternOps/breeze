@@ -416,12 +416,12 @@
       },
       "errors": {
         "load": "Failed to load catalog",
-        "generic": "An error occurred",
         "createEntry": "Failed to create provider",
         "createRevision": "Failed to create revision",
         "activate": "Failed to activate revision",
         "setStatus": "Failed to update status",
-        "verify": "Verification request failed"
+        "verify": "Verification request failed",
+        "loadModels": "The models that can be mapped could not be loaded"
       },
       "notice": {
         "entryCreated": "Provider \"{{name}}\" created.",
@@ -505,7 +505,8 @@
         "submit": "Create revision",
         "cancel": "Cancel",
         "errors": {
-          "noModelsMapped": "Map at least one model before creating a revision."
+          "noModelsMapped": "Map at least one model before creating a revision.",
+          "priceMissing": "Enter every price as a whole number of cents. Type 0 only if the model costs nothing."
         }
       },
       "verifyForm": {

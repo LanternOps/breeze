@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Cpu,
@@ -14,11 +14,11 @@ import {
 } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 // Initializes the shared i18next singleton — see ThirdPartyCatalog.tsx for why
 // this import must run before any island renders translated text.
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type CatalogStatus = 'draft' | 'listed' | 'delisted';
 type AuthMode = 'x-api-key' | 'bearer';
@@ -68,6 +68,19 @@ const statusStyles: Record<CatalogStatus, string> = {
   delisted: 'bg-red-100 text-red-800',
 };
 
+const PRICE_FIELDS = [
+  { key: 'inputCentsPerM', testId: 'input', label: 'inputPrice' },
+  { key: 'outputCentsPerM', testId: 'output', label: 'outputPrice' },
+  { key: 'cacheReadCentsPerM', testId: 'cacheread', label: 'cacheReadPrice' },
+  { key: 'cacheWriteCentsPerM', testId: 'cachewrite', label: 'cacheWritePrice' },
+] as const;
+
+/** A whole number of cents, 0 included; null for an empty or any other value. The API takes nothing else. */
+function parsePrice(text: string): number | null {
+  const value = text.trim() === '' ? NaN : Number(text);
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 type ModelMapDraftRow = {
   included: boolean;
   providerModel: string;
@@ -107,10 +120,11 @@ function emptyModelMapDraft(modelIds: readonly string[]): Record<string, ModelMa
       {
         included: false,
         providerModel: '',
-        inputCentsPerM: '0',
-        outputCentsPerM: '0',
-        cacheReadCentsPerM: '0',
-        cacheWriteCentsPerM: '0',
+        // Empty, not 0: a price of 0 makes every call free of cost, so it has to be typed.
+        inputCentsPerM: '',
+        outputCentsPerM: '',
+        cacheReadCentsPerM: '',
+        cacheWriteCentsPerM: '',
       },
     ]),
   );
@@ -118,11 +132,13 @@ function emptyModelMapDraft(modelIds: readonly string[]): Record<string, ModelMa
 
 export default function LlmProviderCatalog() {
   const { t } = useTranslation('admin');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [entries, setEntries] = useState<CatalogEntry[]>([]);
+  /** False until a read of the catalog succeeds. */
+  const [entriesRead, setEntriesRead] = useState(false);
   const [loading, setLoading] = useState(true);
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
-  const [error, setError] = useState<string>();
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [modelsError, setModelsError] = useState<LoadError | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const [showEntryForm, setShowEntryForm] = useState(false);
@@ -139,6 +155,8 @@ export default function LlmProviderCatalog() {
   const [modelMapDraft, setModelMapDraft] = useState<Record<string, ModelMapDraftRow>>({});
   const [savingRevision, setSavingRevision] = useState(false);
   const [revisionFormError, setRevisionFormError] = useState<string>();
+  const [pricesChecked, setPricesChecked] = useState(false);
+  const revisionFormRef = useRef<HTMLDivElement>(null);
 
   const [verifyTarget, setVerifyTarget] = useState<{ revisionId: string; modelId: string } | null>(null);
   const [verifyApiKey, setVerifyApiKey] = useState('');
@@ -151,41 +169,57 @@ export default function LlmProviderCatalog() {
   const [activatingRevisionId, setActivatingRevisionId] = useState<string | null>(null);
   const [statusChangingEntryId, setStatusChangingEntryId] = useState<string | null>(null);
 
+  // Mappable logical ids come from the platform model registry (W01 #7599,
+  // spec §6/§11): any model it holds that is not retired. The API checks
+  // the same rule on save.
+  const fetchMappableModels = useCallback(async () => {
+    setModelsError(null);
+    try {
+      const response = await fetchWithAuth('/admin/ai-models');
+      if (!response.ok) {
+        setModelsError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
+      }
+      const data = (await response.json()) as { models?: Array<{ modelId: string; lifecycle: string }> };
+      if (!Array.isArray(data.models)) throw new Error('The answer has no list of models');
+      setMappableModelIds(
+        data.models
+          .filter((model) => model.lifecycle !== 'retired')
+          .map((model) => model.modelId)
+          .sort(),
+      );
+    } catch (err) {
+      setModelsError(loadErrorFromThrown(err));
+    }
+  }, []);
+
   const fetchCatalog = useCallback(async () => {
     setLoading(true);
-    setError(undefined);
+    setLoadError(null);
     try {
       const response = await fetchWithAuth('/admin/llm-provider-catalog');
       if (!response.ok) {
         if (response.status === 403) {
           setRequiresPlatformAdmin(true);
           setEntries([]);
+          setEntriesRead(false);
           return;
         }
-        throw new Error(stableT('admin.llmProviderCatalog.errors.load'));
+        setLoadError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
       }
       setRequiresPlatformAdmin(false);
       const data = await response.json();
-      setEntries(Array.isArray(data) ? data : []);
-      // Mappable logical ids come from the platform model registry (W01 #7599,
-      // spec §6/§11): any model it holds that is not retired. The API checks
-      // the same rule on save.
-      const modelsResponse = await fetchWithAuth('/admin/ai-models');
-      if (modelsResponse.ok) {
-        const modelsData = (await modelsResponse.json()) as { models?: Array<{ modelId: string; lifecycle: string }> };
-        setMappableModelIds(
-          (Array.isArray(modelsData.models) ? modelsData.models : [])
-            .filter((model) => model.lifecycle !== 'retired')
-            .map((model) => model.modelId)
-            .sort(),
-        );
-      }
+      if (!Array.isArray(data)) throw new Error('The catalog answer is not a list');
+      setEntries(data);
+      setEntriesRead(true);
+      await fetchMappableModels();
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('admin.llmProviderCatalog.errors.generic'));
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, [fetchMappableModels]);
 
   useEffect(() => {
     void fetchCatalog();
@@ -232,6 +266,7 @@ export default function LlmProviderCatalog() {
     setRevisionDataNote('');
     setModelMapDraft(emptyModelMapDraft(mappableModelIds));
     setRevisionFormError(undefined);
+    setPricesChecked(false);
   };
 
   const closeRevisionForm = () => {
@@ -248,15 +283,27 @@ export default function LlmProviderCatalog() {
     setRevisionFormError(undefined);
 
     const modelMap: ModelMap = {};
+    let priceMissing = false;
     for (const [modelId, row] of Object.entries(modelMapDraft)) {
       if (!row.included) continue;
+      const [input, output, cacheRead, cacheWrite] = PRICE_FIELDS.map(({ key }) => parsePrice(row[key]));
+      if (input == null || output == null || cacheRead == null || cacheWrite == null) {
+        priceMissing = true;
+        continue;
+      }
       modelMap[modelId] = {
         providerModel: row.providerModel.trim(),
-        inputCentsPerM: Number(row.inputCentsPerM) || 0,
-        outputCentsPerM: Number(row.outputCentsPerM) || 0,
-        cacheReadCentsPerM: Number(row.cacheReadCentsPerM) || 0,
-        cacheWriteCentsPerM: Number(row.cacheWriteCentsPerM) || 0,
+        inputCentsPerM: input,
+        outputCentsPerM: output,
+        cacheReadCentsPerM: cacheRead,
+        cacheWriteCentsPerM: cacheWrite,
       };
+    }
+    setPricesChecked(priceMissing);
+    if (priceMissing) {
+      // After the render that marks the fields.
+      setTimeout(() => revisionFormRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(), 0);
+      return;
     }
     if (Object.keys(modelMap).length === 0) {
       setRevisionFormError(t('admin.llmProviderCatalog.revisionForm.errors.noModelsMapped'));
@@ -415,7 +462,9 @@ export default function LlmProviderCatalog() {
           <p className="text-sm text-muted-foreground mt-1">
             {t('admin.llmProviderCatalog.description')}{' '}
             {t('admin.llmProviderCatalog.totalEntries')}{' '}
-            <span data-testid="llm-catalog-total">{entries.length}</span>
+            <span data-testid="llm-catalog-total">
+              {entriesRead ? entries.length : loadError && <MissingValue reason="unknown" />}
+            </span>
           </p>
         </div>
         <div className="flex gap-2">
@@ -435,10 +484,6 @@ export default function LlmProviderCatalog() {
           </button>
         </div>
       </div>
-
-      {error && (
-        <div className="bg-red-50 text-red-800 px-4 py-3 rounded mb-4">{error}</div>
-      )}
 
       {showEntryForm && (
         <div data-testid="llm-catalog-entry-form" className="border rounded p-4 mb-4 space-y-3 bg-muted/50">
@@ -499,9 +544,28 @@ export default function LlmProviderCatalog() {
         </div>
       )}
 
-      {loading ? (
+      <StateRegion label={t('admin.llmProviderCatalog.title')} className="space-y-4">
+      {!loading && loadError && (
+        <ErrorState
+          testId="llm-catalog-error"
+          kind={loadError.kind === 'timeout' ? 'timeout' : 'error'}
+          title={t('admin.llmProviderCatalog.errors.load')}
+          message={loadError.message}
+          onRetry={loadError.retryable ? () => void fetchCatalog() : undefined}
+        />
+      )}
+      {!loading && modelsError && (
+        <ErrorState
+          testId="llm-catalog-models-error"
+          kind={modelsError.kind === 'timeout' ? 'timeout' : 'error'}
+          title={t('admin.llmProviderCatalog.errors.loadModels')}
+          message={modelsError.message}
+          onRetry={modelsError.retryable ? () => void fetchMappableModels() : undefined}
+        />
+      )}
+      {loading || (!entriesRead && !loadError) ? (
         <div className="text-center py-12 text-muted-foreground">{t('admin.llmProviderCatalog.loading')}</div>
-      ) : entries.length === 0 ? (
+      ) : !entriesRead ? null : entries.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground" data-testid="llm-catalog-empty">
           {t('admin.llmProviderCatalog.empty')}
         </div>
@@ -682,6 +746,7 @@ export default function LlmProviderCatalog() {
           </table>
         </div>
       )}
+      </StateRegion>
 
       {revisionFormEntryId && (() => {
         const entry = entries.find((e) => e.entryId === revisionFormEntryId);
@@ -691,7 +756,7 @@ export default function LlmProviderCatalog() {
             data-testid="llm-catalog-revision-form-modal"
             className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
           >
-            <div className="bg-card text-card-foreground rounded-lg shadow-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div ref={revisionFormRef} className="bg-card text-card-foreground rounded-lg shadow-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
               <div className="px-6 py-4 border-b">
                 <h2 className="text-lg font-medium">
                   {t('admin.llmProviderCatalog.revisionForm.title', { name: entry.name })}
@@ -730,6 +795,8 @@ export default function LlmProviderCatalog() {
                   <div className="space-y-2">
                     {mappableModelIds.map((modelId) => {
                       const row = modelMapDraft[modelId] ?? emptyModelMapDraft([modelId])[modelId]!;
+                      const priceErrorId = `llm-catalog-modelmap-${modelId}-price-error`;
+                      const priceInvalid = (text: string) => pricesChecked && parsePrice(text) === null;
                       return (
                         <div key={modelId} data-testid={`llm-catalog-modelmap-${modelId}`} className="border rounded p-2">
                           <label className="flex items-center gap-2 text-xs font-mono mb-2">
@@ -751,42 +818,27 @@ export default function LlmProviderCatalog() {
                                 placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.providerModel')}
                                 className="col-span-2 border rounded px-2 py-1 text-xs font-mono bg-background text-foreground dark:[color-scheme:dark]"
                               />
-                              <input
-                                data-testid={`llm-catalog-modelmap-${modelId}-input`}
-                                type="number"
-                                min={0}
-                                value={row.inputCentsPerM}
-                                onChange={(e) => updateModelMapRow(modelId, { inputCentsPerM: e.target.value })}
-                                placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.inputPrice')}
-                                className="border rounded px-2 py-1 text-xs bg-background text-foreground dark:[color-scheme:dark]"
-                              />
-                              <input
-                                data-testid={`llm-catalog-modelmap-${modelId}-output`}
-                                type="number"
-                                min={0}
-                                value={row.outputCentsPerM}
-                                onChange={(e) => updateModelMapRow(modelId, { outputCentsPerM: e.target.value })}
-                                placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.outputPrice')}
-                                className="border rounded px-2 py-1 text-xs bg-background text-foreground dark:[color-scheme:dark]"
-                              />
-                              <input
-                                data-testid={`llm-catalog-modelmap-${modelId}-cacheread`}
-                                type="number"
-                                min={0}
-                                value={row.cacheReadCentsPerM}
-                                onChange={(e) => updateModelMapRow(modelId, { cacheReadCentsPerM: e.target.value })}
-                                placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.cacheReadPrice')}
-                                className="border rounded px-2 py-1 text-xs bg-background text-foreground dark:[color-scheme:dark]"
-                              />
-                              <input
-                                data-testid={`llm-catalog-modelmap-${modelId}-cachewrite`}
-                                type="number"
-                                min={0}
-                                value={row.cacheWriteCentsPerM}
-                                onChange={(e) => updateModelMapRow(modelId, { cacheWriteCentsPerM: e.target.value })}
-                                placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.cacheWritePrice')}
-                                className="border rounded px-2 py-1 text-xs bg-background text-foreground dark:[color-scheme:dark]"
-                              />
+                              {PRICE_FIELDS.map(({ key, testId, label }) => (
+                                <input
+                                  key={key}
+                                  data-testid={`llm-catalog-modelmap-${modelId}-${testId}`}
+                                  type="number"
+                                  min={0}
+                                  step={1}
+                                  value={row[key]}
+                                  onChange={(e) => updateModelMapRow(modelId, { [key]: e.target.value })}
+                                  placeholder={t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}
+                                  aria-label={t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}
+                                  aria-invalid={priceInvalid(row[key]) || undefined}
+                                  aria-describedby={priceInvalid(row[key]) ? priceErrorId : undefined}
+                                  className="border rounded px-2 py-1 text-xs bg-background text-foreground aria-[invalid=true]:border-destructive dark:[color-scheme:dark]"
+                                />
+                              ))}
+                              {PRICE_FIELDS.some(({ key }) => priceInvalid(row[key])) && (
+                                <p id={priceErrorId} className="col-span-6 text-xs text-destructive">
+                                  {t('admin.llmProviderCatalog.revisionForm.errors.priceMissing')}
+                                </p>
+                              )}
                             </div>
                           )}
                         </div>

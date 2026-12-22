@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -115,6 +115,111 @@ describe('LlmProviderCatalog', () => {
     expect(await screen.findByTestId('llm-catalog-modelmap-vendor-new-model')).toBeTruthy();
     expect(screen.getByTestId('llm-catalog-modelmap-claude-sonnet-4-6')).toBeTruthy();
     expect(screen.queryByTestId('llm-catalog-modelmap-vendor-retired-model')).toBeNull();
+  });
+
+  it('a failed read is an error with Retry, not an empty catalog with 0 entries', async () => {
+    let fail = true;
+    mockApi([draftEntry], {
+      'GET /admin/llm-provider-catalog': () => (fail ? jsonRes({ error: 'Service unavailable' }, 503) : jsonRes([draftEntry])),
+    });
+    render(<LlmProviderCatalog />);
+    expect(await screen.findByTestId('llm-catalog-error')).toHaveTextContent('Service unavailable');
+    expect(screen.queryByTestId('llm-catalog-empty')).toBeNull();
+    expect(screen.getByTestId('llm-catalog-total')).not.toHaveTextContent('0');
+
+    fail = false;
+    fireEvent.click(screen.getByTestId('llm-catalog-error-retry'));
+    expect(await screen.findByTestId('llm-catalog-row-entry-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('llm-catalog-error')).toBeNull();
+  });
+
+  it('an answer that is no list is a failed read', async () => {
+    mockApi({ entries: [] });
+    render(<LlmProviderCatalog />);
+    expect(await screen.findByTestId('llm-catalog-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('llm-catalog-empty')).toBeNull();
+  });
+
+  it('keeps the catalog when only the models to map cannot be read, says so, and reads them on Retry', async () => {
+    let fail = true;
+    mockApi([draftEntry], {
+      'GET /admin/ai-models': () => (fail
+        ? jsonRes({ error: 'Service unavailable' }, 503)
+        : jsonRes({ models: [{ modelId: 'vendor-new-model', lifecycle: 'available' }] })),
+    });
+    render(<LlmProviderCatalog />);
+    expect(await screen.findByTestId('llm-catalog-models-error')).toBeInTheDocument();
+    expect(screen.getByTestId('llm-catalog-row-entry-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('llm-catalog-error')).toBeNull();
+
+    fail = false;
+    fireEvent.click(screen.getByTestId('llm-catalog-models-error-retry'));
+    await waitFor(() => expect(screen.queryByTestId('llm-catalog-models-error')).toBeNull());
+    fireEvent.click(await screen.findByTestId('llm-catalog-row-entry-1-add-revision'));
+    expect(await screen.findByTestId('llm-catalog-modelmap-vendor-new-model')).toBeInTheDocument();
+  });
+
+  describe('prices of a revision', () => {
+    const MODEL = 'llm-catalog-modelmap-vendor-new-model';
+    const POST = '/admin/llm-provider-catalog/entry-1/revisions';
+    const posted = () => fetchWithAuth.mock.calls.find(([url, opts]) => url === POST && (opts as RequestInit)?.method === 'POST');
+    const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+
+    async function openForm() {
+      mockApi([draftEntry], { [`POST ${POST}`]: () => jsonRes({ id: 'rev-2' }, 201) });
+      render(<LlmProviderCatalog />);
+      fireEvent.click(await screen.findByTestId('llm-catalog-row-entry-1-add-revision'));
+      type('llm-catalog-revision-baseurl', 'https://gateway.example/api');
+      fireEvent.click(await screen.findByTestId(`${MODEL}-included`));
+      type(`${MODEL}-providermodel`, 'vendor/new');
+    }
+
+    it('start empty, not at 0', async () => {
+      await openForm();
+      for (const field of ['input', 'output', 'cacheread', 'cachewrite']) {
+        expect((screen.getByTestId(`${MODEL}-${field}`) as HTMLInputElement).value).toBe('');
+      }
+    });
+
+    it('an empty price is refused at its field and nothing is saved', async () => {
+      await openForm();
+      type(`${MODEL}-input`, '300');
+      type(`${MODEL}-output`, '1500');
+      type(`${MODEL}-cacheread`, '30');
+      fireEvent.click(screen.getByTestId('llm-catalog-revision-submit'));
+
+      const missing = screen.getByTestId(`${MODEL}-cachewrite`);
+      await waitFor(() => expect(missing).toHaveAttribute('aria-invalid', 'true'));
+      expect(missing).toHaveFocus();
+      expect(missing).toHaveAccessibleName(/cache write/i);
+      expect(missing).toHaveAccessibleDescription(/enter every price/i);
+      expect(screen.getByTestId(`${MODEL}-input`)).not.toHaveAttribute('aria-invalid', 'true');
+      expect(posted()).toBeUndefined();
+    });
+
+    it.each(['1.5', '-3'])('refuses %s, which is not a whole number of cents', async (value) => {
+      await openForm();
+      for (const field of ['output', 'cacheread', 'cachewrite']) type(`${MODEL}-${field}`, '5');
+      type(`${MODEL}-input`, value);
+      fireEvent.click(screen.getByTestId('llm-catalog-revision-submit'));
+      await waitFor(() => expect(screen.getByTestId(`${MODEL}-input`)).toHaveAttribute('aria-invalid', 'true'));
+      expect(posted()).toBeUndefined();
+    });
+
+    it('a 0 that was typed is saved as 0', async () => {
+      await openForm();
+      type(`${MODEL}-input`, '300');
+      type(`${MODEL}-output`, '1500');
+      type(`${MODEL}-cacheread`, '0');
+      type(`${MODEL}-cachewrite`, '0');
+      fireEvent.click(screen.getByTestId('llm-catalog-revision-submit'));
+      await waitFor(() => expect(posted()).toBeDefined());
+      expect(JSON.parse(String((posted()![1] as RequestInit).body)).modelMap).toEqual({
+        'vendor-new-model': {
+          providerModel: 'vendor/new', inputCentsPerM: 300, outputCentsPerM: 1500, cacheReadCentsPerM: 0, cacheWriteCentsPerM: 0,
+        },
+      });
+    });
   });
 
   it('shows empty state when no entries returned', async () => {

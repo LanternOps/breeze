@@ -416,12 +416,12 @@
       },
       "errors": {
         "load": "Échec du chargement du catalogue",
-        "generic": "Une erreur s'est produite",
         "createEntry": "Échec de la création du fournisseur",
         "createRevision": "Échec de la création de la révision",
         "activate": "Échec de l'activation de la révision",
         "setStatus": "Échec de la mise à jour du statut",
-        "verify": "La demande de vérification a échoué"
+        "verify": "La demande de vérification a échoué",
+        "loadModels": "Impossible de charger les modèles pouvant être associés"
       },
       "notice": {
         "entryCreated": "Fournisseur « {{name}} » créé.",
@@ -505,7 +505,8 @@
         "submit": "Créer la révision",
         "cancel": "Annuler",
         "errors": {
-          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision."
+          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision.",
+          "priceMissing": "Saisissez chaque prix en nombre entier de cents. Tapez 0 uniquement si le modèle ne coûte rien."
         }
       },
       "verifyForm": {
