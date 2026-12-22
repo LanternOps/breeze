@@ -1,4 +1,4 @@
-import { protectedBackupTime } from '../services/backupSeedProtection';
+import { unpromotedPartSql } from '../services/backupSeedProtection';
 /**
  * Backup SLA Worker
  *
@@ -197,14 +197,13 @@ async function stampEvaluated(configs: Array<typeof backupSlaConfigs.$inferSelec
   }
 }
 
-// Keep the seed lookup independent of individual job rows. Both checks in a
-// compliance pass must use the same capture, even if a backup finishes mid-pass.
+// Both checks in a compliance pass must use the same completion, even if a backup finishes mid-pass.
 async function latestSuccess(orgId: string, deviceId: string) {
   const [row] = await db
-    .select({completedAt: sql<Date | null>`coalesce(${protectedBackupTime({orgId, deviceId})}, ${backupJobs.completedAt})`
-      .mapWith(backupJobs.completedAt)})
+    .select({completedAt: backupJobs.completedAt})
     .from(backupJobs)
     .where(and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId),
+      sql`not ${unpromotedPartSql()}`,
       inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)))
     .orderBy(sql`${backupJobs.completedAt} desc nulls last`)
     .limit(1);

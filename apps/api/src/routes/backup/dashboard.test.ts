@@ -1164,13 +1164,20 @@ describe('backup dashboard routes', () => {
       };
     }
 
-    it('keeps the protected backup time when another selection completes', async () => {
+    it('counts an ordinary completion while a later series is open', async () => {
       const protectedAt = new Date('2026-02-02T00:00:00Z');
       resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
       selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A, protectedAt }]))
         .mockReturnValueOnce(chainMock([makeJob()]));
       const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
-      expect(data.lastSuccessAt).toBe(protectedAt.toISOString());
+      expect(data.lastSuccessAt).toBe(makeJob().completedAt.toISOString());
+    });
+
+    it('keeps the final part in history without counting it before promotion', async () => {
+      mockStatusQueries(makeJob({unpromotedPart: true}));
+      const {data} = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastJob.id).toBe('job-vss');
+      expect(data.lastSuccessAt).toBeNull();
     });
 
     it('identifies a later part in both device job summaries', async () => {

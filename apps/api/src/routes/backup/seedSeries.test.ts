@@ -60,7 +60,7 @@ const post = (action: string, grant = 'devices:execute', mfa = 'yes') =>
 
 function chain(rows: unknown[]) {
   const q = Object.assign(Promise.resolve(rows), {
-    from: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
+    from: vi.fn().mockReturnThis(), leftJoin: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(), returning: vi.fn().mockReturnThis(), set: vi.fn().mockReturnThis(),
   });
   return q;
@@ -85,6 +85,20 @@ describe('seed series', () => {
     const projection = action === 'list' ? select.mock.calls[1]![0] : result.returning.mock.calls[0]![0];
     expect(new PgDialect().sqlToQuery(projection.laterSeries).sql).toContain('protectedSeriesId');
     expect(new PgDialect().sqlToQuery(projection.restorePointAt).sql).toContain("proof.status = 'verified'");
+  });
+
+  it('looks up the owners for the organization list as a set', async () => {
+    const result = chain([]);
+    select.mockReturnValueOnce(result);
+    const {listOpenSeedSeries} = await import('../../services/backupSeedReads');
+    await listOpenSeedSeries({orgId});
+    const projection = select.mock.calls[0]![0];
+    expect(new PgDialect().sqlToQuery(projection.laterSeries).sql)
+      .not.toContain('pin.device_id = backup_seed_series.device_id');
+    expect(result.leftJoin).toHaveBeenCalledOnce();
+    const points = new PgDialect().sqlToQuery(result.leftJoin.mock.calls[0]![0]);
+    expect(points.sql).toContain("proof.status = 'verified'");
+    expect(points.params).toContain(orgId);
   });
 
   it('includes files checked by the running job separately from coverage', async () => {

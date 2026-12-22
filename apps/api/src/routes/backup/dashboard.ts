@@ -1,4 +1,4 @@
-import { laterCheckpointSql, protectedBackupTime } from '../../services/backupSeedProtection';
+import { laterCheckpointSql, unpromotedPartSql } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
@@ -262,7 +262,7 @@ async function resolveAttentionItems(
         rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
       })
       .from(backupJobs)
-      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope, sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()}`))
+      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope, sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}`))
       .as('ranked_backup_jobs_for_attention');
 
     // The savepoint is what lets the catch below work: a failure of this read
@@ -826,7 +826,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   const deviceId = c.req.valid('param').deviceId;
 
   const [device] = await db
-    .select({ id: devices.id, siteId: devices.siteId, protectedAt: protectedBackupTime('devices') })
+    .select({ id: devices.id, siteId: devices.siteId })
     .from(devices)
     .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
     .limit(1);
@@ -854,7 +854,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   // planner handed back the OLDER run, which silently hid the VSS Status panel
   // (it renders only when the chosen lastJob carries vss_metadata).
   const jobRows = await db
-    .select(backupJobColumns())
+    .select({...backupJobColumns(), unpromotedPart: unpromotedPartSql()})
     .from(backupJobs)
     .where(
       and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`)
@@ -873,7 +873,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   // that demonstrably has a snapshot would be a worse lie than the one #3000
   // set out to fix. Its degraded-ness is carried by the job's own status.
   const lastSuccess =
-    jobs.find((j) => (RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(j.status)) ?? null;
+    jobs.find((j) => !j.unpromotedPart && (RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(j.status)) ?? null;
   const lastFailure =
     jobs.find((j) => j.status === 'failed') ?? null;
   const lastFailureDetail = lastFailure ? classifyBackupFailureDetail(lastFailure) : null;
@@ -936,7 +936,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             ...backupFailureFields(lastFinishedJob),
           }
         : null,
-      lastSuccessAt: device.protectedAt ? new Date(device.protectedAt).toISOString() : lastSuccess?.completedAt?.toISOString() ?? null,
+      lastSuccessAt: lastSuccess?.completedAt?.toISOString() ?? null,
       lastFailureAt: lastFailure?.completedAt?.toISOString() ?? null,
       lastFailureError: lastFailureDetail?.cause === 'helper_stopped' ? HELPER_STOPPED.backup : lastFailure?.errorLog ?? null,
       ...(lastFailureDetail?.cause === 'helper_stopped' ? { lastFailureDetail: lastFailure?.errorLog } : {}),

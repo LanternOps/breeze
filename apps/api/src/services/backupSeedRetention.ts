@@ -43,7 +43,8 @@ export async function checkpointRetentionReason(
   readableRoot: (row: { keyLayout: unknown; keyPrefix: unknown }) => boolean,
 ): Promise<SeedRetentionReason | null> {
   if (row.seedSeriesId) {
-    const unconfirmedPart = row.coverageKind === 'seed_checkpoint' && !row.seedPromotedAt && !row.seedDroppedAt;
+    const unconfirmedPart = (row.coverageKind === 'seed_checkpoint' || row.coverageKind === 'selection_complete')
+      && !row.seedPromotedAt && !row.seedDroppedAt;
     const [series] = await db.select({
       laterSeries: unconfirmedPart ? laterSeriesSql() : sql<boolean>`false`,
       base: backupSeedSeries.baseSnapshotDbId,
@@ -59,9 +60,9 @@ export async function checkpointRetentionReason(
       return series.base === row.id || series.pending === row.id ? warnRetained(row, 'droppedPointer') : null;
     }
     if (series.pending === row.id) return 'notDue';
-    // Ordinary completion can displace a part still awaiting verification.
-    // Only that part can retire without promotion. Complete snapshots can
-    // still receive a late verdict, and the caller still checks every pin.
+    // Ordinary completion can displace any part, including the final one.
+    // A backup that fit in one run has no coverage kind and keeps its late
+    // verdict. The caller still checks every pin before retirement.
     if (!row.seedPromotedAt) {
       return unconfirmedPart && series.closedAt && series.laterSeries && series.base !== row.id ? null : 'notDue';
     }

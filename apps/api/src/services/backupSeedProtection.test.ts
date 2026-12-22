@@ -1,6 +1,6 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it } from 'vitest';
-import { isPrivateCheckpoint, protectedBackupTime, protectedBaseQuery } from './backupSeedProtection';
+import { isPrivateCheckpoint, laterCheckpointSql, protectedBaseQuery, selectionRestorePointAt, unpromotedPartSql } from './backupSeedProtection';
 
 import { readableIndexCondition } from './backupRestoreIntegrity';
 
@@ -11,13 +11,26 @@ it('applies the private checkpoint predicate inside the file index read', () => 
   expect(dialect.sqlToQuery(readableIndexCondition()).sql).toContain(`not ${predicate.sql}`);
 });
 
-it('only overrides the normal date for open owners, independent of retention and indexing', () => {
-  const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
-  expect(sql).toContain('series.closed_at is null');
-  expect(sql).not.toMatch(/file_index|close_reason|for share/i);
-  expect(sql).toContain("proof.status = 'verified'");
-  expect(sql).toContain('max(successor.timestamp)');
-  expect(sql).toContain('successor.seed_dropped_at is null');
+it('collects the original later series without looking up each job separately', () => {
+  const {sql} = dialect.sqlToQuery(laterCheckpointSql());
+  expect(sql).toMatch(/seed_series_id\s+in\s*\(select pin.seed_series_id/i);
+  expect(sql).toContain('pin.base_snapshot_id is not null');
+  expect(sql).not.toContain('protectedSeriesId');
+});
+
+it('keeps a failed final check visible in history', () => {
+  const query = dialect.sqlToQuery(unpromotedPartSql());
+  expect(query.sql).toContain('"backup_jobs".status in');
+  expect(query.params).toEqual(['completed', 'completed_with_errors', 'partial']);
+});
+
+it('excludes parts, dropped bases and failed checks from the restore date', async () => {
+  const {sql} = await import('drizzle-orm');
+  const query = dialect.sqlToQuery(selectionRestorePointAt(sql`true`)).sql;
+  expect(query).toContain("base.coverage_kind is distinct from 'seed_checkpoint'");
+  expect(query).toContain('base.seed_dropped_at is null');
+  expect(query).toContain("base.integrity_status <> 'attestation_failed'");
+  expect(query).toContain("proof.status = 'verified'");
 });
 
 it('only waives the missing index after seven days, never the newer capture or verification', () => {
@@ -32,35 +45,11 @@ it('only waives the missing index after seven days, never the newer capture or v
   expect(sql).toContain('successor.storage_identity = series.storage_identity');
 });
 
-it.each(['devices', 'backup_jobs', {orgId: 'org', deviceId: 'device'}] as const)(
-  'looks up origin jobs only through this device’s series (%j)', scope => {
-    const {sql} = dialect.sqlToQuery(protectedBackupTime(scope));
-    expect(sql).toMatch(/from backup_seed_series history\s+cross join lateral/i);
-    expect(sql).toContain('pin.seed_series_id = history.id');
-    expect(sql).toContain('history.device_id =');
-    expect(sql).toContain('history.org_id =');
-  });
-
-it('checks the current profile before counting another mode and follows bucket changes', () => {
-  const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
-  expect(sql).toContain('backup_profiles');
-  expect(sql).toContain('feature_policy_id');
-  expect(sql).toContain('is_default');
-  expect(sql).toContain('is_active');
-  expect(sql).toContain("destination.provider = 's3'");
-  expect(sql).toContain('replacement.storage_identity = successor.storage_identity');
-  expect(sql).toContain('proof.storage_identity = successor.storage_identity');
-});
-
-it('treats a legacy file seed as the file selection when moving to a profile', () => {
-  const {sql} = dialect.sqlToQuery(protectedBackupTime('devices'));
-  expect(sql).toContain("replacement.backup_mode = coalesce(modes.backup_mode, 'file')");
-});
-
 it('limits the first-backup grace period to first backups', async () => {
   const {sql} = await import('drizzle-orm');
   const {openSeedSql} = await import('./backupHealthReadModel');
-  const {laterSeriesSql} = await import('./backupSeedBlock');
   const query = dialect.sqlToQuery(openSeedSql(sql`devices.org_id`, sql`devices.id`, new Date()));
-  expect(query.sql).toContain('not ' + dialect.sqlToQuery(laterSeriesSql()).sql);
+  expect(query.sql).toMatch(/and not .*?\(\(/i);
+  expect(query.sql).toContain('protectedSeriesId');
+  expect(query.sql).not.toContain('pin.device_id = backup_seed_series.device_id');
 });

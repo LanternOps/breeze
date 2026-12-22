@@ -1,4 +1,4 @@
-import { protectedBackupTime, isPrivateCheckpoint } from './backupSeedProtection';
+import { unpromotedPartSql, isPrivateCheckpoint } from './backupSeedProtection';
 /**
  * AI Backup & Disaster Recovery Tools
  *
@@ -460,11 +460,11 @@ export function registerBackupTools(aiTools: Map<string, AiTool>): void {
 
         // Last successful backup time
         const [lastSuccess] = await db.select({
-          completedAt: sql<Date | null>`coalesce(${protectedBackupTime({orgId: device.orgId, deviceId})}, ${backupJobs.completedAt})`
-            .mapWith(backupJobs.completedAt),
+          completedAt: backupJobs.completedAt,
         }).from(backupJobs)
           .where(and(
             eq(backupJobs.deviceId, deviceId),
+            sql`not ${unpromotedPartSql()}`,
             inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
             ...(jobOrgCond ? [jobOrgCond] : []),
           ))

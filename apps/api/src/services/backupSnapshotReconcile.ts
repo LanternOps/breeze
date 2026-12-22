@@ -254,6 +254,7 @@ type ClaimingJob = {
   configId: string | null;
   status: string;
   createdAt: Date | null;
+  firstClaimAt: Date | null;
   // D18 W01 review fix: needed to detect a job the late-result fence
   // (backupResultPersistence.ts) already rejected.
   errorLog: string | null;
@@ -599,6 +600,7 @@ async function loadClaimsAndSharing(params: {
             configId: row.configId ?? null,
             status: row.status,
             createdAt: row.createdAt ?? null,
+            firstClaimAt: row.createdAt ?? null,
             errorLog: row.errorLog ?? null,
           };
           if (claim.orgId !== orgId) {
@@ -613,6 +615,15 @@ async function loadClaimsAndSharing(params: {
           const existingHolds = !!existing && holder(row.snapshotId, existing.jobId);
           if (!existing || (claimHolds && !existingHolds) || (claimHolds === existingHolds && outranks(claim, existing))) {
             jobs.set(row.snapshotId, claim);
+          }
+        }
+        // A journal resume may have inherited an already written manifest.
+        // Keep the winning job, but date the id from its first matching claim.
+        for (const row of jobRows) {
+          const winner = row.snapshotId && jobs.get(row.snapshotId);
+          if (winner && row.orgId === winner.orgId && row.deviceId === winner.deviceId &&
+              row.configId === winner.configId && row.createdAt && (!winner.firstClaimAt || row.createdAt < winner.firstClaimAt)) {
+            winner.firstClaimAt = row.createdAt;
           }
         }
       }
@@ -1154,7 +1165,7 @@ export async function reconcileOrphanedBackupSnapshots(params: {
         continue;
       }
       if ((allowedDeviceIdSet && !allowedDeviceIdSet.has(claimingJob.deviceId)) ||
-          predatesJob(writtenAt, claimingJob.createdAt)) {
+          predatesJob(writtenAt, claimingJob.firstClaimAt)) {
         skip('no-matching-job');
         continue;
       }

@@ -20,6 +20,7 @@ import {
   backupSnapshotRetirements,
   backupSnapshotIdReservations,
   IN_FLIGHT_BACKUP_JOB_STATUSES,
+  RESTORABLE_BACKUP_JOB_STATUSES,
   devices,
 } from '../db/schema';
 import { recoveryTokens } from '../db/schema/recoveryTokens';
@@ -580,6 +581,14 @@ async function deleteSnapshotRow(params: {
     keyPrefix: params.keyRoot.prefix,
   });
 
+  // Once the snapshot is gone, history must still recognize a displaced
+  // final part as a part. Preserve a failed verification's job status.
+  if (locked.seedSeriesId && locked.coverageKind === 'selection_complete' && !locked.seedPromotedAt && !locked.seedDroppedAt) {
+    await db.update(backupJobs).set({status: 'checkpointed', updatedAt: now}).where(and(
+      eq(backupJobs.id, locked.jobId), eq(backupJobs.orgId, locked.orgId), eq(backupJobs.deviceId, locked.deviceId),
+      eq(backupJobs.seedSeriesId, locked.seedSeriesId), inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES),
+    ));
+  }
   await db.delete(backupSnapshots).where(eq(backupSnapshots.id, params.id));
   // The id's owner row follows: retired once no snapshot row carries the id,
   // then tombstoned when the sweep confirms the prefix gone.
@@ -1021,6 +1030,8 @@ export async function cleanupExpiredSnapshots(
           or(
             lt(backupSnapshots.expiresAt, cutoff),
             eq(backupSnapshots.coverageKind, 'seed_checkpoint'),
+            and(eq(backupSnapshots.coverageKind, 'selection_complete'),
+              isNotNull(backupSnapshots.seedSeriesId), isNull(backupSnapshots.seedPromotedAt)),
             eq(backupJobs.status, 'checkpointed'),
             isNotNull(backupSnapshots.seedDroppedAt),
           )

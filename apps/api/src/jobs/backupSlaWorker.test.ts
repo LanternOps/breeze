@@ -160,21 +160,25 @@ describe('backupSlaWorker.checkCompliance', () => {
     expect(await checkCompliance()).toEqual({checked: 1, breaches: 2});
     expect(values).toHaveBeenCalledWith(expect.objectContaining({eventType: 'missed_backup'}));
     expect(selectMock).toHaveBeenCalledTimes(6);
-    const time = new PgDialect().sqlToQuery(selectMock.mock.calls[2]![0].completedAt);
+    expect(selectMock.mock.calls[2]![0].completedAt).toBe('backup_jobs.completed_at');
+    const time = new PgDialect().sqlToQuery(selectMock.mock.results[2]!.value.where.mock.calls[0][0]);
     expect(time.params).toEqual(expect.arrayContaining([ORG_ID, DEVICE_ID]));
+    expect(time.sql).toContain('seed_promoted_at is null');
     expect(time.sql).not.toContain('file_index_status');
   });
 
-  it.each(['rpo_breach', 'missed_backup'])('resolves %s only after the verified time enters the window', async eventType => {
+  it.each(['rpo_breach', 'missed_backup'])('resolves %s only after the job completion enters the window', async eventType => {
     for (const recent of [false, true]) {
       const event = {id: GROUP_ID, slaConfigId: CONFIG_ID, orgId: ORG_ID, deviceId: DEVICE_ID, eventType};
       selectMock.mockReturnValueOnce(createQueryChain([event]))
         .mockReturnValueOnce(createQueryChain([{rpoTargetMinutes: 15}]))
         .mockReturnValueOnce(createQueryChain([{completedAt: recent ? new Date() : new Date(0)}]));
       expect(await resolveEvents()).toEqual({resolved: recent ? 1 : 0});
-      const time = new PgDialect().sqlToQuery(selectMock.mock.calls.at(-1)![0].completedAt);
+      expect(selectMock.mock.calls.at(-1)![0].completedAt).toBe('backup_jobs.completed_at');
+      const time = new PgDialect().sqlToQuery(selectMock.mock.results.at(-1)!.value.where.mock.calls[0][0]);
       expect(time.params).toEqual(expect.arrayContaining([ORG_ID, DEVICE_ID]));
-      expect(time.sql).toContain('verified');
+      expect(time.sql).toContain('seed_promoted_at is null');
+      expect(time.sql).not.toContain('verified');
     }
   });
 

@@ -201,7 +201,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
             disabled={busy} aria-busy={busy} onClick={changeHold}>{actionLabel}</button>
         )}
       </div>
-      {later && <p data-testid="parts-restore" aria-live="polite">
+      {later && series.restorePointAt !== null && <p data-testid="parts-restore" aria-live="polite">
         {restoreTime ? t('parts.restoreAt', {time: restoreTime}) : t('parts.restore')}
       </p>}
       {hold && <p role="status" data-testid="seed-hold" className={hold === 'stalled' ? 'text-destructive-ink' : 'text-muted-foreground'}>{holds[hold]}</p>}

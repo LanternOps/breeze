@@ -1,4 +1,4 @@
-import { protectedBackupTime } from '../../services/backupSeedProtection';
+import { unpromotedPartSql } from '../../services/backupSeedProtection';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransactionIfHeld, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
@@ -232,12 +232,12 @@ async function getLatestCompletedBackup(
   if (supportsDbOrg(orgId) && isUuid(deviceId)) {
     try {
       const [row] = await withSystemDbAccessContextIsolated(() => db
-        .select({ completedAt: sql<Date | null>`coalesce(${protectedBackupTime({orgId, deviceId})}, ${backupJobsTable.completedAt})`
-          .mapWith(backupJobsTable.completedAt) })
+        .select({ completedAt: backupJobsTable.completedAt })
         .from(backupJobsTable)
         .where(and(
           eq(backupJobsTable.orgId, orgId),
           eq(backupJobsTable.deviceId, deviceId),
+          sql`not ${unpromotedPartSql()}`,
           inArray(backupJobsTable.status, RESTORABLE_BACKUP_JOB_STATUSES),
         ))
         .orderBy(desc(backupJobsTable.completedAt))

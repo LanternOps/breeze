@@ -46,7 +46,7 @@ const read = async (input: Record<string, unknown>) => JSON.parse(await tool.han
 function rows(values: unknown[]) {
   const q = Object.assign(Promise.resolve(values), {
     from: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(),
+    leftJoin: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(),
   });
   select.mockReturnValueOnce(q);
   return q;

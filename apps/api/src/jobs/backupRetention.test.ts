@@ -822,6 +822,22 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     seedPromotedAt: new Date(), captureEndedAt: new Date(), fileIndexStatus: 'complete', ...extra,
   });
 
+  it('includes final parts without expiry and keeps a retired part out of successful history', async () => {
+    const row = checkpoint({coverageKind: 'selection_complete', seedOrdinal: 2, seedPromotedAt: null,
+      jobStatus: 'completed', expiresAt: null});
+    const initialUpdates = updateCalls.length;
+    const enumeration = chainable([row]);
+    const where = vi.fn((_condition: Parameters<PgDialect['sqlToQuery']>[0]) => enumeration);
+    enumeration.where = where;
+    mockDb.select.mockReturnValueOnce(enumeration);
+    selectQueue.push([], [row], [{base: 'ordinary', pending: null, closedAt: new Date(), laterSeries: true}]);
+    const result = await cleanupExpiredSnapshots('org-1');
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0]![0]);
+    expect(query.params).toContain('selection_complete');
+    expect(result.deleted).toBe(1);
+    expect(updateCalls.slice(initialUpdates).map(call => call.payload)).toContainEqual(expect.objectContaining({status: 'checkpointed'}));
+  });
+
   it.each(['pending', 'mismatch', 'failed integrity', 'bad root', 'verified'])(
     'requires a restorable later snapshot (%s)', async (status) => {
       const row = checkpoint();

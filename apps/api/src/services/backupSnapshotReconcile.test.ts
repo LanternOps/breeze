@@ -762,6 +762,24 @@ describe('reconcileOrphanedBackupSnapshots', () => {
     expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['first publisher', {}, '08:10', true],
+    ['older than both', {}, '06:59', false],
+    ['different device', {deviceId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}, '08:10', false],
+    ['different config', {configId: 'ffffffff-ffff-4fff-8fff-ffffffffffff'}, '08:10', false],
+  ] as const)('checks resumed ids against their earliest matching job (%s)', async (_, changes, time, allowed) => {
+    oneManifest('snap-1', `2026-08-01T${time}:00Z`);
+    fetchBackupObjectTextMock.mockResolvedValue(manifest('snap-1'));
+    queueSelects(baseSelects([
+      claimingJob({id: 'resume', createdAt: new Date('2026-08-01T11:00:00Z')}),
+      claimingJob(changes),
+    ]));
+    const result = await reconcileOrphanedBackupSnapshots({orgId: ORG_ID, configId: CONFIG_ID});
+    expect(result.candidates[0]).toMatchObject({adopted: allowed, skipReason: allowed ? null : 'no-matching-job'});
+    if (allowed) expect(applyBackupCommandResultToJobMock.mock.calls[0]![0].jobId).toBe('resume');
+    else expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+  });
+
   it('prefers the newest job when a journal resume left two rows on one snapshot id', async () => {
     // A resumed run reuses the SAME snapshot id under a NEW backup_jobs row,
     // and mid-run registration records it on both — so duplicates are now a

@@ -33,6 +33,12 @@ describe('large backups in parts', () => {
     expect(screen.getByTestId('seed-coverage')).toHaveTextContent('50%');
   });
 
+  it('omits the restore claim when there is no usable restore point', () => {
+    render(row({laterSeries: true, restorePointAt: null}));
+    expect(screen.queryByTestId('parts-restore')).toBeNull();
+    expect(screen.getByTestId('seed-series')).not.toHaveTextContent('previous complete backup for restores');
+  });
+
   it('does not turn unreported coverage into zero or show a blank restore date', () => {
     render(row({laterSeries: true, restorePointAt: '', bytesCovered: null, filesCovered: null, lastAdvanceAt: null}));
     expect(screen.queryByTestId('seed-coverage')).toBeNull();

@@ -1,5 +1,5 @@
 import { laterSeriesSql } from './backupSeedBlock';
-import { isPrivateCheckpoint, PRIVATE_CHECKPOINT, selectionRestorePointAt } from './backupSeedProtection';
+import { isPrivateCheckpoint, laterSeriesOwners, openSeriesRestorePoints, PRIVATE_CHECKPOINT, selectionRestorePointAt } from './backupSeedProtection';
 import { reportedBackupPhase } from './backupWriterPhase';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
@@ -112,11 +112,17 @@ export async function listOpenSeedSeries(
         AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
       ORDER BY j.created_at DESC, j.id DESC LIMIT 1
     )`,
-    ...seriesDisplayColumns,
+    ...(deviceId ? seriesDisplayColumns : {
+      filesCoveredOnly, checkpointBytes, privateBase,
+      laterSeries: sql<boolean>`points.id is not null`,
+      restorePointAt: sql<Date | null>`points.restore_at`.mapWith(value => new Date(value)),
+    }),
   }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),
       deviceId ? eq(backupSeedSeries.deviceId, deviceId) : undefined));
+  if (!deviceId) query.leftJoin(openSeriesRestorePoints(orgId, laterSeriesSql(laterSeriesOwners)),
+    sql`points.id = ${backupSeedSeries.id}`);
   const rows = await (limit ? query.orderBy(backupSeedSeries.id).limit(limit) : query);
   return rows.map(seedSeriesView);
 }

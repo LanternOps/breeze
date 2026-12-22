@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq, getTableColumns, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSlaEvents, backupSeedSeries, backupSnapshots, devices, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
 import type { SnapshotKeyRoot } from './backupKeyLayout';
@@ -130,16 +130,20 @@ export function seedSelectionLock(s: Selection, version: string | null) {
 // After promotion the base points at a checkpoint in either kind of
 // series. The first checkpoint job retains the original complete parent,
 // including when a layout restart transfers its protection to another series.
-export function laterSeriesSql() {
-  return sql<boolean>`((
-    backup_seed_series.epoch = 0 AND backup_seed_series.phase = 'reconciling'
-    AND backup_seed_series.base_snapshot_db_id IS NOT NULL
-  ) OR EXISTS (
+export function laterSeriesSql(owners?: SQL) {
+  // Lists can hash the owners once. Single-device and locked reads keep
+  // the lookup scoped to the individual series.
+  const pinned = owners ? sql`(backup_seed_series.org_id, backup_seed_series.device_id, backup_seed_series.id::text)
+    in (${owners})` : sql`EXISTS (
     SELECT 1 FROM backup_jobs pin WHERE pin.org_id = backup_seed_series.org_id
       AND pin.device_id = backup_seed_series.device_id AND pin.seed_series_id IS NOT NULL
       AND pin.status = 'checkpointed' AND pin.seed_ordinal = 1 AND pin.base_snapshot_id IS NOT NULL
       AND coalesce(pin.seed_result->>'protectedSeriesId', pin.seed_series_id::text) = backup_seed_series.id::text
-  ))`;
+  )`;
+  return sql<boolean>`((
+    backup_seed_series.epoch = 0 AND backup_seed_series.phase = 'reconciling'
+    AND backup_seed_series.base_snapshot_db_id IS NOT NULL
+  ) OR ${pinned})`;
 }
 
 // An ordinary start need not join the series or even pass through the seed

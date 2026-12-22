@@ -13,7 +13,11 @@ it.each([
   ['pending', 'seed_checkpoint', 'notDue'],
   ['base', 'seed_checkpoint', 'notDue'],
   ['first backup', 'seed_checkpoint', 'notDue'],
-  ['closed', 'selection_complete', 'notDue'],
+  ['closed', 'selection_complete', null],
+  ['open', 'selection_complete', 'notDue'],
+  ['pending', 'selection_complete', 'notDue'],
+  ['base', 'selection_complete', 'notDue'],
+  ['first backup', 'selection_complete', 'notDue'],
   ['closed', null, 'notDue'],
 ] as const)('checks an unpromoted part before ordinary retirement (%s, %s)', async (state, coverageKind, reason) => {
   const now = new Date();

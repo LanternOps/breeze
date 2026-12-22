@@ -1,5 +1,5 @@
 import { laterSeriesSql } from './backupSeedBlock';
-import { laterCheckpointSql, protectedBackupTime } from './backupSeedProtection';
+import { laterCheckpointSql, laterSeriesOwners, unpromotedPartSql } from './backupSeedProtection';
 // apps/api/src/services/backupHealthReadModel.ts
 /**
  * The unified backup read model.
@@ -173,7 +173,7 @@ function latestJobSubquery(orgIds: string[]) {
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
     .from(backupJobs)
-    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()}`))
+    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}`))
     .as('bh_latest_job');
 }
 
@@ -207,6 +207,7 @@ function latestSuccessSubquery(orgIds: string[]) {
       and(
         inArray(backupJobs.orgId, orgIds),
         inArray(backupJobs.status, [...RESTORABLE_BACKUP_JOB_STATUSES]),
+        sql`not ${unpromotedPartSql()}`,
       ),
     )
     .as('bh_last_success');
@@ -239,18 +240,18 @@ export function openSeedSql(orgId: SQL, deviceId: SQL, now: Date) {
     from (
       select * from backup_seed_series
       where org_id = ${orgId} and device_id = ${deviceId} and closed_at is null
-        and not ${laterSeriesSql()}
+        and not ${laterSeriesSql(laterSeriesOwners)}
     ) s
     order by (s.hold is not distinct from 'stalled') desc, s.opened_at, s.id
     limit 1
   )`;
 }
 
-// Starts from the device's open series, so a device without one costs an index probe.
+// Build the set of devices with open later series once for the page.
 function largeBackupInPartsSql(orgId: SQL, deviceId: SQL) {
-  return sql<boolean>`exists (
-    select 1 from backup_seed_series
-    where org_id = ${orgId} and device_id = ${deviceId} and closed_at is null and ${laterSeriesSql()}
+  return sql<boolean>`(${orgId}, ${deviceId}) in (
+    select org_id, device_id from backup_seed_series
+    where closed_at is null and ${laterSeriesSql(laterSeriesOwners)}
   )`;
 }
 
@@ -321,7 +322,7 @@ function buildBreezeLeg(
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
-      lastSuccessAt: sql<Date | null>`coalesce(${protectedBackupTime('devices')}, ${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
+      lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       totalSize: latest.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
@@ -459,7 +460,7 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
           .where(
             and(
               inArray(backupJobs.deviceId, deviceIds),
-              sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()}`,
+              sql`NOT ${intentionalSeedStop()} AND NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}`,
               // ISO string, never a Date object, inside a raw fragment.
               sql`coalesce(${backupJobs.startedAt}, ${backupJobs.createdAt}) >= ${windowStart}::date`,
             ),
@@ -695,7 +696,7 @@ export async function getFirstPartyCoverageForDevices(
       deviceId: devices.id,
       seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
-      lastSuccessAt: sql<Date | null>`coalesce(${protectedBackupTime('devices')}, ${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
+      lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       errorsCount: latest.errorCount,
     })
     .from(devices)

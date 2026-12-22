@@ -67,14 +67,15 @@ describe('backupContinuityHandler', () => {
   });
 
   it.each(['no_successful_backup', 'consecutive_failures', 'completed_with_errors'])(
-    'computes the protected date only for the newest row of the age check (%s)', async check => {
+    'filters parts before limiting history only for the age check (%s)', async check => {
       setJobs([{status: 'completed', completedAt: hoursAgo(2)}]);
       await backupContinuityHandler.evaluate({type: 'backup_continuity', check}, DEVICE_ID);
-      const {sql} = new PgDialect().sqlToQuery(mockDb.select.mock.calls[0]![0].protectedAt);
+      const {sql} = new PgDialect().sqlToQuery(whereClause);
       if (check === 'no_successful_backup') {
-        expect(sql).toMatch(/case when row_number\(\) over \(order by .*?\) = 1 then/i);
-        expect(sql).toContain('backup_seed_series');
-      } else expect(sql).not.toContain('backup_seed_series');
+        expect(sql).toContain('seed_promoted_at');
+        expect(sql).toContain('pin.seed_ordinal = 1');
+      } else expect(sql).not.toContain('seed_promoted_at');
+      expect(mockDb.select.mock.calls[0]![0]).not.toHaveProperty('protectedAt');
     });
 
   describe('no_successful_backup', () => {

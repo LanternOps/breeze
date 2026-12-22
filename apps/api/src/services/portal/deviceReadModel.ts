@@ -1,4 +1,4 @@
-import { protectedBackupTime } from '../backupSeedProtection';
+import { unpromotedPartSql } from '../backupSeedProtection';
 import { csvRow, type EnrichedPortalDevice } from '@breeze/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
@@ -70,16 +70,17 @@ export async function enrichedDevicesForOrg(
           select 1 from backup_seed_series s where s.org_id = ${orgId}
             and s.device_id = ${devices.id} and s.closed_at is null
         )`,
-        lastBackupAt: sql<Date | string | null>`coalesce(${protectedBackupTime('devices')}, (
+        lastBackupAt: sql<Date | string | null>`(
           select max(${backupJobs.completedAt})
           from ${backupJobs}
           where ${backupJobs.orgId} = ${orgId}
             and ${backupJobs.deviceId} = ${devices.id}
+            and not ${unpromotedPartSql()}
             and ${backupJobs.status} in (${sql.join(
               RESTORABLE_BACKUP_JOB_STATUSES.map((status) => sql`${status}`),
               sql`, `,
             )})
-        ))`,
+        )`,
         warrantyEndsAt: deviceWarranty.warrantyEndDate,
       })
       .from(devices)

@@ -1,4 +1,4 @@
-import { protectedBackupTime } from '../../backupSeedProtection';
+import { laterCheckpointSql, unpromotedPartSql } from '../../backupSeedProtection';
 /**
  * Backup continuity condition handler (#5291 W04).
  *
@@ -63,14 +63,12 @@ export const backupContinuityHandler: ConditionHandler = {
     const jobs = await db
       .select({
         status: backupJobs.status,
-        protectedAt: cond.check === 'no_successful_backup'
-          ? sql<Date | string | null>`case when row_number() over (order by ${order}) = 1 then ${protectedBackupTime('backup_jobs')} end`
-          : sql<null>`null`,
         startedAt: backupJobs.startedAt,
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
-      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`))
+      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`,
+        cond.check === 'no_successful_backup' ? sql`NOT ${laterCheckpointSql()} AND NOT ${unpromotedPartSql()}` : undefined))
       .orderBy(order)
       .limit(jobLimit(cond));
 
@@ -100,8 +98,7 @@ export const backupContinuityHandler: ConditionHandler = {
       const maxAgeHours = cond.maxAgeHours ?? 24;
       const lastSuccess = jobs.find((j) => SUCCESS_STATUSES.has(j.status));
 
-      const protectedAt = jobs[0]?.protectedAt;
-      if (!lastSuccess && !protectedAt) {
+      if (!lastSuccess) {
         // Jobs exist but none succeeded — distinct from "never backed up".
         return {
           passed: true,
@@ -109,7 +106,7 @@ export const backupContinuityHandler: ConditionHandler = {
         };
       }
 
-      const successAt = protectedAt ?? lastSuccess?.completedAt ?? lastSuccess?.startedAt;
+      const successAt = lastSuccess.completedAt ?? lastSuccess.startedAt;
       if (!successAt) {
         // Defensive: a 'completed' job with neither timestamp has no age to
         // measure — don't fire on data we can't interpret.

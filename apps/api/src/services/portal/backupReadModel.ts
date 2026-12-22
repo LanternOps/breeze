@@ -1,4 +1,4 @@
-import { protectedBackupTime } from '../backupSeedProtection';
+import { unpromotedPartSql } from '../backupSeedProtection';
 import { and, asc, countDistinct, desc, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
@@ -464,19 +464,21 @@ export async function backupDevicesPage(
         hostname: devices.hostname,
         displayName: devices.displayName,
         configured: firstPartyConfiguredSql(orgId, sql`${devices.id}`),
-        lastBackupAt: sql<Date | string | null>`coalesce(${protectedBackupTime('devices')}, (
+        lastBackupAt: sql<Date | string | null>`(
           select max(bj.completed_at)
           from backup_jobs bj
           where bj.org_id = ${orgId}
             and bj.device_id = ${devices.id}
             and bj.status in (${restorableStatuses})
-        ))`,
+            and not ${unpromotedPartSql('bj')}
+        )`,
         lastBackupStatus: sql<string | null>`(
           select bj.status
           from backup_jobs bj
           where bj.org_id = ${orgId}
             and bj.device_id = ${devices.id}
             and bj.status in (${restorableStatuses})
+            and not ${unpromotedPartSql('bj')}
           order by bj.completed_at desc nulls last
           limit 1
         )`,

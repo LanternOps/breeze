@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import * as creation from './backupJobCreation';
-import { supersedeSeed, seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
+import { openSeriesParentSql, supersedeSeed, seedSelectionLock, buildSeedBlock, prepareSeedDispatch, seedFingerprints, stampSeedDispatch } from './backupSeedBlock';
 
 const layout = {
   storageIdentity: 's3::bucket', root: {layout: 'legacy_flat', prefix: null} as const,
@@ -331,4 +331,11 @@ it('uses an ordinary full backup when a changed bucket has no usable complete ba
   const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
   expect(await stampSeedDispatch(tx, plan!, null)).toBeUndefined();
   expect(values).not.toHaveBeenCalled();
+});
+
+it.each(['feature_link_id', 'backup_mode'])('matches the parent, request and original part by %s', column => {
+  const {sql} = new PgDialect().sqlToQuery(openSeriesParentSql('org', 'job'));
+  expect(sql).toContain(`demand.${column} is not distinct from active.${column}`);
+  expect(sql).toContain(`active.${column} is not distinct from "backup_jobs"."${column}"`);
+  expect(sql).toContain(`pin.${column} is not distinct from active.${column}`);
 });
