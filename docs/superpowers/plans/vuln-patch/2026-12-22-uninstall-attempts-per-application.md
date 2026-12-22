@@ -261,7 +261,8 @@ write (`:835-852`) was in the transaction that rolled back (`:1397`; `db/index.t
 V; the effect is I); or a settle failed and was only logged (`jobs/staleCommandReaper.ts:388-402`, V).
 
 - **Accepted ids.** `scheduleSoftwareRemediation` returns the device ids it enqueued, as its install sibling
-  already does (job `:1590-1606`, V). The pass marks only those. The retry route works in this order: create the authorizations (they commit on a second connection, job `:1461`, V), lock
+    already does (job `:1590-1606`, V). The pass marks only those. The retry route works in this order: create
+  the authorizations (they commit on a second connection, job `:1461`, V), lock
   and mark the rows, enqueue, then give the devices that were not accepted their roll-up. Today it enqueues
   before it marks (`routes/softwarePolicies.ts:1232-1256`, V), so a fast job could be overwritten. Creating
   the authorizations after the lock could hang: the insert needs the device, a job can hold the device and
@@ -272,13 +273,15 @@ V; the effect is I); or a settle failed and was only logged (`jobs/staleCommandR
   attempt, because no command exists.
 - **Orphans.** The pass reconciles a row that is `pending` or `in_progress` when all of these are true: no
   state has an open round; no uninstall for this device with this `payload.policyId` is open; the automatic
-  job id is not live in the queue; no retry authorization is unused and unexpired (at most one hour, job `:59`, V). The row then gets its roll-up.
+    job id is not live in the queue; no retry authorization is unused and unexpired (at most one hour, job
+  `:59`, V). The row then gets its roll-up.
 
 #### 3.7 The pass
 
 The pass reads the rows before it loads the inventory (`:928`, `:947`, V), so a result can arrive in between.
 It therefore decides after the evaluation. Just before it writes, it sorts all row ids, and then for each
-chunk of 500: lock the rows, read the states and the inventory evidence, repair, apply absence, give up, then decide whether to queue. The rows stay locked until the pass commits, as its
+chunk of 500: lock the rows, read the states and the inventory evidence, repair, apply absence, give up, then
+decide whether to queue. The rows stay locked until the pass commits, as its
 writes already do today. After the first lock it opens no second connection (3.1).
 
 - It queues a device if one armed application may start a round. The grace period is measured over those only.
@@ -403,7 +406,8 @@ Three pull requests to `main`, in order, shipped in one release. Tests first; th
 
 No behaviour change for a person. **Files:** migration; `db/schema/softwarePolicies.ts`; the registrations
 except `orgMoveParity.ts`; `services/auditApplyResultLock.ts`; both transports; the policy reads in 3.1;
-`commandCancelPropagation.ts`; `staleCommandReaper.ts`; the coverage call in the pass; `scheduleSoftwareRemediation` and its two callers.
+`commandCancelPropagation.ts`; `staleCommandReaper.ts`; the coverage call in the pass;
+`scheduleSoftwareRemediation` and its two callers.
 
 - [ ] RLS test: another organization cannot select, insert, update or delete a state. Deleting the policy,
   the device or the row deletes it.
@@ -451,7 +455,8 @@ Integration tests, real database:
 - [ ] **Keep removing:** removed, reported absent, installed again by a person: removed again.
 - [ ] **Move and tenant:** the move deletes the states; a late result from the old organization writes nothing.
 - [ ] **Backfill:** each line of the table; running it twice changes nothing. **Overlap:** an old automatic
-  command is adopted; two versions, one expired and one successful, give `failed` in both orders; the counter set to 0 resets the states.
+    command is adopted; two versions, one expired and one successful, give `failed` in both orders; the counter
+  set to 0 resets the states.
 - [ ] Keep `softwareComplianceWorker.uninstall.test.ts:226-251` green. Change
   `softwareKeepRemoving.integration.test.ts:488` only where the meaning changed.
 
