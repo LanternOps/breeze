@@ -6285,7 +6285,10 @@
     "testing": "Test...",
     "testConnection": "Tester la connexion",
     "cancel": "Annuler",
-    "saving": "Enregistrement..."
+    "saving": "Enregistrement...",
+    "partnerWideInviteOnly": "Ce fournisseur ne crée pas de comptes. Invitez d'abord les personnes dans Utilisateurs; elles pourront ensuite se connecter ici.",
+    "currentRoleNameUnknown": "Rôle actuel (nom non disponible)",
+    "testAfterSaving": "La connexion peut être testée après l'enregistrement."
   },
   "ssoProviderList": {
     "active": "Actif",
@@ -6330,14 +6333,11 @@
     "cancel": "Annuler",
     "connectionTestResult": "Résultat du test de connexion",
     "testing": "Essais",
-    "connectionSuccessful": "Connexion réussie",
     "discoveredEndpoints": "Points d’accès découverts :",
     "issuer": "Émetteur :",
     "auth": "Authentification :",
     "token": "Jeton :",
     "userInfo": "UserInfo :",
-    "connectionFailed": "Connexion défaillante",
-    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Veuillez vérifier que votre émetteur URL et vos identifiants sont corrects.",
     "close": "Fermer",
     "failedToUpdateProviderStatus": "Impossible de mettre à jour le statut du fournisseur",
     "failedToDeleteProvider": "Impossible de supprimer le fournisseur",
@@ -6350,7 +6350,6 @@
     "updateTheSSOProviderConfiguration": "Mettre à jour la configuration du fournisseur SSO.",
     "deleting": "Suppression…",
     "deleteProvider": "Supprimer le fournisseur",
-    "providerConfigurationIsValid": "La configuration du fournisseur est valide.",
     "unableToConnectToTheIdentityProvider": "Impossible de se connecter au fournisseur d’identité.",
     "testFailed": "Test échoué",
     "createProvider": "Créer un fournisseur",
@@ -9448,5 +9447,14 @@
       "saveError": "Échec de l'enregistrement de la mention",
       "loadFailed": "Échec du chargement de la mention"
     }
+  },
+  "ssoTestResult": {
+    "issuerReached": "Émetteur joint",
+    "signInNotTested": "Breeze a lu la configuration publique de l'émetteur. La connexion n'a pas été testée : l'ID client, le secret client et l'adresse de rappel n'ont pas été essayés.",
+    "issuerNotReached": "Impossible de lire l'émetteur",
+    "checkIssuer": "Vérifiez l'URL de l'émetteur. Rien d'autre n'a été testé.",
+    "nothingTested": "Rien n'a été testé",
+    "noIssuer": "Le fournisseur n'a pas d'URL d'émetteur. Saisissez-la, enregistrez, puis relancez le test.",
+    "savedSettingsTested": "Ce sont les paramètres enregistrés qui ont été testés. Les modifications non enregistrées n'en faisaient pas partie."
   }
 }

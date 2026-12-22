@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { SSO_OIDC_PRESET_IDS, type SsoOidcPresetId } from '@breeze/shared';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import SsoTestResult, { type SsoTestOutcome } from './SsoTestResult';
 
 const createSsoProviderSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('ssoProviderForm.providerNameIsRequired')),
@@ -78,7 +79,12 @@ export type Role = {
 type SsoProviderFormProps = {
   onSubmit?: (values: SsoProviderFormValues) => void | Promise<void>;
   onCancel?: () => void;
+  /** Tests the saved provider. Without it (a provider not saved yet) there is no test button. */
   onTestConnection?: () => void;
+  /** The outcome of the last test, shown above the buttons. */
+  testResult?: SsoTestOutcome | null;
+  /** The provider being edited belongs to the partner. On create, the owner selector says it. */
+  partnerWide?: boolean;
   defaultValues?: Partial<SsoProviderFormValues>;
   presets?: ProviderPreset[];
   roles?: Role[];
@@ -161,6 +167,8 @@ export default function SsoProviderForm({
   onSubmit,
   onCancel,
   onTestConnection,
+  testResult,
+  partnerWide = false,
   defaultValues,
   presets = [],
   roles = [],
@@ -224,23 +232,27 @@ export default function SsoProviderForm({
 
   const enforceSSO = useWatch({ control, name: 'enforceSSO' });
   const ownerScope = useWatch({ control, name: 'ownerScope' });
+  // Nobody is created by a partner-wide sign-in and its default role is never
+  // applied, so neither is offered: people have to be invited.
+  const invitesOnly = isEditing ? partnerWide : ownerSelectorActive && ownerScope === 'partner';
 
-  // The default-role dropdown must offer roles that match the chosen ownership
-  // scope: partner-wide providers auto-provision into PARTNER roles, org
-  // providers into ORG roles. Roles carry `scope`; when it's absent (older
-  // payloads) fall back to showing them under the organization scope.
+  // The default-role dropdown offers ORG roles only: a partner-wide provider
+  // has no default role. Roles carry `scope`; when it's absent (older payloads)
+  // they count as organization roles.
   //
   // Also excludes `isSystem` roles (SR2-10 Fix 1): a built-in system role's
   // org_id/partner_id are always NULL, so the JIT provisioning path can never
   // resolve one, and the API now 400s a defaultRoleId that isn't scoped to the
   // provider's own org/partner. Offering it here would let an admin pick a
   // role guaranteed to fail.
-  const visibleRoles = useMemo(() => {
-    const scoped = ownerScope === 'partner'
-      ? roles.filter(r => r.scope === 'partner')
-      : roles.filter(r => r.scope !== 'partner');
-    return scoped.filter(r => !r.isSystem);
-  }, [roles, ownerScope]);
+  const visibleRoles = useMemo(
+    () => roles.filter(r => r.scope !== 'partner' && !r.isSystem),
+    [roles]
+  );
+  // The stored role stays selected, and is saved again, when its name is not
+  // known here; without its option the select would read "Select a role...".
+  const storedRoleId = defaultValues?.defaultRoleId;
+  const storedRoleUnlisted = !!storedRoleId && !visibleRoles.some(r => r.id === storedRoleId);
 
   // `initialOwnerScope` only seeds the form at mount. If availability changes
   // while it is open (e.g. the org selection is cleared), a disabled radio
@@ -577,6 +589,11 @@ export default function SsoProviderForm({
         <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t('ssoProviderForm.userProvisioning')}</h3>
         <div className="space-y-4">
+          {invitesOnly ? (
+            <p data-testid="sso-provider-invite-only" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              {t('ssoProviderForm.partnerWideInviteOnly')}
+            </p>
+          ) : (<>
           <label className="flex items-start gap-3">
             <input
               type="checkbox"
@@ -599,6 +616,9 @@ export default function SsoProviderForm({
               {...register('defaultRoleId')}
             >
               <option value="">{t('ssoProviderForm.selectARole')}</option>
+              {storedRoleUnlisted && (
+                <option value={storedRoleId}>{t('ssoProviderForm.currentRoleNameUnknown')}</option>
+              )}
               {visibleRoles.map(role => (
                 <option key={role.id} value={role.id}>
                   {role.name}
@@ -608,6 +628,7 @@ export default function SsoProviderForm({
             <p className="text-xs text-muted-foreground">
               {t('ssoProviderForm.roleAssignedToAutoProvisionedUsers')}</p>
           </div>
+          </>)}
 
           <div className="space-y-2">
             <label htmlFor="allowed-domains" className="text-sm font-medium">
@@ -698,9 +719,15 @@ export default function SsoProviderForm({
         </div>
       </div>
 
+      {testResult && (
+        <div data-testid="sso-form-test-result" className="border-t pt-6">
+          <SsoTestResult result={testResult} testedSaved />
+        </div>
+      )}
+
       {/* Form Actions */}
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
-        <button
+        {onTestConnection ? (<button
           type="button"
           onClick={onTestConnection}
           disabled={testingConnection}
@@ -717,7 +744,9 @@ export default function SsoProviderForm({
               </svg>
               {t('ssoProviderForm.testConnection')}</>
           )}
-        </button>
+        </button>) : (
+          <p className="self-center text-xs text-muted-foreground">{t('ssoProviderForm.testAfterSaving')}</p>
+        )}
 
         <div className="flex flex-col gap-3 sm:flex-row">
           <button

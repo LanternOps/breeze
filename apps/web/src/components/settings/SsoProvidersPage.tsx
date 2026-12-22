@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
 import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
 import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
+import SsoTestResult, { type SsoTestOutcome } from './SsoTestResult';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
@@ -28,18 +29,6 @@ type EnforcementPreflight = {
 type PendingEnforceAction =
   | { kind: 'save'; values: SsoProviderFormValues }
   | { kind: 'activate'; provider: SsoProvider };
-
-type TestResult = {
-  success: boolean;
-  message?: string;
-  error?: string;
-  discovery?: {
-    issuer: string;
-    authorizationEndpoint: string;
-    tokenEndpoint: string;
-    userInfoEndpoint: string;
-  };
-};
 
 export default function SsoProvidersPage() {
   const { t } = useTranslation('settings');
@@ -66,7 +55,7 @@ export default function SsoProvidersPage() {
   }, []);
   const [submitting, setSubmitting] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
-  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [testResult, setTestResult] = useState<SsoTestOutcome | null>(null);
   // #4068: the lockout confirm renders as an OVERLAY on top of whatever is
   // open (the add/edit form keeps its state underneath; the activate toggle
   // has no modal at all), so it's independent of modalMode.
@@ -97,26 +86,24 @@ export default function SsoProvidersPage() {
       // render whatever loaded AND surface the error — never silently swallow it.
       let hadError = false;
 
-      // In fleet view (All organizations) there is no org to resolve for the
-      // org-scoped list — the API is guaranteed to 400 — so don't fire the
-      // request at all; the partner-wide providers below are the whole list.
+      // With all organizations in view there is no single org to list for; the
+      // API then lists the providers of every organization, each with its name.
       let orgProviders: SsoProvider[] = [];
-      if (getOrgScope().scope !== 'all') {
-        const response = await fetchWithAuth('/sso/providers');
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        if (response.ok) {
-          orgProviders = (await response.json()).data ?? [];
-        } else if (isPartnerScope && response.status === 400) {
-          // Expected: a partner viewer with no single-org context can't resolve an
-          // org for the org-scoped list (API returns 400 "Organization ID
-          // required"). Their partner-wide providers still load below — not an
-          // error worth surfacing. Any OTHER non-ok status is a real failure.
-        } else {
-          hadError = true;
-        }
+      const allOrganizations = getOrgScope().scope === 'all';
+      const response = await fetchWithAuth(allOrganizations ? '/sso/providers?scope=all' : '/sso/providers');
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
+      }
+      if (response.ok) {
+        orgProviders = (await response.json()).data ?? [];
+      } else if (!allOrganizations && isPartnerScope && response.status === 400) {
+        // Expected: a partner viewer with no single-org context can't resolve an
+        // org for the org-scoped list (API returns 400 "Organization ID
+        // required"). Their partner-wide providers still load below — not an
+        // error worth surfacing. Any OTHER non-ok status is a real failure.
+      } else {
+        hadError = true;
       }
 
       // Also pull partner-wide providers for partner-scope viewers and merge
@@ -162,9 +149,9 @@ export default function SsoProvidersPage() {
     }
   }, []);
 
-  const fetchRoles = useCallback(async () => {
+  const fetchRoles = useCallback(async (orgId?: string) => {
     try {
-      const response = await fetchWithAuth('/roles');
+      const response = await fetchWithAuth(orgId ? `/roles?orgId=${encodeURIComponent(orgId)}` : '/roles');
       if (response.ok) {
         const data = await response.json();
         setRoles(data.roles ?? data.data ?? []);
@@ -203,12 +190,17 @@ export default function SsoProvidersPage() {
   const handleAdd = () => {
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
+    setTestResult(null);
     setModalMode('add');
   };
 
   const handleEdit = async (provider: SsoProvider) => {
     setSelectedProvider(provider);
+    setTestResult(null);
     const details = await fetchProviderDetails(provider.id);
+    // With all organizations in view the page holds no organization's roles,
+    // and the default role of a customer's provider is one of them.
+    if (details?.orgId && getOrgScope().scope === 'all') await fetchRoles(details.orgId);
     setSelectedProviderDetails(details);
     setModalMode('edit');
   };
@@ -342,25 +334,25 @@ export default function SsoProvidersPage() {
     setTestResult(null);
   };
 
+  // The result is shown inside the form, which stays open with what was typed.
   const handleTestFromForm = async () => {
     if (!selectedProvider) return;
 
+    setTestResult(null);
     setTestingConnection(true);
     try {
       // runaction-exempt: read-only connection test — the outcome renders
-      // inline in the Test Result modal below, not as a toast.
+      // inline in the form, not as a toast.
       const response = await fetchWithAuth(`/sso/providers/${selectedProvider.id}/test`, {
         method: 'POST'
       });
       const data = await response.json();
       setTestResult(data);
-      setModalMode('test');
     } catch (err) {
       setTestResult({
         success: false,
         error: err instanceof Error ? err.message : t('ssoProvidersPage.testFailed')
       });
-      setModalMode('test');
     } finally {
       setTestingConnection(false);
     }
@@ -424,6 +416,14 @@ export default function SsoProvidersPage() {
       // Don't send empty client secret on edit
       const payload: Record<string, unknown> = { ...values };
       payload.stepUpAcr = values.stepUpAcr?.trim() || null;
+      // A partner-wide provider creates nobody and applies no default role, so
+      // neither is saved as if it did.
+      const partnerWide = modalMode === 'edit' ? !!selectedProviderDetails?.partnerId : values.ownerScope === 'partner';
+      if (partnerWide) {
+        delete payload.defaultRoleId;
+        if (modalMode === 'edit') delete payload.autoProvision;
+        else payload.autoProvision = false;
+      }
       if (modalMode === 'edit') {
         if (!payload.clientSecret) delete payload.clientSecret;
         // ownerScope is create-only (the update schema omits it); never PATCH it.
@@ -634,6 +634,8 @@ export default function SsoProvidersPage() {
               onSubmit={handleSubmit}
               onCancel={handleCloseModal}
               onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}
+              testResult={testResult}
+              partnerWide={modalMode === 'edit' && !!selectedProviderDetails?.partnerId}
               presets={presets}
               roles={roles}
               defaultValues={
@@ -719,68 +721,7 @@ export default function SsoProvidersPage() {
             </p>
 
             <div className="mt-6">
-              {testResult?.success ? (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3 rounded-md border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
-                    <svg
-                      className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                      />
-                    </svg>
-                    <div>
-                      <h3 className="font-medium text-green-800 dark:text-green-200">
-                        {t('ssoProvidersPage.connectionSuccessful')}</h3>
-                      <p className="text-sm text-green-700 dark:text-green-300">
-                        {testResult.message || t('ssoProvidersPage.providerConfigurationIsValid')}
-                      </p>
-                    </div>
-                  </div>
-
-                  {testResult.discovery && (
-                    <div className="space-y-2">
-                      <h4 className="text-sm font-medium">{t('ssoProvidersPage.discoveredEndpoints')}</h4>
-                      <div className="rounded-md border bg-muted/40 p-3 text-xs font-mono space-y-1">
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.issuer')}</span> {testResult.discovery.issuer}</p>
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.auth')}</span> {testResult.discovery.authorizationEndpoint}</p>
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.token')}</span> {testResult.discovery.tokenEndpoint}</p>
-                        <p><span className="text-muted-foreground">{t('ssoProvidersPage.userInfo')}</span> {testResult.discovery.userInfoEndpoint}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-start gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4">
-                  <svg
-                    className="h-6 w-6 shrink-0 text-destructive"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                  <div>
-                    <h3 className="font-medium text-destructive">{t('ssoProvidersPage.connectionFailed')}</h3>
-                    <p className="mt-1 text-sm text-destructive/90">
-                      {testResult?.error || t('ssoProvidersPage.unableToConnectToTheIdentityProvider')}
-                    </p>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {t('ssoProvidersPage.pleaseVerifyYourIssuerURLAndCredentialsAreCorrect')}</p>
-                  </div>
-                </div>
-              )}
+              {testResult && <SsoTestResult result={testResult} />}
             </div>
 
             <div className="mt-6 flex justify-end">

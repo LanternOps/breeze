@@ -6295,7 +6295,10 @@
     "testing": "Probando...",
     "testConnection": "Conexión de prueba",
     "cancel": "Cancelar",
-    "saving": "Guardando..."
+    "saving": "Guardando...",
+    "partnerWideInviteOnly": "Este proveedor no crea cuentas. Primero invita a las personas en Usuarios; después podrán iniciar sesión aquí.",
+    "currentRoleNameUnknown": "Rol actual (nombre no disponible)",
+    "testAfterSaving": "La conexión se puede probar después de guardar."
   },
   "ssoProviderList": {
     "active": "Activo",
@@ -6340,14 +6343,11 @@
     "cancel": "Cancelar",
     "connectionTestResult": "Resultado de la prueba de conexión",
     "testing": "Probando",
-    "connectionSuccessful": "Conexión exitosa",
     "discoveredEndpoints": "Puntos finales descubiertos:",
     "issuer": "Emisor:",
     "auth": "Autenticación:",
     "token": "Token:",
     "userInfo": "Información de usuario:",
-    "connectionFailed": "La conexión falló",
-    "pleaseVerifyYourIssuerURLAndCredentialsAreCorrect": "Verifique que su emisor URL y las credenciales sean correctas.",
     "close": "Cerrar",
     "failedToUpdateProviderStatus": "No se pudo actualizar el estado del proveedor",
     "failedToDeleteProvider": "No se pudo eliminar el proveedor",
@@ -6360,7 +6360,6 @@
     "updateTheSSOProviderConfiguration": "Actualice la configuración del proveedor SSO.",
     "deleting": "Eliminando...",
     "deleteProvider": "Eliminar proveedor",
-    "providerConfigurationIsValid": "La configuración del proveedor es válida.",
     "unableToConnectToTheIdentityProvider": "No se puede conectar con el proveedor de identidad.",
     "testFailed": "Prueba fallida",
     "createProvider": "Crear proveedor",
@@ -9448,5 +9447,14 @@
       "saveError": "No se pudo guardar el aviso",
       "loadFailed": "No se pudo cargar el aviso"
     }
+  },
+  "ssoTestResult": {
+    "issuerReached": "Se llegó al emisor",
+    "signInNotTested": "Breeze leyó la configuración pública del emisor. El inicio de sesión no se probó: no se usaron el ID de cliente, el secreto de cliente ni la dirección de retorno.",
+    "issuerNotReached": "No se pudo leer el emisor",
+    "checkIssuer": "Revisa la URL del emisor. No se probó nada más.",
+    "nothingTested": "No se probó nada",
+    "noIssuer": "El proveedor no tiene URL de emisor. Escríbela, guarda y vuelve a probar.",
+    "savedSettingsTested": "Se probó la configuración guardada. Los cambios sin guardar no formaron parte de la prueba."
   }
 }
