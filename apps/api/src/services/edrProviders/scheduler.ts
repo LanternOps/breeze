@@ -25,6 +25,10 @@ function perMinuteCapacity(b: EdrCapabilities['requestBudget']): number {
  * detection cycle costs one incidents call regardless of tenant count; the
  * detection interval is lengthened only if even that one call per cycle would
  * exceed the budget.
+ *
+ * It plans one connection at a time. An adapter's `providerBudget`, shared by
+ * every connection of the provider, is not considered here: contention on it
+ * shows up as limiter waits, not as longer intervals.
  */
 export function planCadence(o: {
   tenants: number;
