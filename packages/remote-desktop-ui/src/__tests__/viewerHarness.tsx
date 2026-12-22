@@ -32,6 +32,8 @@ export interface FakePeer {
   clipboard: FakeChannel;
   pc: RTCPeerConnection;
   close: Mock;
+  /** A video track arrives, as pc.ontrack reports it. */
+  videoTrack(): void;
 }
 
 /** What happened, in order: `<channel>:<message type>`, `close`, and what a test adds. */
@@ -47,7 +49,10 @@ export function stubWebRTC(connectWebRTC: Mock, log: Log = []): FakePeer[] {
     const pc = Object.assign(new EventTarget(), {
       getStats: async () => new Map(), signalingState: 'stable', connectionState: 'connected',
     }) as unknown as RTCPeerConnection;
-    peers.push({ callbacks, control, input, clipboard, pc, close });
+    peers.push({
+      callbacks, control, input, clipboard, pc, close,
+      videoTrack: () => callbacks.onVideoTrack?.({ pc, controlChannel: control as unknown as RTCDataChannel }),
+    });
     return {
       kind: 'webrtc', pc, videoElement: callbacks.videoElement,
       controlChannel: control, inputChannel: input, openReliableInput: () => null, close,

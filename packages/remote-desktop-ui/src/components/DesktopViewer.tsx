@@ -2,6 +2,8 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { sessionTargetOf, type ConnectionInput, type SessionTarget } from '../connectionInput';
 import { type EndedReason, type RemoteDesktopHost } from '../host';
 import { clipboardWhile, componentOwnsTeardown, endedText, stopMedia } from '../hostTeardown';
+import { MediaGate } from '../mediaGate';
+import { dropUntrustedEvents } from '../trustedInput';
 import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '../api';
 import { createSessionHangUp, hangUpThenClose } from '../sessionHangUp';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '../webrtc';
@@ -175,6 +177,9 @@ const WEBRTC_ONLY_FAILED_MESSAGE = 'Could not connect to the remote device over 
 const WEBRTC_ONLY_UNSUPPORTED_MESSAGE =
   'WebRTC is not available here, and this session cannot use another transport.';
 
+// A toolbar action that would send input before the host has seen a frame.
+const INPUT_WAITS_FOR_PICTURE = 'Nothing is sent to the remote until the picture appears.';
+
 // Module-level dedupe for the one-time connect-code exchange.
 // React strict-mode in dev mounts → unmounts → remounts the component
 // synchronously; each mount has a fresh `useRef`, so a component-scoped
@@ -304,6 +309,23 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   const [endedReason, setEndedReason] = useState<EndedReason | null>(null);
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
+  // Holds input until the host has seen a frame. Never attached without `host.media`.
+  const mediaGateRef = useRef<MediaGate | null>(null);
+  mediaGateRef.current ??= new MediaGate({
+    onClosing: () => dropPendingInputRef.current(),
+    // Sends releases left over from the previous peer.
+    onOpened: () => { getInputSenderRef.current(); },
+    onTerminal: (detail) => endForRef.current({ kind: 'media', detail }),
+  });
+  const mediaGate = mediaGateRef.current;
+  const dropPendingInputRef = useRef<() => void>(() => {});
+  const getInputSenderRef = useRef<() => unknown>(() => null);
+  const endForRef = useRef<(reason: EndedReason) => void>(() => {});
+  /** Whether input must stay local: always false on the native viewer. */
+  const inputBlocked = useCallback(
+    () => tornDownRef.current || (host.media !== undefined && !mediaGate.isOpen()),
+    [host, mediaGate],
+  );
   // #11931: sends End once per session from the viewer's own Disconnect.
   const hangUpRef = useRef(createSessionHangUp());
   // Set while handleDisconnect waits for End, so a second click does nothing.
@@ -735,6 +757,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     }
 
     // Tear down current WebRTC session
+    mediaGate.detach();
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
       webrtcMouseMoveRafRef.current = null;
@@ -838,6 +861,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   const connectWebRTC = useCallback(async (auth: AuthenticatedConnectionParams, targetSessionId?: number): Promise<boolean> => {
     const videoEl = videoRef.current;
     if (!videoEl || tornDownRef.current) return false;
+    const media = host.media;
+    mediaGate.detach();
 
     // The previous peer connection's clipboard session is over; the chip must
     // not keep describing it if this one brings no clipboard channel.
@@ -885,9 +910,13 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
         onClosed: () => {
           if (webrtcRef.current !== sessionWrapper) return;
           if (userDisconnectRef.current) return;
+          mediaGate.detach();
           setStatus('disconnected');
           setConnectedAt(null);
         },
+        onVideoTrack: media && ((peer) => {
+          if (!attempt.isStale()) mediaGate.attach(media, peer, videoEl);
+        }),
         onAudioTrack: (audioEl) => {
           audioElRef.current = audioEl;
           setHasAudioTrack(true);
@@ -921,10 +950,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       // A superseded attempt's failure belongs to nobody: its owner has moved
       // on and must not be told this attempt failed.
       if (attempt.isStale()) return false;
+      mediaGate.detach();
       throw err;
     }
 
-    if (!sessionWrapper) return false;
+    if (!sessionWrapper) {
+      if (!attempt.isStale()) mediaGate.detach();
+      return false;
+    }
     // The owner moved on while this attempt was negotiating. Close this
     // attempt's own peer and leave webrtcRef to whoever owns it now — closing
     // or overwriting it here is what orphaned the live peer (#8947).
@@ -1082,6 +1115,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
             void switchTransportRef.current('vnc', 'auto');
             return;
           }
+          mediaGate.detach();
           webrtcRef.current = null;
           wrapper.close();
           setStatus('error');
@@ -1103,6 +1137,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     if (tornDownRef.current) return;
     userDisconnectRef.current = true;
     stopReconnect();
+    mediaGate.detach();
     setErrorKind('session_ended');
     setStatus('error');
     setConnectedAt(null);
@@ -1153,6 +1188,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
 
     // Tear down old connections
     releaseAllKeysRef.current();
+    mediaGate.detach();
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
       webrtcMouseMoveRafRef.current = null;
@@ -2006,6 +2042,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   // The live input channel's send, with any stranded releases flushed first,
   // or null when no channel is open.
   const getInputSender = useCallback((): ((event: Record<string, unknown>) => void) | null => {
+    if (inputBlocked()) return null;
     let send: ((event: Record<string, unknown>) => void) | null = null;
     if (transportRef.current === 'webrtc') {
       const lossy = webrtcRef.current?.inputChannel;
@@ -2033,11 +2070,13 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       }
     }
     return send;
-  }, [reliableInput]);
+  }, [reliableInput, inputBlocked]);
+  getInputSenderRef.current = getInputSender;
 
   const sendInputFn = useCallback((event: Record<string, unknown>): boolean => {
     // Not delivered, but not a fault either: no "connection down" notice.
     if (suppressedByViewOnly(event, viewOnlyRef.current)) return false;
+    if (inputBlocked()) return false;
     const send = getInputSender();
     if (!send) {
       // Pointer motion is disposable; a dropped click or keystroke is not, and
@@ -2050,20 +2089,21 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     send(event);
     if (countsAsOperatorInput(event)) lastRemoteInputAtRef.current = Date.now();
     return true;
-  }, [getInputSender]);
+  }, [getInputSender, inputBlocked]);
 
   // Composed text (IME commit, dead-key result) as type_text on the reliable
   // control channel, chunked like Paste Text. Not on the input sender, so
   // view-only is checked here. Never logged.
   const sendComposedText = useCallback((text: string) => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     const delivered = deliverComposedText(
       text,
       control && control.readyState === 'open' ? (json: string) => control.send(json) : null,
     );
     if (!delivered) setInputNotice('Typed text not delivered — the connection to the remote is down.');
-  }, []);
+  }, [inputBlocked]);
   sendComposedTextRef.current = sendComposedText;
 
   // Releases every key and mouse button the remote believes is held. Called
@@ -2090,6 +2130,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     if (releases.length === 0) {
       // Reliable input: ask the agent to release anything it still holds
       // (no-op otherwise). Same at the end of the releases below.
+      if (inputBlocked()) return;
       reliableInput.resetHeld();
       return;
     }
@@ -2105,8 +2146,15 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       destination,
       events: prior?.destination === destination ? [...prior.events, ...releases] : releases,
     };
-  }, [getInputSender, reliableInput]);
+  }, [getInputSender, reliableInput, inputBlocked]);
   releaseAllKeysRef.current = releaseAllKeys;
+  // Input closes for a new track: nothing held, half typed or queued may pass to it.
+  dropPendingInputRef.current = () => {
+    releaseAllKeys();
+    composition.reset();
+    webrtcMouseMovePendingRef.current = null;
+    pasteCancelRef.current = true;
+  };
 
   // "Release stuck keys" (toolbar and shortcut). releaseAllKeys only covers
   // what this viewer believes is held, and its agent-side reset is sequenced
@@ -2115,6 +2163,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   // modifier state, so the viewer just forgets its own: key_ups sent on
   // `input` could land after the release on `control` as stray key-ups.
   const handleReleaseStuckKeys = useCallback(() => {
+    if (inputBlocked()) {
+      setInputNotice(INPUT_WAITS_FOR_PICTURE);
+      return;
+    }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     if (viewOnlyRef.current || !inputCapabilitiesRef.current.snapshot().releaseHeldOnRequest
       || !control || control.readyState !== 'open') {
@@ -2143,7 +2195,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     pressedButtonsRef.current.clear();
     // Fire-and-forget: the agent sends no ack, so this reports the request.
     setInputNotice('Asked the remote to release every held key, mouse button and modifier.');
-  }, [releaseAllKeys, getInputSender]);
+  }, [releaseAllKeys, getInputSender, inputBlocked]);
 
   // A new session's channel may open with releases still stranded from the
   // last one; send them as soon as it can carry them rather than waiting for
@@ -2217,9 +2269,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
 
     webrtcMouseMovePendingRef.current = null;
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     if (pointerHeldForGeometry()) return;
     reliableInput.send({ type: 'mouse_move', x: pending.x, y: pending.y });
-  }, [getInputSender, reliableInput, pointerHeldForGeometry]);
+  }, [getInputSender, reliableInput, pointerHeldForGeometry, inputBlocked]);
 
   // Native wheel handler to enable preventDefault on non-passive listener
   useEffect(() => {
@@ -2232,6 +2285,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       if (viewOnlyRef.current) return;
       const e = event as WheelEvent;
       e.preventDefault();
+      if (inputBlocked()) return;
       const r = wheelDeltaToSteps(wheelAccRef.current, e.deltaY, e.deltaMode);
       wheelAccRef.current = r.acc;
       // Horizontal wheel only for an agent that injects it (W2c); otherwise
@@ -2252,12 +2306,13 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [transport, scaleCoordsFn, sendInputFn, reliableInput, pointerHeldForGeometry]);
+  }, [transport, scaleCoordsFn, sendInputFn, reliableInput, pointerHeldForGeometry, inputBlocked]);
 
   // ── Input: mouse handlers ──────────────────────────────────────────
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     const { x, y } = scaleCoordsFn(e.clientX, e.clientY);
     lastPointerRef.current = { x, y };
     if (transport === 'webrtc') {
@@ -2268,7 +2323,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       return;
     }
     sendInputFn({ type: 'mouse_move', x, y });
-  }, [flushWebRTCMouseMove, scaleCoordsFn, sendInputFn, transport]);
+  }, [flushWebRTCMouseMove, scaleCoordsFn, sendInputFn, transport, inputBlocked]);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -2277,6 +2332,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     // (or the composition input, while IME capture is on).
     focusKeyboardTarget(e.currentTarget as HTMLElement);
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     // Back/forward only for an agent that injects them (W2c); otherwise they
     // are dropped (they used to arrive as a left click).
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
@@ -2303,10 +2359,11 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     lastPointerRef.current = { x, y };
     pressedButtonsRef.current.add(button);
     sendInputFn({ type: 'mouse_down', x, y, button });
-  }, [scaleCoordsFn, sendInputFn, reliableInput, focusKeyboardTarget, pointerHeldForGeometry]);
+  }, [scaleCoordsFn, sendInputFn, reliableInput, focusKeyboardTarget, pointerHeldForGeometry, inputBlocked]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
     const button = mouseButtonName(e.button, { extraButtons: reliableInput.extended().extraButtons });
     // A release for a press that started elsewhere (toolbar, another window)
     // or was already released on focus loss is not ours to send.
@@ -2326,7 +2383,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     lastPointerRef.current = { x, y };
     pressedButtonsRef.current.delete(button);
     sendInputFn({ type: 'mouse_up', x, y, button });
-  }, [scaleCoordsFn, sendInputFn, reliableInput]);
+  }, [scaleCoordsFn, sendInputFn, reliableInput, inputBlocked]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -2376,6 +2433,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
 
   const handlePasteAsKeystrokes = useCallback(async () => {
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) {
+      setPasteNotice(INPUT_WAITS_FOR_PICTURE);
+      return;
+    }
     // Reset before the awaits below: view-only switched on during them sets
     // it, and that must not be undone here.
     pasteCancelRef.current = false;
@@ -2387,6 +2448,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     // briefly for it rather than silently dropping to the lossy fallback.
     await inputCapabilitiesRef.current.settled(INPUT_CAPABILITIES_WAIT_MS);
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
 
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
     setPasteNotice(null);
@@ -2416,7 +2478,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       console.warn('Paste Text failed:', err);
       setPasteNotice('Paste failed — the text could not be sent to the remote machine.');
     }
-  }, [host, sendInputFn]);
+  }, [host, sendInputFn, inputBlocked]);
 
   // Clear the paste notice on a timer so it reads as a transient alert rather
   // than sticky chrome the operator has to dismiss.
@@ -2453,13 +2515,17 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       setPasteNotice('View only is on — nothing is sent to the remote.');
       return;
     }
+    if (inputBlocked()) {
+      setPasteNotice(INPUT_WAITS_FOR_PICTURE);
+      return;
+    }
     const target = activeClipboard();
     if (!target) return;
     const outcome = await target.sendLocalClipboard();
     if (tornDownRef.current) return;
     if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send'));
     else if (outcome.result === 'empty') setPasteNotice('Nothing sent — your clipboard is empty or holds something that can\'t be sent to the remote (such as a file).');
-  }, [activeClipboard]);
+  }, [activeClipboard, inputBlocked]);
 
   const clipboardChipInput: ClipboardChipInput =
     transport === 'vnc'
@@ -2487,7 +2553,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     }
   }, []);
 
+  // A key pressed while input is closed: only the fullscreen shortcut works.
+  const keepKeyLocal = useCallback((e: React.KeyboardEvent) => {
+    e.preventDefault();
+    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
+  }, []);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (inputBlocked()) return keepKeyLocal(e);
     const ne = e.nativeEvent;
     // IME / dead-key keystrokes are left to the browser (not prevented, not
     // forwarded): their text is sent once, as type_text, by the capture.
@@ -2659,11 +2732,12 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [sendInputFn, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, forgetModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput]);
+  }, [sendInputFn, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, forgetModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
     if (viewOnlyRef.current) return;
+    if (inputBlocked()) return;
 
     const ne = e.nativeEvent;
     // The release of a key the composition capture kept from the remote.
@@ -2695,7 +2769,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     pressedKeysRef.current.delete(key);
     heldCodeByKeyRef.current.delete(key);
     sendInputFn({ type: 'key_up', key, capsLock, ...extendedKeyFields(ne, keyCodes, { omitCode: remapped || !sendKeyCodes }) });
-  }, [sendInputFn, remapCmdCtrl, keyNameMode, reliableInput]);
+  }, [sendInputFn, remapCmdCtrl, keyNameMode, reliableInput, inputBlocked]);
 
   // ── Toolbar: config changes ────────────────────────────────────────
 
@@ -2753,6 +2827,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
 
     // Tear down current WebRTC session
     releaseAllKeys();
+    mediaGate.detach();
 
     if (webrtcMouseMoveRafRef.current !== null) {
       cancelAnimationFrame(webrtcMouseMoveRafRef.current);
@@ -2841,30 +2916,40 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     }
   }, [audioEnabled, rememberDevicePrefs]);
 
+  // For a toolbar action: says why nothing is sent.
+  const refuseBlockedInput = useCallback((): boolean => {
+    if (!inputBlocked()) return false;
+    setInputNotice(INPUT_WAITS_FOR_PICTURE);
+    return true;
+  }, [inputBlocked]);
+
   const handleSendKeys = useCallback((key: string, modifiers: string[]) => {
     if (viewOnlyRef.current) return;
+    if (refuseBlockedInput()) return;
     sendInputFn({ type: 'key_press', key, modifiers });
-  }, [sendInputFn]);
+  }, [sendInputFn, refuseBlockedInput]);
 
   const handleSendSAS = useCallback(() => {
     if (viewOnlyRef.current) return;
+    if (refuseBlockedInput()) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'send_sas' }));
     } else {
       console.warn('Ctrl+Alt+Del (SAS) requires WebRTC transport');
     }
-  }, []);
+  }, [refuseBlockedInput]);
 
   const handleLockWorkstation = useCallback(() => {
     if (viewOnlyRef.current) return;
+    if (refuseBlockedInput()) return;
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
       ch.send(JSON.stringify({ type: 'lock_workstation' }));
     } else {
       console.warn('Lock workstation requires WebRTC transport');
     }
-  }, []);
+  }, [refuseBlockedInput]);
 
   // View-only (#8241). Releases go out before the gate closes: once it is
   // closed only releases could pass anyway, but a held key must not depend on
@@ -3042,6 +3127,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   // after the releases, while the transports are still installed.
   const stopLocalSession = useCallback(() => {
     tornDownRef.current = true;
+    mediaGate.detach();
     pasteCancelRef.current = true;
     composition.reset();
     clipboardSyncRef.current?.close();
@@ -3064,7 +3150,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     setTransportState(null);
     setConnectedAt(null);
     setStatus('disconnected');
-  }, [composition, setTransportState]);
+  }, [composition, mediaGate, setTransportState]);
 
   // Ends the session, once per session whatever asks first: the operator's
   // Disconnect and, for a host with lifecycle hooks, an event from the host, a
@@ -3158,7 +3244,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     onEndedRef.current?.(reason);
   }, []);
 
+  endForRef.current = endFor;
+
   useEffect(() => host.lifecycle?.subscribe(endFor), [host, endFor]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (host.dropUntrustedInput && rootRef.current) return dropUntrustedEvents(rootRef.current);
+  }, [host]);
 
   // ── Render ─────────────────────────────────────────────────────────
 
@@ -3180,7 +3273,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   const errorCard = errorCardFor(errorKind);
 
   return (
-    <div className="flex flex-col h-screen bg-gray-900">
+    <div ref={rootRef} className="flex flex-col h-screen bg-gray-900">
       <ViewerToolbar
         clipboardChip={{
           input: clipboardChipInput,
@@ -3274,6 +3367,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
             <ImeCaptureInput
               ref={imeInputRef}
               capture={composition}
+              blocked={inputBlocked}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}

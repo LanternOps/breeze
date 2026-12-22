@@ -64,10 +64,38 @@ export interface RemoteDesktopHost {
    * sent once, then `sessionEnd.disarm` is called. Absent on the native viewer.
    */
   lifecycle?: { subscribe(cb: (event: LifecycleEvent) => void): () => void };
+  /**
+   * Watches the remote video. `attach` is called for each new WebRTC video
+   * track and returns its detach; neither may throw. With it, nothing the
+   * operator does reaches the remote until `markFirstFrame()` was called for
+   * the current track, so it is only for a host without the other transports.
+   * It also gives the component the whole teardown, as `lifecycle` does.
+   * Absent on the native viewer: input opens as soon as the peer connects.
+   */
+  media?: { attach(ctx: PeerMediaContext): () => void };
+  /**
+   * Ignore keyboard, pointer, wheel, composition and click events that a script
+   * made (`isTrusted` false), in the picture and in the toolbar.
+   */
+  dropUntrustedInput?: boolean;
+}
+
+/** What went wrong with the video: never decoded, never shown, or stopped. */
+export type MediaFailure = 'decode' | 'present' | 'stall';
+
+/** One video track. Every call is ignored once the track was replaced. */
+export interface PeerMediaContext {
+  pc: RTCPeerConnection;
+  video: HTMLVideoElement;
+  requestKeyframe(): void;
+  /** The first frame of this track is on screen: opens input. */
+  markFirstFrame(): void;
+  /** The video cannot be used: ends the session, with no reconnect. */
+  failTerminal(kind: MediaFailure): void;
 }
 
 /** The same device was opened elsewhere, or the operator signed out. */
 export type LifecycleEvent = { kind: 'replaced' } | { kind: 'signed-out' };
 
 /** Why the component ended the session without the operator asking. */
-export type EndedReason = LifecycleEvent;
+export type EndedReason = LifecycleEvent | { kind: 'media'; detail: MediaFailure };
