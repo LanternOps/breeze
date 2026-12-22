@@ -35,7 +35,8 @@ type ChartWidgetProps = {
   titleHref?: string;
   subtitle?: string;
   type: ChartType;
-  data: Array<Record<string, number | string>>;
+  /** `null` = no value at this point: the line has a gap there, never a 0. */
+  data: Array<Record<string, number | string | null>>;
   xKey?: string;
   series?: ChartSeries[];
   nameKey?: string;
@@ -67,6 +68,15 @@ export const formatAxisLabel = (value: unknown): string => {
   const parsed = parseDateOnly(raw);
   if (Number.isNaN(parsed.getTime())) return raw;
   return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+/**
+ * The indexes whose value has none beside it. A line draws nothing between a
+ * lone point and its gaps, so these are drawn as a dot.
+ */
+export const lonePoints = (data: ChartWidgetProps['data'], key: string): ReadonlySet<number> => {
+  const has = (index: number) => typeof data[index]?.[key] === 'number';
+  return new Set(data.map((_, index) => index).filter(index => has(index) && !has(index - 1) && !has(index + 1)));
 };
 
 export default function ChartWidget({
@@ -121,17 +131,25 @@ export default function ChartWidget({
                 <XAxis dataKey={xKey} tick={axisTick} tickFormatter={formatAxisLabel} tickLine={false} axisLine={false} />
                 <YAxis tick={axisTick} tickLine={false} axisLine={false} width={32} />
                 <Tooltip wrapperClassName="chart-tooltip" labelFormatter={formatAxisLabel} />
-                {derivedSeries.map((item, index) => (
+                {derivedSeries.map((item, index) => {
+                  const color = item.color || defaultColors[index % defaultColors.length];
+                  const lone = lonePoints(data, item.key);
+                  return (
                   <Line
                     key={item.key}
                     type="monotone"
                     dataKey={item.key}
                     name={item.label}
-                    stroke={item.color || defaultColors[index % defaultColors.length]}
+                    stroke={color}
                     strokeWidth={2}
-                    dot={false}
+                    connectNulls={false}
+                    dot={lone.size === 0 ? false : ({ cx, cy, index: at }: { cx?: number; cy?: number; index?: number }) =>
+                      at !== undefined && lone.has(at) && cx !== undefined && cy !== undefined
+                        ? <circle key={at} cx={cx} cy={cy} r={2.5} fill={color} />
+                        : <g key={at} />}
                   />
-                ))}
+                  );
+                })}
               </LineChart>
             ) : type === 'bar' ? (
               <BarChart data={data}>

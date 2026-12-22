@@ -54,7 +54,8 @@ const devices: DeviceStats = {
   logShippingFailingCount: 0,
 };
 const summary: AlertsSummary = {
-  bySeverity: { critical: 2, high: 13, medium: 4, low: 0, info: 0 },
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 2, high: 13, medium: 4, low: 0, info: 0 },
   byStatus: { active: 19, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 19,
 };
@@ -83,38 +84,40 @@ beforeEach(() => {
   viewerRef.current = fullViewer;
 });
 
-describe('alert counts link to the active severity sets', () => {
+describe('alert counts link to the open alerts of a severity', () => {
   const renderFeed = () =>
     render(
-      <AlertsFeed alerts={loaded([])} summary={loaded(summary)} devices={loaded(devices)} showOrg={false} onRetry={() => {}} />,
+      <AlertsFeed alerts={loaded({ rows: [], total: 0 })} summary={loaded(summary)} devices={loaded(devices)} showOrg={false} onRetry={() => {}} />,
     );
 
-  it('critical (critical+high) and warning (medium) header counts', () => {
+  it('each header count opens the open alerts of its own severity', () => {
     renderFeed();
     const crit = hrefOf('dashboard-alerts-critical-count-link')!;
-    expect(crit).toBe('/alerts#status=active&severity=critical,high');
+    expect(crit).toBe('/alerts#status=active,acknowledged&severity=critical');
     expect(parseAlertsHash(crit.slice(crit.indexOf('#') + 1))).toMatchObject({
-      status: ['active'],
-      severity: ['critical', 'high'],
+      status: ['active', 'acknowledged'],
+      severity: ['critical'],
     });
-    expect(hrefOf('dashboard-alerts-warning-count-link')).toBe('/alerts#status=active&severity=medium');
+    expect(hrefOf('dashboard-alerts-high-count-link')).toBe('/alerts#status=active,acknowledged&severity=high');
+    expect(hrefOf('dashboard-alerts-medium-count-link')).toBe('/alerts#status=active,acknowledged&severity=medium');
   });
 
   it('plain text without alerts:read (R4)', () => {
     viewerRef.current = noPermViewer;
     renderFeed();
     expect(screen.queryByTestId('dashboard-alerts-critical-count-link')).toBeNull();
-    expect(screen.queryByTestId('dashboard-alerts-warning-count-link')).toBeNull();
+    expect(screen.queryByTestId('dashboard-alerts-medium-count-link')).toBeNull();
   });
 });
 
-describe('KPI Critical / Warnings tiles', () => {
+describe('KPI alert tiles', () => {
   it('link to the same hashes', () => {
     render(
       <KpiStrip devices={loaded(devices)} alerts={loaded(summary)} tickets={loaded({ open: 0, unassigned: 0, mine: 0, breached: 0, atRisk: 0 })} patch={loaded(null as never)} onRetry={() => {}} />,
     );
-    expect(hrefOf('dashboard-critical-card')).toBe('/alerts#status=active&severity=critical,high');
-    expect(hrefOf('dashboard-warnings-card')).toBe('/alerts#status=active&severity=medium');
+    for (const severity of ['critical', 'high', 'medium']) {
+      expect(hrefOf(`dashboard-${severity}-card`)).toBe(`/alerts#status=active,acknowledged&severity=${severity}`);
+    }
   });
 });
 
