@@ -247,6 +247,9 @@ const generateReportFields = {
   type: reportTypeSchema.refine(notInternalReportType, INTERNAL_REPORT_TYPE_MESSAGE),
   config: unparsedConfigSchema,
   format: z.enum(['csv', 'pdf', 'excel']).default('csv'),
+  /** Answer only the first rows plus `rowCount`. The report is still made in
+   *  full, by the same path and with the same checks (`previewOf`). */
+  previewRows: z.number().int().min(1).max(50).optional(),
 };
 
 /**

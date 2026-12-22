@@ -38,6 +38,16 @@ export const generateRoutes = new Hono();
 
 generateRoutes.use('*', authMiddleware);
 
+/** The first `limit` rows of a finished report, with the size of the whole. */
+function previewOf(report: ReportResult, limit: number): ReportResult {
+  if (!report.rows) return report;
+  return {
+    ...report,
+    rows: report.rows.slice(0, limit),
+    rowCount: report.rowCount ?? report.rows.length,
+  };
+}
+
 // POST /reports/generate - Generate ad-hoc report
 generateRoutes.post(
   '/generate',
@@ -197,16 +207,19 @@ generateRoutes.post(
       orgId: auditOrgId,
       action: 'report.generate.adhoc',
       resourceType: 'report',
-      details: scope.kind === 'partner'
-        ? { type: data.type, format: data.format, ownerScope: 'partner', partnerId: scope.partnerId }
-        : { type: data.type, format: data.format }
+      details: {
+        type: data.type,
+        format: data.format,
+        ...(scope.kind === 'partner' ? { ownerScope: 'partner', partnerId: scope.partnerId } : {}),
+        ...(data.previewRows === undefined ? {} : { preview: true }),
+      }
     });
 
     return c.json({
       type: data.type,
       format: data.format,
       generatedAt: new Date().toISOString(),
-      data: reportData
+      data: data.previewRows === undefined ? reportData : previewOf(reportData, data.previewRows)
     });
   }
 );
