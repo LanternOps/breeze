@@ -24,12 +24,12 @@ function completeOnly(group: FilterConditionGroup, lookup: FieldLookup): FilterC
   return conditions.length > 0 ? { ...group, conditions } : null;
 }
 
-/** The group's conditions that are not whole, as text to compare by. */
-function halfBuilt(group: FilterConditionGroup, lookup: FieldLookup): string[] {
-  return group.conditions.flatMap((entry) => {
-    if (isGroup(entry)) return halfBuilt(entry, lookup);
-    return conditionIsReady(entry, lookup.get(entry.field)) ? [] : [JSON.stringify(entry)];
-  });
+/** How many of the group's conditions are not whole. */
+function halfBuilt(group: FilterConditionGroup, lookup: FieldLookup): number {
+  return group.conditions.reduce(
+    (n, entry) => n + (isGroup(entry) ? halfBuilt(entry, lookup) : conditionIsReady(entry, lookup.get(entry.field)) ? 0 : 1),
+    0,
+  );
 }
 
 export interface AdvancedFilterProps {
@@ -88,11 +88,14 @@ export function AdvancedFilter({ filter, unreadableFilter, lookup, supports, nor
           const complete = completeOnly(shown, lookup);
           const text = JSON.stringify(complete);
           if (text === sent.current) return;
-          // A filter that came with a condition without a value (from a link) is held whole. Adding a row
-          // does not let it go; giving that condition its value, removing it or any other edit does.
-          if (start && text === JSON.stringify(completeOnly(start, lookup))) {
-            const now = halfBuilt(shown, lookup);
-            if (halfBuilt(start, lookup).every((condition) => now.includes(condition))) return;
+          if (start) {
+            // A filter that came with a condition without a value (from a link) is held whole, and the rows
+            // wait with it until that condition gets its value or goes: without it the list would show more.
+            const waiting = halfBuilt(start, lookup);
+            if (waiting > 0 && halfBuilt(shown, lookup) >= waiting) return;
+            // A new row alone changes nothing, also when the rows now show two choices on a field as one.
+            const same = normalize(start);
+            if (waiting === 0 && text === JSON.stringify(same && completeOnly(same, lookup))) return;
           }
           sent.current = text;
           onChange(complete);

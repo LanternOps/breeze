@@ -23,6 +23,14 @@ describe('readDamagedFilter', () => {
     });
   });
 
+  it('takes no entry that is half a condition and half a group', () => {
+    const filter = { operator: 'AND', conditions: [B, { ...A, conditions: null }, { ...A, conditions: 'x' }] };
+    expect(readDamagedFilter(raw(filter))).toEqual({
+      rest: { operator: 'AND', conditions: [B] },
+      parts: [{ kind: 'condition', field: 'a', operator: 'equals' }, { kind: 'condition', field: 'a', operator: 'equals' }],
+    });
+  });
+
   it('keeps no condition of a filter whose own joining word is unknown', () => {
     expect(readDamagedFilter(raw({ operator: 'XOR', conditions: [A] }))).toEqual({ rest: null, parts: [{ kind: 'group' }] });
   });

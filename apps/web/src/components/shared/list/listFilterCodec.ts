@@ -105,7 +105,8 @@ export function readDamagedFilter(raw: string): DamagedFilter {
   const read = (entry: unknown): FilterCondition | FilterConditionGroup | null => {
     const e = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
     if (!Array.isArray(e.conditions)) {
-      if (isLinkable(entry as FilterCondition)) return entry as FilterCondition;
+      // Half a condition and half a group (`conditions: null`) is neither.
+      if (!('conditions' in e) && isLinkable(entry as FilterCondition)) return entry as FilterCondition;
       parts.push({
         kind: 'condition',
         ...(typeof e.field === 'string' && e.field !== '' ? { field: e.field } : {}),

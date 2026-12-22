@@ -135,6 +135,45 @@ describe('completeConditionsOnly', () => {
   });
 });
 
+describe('FilterBar: Advanced on a filter that came with a condition without a value', () => {
+  const BLANK = { field: 'subject', operator: 'contains', value: '' } as const;
+  const supports = completeConditionsOnly('No value');
+  const panel = () => within(get('advanced-panel'));
+  const open = async (filter: FilterConditionGroup) => {
+    const seen = show({ supports }, { filter });
+    await userEvent.click(get('advanced'));
+    return seen;
+  };
+
+  it('changing its operator, typing a space or adding a row sends nothing: it still has no value', async () => {
+    const seen = await open(and(OPEN, BLANK));
+    await userEvent.selectOptions(panel().getByDisplayValue('contains'), 'startsWith');
+    await userEvent.type(panel().getByRole('textbox'), ' ');
+    await userEvent.click(panel().getByRole('button', { name: 'Condition' }));
+    expect(seen.sets).toEqual([]);
+  });
+
+  it('a change of another row waits until it has a value', async () => {
+    const seen = await open(and(PRINTER, { ...BLANK, field: 'requester' }));
+    await userEvent.type(panel().getByDisplayValue('printer'), 's');
+    expect(seen.sets).toEqual([]);
+    await userEvent.type(panel().getAllByRole('textbox')[1]!, 'a');
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers' }, { ...BLANK, field: 'requester', value: 'a' }));
+  });
+
+  it('removing it sends the rest', async () => {
+    const seen = await open(and(OPEN, BLANK));
+    await userEvent.click(panel().getAllByTitle('Remove condition')[1]!);
+    expect(seen.filter).toEqual(and(OPEN));
+  });
+
+  it('adding a row does not rewrite two choices on one field', async () => {
+    const seen = await open(and(OPEN, { field: 'stage', operator: 'equals', value: 'closed' }));
+    await userEvent.click(panel().getByRole('button', { name: 'Condition' }));
+    expect(seen.sets).toEqual([]);
+  });
+});
+
 describe('FilterBar: a stored rule that cannot be read', () => {
   const damaged = {
     operator: 'AND',
