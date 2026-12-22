@@ -136,6 +136,42 @@ func TestRestoreLinks_RefusedJunctionIsNoContent(t *testing.T) {
 	wantLinkNote(t, res, 1, "C:/data/cur")
 }
 
+// Names equal only by case are put to the target volume, with the spelling
+// and the kind of the content. Its answer decides.
+func TestRestoreLinks_FoldedNamesAskTheTarget(t *testing.T) {
+	orig := restoreNameFold
+	restoreNameFold = strings.ToUpper
+	t.Cleanup(func() { restoreNameFold = orig })
+	files, links := &entrySpool{}, &entrySpool{}
+	files.add(&SnapshotFile{SourcePath: "/data/cur/a.txt"})
+	files.add(&SnapshotFile{SourcePath: "/data/link"})
+	links.add(&SnapshotFile{SourcePath: "/data/Cur", Kind: KindSymlink})
+	links.add(&SnapshotFile{SourcePath: "/data/LINK", Kind: KindSymlink})
+	found, err := findLinksWithContent(context.Background(), t.TempDir(), files, links, &entrySpool{}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer found.close()
+	for _, answer := range []bool{true, false} {
+		var asked []string
+		found.same = func(link, content string, folder bool) bool {
+			asked = append(asked, fmt.Sprintf("%s=%s folder:%v", filepath.ToSlash(link), filepath.ToSlash(content), folder))
+			return answer
+		}
+		for _, link := range []string{"/data/Cur", "/data/LINK"} {
+			if left, err := found.leftOut(link); left != answer || err != nil {
+				t.Fatalf("%s left out = %v %v, want %v", link, left, err, answer)
+			}
+		}
+		if got := strings.Join(asked, ", "); got != "data/Cur=data/cur folder:true, data/LINK=data/link folder:false" {
+			t.Fatalf("asked %s", got)
+		}
+	}
+	if found.certain != 0 || found.count != 2 {
+		t.Fatalf("certain = %d, count = %d", found.certain, found.count)
+	}
+}
+
 // A restore without links builds no index, whatever its size.
 func TestRestoreLinks_NoIndexWithoutLinks(t *testing.T) {
 	scratch := t.TempDir()

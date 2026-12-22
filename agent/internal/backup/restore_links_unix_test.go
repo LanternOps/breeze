@@ -351,9 +351,10 @@ func TestRestoreLinks_OtherVolumeIsNotItsContent(t *testing.T) {
 // Names that differ only by case are one item where the target volume says
 // so, and two where it does not.
 func TestRestoreLinks_CaseFollowsTheTargetVolume(t *testing.T) {
-	orig := restoreNameFold
-	restoreNameFold = foldObjectKey
-	t.Cleanup(func() { restoreNameFold = orig })
+	if restoreNameFold == nil { // Linux: still test what the volume answers
+		restoreNameFold = foldObjectKey
+		t.Cleanup(func() { restoreNameFold = nil })
+	}
 
 	probe := t.TempDir()
 	createTempFile(t, probe, "case", "")
@@ -388,7 +389,34 @@ func TestRestoreLinks_CaseFollowsTheTargetVolume(t *testing.T) {
 	}
 }
 
-// Many links share one note, which survives the cap on result details.
+// A file that failed is not there to compare, so a link spelled in another
+// case is restored. The retry then replaces it with the file.
+func TestRestoreLinks_FailedContentInOtherCaseThenRetry(t *testing.T) {
+	base := writeLinkSnapshot(t, []linkEntry{
+		{path: "/data/Link.txt", link: "real.txt"},
+		{path: "/data/link.txt", content: "one"},
+		{path: "/data/z.txt", content: "z"},
+	}, nil)
+	gate := newGatedProvider(base)
+	gate.fail = func(key string) error {
+		if strings.HasSuffix(key, "/1.gz") {
+			return errors.New("synthetic download failure")
+		}
+		return nil
+	}
+	target, work := t.TempDir(), t.TempDir()
+	res := restoreLinkSnapshot(t, gate, RestoreConfig{TargetPath: target, WorkRoot: work})
+	if res.Status != "partial" || !slices.Equal(res.FailedFiles, []string{"/data/link.txt"}) {
+		t.Fatalf("first run = %+v", res)
+	}
+	res = restoreLinkSnapshot(t, base, RestoreConfig{TargetPath: target, WorkRoot: work})
+	if res.Status != "completed" || res.FilesFailed != 0 {
+		t.Fatalf("retry = %+v", res)
+	}
+	wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
+}
+
+// Many links share one note.
 func TestRestoreLinks_OneNoteForManyLinks(t *testing.T) {
 	var entries []linkEntry
 	for i := range 40 {
