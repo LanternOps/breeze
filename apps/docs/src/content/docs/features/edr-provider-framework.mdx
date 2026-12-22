@@ -10,12 +10,13 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 The EDR provider framework is a common way for Breeze to connect to Endpoint Detection and Response products. A provider supplies the vendor-specific parts (credentials, tenant and endpoint discovery, detections); Breeze supplies the shared parts: tenant-to-organization mapping, endpoint-to-device linking, the incidents feed, the device page section, alerts, and the customer portal summary.
 
-Currently two providers are available:
+Currently three providers are available:
 
 | Provider | Key |
 |----------|-----|
 | Bitdefender GravityZone | `bitdefender` |
 | Emsisoft (cloud Management Console) | `emsisoft` |
+| Sophos Central | `sophos` |
 
 Huntress and SentinelOne keep their own dedicated integrations; see [EDR Integrations](/features/edr-integrations/).
 
@@ -47,6 +48,7 @@ Providers expose their own customer or company structure, called tenants. Each t
 
 - Breeze may show a **suggested match** when a tenant name matches an organization name. Suggestions are never applied automatically; you confirm each one.
 - You can leave a tenant deliberately unmapped.
+- A vendor tenant is mapped through **one connection at a time**. If two of your connections can both see the same vendor tenant (a Sophos Central partner credential and a credential created inside that customer, for example), only one of them can map it. Mapping it through the second is refused with the name of the connection that already maps it (the API answers `409` with the code `tenant_mapped_elsewhere`). Unmap it there first, then map it here.
 - Unmapping a tenant detaches its data from the organization again.
 - A tenant that disappears from the vendor is flagged **missing since** with the date it was last seen, rather than being silently removed.
 
@@ -84,6 +86,33 @@ The Emsisoft connection reads from the cloud Emsisoft Management Console (EMC). 
 **Matching to devices.** Emsisoft gives Breeze a device name only (no MAC address or serial number), so Breeze links an endpoint only when the name is unique on both sides: exactly one device in the organization has that name, and exactly one Emsisoft record carries it. Duplicates stay **ambiguous** and are listed for manual linking. Linking one of two same-name devices by hand does not link the other one automatically.
 
 **Not included.** Isolation is not available for Emsisoft. Detections are polled every 15 minutes and inventory every 60; both intervals lengthen automatically for partners with many workspaces so the connection stays inside the vendor's request limits.
+
+## Sophos Central
+
+The Sophos connection reads endpoints and security alerts from Sophos Central, and can isolate a device, release it and start a scan. There is no installer support yet.
+
+**Credential setup.** Create an API credential in Sophos Central and copy its client ID and client secret into the connection. There is no Access URL: Breeze asks Sophos which region each customer is in. Three kinds of credential work:
+
+| Created in | What it reaches |
+|------------|-----------------|
+| Sophos Central Partner (**Settings → API credentials**) | Every customer tenant the partner manages |
+| A Sophos Central organization (Enterprise) | Every tenant of that organization |
+| One customer's Sophos Central | That tenant only |
+
+Distributor credentials are not supported, and **Test connection** says so. A credential with a **read-only** role is enough for syncing. Isolate, release and scan need a role that may change endpoints (the `endpoint-state:update` permission); with a read-only credential those requests fail as forbidden and syncing carries on.
+
+**What syncs.**
+
+- Each Sophos customer is a tenant. Map it to an organization like any other tenant. Sophos has no external-code field, so names are the only suggestion signal.
+- Endpoints arrive with their health, isolation state, operating system and addresses. All of it comes from the endpoint list, so every inventory sync refreshes every endpoint.
+- Alerts about threats arrive as detections: malware, potentially unwanted applications, runtime detections, critical attack warnings, managed threat response, download and application reputation, and blocked items. Operational alerts (updating, policy, connectivity, licence and similar) are left out. An alert category Breeze does not know is kept rather than dropped, and logged.
+- If one customer's data cannot be read, or an answer contains an item that belongs to another customer, that customer's sync fails and stores nothing. The other customers carry on.
+
+**How a detection closes.** Sophos alerts have no status, so an alert stays **Open** in Breeze while Sophos lists it. When you acknowledge an alert in Sophos Central it leaves the list; the next inventory syncs notice, look the alert up by its ID, and mark the detection **Resolved** (vendor status `no_longer_listed`) only when Sophos says it no longer exists. The Breeze alert is resolved with the next detection sync. Each inventory sync checks up to 50 open detections per customer and closes up to 5, so a large clean-up in Sophos Central takes several syncs to show.
+
+**Response actions.** **Isolate device** and **Release isolation** stay at **Accepted, waiting for the device to confirm** until Sophos reports the endpoint itself as isolated or released. **Run scan** is different: Sophos offers no way to follow a scan, so **Succeeded** means only that Sophos accepted the request. See the result in Sophos Central.
+
+**Request limits.** Detections are polled every 15 minutes and inventory every 60. Both intervals lengthen automatically for connections with many tenants; the connection card shows the interval in effect. Sophos also limits requests per calling address, so all Sophos connections on one Breeze server share one budget of 100 requests a minute, a fifth of it kept for response actions. A very large connection can therefore delay the others; a sync that finds no room is retried on a later run.
 
 ## Where the data appears
 
