@@ -351,6 +351,10 @@ function skipReason(r: Exclude<CreateConversionResult, { ok: true }>): string {
  * "Convert all convertible" for one owner (plan Decision 2): creates shadow
  * conversions only, never switches. Each Job is its own savepoint, so one
  * refusal never undoes another Job's conversion. Retired Jobs are not listed.
+ *
+ * Every listed Job is locked before the first draft is written (#12444): a
+ * flow or Job write holds the partner-export locks until commit, and a Job edit
+ * takes its row first, so locking a Job after the first draft could deadlock.
  */
 export async function createConversionsForOwner(
   auth: AuthContext,
@@ -378,7 +382,8 @@ export async function createConversionsForOwner(
     .from(automations)
     .where(and(ownerCondition, isNull(automations.retiredAt)))
     .orderBy(automations.createdAt, automations.id)
-    .limit(BULK_CONVERSION_LIMIT + 1);
+    .limit(BULK_CONVERSION_LIMIT + 1)
+    .for('no key update');
 
   let created = 0;
   const skipped: Record<string, number> = {};

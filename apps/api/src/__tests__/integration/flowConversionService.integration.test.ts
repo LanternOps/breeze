@@ -25,12 +25,14 @@ import { automationSourceDigest } from '../../services/flows/conversion/convertA
 import { resetShadowIfChanged } from '../../services/flows/conversion/ledger';
 import {
   createConversion,
+  createConversionsForOwner,
   getConversion,
   listConversions,
   previewConversion,
 } from '../../services/flows/conversion/service';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
+import { waitForLockWaiter } from './helpers/lockWaiters';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -113,6 +115,32 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
     expect(await ledgerFor(row.id)).toEqual([]);
     const orgFlows = await withSystemDbAccessContext(() => db.select({ id: flows.id }).from(flows).where(eq(flows.orgId, t.orgId)));
     expect(orgFlows).toEqual([]);
+  });
+
+  // #12444: a created draft holds the partner-export locks until the request
+  // commits, and so does a Job edit. The bulk run therefore locks every Job it
+  // will read before it writes its first draft.
+  runDb('a bulk conversion and a concurrent Job edit never deadlock', async () => {
+    const t = await tenant();
+    const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];
+    const first = await job({ orgId: t.orgId, actions, createdAt: new Date('2026-07-01T00:00:00.000Z') });
+    const second = await job({ orgId: t.orgId, actions, createdAt: new Date('2026-07-02T00:00:00.000Z') });
+    let rowHeld!: () => void;
+    const held = new Promise<void>((resolve) => { rowHeld = resolve; });
+    const edit = t.asOrg(async () => {
+      await db.select({ id: automations.id }).from(automations).where(eq(automations.id, second.id)).for('no key update');
+      rowHeld();
+      await waitForLockWaiter('the bulk conversion');
+      await db.update(automations).set({ name: 'Edited meanwhile' }).where(eq(automations.id, second.id));
+    });
+    await held;
+    const bulk = t.asOrg(() => createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' }));
+    const [edited, converted] = await Promise.allSettled([edit, bulk]);
+    expect(edited, JSON.stringify(edited)).toMatchObject({ status: 'fulfilled' });
+    // The edit committed first, so the bulk run converted the Job as it now is.
+    expect(converted, JSON.stringify(converted)).toMatchObject({ status: 'fulfilled', value: { ok: true, created: 2, skipped: {} } });
+    expect(await ledgerFor(first.id)).toHaveLength(1);
+    expect((await flowById((await ledgerFor(second.id))[0]!.flowId))!.name).toContain('Edited meanwhile');
   });
 
   runDb("draft is on the automation's axis", async () => {
