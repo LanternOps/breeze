@@ -460,6 +460,24 @@ describe('AI routes', () => {
       expect(updateBudget).not.toHaveBeenCalled();
     });
 
+    it('accepts null for every field, to put it back to its default', async () => {
+      vi.mocked(updateBudget).mockResolvedValueOnce(undefined);
+      const cleared = {
+        enabled: null, monthlyBudgetCents: null, dailyBudgetCents: null, maxTurnsPerSession: null,
+        messagesPerMinutePerUser: null, messagesPerHourPerOrg: null, approvalMode: null,
+        alertThresholdPercents: null, toolRateLimitMultiplier: null,
+      };
+
+      const res = await app.request('/ai/budget', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(cleared),
+      });
+
+      expect(res.status).toBe(200);
+      expect(updateBudget).toHaveBeenCalledWith(ORG_ID, cleared);
+    });
+
     it('stores a valid toolRateLimitMultiplier and checks the partner lock for it', async () => {
       vi.mocked(updateBudget).mockResolvedValueOnce(undefined);
 

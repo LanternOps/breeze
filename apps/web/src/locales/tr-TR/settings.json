@@ -1009,7 +1009,8 @@
       "AR": "Arjantin",
       "CL": "Şili",
       "CO": "Kolombiya"
-    }
+    },
+    "nameRequired": "Şirket adını girin."
   },
   "partnerBranding": {
     "trayIcon": "Bildirim alanındaki Assist simgesi",
@@ -2183,14 +2184,13 @@
       "encryption": "Şifreleme",
       "tls": "TLS",
       "ssl": "SSL",
-      "managedSmtp": "Daha hızlı teslimat için Breeze yönetilen SMTP'yi kullanma."
+      "managedSmtp": "Daha hızlı teslimat için Breeze yönetilen SMTP'yi kullanma.",
+      "passwordNotStored": "Buraya parola kaydedilemez."
     },
     "slack": {
       "title": "Slack entegrasyonu",
       "webhookUrl": "Web kancası URL'si",
-      "defaultChannel": "Varsayılan kanal",
-      "test": "Testi",
-      "testSent": "Test {{channel}} adresine gönderildi."
+      "defaultChannel": "Varsayılan kanal"
     },
     "webhooks": {
       "title": "Web kancası bildirimleri",
@@ -2214,7 +2214,8 @@
         "updates": "Temsilci güncellemeleri",
         "billing": "Faturalandırma bildirimleri"
       }
-    }
+    },
+    "notSet": "Ayarlanmadı"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2480,9 @@
       "reactivated": "Kullanıcı yeniden etkinleştirildi",
       "disabled": "Kullanıcı devre dışı bırakıldı",
       "removed": "Kullanıcı kaldırıldı",
-      "browserAccessGranted": "Tarayıcı erişimi verildi"
+      "browserAccessGranted": "Tarayıcı erişimi verildi",
+      "resendEmailFailed": "Davet e-postası gönderilemedi.",
+      "pendingInvitedPartly": "Gönderilen davetler: {{sent}}. Gönderilemeyen e-postalar: {{failed}}. Atlananlar: {{skipped}}."
     },
     "errors": {
       "load": "Portal kullanıcıları yüklenemedi.",
@@ -2499,12 +2502,8 @@
     "sites": {
       "title": "Siteler",
       "empty": "(Bu kuruluşta site yok)",
-      "activeCount": "{{count}} aktif"
-    },
-    "policy": {
-      "title": "Etkili Politika",
-      "edit": "Politikayı düzenle",
-      "empty": "(Uzaktan erişim politikası atanmadı)"
+      "activeCount": "{{count}} aktif",
+      "search": "Sitelerde ara"
     },
     "allowlist": {
       "title": "Hedef İzin Verilenler Listesi",
@@ -2537,26 +2536,24 @@
         "vnc": "VNC",
         "proxy": "VEKİL"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Hedef",
-        "viaAgent": "Temsilci aracılığıyla",
-        "duration": "Süre",
-        "bytes": "Bayt"
-      }
+        "duration": "Süre"
+      },
+      "unnamedDevice": "Adsız cihaz"
     },
     "errors": {
       "loadAllowlist": "İzin verilenler listesi yüklenemedi",
       "loadActiveTunnels": "Etkin tüneller yüklenemedi",
-      "loadTunnels": "Tüneller yüklenemedi",
       "addRule": "Kural eklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "closeTunnel": "Tünel kapatılamadı"
+      "closeTunnel": "Tünel kapatılamadı",
+      "loadSites": "Siteler yüklenemedi"
+    },
+    "policy": {
+      "note": "Bir cihazın hangi uzaktan erişim türlerine izin verdiğini yapılandırma politikaları belirler.",
+      "link": "Bu sitenin politikaları"
     }
   },
   "accessReviewForm": {
@@ -9448,5 +9445,9 @@
       "saveError": "Bildirim kaydedilemedi",
       "loadFailed": "Bildirim yüklenemedi"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "link": "Uyarı teslimatını aç"
   }
 }

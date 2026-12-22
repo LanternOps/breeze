@@ -129,3 +129,60 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     expect(payload).not.toHaveProperty('webhooks');
   });
 });
+
+describe('OrgNotificationSettings: says only what is true', () => {
+  it('has no Slack test button, because nothing is sent', () => {
+    render(<OrgNotificationSettings notifications={savedNotifications} />);
+    expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+    expect(screen.queryByText(/Test sent/)).toBeNull();
+  });
+
+  it('says that these settings are not used yet and links to alert delivery', () => {
+    render(<OrgNotificationSettings />);
+    const note = screen.getByTestId('org-notifications-unused');
+    expect(note).toHaveTextContent('not used yet');
+    expect(note.querySelector('a')).toHaveAttribute('href', '/alerts/delivery');
+  });
+
+  it('shows empty fields for an organization that never set anything, and a save writes only what was typed', () => {
+    const onSave = vi.fn();
+    const { container } = render(<OrgNotificationSettings notifications={undefined} onSave={onSave} />);
+    const [from, replyTo] = Array.from(container.querySelectorAll('input[type="email"]')) as HTMLInputElement[];
+    expect(from!.value).toBe('');
+    expect(replyTo!.value).toBe('');
+    expect(screen.queryByDisplayValue('#ops-alerts')).toBeNull();
+    expect(screen.getByTestId('org-notifications-preference-critical-email')).not.toBeChecked();
+
+    save();
+    expect(onSave).toHaveBeenLastCalledWith({});
+
+    fireEvent.change(from!, { target: { value: 'help@example.com' } });
+    save();
+    expect(onSave).toHaveBeenLastCalledWith({ fromAddress: 'help@example.com' });
+  });
+
+  it("shows the partner's value in a field managed by the partner, and leaves the stored value as it is", () => {
+    const onSave = vi.fn();
+    const { container } = render(
+      <OrgNotificationSettings
+        notifications={{ fromAddress: 'own@example.com', slackChannel: '#own' }}
+        effective={{ fromAddress: 'partner@example.com', slackChannel: '#partner' }}
+        locked={['notifications.fromAddress', 'notifications.slackChannel']}
+        onSave={onSave}
+      />,
+    );
+    const from = container.querySelector('input[type="email"]') as HTMLInputElement;
+    expect(from).toBeDisabled();
+    expect(from.value).toBe('partner@example.com');
+    expect(screen.getByDisplayValue('#partner')).toBeDisabled();
+
+    save();
+    expect(onSave).toHaveBeenLastCalledWith({ fromAddress: 'own@example.com', slackChannel: '#own' });
+  });
+
+  it('cannot take a mail server password, which has nowhere to be saved', () => {
+    const { container } = render(<OrgNotificationSettings notifications={{ useCustomSmtp: true }} />);
+    expect(container.querySelector('input[type="password"]#org-notifications-smtp-password')).toBeDisabled();
+    expect(screen.getByText('A password cannot be saved here.')).toBeInTheDocument();
+  });
+});

@@ -1009,7 +1009,8 @@
       "AR": "Argentina",
       "CL": "Chile",
       "CO": "Colombia"
-    }
+    },
+    "nameRequired": "Enter a company name."
   },
   "partnerBranding": {
     "trayIcon": "Assist tray icon",
@@ -2183,14 +2184,13 @@
       "encryption": "Encryption",
       "tls": "TLS",
       "ssl": "SSL",
-      "managedSmtp": "Using Breeze managed SMTP for faster deliverability."
+      "managedSmtp": "Using Breeze managed SMTP for faster deliverability.",
+      "passwordNotStored": "A password cannot be saved here."
     },
     "slack": {
       "title": "Slack integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Default channel",
-      "test": "Test",
-      "testSent": "Test sent to {{channel}}."
+      "defaultChannel": "Default channel"
     },
     "webhooks": {
       "title": "Webhook notifications",
@@ -2214,7 +2214,8 @@
         "updates": "Agent updates",
         "billing": "Billing notices"
       }
-    }
+    },
+    "notSet": "Not set"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2480,9 @@
       "reactivated": "User reactivated",
       "disabled": "User disabled",
       "removed": "User removed",
-      "browserAccessGranted": "Browser access granted"
+      "browserAccessGranted": "Browser access granted",
+      "resendEmailFailed": "The invitation email could not be sent.",
+      "pendingInvitedPartly": "Invitations sent: {{sent}}. Email not sent: {{failed}}. Skipped: {{skipped}}."
     },
     "errors": {
       "load": "Portal users failed to load.",
@@ -2499,12 +2502,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(No sites in this organization)",
-      "activeCount": "{{count}} active"
-    },
-    "policy": {
-      "title": "Effective Policy",
-      "edit": "Edit policy",
-      "empty": "(No remote access policy assigned)"
+      "activeCount": "{{count}} active",
+      "search": "Search sites"
     },
     "allowlist": {
       "title": "Destination Allowlist",
@@ -2537,26 +2536,24 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Target",
-        "viaAgent": "Via Agent",
-        "duration": "Duration",
-        "bytes": "Bytes"
-      }
+        "duration": "Duration"
+      },
+      "unnamedDevice": "Device without a name"
     },
     "errors": {
       "loadAllowlist": "Failed to load allowlist",
       "loadActiveTunnels": "Failed to load active tunnels",
-      "loadTunnels": "Failed to load tunnels",
       "addRule": "Failed to add rule",
       "updateRule": "Failed to update rule",
       "deleteRule": "Failed to delete rule",
-      "closeTunnel": "Failed to close tunnel"
+      "closeTunnel": "Failed to close tunnel",
+      "loadSites": "The sites could not be loaded"
+    },
+    "policy": {
+      "note": "Configuration policies decide which kinds of remote access a device allows.",
+      "link": "Policies of this site"
     }
   },
   "accessReviewForm": {
@@ -9448,5 +9445,9 @@
       "saveError": "Failed to save the disclosure",
       "loadFailed": "Failed to load the disclosure"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
+    "link": "Open alert delivery"
   }
 }

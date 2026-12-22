@@ -1009,7 +1009,8 @@
       "AR": "Argentina",
       "CL": "Chile",
       "CO": "Colômbia"
-    }
+    },
+    "nameRequired": "Informe o nome da empresa."
   },
   "partnerBranding": {
     "trayIcon": "Ícone do Assist na área de notificação",
@@ -2183,14 +2184,13 @@
       "encryption": "Criptografia",
       "tls": "TLS",
       "ssl": "SSL",
-      "managedSmtp": "Usando o SMTP gerenciado pelo Breeze para uma entrega mais rápida."
+      "managedSmtp": "Usando o SMTP gerenciado pelo Breeze para uma entrega mais rápida.",
+      "passwordNotStored": "Não é possível salvar uma senha aqui."
     },
     "slack": {
       "title": "Integração com Slack",
       "webhookUrl": "URL do webhook",
-      "defaultChannel": "Canal padrão",
-      "test": "Testar",
-      "testSent": "Teste enviado para {{channel}}."
+      "defaultChannel": "Canal padrão"
     },
     "webhooks": {
       "title": "Notificações por webhook",
@@ -2214,7 +2214,8 @@
         "updates": "Atualizações do agente",
         "billing": "Avisos de cobrança"
       }
-    }
+    },
+    "notSet": "Não definido"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2480,9 @@
       "reactivated": "Usuário reativado",
       "disabled": "Usuário desativado",
       "removed": "Usuário removido",
-      "browserAccessGranted": "Acesso pelo navegador concedido"
+      "browserAccessGranted": "Acesso pelo navegador concedido",
+      "resendEmailFailed": "Não foi possível enviar o e-mail de convite.",
+      "pendingInvitedPartly": "Convites enviados: {{sent}}. E-mail não enviado: {{failed}}. Ignorados: {{skipped}}."
     },
     "errors": {
       "load": "Falha ao carregar os usuários do portal.",
@@ -2499,12 +2502,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(Nenhum site nesta organização)",
-      "activeCount": "{{count}} ativo(s)"
-    },
-    "policy": {
-      "title": "Política efetiva",
-      "edit": "Editar política",
-      "empty": "(Nenhuma política de acesso remoto atribuída)"
+      "activeCount": "{{count}} ativo(s)",
+      "search": "Pesquisar sites"
     },
     "allowlist": {
       "title": "Lista de destinos permitidos",
@@ -2537,26 +2536,24 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Destino",
-        "viaAgent": "Via agente",
-        "duration": "Duração",
-        "bytes": "Bytes"
-      }
+        "duration": "Duração"
+      },
+      "unnamedDevice": "Dispositivo sem nome"
     },
     "errors": {
       "loadAllowlist": "Falha ao carregar a lista de permissões",
       "loadActiveTunnels": "Falha ao carregar os túneis ativos",
-      "loadTunnels": "Falha ao carregar os túneis",
       "addRule": "Falha ao adicionar a regra",
       "updateRule": "Falha ao atualizar a regra",
       "deleteRule": "Falha ao excluir a regra",
-      "closeTunnel": "Falha ao fechar o túnel"
+      "closeTunnel": "Falha ao fechar o túnel",
+      "loadSites": "Não foi possível carregar os sites"
+    },
+    "policy": {
+      "note": "As políticas de configuração decidem quais tipos de acesso remoto um dispositivo permite.",
+      "link": "Políticas deste site"
     }
   },
   "accessReviewForm": {
@@ -9448,5 +9445,9 @@
       "saveError": "Falha ao salvar o aviso",
       "loadFailed": "Falha ao carregar o aviso"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Estas configurações são salvas, mas ainda não são usadas: o Breeze não envia nada com o remetente, o servidor de e-mail, o Slack, os webhooks e os tipos de alerta definidos aqui. Os alertas saem pelos canais de notificação.",
+    "link": "Abrir a entrega de alertas"
   }
 }

@@ -182,7 +182,7 @@ type OrgDetails = {
       replyTo?: string;
       useCustomSmtp?: boolean;
       smtpHost?: string;
-      smtpPort?: string;
+      smtpPort?: string | number;
       smtpUsername?: string;
       smtpEncryption?: string;
       slackWebhookUrl?: string;
@@ -318,6 +318,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // Issue #2752: the merged `defaults` category. OrgDefaultsEditor seeds its
   // partner-locked fields from this so a disabled control shows the value that is
   // actually in force (and re-posts it unchanged, which the API accepts).
+  const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
@@ -417,6 +418,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         const lockedList: string[] = effData.locked || [];
         setLocked(lockedList);
         setEffectiveDefaults(effData.effective?.defaults);
+        setEffectiveNotifications(effData.effective?.notifications);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
         // assertNotLocked exemption in the org PATCH), so since #9762 they are
@@ -704,6 +706,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             onDirty={handleDirty}
             onSave={(data) => handleSave('notifications', data)}
             locked={locked}
+            effective={effectiveNotifications}
           />
         );
       case 'security':

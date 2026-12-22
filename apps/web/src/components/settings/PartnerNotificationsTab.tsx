@@ -1,6 +1,7 @@
 import type { InheritableNotificationSettings } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import NotificationSettingsUnusedNote from './NotificationSettingsUnusedNote';
 import SavedSecretInput from './SavedSecretInput';
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
@@ -18,6 +19,7 @@ export default function PartnerNotificationsTab({ data, onChange }: Props) {
 
   return (
     <div className="space-y-6">
+      <NotificationSettingsUnusedNote testId="partner-notifications-unused" />
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="space-y-2">
           <label htmlFor="partner-notifications-from-address" className="text-sm font-medium">{t('partnerNotifications.fromAddress')}</label>

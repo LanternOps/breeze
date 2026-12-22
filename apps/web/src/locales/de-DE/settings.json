@@ -1009,7 +1009,8 @@
       "AR": "Argentinien",
       "CL": "Chile",
       "CO": "Kolumbien"
-    }
+    },
+    "nameRequired": "Geben Sie einen Firmennamen ein."
   },
   "partnerBranding": {
     "trayIcon": "Assist-Symbol im Infobereich",
@@ -2183,14 +2184,13 @@
       "encryption": "Verschlüsselung",
       "tls": "TLS",
       "ssl": "SSL",
-      "managedSmtp": "Durch die Verwendung von Breeze wurden SMTP für eine schnellere Zustellbarkeit verwaltet."
+      "managedSmtp": "Durch die Verwendung von Breeze wurden SMTP für eine schnellere Zustellbarkeit verwaltet.",
+      "passwordNotStored": "Ein Passwort kann hier nicht gespeichert werden."
     },
     "slack": {
       "title": "Slack-Integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Standardkanal",
-      "test": "Testen",
-      "testSent": "Test an {{channel}} gesendet."
+      "defaultChannel": "Standardkanal"
     },
     "webhooks": {
       "title": "Webhook-Benachrichtigungen",
@@ -2214,7 +2214,8 @@
         "updates": "Agentenaktualisierungen",
         "billing": "Rechnungshinweise"
       }
-    }
+    },
+    "notSet": "Nicht festgelegt"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2480,9 @@
       "reactivated": "Benutzer reaktiviert",
       "disabled": "Benutzer deaktiviert",
       "removed": "Benutzer entfernt",
-      "browserAccessGranted": "Browserzugriff erteilt"
+      "browserAccessGranted": "Browserzugriff erteilt",
+      "resendEmailFailed": "Die Einladungs-E-Mail konnte nicht gesendet werden.",
+      "pendingInvitedPartly": "Gesendete Einladungen: {{sent}}. E-Mail nicht gesendet: {{failed}}. Übersprungen: {{skipped}}."
     },
     "errors": {
       "load": "Portalbenutzer konnten nicht geladen werden.",
@@ -2499,12 +2502,8 @@
     "sites": {
       "title": "Standorte",
       "empty": "(Keine Standorte in dieser Organisation)",
-      "activeCount": "{{count}} aktiv"
-    },
-    "policy": {
-      "title": "Effektive Richtlinie",
-      "edit": "Richtlinie bearbeiten",
-      "empty": "(Keine RAS-Richtlinie zugewiesen)"
+      "activeCount": "{{count}} aktiv",
+      "search": "Standorte suchen"
     },
     "allowlist": {
       "title": "Ziel-Zulassungsliste",
@@ -2537,26 +2536,24 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Ziel",
-        "viaAgent": "Über Agent",
-        "duration": "Dauer",
-        "bytes": "Bytes"
-      }
+        "duration": "Dauer"
+      },
+      "unnamedDevice": "Gerät ohne Namen"
     },
     "errors": {
       "loadAllowlist": "Die Zulassungsliste konnte nicht geladen werden",
       "loadActiveTunnels": "Aktive Tunnel konnten nicht geladen werden",
-      "loadTunnels": "Tunnel konnten nicht geladen werden",
       "addRule": "Die Regel konnte nicht hinzugefügt werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "closeTunnel": "Tunnel konnte nicht geschlossen werden"
+      "closeTunnel": "Tunnel konnte nicht geschlossen werden",
+      "loadSites": "Die Standorte konnten nicht geladen werden"
+    },
+    "policy": {
+      "note": "Konfigurationsrichtlinien legen fest, welche Arten des Fernzugriffs ein Gerät zulässt.",
+      "link": "Richtlinien dieses Standorts"
     }
   },
   "accessReviewForm": {
@@ -9448,5 +9445,9 @@
       "saveError": "Hinweis konnte nicht gespeichert werden",
       "loadFailed": "Hinweis konnte nicht geladen werden"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen gehen über die Benachrichtigungskanäle hinaus.",
+    "link": "Warnungszustellung öffnen"
   }
 }

@@ -6,20 +6,20 @@ import {
   Monitor, Network, Plus, Trash2, X,
 } from 'lucide-react';
 import { makeOrgFetch } from '../organizations/record/orgRecordFetch';
-import { formatNumber } from '@/lib/i18n/format';
 import { asList } from '@/lib/asList';
 import { buildRemoteProxyPageUrl } from '@/lib/remoteTunnelUrls';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { fetchAllSites } from '@/lib/fetchAllSites';
+import { EntityLink, entityHref } from '../shared/EntityLink';
+import { ErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 type AllowlistRule = {
   id: string; siteId: string; pattern: string; description: string;
   source: 'discovery' | 'policy' | 'manual'; enabled: boolean; assetName?: string;
 };
 type ActiveTunnel = {
-  id: string; siteId: string; type: 'vnc' | 'proxy'; target: string;
-  agentName: string; startedAt: string; bytesTransferred: number;
+  id: string; siteId: string | null; type: 'vnc' | 'proxy'; targetHost: string; targetPort: number;
+  deviceId: string; deviceName: string | null; startedAt: string | null; createdAt: string;
 };
-type SitePolicy = { policyId?: string; policyName?: string; summary?: string };
 type Props = {
   orgId: string;
   sites?: Array<{ id: string; name: string }>;
@@ -36,15 +36,15 @@ const SOURCE_LABEL_KEYS: Record<AllowlistRule['source'], string> = {
   manual: 'orgRemoteAccessSettings.allowlist.sources.manual',
 };
 
-function fmtBytes(b: number, units: { bytes: string; kilobytes: string; megabytes: string }): string {
-  if (b < 1024) return `${b} ${units.bytes}`;
-  if (b < 1048576) return `${formatNumber(b / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units.kilobytes}`;
-  return `${formatNumber(b / 1048576, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units.megabytes}`;
-}
+/** `host:port`, with an IPv6 address in brackets. */
+const tunnelTarget = (tunnel: ActiveTunnel): string =>
+  `${tunnel.targetHost.includes(':') ? `[${tunnel.targetHost}]` : tunnel.targetHost}:${tunnel.targetPort}`;
+
+/** From this many sites on, the list gets a search box. */
+const SITE_SEARCH_FROM = 10;
 
 export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Props) {
   const { t } = useTranslation('settings');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Every request names THIS org. The tunnel allowlist routes take their org
   // from `?orgId=`, which fetchWithAuth otherwise fills from the header
   // switcher — a different org whenever the switcher is not on this page's.
@@ -53,7 +53,11 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
   const sites = propSites ?? fetchedSites;
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [allowlists, setAllowlists] = useState<Record<string, AllowlistRule[]>>({});
-  const [policies, setPolicies] = useState<Record<string, SitePolicy>>({});
+  const [sitesLoading, setSitesLoading] = useState(!propSites);
+  const [sitesError, setSitesError] = useState<LoadError | null>(null);
+  const [siteSearch, setSiteSearch] = useState('');
+  const [allowlistErrors, setAllowlistErrors] = useState<Record<string, LoadError | null>>({});
+  const [tunnelsError, setTunnelsError] = useState<LoadError | null>(null);
   const [tunnels, setTunnels] = useState<ActiveTunnel[]>([]);
   const [addFor, setAddFor] = useState<string | null>(null);
   const [rulePattern, setRulePattern] = useState('');
@@ -65,45 +69,53 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
   const [tunnelsLoading, setTunnelsLoading] = useState(false);
   const [error, setError] = useState<string>();
 
-  // Fetch sites if not provided via props
-  useEffect(() => {
+  // Every site: `/orgs/sites` answers in pages, and a site past the first one
+  // could not be given a rule.
+  const loadSites = useCallback(async () => {
     if (propSites) return;
-    orgFetch(`/orgs/sites?orgId=${orgId}`)
-      .then(async res => {
-        if (res.ok) {
-          const data = await res.json();
-          setFetchedSites(asList(data, 'sites').map((s: any) => ({ id: s.id, name: s.name })));
-        }
-      })
-      .catch(() => {});
-  }, [orgFetch, orgId, propSites]);
+    setSitesLoading(true);
+    setSitesError(null);
+    try {
+      setFetchedSites(await fetchAllSites<{ id: string; name: string }>(
+        `/orgs/sites?organizationId=${orgId}`, { orgIdOverride: orgId }, { strictShape: true },
+      ));
+    } catch (err) {
+      setSitesError(loadErrorFromThrown(err));
+    } finally {
+      setSitesLoading(false);
+    }
+  }, [orgId, propSites]);
+
+  useEffect(() => { void loadSites(); }, [loadSites]);
 
   const fetchAllowlist = useCallback(async (siteId: string) => {
     setLoadingSites(p => new Set(p).add(siteId));
     try {
       const res = await orgFetch(`/tunnels/allowlist?siteId=${siteId}`);
-      if (!res.ok) throw new Error(t('orgRemoteAccessSettings.errors.loadAllowlist'));
-      const data = await res.json();
-      setAllowlists(p => ({ ...p, [siteId]: data.rules ?? data }));
-      if (data.policy) setPolicies(p => ({ ...p, [siteId]: data.policy }));
+      const data: unknown = await res.json().catch(() => null);
+      if (!res.ok) throw loadErrorFromStatus(res.status, data);
+      setAllowlists(p => ({ ...p, [siteId]: asList<AllowlistRule>(data, 'rules') }));
+      setAllowlistErrors(p => ({ ...p, [siteId]: null }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('orgRemoteAccessSettings.errors.loadAllowlist'));
+      const failure = loadErrorFromThrown(err);
+      setAllowlistErrors(p => ({ ...p, [siteId]: failure }));
     } finally {
       setLoadingSites(p => { const n = new Set(p); n.delete(siteId); return n; });
     }
-  }, [orgFetch, t]);
+  }, [orgFetch]);
 
   const fetchTunnels = useCallback(async () => {
     setTunnelsLoading(true);
     try {
       const res = await orgFetch('/tunnels?status=active');
-      if (!res.ok) throw new Error(stableT('orgRemoteAccessSettings.errors.loadActiveTunnels'));
-      const data = await res.json();
-      setTunnels(asList(data, 'tunnels'));
+      const data: unknown = await res.json().catch(() => null);
+      if (!res.ok) throw loadErrorFromStatus(res.status, data);
+      setTunnels(asList<ActiveTunnel>(data, 'tunnels'));
+      setTunnelsError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('orgRemoteAccessSettings.errors.loadTunnels'));
+      setTunnelsError(loadErrorFromThrown(err));
     } finally { setTunnelsLoading(false); }
-  }, [orgFetch, stableT]);
+  }, [orgFetch]);
 
   useEffect(() => { fetchTunnels(); }, [fetchTunnels]);
 
@@ -152,6 +164,9 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
     } catch (err) { setError(err instanceof Error ? err.message : t('orgRemoteAccessSettings.errors.closeTunnel')); }
   };
 
+  const search = siteSearch.trim().toLowerCase();
+  const shownSites = search ? sites.filter(site => site.name.toLowerCase().includes(search)) : sites;
+
   return (
     <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
       <div>
@@ -171,13 +186,39 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
       {/* Per-site accordion */}
       <div className="space-y-2">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{t('orgRemoteAccessSettings.sites.title')}</h3>
-        {sites.length === 0 && <p className="text-sm italic text-muted-foreground">{t('orgRemoteAccessSettings.sites.empty')}</p>}
+        {sites.length >= SITE_SEARCH_FROM && (
+          <input
+            type="search"
+            value={siteSearch}
+            onChange={e => setSiteSearch(e.target.value)}
+            placeholder={t('orgRemoteAccessSettings.sites.search')}
+            aria-label={t('orgRemoteAccessSettings.sites.search')}
+            data-testid="remote-access-site-search"
+            className="h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm"
+          />
+        )}
+        <StateRegion label={t('orgRemoteAccessSettings.sites.title')} className="space-y-2">
+        {sitesError ? (
+          <ErrorState
+            size="sm"
+            testId="remote-access-sites-error"
+            title={t('orgRemoteAccessSettings.errors.loadSites')}
+            message={sitesError.message}
+            onRetry={sitesError.retryable ? () => void loadSites() : undefined}
+          />
+        ) : sitesLoading ? (
+          <LoadingState layout="rows" columns={1} testId="remote-access-sites-loading" />
+        ) : sites.length === 0 ? (
+          <p className="text-sm italic text-muted-foreground">{t('orgRemoteAccessSettings.sites.empty')}</p>
+        ) : shownSites.length === 0 ? (
+          <NoMatchState testId="remote-access-sites-no-match" onClearFilters={() => setSiteSearch('')} />
+        ) : null}
 
-        {sites.map(site => {
+        {shownSites.map(site => {
           const open = expanded.has(site.id);
           const loading = loadingSites.has(site.id);
           const rules = allowlists[site.id] ?? [];
-          const policy = policies[site.id];
+          const rulesError = allowlistErrors[site.id];
           const active = tunnels.filter(t => t.siteId === site.id);
 
           return (
@@ -202,19 +243,12 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                     </div>
                   ) : (
                     <>
-                      {/* Effective Policy */}
-                      <div className="rounded-md border bg-muted/30 px-3 py-2">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('orgRemoteAccessSettings.policy.title')}</p>
-                        {policy?.policyName ? (
-                          <div className="mt-1 flex items-center justify-between">
-                            <p className="text-sm">{policy.summary}</p>
-                            <a href={`/settings/policies/${policy.policyId}`}
-                              className="text-xs text-primary underline hover:no-underline">{t('orgRemoteAccessSettings.policy.edit')}</a>
-                          </div>
-                        ) : (
-                          <p className="mt-1 text-sm italic text-muted-foreground">{t('orgRemoteAccessSettings.policy.empty')}</p>
-                        )}
-                      </div>
+                      {/* No list of tunnels or rules says what a policy allows: point at the site's own policies. */}
+                      <p className="text-sm text-muted-foreground">
+                        {t('orgRemoteAccessSettings.policy.note')}{' '}
+                        <a href={entityHref('site', site.id, 'policies')} data-testid={`remote-access-site-policies-${site.id}`}
+                          className="text-primary underline underline-offset-4">{t('orgRemoteAccessSettings.policy.link')}</a>
+                      </p>
 
                       {/* Destination Allowlist */}
                       <div>
@@ -245,7 +279,15 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                           </div>
                         )}
 
-                        {rules.length === 0 ? (
+                        {rulesError ? (
+                          <ErrorState
+                            size="sm"
+                            testId={`remote-access-rules-error-${site.id}`}
+                            title={t('orgRemoteAccessSettings.errors.loadAllowlist')}
+                            message={rulesError.message}
+                            onRetry={rulesError.retryable ? () => void fetchAllowlist(site.id) : undefined}
+                          />
+                        ) : rules.length === 0 ? (
                           <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.allowlist.empty')}</p>
                         ) : (
                           <div className="overflow-x-auto">
@@ -331,7 +373,16 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                             {tunnelsLoading ? t('orgRemoteAccessSettings.tunnels.refreshing') : t('common:actions.refresh')}
                           </button>
                         </div>
-                        {active.length === 0 ? (
+                        {tunnelsError ? (
+                          <ErrorState
+                            size="sm"
+                            testId={`remote-access-tunnels-error-${site.id}`}
+                            title={t('orgRemoteAccessSettings.errors.loadActiveTunnels')}
+                            message={tunnelsError.message}
+                            busy={tunnelsLoading}
+                            onRetry={tunnelsError.retryable ? () => void fetchTunnels() : undefined}
+                          />
+                        ) : active.length === 0 ? (
                           <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.tunnels.empty')}</p>
                         ) : (
                           <div className="overflow-x-auto">
@@ -339,8 +390,8 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                               <thead>
                                 <tr className="border-b text-left text-xs font-medium text-muted-foreground">
                                   <th className="pb-2 pr-3">{t('common:labels.type')}</th><th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.target')}</th>
-                                  <th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.viaAgent')}</th><th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.duration')}</th>
-                                  <th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.bytes')}</th><th className="pb-2" />
+                                  <th className="pb-2 pr-3">{t('common:labels.device')}</th><th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.duration')}</th>
+                                  <th className="pb-2" />
                                 </tr>
                               </thead>
                               <tbody>
@@ -356,33 +407,28 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                                     <td className="py-2 pr-3">
                                       {tunnel.type === 'proxy' ? (
                                         <a
-                                          href={buildRemoteProxyPageUrl(tunnel.id, tunnel.target)}
+                                          href={buildRemoteProxyPageUrl(tunnel.id, tunnelTarget(tunnel))}
                                           data-testid={`remote-access-tunnel-link-${tunnel.id}`}
                                           className="font-mono text-xs text-primary hover:underline"
                                         >
-                                          {tunnel.target}
+                                          {tunnelTarget(tunnel)}
                                         </a>
                                       ) : (
-                                        <code className="font-mono text-xs">{tunnel.target}</code>
+                                        <code className="font-mono text-xs">{tunnelTarget(tunnel)}</code>
                                       )}
                                     </td>
-                                    <td className="py-2 pr-3 text-xs">{tunnel.agentName}</td>
+                                    <td className="py-2 pr-3 text-xs">
+                                      <EntityLink kind="device" id={tunnel.deviceId} name={tunnel.deviceName ?? t('orgRemoteAccessSettings.tunnels.unnamedDevice')} />
+                                    </td>
                                     <td className="py-2 pr-3 text-xs tabular-nums">
                                       {(() => {
-                                        const seconds = Math.max(0, Math.floor((Date.now() - new Date(tunnel.startedAt).getTime()) / 1000));
+                                        const seconds = Math.max(0, Math.floor((Date.now() - new Date(tunnel.startedAt ?? tunnel.createdAt).getTime()) / 1000));
                                         const hours = Math.floor(seconds / 3600);
                                         const minutes = Math.floor((seconds % 3600) / 60);
                                         if (hours > 0) return t('orgRemoteAccessSettings.tunnels.durationHoursMinutes', { hours, minutes });
                                         if (minutes > 0) return t('orgRemoteAccessSettings.tunnels.durationMinutesSeconds', { minutes, seconds: seconds % 60 });
                                         return t('orgRemoteAccessSettings.tunnels.durationSeconds', { seconds });
                                       })()}
-                                    </td>
-                                    <td className="py-2 pr-3 text-xs tabular-nums">
-                                      {fmtBytes(tunnel.bytesTransferred, {
-                                        bytes: t('orgRemoteAccessSettings.tunnels.units.bytes'),
-                                        kilobytes: t('orgRemoteAccessSettings.tunnels.units.kilobytes'),
-                                        megabytes: t('orgRemoteAccessSettings.tunnels.units.megabytes'),
-                                      })}
                                     </td>
                                     <td className="py-2">
                                       <button type="button" onClick={() => closeTunnel(tunnel.id)} title={t('orgRemoteAccessSettings.tunnels.close')}
@@ -404,6 +450,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
             </div>
           );
         })}
+        </StateRegion>
       </div>
     </section>
   );
