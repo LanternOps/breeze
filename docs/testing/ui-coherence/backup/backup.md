@@ -2,7 +2,7 @@
 
 - Component: `components/backup/BackupDashboard.tsx`. Type: Overview.
 - Marked in code at `613231353701d6a004dae27bce65611850a3dca5`, 2026-12-22. In the app: not run.
-- Not looked at: `VMRestoreSpecsStep`, `backupJobListActions` and `SnapshotIndexNotice`; `BackupVerificationTab`, which is not part of this page; what each role sees; the live behaviour of a backup, a restore or a discovery. Encryption and Instant boot are hidden by default and were read in code only.
+- Not looked at: `backupJobListActions` and `SnapshotIndexNotice`; `BackupVerificationTab`, which is not part of this page; what each role sees; the live behaviour of a backup, a restore or a discovery. Encryption, Instant boot and the full VM restore are hidden by default and were read in code only.
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|
@@ -29,27 +29,27 @@ Shared faults on this page, described once in the [area README](README.md#shared
 | Tab | Where it differs |
 |---|---|
 | Overview (opens first) | Health table, tiles, recent jobs, overdue devices and attention items. The jobs list is the shared list with a drawer, the best part of the page for rules 13 and 14. F1, F17 to F24, F38 to F44. |
-| Verification | Has a Try again; the only tab with one besides the first load of the Overview. F5, F44. |
+| Verification | Has a Try again, but one failed read hides the whole tab (`components/backup/BackupVerificationOverview.tsx:100-102`). F5, F44. |
 | Profiles | Uses `runAction` for its changes. F32, F33. |
 | Snapshots | A picker and a file tree, no list. F14, F25, F26, F46. |
 | Restore | A wizard of five steps with the history below it. F3, F13, F14, F27, F28. |
 | SQL Server | F8, F30, F31. |
 | Hyper-V | Also holds the VM restore wizard. F6 to F8, F11, F12, F27, F29, F49. |
-| Vault | Links each device. F9, F10. |
+| Vault | Links each device. F9, F10, F44. |
 | SLA | Links each device. F2, F34, F44, F46 to F48. |
-| Encryption | Hidden unless the feature is on. Only SF2. |
+| Encryption | Hidden unless the feature is on. A hand-written table. Only SF2 and SF5. |
 | Recovery Bootstrap | The bare-metal panel and the recovery tokens. F4, F15, F16, F34 to F37. |
 
 ## Findings
 
 ### F1. When the overdue or the attention list cannot be worked out, the Overview says that all is well.
 - Rule: 15. Mark: Fail.
-- Evidence: The API answers with an empty list and `attentionError` (`apps/api/src/routes/backup/dashboard.ts:747-751`, the overdue catch at `:394-398`). Nothing in `apps/web/src` reads that name (a search for `attentionError` finds nothing), and the page writes "No active alerts. Backup health looks good." (`components/backup/BackupOverviewContent.tsx:452-454`) and "All devices are on schedule. Nothing overdue." (`:408-410`), verified in code.
+- Evidence: The API answers with an empty list and `attentionError` (`apps/api/src/routes/backup/dashboard.ts:747-751`, the reads that can fail are caught at `:394-398`, `:633-637` and `:674-677`). Nothing in `apps/web/src` reads that name (a search for `attentionError` finds nothing), and the page writes "No active alerts. Backup health looks good." (`components/backup/BackupOverviewContent.tsx:452-454`) and "All devices are on schedule. Nothing overdue." (`:408-410`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
 - Fix: Read the flag and show in that card that the list could not be read, with Retry. Filed: . Fixed: .
 
-### F2. When the SLA events or targets cannot be read, the SLA tab shows a green check with "no breach events", 0 active breaches and "no SLA configurations".
+### F2. When the SLA summary, events or targets cannot be read, the SLA tab shows a green check with "no breach events", 0 active breaches and "no SLA configurations".
 - Rule: 15. Mark: Fail.
 - Evidence: `components/backup/SLADashboard.tsx:116-117` sets one general message; below it the empty texts at `:271-272` and `:335-338` and the zeros at `:161` and `:222` are drawn as if they were the answer, verified in code.
 - Cost: A. Size: S.
@@ -91,9 +91,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: Choose the checkpoint in the tree, and `ConfirmDialog` with the VM and the checkpoint named. Filed: . Fixed: .
 
-### F8. "SQL Server discovery completed." is shown also when the result could not be read or stored.
+### F8. "SQL Server discovery completed." is shown also when the result could not be read or stored; a first discovery that finds or stores nothing shows no message at all.
 - Rule: 9. Mark: Fail.
-- Evidence: `apps/api/src/routes/backup/mssql.ts:291-296` answers with the raw output and status 200, and the comment there says that this reads as a success; the page always writes the message (`components/backup/MssqlDashboard.tsx:164-165`). Hyper-V discovery answers the same way when the result cannot be read (`apps/api/src/routes/backup/hyperv.ts:294-296`, message at `components/backup/HypervDashboard.tsx:162`), verified in code.
+- Evidence: `apps/api/src/routes/backup/mssql.ts:291-296` answers with the raw output and status 200, and the comment there says that this reads as a success; the page writes the message all the same (`components/backup/MssqlDashboard.tsx:164-165`), but draws it only when an instance is known (`:338-342`, after the empty state at `:266-313`). Hyper-V discovery answers the same way when the result cannot be read (`apps/api/src/routes/backup/hyperv.ts:294-296`, message at `components/backup/HypervDashboard.tsx:162`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: An error from the API in this case, or a message with the number of instances found. Filed: . Fixed: .
@@ -101,7 +101,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 ### F9. The vault table always says 0 snapshots.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/backup/VaultDashboard.tsx:323` draws `snapshotCount ?? 0`; the API's answer has no such field (`apps/api/src/routes/backup/vault.ts:459-475`), so the value is never there. An unknown size is drawn as 0 B in the same way (`components/backup/VaultDashboard.tsx:326`) and counts as 0 in the total (`:185`), verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: Drop the column or send the number; `MissingValue` for a size that is not known. Filed: . Fixed: .
 
@@ -121,17 +121,17 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 ### F12. When the size of the new VM cannot be estimated, 4096 MB, 2 CPUs and 80 GB stand in the form as if they had been measured.
 - Rule: 15. Mark: Fail.
-- Evidence: Fixed starting values at `components/backup/VMRestoreWizard.tsx:262-264`; a failed estimate leaves them, or those of the snapshot chosen before, in place (`:356-369`), verified in code.
+- Evidence: Fixed starting values at `components/backup/VMRestoreWizard.tsx:262-264`; a failed estimate leaves them, or those of the snapshot chosen before, in place (`:356-369`), under a text that says "Pre-filled from the backup hardware profile" (`components/backup/VMRestoreSpecsStep.tsx:33`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: Say that no estimate was found, and leave the fields for the user to fill in. Filed: . Fixed: .
 
-### F13. After a restore history read fails, Restore says "No restore history yet."
+### F13. When the restore history cannot be read, it is simply not there: only a general error stands at the top of the tab, without Retry.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/backup/RestoreWizard.tsx:237-238` and `:1138-1140`, verified in code.
-- Cost: A. Size: S.
+- Evidence: `components/backup/RestoreWizard.tsx:237-238` sets the general error, drawn at `:600-604`; the history is drawn only while one is known or loading (`:1006`), verified in code.
+- Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: The error state with Retry in that card. Filed: . Fixed: .
+- Fix: The error state with Retry in place of the history. Filed: . Fixed: .
 
 ### F14. Snapshots says "The backup may still be processing" for a snapshot whose files could not be read, and Restore says that it has no files.
 - Rule: 15. Mark: Fail.
@@ -152,7 +152,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Evidence: `components/backup/BareMetalRecoveryPanel.tsx:165-166` takes the first of the organization's recoveries and draws it at `:408-466`; the snapshot choice in the form names no device either (`:314-328`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: Device, linked, and snapshot time in the status block and in each option. Filed: . Fixed: .
+- Fix: Device, linked, and snapshot time in the status block; the device in each option. Filed: . Fixed: .
 
 ### F17. Overdue devices and attention items stop at 20 and the page does not say so; "Run overdue" starts only the ones shown.
 - Rule: 15. Mark: Fail.
@@ -171,7 +171,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 ### F19. The health table says that no device matches the filters while the first read is still running, and also when there is no backup data at all.
 - Rule: 15. Mark: Fail.
 - Evidence: `components/backup/BackupHealthOverview.tsx:218` draws the table whenever there is no error, also while loading (`:215`); `components/backup/BackupHealthDeviceTable.tsx:76-81` has one text for all three, verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: S1.
 - Fix: `LoadingState`, `NoMatchState` and an empty state that leads to the backup policy. Filed: . Fixed: .
 
@@ -217,14 +217,14 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: The time in the option. Filed: . Fixed: .
 
-### F26. In Snapshots, releasing a hold and making a snapshot immutable at the provider start on one click, though the second cannot be undone from Breeze.
+### F26. In Snapshots, releasing a hold and making a snapshot immutable at the provider start without a confirmation, and the note that the second cannot be undone from Breeze comes only afterwards.
 - Rule: 9. Mark: Fail.
-- Evidence: `components/backup/SnapshotBrowser.tsx:811-846`; the page itself says that it cannot be released (`:847-850`), verified in code.
+- Evidence: `components/backup/SnapshotBrowser.tsx:811-846`; only a reason has to be typed (`:361-365`); the note is drawn when the snapshot already is immutable (`:847-850`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: `ConfirmDialog` that says what cannot be undone. Filed: . Fixed: .
 
-### F27. In the file restore, "Start restore" is grey without a reason, and the steps can be clicked in any order.
+### F27. In the file restore, "Start restore" is grey without a reason beside it, and the steps can be clicked in any order.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/backup/RestoreWizard.tsx:987-996` and `:625-641`; the VM restore wizard explains only a missing name (`components/backup/VMRestoreWizard.tsx:843`, `:827`, steps `:560-574`), verified in code.
 - Cost: B. Size: S.
@@ -259,12 +259,12 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: A Discover button with a device choice in the tab's header, as on Hyper-V. Filed: . Fixed: .
 
-### F32. "This profile is used by N configuration policies" does not say which, although the page has just read their names.
+### F32. "This profile is used by N configuration policies" does not say which ones.
 - Rule: 2. Mark: Partial.
-- Evidence: `components/backup/BackupProfilesTab.tsx:605-608` keeps the names, `:743-748` shows only the number; the count on each row is plain text (`:713-717`), verified in code.
+- Evidence: `components/backup/BackupProfilesTab.tsx:743-748` shows only the number, also after a refused delete, whose answer names them (`:605-608`); the count on each row is plain text (`:713-717`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: The policy names as links in the message. Filed: . Fixed: .
+- Fix: Send the policy names with the list, and show them as links in the message. Filed: . Fixed: .
 
 ### F33. After a failed read the Profiles tab offers to create the first profile.
 - Rule: 15. Mark: Fail.
@@ -280,21 +280,21 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: Send the total and say "100 of N", with paging. Filed: . Fixed: .
 
-### F35. The token search says that it finds a device, but it compares ids only.
+### F35. The token search says that it finds a device, but of the device it compares only the id.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/backup/RecoveryBootstrapTab.tsx:727-734`, placeholder at `:1715`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: Search the device name and hostname. Filed: . Fixed: .
 
-### F36. One tab offers three ways to rebuild a machine from bare metal and does not say which to use.
+### F36. One tab offers two ways to rebuild a machine from bare metal, and a lookup beside them, and does not say which to use.
 - Rule: 8. Mark: Partial.
 - Evidence: The panel, the token form and the loading of a token by its id: `components/backup/RecoveryBootstrapTab.tsx:1201`, `:1267-1281` (the target is typed as JSON) and `:1658-1692`, verified in code.
 - Cost: B. Size: L.
 - Belongs to: needs a spec.
-- Fix: One way in that asks what the user has at hand, with the other two behind it. Filed: . Fixed: .
+- Fix: One way in that asks what the user has at hand, with the rest behind it. Filed: . Fixed: .
 
-### F37. After a recovery code is made the form is gone, and a second machine needs a reload of the page.
+### F37. After a recovery code is made the form is gone, and for a second machine the user has to leave the tab and come back.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/backup/BareMetalRecoveryPanel.tsx:301` and `:391-406`, verified in code.
 - Cost: B. Size: S.
@@ -343,9 +343,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: Wait for a pause in typing and drop older answers. Filed: . Fixed: .
 
-### F44. The tiles on Overview, Verification and SLA open nothing.
+### F44. The tiles on Overview, Verification, Vault and SLA open nothing.
 - Rule: 5. Mark: Partial.
-- Evidence: `components/backup/BackupOverviewContent.tsx:220-249`, `components/backup/BackupVerificationOverview.tsx:181-223`, `components/backup/SLADashboard.tsx:222`, verified in code.
+- Evidence: `components/backup/BackupOverviewContent.tsx:220-249`, `components/backup/BackupVerificationOverview.tsx:181-223`, `components/backup/VaultDashboard.tsx:223-238`, `components/backup/SLADashboard.tsx:222`, verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: Each tile opens the list that it counts. Filed: . Fixed: .

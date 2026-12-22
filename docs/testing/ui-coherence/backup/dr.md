@@ -2,7 +2,7 @@
 
 - Component: `components/dr/DRDashboard.tsx`. Type: List.
 - Marked in code at `613231353701d6a004dae27bce65611850a3dca5`, 2026-12-22. In the app: not run.
-- Not looked at: a real execution; what each role sees; the page in use, which is behind a feature switch.
+- Not looked at: a real execution; what each role sees.
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|
@@ -16,7 +16,7 @@
 | 8 | One action, one dialog | Pass | code |
 | 9 | Every action answers | Fail | code |
 | 10 | The customer is the spine | Pass | code |
-| 11 | One home, reachable by search | Partial | code |
+| 11 | One home, reachable by search | Pass | code |
 | 12 | State lives in the URL | Partial | code |
 | 13 | One skeleton per page type | Partial | code |
 | 14 | One overlay grammar | Partial | code |
@@ -28,8 +28,8 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 | Tab | Where it differs |
 |---|---|
-| Plans (opens first) | Create, edit and execute. F1, F2, F6 to F10, F15, F19, F20. |
-| Executions | Refreshes itself while something runs, and opens the execution view. F3 to F5, F11 to F14, F17, F18. |
+| Plans (opens first) | Create, edit and execute. F1, F2, F6 to F10, F15 to F19. |
+| Executions | Refreshes itself while something runs, and opens the execution view. F3 to F5, F7, F11 to F14, F16, F19. |
 
 ## Findings
 
@@ -49,10 +49,10 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 ### F3. An execution shows groups and devices that were not part of it, with the status of the run: a group added later reads "completed" in an old one.
 - Rule: 15. Mark: Fail.
-- Evidence: The groups come from the plan as it is now (`apps/api/src/routes/dr.ts:736-742`); a group without a result takes the status of the run (`components/dr/DRExecutionView.tsx:232-238`), a device that of its group (`:262`), verified in code.
+- Evidence: The groups come from the plan as it is now (`apps/api/src/routes/dr.ts:736-742`); in a completed run a group without a result is drawn as completed, in a failed or running one it takes that status when it is the first (`components/dr/DRExecutionView.tsx:232-238`), and a device without a result takes the status of its group (`:262`), verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: Draw the groups that were stored with the execution, and "not part of this run" for anything else. Filed: . Fixed: .
+- Fix: Have the API send the groups that were stored with the execution (it leaves them out today, `@api/services/drExecutionView.ts:7-12`) and draw those, with "not part of this run" for anything else. Filed: . Fixed: .
 
 ### F4. After an abort, the group that was under way goes on with a spinner and "running".
 - Rule: 15. Mark: Fail.
@@ -89,7 +89,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: A dash; better, the count in the list's own answer. Filed: . Fixed: .
 
-### F9. A failover starts with the same single click as a rehearsal.
+### F9. A failover starts with the same button as a rehearsal, without a further question.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/dr/DRDashboard.tsx:451-528`: the type is one of three cards and the button always reads "Start execution", verified in code.
 - Cost: A. Size: S.
@@ -131,49 +131,35 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: The person's name. Filed: . Fixed: .
 
-### F15. A plan cannot be deleted, and archiving it is hidden in the status field of the edit form.
+### F15. A plan can be archived only through the status field of the edit form.
 - Rule: 3. Mark: Partial.
-- Evidence: The row has Edit and Execute (`components/dr/DRDashboard.tsx:317-340`); status at `components/dr/DRPlanEditor.tsx:566-580`, verified in code.
+- Evidence: The row has Edit and Execute (`components/dr/DRDashboard.tsx:317-340`); status at `components/dr/DRPlanEditor.tsx:566-580`. The API's delete archives the plan (`apps/api/src/routes/dr.ts:402-436`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: Archive as an action on the row; decide whether Delete is wanted. Filed: . Fixed: .
+- Fix: Archive as an action on the row. Filed: . Fixed: .
 
-### F16. "bare metal" and "bmr" lead here, but the tools for it are on the Recovery Bootstrap tab of Backup.
-- Rule: 11. Mark: Partial.
-- Evidence: `lib/paletteIndex.ts:70`; this page only has a rebuild step inside a plan group (`components/dr/DRPlanGroupCard.tsx:303-307`), verified in code.
-- Cost: B. Size: S.
-- Belongs to: this area.
-- Fix: Send the words to both places. Filed: . Fixed: .
-
-### F17. The open execution is not in the address, so a run cannot be shared or found again after a reload.
-- Rule: 12. Mark: Partial.
-- Evidence: `components/dr/DRDashboard.tsx:126-129`, verified in code.
-- Cost: B. Size: S.
-- Belongs to: this area.
-- Fix: The id of the execution in the hash. Filed: . Fixed: .
-
-### F18. Neither list can be searched or filtered, not even executions by plan or by status.
+### F16. Neither list can be searched or filtered, not even executions by plan or by status.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/dr/DRDashboard.tsx:286-398`; the API takes both (`apps/api/src/routes/backup/schemas.ts:803-807`), verified in code.
 - Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: `ObjectList` with status and plan as filters. Filed: . Fixed: .
 
-### F19. The plan editor, with a list of groups that each have several fields, is in a dialog.
+### F17. The plan editor, with a list of groups that each have several fields, is in a dialog.
 - Rule: 14. Mark: Partial.
 - Evidence: `components/dr/DRPlanEditor.tsx:467`; the group's fields at `components/dr/DRPlanGroupCard.tsx:203-301`, verified in code.
 - Cost: B. Size: L.
 - Belongs to: needs a spec.
 - Fix: A page of its own, by the rule for forms of more than about ten fields. Filed: . Fixed: .
 
-### F20. When an execution cannot be started, the reason that stays is drawn on the page behind the open dialog.
+### F18. When an execution cannot be started, the reason that stays is drawn on the page behind the open dialog.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/dr/DRDashboard.tsx:516` and `:258`; it is also a short message on top, verified in code.
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: Draw it in the dialog. Filed: . Fixed: .
 
-### F21. A status is shown as the server's word, and an archived plan is drawn in red.
+### F19. A status is shown as the server's word, and an archived plan is drawn in red.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/dr/DRDashboard.tsx:80-97`, verified in code.
 - Cost: C. Size: S.

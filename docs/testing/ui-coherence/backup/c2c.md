@@ -10,7 +10,7 @@
 | 2 | Everything named is a link | Partial | code |
 | 3 | An object carries its actions | Partial | code |
 | 4 | One name per thing | Partial | code |
-| 5 | Act on the set you see | n/a: no action on many rows is offered yet | code |
+| 5 | Act on the set you see | n/a: the only action on many rows, restore, is switched off (F3) | code |
 | 6 | One filter language | Partial | code |
 | 7 | A view before a page | Pass | code |
 | 8 | One action, one dialog | Pass | code |
@@ -28,10 +28,10 @@ Shared faults on this page, described once in the [area README](README.md#shared
 
 | Tab | Where it differs |
 |---|---|
-| Connections (opens first) | The only tab with a way to add something. F5, F8, F10. |
-| Configurations | Read only. F5, F11. |
-| Jobs | F6, F9, F12. |
-| Items | The only tab with search and filters. F1, F3, F4, F6, F7, F11 to F13. |
+| Connections (opens first) | The only tab with a way to add something. F2, F5, F8, F10. |
+| Configs | Read only. F2, F5, F11. |
+| Jobs | F2, F6, F9, F12. |
+| Items | The only tab with search and filters. F1 to F4, F6, F7, F11 to F13. |
 
 ## Findings
 
@@ -52,28 +52,28 @@ Shared faults on this page, described once in the [area README](README.md#shared
 ### F3. "Restore Selected" is offered though no item can be selected, and in the dialog the restore can never be started while a green badge says "Restore set ready".
 - Rule: 9. Mark: Fail.
 - Evidence: `components/c2c/C2CDashboard.tsx:468-474`; `components/c2c/C2CRestoreDialog.tsx:142` turns it off for good, the note is at `:452`, the badge at `:286-291`, verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: Until restore works, hide the button, or call it Browse items and drop the badge. Filed: . Fixed: .
 
 ### F4. The type filter for calendar and chat cannot be right in both places: the page asks for `calendar` and `chat`, the restore dialog for `calendar_event` and `chat_message`.
 - Rule: 6. Mark: Partial.
 - Evidence: `components/c2c/C2CDashboard.tsx:450` and `:452`, `components/c2c/C2CRestoreDialog.tsx:239` and `:241`; the API compares the exact word (`apps/api/src/routes/c2c/items.ts:41`). Which one is stored was not found: apart from tests, no code in `apps/api/src` writes these rows, verified in code.
-- Cost: A. Size: S.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: One shared list of item types for the page, the dialog and the API. Filed: . Fixed: .
 
 ### F5. A connection cannot be tested or removed, and a backup configuration cannot be made, changed or removed.
 - Rule: 3. Mark: Partial.
-- Evidence: The Configurations tab is a table without a button (`components/c2c/C2CDashboard.tsx:362-390`), a connection has only a disabled Sync (`:334-341`). The API has the actions (`apps/api/src/routes/c2c/configs.ts:52`, `:81` and `:114`, `apps/api/src/routes/c2c/connections.ts:117` and `:150`), verified in code.
+- Evidence: The Configs tab is a table without a button (`components/c2c/C2CDashboard.tsx:362-390`), a connection has only a disabled Sync (`:334-341`). The API has the actions (`apps/api/src/routes/c2c/configs.ts:52`, `:81` and `:114`, `apps/api/src/routes/c2c/connections.ts:117` and `:150`), verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
 - Fix: Test and Remove on a connection; New, Edit and Delete on a configuration. Filed: . Fixed: .
 
-### F6. The lists stop at 100 jobs and 50 items without saying so, and the restore dialog counts its 100 as if they were all.
+### F6. The lists stop at 100 jobs and 50 items without saying so, and the restore dialog counts the 50 or 100 it has loaded as if they were all.
 - Rule: 15. Mark: Fail.
-- Evidence: `apps/api/src/routes/c2c/jobs.ts:38`, `apps/api/src/routes/c2c/items.ts:35`; the total that the API sends (`:62`) is not read. `components/c2c/C2CRestoreDialog.tsx:96`, count at `:283`, verified in code.
-- Cost: A. Size: M.
+- Evidence: `apps/api/src/routes/c2c/jobs.ts:38`, `apps/api/src/routes/c2c/items.ts:35`; the total that the API sends (`:62`) is not read. The dialog starts with the page's items (`components/c2c/C2CRestoreDialog.tsx:79`), asks for 100 on its own reads (`:96`), and counts at `:283`, verified in code.
+- Cost: B. Size: M.
 - Belongs to: this area.
 - Fix: Show "50 of N" and page through the rest. Filed: . Fixed: .
 
@@ -84,7 +84,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: Match a part of the address, as the name search does. Filed: . Fixed: .
 
-### F8. Sync is always grey, and the reason is only in a tooltip on an icon without a name.
+### F8. Sync is always grey, and the reason is only in a tooltip on an icon without a visible label.
 - Rule: 9. Mark: Fail.
 - Evidence: `components/c2c/C2CDashboard.tsx:334-341`, verified in code.
 - Cost: B. Size: S.
@@ -98,12 +98,12 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: this area.
 - Fix: The configuration's name, and the reason on a failed job. Filed: . Fixed: .
 
-### F10. Saving a connection gives no message, and a failed check for the platform app is shown as if manual setup were the only way.
+### F10. A failed check for the platform app is shown as if manual setup were the only way.
 - Rule: 9. Mark: Fail.
-- Evidence: `components/c2c/C2CConnectionWizard.tsx:110-137` and `:58-68`, verified in code.
+- Evidence: `components/c2c/C2CConnectionWizard.tsx:58-68`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: `runAction` with a message; say that the check failed and offer Retry. Filed: . Fixed: .
+- Fix: Say that the check failed and offer Retry. Filed: . Fixed: .
 
 ### F11. Types, scopes and permissions are shown as the codes of the server.
 - Rule: 4. Mark: Partial.
@@ -119,9 +119,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Belongs to: S1.
 - Fix: `MissingValue`, and the shared size format. Filed: . Fixed: .
 
-### F13. Reset in the restore dialog says nothing when it fails, and the old items stay.
+### F13. When Reset in the restore dialog fails, it says that no item matched, or keeps the old items, and never shows an error.
 - Rule: 15. Mark: Fail.
-- Evidence: `components/c2c/C2CRestoreDialog.tsx:260-269`, verified in code.
-- Cost: C. Size: S.
+- Evidence: `components/c2c/C2CRestoreDialog.tsx:265-268` does not look at whether the answer was an error; the text is at `:314-319`, verified in code.
+- Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: Use the same read as the search. Filed: . Fixed: .
