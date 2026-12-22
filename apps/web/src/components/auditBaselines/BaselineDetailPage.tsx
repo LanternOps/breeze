@@ -28,6 +28,7 @@ export default function BaselineDetailPage({ baselineId }: Props) {
   const { t } = useTranslation('security');
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const [canManage, setCanManage] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
 
@@ -43,6 +44,7 @@ export default function BaselineDetailPage({ baselineId }: Props) {
       const found = items.find((b: Baseline) => b.id === baselineId);
       if (!found) throw new Error(t('auditBaselinesBaselineDetailPage.messages.notFound'));
       setBaseline(found);
+      setCanManage(data.canManage !== false);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auditBaselinesBaselineDetailPage.messages.genericError'));
     } finally {
@@ -133,7 +135,7 @@ export default function BaselineDetailPage({ baselineId }: Props) {
       />
 
       {activeTab === 'overview' && (
-        <BaselineOverviewTab baseline={baseline} onUpdated={fetchBaseline} />
+        <BaselineOverviewTab baseline={baseline} canManage={canManage} onUpdated={fetchBaseline} />
       )}
       {activeTab === 'compliance' && (
         <BaselineComplianceTab baseline={baseline} />

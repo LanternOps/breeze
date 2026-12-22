@@ -3,8 +3,8 @@ import { db } from '../db';
 import { securitySettingsAutoQuarantine, withoutFeatureLinkAuthority } from './securityScanQuarantineAuthority';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { POLICY_AUTOMATION_EVENT_TYPES, CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
-import { configurationPolicies, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
-import { eq, and, desc, isNull, isNotNull, inArray, notInArray, SQL } from 'drizzle-orm';
+import { configurationPolicies, configPolicyEffectiveFeatureLinks, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
+import { eq, and, desc, inArray, notInArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { codeAuthorityForToolCaller, ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
@@ -111,15 +111,20 @@ import {
   type EffectiveConfiguration,
 } from './configurationPolicy';
 import {
-  getConfigPolicyComplianceRuleInfo,
-  getConfigPolicyComplianceStats,
-  buildComplianceSummary,
+  getConfigPolicyComplianceByPolicy,
+  complianceDeviceInOrg,
   complianceSiteCondition,
+  currentConfigRuleResult,
 } from '../routes/policyManagement/helpers';
 import { describeAppliedRestrictions, type AppliedRestrictions } from './effectiveConfigRestrictions';
 import { projectEffectiveConfigForAuth, projectFeatureLinksForReader } from './configPolicyLinkProjection';
 import { featureLinkUpdateAuditDetails } from './configPolicyLinkAudit';
 import { auditToolWrite } from './aiToolsSecurityPolicyShared';
+
+/** What the compliance counts and rows cover; the policy page says the same. */
+const COMPLIANCE_COVERAGE_NOTE =
+  'Last results of the current rules, inherited ones included. A device that left a policy keeps its last result here. '
+  + 'Policies that inherit from one parent share the results of its rules, so do not add policies up.';
 
 // Config-policy mutations reached through AI or MCP match the HTTP
 // `requireMfa()` boundary: a human session must carry the live MFA claim before
@@ -1456,42 +1461,27 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
             notInArray(configPolicyFeatureLinks.featureType, [...RETIRED_CONFIG_FEATURE_TYPES]),
           ));
 
-        const featureLinkIds = links.map((l) => l.id);
-
-        // Get compliance stats per feature link, narrowed to the devices this
-        // caller may see. Without the exact-device axis a device-bound (or
-        // device-LESS analysis) AI run read fleet-wide compliance counts here
-        // (#6096) — the `status` branch below already narrows, `summary` did not.
-        const { byFeatureLink } = featureLinkIds.length > 0
-          ? await getConfigPolicyComplianceStats(featureLinkIds, auth.allowedSiteIds, auth.allowedDeviceIds)
-          : { byFeatureLink: new Map() };
+        // Compliance per policy, inherited rules included, narrowed to the
+        // devices this caller may see. Without the exact-device axis a
+        // device-bound (or device-LESS analysis) AI run read fleet-wide
+        // compliance counts here (#6096); the `status` branch narrows alike.
+        const byPolicy = await getConfigPolicyComplianceByPolicy(policyIds, auth.allowedSiteIds, auth.allowedDeviceIds);
 
         // Aggregate stats per config policy
         const summary = policies.map((policy) => {
-          const policyLinks = links.filter((l) => l.configPolicyId === policy.id);
-          let total = 0, compliant = 0, nonCompliant = 0, pending = 0, error = 0;
-
-          for (const link of policyLinks) {
-            const stats = byFeatureLink.get(link.id);
-            if (stats) {
-              total += stats.total;
-              compliant += stats.compliant;
-              nonCompliant += stats.nonCompliant;
-              pending += stats.pending;
-              error += stats.error;
-            }
-          }
+          const { total, compliant, nonCompliant, pending, error } =
+            byPolicy.get(policy.id) ?? { total: 0, compliant: 0, nonCompliant: 0, pending: 0, error: 0 };
 
           return {
             policyId: policy.id,
             policyName: policy.name,
             status: policy.status,
-            featureCount: policyLinks.length,
+            featureCount: links.filter((l) => l.configPolicyId === policy.id).length,
             compliance: { total, compliant, nonCompliant, pending, error },
           };
         });
 
-        return JSON.stringify({ summary });
+        return JSON.stringify({ summary, coverage: COMPLIANCE_COVERAGE_NOTE });
       }
 
       if (action === 'status') {
@@ -1502,11 +1492,16 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         const policy = await getConfigPolicy(policyId, auth, { access: 'read' });
         if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
-        // Get feature links for this policy
-        const links = await listFeatureLinks(policyId);
-        const featureLinkIds = links.map((l) => l.id);
+        // The policy's links, its parent's included (as the compliance scan reads them)
+        const links = await db
+          .select({ id: configPolicyEffectiveFeatureLinks.id })
+          .from(configPolicyEffectiveFeatureLinks)
+          .where(and(
+            eq(configPolicyEffectiveFeatureLinks.configPolicyId, policyId),
+            notInArray(configPolicyEffectiveFeatureLinks.featureType, [...RETIRED_CONFIG_FEATURE_TYPES]),
+          ));
 
-        if (featureLinkIds.length === 0) {
+        if (links.length === 0) {
           return JSON.stringify({ policyId, policyName: policy.name, devices: [], message: 'No feature links configured' });
         }
 
@@ -1525,9 +1520,11 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           .from(automationPolicyCompliance)
           .where(
             and(
-              isNull(automationPolicyCompliance.policyId),
-              isNotNull(automationPolicyCompliance.configPolicyId),
-              inArray(automationPolicyCompliance.configPolicyId, featureLinkIds),
+              currentConfigRuleResult(),
+              inArray(automationPolicyCompliance.configPolicyId, links.map((l) => l.id)),
+              // The policy's organization says whose results these are: a link
+              // can be shared with other policies, and a device can move.
+              policy.orgId === null ? undefined : complianceDeviceInOrg(policy.orgId),
               // Exact-device axis (#6096 #11): these rows are device-attributable
               // (status + `details`) and the tool takes no deviceId, so the
               // declarative gate never runs. `undefined` for an unrestricted
@@ -1545,6 +1542,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           policyName: policy.name,
           devices: rows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
           showing: rows.length,
+          coverage: COMPLIANCE_COVERAGE_NOTE,
         });
       }
 
