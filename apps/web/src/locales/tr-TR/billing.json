@@ -1801,6 +1801,10 @@
         "selectOrganization": "Bir kuruluş seçin…",
         "siteClearedOnClone": "Mevcut bir tekliften başlatıldığında site temizlenir.",
         "siteOptional": "Sitesi (isteğe bağlı)",
+        "sourceSearch": "Numara, başlık veya müşteri arayın…",
+        "sourceSearching": "Aranıyor…",
+        "sourceNoMatch": "Eşleşen teklif yok.",
+        "sourceFailed": "Tekliflerde arama yapılamadı.",
         "startBlank": "Boş alıntı",
         "startFrom": "Başlangıç noktası (isteğe bağlı)",
         "submit": "Taslak oluştur",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Kuruluşları arayın…",
       "noResults": "Eşleşen kuruluş yok.",
       "capNote": "İlk {{count}} eşleşmeleri gösteriliyor — daraltmak için yazmaya devam edin."
+    },
+    "listFooter": {
+      "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
+      "shownOnly": "{{shown}} kayıt gösteriliyor",
+      "loadMore": "Daha fazla yükle",
+      "loadingMore": "Yükleniyor…",
+      "moreFailed": "Daha fazlası yüklenemedi. Yukarıdaki kayıtlar hâlâ doğru.",
+      "retry": "Yeniden dene"
+    },
+    "totals": {
+      "failed": "Toplam yüklenemedi."
     }
   },
   "bulk": {

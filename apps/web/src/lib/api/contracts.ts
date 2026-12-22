@@ -11,6 +11,7 @@
 // Money / quantity fields arrive from the API as numeric(12,2) strings
 // (e.g. '150.00'), matching the invoice client's string-money convention.
 
+import { appendBillingListParams, type BillingListParams } from './billingList';
 import { fetchWithAuth } from '../../stores/auth';
 import type { StatusPillRole } from '../../components/billing/shared/statusPillRoles';
 import type { ContractLineType, HourBlockEstimate, RelatedContract } from '@breeze/shared';
@@ -180,17 +181,16 @@ export interface ContractDetail {
   sourceQuote?: { id: string; quoteNumber: string | null } | null;
 }
 
-export interface ListContractsQuery {
+export interface ListContractsQuery extends BillingListParams<'name' | 'org' | 'status' | 'estimate' | 'start'> {
   orgId?: string;
   status?: ContractStatus | '';
-  limit?: number;
 }
 
 function buildQuery(q: ListContractsQuery): string {
   const params = new URLSearchParams();
   if (q.orgId) params.set('orgId', q.orgId);
   if (q.status) params.set('status', q.status);
-  if (q.limit != null) params.set('limit', String(q.limit));
+  appendBillingListParams(params, q);
   const qs = params.toString();
   return qs ? `?${qs}` : '';
 }
