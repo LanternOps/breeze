@@ -49,7 +49,7 @@ function json(body: unknown, status = 200): Response {
 
 function summary(over: Partial<SoftwareRemovalTitleSummary> = {}): SoftwareRemovalTitleSummary {
   return {
-    activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
+    activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
   };
 }
 
@@ -250,6 +250,16 @@ describe('TitleRemovalStatus', () => {
     expect(screen.getByTestId('software-title-removal-failures')).toHaveTextContent('1 failed in the last 24 hours');
     expect(screen.queryByTestId('software-title-removal-stop')).toBeNull();
     fireEvent.click(within(stopped).getByRole('button'));
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['uninstalled'] }] });
+  });
+
+  it('a finished removal keeps its devices that wait for inventory on the line (#14840)', async () => {
+    serveSummaries({ Zoom: summary({ finishedCounts: { uninstalled: 2 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const finished = await screen.findByTestId('software-title-removal-finished');
+    expect(finished).toHaveTextContent('Removal finished:2 uninstalled, waiting for inventory');
+    expect(screen.queryByTestId('software-title-removal-stopped')).toBeNull();
+    fireEvent.click(within(finished).getByRole('button'));
     expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['uninstalled'] }] });
   });
 
