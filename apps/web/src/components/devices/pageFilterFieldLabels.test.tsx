@@ -161,6 +161,8 @@ describe('every page builds its filter fields from a listed factory', () => {
     let bars = 0;
     const offenders: string[] = [];
     for (const path of sources) {
+      // The bar's own test helper is no page.
+      if (relative(root, path) === 'components/shared/filter/testHost.tsx') continue;
       const source = readFileSync(path, 'utf8');
       bars += [...source.matchAll(/<FilterBar\s/g)].length;
       offenders.push(...uncheckedBarFields(source).map((name) => `${relative(root, path)}: ${name}`));

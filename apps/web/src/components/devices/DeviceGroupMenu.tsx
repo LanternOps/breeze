@@ -234,7 +234,7 @@ function GroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, state }: 
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
         title={t('deviceGroupMenu.title')}
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors max-sm:min-h-10 ${
           open || activeGroup ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
         }`}
       >
