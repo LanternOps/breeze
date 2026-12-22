@@ -510,7 +510,7 @@ describe('softwareInventoryPolicy writes', () => {
       auth, orgId: ORG, softwareName: 'acme', actorUserId: USER, audit,
     });
 
-    expect(result).toEqual({ status: 200, body: { success: true, cleared: true } });
+    expect(result).toEqual({ status: 200, body: { success: true, cleared: true, uninstallsCancelled: 0 } });
     expect(forSpy).toHaveBeenCalledWith('update');
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledTimes(1);
@@ -534,6 +534,22 @@ describe('softwareInventoryPolicy writes', () => {
     expect(cancelAutomaticPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({
       orgId: ORG, policyId: 'b', names: ['acme'],
     }));
+  });
+
+  // #14794: the toast says how many automatic uninstalls the Clear cancelled.
+  it('clear answers how many queued automatic uninstalls it cancelled', async () => {
+    mockLockedSelect([
+      { id: 'a', name: 'Default Allowlist', mode: 'allowlist', rules: { software: [] } },
+      { id: 'b', name: 'Default Blocklist', mode: 'blocklist', rules: { software: [{ name: 'Acme', autoRemove: true }] } },
+    ], vi.fn());
+    vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) } as any);
+    vi.mocked(cancelAutomaticPolicyUninstalls).mockResolvedValueOnce(3);
+
+    const result = await clearInventorySoftware({
+      auth, orgId: ORG, softwareName: 'acme', actorUserId: USER, audit: vi.fn(),
+    });
+
+    expect(result).toEqual({ status: 200, body: { success: true, cleared: true, uninstallsCancelled: 3 } });
   });
 });
 
