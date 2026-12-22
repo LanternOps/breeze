@@ -593,7 +593,10 @@ export default function ComplianceDashboard({
               values.mode === "allowlist" ? values.autoInstall : undefined,
             gracePeriod: graceStaysUnset ? undefined : values.gracePeriod,
           }
-        : undefined,
+        : isEdit
+          ? undefined
+          : // Kept for when enforcement is turned on: unset would be no wait at all.
+            { gracePeriod: values.gracePeriod },
     };
     const url = isEdit
       ? `/software-policies/${selectedPolicy.id}`

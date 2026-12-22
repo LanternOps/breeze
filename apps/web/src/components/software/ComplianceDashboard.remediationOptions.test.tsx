@@ -152,6 +152,25 @@ describe("ComplianceDashboard: remediation options (#14840)", () => {
     expect(options).not.toHaveProperty("autoInstall");
   });
 
+  it("turning enforcement on shows the 0 hours that will apply, and writes none", async () => {
+    await openEditor(policy(null, { enforceMode: false }));
+    fireEvent.click(screen.getByLabelText("Enforce (auto-remediate)"));
+    expect(grace()).toHaveValue(0);
+    expect(await save()).toEqual({ autoUninstall: false });
+  });
+
+  it("a policy created with enforcement off stores the 24 hours for when it is turned on", async () => {
+    serve(policy(null));
+    render(<ComplianceDashboard prefill={{ name: "Zoom", vendor: "Zoom Inc", mode: "blocklist" }} />);
+    await screen.findByText("Create Software Policy");
+    expect(await save("POST")).toEqual({ gracePeriod: 24 });
+  });
+
+  it("a save with enforcement off leaves the stored options alone", async () => {
+    await openEditor(policy({ gracePeriod: 48, cooldownMinutes: 1 }, { enforceMode: false }));
+    expect(await save()).toBeUndefined();
+  });
+
   it("a policy created in the editor still gets an explicit 24 hours", async () => {
     serve(policy(null));
     render(<ComplianceDashboard prefill={{ name: "Zoom", vendor: "Zoom Inc", mode: "blocklist" }} />);
