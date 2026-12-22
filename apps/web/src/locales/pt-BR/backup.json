@@ -1040,7 +1040,8 @@
     "chooseAStepTypeForEachGroup": "Escolha um tipo de etapa para cada grupo de recuperação.",
     "rebuildWaitTimeoutOutOfRange": "O tempo limite de espera da reconstrução bare-metal deve ser um número inteiro entre {{min}} e {{max}} minutos.",
     "rebuildOutputDirMustBeAbsolute": "O diretório de saída da reconstrução bare-metal deve ser um caminho absoluto (iniciado por \"/\" ou por uma unidade do Windows como C:\\) e ter no máximo {{max}} caracteres.",
-    "partialSaveFailure": "Parte deste plano foi salva antes do erro, então o plano e a lista podem divergir. Corrija o problema e salve novamente. O servidor informou: {{message}}"
+    "partialSaveFailure": "Parte deste plano foi salva antes do erro, então o plano e a lista podem divergir. Corrija o problema e salve novamente. O servidor informou: {{message}}",
+    "loadFailed": "Não foi possível carregar este plano de recuperação."
   },
   "dRPlanGroupCard": {
     "device": "dispositivo",

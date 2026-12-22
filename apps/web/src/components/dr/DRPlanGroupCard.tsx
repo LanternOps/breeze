@@ -260,8 +260,14 @@ export default function DRPlanGroupCard({
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.dependency')}</label>
+          <label
+            htmlFor={`dr-group-dependency-${group.localId}`}
+            className="mb-1 block text-xs font-medium text-muted-foreground"
+          >
+            {t('dRPlanGroupCard.dependency')}
+          </label>
           <select
+            id={`dr-group-dependency-${group.localId}`}
             value={group.dependsOnGroupKey ?? ''}
             onChange={(event) =>
               onChange((current) => ({

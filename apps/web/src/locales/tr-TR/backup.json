@@ -1040,7 +1040,8 @@
     "chooseAStepTypeForEachGroup": "Her kurtarma grubu için bir adım türü seçin.",
     "rebuildWaitTimeoutOutOfRange": "Bare-metal yeniden oluşturma bekleme süresi {{min}} ile {{max}} dakika arasında bir tam sayı olmalıdır.",
     "rebuildOutputDirMustBeAbsolute": "Bare-metal yeniden oluşturma çıktı dizini mutlak bir yol olmalı (\"/\" ile ya da C:\\ gibi bir Windows sürücüsüyle başlamalı) ve en fazla {{max}} karakter içermelidir.",
-    "partialSaveFailure": "Bu planın bir bölümü hatadan önce kaydedildi; bu nedenle plan ile liste artık farklı olabilir. Sorunu giderip yeniden kaydedin. Sunucunun yanıtı: {{message}}"
+    "partialSaveFailure": "Bu planın bir bölümü hatadan önce kaydedildi; bu nedenle plan ile liste artık farklı olabilir. Sorunu giderip yeniden kaydedin. Sunucunun yanıtı: {{message}}",
+    "loadFailed": "Bu kurtarma planı yüklenemedi."
   },
   "dRPlanGroupCard": {
     "device": "cihaz",

@@ -1040,7 +1040,8 @@
     "chooseAStepTypeForEachGroup": "Scegli un tipo di passaggio per ogni gruppo di ripristino.",
     "rebuildWaitTimeoutOutOfRange": "Il timeout di attesa della ricostruzione bare-metal deve essere un numero intero compreso tra {{min}} e {{max}} minuti.",
     "rebuildOutputDirMustBeAbsolute": "La directory di output della ricostruzione bare-metal deve essere un percorso assoluto (che inizia con \"/\" o con un'unità Windows come C:\\) e non superare {{max}} caratteri.",
-    "partialSaveFailure": "Parte di questo piano è stata salvata prima dell'errore, quindi il piano e l'elenco potrebbero non coincidere. Risolvi il problema e salva di nuovo. Il server segnala: {{message}}"
+    "partialSaveFailure": "Parte di questo piano è stata salvata prima dell'errore, quindi il piano e l'elenco potrebbero non coincidere. Risolvi il problema e salva di nuovo. Il server segnala: {{message}}",
+    "loadFailed": "Impossibile caricare questo piano di ripristino."
   },
   "dRPlanGroupCard": {
     "device": "dispositivo",

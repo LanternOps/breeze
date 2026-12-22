@@ -1040,7 +1040,8 @@
     "chooseAStepTypeForEachGroup": "Choose a step type for each recovery group.",
     "rebuildWaitTimeoutOutOfRange": "Bare-metal rebuild wait timeout must be a whole number between {{min}} and {{max}} minutes.",
     "rebuildOutputDirMustBeAbsolute": "Bare-metal rebuild output directory must be an absolute path (starting with \"/\", or a Windows drive such as C:\\) and at most {{max}} characters.",
-    "partialSaveFailure": "Part of this plan was saved before the error, so the plan and the list may now disagree. Fix the problem and save again. Server said: {{message}}"
+    "partialSaveFailure": "Part of this plan was saved before the error, so the plan and the list may now disagree. Fix the problem and save again. Server said: {{message}}",
+    "loadFailed": "This recovery plan could not be loaded."
   },
   "dRPlanGroupCard": {
     "device": "device",

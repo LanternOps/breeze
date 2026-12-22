@@ -27,6 +27,7 @@ import { DR_STEP_TYPE_UNAVAILABLE } from '../services/drStepFeature';
 import { drExecutionView } from '../services/drExecutionView';
 import {
   addDrPlanGroup,
+  createDrPlan,
   deleteDrPlanGroup,
   DEPENDS_ON_GROUP_DENIED,
   DR_PLAN_EXECUTION_IN_PROGRESS,
@@ -272,24 +273,13 @@ drRoutes.post(
     const orgId = resolveOrgId(auth, c.req.query('orgId'));
     if (!orgId) return c.json({ error: 'orgId is required' }, 400);
 
-    const payload = c.req.valid('json');
-    const now = new Date();
-    const [row] = await db
-      .insert(drPlans)
-      .values({
-        orgId,
-        name: payload.name,
-        description: payload.description ?? null,
-        status: 'draft',
-        rpoTargetMinutes: payload.rpoTargetMinutes ?? null,
-        rtoTargetMinutes: payload.rtoTargetMinutes ?? null,
-        createdBy: auth.user?.id ?? null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const { groups = [], ...plan } = c.req.valid('json');
+    const denial = await authorizeProposedDevices(c, groups.flatMap((group) => group.devices ?? []), orgId);
+    if (denial) return denyDeviceScope(c, denial);
 
-    if (!row) return c.json({ error: 'Failed to create plan' }, 500);
+    const result = await createDrPlan({ orgId, createdBy: auth.user?.id ?? null, plan, groups });
+    if (result.status !== 'written') return planWriteRefusal(c, result);
+    const { plan: row, groups: createdGroups } = result.row;
 
     writeRouteAudit(c, {
       orgId,
@@ -297,9 +287,10 @@ drRoutes.post(
       resourceType: 'dr_plan',
       resourceId: row.id,
       resourceName: row.name,
+      details: { groupCount: createdGroups.length },
     });
 
-    return c.json({ data: row }, 201);
+    return c.json({ data: { ...row, groups: createdGroups } }, 201);
   }
 );
 

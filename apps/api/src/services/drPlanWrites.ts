@@ -19,6 +19,9 @@
  * row-level security), so a predecessor must be another group of the same
  * plan, and a group that others depend on is not deleted.
  *
+ * A new plan is written together with its groups in one transaction
+ * (`createDrPlan`), so a refused group leaves neither.
+ *
  * Callers: the HTTP routes (routes/dr.ts) and the AI/MCP `manage_dr_plan` tool
  * (aiToolsDR.ts). Authorization of the caller and of the devices it names
  * stays with each caller; this module owns only the consistency of the write.
@@ -223,6 +226,85 @@ export async function updateDrPlan(input: {
   }, { movesRevision: true });
 }
 
+async function insertDrPlanGroup(
+  planId: string,
+  orgId: string,
+  values: DrPlanGroupValues,
+): Promise<DrPlanGroupRow | undefined> {
+  const [row] = await db
+    .insert(drPlanGroups)
+    .values({
+      planId,
+      orgId,
+      name: values.name,
+      sequence: values.sequence ?? 0,
+      dependsOnGroupId: values.dependsOnGroupId ?? null,
+      devices: values.devices ?? [],
+      restoreConfig: values.restoreConfig ?? {},
+      estimatedDurationMinutes: values.estimatedDurationMinutes ?? null,
+    })
+    .returning();
+  return row;
+}
+
+/** A group of a plan that does not exist yet: its predecessor is a position in the same list. */
+export type NewDrPlanGroupValues = Omit<DrPlanGroupValues, 'dependsOnGroupId'> & {
+  dependsOnIndex?: number | null;
+};
+
+/**
+ * Create a plan and its groups in one transaction: a group that is refused or
+ * fails leaves no plan behind. No plan lock is taken, because no other
+ * transaction can see the plan before this one commits.
+ */
+export async function createDrPlan(input: {
+  orgId: string;
+  createdBy: string | null;
+  plan: { name: string } & Partial<Pick<DrPlanRow, 'description' | 'rpoTargetMinutes' | 'rtoTargetMinutes'>>;
+  groups: readonly NewDrPlanGroupValues[];
+}): Promise<DrPlanWriteResult<{ plan: DrPlanRow; groups: DrPlanGroupRow[] }>> {
+  try {
+    const row = await withDbTransaction(async () => {
+      const now = new Date();
+      const [plan] = await db
+        .insert(drPlans)
+        .values({
+          orgId: input.orgId,
+          name: input.plan.name,
+          description: input.plan.description ?? null,
+          status: 'draft',
+          rpoTargetMinutes: input.plan.rpoTargetMinutes ?? null,
+          rtoTargetMinutes: input.plan.rtoTargetMinutes ?? null,
+          createdBy: input.createdBy,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      if (!plan) throw new Error('Failed to create plan');
+
+      const groups: DrPlanGroupRow[] = [];
+      for (const [index, { dependsOnIndex, ...values }] of input.groups.entries()) {
+        if (isDrStepTypeHidden(values.restoreConfig)) throw new DrPlanWriteRefused({ status: 'step_type_unavailable' });
+        // Only a group already written above can be a predecessor.
+        const predecessor = typeof dependsOnIndex === 'number' ? groups[dependsOnIndex] : null;
+        if (predecessor === undefined) throw new DrPlanWriteRefused({ status: 'invalid_dependency' });
+        const group = await insertDrPlanGroup(plan.id, input.orgId, {
+          ...values,
+          sequence: values.sequence ?? index,
+          dependsOnGroupId: predecessor?.id ?? null,
+        });
+        if (!group) throw new Error('Failed to create recovery group');
+        groups.push(group);
+      }
+      return { plan, groups };
+    });
+    return { status: 'written', row };
+  } catch (error) {
+    if (error instanceof DrPlanWriteRefused) return error.result;
+    throw error;
+  }
+}
+
 export async function addDrPlanGroup(input: {
   planId: string;
   orgId: string;
@@ -231,20 +313,7 @@ export async function addDrPlanGroup(input: {
   return writeUnderPlanLock(input.planId, input.orgId, { status: 'plan_not_found' }, async () => {
     if (isDrStepTypeHidden(input.values.restoreConfig)) throw new DrPlanWriteRefused({ status: 'step_type_unavailable' });
     await assertDependencyInPlan(input.values.dependsOnGroupId, input.planId, input.orgId);
-    const [row] = await db
-      .insert(drPlanGroups)
-      .values({
-        planId: input.planId,
-        orgId: input.orgId,
-        name: input.values.name,
-        sequence: input.values.sequence ?? 0,
-        dependsOnGroupId: input.values.dependsOnGroupId ?? null,
-        devices: input.values.devices ?? [],
-        restoreConfig: input.values.restoreConfig ?? {},
-        estimatedDurationMinutes: input.values.estimatedDurationMinutes ?? null,
-      })
-      .returning();
-    return row;
+    return insertDrPlanGroup(input.planId, input.orgId, input.values);
   });
 }
 

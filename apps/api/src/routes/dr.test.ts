@@ -189,6 +189,105 @@ describe('dr routes', () => {
     expect((await res.json()).data.id).toBe(PLAN_ID);
   });
 
+  // One request, one transaction: a plan is never left behind without the
+  // groups it was sent with (#14917).
+  describe('creating a plan with its groups', () => {
+    const OTHER_GROUP_ID = '99999999-9999-4999-8999-999999999999';
+    const planRow = { id: PLAN_ID, orgId: ORG_ID, name: 'Primary Site Failover', status: 'draft' };
+
+    function create(body: Record<string, unknown>) {
+      return app.request('/dr/plans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Primary Site Failover', ...body }),
+      });
+    }
+
+    it('writes the plan and every group, and resolves a dependency given by position', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: null }]));
+      const secondInsert = chainMock([{ id: OTHER_GROUP_ID, name: 'Tier 2' }]);
+      insertMock
+        .mockReturnValueOnce(chainMock([planRow]))
+        .mockReturnValueOnce(chainMock([{ id: GROUP_ID, name: 'Tier 1' }]))
+        .mockReturnValueOnce(secondInsert);
+
+      const res = await create({
+        groups: [
+          { name: 'Tier 1', devices: [DEVICE_ID] },
+          { name: 'Tier 2', devices: [DEVICE_ID], dependsOnIndex: 0, estimatedDurationMinutes: null },
+        ],
+      });
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.data.id).toBe(PLAN_ID);
+      expect(body.data.groups.map((group: { id: string }) => group.id)).toEqual([GROUP_ID, OTHER_GROUP_ID]);
+      expect(secondInsert.values).toHaveBeenCalledWith(expect.objectContaining({
+        planId: PLAN_ID, orgId: ORG_ID, name: 'Tier 2', sequence: 1, dependsOnGroupId: GROUP_ID, estimatedDurationMinutes: null,
+      }));
+    });
+
+    it('refuses the whole request when a group names a device of another organization', async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      const res = await create({ groups: [{ name: 'Tier 1', devices: [DEVICE_ID] }] });
+      expect(res.status).toBe(403);
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses the whole request when a group names a device outside the caller sites', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock.mockReturnValueOnce(chainMock([
+        { id: DEVICE_ID, siteId: SITE_A },
+        { id: OUT_OF_SITE_DEVICE_ID, siteId: SITE_B },
+      ]));
+      const res = await create({
+        groups: [{ name: 'Tier 1', devices: [DEVICE_ID] }, { name: 'Tier 2', devices: [OUT_OF_SITE_DEVICE_ID] }],
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('site_access_denied');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it.each([0, 1, 5])('refuses a first group that depends on position %i', async (dependsOnIndex) => {
+      const res = await create({ groups: [{ name: 'Tier 1', dependsOnIndex }, { name: 'Tier 2' }] });
+      expect(res.status).toBe(400);
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('answers a hidden step type of the second group with a refusal and no audit entry', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      insertMock
+        .mockReturnValueOnce(chainMock([planRow]))
+        .mockReturnValueOnce(chainMock([{ id: GROUP_ID, name: 'Tier 1' }]));
+      try {
+        const res = await create({ groups: [{ name: 'Tier 1' }, { name: 'Tier 2', restoreConfig: { commandType: 'vm_instant_boot' } }] });
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('step_type_unavailable');
+        expect(writeRouteAuditMock).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  it('clears the description and both targets when they are sent as null', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]));
+    queuePlanWriteReads();
+    const update = chainMock([{ id: PLAN_ID }]);
+    updateMock.mockReturnValueOnce(update);
+
+    const res = await app.request(`/dr/plans/${PLAN_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ description: null, rpoTargetMinutes: null, rtoTargetMinutes: null }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(update.set).toHaveBeenCalledWith(expect.objectContaining({
+      description: null, rpoTargetMinutes: null, rtoTargetMinutes: null,
+    }));
+  });
+
   it('adds a group to a DR plan', async () => {
     selectMock.mockReturnValueOnce(chainMock([{
       id: PLAN_ID,

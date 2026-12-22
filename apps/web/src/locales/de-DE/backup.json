@@ -1040,7 +1040,8 @@
     "chooseAStepTypeForEachGroup": "Wählen Sie für jede Wiederherstellungsgruppe einen Schritttyp.",
     "rebuildWaitTimeoutOutOfRange": "Das Wartezeitlimit für den Bare-Metal-Neuaufbau muss eine ganze Zahl zwischen {{min}} und {{max}} Minuten sein.",
     "rebuildOutputDirMustBeAbsolute": "Das Ausgabeverzeichnis für den Bare-Metal-Neuaufbau muss ein absoluter Pfad sein (beginnend mit \"/\" oder mit einem Windows-Laufwerk wie C:\\) und darf höchstens {{max}} Zeichen lang sein.",
-    "partialSaveFailure": "Ein Teil dieses Plans wurde vor dem Fehler gespeichert, daher können Plan und Liste jetzt voneinander abweichen. Beheben Sie das Problem und speichern Sie erneut. Server meldet: {{message}}"
+    "partialSaveFailure": "Ein Teil dieses Plans wurde vor dem Fehler gespeichert, daher können Plan und Liste jetzt voneinander abweichen. Beheben Sie das Problem und speichern Sie erneut. Server meldet: {{message}}",
+    "loadFailed": "Dieser Wiederherstellungsplan konnte nicht geladen werden."
   },
   "dRPlanGroupCard": {
     "device": "Gerät",

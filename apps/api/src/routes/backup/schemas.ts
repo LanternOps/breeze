@@ -763,28 +763,57 @@ export const slaEventsQuerySchema = z.object({
 
 // ── DR plan schemas ────────────────────────────────────────────────────────
 
-export const drPlanCreateSchema = z.object({
-  name: z.string().min(1).max(200),
-  description: z.string().max(2000).optional(),
-  rpoTargetMinutes: z.number().int().min(1).optional(),
-  rtoTargetMinutes: z.number().int().min(1).optional(),
-});
-
-export const drPlanUpdateSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  description: z.string().max(2000).optional(),
-  status: z.enum(['draft', 'active', 'archived']).optional(),
-  rpoTargetMinutes: z.number().int().min(1).optional(),
-  rtoTargetMinutes: z.number().int().min(1).optional(),
-});
+// In every DR plan and group body, `null` clears an optional value and an
+// omitted key leaves it as it is.
+const drPlanDescriptionSchema = z.string().max(2000).nullable().optional();
+const drPlanTargetMinutesSchema = z.number().int().min(1).nullable().optional();
 
 export const drGroupCreateSchema = z.object({
   name: z.string().min(1).max(200),
   sequence: z.number().int().min(0).optional(),
-  dependsOnGroupId: z.string().guid().optional(),
+  dependsOnGroupId: z.string().guid().nullable().optional(),
   devices: z.array(z.string().guid()).optional(),
   restoreConfig: drRestoreConfigSchema.optional(),
-  estimatedDurationMinutes: z.number().int().min(0).optional(),
+  estimatedDurationMinutes: z.number().int().min(0).nullable().optional(),
+});
+
+/** Most groups one plan-create request may carry. */
+export const DR_PLAN_CREATE_GROUPS_MAX = 200;
+
+/**
+ * A group sent together with its new plan. No group has an id yet, so the
+ * predecessor is named by its position in the same list. Strict, so a
+ * `dependsOnGroupId` sent here is refused instead of dropped.
+ */
+const drPlanCreateGroupSchema = drGroupCreateSchema
+  .omit({ dependsOnGroupId: true })
+  .extend({ dependsOnIndex: z.number().int().min(0).nullable().optional() })
+  .strict();
+
+export const drPlanCreateSchema = z.object({
+  name: z.string().min(1).max(200),
+  description: drPlanDescriptionSchema,
+  rpoTargetMinutes: drPlanTargetMinutesSchema,
+  rtoTargetMinutes: drPlanTargetMinutesSchema,
+  groups: z.array(drPlanCreateGroupSchema).max(DR_PLAN_CREATE_GROUPS_MAX).optional(),
+}).superRefine((plan, ctx) => {
+  plan.groups?.forEach((group, index) => {
+    if (typeof group.dependsOnIndex === 'number' && group.dependsOnIndex >= index) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'dependsOnIndex must be the position of an earlier group in this request',
+        path: ['groups', index, 'dependsOnIndex'],
+      });
+    }
+  });
+});
+
+export const drPlanUpdateSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  description: drPlanDescriptionSchema,
+  status: z.enum(['draft', 'active', 'archived']).optional(),
+  rpoTargetMinutes: drPlanTargetMinutesSchema,
+  rtoTargetMinutes: drPlanTargetMinutesSchema,
 });
 
 export const drGroupUpdateSchema = z.object({

@@ -166,9 +166,10 @@ function DRDashboardInner() {
     setExecutions(Array.isArray(nextExecutions) ? nextExecutions : []);
   }, []);
 
+  // `loading` covers the first read only. A later refresh keeps the page, and
+  // with it an open plan editor and what was typed into it.
   const refreshAll = useCallback(async () => {
     try {
-      setLoading(true);
       setError(undefined);
       await Promise.all([fetchPlans(), fetchExecutions()]);
     } catch (err) {
