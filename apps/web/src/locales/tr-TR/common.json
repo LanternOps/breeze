@@ -3231,5 +3231,18 @@
       "unknown": "Bilinmiyor",
       "none": "Yok"
     }
+  },
+  "recordPage": {
+    "moreActions": "Diğer işlemler",
+    "tabsLabel": "Bu kaydın bölümleri",
+    "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
+    "confirm": {
+      "message": "{{name}}: Bu işlem geri alınamaz.",
+      "gone": "{{action}} artık {{name}} için kullanılamıyor.",
+      "blocked": "{{action}} çalıştırılmadı: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

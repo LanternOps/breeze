@@ -3231,5 +3231,18 @@
       "unknown": "Inconnu",
       "none": "Aucun"
     }
+  },
+  "recordPage": {
+    "moreActions": "Autres actions",
+    "tabsLabel": "Sections de cette fiche",
+    "scopeLine": "L'en-tête affiche {{currentOrg}}; cette page affiche {{orgName}}",
+    "scopeLineAll": "L'en-tête affiche toutes les organisations; cette page affiche {{orgName}}",
+    "refreshFailed": "Impossible d'actualiser cette page. Elle affiche les données chargées précédemment.",
+    "confirm": {
+      "message": "{{name}} : cette action est irréversible.",
+      "gone": "{{action}} n'est plus disponible pour {{name}}.",
+      "blocked": "{{action}} n'a pas été exécuté : {{reason}}"
+    },
+    "siteObject": "site"
   }
 }
