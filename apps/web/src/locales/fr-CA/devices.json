@@ -1332,13 +1332,7 @@
     "storageHistoryLink": "Historique de stockage"
   },
   "deviceFilterToolbar": {
-    "searchDevices": "Rechercher des appareils",
-    "quickFilters": "Filtres rapides",
-    "scrollChipsLeft": "Faire défiler les filtres vers la gauche",
-    "scrollChipsRight": "Faire défiler les filtres vers la droite",
-    "addFilter": "Ajouter un filtre",
-    "advanced": "Avancé",
-    "clear": "Effacer"
+    "searchDevices": "Rechercher des appareils"
   },
   "deviceFilters": {
     "status": "Statut",
@@ -2959,10 +2953,7 @@
     }
   },
   "filterAddDropdown": {
-    "addFilter": "Ajouter un filtre",
     "newGroup": "Nouveau groupe...",
-    "noMatchingFields": "Aucun champ d’appariement",
-    "searchPlaceholder": "Rechercher des champs...",
     "categories": {
       "core": "Noyau",
       "os": "OS",
@@ -3049,192 +3040,12 @@
       }
     }
   },
-  "filterChipBar": {
-    "advanced": "Avancé",
-    "chip": "Pastille",
-    "chipMode": "Mode puce",
-    "chipModeDisabled": "Désactivé — le filtre courant a des groupes imbriqués",
-    "clearAll": "Tout effacer",
-    "removeField": "Retirer {{field}}",
-    "showShortcuts": "Afficher les raccourcis du filtre",
-    "unknownField": "inconnu : {{field}}",
-    "notApplied": "{{field}} : choisissez une valeur",
-    "notAppliedHint": "Ne s'applique pas à la liste tant qu'il n'a pas de valeur.",
-    "fields": {
-      "hostname": "Nom d’hôte",
-      "displayName": "Nom d’affichage",
-      "status": "Statut",
-      "agentVersion": "Version de l’agent",
-      "enrolledAt": "Inscrit à",
-      "lastSeenAt": "Dernière vue à",
-      "tags": "Étiquettes",
-      "deviceRole": "Rôle de l’appareil",
-      "lastUser": "Dernier utilisateur",
-      "isHeadless": "Sans écran",
-      "uptimeSeconds": "Temps d’activation (secondes)",
-      "watchdogStatus": "Statut de chien de garde",
-      "quarantinedAt": "Mise en quarantaine à",
-      "osType": "Type de système d’exploitation",
-      "osVersion": "Version du système d’exploitation",
-      "osBuild": "Build du système d’exploitation",
-      "architecture": "Architecture",
-      "lastSeenIp": "Dernière fois vu IP",
-      "orgId": "Organisation",
-      "siteId": "Site",
-      "groupId": "Groupe de dispositifs",
-      "daysSinceLastSeen": "Jours depuis la dernière fois qu’on a vu",
-      "daysSinceEnrolled": "Jours depuis son inscription",
-      "patches": {
-        "pending": "Nécessite des correctifs"
-      },
-      "alerts": {
-        "critical": "Alerte critique active"
-      },
-      "system": {
-        "rebootRequired": "Redémarrage requis"
-      },
-      "hardware": {
-        "manufacturer": "Fabricant",
-        "model": "Modèle",
-        "serialNumber": "Numéro de série",
-        "cpuModel": "CPU Modèle",
-        "cpuCores": "Cœurs de processeur",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Taille du disque (GB)",
-        "gpuModel": "Modèle GPU",
-        "health": "État du matériel"
-      },
-      "network": {
-        "ipAddress": "IP Adresse",
-        "publicIp": "IP publique",
-        "macAddress": "MAC Adresse"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "Pourcentage disque"
-      },
-      "software": {
-        "installed": "A un logiciel installé",
-        "notInstalled": "Logiciels manquants",
-        "version": "Version du logiciel",
-        "vendor": "Fournisseur du logiciel"
-      },
-      "logShippingFailing": "Échec de l'envoi des journaux",
-      "hasBrokenInstall": "Application manquante après mise à jour",
-      "networkIsolation": {
-        "active": "Isolé"
-      },
-      "helperVersion": "Version d'Assist",
-      "deviceFunction": "Fonction de l'appareil",
-      "hostsWorkloads": "Héberge des charges de travail",
-      "workloadRuntimes": "Environnements d'exécution des charges de travail",
-      "warranty": {
-        "status": "État de la garantie"
-      }
-    }
-  },
-  "filterHelpPopover": {
-    "ariaLabel": "Raccourcis clavier de filtre",
-    "closeHelp": "À l’aide de près",
-    "shortcuts": {
-      "close": "Fermer",
-      "focus": "Cibler",
-      "help": "À l’aide",
-      "navigate": "Naviguer",
-      "save": "Enregistrer"
-    },
-    "title": "Raccourcis de filtre"
-  },
   "filterPreviewFooter": {
     "awaitingValue": "Choisissez une valeur pour voir les appareils correspondants",
     "counting": "… Comptage",
     "matches_one": "~{{count}} appareil correspond",
     "matches_other": "~{{count}} appareils correspondent",
     "unavailable": "Aperçu indisponible"
-  },
-  "filterSentenceBuilder": {
-    "addCondition": "Ajouter la condition",
-    "addGroup": "Ajouter un groupe",
-    "matchAllOf": "Correspondent à tous les",
-    "matchAnyOf": "Correspond à n’importe lequel des",
-    "noConditions": "Aucune condition pour l’instant.",
-    "removeCondition": "Supprimer la condition",
-    "removeGroup": "Supprimer le groupe",
-    "reset": "Réinitialiser",
-    "fields": {
-      "hostname": "Nom d’hôte",
-      "displayName": "Nom d’affichage",
-      "status": "Statut",
-      "agentVersion": "Version de l’agent",
-      "enrolledAt": "Inscrit à",
-      "lastSeenAt": "Dernière vue à",
-      "tags": "Étiquettes",
-      "deviceRole": "Rôle de l’appareil",
-      "lastUser": "Dernier utilisateur",
-      "isHeadless": "Sans écran",
-      "uptimeSeconds": "Temps d’activation (secondes)",
-      "watchdogStatus": "Statut de chien de garde",
-      "quarantinedAt": "Mise en quarantaine à",
-      "osType": "Type de système d’exploitation",
-      "osVersion": "Version du système d’exploitation",
-      "osBuild": "Build du système d’exploitation",
-      "architecture": "Architecture",
-      "lastSeenIp": "Dernière fois vu IP",
-      "orgId": "Organisation",
-      "siteId": "Site",
-      "groupId": "Groupe de dispositifs",
-      "daysSinceLastSeen": "Jours depuis la dernière fois qu’on a vu",
-      "daysSinceEnrolled": "Jours depuis son inscription",
-      "patches": {
-        "pending": "Nécessite des correctifs"
-      },
-      "alerts": {
-        "critical": "Alerte critique active"
-      },
-      "system": {
-        "rebootRequired": "Redémarrage requis"
-      },
-      "hardware": {
-        "manufacturer": "Fabricant",
-        "model": "Modèle",
-        "serialNumber": "Numéro de série",
-        "cpuModel": "CPU Modèle",
-        "cpuCores": "Cœurs de processeur",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Taille du disque (GB)",
-        "gpuModel": "Modèle GPU",
-        "health": "État du matériel"
-      },
-      "network": {
-        "ipAddress": "IP Adresse",
-        "publicIp": "IP publique",
-        "macAddress": "MAC Adresse"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "Pourcentage disque"
-      },
-      "software": {
-        "installed": "A un logiciel installé",
-        "notInstalled": "Logiciels manquants",
-        "version": "Version du logiciel",
-        "vendor": "Fournisseur du logiciel"
-      },
-      "logShippingFailing": "Échec de l'envoi des journaux",
-      "hasBrokenInstall": "Application manquante après mise à jour",
-      "networkIsolation": {
-        "active": "Isolé"
-      },
-      "helperVersion": "Version d'Assist",
-      "deviceFunction": "Fonction de l'appareil",
-      "hostsWorkloads": "Héberge des charges de travail",
-      "workloadRuntimes": "Environnements d'exécution des charges de travail",
-      "warranty": {
-        "status": "État de la garantie"
-      }
-    }
   },
   "filterValueEditor": {
     "deviceGroups": "Groupes d’appareils",
@@ -3884,7 +3695,6 @@
     "title": "Principaux processus"
   },
   "quickAddChips": {
-    "ariaLabel": "Filtres à ajout rapide",
     "chips": {
       "critical": "Critique",
       "logShippingFailing": "Échec de l'envoi des journaux",
@@ -3896,8 +3706,7 @@
       "rebootNeeded": "Redémarrage nécessaire",
       "servers": "Serveurs",
       "untagged": "Non marqué"
-    },
-    "label": "Filtres rapides"
+    }
   },
   "scriptPickerModal": {
     "allCategories": "Toutes les catégories",

@@ -1332,13 +1332,7 @@
     "storageHistoryLink": "Historial de almacenamiento"
   },
   "deviceFilterToolbar": {
-    "searchDevices": "Buscar dispositivos",
-    "quickFilters": "Filtros rápidos",
-    "scrollChipsLeft": "Desplazar filtros a la izquierda",
-    "scrollChipsRight": "Desplazar filtros a la derecha",
-    "addFilter": "Agregar filtro",
-    "advanced": "Avanzado",
-    "clear": "Limpiar"
+    "searchDevices": "Buscar dispositivos"
   },
   "deviceFilters": {
     "status": "Estado",
@@ -2959,10 +2953,7 @@
     }
   },
   "filterAddDropdown": {
-    "addFilter": "Agregar filtro",
     "newGroup": "Nuevo grupo…",
-    "noMatchingFields": "No hay campos coincidentes",
-    "searchPlaceholder": "Buscar campos...",
     "categories": {
       "core": "Núcleo",
       "os": "OS",
@@ -3049,192 +3040,12 @@
       }
     }
   },
-  "filterChipBar": {
-    "advanced": "Avanzado",
-    "chip": "Chip",
-    "chipMode": "modo chip",
-    "chipModeDisabled": "Deshabilitado: el filtro actual tiene grupos anidados",
-    "clearAll": "Borrar todo",
-    "removeField": "Quitar {{field}}",
-    "showShortcuts": "Mostrar atajos de filtro",
-    "unknownField": "desconocido: {{field}}",
-    "notApplied": "{{field}}: elige un valor",
-    "notAppliedHint": "No se aplica a la lista hasta que tenga un valor.",
-    "fields": {
-      "hostname": "Nombre de host",
-      "displayName": "Nombre para mostrar",
-      "status": "Estado",
-      "agentVersion": "Versión del agente",
-      "enrolledAt": "Inscrito en",
-      "lastSeenAt": "Visto por última vez en",
-      "tags": "Etiquetas",
-      "deviceRole": "Función del dispositivo",
-      "lastUser": "Último usuario",
-      "isHeadless": "Sin interfaz",
-      "uptimeSeconds": "Tiempo de actividad (segundos)",
-      "watchdogStatus": "Estado de vigilancia",
-      "quarantinedAt": "En cuarentena en",
-      "osType": "OS Tipo",
-      "osVersion": "Versión OS",
-      "osBuild": "OS Construir",
-      "architecture": "Arquitectura",
-      "lastSeenIp": "Visto por última vez IP",
-      "orgId": "Organización",
-      "siteId": "Sitio",
-      "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Días desde la última vez que lo vimos",
-      "daysSinceEnrolled": "Días desde que se inscribió",
-      "patches": {
-        "pending": "Necesita parches"
-      },
-      "alerts": {
-        "critical": "Alerta crítica activa"
-      },
-      "system": {
-        "rebootRequired": "Reiniciar requerido"
-      },
-      "hardware": {
-        "manufacturer": "Fabricante",
-        "model": "Modelo",
-        "serialNumber": "Número de serie",
-        "cpuModel": "Modelo CPU",
-        "cpuCores": "Núcleos CPU",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Tamaño del disco (GB)",
-        "gpuModel": "Modelo GPU",
-        "health": "Estado del hardware"
-      },
-      "network": {
-        "ipAddress": "IP Dirección",
-        "publicIp": "Público IP",
-        "macAddress": "MAC Dirección"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "% de disco"
-      },
-      "software": {
-        "installed": "Tiene software instalado",
-        "notInstalled": "Software faltante",
-        "version": "Versión del software",
-        "vendor": "Proveedor del software"
-      },
-      "logShippingFailing": "Envío de registros con fallas",
-      "hasBrokenInstall": "App faltante tras la actualización",
-      "networkIsolation": {
-        "active": "Aislado"
-      },
-      "helperVersion": "Versión de Assist",
-      "deviceFunction": "Función del dispositivo",
-      "hostsWorkloads": "Aloja cargas de trabajo",
-      "workloadRuntimes": "Entornos de ejecución de cargas de trabajo",
-      "warranty": {
-        "status": "Estado de la garantía"
-      }
-    }
-  },
-  "filterHelpPopover": {
-    "ariaLabel": "Filtrar atajos de teclado",
-    "closeHelp": "Cerrar ayuda",
-    "shortcuts": {
-      "close": "Cerrar",
-      "focus": "Enfocar",
-      "help": "Ayuda",
-      "navigate": "Navegar por",
-      "save": "Guardar"
-    },
-    "title": "Filtrar atajos"
-  },
   "filterPreviewFooter": {
     "awaitingValue": "Elige un valor para ver los dispositivos que coinciden",
     "counting": "…cálculo",
     "matches_one": "~{{count}} dispositivo coincide",
     "matches_other": "~{{count}} dispositivos coinciden",
     "unavailable": "vista previa no disponible"
-  },
-  "filterSentenceBuilder": {
-    "addCondition": "Agregar condición",
-    "addGroup": "Agregar grupo",
-    "matchAllOf": "coincide con todos",
-    "matchAnyOf": "coincide con cualquiera de",
-    "noConditions": "Aún no hay condiciones.",
-    "removeCondition": "Eliminar condición",
-    "removeGroup": "Quitar grupo",
-    "reset": "Reiniciar",
-    "fields": {
-      "hostname": "Nombre de host",
-      "displayName": "Nombre para mostrar",
-      "status": "Estado",
-      "agentVersion": "Versión del agente",
-      "enrolledAt": "Inscrito en",
-      "lastSeenAt": "Visto por última vez en",
-      "tags": "Etiquetas",
-      "deviceRole": "Función del dispositivo",
-      "lastUser": "Último usuario",
-      "isHeadless": "Sin interfaz",
-      "uptimeSeconds": "Tiempo de actividad (segundos)",
-      "watchdogStatus": "Estado de vigilancia",
-      "quarantinedAt": "En cuarentena en",
-      "osType": "OS Tipo",
-      "osVersion": "Versión OS",
-      "osBuild": "OS Construir",
-      "architecture": "Arquitectura",
-      "lastSeenIp": "Visto por última vez IP",
-      "orgId": "Organización",
-      "siteId": "Sitio",
-      "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Días desde la última vez que lo vimos",
-      "daysSinceEnrolled": "Días desde que se inscribió",
-      "patches": {
-        "pending": "Necesita parches"
-      },
-      "alerts": {
-        "critical": "Alerta crítica activa"
-      },
-      "system": {
-        "rebootRequired": "Reiniciar requerido"
-      },
-      "hardware": {
-        "manufacturer": "Fabricante",
-        "model": "Modelo",
-        "serialNumber": "Número de serie",
-        "cpuModel": "Modelo CPU",
-        "cpuCores": "Núcleos CPU",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Tamaño del disco (GB)",
-        "gpuModel": "Modelo GPU",
-        "health": "Estado del hardware"
-      },
-      "network": {
-        "ipAddress": "IP Dirección",
-        "publicIp": "Público IP",
-        "macAddress": "MAC Dirección"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "% de disco"
-      },
-      "software": {
-        "installed": "Tiene software instalado",
-        "notInstalled": "Software faltante",
-        "version": "Versión del software",
-        "vendor": "Proveedor del software"
-      },
-      "logShippingFailing": "Envío de registros con fallas",
-      "hasBrokenInstall": "App faltante tras la actualización",
-      "networkIsolation": {
-        "active": "Aislado"
-      },
-      "helperVersion": "Versión de Assist",
-      "deviceFunction": "Función del dispositivo",
-      "hostsWorkloads": "Aloja cargas de trabajo",
-      "workloadRuntimes": "Entornos de ejecución de cargas de trabajo",
-      "warranty": {
-        "status": "Estado de la garantía"
-      }
-    }
   },
   "filterValueEditor": {
     "deviceGroups": "Grupos de dispositivos",
@@ -3884,7 +3695,6 @@
     "title": "Procesos principales"
   },
   "quickAddChips": {
-    "ariaLabel": "Filtros de adición rápida",
     "chips": {
       "critical": "Crítico",
       "logShippingFailing": "Envío de registros con fallas",
@@ -3896,8 +3706,7 @@
       "rebootNeeded": "Reiniciar necesario",
       "servers": "Servidores",
       "untagged": "Sin etiquetar"
-    },
-    "label": "Filtros rápidos"
+    }
   },
   "scriptPickerModal": {
     "allCategories": "Todas las categorías",

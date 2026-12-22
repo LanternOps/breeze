@@ -11,7 +11,7 @@ import { useListCustomFieldDefinitions } from './useListCustomFieldDefinitions';
  * organization. The catalog's labels are translated here; a page's field and a
  * custom one carry the label to show. The page's definition of a key wins.
  */
-export function useDeviceFilterFields(): readonly FilterFieldDefinition[] {
+export function useDeviceFilterFields(): FilterFieldDefinition[] {
   const { t } = useTranslation('devices');
   const pageFields = useContext(PageFilterFieldsContext);
   const definitions = useListCustomFieldDefinitions();
