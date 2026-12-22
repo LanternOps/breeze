@@ -114,3 +114,25 @@ export function resolveBackupPublishMarginMs(): number {
     BACKUP_PUBLISH_MARGIN_MS_PRODUCTION_FLOOR,
   );
 }
+
+export function resolveBackupGcDrainRetired(): 'off' | 'report' | 'on' {
+  const mode = process.env.BACKUP_GC_DRAIN_RETIRED?.trim();
+  if (!mode) return 'report';
+  if (mode === 'off' || mode === 'report' || mode === 'on') return mode;
+  console.warn('[BackupGC] Unknown BACKUP_GC_DRAIN_RETIRED setting. Using report for this run. Choose off, report or on.');
+  return 'report';
+}
+
+// Only an absent ceiling or explicit decimal zero permits extra deletions.
+// The ordinary sweep keeps its existing fallback for unrecognized values.
+export function backupGcDrainHasCeiling(): boolean {
+  const limit = process.env.BACKUP_GC_MAX_DELETES_PER_RUN?.trim();
+  if (!limit || /^0+$/.test(limit)) return false;
+  if (!/^\d+$/.test(limit) || !Number.isSafeInteger(Number(limit))) {
+    console.warn(
+      '[BackupGC] BACKUP_GC_MAX_DELETES_PER_RUN is invalid. Extra cleanup will only report files. ' +
+      'Set a whole number of files, use 0 for no overall cap or leave it blank for the default.',
+    );
+  }
+  return true;
+}
