@@ -33,7 +33,7 @@ export type LaterPartFields = { laterSeries?: boolean; partUnused?: boolean };
 /** Label of a saved part, or null when the job is not part of a later backup. */
 export function laterPartLabel(job: LaterPartFields | null | undefined, t: TFunction<'backup'>): string | null {
   if (!job?.laterSeries) return null;
-  return job.partUnused ? t('parts.partUnused') : t('parts.partSaved');
+  return job.partUnused ? t('backup:parts.partUnused') : t('backup:parts.partSaved');
 }
 
 export type BackupJob = JobPhaseFields & LaterPartFields & {

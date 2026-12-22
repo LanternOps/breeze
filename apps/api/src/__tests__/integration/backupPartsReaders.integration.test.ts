@@ -34,7 +34,8 @@ const HOUR = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
 const hoursSince = (value: unknown) => (value ? Math.round((Date.now() - +new Date(value as string)) / HOUR) : null);
 
-type World = Awaited<ReturnType<typeof world>>;
+type Selection = { orgId: string; deviceId: string; configId: string; linkId: string; seriesId: string | null };
+type World = Selection & { base: { jobId: string; id: string; snapshotId: string } };
 type Run = {
   hours: number; status?: typeof backupJobs.$inferInsert['status']; mode?: 'file' | 'system_image';
   part?: number; coverage?: 'seed_checkpoint' | 'selection_complete'; base?: string; link?: string | null;
@@ -42,19 +43,19 @@ type Run = {
 };
 
 /** A device whose file backup completed ten days ago, with its policy. */
-async function world() {
-  const { orgId, deviceId, configId, siteId } = await seedWriteTenant();
+async function world(): Promise<World> {
+  const { orgId, deviceId, configId } = await seedWriteTenant();
   const db = getTestDb();
   await db.delete(backupJobs).where(eq(backupJobs.deviceId, deviceId));
   const [policy] = await db.insert(configurationPolicies).values({ orgId, name: randomUUID(), status: 'active' }).returning();
   const [link] = await db.insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' }).returning();
   await db.insert(configPolicyBackupSettings).values({ orgId, featureLinkId: link!.id, destinationConfigId: configId, backupMode: 'file' });
   await db.insert(configPolicyAssignments).values({ configPolicyId: policy!.id, level: 'device', targetId: deviceId });
-  const w = { orgId, deviceId, configId, siteId, linkId: link!.id, seriesId: null as string | null };
+  const w: Selection = { orgId, deviceId, configId, linkId: link!.id, seriesId: null };
   return { ...w, base: await run(w, { hours: 240 }) };
 }
 
-async function run(w: Omit<World, 'base'>, o: Run) {
+async function run(w: Selection, o: Run) {
   const status = o.status ?? 'completed';
   const snapshotId = randomUUID();
   const seed = o.part === undefined ? {} : { seedSeriesId: w.seriesId, seedOrdinal: o.part };
