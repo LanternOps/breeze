@@ -2724,7 +2724,8 @@
       "summaryBillableUnpriced": "Facturable · sin precio",
       "summaryIncluded": "Incluido",
       "summaryNotBilled": "No facturado"
-    }
+    },
+    "workTypesMissing": "No se pudieron cargar los tipos de trabajo, por lo que faltan sus columnas en esta tabla."
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pago automático",
@@ -2739,7 +2740,6 @@
     "error": "No se pudo completar esta acción. Inténtalo de nuevo.",
     "saved": "Pago automático actualizado",
     "save": "Guardar",
-    "invalid": "Ingresa entre 0 y 60 días enteros y un importe máximo positivo con un código de moneda de tres letras.",
     "offset-days": "Días después de la emisión",
     "offset-rule": "Comparación con la fecha de vencimiento",
     "cap-enabled": "Límite de pago automático",
@@ -2961,7 +2961,13 @@
     "notEnabled": {
       "title": "Los pagos automáticos no están habilitados para su cuenta",
       "hint": "Los pagos automáticos aún no se han activado. Pida a su administrador de Breeze que los habilite y luego vuelva para solicitar la inscripción a sus clientes."
-    }
+    },
+    "invalidOffsetDays": "Ingresa un número entero de días de 0 a 60, o déjalo en blanco para heredar.",
+    "invalidCapAmount": "Ingresa un importe mayor que cero, con dos decimales como máximo.",
+    "invalidCapCurrency": "Ingresa un código de moneda de tres letras.",
+    "invalidCardFee": "Ingresa puntos básicos enteros de 0 a 300, o déjalo en blanco para heredar.",
+    "invalidAchFee": "Ingresa un importe de 0.00 a 25.00 con dos decimales, o déjalo en blanco para heredar.",
+    "invalidAttestation": "Marca las dos declaraciones o ninguna."
   },
   "reminders": {
     "title": "Recordatorios de pago",

@@ -2724,7 +2724,8 @@
       "summaryBillableUnpriced": "Faturável · sem preço",
       "summaryIncluded": "Incluído",
       "summaryNotBilled": "Não faturado"
-    }
+    },
+    "workTypesMissing": "Não foi possível carregar os tipos de trabalho, portanto as colunas deles não aparecem nesta tabela."
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pagamento automático",
@@ -2739,7 +2740,6 @@
     "error": "Não foi possível concluir esta ação. Tente novamente.",
     "saved": "Pagamento automático atualizado",
     "save": "Salvar",
-    "invalid": "Informe de 0 a 60 dias inteiros e um limite positivo com um código de moeda de três letras.",
     "offset-days": "Dias após a emissão",
     "offset-rule": "Comparação com a data de vencimento",
     "cap-enabled": "Limite de pagamento automático",
@@ -2961,7 +2961,13 @@
     "notEnabled": {
       "title": "Os pagamentos automáticos não estão ativados para sua conta",
       "hint": "Os pagamentos automáticos ainda não foram ativados. Peça ao administrador do Breeze para ativá-los e depois volte para solicitar a adesão dos seus clientes."
-    }
+    },
+    "invalidOffsetDays": "Insira um número inteiro de dias de 0 a 60 ou deixe em branco para herdar.",
+    "invalidCapAmount": "Insira um valor maior que zero, com no máximo duas casas decimais.",
+    "invalidCapCurrency": "Insira um código de moeda de três letras.",
+    "invalidCardFee": "Insira pontos-base inteiros de 0 a 300 ou deixe em branco para herdar.",
+    "invalidAchFee": "Insira um valor de 0.00 a 25.00 com duas casas decimais ou deixe em branco para herdar.",
+    "invalidAttestation": "Marque as duas declarações ou nenhuma."
   },
   "reminders": {
     "title": "Lembretes de pagamento",

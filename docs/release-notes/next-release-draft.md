@@ -121,6 +121,7 @@ Lab checks owed before the next tag:
 - **EDR: every device can be linked to an endpoint.** The list for linking an endpoint held the first 200 devices of the organization. Linking now opens a picker that searches all of them.
 - **PSA: Pause stops new alert tickets.** Pausing a PSA connection changed only its label. It now stops new alert tickets until **Resume**; tickets that already exist are still updated and closed, and the connection test and company import still work. The page also says when alert tickets could not be loaded, and when a passed test left alert tickets paused. API: the alert ticket status can answer the new reason `connection_paused`.
 - **Access reviews say who reviews whom.** A review has one reviewer, so the form offers one choice, with yourself as the stated default. The choice "Scope", which changed nothing, is gone; the form says whose access the review covers. A failed message to the reviewer stays on screen, and a refused **Complete** shows the reason.
+- **Billing settings name the field that is wrong.** On Payments every wrong value gave one message about days and a cap amount; each field now has its own. When the work types cannot be read, the table of rates says so, with **Retry**.
 
 ## Migrations
 

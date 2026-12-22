@@ -2724,7 +2724,8 @@
       "summaryBillableUnpriced": "Abrechenbar · ohne Preis",
       "summaryIncluded": "Inklusive",
       "summaryNotBilled": "Nicht abgerechnet"
-    }
+    },
+    "workTypesMissing": "Die Arbeitstypen konnten nicht geladen werden, daher fehlen ihre Spalten in dieser Tabelle."
   },
   "autopay": {
     "chargeConfirmTitle": "Automatische Zahlung bestätigen",
@@ -2739,7 +2740,6 @@
     "error": "Diese Aktion konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
     "saved": "Automatische Zahlung aktualisiert",
     "save": "Speichern",
-    "invalid": "Geben Sie 0–60 ganze Tage und einen positiven Höchstbetrag mit einem dreistelligen Währungscode ein.",
     "offset-days": "Tage nach Ausstellung",
     "offset-rule": "Vergleich mit dem Fälligkeitsdatum",
     "cap-enabled": "Limit für automatische Zahlungen",
@@ -2961,7 +2961,13 @@
     "notEnabled": {
       "title": "Automatische Zahlungen sind für Ihr Konto nicht aktiviert",
       "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Kunden anzufordern."
-    }
+    },
+    "invalidOffsetDays": "Geben Sie eine ganze Zahl von 0 bis 60 Tagen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
+    "invalidCapAmount": "Geben Sie einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
+    "invalidCapCurrency": "Geben Sie einen dreistelligen Währungscode ein.",
+    "invalidCardFee": "Geben Sie ganze Basispunkte von 0 bis 300 ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
+    "invalidAchFee": "Geben Sie einen Betrag von 0.00 bis 25.00 mit zwei Dezimalstellen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
+    "invalidAttestation": "Bestätigen Sie beide Aussagen oder keine."
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

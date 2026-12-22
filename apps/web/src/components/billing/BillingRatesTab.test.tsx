@@ -31,6 +31,21 @@ it('renders profile rows, work type columns, a base column and inherited cells',
   expect(within(row).getByTestId('billing-cell-p1-onsite')).toHaveTextContent(/uses All other work/i);
   expect(screen.getByTestId('work-types-card')).toBeInTheDocument();
 });
+it('says in the table that the work type columns are missing when they could not be read', async () => {
+  let fail = true;
+  vi.mocked(fetchWithAuth).mockImplementation(async url => String(url).includes('work-types')
+    ? fail ? response({ error: 'x' }, 500) : response({ workTypes: [{ id: 'remote', name: 'Remote', isActive: true }] })
+    : response({ profiles: [profile] }));
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  render(<BillingRatesTab />);
+  expect(await screen.findByTestId('billing-rates-work-types-missing')).toHaveTextContent(/columns are missing/i);
+  expect(screen.getByTestId('billing-cell-p1-base')).toBeInTheDocument();
+  fail = false;
+  fireEvent.click(screen.getByTestId('billing-rates-work-types-missing-retry'));
+  expect(await screen.findByTestId('billing-cell-p1-remote')).toBeInTheDocument();
+  expect(screen.queryByTestId('billing-rates-work-types-missing')).toBeNull();
+  error.mockRestore();
+});
 it('saves metadata, base pricing and all rules with exactly one PUT through runAction', async () => {
   render(<BillingRatesTab />);
   fireEvent.click(await screen.findByTestId('billing-cell-p1-remote'));
