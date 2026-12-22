@@ -520,12 +520,18 @@ test('the domutils 3.x -> 4.x override only reaches the parents it was reviewed 
   // domutils has no fixed 3.x release, so the override crosses a major that
   // these parents do not declare. domutils 4 no longer re-exports isTag,
   // hasChildren and the other domhandler helpers, and has no findOneChild.
-  //  - htmlparser2 only imports getFeed (its DomUtils re-export is unused here).
+  //  - htmlparser2 itself only calls getFeed. It also re-exports domutils as
+  //    DomUtils; html-to-text and sanitize-html never read that.
   //  - css-select uses domutils as its DEFAULT adapter, which calls isTag: with
   //    domutils 4 that default throws. svgo and react-native-svg both pass their
   //    own adapter, so they never reach it.
-  // A new name in either list needs that check done for it first.
+  // A new name in any list needs that check done for it first.
   const lockText = readFileSync(resolve(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8');
   assert.deepEqual(lockParentsOf(lockText, 'domutils'), ['css-select', 'htmlparser2']);
   assert.deepEqual(lockParentsOf(lockText, 'css-select'), ['react-native-svg', 'svgo']);
+  assert.deepEqual(lockParentsOf(lockText, 'htmlparser2'), [
+    '@types/sanitize-html',
+    'html-to-text',
+    'sanitize-html',
+  ]);
 });
