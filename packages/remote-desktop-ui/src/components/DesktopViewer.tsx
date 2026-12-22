@@ -1484,8 +1484,6 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
             setHostname(params.hostname);
             host.setTitle(params.hostname);
           }
-          multiMonitorAvailableRef.current = false;
-          setMultiMonitorAvailable(false);
           await connectDesktop(params.auth);
           return;
         }
