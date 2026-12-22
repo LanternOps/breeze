@@ -19,6 +19,7 @@ import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
+import { ErrorState } from '../shared/states/ErrorState';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
 import {
   LARGE_FOLDER_SELECTION_THRESHOLD,
@@ -97,6 +98,8 @@ type DirState = {
 
 const ROOT_DIR = '/';
 
+type BrowseProblem = { dir: string; cursor?: string | null; kind: 'timeout' | 'error' };
+
 type SearchHit = {
   name: string;
   path: string;
@@ -130,8 +133,13 @@ function browseUrl(snapshotId: string, dir: string, cursor?: string | null): str
 
 // Picker text: the device leads, so snapshots of several devices that share a
 // policy label ("Nightly") can be told apart.
+// The time tells two backups of one day apart: a label holds a date at most.
 function snapshotOptionLabel(snapshot: Snapshot): string {
-  const parts = [snapshot.deviceName, snapshot.label ?? snapshot.id].filter(Boolean);
+  const parts = [
+    snapshot.deviceName,
+    snapshot.label ?? snapshot.id,
+    snapshot.createdAt ? formatDateTime(snapshot.createdAt) : null,
+  ].filter(Boolean);
   if (snapshot.backupType && snapshot.backupType !== 'file') {
     parts.push(BACKUP_TYPE_LABELS[snapshot.backupType]);
   }
@@ -199,8 +207,8 @@ export default function SnapshotBrowser() {
   const [searchLoadingMore, setSearchLoadingMore] = useState(false);
   const [searchRefresh, setSearchRefresh] = useState(0);
   const searchSeq = useRef(0);
-  // The directory whose last browse timed out (#11026), so the tree can offer a retry.
-  const [browseTimeoutDir, setBrowseTimeoutDir] = useState<string | null>(null);
+  // The directory whose last browse failed or timed out (#11026), and the page asked for, to offer a retry.
+  const [browseProblem, setBrowseProblem] = useState<BrowseProblem | null>(null);
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the tree again from the root.
@@ -265,14 +273,14 @@ export default function SnapshotBrowser() {
             }
             return { ...prev, [dir]: { ...existing, loading: false } };
           });
-          setBrowseTimeoutDir(dir);
+          setBrowseProblem({ dir, cursor, kind: 'timeout' });
           return;
         }
         throw new Error('Failed to browse snapshot');
       }
       const payload = await response.json();
       if (epoch !== browseEpoch.current) return;
-      setBrowseTimeoutDir(null);
+      setBrowseProblem((prev) => (prev?.dir === dir ? null : prev));
       const items = Array.isArray(payload?.data) ? payload.data as SnapshotTreeItem[] : [];
       setDirs((prev) => ({
         ...prev,
@@ -296,7 +304,8 @@ export default function SnapshotBrowser() {
         }
         return { ...prev, [dir]: { ...existing, loading: false } };
       });
-      setError(err instanceof Error ? err.message : 'Failed to browse snapshot');
+      console.error('Failed to browse snapshot', err);
+      setBrowseProblem({ dir, cursor, kind: 'error' });
     }
   }, [selectedSnapshotId, reportIndexView]);
 
@@ -307,7 +316,7 @@ export default function SnapshotBrowser() {
     setExpanded(new Set([ROOT_DIR]));
     setSelectedFolder(ROOT_DIR);
     setSelectedFiles(new Set());
-    setBrowseTimeoutDir(null);
+    setBrowseProblem(null);
     if (selectedSnapshotId) void loadDir(ROOT_DIR);
   }, [selectedSnapshotId, loadDir]);
 
@@ -598,6 +607,13 @@ export default function SnapshotBrowser() {
     );
   };
 
+  const filesError = browseProblem && (
+    <ErrorState
+      testId="snapshot-files-error"
+      title={t('snapshotBrowser.filesLoadFailed')}
+      onRetry={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
+    />
+  );
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
 
   if (loading && snapshots.length === 0) {
@@ -910,22 +926,23 @@ export default function SnapshotBrowser() {
           <div className="rounded-md border bg-muted/10 p-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.fileTree')}</h3>
             <div className="mt-3 space-y-1 text-sm">
-              {browseTimeoutDir !== null && (
+              {browseProblem?.kind === 'timeout' && (
                 <div data-testid="snapshot-browse-timeout" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
                   <p>{t('snapshotBrowser.browseTimeout')}</p>
                   <button
                     type="button"
                     data-testid="snapshot-browse-timeout-retry"
-                    onClick={() => void loadDir(browseTimeoutDir)}
+                    onClick={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
                     className="mt-1 font-medium text-primary hover:underline"
                   >
                     {t('snapshotBrowser.tryAgain')}
                   </button>
                 </div>
               )}
+              {browseProblem?.kind === 'error' && browseProblem.dir !== selectedFolder && filesError}
               {rootLoaded && !rootEmpty ? (
                 renderTree(null)
-              ) : (
+              ) : browseProblem?.kind === 'error' && browseProblem.dir === ROOT_DIR ? null : (
                 <div className="rounded-md border border-dashed bg-muted/30 p-3 text-xs text-muted-foreground">
                   {t('snapshotBrowser.noFileTreeAvailable')} </div>
               )}
@@ -1135,7 +1152,8 @@ export default function SnapshotBrowser() {
               </button>
             )}
 
-            {visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseTimeoutDir === null && (
+            {browseProblem?.kind === 'error' && browseProblem.dir === selectedFolder && filesError}
+            {visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseProblem === null && (
               <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
                 {snapshots.length === 0
                   ? t('snapshotBrowser.noSnapshotsYetFilesAppearHere')

@@ -38,7 +38,6 @@ type Vault = {
   type: VaultType;
   status: VaultStatus;
   lastSyncAt?: string | null;
-  snapshotCount?: number | null;
   sizeBytes?: number | null;
   retentionCount?: number | null;
   active?: boolean;
@@ -103,7 +102,6 @@ export default function VaultDashboard() {
                 type: (raw.vaultType === 'smb' || raw.vaultType === 'usb' ? raw.vaultType : 'local') as VaultType,
                 status,
                 lastSyncAt: typeof raw.lastSyncAt === 'string' ? raw.lastSyncAt : null,
-                snapshotCount: typeof raw.snapshotCount === 'number' ? raw.snapshotCount : null,
                 sizeBytes: typeof raw.syncSizeBytes === 'number'
                   ? raw.syncSizeBytes
                   : typeof raw.sizeBytes === 'number'
@@ -192,7 +190,11 @@ export default function VaultDashboard() {
 
   // Summary stats
   const totalVaults = vaults.length;
-  const totalSyncedSize = vaults.reduce((sum, v) => sum + (v.sizeBytes ?? 0), 0);
+  // A vault that has not synced has no size. With no size at all there is no total either.
+  const knownSizes = vaults.flatMap((v) => (v.sizeBytes == null ? [] : [v.sizeBytes]));
+  const totalSyncedSize = vaults.length > 0 && knownSizes.length === 0
+    ? null
+    : knownSizes.reduce((sum, size) => sum + size, 0);
   const vaultsWithErrors = vaults.filter((v) => v.status === 'failed').length;
 
   if (loading) {
@@ -237,7 +239,7 @@ export default function VaultDashboard() {
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <p className="text-xs font-medium text-muted-foreground">{t('vaultDashboard.totalSyncedSize')}</p>
-          <p className="mt-1 text-2xl font-bold text-foreground">{formatBytes(totalSyncedSize)}</p>
+          <p data-testid="vault-total-size" className="mt-1 text-2xl font-bold text-foreground">{formatBytes(totalSyncedSize, '--')}</p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <p className="text-xs font-medium text-muted-foreground">{t('vaultDashboard.vaultsWithErrors')}</p>
@@ -278,7 +280,6 @@ export default function VaultDashboard() {
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.type')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.status')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.lastSync')}</th>
-                  <th className="px-4 py-3 font-medium">{t('vaultDashboard.snapshots')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.size')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.actions')}</th>
                 </tr>
@@ -329,11 +330,8 @@ export default function VaultDashboard() {
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatTime(vault.lastSyncAt)}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {vault.snapshotCount ?? 0}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatBytes(vault.sizeBytes ?? 0)}
+                      <td data-testid="vault-size" className="px-4 py-3 text-muted-foreground">
+                        {formatBytes(vault.sizeBytes, '--')}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">

@@ -199,16 +199,43 @@
     "runOverdueMessage": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareils. Ceux qui sont hors ligne ou dont une sauvegarde est déjà en cours sont ignorés.",
     "runOverdueMessage_one": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareil. Il est ignoré s’il est hors ligne ou si une sauvegarde est déjà en cours.",
     "runOverdueMessage_other": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareils. Ceux qui sont hors ligne ou dont une sauvegarde est déjà en cours sont ignorés.",
-    "runOverdueCut": "{{total}} appareils sont en retard. Seuls ceux affichés sur cette page sont lancés."
+    "runOverdueCut": "{{total}} appareils sont en retard. Seuls ceux affichés sur cette page sont lancés.",
+    "overdueUnknown": "Breeze n'a pas pu vérifier quels appareils sont en retard. Cela ne signifie pas qu'il n'y en a aucun.",
+    "attentionUnknown": "Breeze n'a pas pu rechercher les problèmes de sauvegarde. Cela ne signifie pas qu'il n'y en a aucun.",
+    "attentionPartial": "Certaines vérifications n'ont pas pu être faites. Il peut y avoir plus de problèmes que n'en montre cette liste.",
+    "run": {
+      "startFailed": "Impossible de démarrer les sauvegardes. Veuillez réessayer.",
+      "started": "{{count}} tâches de sauvegarde démarrées.",
+      "started_one": "{{count}} tâche de sauvegarde démarrée.",
+      "started_other": "{{count}} tâches de sauvegarde démarrées.",
+      "noneStarted": "Aucune tâche de sauvegarde n'a été démarrée.",
+      "notStartedHeading": "Non démarrées :",
+      "group": "{{reason}} : {{count}}",
+      "more": "et {{count}} de plus",
+      "reason": {
+        "offline": "Appareil hors ligne",
+        "already_running": "Une sauvegarde est déjà en cours",
+        "broken_profile": "Le profil de sauvegarde n'a aucune source de données utilisable",
+        "no_config": "Aucune destination de sauvegarde n'est définie",
+        "create_failed": "Breeze n'a pas pu créer la tâche",
+        "dispatch_failed": "La tâche n'a pas pu être envoyée à l'appareil",
+        "request_failed": "La requête a échoué",
+        "seed_not_due": "La prochaine partie de la première sauvegarde n’est pas encore due"
+      },
+      "leftOutHeading": "Non inclus :",
+      "overdueNotStarted": "{{count}} appareils en retard n’ont pas été lancés.",
+      "overdueNotStarted_one": "{{count}} appareil en retard n’a pas été lancé.",
+      "overdueNotStarted_other": "{{count}} appareils en retard n’ont pas été lancés.",
+      "overdueNotListed": "{{count}} d’entre eux ne figurent pas dans la liste de cette page. Vous pouvez lancer leur sauvegarde depuis la page de l’appareil."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",
-    "tryAgain": "Réessayer",
     "avgReadiness": "Préparation moyenne",
     "highReadiness": "Haute préparation",
     "lowReadiness": "Faible préparation",
     "recentFailures": "Échecs récents",
-    "failedVerificationChecksAcrossAllDevices": "Échec des vérifications sur tous les appareils.",
+    "failedVerificationChecksAcrossAllDevices": "Contrôles en échec qu’aucun contrôle ultérieur réussi du même appareil et du même type n’a remplacés.",
     "noFailedVerificationsAllChecksPassing": "Aucune vérification en échec. Tous les contrôles sont réussis.",
     "device": "Dispositif",
     "type": "Type",
@@ -223,11 +250,13 @@
     "estRpo": "RPO estimé",
     "riskFactors": "Facteurs de risque",
     "reason": "Motif",
-    "noDevicesScoredYet": "Aucun appareil n’a encore de score de préparation."
+    "noDevicesScoredYet": "Aucun appareil n’a encore de score de préparation.",
+    "neverVerified": "Aucune sauvegarde n'a encore été vérifiée : on ne sait donc pas si ces sauvegardes peuvent être restaurées.",
+    "healthUnknown": "Breeze n'a pas pu déterminer l'état de vérification. Les chiffres affichés peuvent être trop bas.",
+    "failuresShown": "{{shown}} contrôles en échec affichés sur {{total}}, les plus récents d’abord."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Chargement des données de vérification...",
-    "tryAgain": "Réessayer",
     "recoveryReadiness": "Préparation à la récupération",
     "score0100": "Score (0-100)",
     "estRtoMin": "RTO estimé (min)",
@@ -249,7 +278,9 @@
     "filesOk": "Dossiers OK",
     "filesFailed": "Échec des fichiers",
     "size": "Taille",
-    "simulated": "simulé"
+    "simulated": "simulé",
+    "historyNotRead": "L’historique des vérifications n’a pas pu être lu",
+    "readinessNotRead": "L’état de préparation à la récupération n’a pas pu être lu"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Chargement des données de sauvegarde...",
@@ -498,7 +529,15 @@
     "tde": "TDE",
     "enabled": "Activé",
     "off": "Désactivé",
-    "backupNow": "Sauvegarde maintenant"
+    "backupNow": "Sauvegarde maintenant",
+    "discoveryFailed": "La détection de SQL Server a échoué. Veuillez réessayer.",
+    "discoveryUnreadable": "La détection a été exécutée, mais Breeze n'a pas pu lire le résultat de l'appareil. La liste n'a pas été mise à jour.",
+    "discoveryNotStored": "La détection a été exécutée, mais Breeze n'a pas pu enregistrer le résultat. La liste n'a pas été mise à jour.",
+    "discoveryNothingFound": "La détection est terminée et n'a trouvé aucune instance SQL Server sur cet appareil.",
+    "discoveryFound": "Détection terminée : {{count}} instances SQL Server trouvées.",
+    "discoveryFound_one": "Détection terminée : {{count}} instance SQL Server trouvée.",
+    "discoveryFound_other": "Détection terminée : {{count}} instances SQL Server trouvées.",
+    "discoveryNoAnswer": "L’appareil n’a pas répondu à temps. La liste n’a pas été mise à jour."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Chargement des outils de récupération pour le bootstrap...",
@@ -603,7 +642,6 @@
     "failedToLoadBootableRecoveryMedia": "Impossible de charger un support de récupération amorçable",
     "failedToLoadSnapshots": "Impossible de charger les instantanés",
     "failedToLoadRecoveryTokens": "Impossible de charger les jetons de récupération",
-    "failedToRefreshRecoveryArtifacts": "Impossible de rafraîchir les artefacts de récupération",
     "failedToCreateRecoveryToken": "Impossible de créer un jeton de récupération",
     "failedToLoadToken": "Impossible de charger le jeton",
     "failedToRefreshToken": "Impossible de rafraîchir le jeton",
@@ -620,7 +658,11 @@
     "copyCommand": "Copier la commande",
     "noRecoveryTokensFound": "Aucun jeton de récupération trouvé",
     "tokensLoadedCount_one": "{{count}} jeton chargé",
-    "tokensLoadedCount_other": "{{count}} jetons chargés"
+    "tokensLoadedCount_other": "{{count}} jetons chargés",
+    "tokensShownOfTotal": "{{shown}} jetons chargés sur {{total}}",
+    "listIsCut": "Cette liste n’est pas complète. La recherche et les filtres ne portent que sur les jetons déjà chargés.",
+    "loadMoreTokens": "Charger d’autres jetons",
+    "failedToLoadMoreTokens": "Impossible de charger d’autres jetons de récupération"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Chargement des options de restauration...",
@@ -721,7 +763,9 @@
     "cancelRestoreFailed": "Impossible d’annuler la restauration.",
     "cancelRestoreTitle": "Annuler la restauration sur {{device}} ?",
     "cancelRestoreMessage": "La restauration s’arrête. Les fichiers déjà écrits restent sur l’appareil ; le résultat peut donc être incomplet.",
-    "keepRestoreRunning": "Laisser continuer"
+    "keepRestoreRunning": "Laisser continuer",
+    "historyLoadFailed": "Impossible de lire l’historique des restaurations. Breeze ne peut donc pas dire lesquelles ont été exécutées.",
+    "filesLoadFailed": "Impossible de lire les fichiers de ce dossier."
   },
   "sLAConfigDialog": {
     "seedGrace": "Délai de grâce pour la sauvegarde initiale (jours)",
@@ -742,7 +786,9 @@
     "active": "Active",
     "enableSlaMonitoring": "Activez la surveillance SLA",
     "cancel": "Annuler",
-    "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils."
+    "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils.",
+    "deviceGroupsFailed": "Impossible de charger les groupes d'appareils.",
+    "deviceGroupsLoading": "Chargement des groupes d'appareils..."
   },
   "sLADashboard": {
     "rpoBreach": "Dépassement du RPO",
@@ -776,7 +822,11 @@
     "noSlaConfiguredPrompt": "Aucun SLA configuré. Ajoutez une configuration SLA pour commencer à mesurer la conformité des sauvegardes.",
     "noTargetedConfigsPrompt": "Aucune configuration SLA active ne cible un appareil ou un groupe : rien n'est mesuré.",
     "unscopedConfigsWarning": "{{count}} configuration(s) SLA ne ciblent aucun appareil ni groupe. Elles ne sont pas mesurées et ne comptent pas dans la conformité. Modifiez-les pour choisir un périmètre.",
-    "noTargets": "Aucune cible"
+    "noTargets": "Aucune cible",
+    "figuresFailed": "Impossible de charger les chiffres du SLA.",
+    "configsFailed": "Impossible de charger les configurations SLA.",
+    "eventsFailed": "Impossible de charger les événements de violation.",
+    "updateFailed": "Impossible de modifier la configuration SLA. Veuillez réessayer."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Chargement des instantanés...",
@@ -845,7 +895,8 @@
     "releaseImmutabilityTitle": "Lever l’immutabilité ?",
     "releaseProtectionMessage": "{{snapshot}} perd cette protection immédiatement. Si rien d’autre ne le protège, la rétention peut le supprimer.",
     "protectionChangeFailed": "La protection de l’instantané n’a pas pu être modifiée. Veuillez réessayer.",
-    "applyImmutabilityReleasableMessage": "{{snapshot}} ne peut pas être supprimé avant le {{date}}, sauf si l’immuabilité est d’abord levée ici."
+    "applyImmutabilityReleasableMessage": "{{snapshot}} ne peut pas être supprimé avant le {{date}}, sauf si l’immuabilité est d’abord levée ici.",
+    "filesLoadFailed": "Impossible de lire les fichiers de ce dossier."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Vérifiez et confirmez",
@@ -869,7 +920,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configurez les ressources pour la machine virtuelle. Prérempli depuis le profil matériel de sauvegarde.",
     "memoryMb": "Mémoire (MB)",
     "cpuCount": "CPU Comte",
-    "diskGb": "Disque (GB)"
+    "diskGb": "Disque (GB)",
+    "configureResourcesForTheVirtualMachine": "Configurez les ressources de la machine virtuelle.",
+    "readingHardware": "Lecture du matériel de la machine sauvegardée…",
+    "suggestedNotMeasured": "La mémoire, le processeur et le disque sont une simple suggestion, pas les valeurs mesurées de la machine sauvegardée. Vérifiez-les avant de commencer."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Chargement des options de restauration de la VM...",
@@ -926,7 +980,9 @@
     "rebuildErrorHostNotFound": "L’hôte de reconstruction sélectionné n’existe plus. Choisissez un autre hôte.",
     "enterAVmNameToContinue": "Saisissez un nom de VM pour continuer.",
     "enterAVmNameOnTheVmNameStep": "Saisissez un nom de VM à l’étape « Nom de la VM » pour lancer la restauration.",
-    "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané."
+    "noRestoreModeAvailable": "Cet instantané ne peut pas être restauré en tant que VM. Seul le moteur de reconstruction est disponible, et il exige un instantané de machine complète marqué comme restaurable en bare metal. Choisissez un tel instantané.",
+    "snapshotsLoadFailed": "Impossible de charger les instantanés.",
+    "waitingForEstimate": "La restauration pourra démarrer une fois la taille de la machine sauvegardée lue."
   },
   "vaultConfigDialog": {
     "device": "Dispositif",
@@ -955,7 +1011,6 @@
     "type": "Type",
     "status": "Statut",
     "lastSync": "Dernière Synchronisation",
-    "snapshots": "Instantanés",
     "size": "Taille",
     "actions": "Actions",
     "sync": "Synchroniser",
@@ -1245,7 +1300,9 @@
       "rebooted": "Redémarrée",
       "checked_in": "Confirmée",
       "completed": "Terminé"
-    }
+    },
+    "fileIndexFailed": "L’index des fichiers de cet instantané n’a pas pu être créé. Sans lui, les fichiers conservés dans des sauvegardes antérieures ne peuvent pas être restaurés.",
+    "fileIndexNotMade": "Aucun index de fichiers vérifié n’a encore été créé pour cet instantané. Breeze le demande lorsque la machine démarre depuis le support de récupération."
   },
   "backupHealth": {
     "title": "État des sauvegardes",

@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
@@ -88,6 +89,11 @@ type VerificationFilters = {
   to?: number | null;
   limit?: number;
   excludeSimulated?: boolean;
+  /**
+   * Only failed and partial checks that no later passed check of the same
+   * device and kind has replaced. Simulated checks neither count nor replace.
+   */
+  currentFailures?: boolean;
   allowedSiteIds?: readonly string[];
   /** Called when the database read failed, so a caller can tell the fallback from a real empty result. */
   onDbReadFailure?: () => void;
@@ -275,6 +281,19 @@ function listBackupVerificationsFromMemory(orgId: string, filters: VerificationF
     rows = rows.filter((item) => (item.details as Record<string, unknown> | null)?.simulated !== true);
   }
 
+  if (filters.currentFailures) {
+    const real = backupVerifications.filter((item) => verificationOrgById.get(item.id) === orgId && item.details?.simulated !== true);
+    rows = rows.filter((item) => (item.status === 'failed' || item.status === 'partial')
+      && item.details?.simulated !== true
+      && !real.some((later) => later.status === 'passed'
+        && later.deviceId === item.deviceId
+        && later.verificationType === item.verificationType
+        && toEpoch(later.startedAt) > toEpoch(item.startedAt)
+        && (later.details?.coverageKind !== 'seed_checkpoint'
+          || item.details?.coverageKind === 'seed_checkpoint'
+          || backupJobs.some((job) => job.id === item.backupJobId && String(job.status) === 'checkpointed'))));
+  }
+
   rows.sort((a, b) => toEpoch(b.completedAt ?? b.startedAt) - toEpoch(a.completedAt ?? a.startedAt));
   return typeof filters.limit === 'number' ? rows.slice(0, filters.limit) : rows;
 }
@@ -311,10 +330,8 @@ export function toVerificationListItem(row: BackupVerification): BackupVerificat
   };
 }
 
-async function listBackupVerificationsFromDb(
-  orgId: string,
-  filters: VerificationFilters = {}
-): Promise<BackupVerification[] | null> {
+/** The rows the filters ask for; null when the database cannot hold them, `[]` for a caller without sites. */
+function verificationConditions(orgId: string, filters: VerificationFilters): SQL[] | null {
   if (!supportsDbOrg(orgId)) return null;
   if (filters.allowedSiteIds?.length === 0) return [];
   if (filters.deviceId && !isUuid(filters.deviceId)) return null;
@@ -342,6 +359,43 @@ async function listBackupVerificationsFromDb(
   if (filters.excludeSimulated) {
     conditions.push(sql`coalesce(${backupVerificationsTable.details}->>'simulated', 'false') <> 'true'`);
   }
+  if (filters.currentFailures) {
+    const failed = backupVerificationsTable;
+    const later = alias(backupVerificationsTable, 'later_verification');
+    conditions.push(
+      inArray(failed.status, ['failed', 'partial']),
+      sql`coalesce(${failed.details}->>'simulated', 'false') <> 'true'`,
+      // A pass of a first backup's finished part covers only the listed files,
+      // so it does not replace the failed check of a whole backup.
+      sql`not exists (
+        select 1 from ${backupVerificationsTable} "later_verification"
+        where ${later.orgId} = ${failed.orgId}
+          and ${later.deviceId} = ${failed.deviceId}
+          and ${later.verificationType} = ${failed.verificationType}
+          and ${later.status} = 'passed'
+          and ${later.startedAt} > ${failed.startedAt}
+          and coalesce(${later.details}->>'simulated', 'false') <> 'true'
+          and (${later.details}->>'coverageKind' is distinct from 'seed_checkpoint'
+            or ${failed.details}->>'coverageKind' = 'seed_checkpoint'
+            -- A check that got no result carries no mark, but its job does.
+            or exists (
+              select 1 from ${backupJobsTable}
+              where ${backupJobsTable.id} = ${failed.backupJobId}
+                and ${backupJobsTable.orgId} = ${failed.orgId}
+                and ${backupJobsTable.status} = 'checkpointed'
+            ))
+      )`,
+    );
+  }
+  return conditions;
+}
+
+async function listBackupVerificationsFromDb(
+  orgId: string,
+  filters: VerificationFilters = {}
+): Promise<BackupVerification[] | null> {
+  const conditions = verificationConditions(orgId, filters);
+  if (!conditions || conditions.length === 0) return conditions && [];
 
   try {
     const rows = await withSystemDbAccessContextIsolated(() => db
@@ -606,6 +660,25 @@ export async function listBackupVerifications(
   const dbRows = await listBackupVerificationsFromDb(orgId, filters);
   const rows = dbRows ?? (filters.allowedSiteIds ? [] : listBackupVerificationsFromMemory(orgId, filters));
   return rows.map(toVerificationListItem);
+}
+
+/** How many rows `listBackupVerifications` would return without its limit. */
+export async function countBackupVerifications(orgId: string, filters: VerificationFilters = {}): Promise<number> {
+  const conditions = verificationConditions(orgId, filters);
+  if (conditions?.length === 0) return 0;
+  if (conditions) {
+    try {
+      const [row] = await withSystemDbAccessContextIsolated(() => db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(backupVerificationsTable)
+        .where(and(...conditions)));
+      return row?.total ?? 0;
+    } catch (error) {
+      reportBackupDbFallback('[BackupVerification] Failed to count verifications:', error);
+      filters.onDbReadFailure?.();
+    }
+  }
+  return filters.allowedSiteIds ? 0 : listBackupVerificationsFromMemory(orgId, { ...filters, limit: undefined }).length;
 }
 
 function scheduledVerificationAuth(orgId: string): AuthContext {

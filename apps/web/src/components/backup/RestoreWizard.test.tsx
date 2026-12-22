@@ -1452,6 +1452,65 @@ describe('RestoreWizard', () => {
     });
   });
 
+  describe('a failed read is said, never drawn as empty (F13, F14)', () => {
+    const answers = (browse: () => Response, history: () => Response) => {
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/snapshots') return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot' }] });
+        if (url.startsWith('/backup/snapshots/snap-1/browse')) return browse();
+        if (url === '/backup/restore?limit=6') return history();
+        return makeJsonResponse({}, false, 404);
+      });
+    };
+    const row = (id: string, status: string) => ({
+      id, status, snapshotId: 'snap-1', deviceId: 'd', deviceName: `PC-${status}`, restoreType: 'full',
+      createdAt: '2026-03-31T10:00:00.000Z', updatedAt: '2026-03-31T10:00:00.000Z',
+    });
+
+    it('shows the history error with Retry in place of the history', async () => {
+      let broken = true;
+      answers(() => makeJsonResponse({ data: [] }), () => (broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: [row('r1', 'completed')] })));
+      render(<RestoreWizard />);
+      const failed = await screen.findByTestId('restore-history-error');
+      expect(screen.queryByText(/No restore history yet/)).toBeNull();
+      broken = false;
+      fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+      expect((await screen.findAllByText(/PC-completed/)).length).toBeGreaterThan(0);
+      expect(screen.queryByTestId('restore-history-error')).toBeNull();
+    });
+
+    it('says the files could not be read and reads them again on Retry', async () => {
+      let broken = true;
+      answers(
+        () => (broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: [{ name: 'a.txt', path: '/a.txt', type: 'file' }] })),
+        () => makeJsonResponse({ data: [] }),
+      );
+      render(<RestoreWizard initialSnapshotId="snap-1" />);
+      await screen.findByText('Restore Wizard');
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Selective Restore/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+      const failed = await screen.findByTestId('restore-files-error');
+      expect(screen.queryByText('No files available for this snapshot.')).toBeNull();
+      broken = false;
+      fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('a.txt')).toBeTruthy();
+      expect(screen.queryByTestId('restore-files-error')).toBeNull();
+    });
+
+    it('draws only a completed restore as a success (F3)', async () => {
+      const tones = {
+        completed: 'success', cancelled: 'neutral', partial: 'warning', completed_with_errors: 'warning',
+        failed: 'destructive', running: 'running', pending: 'running', something_new: 'warning',
+      };
+      answers(() => makeJsonResponse({ data: [] }), () => makeJsonResponse({ data: Object.keys(tones).map((status) => row(status, status)) }));
+      render(<RestoreWizard />);
+      for (const [status, tone] of Object.entries(tones)) {
+        expect(await screen.findByTestId(`restore-history-status-${status}`)).toHaveAttribute('data-tone', tone);
+      }
+    });
+  });
+
   it('browses selective-restore files one directory at a time and keeps selections across directories (#8230)', async () => {
     const browseCalls: string[] = [];
     fetchMock.mockImplementation(async (input) => {

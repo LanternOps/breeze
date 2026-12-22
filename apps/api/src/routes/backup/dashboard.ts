@@ -439,6 +439,18 @@ async function resolveOverdueDevices(
       lastBackup: firstParty.get(deviceId)?.lastSuccessAt ?? null,
     });
   }
+
+  // The names passed in come from the few most recent jobs, and an overdue
+  // device is rarely one of them.
+  const unnamed = overdue.filter((d) => !nameByDeviceId.has(d.id));
+  if (unnamed.length > 0) {
+    const rows = await db
+      .select({ id: devices.id, displayName: devices.displayName, hostname: devices.hostname })
+      .from(devices)
+      .where(and(eq(devices.orgId, orgId), inArray(devices.id, unnamed.map((d) => d.id))));
+    const names = new Map(rows.map((row) => [row.id, row.displayName ?? row.hostname]));
+    for (const device of unnamed) device.name = names.get(device.id) ?? device.name;
+  }
   return { devices: overdue, total };
 }
 
@@ -751,6 +763,9 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       // negative this integration removes.
       overdueDevices: overdue.devices,
       overdueTotal: overdue.total,
+      // Additive: true when the overdue list could not be worked out. An empty
+      // list then means "unknown", not "nothing overdue".
+      overdueError: providerError || assignedError,
       attentionItems: [...attention.items, ...providerAttention].slice(0, ATTENTION_MAX_ITEMS),
       attentionTotal: attention.total + providerAttention.length,
       // The provider read stops at its limit, and a failed read counts as none:
