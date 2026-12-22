@@ -363,6 +363,7 @@ type streamDigestRequest struct {
 // resumeVerifier decides, entry by entry, whether a resumed run may reuse a
 // journaled object, doing only the checks the journal's records leave owing.
 type resumeVerifier struct {
+	resumePlain     bool
 	checker         digestChecker
 	seed            bool
 	pending         []backupFile
@@ -604,6 +605,15 @@ func (v *resumeVerifier) prepareReadBacks(provider providers.BackupProvider, fil
 	providers.PrepareDownloads(unwrapProvider(provider), keys)
 }
 
+// An interrupted auto slice writes ordinary journal entries so a previous
+// helper can resume them. A later reconciliation may reuse one only after
+// checking both the source and the stored bytes. A missing proof on a
+// labelled seed upload still requires a new upload.
+func (v *resumeVerifier) plainReconcile(entry SnapshotFile) bool {
+	return v.seed && v.resumePlain && entry.SeedRoot == "" && !entry.CapturedLive &&
+		v.uploadProof(journalEntryKey(entry)) == nil
+}
+
 // reusable reports whether entry, which Lookup matched to file, can be reused
 // without uploading. New evidence is journaled as soon as it exists, so a pass
 // that dies part way loses at most the file it was on. When the answer is no,
@@ -619,7 +629,8 @@ func (v *resumeVerifier) prepareReadBacks(provider providers.BackupProvider, fil
 // caller returns it instead of checking the next entry.
 func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry SnapshotFile) (reuse, checked bool, endRun error) {
 	key := journalLookupKey(file)
-	if v.seed {
+	plain := v.plainReconcile(entry)
+	if v.seed && !plain {
 		if !v.seedCandidate(key, entry) {
 			v.clearVerification(key)
 			return false, true, nil
@@ -641,6 +652,9 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		return match, err == nil, nil
 	}
 	rec, standing := v.standingRecord(key, entry)
+	if plain {
+		standing = false
+	}
 	started := time.Now()
 
 	// Size and modification time can match a file whose content changed.
@@ -684,7 +698,7 @@ func (v *resumeVerifier) reusable(ctx context.Context, file backupFile, entry Sn
 		v.clearVerification(key)
 		return false, true, nil
 	}
-	if !v.verifyStored {
+	if !v.verifyStored && !plain {
 		if !standing {
 			v.recordEvidence(file, entry, storedCheckNone, started)
 		}

@@ -74,6 +74,12 @@ export function parsePatchesHash(hash: string): PatchesHashState {
   };
 }
 
+/** A list filter that cannot be read, as its hash segment: it names nothing of the organization, and without it the next one's whole list would load. */
+function unreadableSegment(hash: string, hashPrefix: string): string | null {
+  const { unreadableFilter } = parseListHash(hash, { hashPrefix, knownTabs: PATCHES_TABS });
+  return unreadableFilter === undefined ? null : `${hashPrefix}.filters=${encodeURIComponent(unreadableFilter)}`;
+}
+
 /**
  * The compliance list's filter when it means the same in every organization:
  * only conditions on patch state. One that names a site, a group or an
@@ -108,18 +114,26 @@ function orgAgnosticVendorListFilter(hash: string): FilterConditionGroup | null 
  * Vendor updates filters (fixed vocabularies) mean the same thing in every org; the
  * `/<selection>` slot (a patch id from the details drawer) and any key this page
  * does not own are dropped, because they name things in the org being left.
+ * A filter that cannot be read is kept as it is, so the list goes on holding.
  */
 export function orgAgnosticPatchesHash(hash: string): string | null {
-  const { tab, status, vendorState, vendorLane } = parsePatchesHash(hash);
+  const { tab, status } = parsePatchesHash(hash);
+  if (tab === null || tab === 'compliance') {
+    const unreadable = unreadableSegment(hash, COMPLIANCE_LIST_HASH_PREFIX);
+    if (unreadable) return `compliance&${unreadable}`;
+  }
   const listFilter = tab === null || tab === 'compliance' ? orgAgnosticListFilter(hash) : null;
   if (listFilter) return `compliance&${COMPLIANCE_LIST_HASH_PREFIX}.filters=${encodeListFilter(listFilter)}`;
   const keptTab = tab ?? (status ? 'compliance' : null);
   if (!keptTab) return null;
   if (keptTab === 'vendor-updates') {
+    const unreadable = unreadableSegment(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
+    if (unreadable) return `${keptTab}&${unreadable}`;
     const vendorFilter = orgAgnosticVendorListFilter(hash);
     if (vendorFilter) return `${keptTab}&${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters=${encodeListFilter(vendorFilter)}`;
-    // A link not adopted yet (the tab adopts it when it opens).
-    return [keptTab, ...(vendorState ? [`state=${vendorState}`] : []), ...(vendorLane ? [`lane=${vendorLane}`] : [])].join('&');
+    // A link not adopted yet (the tab adopts it when it opens, and holds on a value it does not know).
+    const { params } = parseHashGrammar(hash, PATCHES_TABS);
+    return writeHashKeys(`#${keptTab}`, { state: params.state ?? null, lane: params.lane ?? null }, PATCHES_TABS).slice(1);
   }
   // The status is a compliance-tab filter; on any other tab it means nothing.
   return status && keptTab === 'compliance' ? `${keptTab}&status=${status}` : keptTab;

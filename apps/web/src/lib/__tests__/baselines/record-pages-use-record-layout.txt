@@ -9,7 +9,6 @@ components/configurationPolicies/ConfigPolicyDetailPage.tsx
 components/contracts/ContractWorkspace.tsx
 components/devices/DeviceDetailPage.tsx
 components/devices/NetworkDeviceDetailPage.tsx
-components/flows/FlowDetailPage.tsx
 components/flows/FlowRunPage.tsx
 components/incidents/IncidentDetailPage.tsx
 components/organizations/record/OrganizationRecordPage.tsx

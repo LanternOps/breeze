@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { encodeListFilter } from '../shared/list/useListHashState';
+import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import {
+  PATCHES_TABS,
   encodePatchesHash,
   mergePatchesHash,
   orgAgnosticPatchesHash,
@@ -147,6 +148,22 @@ describe('orgAgnosticPatchesHash with the compliance device list’s filter', ()
 
   it('does not carry the filter to another tab', () => {
     expect(orgAgnosticPatchesHash(hashOf([failed]).replace('compliance', 'jobs'))).toBe('jobs');
+  });
+});
+
+describe('orgAgnosticPatchesHash with a filter that cannot be read', () => {
+  it.each([['compliance', 'devices'], ['vendor-updates', 'vendor']])('keeps it as it is on %s', (tab, prefix) => {
+    for (const raw of ['broken', 'old:state=bogus&lane=x', 'a b,c']) {
+      const kept = orgAgnosticPatchesHash(`#${tab}&${prefix}.filters=${encodeURIComponent(raw)}&${prefix}.page=3`)!;
+      expect(kept.startsWith(`${tab}&`)).toBe(true);
+      expect(kept).not.toContain('page');
+      expect(parseListHash(kept, { hashPrefix: prefix, knownTabs: PATCHES_TABS }).unreadableFilter).toBe(raw);
+    }
+    expect(orgAgnosticPatchesHash(`#jobs&${prefix}.filters=broken`)).toBe('jobs');
+  });
+
+  it('keeps a vendor state it does not know, for the tab to hold on', () => {
+    expect(orgAgnosticPatchesHash('#vendor-updates&state=bogus&lane=dell')).toBe('vendor-updates&state=bogus&lane=dell');
   });
 });
 
