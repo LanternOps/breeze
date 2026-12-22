@@ -66,6 +66,8 @@ export default function LinkSubscriptionPicker({
   );
   const [newQuantity, setNewQuantity] = useState("");
   const [syncEnabled, setSyncEnabled] = useState(true);
+  // The line this picker added, while it is not linked yet.
+  const [createdLineId, setCreatedLineId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,6 +150,14 @@ export default function LinkSubscriptionPicker({
           parseSuccess: (d) => (d as { data: { id: string } }).data,
         });
         contractLineId = line.id;
+        // The line exists from here on, whatever the link below answers: point
+        // the picker at it, so that Link again repeats only the link.
+        setLines((prev) => [
+          ...prev,
+          { id: line.id, lineType: "manual", description: newDesc.trim() } as ContractLine,
+        ]);
+        setLineId(line.id);
+        setCreatedLineId(line.id);
       }
       await runAction({
         request: () =>
@@ -255,6 +265,12 @@ export default function LinkSubscriptionPicker({
           </label>
         )}
       </div>
+
+      {!busy && createdLineId !== null && lineId === createdLineId && (
+        <p role="status" className="mt-2 text-xs text-warning" data-testid="pax8-link-line-created">
+          {t("linkSubscriptionPicker.lineCreatedNotLinked")}
+        </p>
+      )}
 
       {lineId === NEW_LINE && (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">

@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { formatNumber } from '@/lib/i18n/format';
@@ -110,6 +112,8 @@ function TdSynnexSftpPanel() {
   const [status, setStatus] = useState<SftpStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
+  // Set while the stored settings were not read: no form then, only Retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -120,8 +124,10 @@ function TdSynnexSftpPanel() {
   const [products, setProducts] = useState<SftpProduct[]>([]);
   const [searched, setSearched] = useState(false);
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
+  // `quiet` refreshes only the status beside a form that is already filled: it
+  // keeps unsaved edits, and a failure leaves what was read before.
+  const loadStatus = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await fetchWithAuth('/catalog/distributors/td-synnex-sftp/status');
       if (res.status === 401) {
@@ -132,15 +138,16 @@ function TdSynnexSftpPanel() {
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(errBody?.error ?? t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'));
       }
-      const body = (await res.json()) as { data: SftpStatus };
+      const body = (await res.json()) as { data?: SftpStatus } | null;
+      if (!body?.data) throw new Error(t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'));
       setStatus(body.data);
-      setConfig(configFromStatus(body.data));
+      if (!quiet) setConfig(configFromStatus(body.data));
+      setLoadError(null);
     } catch (err) {
       console.error('[td-synnex-sftp] status load failed', err);
-      showToast({
-        message: err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad'),
-        type: 'error',
-      });
+      const message = err instanceof Error ? err.message : t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad');
+      if (quiet) showToast({ message, type: 'error' });
+      else setLoadError(message);
     } finally {
       setLoading(false);
     }
@@ -193,13 +200,19 @@ function TdSynnexSftpPanel() {
     setSaving(true);
     try {
       const password = config.password.trim();
+      const read = configFromStatus(status);
       const result = await runAction<{ data: SftpStatus }>({
         request: () => fetchWithAuth('/catalog/distributors/td-synnex-sftp/config', {
           method: 'PUT',
           body: JSON.stringify({
-            enabled: config.enabled,
+            // Always sent: the server falls back to US without it.
             region: config.region,
-            accountNumber: config.accountNumber.trim() || null,
+            // Only what differs from what was read. An emptied account number
+            // is sent as null, which is how the user removes it.
+            ...(config.enabled !== read.enabled ? { enabled: config.enabled } : {}),
+            ...(config.accountNumber !== read.accountNumber
+              ? { accountNumber: config.accountNumber.trim() || null }
+              : {}),
             // Omit entirely when blank (or when it somehow still holds the mask)
             // so an unchanged password is never overwritten.
             ...(password && password !== MASKED ? { password } : {}),
@@ -216,7 +229,7 @@ function TdSynnexSftpPanel() {
     } finally {
       setSaving(false);
     }
-  }, [config]);
+  }, [config, status]);
 
   const testConnection = useCallback(async () => {
     setTesting(true);
@@ -251,7 +264,7 @@ function TdSynnexSftpPanel() {
       setTesting(false);
       // Refresh lastTestStatus / lastTestAt / lastTestError, which the test route
       // persists but does not return.
-      void loadStatus();
+      void loadStatus(true);
     }
   }, [loadStatus]);
 
@@ -292,17 +305,29 @@ function TdSynnexSftpPanel() {
     }
   }, []);
 
-  if (loading) {
+  if (loading || loadError !== null) {
     return (
-      <p className="text-sm text-muted-foreground" data-testid="td-synnex-sftp-loading">
-        {t('tdSynnexSftpPanel.loadingTDSYNNEXPriceFile')}
-      </p>
+      <StateRegion key="region" label={t('tdSynnexSftpPanel.tDSYNNEXPriceFile')}>
+        {loading ? (
+          <p className="text-sm text-muted-foreground" data-testid="td-synnex-sftp-loading" data-state-loading="">
+            {t('tdSynnexSftpPanel.loadingTDSYNNEXPriceFile')}
+          </p>
+        ) : (
+          <ErrorState
+            title={t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad')}
+            message={loadError === t('tdSynnexSftpPanel.tDSYNNEXPriceFileSettingsFailedToLoad') ? undefined : loadError ?? undefined}
+            onRetry={() => void loadStatus()}
+            testId="td-synnex-sftp-load-error"
+          />
+        )}
+      </StateRegion>
     );
   }
 
   const passwordConfigured = status?.credentials?.password === MASKED;
 
   return (
+    <StateRegion key="region" label={t('tdSynnexSftpPanel.tDSYNNEXPriceFile')}>
     <section className="space-y-4 border-t pt-6" data-testid="td-synnex-sftp-panel">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -581,6 +606,7 @@ function TdSynnexSftpPanel() {
         )}
       </div>
     </section>
+    </StateRegion>
   );
 }
 

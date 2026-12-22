@@ -1393,7 +1393,8 @@
           "saveConnection": "Verbindung konnte nicht gespeichert werden",
           "startSync": "Synchronisierung konnte nicht gestartet werden",
           "testFailed": "Test fehlgeschlagen",
-          "updateStatus": "Verbindungsstatus konnte nicht aktualisiert werden"
+          "updateStatus": "Verbindungsstatus konnte nicht aktualisiert werden",
+          "loadDetails": "Die Details von {{name}} konnten nicht geladen werden, daher ist keine Bearbeitung möglich"
         },
         "loading": "PSA-Verbindungen werden geladen...",
         "modal": {

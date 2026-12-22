@@ -14,7 +14,10 @@ import { fetchWithAuth } from "../../stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ErrorState } from "../shared/states/ErrorState";
+import { StateRegion } from "../shared/states/StateRegion";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
 
 type Connection = {
@@ -33,6 +36,15 @@ type SaveState = {
 
 export default function GoogleWorkspaceIntegration() {
   const { t } = useTranslation("integrations");
+  return (
+    <StateRegion label={t("googleWorkspaceIntegration.googleWorkspace")}>
+      <GoogleWorkspaceCard />
+    </StateRegion>
+  );
+}
+
+function GoogleWorkspaceCard() {
+  const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notEnabled, setNotEnabled] = useState(false);
@@ -43,6 +55,7 @@ export default function GoogleWorkspaceIntegration() {
   const [serviceAccountKey, setServiceAccountKey] = useState("");
   const [showKey, setShowKey] = useState(false);
 
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
   const isConnected = !!connection?.connected;
@@ -73,6 +86,7 @@ export default function GoogleWorkspaceIntegration() {
       }
       const data = (await res.json()) as Connection;
       setConnection(data);
+      setLoadError(null);
       if (data.connected) {
         setCustomerDomain(data.customerDomain ?? "");
         setAdminEmail(data.adminEmail ?? "");
@@ -85,14 +99,15 @@ export default function GoogleWorkspaceIntegration() {
     }
   }, []);
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      await fetchConnection();
-      setLoading(false);
-    };
-    load();
+  const load = useCallback(async () => {
+    setLoading(true);
+    await fetchConnection();
+    setLoading(false);
   }, [fetchConnection]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
@@ -102,7 +117,8 @@ export default function GoogleWorkspaceIntegration() {
         body: JSON.stringify({
           customerDomain: customerDomain.trim(),
           adminEmail: adminEmail.trim(),
-          serviceAccountKey: serviceAccountKey.trim(),
+          // Left out when blank: the server then keeps the stored key.
+          ...(serviceAccountKey.trim() ? { serviceAccountKey: serviceAccountKey.trim() } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -167,7 +183,7 @@ export default function GoogleWorkspaceIntegration() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
+      <div className="flex items-center justify-center py-20" data-state-loading="">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -216,7 +232,7 @@ export default function GoogleWorkspaceIntegration() {
           "googleWorkspaceIntegration.connectAWorkspaceDomainSoTheAIAssistant2",
         )}
         actions={
-          isConnected ? (
+          loadError ? undefined : isConnected ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
@@ -228,12 +244,17 @@ export default function GoogleWorkspaceIntegration() {
         }
       />
 
-      {loadError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {loadError}
-        </div>
-      )}
-
+      {/* Without a successful read there is no form: a connection may be stored
+          behind the failure. */}
+      {loadError ? (
+        <ErrorState
+          title={t("googleWorkspaceIntegration.loadFailed")}
+          message={loadError}
+          onRetry={() => void load()}
+          testId="google-workspace-load-error"
+        />
+      ) : (
+      <>
       {/* Connection card */}
       <div className="rounded-xl border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">
@@ -400,7 +421,7 @@ export default function GoogleWorkspaceIntegration() {
           {isConnected && (
             <button
               type="button"
-              onClick={handleDisconnect}
+              onClick={() => setConfirmingDisconnect(true)}
               disabled={saveState.status === "saving"}
               className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
@@ -455,6 +476,22 @@ export default function GoogleWorkspaceIntegration() {
           </div>
         </div>
       )}
+      </>
+      )}
+      <ConfirmDialog
+        open={confirmingDisconnect}
+        onClose={() => setConfirmingDisconnect(false)}
+        onConfirm={() => {
+          setConfirmingDisconnect(false);
+          void handleDisconnect();
+        }}
+        title={t("googleWorkspaceIntegration.disconnectConfirm.title")}
+        message={t("googleWorkspaceIntegration.disconnectConfirm.message", {
+          domain: connection?.customerDomain ?? "",
+        })}
+        confirmLabel={t("googleWorkspaceIntegration.disconnect")}
+        confirmTestId="google-workspace-disconnect-confirm"
+      />
     </div>
   );
 }

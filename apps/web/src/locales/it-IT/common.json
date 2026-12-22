@@ -1393,7 +1393,8 @@
           "saveConnection": "Impossibile salvare la connessione",
           "startSync": "Impossibile avviare la sincronizzazione",
           "testFailed": "Prova fallita",
-          "updateStatus": "Impossibile aggiornare lo stato della connessione"
+          "updateStatus": "Impossibile aggiornare lo stato della connessione",
+          "loadDetails": "Impossibile caricare i dettagli di {{name}}, quindi non è possibile modificarla"
         },
         "loading": "Caricamento delle connessioni PSA...",
         "modal": {

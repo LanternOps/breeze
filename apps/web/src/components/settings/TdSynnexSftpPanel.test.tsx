@@ -130,7 +130,8 @@ describe('TdSynnexSftpPanel', () => {
 
     const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex-sftp/config');
     const body = JSON.parse(call![1].body as string);
-    expect(body).toEqual({ enabled: true, region: 'CA', accountNumber: '654321' });
+    // `enabled` was not changed, so it is not sent.
+    expect(body).toEqual({ region: 'CA', accountNumber: '654321' });
     expect(body).not.toHaveProperty('password'); // the mask is never sent back
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
@@ -371,5 +372,52 @@ describe('TdSynnexSftpPanel server host key', () => {
     });
     await waitFor(() => expect(screen.queryByTestId('td-synnex-sftp-host-key-changed')).toBeNull());
     expect(screen.getByTestId('td-synnex-sftp-host-key').textContent).toContain(FP_B);
+  });
+});
+
+describe('TdSynnexSftpPanel: settings that were not read', () => {
+  const puts = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+  let status: Response;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    status = jsonResponse({ error: 'Boom' }, 500);
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('/config')) return Promise.resolve(jsonResponse(statusPayload));
+      if (url.includes('/test')) return Promise.resolve(jsonResponse({ data: { success: true, fileFound: true } }));
+      return Promise.resolve(status);
+    });
+  });
+
+  it('shows the error with Retry and no form, and Retry brings the stored values', async () => {
+    render(<TdSynnexSftpPanel />);
+    expect(await screen.findByTestId('td-synnex-sftp-load-error')).toHaveTextContent('Boom');
+    expect(screen.queryByTestId('td-synnex-sftp-save')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-sftp-account-number')).toBeNull();
+
+    status = jsonResponse(statusPayload);
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-load-error-retry'));
+    expect(await screen.findByTestId('td-synnex-sftp-account-number')).toHaveValue('123456');
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('sends only what was changed', async () => {
+    status = jsonResponse(statusPayload);
+    render(<TdSynnexSftpPanel />);
+    fireEvent.click(await screen.findByTestId('td-synnex-sftp-enabled'));
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-save'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    // The region is always sent: the server falls back to US without it.
+    expect(JSON.parse((puts()[0]![1] as RequestInit).body as string)).toEqual({ region: 'US', enabled: false });
+  });
+
+  it('keeps unsaved edits through a connection test', async () => {
+    status = jsonResponse(statusPayload);
+    render(<TdSynnexSftpPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-sftp-account-number'), { target: { value: '999' } });
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('td-synnex-sftp-test')).toBeEnabled());
+    expect(screen.getByTestId('td-synnex-sftp-account-number')).toHaveValue('999');
   });
 });

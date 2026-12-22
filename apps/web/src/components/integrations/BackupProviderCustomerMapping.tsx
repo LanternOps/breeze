@@ -6,6 +6,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { ActionError, handleActionError, runAction } from "@/lib/runAction";
 import "@/lib/i18n";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { showToast } from "../shared/Toast";
 import { SuggestionChip } from "./matching/SuggestionChip";
 import { SuggestedMatchReviewModal } from "./matching/SuggestedMatchReviewModal";
@@ -65,6 +66,9 @@ export default function BackupProviderCustomerMapping({
   const organizations = useOrgStore((s) => s.organizations);
   const [saving, setSaving] = useState<Record<string, boolean>>({});
   const [reviewOpen, setReviewOpen] = useState(false);
+  // A mapped account about to move: the server deletes its stored devices and
+  // history with the change, so this is asked first.
+  const [remap, setRemap] = useState<{ row: BackupProviderCustomer; value: string } | null>(null);
 
   const summary = useMemo(() => {
     const unmappedCustomers = customers.filter((c) => !c.orgId);
@@ -104,6 +108,13 @@ export default function BackupProviderCustomerMapping({
     } finally {
       setSaving((s) => ({ ...s, [customerId]: false }));
     }
+  };
+
+  const orgName = (id: string) => organizations.find((o) => o.id === id)?.name ?? id;
+
+  const onSelect = (row: BackupProviderCustomer, value: string) => {
+    if (row.orgId && value !== "" && value !== row.orgId) setRemap({ row, value });
+    else void handleMap(row.id, value);
   };
 
   /**
@@ -227,6 +238,26 @@ export default function BackupProviderCustomerMapping({
         testIdPrefix="backup-mapping"
       />
 
+      {remap && (
+        <ConfirmDialog
+          open
+          onClose={() => setRemap(null)}
+          onConfirm={() => {
+            setRemap(null);
+            void handleMap(remap.row.id, remap.value);
+          }}
+          title={t("backupProviders.remapConfirm.title", { customer: remap.row.vendorCustomerName })}
+          message={t("backupProviders.remapConfirm.message", {
+            customer: remap.row.vendorCustomerName,
+            from: orgName(remap.row.orgId ?? ""),
+            to: remap.value === UNMAPPED ? t("backupProviders.keepUnmapped") : orgName(remap.value),
+            devices: remap.row.deviceCount,
+          })}
+          confirmLabel={t("backupProviders.remapConfirm.confirm")}
+          confirmTestId="backup-remap-confirm"
+        />
+      )}
+
       {customers.length === 0 ? (
         <p data-testid="backup-mapping-empty" className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
           {t("backupProviders.mappingEmpty")}
@@ -264,7 +295,7 @@ export default function BackupProviderCustomerMapping({
                       <select
                         data-testid={`backup-mapping-select-${row.id}`}
                         value={row.orgId ?? (row.mappingSource === "manual_unmapped" ? UNMAPPED : "")}
-                        onChange={(e) => void handleMap(row.id, e.target.value)}
+                        onChange={(e) => onSelect(row, e.target.value)}
                         disabled={saving[row.id]}
                         className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm disabled:opacity-50"
                       >

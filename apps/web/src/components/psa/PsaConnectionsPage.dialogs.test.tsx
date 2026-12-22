@@ -149,3 +149,27 @@ describe('PsaConnectionsPage failed test hint', () => {
     expect(dialog).not.toHaveTextContent('Verify the credentials and API permissions');
   });
 });
+
+describe('Edit when the details cannot be read', () => {
+  it('opens no form, says so with Retry, and Retry opens the stored values', async () => {
+    const user = userEvent.setup();
+    const base = fetchMock.getMockImplementation()!;
+    let failing = true;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (failing && String(input) === '/psa/connections/c1' && !init?.method) {
+        return { ok: false, status: 500, statusText: 'x', json: vi.fn().mockResolvedValue({ error: 'Boom' }) } as unknown as Response;
+      }
+      return base(input, init);
+    });
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    expect(await screen.findByTestId('psa-edit-load-error')).toHaveTextContent('Boom');
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+
+    failing = false;
+    await user.click(screen.getByTestId('psa-edit-load-error-retry'));
+    expect(await screen.findByDisplayValue('https://acme.atlassian.net')).toBeInTheDocument();
+    expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+});

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
@@ -23,6 +23,12 @@ function makeResponse(
     json: vi.fn().mockResolvedValue(payload),
   } as unknown as Response;
 }
+
+const CONNECTED = {
+  connected: true, customerDomain: "acme.test", adminEmail: "admin@acme.test",
+  serviceAccountEmail: "sa@acme.test", status: "active", lastVerifiedAt: null,
+};
+const posts = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === "POST");
 
 describe("GoogleWorkspaceIntegration", () => {
   beforeEach(() => {
@@ -83,10 +89,35 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(
       screen.queryByTestId("google-workspace-not-enabled"),
     ).not.toBeInTheDocument();
-    // Connect form still renders for a real error (defect was only the not-enabled case).
-    expect(
-      screen.getByRole("button", { name: /Save & verify/i }),
-    ).toBeInTheDocument();
+    // A connection may be stored behind the failure: no form, only Retry.
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).not.toBeInTheDocument();
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    fireEvent.click(screen.getByTestId("google-workspace-load-error-retry"));
+    expect(await screen.findByDisplayValue("acme.test")).toBeInTheDocument();
+  });
+
+  it("a save without a key leaves the key out of the request", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    fireEvent.change(await screen.findByDisplayValue("admin@acme.test"), { target: { value: "it@acme.test" } });
+    fireEvent.click(screen.getByRole("button", { name: /Update connection/i }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse(posts()[0]![1]!.body as string)).toEqual({
+      customerDomain: "acme.test", adminEmail: "it@acme.test",
+    });
+  });
+
+  it("Disconnect asks first and names what is deleted", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    const deletes = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
+    render(<GoogleWorkspaceIntegration />);
+    fireEvent.click(await screen.findByRole("button", { name: /Disconnect/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("acme.test");
+    expect(dialog).toHaveTextContent(/service-account key/i);
+    expect(deletes()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("google-workspace-disconnect-confirm"));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
   });
 
   it("keeps the red error UI for a network error", async () => {

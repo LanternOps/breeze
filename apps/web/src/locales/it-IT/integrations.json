@@ -394,7 +394,12 @@
     "hideKey": "Nascondi chiave",
     "showKey": "Mostra chiave",
     "updateConnection": "Aggiorna connessione",
-    "saveAndVerify": "Salva e verifica"
+    "saveAndVerify": "Salva e verifica",
+    "loadFailed": "Impossibile caricare la connessione Google Workspace",
+    "disconnectConfirm": {
+      "title": "Disconnettere Google Workspace?",
+      "message": "Breeze elimina la chiave dell'account di servizio salvata per {{domain}} e gli strumenti Google Workspace smettono di funzionare per questa organizzazione. Per riconnettersi serve il file della chiave. In Google non cambia nulla."
+    }
   },
   "huntressIntegration": {
     "disconnect": "Disconnetti",
@@ -621,7 +626,12 @@
     "unmappedWorkloads": "Carichi di lavoro non associati",
     "unmappedWorkloadsSummary": "{{customers}} clienti non associati, {{devices}} carichi di lavoro",
     "workloadMappingHelp": "Associa ogni cliente del fornitore a un’organizzazione Breeze. I carichi di lavoro dei clienti non associati vengono conteggiati, ma mai archiviati.",
-    "deleteWorkloadsConfirm": "Eliminare \"{{name}}\"? I carichi di lavoro sincronizzati e la cronologia verranno rimossi da Breeze. Il prodotto di backup rimane invariato."
+    "deleteWorkloadsConfirm": "Eliminare \"{{name}}\"? I carichi di lavoro sincronizzati e la cronologia verranno rimossi da Breeze. Il prodotto di backup rimane invariato.",
+    "remapConfirm": {
+      "title": "Cambiare l'organizzazione di {{customer}}?",
+      "message": "{{customer}} passa da {{from}} a {{to}}. Breeze elimina ora i dispositivi salvati ({{devices}}) e la loro cronologia di backup. La prossima sincronizzazione riporta i dispositivi sotto la nuova organizzazione, ma non la cronologia precedente. I backup presso il fornitore non vengono toccati.",
+      "confirm": "Cambia ed elimina"
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Impossibile caricare i contratti per questa organizzazione. Chiudi e riprova.",
@@ -642,7 +652,8 @@
     "billingQuantityRequired": "Inserisci una quantità di fatturazione Breeze.",
     "billingQuantityInvalid": "Inserisci zero o un numero positivo con massimo due decimali.",
     "trackQuantityForDrift": "Monitora la quantità riportata da Pax8 per rilevare scostamenti (non sovrascrive mai la fatturazione Breeze)",
-    "linkSubscription": "Collega sottoscrizione"
+    "linkSubscription": "Collega sottoscrizione",
+    "lineCreatedNotLinked": "La riga del contratto è stata creata, ma l'abbonamento non è ancora collegato. Un nuovo tentativo ripete solo il collegamento e non aggiunge una seconda riga."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Connessione verificata e salvata.",
@@ -719,7 +730,8 @@
     "tenantIdGuidHint": "Usa l’ID directory (tenant), un GUID, dalla panoramica della registrazione app Entra, non il dominio contoso.onmicrosoft.com.",
     "savingRequiresMfa": " Il salvataggio richiede la verifica MFA.",
     "clientSecretPlaceholder": "segreto client dell'app",
-    "clientSecretStoredPlaceholder": "•••••••••• (memorizzato, crittografato)"
+    "clientSecretStoredPlaceholder": "•••••••••• (memorizzato, crittografato)",
+    "loadFailed": "Impossibile caricare la connessione Microsoft 365"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Ticket, aziende e configurazioni",
@@ -974,7 +986,11 @@
     "reconciliationError": "La riconciliazione degli storni di pagamento non è in esecuzione: {{reason}} Sostituisci la chiave Stripe con una che possa leggere gli Eventi.",
     "revocationCredentialUnavailable": "Non è stato possibile annullare {{count}} link di pagamento online perché la chiave Stripe che li ha creati non è più disponibile. Quei link potrebbero essere ancora pagabili su Stripe: annullali dalla dashboard di Stripe e riemetti le fatture.",
     "revocationChargedRepair": "{{count}} link di pagamento online sono stati pagati dopo che Breeze aveva chiesto a Stripe di annullarli. Il denaro è reale: riconcilia quei pagamenti (e rimborsa se la fattura era già stata saldata in altro modo).",
-    "revocationBlocked": "Non è stato possibile annullare {{count}} link di pagamento online: Stripe ha rifiutato la richiesta con la chiave salvata. Salva una chiave Stripe funzionante per riprovare, oppure annulla i link dalla dashboard di Stripe."
+    "revocationBlocked": "Non è stato possibile annullare {{count}} link di pagamento online: Stripe ha rifiutato la richiesta con la chiave salvata. Salva una chiave Stripe funzionante per riprovare, oppure annulla i link dalla dashboard di Stripe.",
+    "disconnectConfirm": {
+      "title": "Disconnettere Stripe?",
+      "message": "I clienti non potranno più pagare le fatture online, i link di pagamento aperti vengono annullati e la chiave salvata viene rimossa. I pagamenti già ricevuti restano. Per riconnettersi si inserisce una chiave di Stripe."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Impossibile salvare le mappature siti.",
@@ -1161,7 +1177,12 @@
     "runKeyResults": "Mostra i risultati per chiave",
     "runKeySeen": "Host {{hosts}}, siti {{sites}}",
     "saveNeedsReload": "Queste mappature sono cambiate in un'altra scheda o sessione. Ricarica la pagina e salva di nuovo.",
-    "viaKey": "tramite {{label}}"
+    "viaKey": "tramite {{label}}",
+    "mappingsLoadFailed": "Impossibile caricare le associazioni dei siti salvate",
+    "disconnectConfirm": {
+      "title": "Disconnettere UniFi?",
+      "message": "La sincronizzazione si interrompe e per tutte le organizzazioni vengono eliminati: le chiavi API salvate, tutte le associazioni dei siti, i collettori con le chiavi dei controller, i dispositivi UniFi sincronizzati con la loro telemetria e la cronologia di sincronizzazione. Non è possibile annullare."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Impossibile salvare il webhook",
@@ -1309,7 +1330,9 @@
     "disconnectConfirm": {
       "title": "Disconnettere da {{provider}}?",
       "message": "Breeze smetterà di sincronizzarsi con {{provider}} e rimuoverà la sua connessione in {{provider}}. Puoi riconnetterti in qualsiasi momento.",
-      "confirm": "Disconnetti"
+      "confirm": "Disconnetti",
+      "messageLocal": "Breeze interrompe la sincronizzazione con {{provider}}. È possibile riconnettersi in qualsiasi momento.",
+      "deletes": "Eliminati in Breeze: l'accesso salvato, le impostazioni di sincronizzazione e tutte le associazioni di clienti, articoli, fatture e pagamenti. I dati in {{provider}} restano."
     },
     "reconnectKeepsOrganisation": "La riconnessione mantiene la tua organizzazione {{provider}} attuale. Qualsiasi altra organizzazione che selezioni nella schermata di {{provider}} viene rilasciata.",
     "pendingTenant": "Scegli un'organizzazione",

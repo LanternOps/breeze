@@ -1393,7 +1393,8 @@
           "saveConnection": "Falha ao salvar conexão",
           "startSync": "Falha ao iniciar sincronização",
           "testFailed": "Teste falhou",
-          "updateStatus": "Falha ao atualizar status da conexão"
+          "updateStatus": "Falha ao atualizar status da conexão",
+          "loadDetails": "Não foi possível carregar os detalhes de {{name}}, por isso não é possível editar"
         },
         "loading": "Carregando conexões PSA...",
         "modal": {
