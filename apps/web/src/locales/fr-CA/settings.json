@@ -6011,7 +6011,6 @@
     "onboarding": "Intégration",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Réinitialisez la visite des produits pour revoir la visite de bienvenue.",
     "restartTour": "Tournée de reprise",
-    "failedToFetchUserData": "Impossible de récupérer les données utilisateur",
     "failedToLoadProfileData": "Impossible de charger les données de profil",
     "profileUpdatedSuccessfully": "Profil mis à jour avec succès",
     "avatarSavedButNameUpdateFailed": "Le changement de photo a été enregistré, mais votre nom n’a pas pu être mis à jour : {{error}}",

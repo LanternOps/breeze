@@ -3756,7 +3756,6 @@
   "settings.profilePage.failedToAddPasskey",
   "settings.profilePage.failedToChangePassword",
   "settings.profilePage.failedToDeletePasskey",
-  "settings.profilePage.failedToFetchUserData",
   "settings.profilePage.failedToGenerateRecoveryCodes",
   "settings.profilePage.failedToLoadPasskeys",
   "settings.profilePage.failedToLoadProfileData",

@@ -6021,7 +6021,6 @@
     "onboarding": "Katılım",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Hoş geldiniz adım adım açıklamalı açıklamayı tekrar görmek için ürün turunu sıfırlayın.",
     "restartTour": "Turu yeniden başlat",
-    "failedToFetchUserData": "Kullanıcı verileri getirilemedi",
     "failedToLoadProfileData": "Profil verileri yüklenemedi",
     "profileUpdatedSuccessfully": "Profil başarıyla güncellendi",
     "avatarSavedButNameUpdateFailed": "Profil fotoğrafı değişikliği kaydedildi ancak adınız güncellenemedi: {{error}}",

@@ -33,6 +33,8 @@ import { formatNumber } from '@/lib/i18n/format';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ErrorState } from '../shared/states/ErrorState';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { Dialog } from '../shared/Dialog';
 import {
   stashSsoReauthIntent,
@@ -97,6 +99,8 @@ type User = {
   // backup beside a primary passkey (GET /users/me). Absent = unknown, which
   // reads as "not enrolled" everywhere below (no authenticator proof offered).
   totpEnrolled?: boolean;
+  // Last digits of the number that receives the codes, when the factor is SMS.
+  phoneLast4?: string | null;
   preferences?: UserPreferences;
 };
 
@@ -260,6 +264,8 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   const { t } = useTranslation('settings');
   const [user, setUser] = useState<User | null>(initialUser ?? null);
   const [isLoadingUser, setIsLoadingUser] = useState(!initialUser);
+  // Without the account there is nothing true to say about its sign-in factors.
+  const [userLoadError, setUserLoadError] = useState<LoadError | null>(null);
   const [profileError, setProfileError] = useState<string | undefined>();
   const [profileSuccess, setProfileSuccess] = useState<string | undefined>();
   const [tourResetMsg, setTourResetMsg] = useState<string | undefined>();
@@ -369,32 +375,32 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
       : resolvedAvatarUrl ?? '';
   const canRemoveAvatar = Boolean(user?.avatarUrl && avatarChange?.kind !== 'remove');
 
-  useEffect(() => {
-    if (initialUser) return;
-
-    const fetchUser = async () => {
-      try {
-        setIsLoadingUser(true);
-        const response = await fetchWithAuth('/users/me');
-        if (!response.ok) {
-          if (response.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(t('profilePage.failedToFetchUserData'));
+  const fetchUser = useCallback(async () => {
+    try {
+      setIsLoadingUser(true);
+      const response = await fetchWithAuth('/users/me');
+      if (!response.ok) {
+        if (response.status === 401) {
+          void navigateTo('/login', { replace: true });
+          return;
         }
-        const userData = await response.json();
-        setUser(userData);
-        reset({ name: userData.name ?? '' });
-      } catch {
-        setProfileError(t('profilePage.failedToLoadProfileData'));
-      } finally {
-        setIsLoadingUser(false);
+        setUserLoadError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
       }
-    };
+      const userData = await response.json();
+      setUser(userData);
+      setUserLoadError(null);
+      reset({ name: userData.name ?? '' });
+    } catch (err) {
+      setUserLoadError(loadErrorFromThrown(err));
+    } finally {
+      setIsLoadingUser(false);
+    }
+  }, [reset]);
 
-    fetchUser();
-  }, [initialUser, reset]);
+  useEffect(() => {
+    if (!initialUser) void fetchUser();
+  }, [initialUser, fetchUser]);
 
   const loadPasskeys = useCallback(async () => {
     try {
@@ -1810,6 +1816,21 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     setPasskeyError(undefined);
   };
 
+  if (userLoadError && !user) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-8">
+        <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
+        <ErrorState
+          title={t('profilePage.failedToLoadProfileData')}
+          message={userLoadError.message}
+          onRetry={() => { void fetchUser(); }}
+          busy={isLoadingUser}
+          testId="profile-load-error"
+        />
+      </div>
+    );
+  }
+
   if (isLoadingUser) {
     return (
       <div className="flex u-min-h-px-400 items-center justify-center">
@@ -1989,6 +2010,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         totpEnrolled={user?.totpEnrolled}
         totpAllowed={totpAllowed}
         passkeyCount={passkeys.length}
+        phoneLast4={user?.phoneLast4 ?? undefined}
         onRemoveTotp={handleRemoveTotp}
         qrCodeDataUrl={qrCodeDataUrl}
         totpSecret={totpSecret}

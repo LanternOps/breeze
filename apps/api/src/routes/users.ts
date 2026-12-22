@@ -534,6 +534,9 @@ userRoutes.get('/me', async (c) => {
       // as the backup beside a primary passkey. Computed in SQL from the
       // shared predicate so the secret column itself is never selected here.
       totpEnrolled: activeTotpFactorSql(),
+      // The last digits of the number behind an SMS factor, so that the profile
+      // page can say which phone gets the codes. The number itself is not read.
+      phoneLast4: sql<string | null>`CASE WHEN ${users.mfaMethod} = 'sms' THEN right(${users.phoneNumber}, 4) END`,
       // Exposed so the web sidebar can hide platform-admin-only nav (e.g.
       // account-deletion-requests) and skip its badge fetch — otherwise that
       // fetch 403s ("platform admin access required") on every page load for

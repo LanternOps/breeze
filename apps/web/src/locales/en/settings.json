@@ -6019,7 +6019,6 @@
     "onboarding": "Onboarding",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Reset the product tour to see the welcome walkthrough again.",
     "restartTour": "Restart tour",
-    "failedToFetchUserData": "Failed to fetch user data",
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",

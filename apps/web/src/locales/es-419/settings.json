@@ -6021,7 +6021,6 @@
     "onboarding": "Incorporación",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Restablezca el recorrido del producto para volver a ver el tutorial de bienvenida.",
     "restartTour": "Reiniciar recorrido",
-    "failedToFetchUserData": "No se pudieron recuperar los datos del usuario",
     "failedToLoadProfileData": "No se pudieron cargar los datos del perfil",
     "profileUpdatedSuccessfully": "Perfil actualizado exitosamente",
     "avatarSavedButNameUpdateFailed": "Se guardó el cambio de la foto, pero no se pudo actualizar tu nombre: {{error}}",
