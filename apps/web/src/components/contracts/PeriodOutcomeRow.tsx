@@ -8,6 +8,7 @@ import {
   type PeriodOutcome,
 } from '../../lib/api/contracts';
 import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import DeviceCoverageNotice from './DeviceCoverageNotice';
 import { OverageNotice } from './AllowanceCell';
 
@@ -122,7 +123,8 @@ export default function PeriodOutcomeRow({
       </div>
       {open && (
         <div className="mt-2 min-w-64 rounded-md border bg-background p-2" data-testid={`period-outcome-${period.id}`}>
-          {state.status === 'loading' && <p className="text-xs text-muted-foreground">{t('common:states.loading')}</p>}
+          <StateRegion label={t('contracts.contractDetail.billingHistory.outcomeToggle')}>
+          {state.status === 'loading' && <p data-state-loading="" className="text-xs text-muted-foreground">{t('common:states.loading')}</p>}
           {state.status === 'error' && (
             <ReadFailed
               testId={`period-outcome-error-${period.id}`}
@@ -154,6 +156,7 @@ export default function PeriodOutcomeRow({
               {t('contracts.contractDetail.billingHistory.outcomeNotRecorded')}
             </p>
           )}
+          </StateRegion>
         </div>
       )}
     </td>

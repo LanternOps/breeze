@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "Diese Vorlage enthält nicht gespeicherten Text. Diese Seite verlassen und den Text verwerfen?",
       "stale": "Diese Vorlage konnte nicht erneut gelesen werden; die Versionen sind möglicherweise veraltet. Ihr Text ist noch da.",
-      "archiveUnsaved": "Der nicht gespeicherte Text im Editor geht verloren."
+      "archiveUnsaved": "Der nicht gespeicherte Text im Editor geht verloren.",
+      "regionLabel": "Vereinbarungsvorlage"
     },
     "hourBlock": {
       "form": {

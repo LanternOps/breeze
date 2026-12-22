@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import ReadFailed from '../shared/ReadFailed';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { formatDate } from '../billing/invoiceTypes';
 import {
@@ -96,17 +98,11 @@ export default function CurrencyMismatchesTab() {
         <p className="text-sm text-muted-foreground">{t('contracts.currencyMismatches.description')}</p>
       </div>
 
+      <StateRegion label={t('contracts.currencyMismatches.title')} className="space-y-4">
       {loading ? (
-        <p className="text-sm text-muted-foreground" data-testid="currency-mismatches-loading">
-          {t('contracts.currencyMismatches.loading')}
-        </p>
+        <LoadingState layout="rows" columns={6} label={t('contracts.currencyMismatches.loading')} testId="currency-mismatches-loading" />
       ) : failed === 'report' ? (
-        <ReadFailed
-          variant="box"
-          testId="currency-mismatches-error"
-          message={t('contracts.currencyMismatches.loadError')}
-          onRetry={() => load()}
-        />
+        <ErrorState testId="currency-mismatches-error" title={t('contracts.currencyMismatches.loadError')} onRetry={() => void load()} />
       ) : items.length === 0 ? (
         <div className="rounded-md border border-dashed px-4 py-10 text-center" data-testid="currency-mismatches-empty">
           <p className="text-sm font-medium">{t('contracts.currencyMismatches.emptyTitle')}</p>
@@ -172,11 +168,11 @@ export default function CurrencyMismatchesTab() {
       )}
 
       {failed === 'page' && (
-        <ReadFailed
-          variant="box"
+        <ErrorState
           testId="currency-mismatches-error"
-          message={t('contracts.currencyMismatches.loadMoreError')}
-          onRetry={() => loadMore()}
+          title={t('contracts.currencyMismatches.loadMoreError')}
+          onRetry={() => void loadMore()}
+          busy={loadingMore}
         />
       )}
       {nextCursor && failed === null && (
@@ -190,6 +186,7 @@ export default function CurrencyMismatchesTab() {
           {loadingMore ? t('contracts.currencyMismatches.loading') : t('contracts.currencyMismatches.loadMore')}
         </button>
       )}
+      </StateRegion>
     </div>
   );
 }

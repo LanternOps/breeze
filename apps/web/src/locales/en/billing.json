@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "This template has unsaved text. Leave this page and discard it?",
       "stale": "This template could not be read again, so its versions may be out of date. Your text is still here.",
-      "archiveUnsaved": "The unsaved text in the editor will be lost."
+      "archiveUnsaved": "The unsaved text in the editor will be lost.",
+      "regionLabel": "Agreement template"
     },
     "hourBlock": {
       "form": {

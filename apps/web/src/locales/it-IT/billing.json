@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "Questo modello contiene testo non salvato. Lasciare questa pagina e scartarlo?",
       "stale": "Non è stato possibile rileggere questo modello, quindi le versioni potrebbero non essere aggiornate. Il testo è ancora qui.",
-      "archiveUnsaved": "Il testo non salvato nell'editor andrà perso."
+      "archiveUnsaved": "Il testo non salvato nell'editor andrà perso.",
+      "regionLabel": "Modello di accordo"
     },
     "hourBlock": {
       "form": {

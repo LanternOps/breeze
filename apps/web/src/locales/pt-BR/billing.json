@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "Este modelo tem texto não salvo. Sair desta página e descartá-lo?",
       "stale": "Não foi possível ler este modelo novamente, então as versões podem estar desatualizadas. Seu texto continua aqui.",
-      "archiveUnsaved": "O texto não salvo no editor será perdido."
+      "archiveUnsaved": "O texto não salvo no editor será perdido.",
+      "regionLabel": "Modelo de acordo"
     },
     "hourBlock": {
       "form": {

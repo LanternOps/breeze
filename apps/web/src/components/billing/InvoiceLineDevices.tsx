@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getDeviceRoleLabel } from '../../lib/deviceRoles';
 import { useHashState } from '../../lib/useHashState';
 import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import type { InvoiceLine, InvoiceLineDevice } from './invoiceTypes';
 
 export interface InvoiceLineDevicesResult {
@@ -149,6 +150,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
       {open && (
         <div className="mt-2 min-w-[28rem] rounded-md border bg-background p-2">
           <p className="px-2 pb-1 text-xs font-semibold">{t('invoiceDetail.devices.title')}</p>
+          <StateRegion label={t('invoiceDetail.devices.title')}>
           {state.status === 'ready' && state.devices.length === 0 && (
             <p className="px-2 py-2 text-xs text-muted-foreground" data-testid={`invoice-line-devices-empty-${line.id}`}>
               {t('invoiceDetail.devices.empty')}
@@ -190,7 +192,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
             </>
           )}
           {state.status === 'loading' && (
-            <p role="status" className="px-2 py-2 text-xs text-muted-foreground">{t('common:states.loading')}</p>
+            <p role="status" data-state-loading="" className="px-2 py-2 text-xs text-muted-foreground">{t('common:states.loading')}</p>
           )}
           {/* Below the rows already read: a failed later page takes nothing away. */}
           {state.status === 'error' && (
@@ -202,6 +204,7 @@ export default function InvoiceLineDevices({ invoiceId, line }: { invoiceId: str
               />
             </div>
           )}
+          </StateRegion>
         </div>
       )}
     </div>

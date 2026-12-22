@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "Esta plantilla tiene texto sin guardar. ¿Salir de esta página y descartarlo?",
       "stale": "No se pudo volver a leer esta plantilla, por lo que sus versiones pueden estar desactualizadas. Su texto sigue aquí.",
-      "archiveUnsaved": "Se perderá el texto sin guardar del editor."
+      "archiveUnsaved": "Se perderá el texto sin guardar del editor.",
+      "regionLabel": "Plantilla de acuerdo"
     },
     "hourBlock": {
       "form": {

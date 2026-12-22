@@ -133,7 +133,7 @@ describe('Pax8ProductLookup', () => {
     pax8Pricing.mockImplementation(() => new Promise<Response>(() => {}));
     fireEvent.click(retry);
     fireEvent.click(retry);
-    expect(retry).toBeDisabled();
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
     expect(pax8Pricing.mock.calls.length).toBe(before + 1);
   });
 

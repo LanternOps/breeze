@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "Bu şablonda kaydedilmemiş metin var. Bu sayfadan çıkıp metni silmek istiyor musunuz?",
       "stale": "Bu şablon yeniden okunamadı, bu nedenle sürümleri güncel olmayabilir. Metniniz hâlâ burada.",
-      "archiveUnsaved": "Düzenleyicideki kaydedilmemiş metin kaybolacak."
+      "archiveUnsaved": "Düzenleyicideki kaydedilmemiş metin kaybolacak.",
+      "regionLabel": "Anlaşma şablonu"
     },
     "hourBlock": {
       "form": {

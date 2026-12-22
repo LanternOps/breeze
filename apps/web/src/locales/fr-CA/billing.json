@@ -608,7 +608,8 @@
       },
       "unsavedConfirm": "Ce modèle contient du texte non enregistré. Quitter cette page et l'abandonner?",
       "stale": "Ce modèle n'a pas pu être relu; ses versions ne sont peut-être plus à jour. Votre texte est toujours là.",
-      "archiveUnsaved": "Le texte non enregistré dans l'éditeur sera perdu."
+      "archiveUnsaved": "Le texte non enregistré dans l'éditeur sera perdu.",
+      "regionLabel": "Modèle d'entente"
     },
     "hourBlock": {
       "form": {

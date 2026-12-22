@@ -9,6 +9,8 @@ import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
 import RichTextEditor from '../common/RichTextEditor';
 import {
   getContractTemplate,
@@ -54,6 +56,15 @@ interface Props {
  *  editor is its own route now, so Back is a real link and archiving navigates
  *  rather than calling back up into a parent that no longer exists. */
 export default function AgreementTemplateEditor({ templateId }: Props) {
+  const { t } = useTranslation('billing');
+  return (
+    <StateRegion label={t('contracts.templateEditor.regionLabel')}>
+      <TemplateEditorBody templateId={templateId} />
+    </StateRegion>
+  );
+}
+
+function TemplateEditorBody({ templateId }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -262,7 +273,7 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-16" data-testid="contract-template-editor-loading">
+      <div className="flex items-center justify-center py-16" data-state-loading="" data-testid="contract-template-editor-loading">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
       </div>
     );
@@ -270,7 +281,7 @@ export default function AgreementTemplateEditor({ templateId }: Props) {
 
   if (!detail) {
     return (
-      <ReadFailed variant="box" testId="contract-template-editor-error" message={error ?? t('contracts.templateEditor.loadError')} onRetry={() => load()} />
+      <ErrorState testId="contract-template-editor-error" title={error ?? t('contracts.templateEditor.loadError')} onRetry={() => void load()} />
     );
   }
 

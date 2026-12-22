@@ -6,11 +6,18 @@ import { readAutopay, AutopayNotEnabledError, mutateAutopay, methodLabel, skippe
 import { autopayButton } from './autopayUi';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { EntityLink } from '@/components/shared/EntityLink';
 type Variant = 'row' | 'card';
 export default function AutopayListPage() {
+  const { t } = useTranslation('billing');
+  return <StateRegion label={t('autopay.title')}><AutopayList /></StateRegion>;
+}
+function AutopayList() {
   const { t } = useTranslation('billing');
   const [rows, setRows] = useState<AutopayRow[]>([]); const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false); const [notEnabled, setNotEnabled] = useState(false); const [selected, setSelected] = useState<string[]>([]);
@@ -43,12 +50,12 @@ export default function AutopayListPage() {
     }
     catch (e) { handleActionError(e, t('autopay.error')); } finally { setBusy(false); }
   }
-  if (loading) return <p>{t('autopay.loading')}</p>;
+  if (loading) return <LoadingState layout="rows" columns={6} label={t('autopay.loading')} testId="autopay-list-loading" />;
   if (notEnabled) return <div data-testid="autopay-not-enabled" className="space-y-2">
     <PageHeader title={t('autopay.title')} headingTestId="autopay-heading" />
     <p className="text-sm font-medium">{t('autopay.notEnabled.title')}</p>
     <p className="text-sm text-muted-foreground">{t('autopay.notEnabled.hint')}</p></div>;
-  if (error) return <ReadFailed variant="box" testId="autopay-list-error" message={t('autopay.listUnread')} onRetry={() => retry()} retrying={retrying} />;
+  if (error) return <ErrorState testId="autopay-list-error" title={t('autopay.listUnread')} onRetry={() => void retry()} busy={retrying} />;
   const unasked = rows.filter(row => row.status === 'not_requested');
   // Desktop row and phone card render the same facts and actions; card test ids carry "autopay-card-".
   const id = (variant: Variant, base: string) => variant === 'card' ? base.replace(/^autopay-/, 'autopay-card-') : base;

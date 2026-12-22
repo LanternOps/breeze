@@ -10,6 +10,9 @@ import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 import ChangeCurrencyDialog, { type CurrencyChangeMode } from './ChangeCurrencyDialog';
 import {
@@ -826,15 +829,14 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {/* Payments */}
           <div className="rounded-lg border bg-card p-4" data-testid="invoice-payments">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.payments.title')}</h3>
-            {paymentsError && (
-              <ReadFailed
-                testId="invoice-payments-error"
-                message={t(payments ? 'invoiceDetail.payments.refreshFailed' : 'invoiceDetail.payments.loadFailed')}
-                onRetry={() => loadPayments()}
-              />
-            )}
+            <StateRegion label={t('invoiceDetail.payments.title')}>
+            {paymentsError && (payments ? (
+              <ReadFailed testId="invoice-payments-error" message={t('invoiceDetail.payments.refreshFailed')} onRetry={() => loadPayments()} />
+            ) : (
+              <ErrorState size="sm" testId="invoice-payments-error" title={t('invoiceDetail.payments.loadFailed')} onRetry={() => void loadPayments()} />
+            ))}
             {payments === null ? (
-              !paymentsError && <p role="status" className="text-sm text-muted-foreground" data-testid="invoice-payments-loading">{t('common:states.loading')}</p>
+              !paymentsError && <LoadingState layout="block" rows={2} testId="invoice-payments-loading" />
             ) : payments.length === 0 ? (
               !paymentsError &&
               <p className="text-sm text-muted-foreground" data-testid="invoice-payments-empty">{t('invoiceDetail.payments.empty')}</p>
@@ -897,6 +899,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 ))}
               </ul>
             )}
+            </StateRegion>
 
             {invoice.status === 'draft' && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-payments-draft-hint">
