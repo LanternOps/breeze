@@ -50,6 +50,7 @@ function RecordView<T>({
   resolveTab,
   tabIdPrefix,
   tabStripTestId,
+  clearSelectionOnReselect = false,
   copy,
   className,
   contentClassName = 'space-y-6',
@@ -70,7 +71,7 @@ function RecordView<T>({
   // Without a strip there is no tab for the shell to keep in the hash.
   const pageOwnsTab = body !== undefined || pageTab !== undefined || onTabChange !== undefined;
   const openTab = (tab: string) => {
-    if (!pageOwnsTab) place.openTab(tab, ownKeys);
+    if (!pageOwnsTab) place.openTab(tab, clearSelectionOnReselect ? keysOfOpenTab : ownKeys, { clearSelection: clearSelectionOnReselect });
     else if (onTabChange) onTabChange(tab);
     else console.error(`[record] ${testId}: ctx.openTab was called, and the page that owns the selection passed no onTabChange`);
   };
@@ -103,8 +104,14 @@ function RecordView<T>({
 
   /** The keys that leave a hash together with the tab it has open, when `next` opens. */
   function ownKeys(hash: string, next: string): readonly string[] {
-    const open = recordTabInHash(hash, allIds) ?? hashTab;
-    return open === next ? [] : (allTabs.find((tab) => tab.id === open)?.hashKeys ?? []);
+    return openIn(hash) === next ? [] : keysOfOpenTab(hash);
+  }
+  function openIn(hash: string): string | undefined {
+    return recordTabInHash(hash, allIds) ?? hashTab;
+  }
+  function keysOfOpenTab(hash: string): readonly string[] {
+    const open = openIn(hash);
+    return allTabs.find((tab) => tab.id === open)?.hashKeys ?? [];
   }
 
   const spec = loaded === null ? null : header(loaded, { ...ctx, activeTab });

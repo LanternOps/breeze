@@ -95,8 +95,11 @@ export interface RecordHash {
   /** The hash as it was last read, without `#`. */
   hash: string;
   setHash(hash: string): void;
-  /** The change to another tab: a history entry. */
-  openTab(id: string, ownKeys?: OwnKeys): void;
+  /**
+   * The change to another tab: a history entry. With `clearSelection` the tab that
+   * is open already loses its selection and what `ownKeys` names.
+   */
+  openTab(id: string, ownKeys?: OwnKeys, options?: { clearSelection?: boolean }): void;
   /** The last hash that lost its tab, and what it became. */
   rewritten: MutableRefObject<{ from: string; to: string } | null>;
 }
@@ -105,11 +108,11 @@ export function useRecordHash(): RecordHash {
   const [hash, setHash] = useHashState<string>('', (raw) => raw);
   const rewritten: RecordHash['rewritten'] = useRef(null);
   const openTab = useCallback(
-    (id: string, ownKeys?: OwnKeys) => {
+    (id: string, ownKeys?: OwnKeys, { clearSelection = false }: { clearSelection?: boolean } = {}) => {
       rewritten.current = null; // the viewer chose: nothing to put back
       // The live hash, not the state: a hosted list rewrites its keys in place, without an event.
       const live = window.location.hash;
-      const next = recordTabInHash(live, [id]) ? live : withRecordTab(live, id, ownKeys?.(live, id));
+      const next = !clearSelection && recordTabInHash(live, [id]) ? live : withRecordTab(live, id, ownKeys?.(live, id));
       if (next !== live) {
         window.location.hash = next;
         seedRouterHistoryState();

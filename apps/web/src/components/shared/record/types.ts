@@ -159,6 +159,8 @@ export interface RecordTabsContent<T> {
   /** Prefix of the tabs' ids and test ids, for a page that had others; `''` gives `tab-<id>`. Defaults to `<testId>-tab-`. */
   tabIdPrefix?: string;
   tabStripTestId?: string;
+  /** A click on the open tab clears its selection (`/row-1`) and its `hashKeys`, as the way back to the whole tab. */
+  clearSelectionOnReselect?: boolean;
   body?: never;
 }
 
@@ -169,6 +171,7 @@ export interface RecordBodyContent<T> {
   resolveTab?: never;
   tabIdPrefix?: never;
   tabStripTestId?: never;
+  clearSelectionOnReselect?: never;
 }
 
 /** The tab strip, or a body of the page's own (the ticket's panes, the policy's rail). */
