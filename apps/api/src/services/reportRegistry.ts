@@ -168,11 +168,11 @@ const generators = {
     type: 'software_inventory', label: 'Software inventory',
     configSchema: legacyReportConfigSchema, supportedScopes: ORG_ONLY,
     execution: 'user', audience: 'any', requiredPermissions: NO_EXTRA_PERMISSIONS, detailRowCap: UNCAPPED,
-    generate: async (scope, config, authority) => {
+    generate: async (scope, config, authority, _evidence, options) => {
       const orgId = orgOf(scope);
       const orgAuthority = requestAuthority(authority, 'software_inventory');
       const { generateSoftwareInventoryReport } = await import('./reportGenerationService');
-      return generateSoftwareInventoryReport(orgId, config, orgAuthority);
+      return generateSoftwareInventoryReport(orgId, config, orgAuthority, options);
     },
   },
   alert_summary: {

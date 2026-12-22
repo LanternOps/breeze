@@ -92,6 +92,27 @@ describe('ReportsList download', () => {
     expect(fetchWithAuth).not.toHaveBeenCalledWith('/reports/generate', expect.anything());
   });
 
+  it('says in the page that a run too large for a PDF was saved as CSV, until the next download', async () => {
+    const response = (headers: Record<string, string>) => Promise.resolve({
+      ok: true, headers: new Headers({ 'content-type': 'text/csv', ...headers }), blob: () => Promise.resolve(new Blob(['a'])),
+    });
+    let note: Record<string, string> = { 'x-breeze-report-note': 'pdf_too_large' };
+    mountWith((url) => (url === '/reports/runs/run-1/download' ? response(note) : undefined));
+
+    render(<ReportsList />);
+    await userEvent.click(await screen.findByText('Recent Runs'));
+    expect(screen.queryByTestId('report-download-note')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByTestId('report-run-download-run-1'));
+
+    expect(await screen.findByTestId('report-download-note')).toHaveTextContent('saved as CSV: it is too large for a PDF');
+    expect(downloadBlob).toHaveBeenCalledTimes(1);
+
+    note = {};
+    await userEvent.click(screen.getByTestId('report-run-download-run-1'));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('report-download-note')).not.toBeInTheDocument();
+  });
+
   it('renders PDF client-side from the JSON snapshot', async () => {
     mountWith((url) => {
       if (url === '/reports/runs/run-1/download') {

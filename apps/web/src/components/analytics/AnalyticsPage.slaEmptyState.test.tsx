@@ -285,6 +285,7 @@ describe('SLA card details (#9940)', () => {
     routes['/analytics/sla'] = { data: [{ id: 'sla-1', name: 'Gold support', uptimeTarget: 99.5 }] };
     // 200 without a liveUptime field at all.
     routes['/analytics/sla/sla-1/compliance'] = { uptimeTarget: 99.5 };
+    routes['/alerts/summary'] = { openBySeverity: {} };
     render(<AnalyticsPage />);
     await settle();
     expect(screen.getByText('Unable to load: sla')).toBeInTheDocument();

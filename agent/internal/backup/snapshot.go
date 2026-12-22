@@ -954,8 +954,8 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// Kept here too so direct callers of this function (this package's own
 	// unit tests) still exercise and prove the behavior without going
 	// through RunBackupContext.
-	if journal != nil && journal.resumed && !journal.ContinuedFromOtherJob() {
-		existing, fetchErr := fetchPublishedManifest(ctx, provider, prefix)
+	if journal != nil && journal.resumed {
+		existing, _, fetchErr := journal.adoptManifest(ctx, provider, journal.header.JobID, nil)
 		if fetchErr != nil {
 			return nil, fmt.Errorf("resume check failed, refusing to guess whether %s was already published: %w", prefix, fetchErr)
 		}
@@ -1910,6 +1910,40 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	return snapshot, nil
 }
 
+// Only brokered writers can share a snapshot ID across jobs. For them,
+// require a single journal update binding the job and the exact root bytes.
+// A missing (including legacy or torn) record costs a retry, never a success.
+// Direct destinations mint a new ID on a change of job in BindRun.
+func (j *snapshotJournal) adoptManifest(ctx context.Context, p providers.BackupProvider, jobID string, stream *streamRun) (*Snapshot, providers.UploadDigest, error) {
+	if j.ContinuedFromOtherJob() {
+		return nil, providers.UploadDigest{}, nil
+	}
+	prefix := path.Join(snapshotRootDir, j.snapshotID)
+	var expected *providers.UploadDigest
+	if _, brokered := snapshotIDIssuerOf(p); brokered || j.VerifyStoredEntries() {
+		h := j.header
+		if jobID == "" || h.JobID != jobID || h.ManifestJobID != jobID {
+			return nil, providers.UploadDigest{}, nil
+		}
+		for _, obj := range h.PublishedObjects {
+			if obj.Role == AttestationRoleManifest && obj.Key == path.Join(prefix, snapshotManifestKey) {
+				expected = &providers.UploadDigest{SHA256: obj.SHA256, Size: obj.Size}
+				break
+			}
+		}
+		if expected == nil {
+			return nil, providers.UploadDigest{}, nil
+		}
+	}
+	snapshot, digest, err := readPublishedManifest(ctx, p, prefix, expected, stream)
+	if expected != nil && errors.Is(err, manifestsource.ErrRootMismatch) {
+		// A previous root can remain until the replacement upload lands.
+		log.Info("The stored manifest differs from this job's checkpoint. Breeze will not report it as completed.", "snapshotId", j.snapshotID)
+		return nil, providers.UploadDigest{}, nil
+	}
+	return snapshot, digest, err
+}
+
 // fetchPublishedManifest checks whether prefix's manifest.json has already
 // been published, distinguishing three outcomes (P1 fix — a transient
 // error must NEVER be treated the same as confirmed absence):
@@ -1929,20 +1963,34 @@ func fetchPublishedManifest(ctx context.Context, provider providers.BackupProvid
 // fetchPublishedManifestWithDigest is fetchPublishedManifest that also
 // returns the SHA-256 and length of the manifest bytes it read.
 func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.BackupProvider, prefix string) (*Snapshot, providers.UploadDigest, error) {
+	return readPublishedManifest(ctx, provider, prefix, nil, nil)
+}
+
+// Check the root before reading any parts or creating the streaming result
+// spool. A different root must leave the workspace ready for a new scan.
+func readPublishedManifest(ctx context.Context, provider providers.BackupProvider, prefix string, expected *providers.UploadDigest, stream *streamRun) (*Snapshot, providers.UploadDigest, error) {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return nil, providers.UploadDigest{}, err
 		}
 	}
 	manifestKey := path.Join(prefix, snapshotManifestKey)
-	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), runManifestOptions(backupScratch(ctx), manifestKey, nil))
+	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), runManifestOptions(backupScratch(ctx), manifestKey, expected))
 	if err != nil {
+		if stream != nil {
+			if diskErr := resumeStagingError(ctx, err); diskErr != nil {
+				return nil, providers.UploadDigest{}, diskErr
+			}
+		}
 		if manifestsource.Kind(err) == "not_found" {
 			return nil, providers.UploadDigest{}, nil
 		}
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to check for an already-published manifest at %s: %w", manifestKey, err)
 	}
 	defer src.Close()
+	if stream != nil {
+		return stream.adopt(ctx, src)
+	}
 	var snapshot Snapshot
 	if err := manifestsource.Decode(src, &snapshot, &snapshot.Files); err != nil {
 		return nil, providers.UploadDigest{}, fmt.Errorf("failed to decode resume manifest %s: %w", manifestKey, err)
@@ -3592,7 +3640,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			publishing, coveredFiles, coveredBytes = slice.reason, int64(sink.count), snapshot.Size
 			progressMu.Unlock()
 		}
-		if err := seed.seal(snapshot, written.Sum(nil), ended); err != nil {
+		if err := seed.seal(snapshot, written.Sum(nil), ended, journal.header.JobID); err != nil {
 			return nil, err
 		}
 		if sink.count == 0 {

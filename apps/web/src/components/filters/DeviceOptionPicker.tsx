@@ -8,6 +8,8 @@ export type DeviceOptionPickerProps = {
   result: UseDeviceOptionsResult;
   selectedIds: string[];
   onSelectedIdsChange: (ids: string[]) => void;
+  /** Select all, when the caller tells it from a single tick (it drops the ticks of `outsideIds`). Default: `onSelectedIdsChange`. */
+  onSelectAll?: (ids: string[]) => void;
   search: string;
   onSearchChange: (search: string) => void;
   selectionMode?: 'single' | 'multiple';
@@ -24,6 +26,7 @@ export function DeviceOptionPicker({
   result,
   selectedIds,
   onSelectedIdsChange,
+  onSelectAll = onSelectedIdsChange,
   search,
   onSearchChange,
   selectionMode = 'multiple',
@@ -170,7 +173,7 @@ export function DeviceOptionPicker({
         {showSelectAll && complete && canSubmit && selectAllIds.length > 0 && selectionMode === 'multiple' && (
           <button
             type="button"
-            onClick={() => onSelectedIdsChange(selectAllIds)}
+            onClick={() => onSelectAll(selectAllIds)}
             className="ml-auto text-sm font-medium text-primary hover:underline"
           >
             Select all

@@ -8,13 +8,15 @@ export interface NotFoundStateProps {
   object: string;
   /** The list the record belongs to. */
   homeHref: string;
+  /** Names that list ("Back to sites"). Defaults to "Go to the list". */
+  homeLabel?: string;
   /** What the page knows about the record (archived, merged), in place of the general sentence. */
   detail?: ReactNode;
   testId?: string;
 }
 
 /** The server answered 404 for a record. No retry: it would answer 404 again. */
-export function NotFoundState({ object, homeHref, detail, testId = 'not-found-state' }: NotFoundStateProps): JSX.Element {
+export function NotFoundState({ object, homeHref, homeLabel, detail, testId = 'not-found-state' }: NotFoundStateProps): JSX.Element {
   const { t } = useTranslation('common');
   return (
     <div role="alert" className="rounded-lg border border-border bg-muted/30 p-8 text-center" data-testid={testId}>
@@ -24,7 +26,7 @@ export function NotFoundState({ object, homeHref, detail, testId = 'not-found-st
         {detail ?? <p>{t('stateParts.notFound.description')}</p>}
       </div>
       <a href={homeHref} className={`${STATE_BUTTON} mt-4`} data-testid={`${testId}-home`}>
-        {t('stateParts.notFound.home')}
+        {homeLabel ?? t('stateParts.notFound.home')}
       </a>
     </div>
   );

@@ -789,3 +789,30 @@ describe('ScriptExecutionModal device-org pinning (#7479)', () => {
     expect(screen.getByText('Execute').closest('button')).toBeDisabled();
   });
 });
+
+describe('ScriptExecutionModal device limit (#14910)', () => {
+  const many: Device[] = Array.from({ length: 501 }, (_, i) => ({ ...devices[0]!, id: `d-${i}`, hostname: `ws-${i}` }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('says that more than 500 devices cannot run at once and sends nothing, and runs once one is unticked', async () => {
+    const { onExecute } = renderModal([], undefined, undefined, many);
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    const alert = screen.getByTestId('device-over-cap');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('501 devices are selected');
+    expect(alert).toHaveTextContent('limit of 500');
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(onExecute).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    expect(screen.queryByTestId('device-over-cap')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0]![1]).toHaveLength(500);
+  });
+});
