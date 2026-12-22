@@ -426,7 +426,14 @@
     "passThrough": "Geçiş",
     "manage": "Yönet",
     "checkpoints": "Kontrol Noktaları",
-    "noCheckpointsForThisVm": "Bu VM için denetim noktası yok."
+    "noCheckpointsForThisVm": "Bu VM için denetim noktası yok.",
+    "stateIsFromDiscovery": "Durumlar ve denetim noktaları her ana makinenin son keşfinden gelir. Canlı değildir.",
+    "stateFrom": "{{time}} itibarıyla",
+    "stateTimeUnknown": "Zaman bilinmiyor",
+    "refreshingState": "Yeni durum ana makineden isteniyor...",
+    "stateNotRefreshed": "İşlem gerçekleştirildi, ancak yeni durum ana makineden okunamadı. Tablo hâlâ yanında belirtilen zamandaki durumu gösteriyor. Yenilemek için keşif çalıştırın.",
+    "discoveryUnreadable": "Ana makine yanıt verdi, ancak sanal makine listesi okunamadı. Tablo güncellenmedi.",
+    "discoveryFailed": "Keşif başarısız oldu. Lütfen yeniden deneyin."
   },
   "hypervVMActions": {
     "powerControls": "Güç Kontrolleri",
@@ -437,9 +444,21 @@
     "create": "Oluştur",
     "apply": "Uygula",
     "delete": "Sil",
-    "confirmAction": "Eylemi Onayla",
-    "cancel": "İptal",
-    "confirm": "Onayla"
+    "stopTitle": "{{vm}} durdurulsun mu?",
+    "stopMessage": "Bu işlem {{vm}} sanal makinesini kapatır. Yeniden başlatılana kadar hizmetleri kullanılamaz.",
+    "stopConfirm": "Sanal makineyi durdur",
+    "forceStopTitle": "{{vm}} zorla durdurulsun mu?",
+    "forceStopMessage": "Bu işlem {{vm}} makinesini düzgün kapatmadan güçten keser. Kaydedilmemiş veriler kaybolabilir.",
+    "forceStopConfirm": "Şimdi kapat",
+    "applyTitle": "{{vm}} bir denetim noktasına döndürülsün mü?",
+    "applyMessage": "Bu işlem {{vm}} makinesini {{time}} tarihli \"{{checkpoint}}\" denetim noktasına döndürür. O zamandan beri yapılan tüm değişiklikler kaybolur.",
+    "applyMessageTimeUnknown": "Bu işlem {{vm}} makinesini \"{{checkpoint}}\" denetim noktasına döndürür. O zamandan beri yapılan tüm değişiklikler kaybolur. Bu denetim noktasının zamanı bilinmiyor: son keşifte bu adla hiç denetim noktası yok ya da birden fazla var.",
+    "applyConfirm": "Denetim noktasını uygula",
+    "deleteTitle": "{{vm}} makinesinin bir denetim noktası silinsin mi?",
+    "deleteMessage": "Bu işlem \"{{checkpoint}}\" denetim noktasını siler. {{vm}} artık bu noktaya döndürülemez.",
+    "deleteConfirm": "Denetim noktasını sil",
+    "actionDone": "{{vm}} üzerindeki işlem gerçekleştirildi.",
+    "actionFailed": "{{vm}} üzerindeki işlem başarısız oldu. Lütfen yeniden deneyin."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Anında önyükleme durumu yükleniyor...",

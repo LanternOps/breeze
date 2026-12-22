@@ -285,14 +285,18 @@ hypervRoutes.post(
     // parseAgentJsonStdout does — replaced with the shared implementation so
     // every forwarded-helper route (mssql.ts too) tolerates a double-encoded
     // stdout from any agent still on a pre-D20-B build the same way.
+    // `discovery` tells the caller what became of the result: an empty list is
+    // also sent when the host's answer held no list at all.
     let discoveredVMs: any[] = [];
+    let read = false;
     try {
       if (result.stdout) {
         const parsed = parseAgentJsonStdout(result.stdout);
+        read = Array.isArray(parsed) || parsed === null; // a nil list marshals to `null`
         discoveredVMs = Array.isArray(parsed) ? parsed : [];
       }
     } catch {
-      return c.json({ data: result.stdout });
+      return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
     }
 
     if (Array.isArray(discoveredVMs)) {
@@ -344,7 +348,11 @@ hypervRoutes.post(
       details: { vmCount: discoveredVMs.length },
     });
 
-    return c.json({ vms: discoveredVMs, total: discoveredVMs.length });
+    return c.json({
+      vms: discoveredVMs,
+      total: discoveredVMs.length,
+      discovery: read ? { outcome: 'stored', found: discoveredVMs.length } : { outcome: 'unreadable' },
+    });
   }
 );
 

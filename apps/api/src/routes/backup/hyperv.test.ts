@@ -353,6 +353,19 @@ describe('hyperv routes', () => {
     expect(body.total).toBe(0);
   });
 
+  it.each([
+    ['a list', JSON.stringify([{ id: 'vm-1', name: 'A' }]), { outcome: 'stored', found: 1 }],
+    ['an empty list', 'null', { outcome: 'stored', found: 0 }],
+    ['no list', JSON.stringify({ message: 'x' }), { outcome: 'unreadable' }],
+    ['no JSON', 'oops', { outcome: 'unreadable' }],
+    ['nothing', '', { outcome: 'unreadable' }],
+  ])('says what became of a discovery that answered with %s', async (_name, stdout, discovery) => {
+    executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout });
+    const res = await app.request(`/backup/hyperv/discover/${DEVICE_ID}`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).discovery).toEqual(discovery);
+  });
+
   // D20-F: with the stdout double-encoded (any agent still on a pre-D20-B
   // build), this route's existing double-unwrap (`typeof parsed === 'string'
   // ? JSON.parse(parsed) : parsed`) already tolerated it — this pins that it

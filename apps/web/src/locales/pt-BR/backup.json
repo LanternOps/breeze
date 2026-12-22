@@ -426,7 +426,14 @@
     "passThrough": "Pass-through",
     "manage": "Gerenciar",
     "checkpoints": "Checkpoints",
-    "noCheckpointsForThisVm": "Nenhum checkpoint para esta VM."
+    "noCheckpointsForThisVm": "Nenhum checkpoint para esta VM.",
+    "stateIsFromDiscovery": "Os estados e checkpoints são da última descoberta de cada host. Não são em tempo real.",
+    "stateFrom": "Situação em {{time}}",
+    "stateTimeUnknown": "Horário desconhecido",
+    "refreshingState": "Consultando o novo estado no host...",
+    "stateNotRefreshed": "A ação foi realizada, mas não foi possível ler o novo estado do host. A tabela ainda mostra o estado do horário indicado ao lado. Execute uma descoberta para atualizá-lo.",
+    "discoveryUnreadable": "O host respondeu, mas não foi possível ler a lista de máquinas virtuais. A tabela não foi atualizada.",
+    "discoveryFailed": "A descoberta falhou. Tente novamente."
   },
   "hypervVMActions": {
     "powerControls": "Controles de energia",
@@ -437,9 +444,21 @@
     "create": "Criar",
     "apply": "Aplicar",
     "delete": "Excluir",
-    "confirmAction": "Confirmar ação",
-    "cancel": "Cancelar",
-    "confirm": "Confirmar"
+    "stopTitle": "Parar {{vm}}?",
+    "stopMessage": "Isso desliga a máquina virtual {{vm}}. Seus serviços ficam indisponíveis até que ela seja iniciada de novo.",
+    "stopConfirm": "Parar máquina virtual",
+    "forceStopTitle": "Forçar a parada de {{vm}}?",
+    "forceStopMessage": "Isso desliga {{vm}} sem encerrar o sistema. Dados não salvos podem ser perdidos.",
+    "forceStopConfirm": "Desligar agora",
+    "applyTitle": "Voltar {{vm}} a um checkpoint?",
+    "applyMessage": "Isso volta {{vm}} ao checkpoint \"{{checkpoint}}\" de {{time}}. Tudo o que mudou desde então é perdido.",
+    "applyMessageTimeUnknown": "Isso volta {{vm}} ao checkpoint \"{{checkpoint}}\". Tudo o que mudou desde então é perdido. O horário deste checkpoint não é conhecido: a última descoberta não lista nenhum com este nome, ou lista mais de um.",
+    "applyConfirm": "Aplicar checkpoint",
+    "deleteTitle": "Excluir um checkpoint de {{vm}}?",
+    "deleteMessage": "Isso exclui o checkpoint \"{{checkpoint}}\". Depois, {{vm}} não pode mais voltar a ele.",
+    "deleteConfirm": "Excluir checkpoint",
+    "actionDone": "A ação em {{vm}} foi realizada.",
+    "actionFailed": "A ação em {{vm}} falhou. Tente novamente."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Carregando status de instant boot...",

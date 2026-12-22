@@ -22,13 +22,15 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
 
 type VmState = 'Running' | 'Off' | 'Saved' | 'Paused' | 'Starting' | 'Stopping' | 'Unknown';
 
-type HypervCheckpoint = {
+export type HypervCheckpoint = {
   id: string;
   name: string;
   createdAt: string;
@@ -53,6 +55,8 @@ type HypervVm = {
   hasPassthroughDisks?: boolean;
   hasPassthroughDisk?: boolean;
   checkpoints?: HypervCheckpoint[];
+  /** When the host last reported this VM: its state and checkpoints are from then. */
+  lastDiscoveredAt?: string | null;
 };
 
 type DeviceSummary = {
@@ -91,6 +95,8 @@ export default function HypervDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
+  const [refreshingHostId, setRefreshingHostId] = useState<string | null>(null);
+  const [stateNotRefreshed, setStateNotRefreshed] = useState(false);
   const [expandedVmId, setExpandedVmId] = useState<string | null>(null);
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
   const [discoverTargetDeviceId, setDiscoverTargetDeviceId] = useState('');
@@ -98,9 +104,10 @@ export default function HypervDashboard() {
   const [stateFilter, setStateFilter] = useState<VmState | 'all'>('all');
   const [hostFilter, setHostFilter] = useState('all');
 
-  const fetchData = useCallback(async () => {
+  // `silent` keeps the table and the open row on screen while it is read again.
+  const loadData = useCallback(async (silent: boolean) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(undefined);
       const [vmResponse, deviceResponse] = await Promise.all([
         fetchWithAuth('/backup/hyperv/vms'),
@@ -141,31 +148,59 @@ export default function HypervDashboard() {
       setLoading(false);
     }
   }, []);
+  const fetchData = useCallback(() => loadData(false), [loadData]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  /** Asks the host for its VMs. False when the answer could not be read: the table is then unchanged. */
+  const discover = useCallback(async (deviceId: string, quiet: boolean): Promise<boolean> => {
+    const result = await runAction<{ vms?: unknown; discovery?: { outcome?: string } } | null>({
+      request: () => fetchWithAuth(`/backup/hyperv/discover/${deviceId}`, { method: 'POST' }),
+      errorFallback: t('hypervDashboard.discoveryFailed'),
+      suppressErrorToast: () => quiet,
+    });
+    return Array.isArray(result?.vms) && result?.discovery?.outcome !== 'unreadable';
+  }, [t]);
 
   const handleDiscover = useCallback(async (deviceId: string) => {
     try {
       setDiscoveringDeviceId(deviceId);
       setError(undefined);
       setMessage(undefined);
-      const response = await fetchWithAuth(`/backup/hyperv/discover/${deviceId}`, {
-        method: 'POST',
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? 'Discovery failed');
+      const read = await discover(deviceId, false);
+      if (!read) {
+        setError(t('hypervDashboard.discoveryUnreadable'));
+        return;
       }
+      setStateNotRefreshed(false);
       await fetchData();
       setMessage('Hyper-V discovery completed.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Discovery failed');
+      handleActionError(err, t('hypervDashboard.discoveryFailed'));
     } finally {
       setDiscoveringDeviceId(null);
     }
-  }, [fetchData]);
+  }, [discover, fetchData, t]);
+
+  // Only a discovery writes the stored state, so an action is followed by one.
+  const refreshHost = useCallback(async (deviceId: string) => {
+    setStateNotRefreshed(false);
+    setMessage(undefined);
+    setRefreshingHostId(deviceId);
+    let read = false;
+    try {
+      read = await discover(deviceId, true);
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      console.warn('[HypervDashboard] state not refreshed after an action:', err);
+    } finally {
+      setRefreshingHostId(null);
+    }
+    setStateNotRefreshed(!read);
+    await loadData(true);
+  }, [discover, loadData]);
 
   const hostDeviceIds = useMemo(() => {
     const unique = new Set(vms.map((vm) => vm.deviceId));
@@ -368,6 +403,17 @@ export default function HypervDashboard() {
         </div>
       )}
 
+      {stateNotRefreshed && (
+        <div
+          role="alert"
+          data-testid="hyperv-state-not-refreshed"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+        >
+          {t('hypervDashboard.stateNotRefreshed')}
+        </div>
+      )}
+      <p className="text-sm text-muted-foreground">{t('hypervDashboard.stateIsFromDiscovery')}</p>
+
       {/* Filters */}
       <div className="grid gap-3 rounded-lg border bg-card p-4 shadow-xs md:grid-cols-3">
         <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
@@ -452,7 +498,8 @@ export default function HypervDashboard() {
                     stateCfg={stateCfg}
                     isExpanded={isExpanded}
                     onToggle={() => toggleExpand(vm.id)}
-                    onRefresh={fetchData}
+                    refreshing={refreshingHostId === vm.deviceId}
+                    onRefresh={() => refreshHost(vm.deviceId)}
                   />
                 );
               })
@@ -471,11 +518,12 @@ type VmRowProps = {
   vmState: VmState;
   stateCfg: { label: string; className: string };
   isExpanded: boolean;
+  refreshing: boolean;
   onToggle: () => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
-function VmRow({ vm, vmState, stateCfg, isExpanded, onToggle, onRefresh }: VmRowProps) {
+function VmRow({ vm, vmState, stateCfg, isExpanded, refreshing, onToggle, onRefresh }: VmRowProps) {
   const { t } = useTranslation('backup');
   const displayName = vm.vmName ?? vm.name ?? 'Unnamed VM';
   const cpuCount = vm.processorCount ?? vm.cpuCount ?? null;
@@ -514,6 +562,13 @@ function VmRow({ vm, vmState, stateCfg, isExpanded, onToggle, onRefresh }: VmRow
           >
             {stateCfg.label}
           </span>
+          <p data-testid="hyperv-state-time" className="mt-1 text-xs text-muted-foreground">
+            {refreshing
+              ? t('hypervDashboard.refreshingState')
+              : vm.lastDiscoveredAt
+                ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt) })
+                : t('hypervDashboard.stateTimeUnknown')}
+          </p>
         </td>
         <td className="px-4 py-3 text-muted-foreground">{vm.generation ?? '--'}</td>
         <td className="px-4 py-3 text-muted-foreground">
@@ -561,6 +616,7 @@ function VmRow({ vm, vmState, stateCfg, isExpanded, onToggle, onRefresh }: VmRow
                 vmId={vm.id}
                 deviceId={vm.deviceId}
                 currentState={vmState}
+                checkpoints={vm.checkpoints}
                 onStateChange={onRefresh}
               />
 

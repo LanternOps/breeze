@@ -426,7 +426,14 @@
     "passThrough": "Durchgang",
     "manage": "Verwalten",
     "checkpoints": "Kontrollpunkte",
-    "noCheckpointsForThisVm": "Keine Prüfpunkte für diese VM."
+    "noCheckpointsForThisVm": "Keine Prüfpunkte für diese VM.",
+    "stateIsFromDiscovery": "Status und Prüfpunkte stammen aus der letzten Erkennung des jeweiligen Hosts. Sie sind nicht live.",
+    "stateFrom": "Stand: {{time}}",
+    "stateTimeUnknown": "Zeitpunkt nicht bekannt",
+    "refreshingState": "Der neue Status wird beim Host abgefragt...",
+    "stateNotRefreshed": "Die Aktion wurde ausgeführt, aber der neue Status konnte nicht vom Host gelesen werden. Die Tabelle zeigt weiterhin den Status zum daneben angegebenen Zeitpunkt. Starten Sie eine Erkennung, um ihn zu aktualisieren.",
+    "discoveryUnreadable": "Der Host hat geantwortet, aber seine Liste der virtuellen Maschinen konnte nicht gelesen werden. Die Tabelle wurde nicht aktualisiert.",
+    "discoveryFailed": "Die Erkennung ist fehlgeschlagen. Bitte versuchen Sie es erneut."
   },
   "hypervVMActions": {
     "powerControls": "Energiesteuerung",
@@ -437,9 +444,21 @@
     "create": "Erstellen",
     "apply": "Anwenden",
     "delete": "Löschen",
-    "confirmAction": "Aktion bestätigen",
-    "cancel": "Abbrechen",
-    "confirm": "Bestätigen"
+    "stopTitle": "{{vm}} stoppen?",
+    "stopMessage": "Damit wird die virtuelle Maschine {{vm}} heruntergefahren. Ihre Dienste sind bis zum nächsten Start nicht verfügbar.",
+    "stopConfirm": "Virtuelle Maschine stoppen",
+    "forceStopTitle": "Stoppen von {{vm}} erzwingen?",
+    "forceStopMessage": "Damit wird {{vm}} ohne Herunterfahren ausgeschaltet. Nicht gespeicherte Daten können verloren gehen.",
+    "forceStopConfirm": "Jetzt ausschalten",
+    "applyTitle": "{{vm}} auf einen Prüfpunkt zurücksetzen?",
+    "applyMessage": "Damit wird {{vm}} auf den Prüfpunkt „{{checkpoint}}“ vom {{time}} zurückgesetzt. Alle Änderungen seitdem gehen verloren.",
+    "applyMessageTimeUnknown": "Damit wird {{vm}} auf den Prüfpunkt „{{checkpoint}}“ zurückgesetzt. Alle Änderungen seitdem gehen verloren. Der Zeitpunkt dieses Prüfpunkts ist nicht bekannt: Die letzte Erkennung enthält keinen oder mehrere Prüfpunkte mit diesem Namen.",
+    "applyConfirm": "Prüfpunkt anwenden",
+    "deleteTitle": "Prüfpunkt von {{vm}} löschen?",
+    "deleteMessage": "Damit wird der Prüfpunkt „{{checkpoint}}“ gelöscht. {{vm}} kann danach nicht mehr darauf zurückgesetzt werden.",
+    "deleteConfirm": "Prüfpunkt löschen",
+    "actionDone": "Die Aktion auf {{vm}} wurde ausgeführt.",
+    "actionFailed": "Die Aktion auf {{vm}} ist fehlgeschlagen. Bitte versuchen Sie es erneut."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Instant-Boot-Status wird geladen...",

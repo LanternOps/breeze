@@ -426,7 +426,14 @@
     "passThrough": "Passage",
     "manage": "Gérer",
     "checkpoints": "Points de contrôle",
-    "noCheckpointsForThisVm": "Aucun point de contrôle pour cette VM."
+    "noCheckpointsForThisVm": "Aucun point de contrôle pour cette VM.",
+    "stateIsFromDiscovery": "Les états et les points de contrôle proviennent de la dernière détection de chaque hôte. Ils ne sont pas en temps réel.",
+    "stateFrom": "État au {{time}}",
+    "stateTimeUnknown": "Heure inconnue",
+    "refreshingState": "Demande du nouvel état à l’hôte...",
+    "stateNotRefreshed": "L’action a été effectuée, mais le nouvel état n’a pas pu être lu sur l’hôte. Le tableau affiche encore l’état à l’heure indiquée à côté. Lancez une détection pour l’actualiser.",
+    "discoveryUnreadable": "L’hôte a répondu, mais sa liste de machines virtuelles n’a pas pu être lue. Le tableau n’a pas été actualisé.",
+    "discoveryFailed": "La détection a échoué. Veuillez réessayer."
   },
   "hypervVMActions": {
     "powerControls": "Contrôles de puissance",
@@ -437,9 +444,21 @@
     "create": "Créer",
     "apply": "Appliquer",
     "delete": "Supprimer",
-    "confirmAction": "Confirmer l’action",
-    "cancel": "Annuler",
-    "confirm": "Confirmer"
+    "stopTitle": "Arrêter {{vm}} ?",
+    "stopMessage": "La machine virtuelle {{vm}} est arrêtée. Ses services sont indisponibles jusqu’au prochain démarrage.",
+    "stopConfirm": "Arrêter la machine virtuelle",
+    "forceStopTitle": "Forcer l’arrêt de {{vm}} ?",
+    "forceStopMessage": "{{vm}} est éteinte sans arrêt du système. Les données non enregistrées peuvent être perdues.",
+    "forceStopConfirm": "Éteindre maintenant",
+    "applyTitle": "Ramener {{vm}} à un point de contrôle ?",
+    "applyMessage": "{{vm}} revient au point de contrôle « {{checkpoint}} » du {{time}}. Tout ce qui a changé depuis est perdu.",
+    "applyMessageTimeUnknown": "{{vm}} revient au point de contrôle « {{checkpoint}} ». Tout ce qui a changé depuis est perdu. L’heure de ce point de contrôle est inconnue : la dernière détection n’en contient aucun de ce nom, ou en contient plusieurs.",
+    "applyConfirm": "Appliquer le point de contrôle",
+    "deleteTitle": "Supprimer un point de contrôle de {{vm}} ?",
+    "deleteMessage": "Le point de contrôle « {{checkpoint}} » est supprimé. {{vm}} ne peut ensuite plus y être ramenée.",
+    "deleteConfirm": "Supprimer le point de contrôle",
+    "actionDone": "L’action sur {{vm}} a été effectuée.",
+    "actionFailed": "L’action sur {{vm}} a échoué. Veuillez réessayer."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Chargement de l’état de démarrage instantané...",

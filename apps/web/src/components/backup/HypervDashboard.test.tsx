@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HypervDashboard from './HypervDashboard';
@@ -10,7 +10,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 vi.mock('./HypervVMActions', () => ({
-  default: () => <div>Hyper-V VM Actions</div>,
+  default: ({ onStateChange }: { onStateChange?: () => void }) => <button type="button" onClick={onStateChange}>Hyper-V VM Actions</button>,
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -138,5 +138,63 @@ describe('HypervDashboard', () => {
 
     await screen.findByText('Hyper-V Backup');
     expect(screen.getByText('Manage VMs, checkpoints, restore-as-VM, and instant boot operations.')).toBeTruthy();
+  });
+
+  describe('state after an action (F6)', () => {
+    let state: string;
+    let discovery: () => Response;
+    beforeEach(() => {
+      state = 'Running';
+      discovery = () => {
+        state = 'Off';
+        return makeJsonResponse({ vms: [{}], total: 1, discovery: { outcome: 'stored', found: 1 } });
+      };
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input) === '/backup/hyperv/vms') {
+          return makeJsonResponse({ vms: [{ ...mockVms[0], state, lastDiscoveredAt: state === 'Off' ? '2026-04-02T10:00:00Z' : '2026-04-01T10:00:00Z' }] });
+        }
+        if (String(input) === '/backup/hyperv/discover/host-1') return discovery();
+        return base(input, init);
+      });
+    });
+    const act = async () => {
+      render(<HypervDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Manage/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Hyper-V VM Actions' }));
+    };
+    const shownState = () => screen.getByTestId('hyperv-state-time').closest('td')!;
+
+    it('says from when the state is', async () => {
+      render(<HypervDashboard />);
+      expect(await screen.findByTestId('hyperv-state-time')).toHaveTextContent(/As of .*2026/);
+      expect(screen.getByText(/They are not live/)).toBeTruthy();
+    });
+
+    it('asks the host again and shows the new state, with the row still open', async () => {
+      await act();
+      await waitFor(() => expect(shownState()).toHaveTextContent('Off'));
+      expect(fetchMock).toHaveBeenCalledWith('/backup/hyperv/discover/host-1', { method: 'POST' });
+      expect(screen.getByRole('button', { name: 'Hyper-V VM Actions' })).toBeTruthy();
+      expect(screen.queryByTestId('hyperv-state-not-refreshed')).toBeNull();
+    });
+
+    it.each([
+      ['the host cannot be asked', () => makeJsonResponse({ error: 'Device is offline' }, false, 500)],
+      ['its answer cannot be read', () => makeJsonResponse({ data: 'x', discovery: { outcome: 'unreadable' } })],
+    ])('says that the state is still the old one when %s', async (_name, answer) => {
+      discovery = answer;
+      await act();
+      expect(await screen.findByTestId('hyperv-state-not-refreshed')).toHaveTextContent('still shows the state');
+      expect(shownState()).toHaveTextContent('Running');
+    });
+
+    it('does not call a discovery completed when its answer could not be read', async () => {
+      discovery = () => makeJsonResponse({ vms: [], total: 0, discovery: { outcome: 'unreadable' } });
+      render(<HypervDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Discover VMs/ }));
+      expect(await screen.findByText(/could not be read. The table was not updated/)).toBeTruthy();
+      expect(screen.queryByText('Hyper-V discovery completed.')).toBeNull();
+    });
   });
 });

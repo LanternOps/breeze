@@ -513,7 +513,6 @@
   "backup.hypervDashboard.tryAgain",
   "backup.hypervVMActions.checkpointControls",
   "backup.hypervVMActions.checkpointName",
-  "backup.hypervVMActions.confirmAction",
   "backup.hypervVMActions.powerControls",
   "backup.instantBootStatus.backgroundSync",
   "backup.mssqlDashboard.backupChains",

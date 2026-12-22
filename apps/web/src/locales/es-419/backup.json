@@ -426,7 +426,14 @@
     "passThrough": "paso a través",
     "manage": "Administrar",
     "checkpoints": "Puntos de control",
-    "noCheckpointsForThisVm": "No hay puntos de control para este VM."
+    "noCheckpointsForThisVm": "No hay puntos de control para este VM.",
+    "stateIsFromDiscovery": "Los estados y los puntos de control provienen de la última detección de cada host. No son en tiempo real.",
+    "stateFrom": "A fecha de {{time}}",
+    "stateTimeUnknown": "Hora desconocida",
+    "refreshingState": "Consultando el nuevo estado al host...",
+    "stateNotRefreshed": "La acción se realizó, pero no se pudo leer el nuevo estado del host. La tabla sigue mostrando el estado de la hora indicada al lado. Ejecute una detección para actualizarlo.",
+    "discoveryUnreadable": "El host respondió, pero no se pudo leer su lista de máquinas virtuales. La tabla no se actualizó.",
+    "discoveryFailed": "La detección falló. Inténtelo de nuevo."
   },
   "hypervVMActions": {
     "powerControls": "Controles de energía",
@@ -437,9 +444,21 @@
     "create": "Crear",
     "apply": "Aplicar",
     "delete": "Eliminar",
-    "confirmAction": "Confirmar acción",
-    "cancel": "Cancelar",
-    "confirm": "Confirmar"
+    "stopTitle": "¿Detener {{vm}}?",
+    "stopMessage": "Esto apaga la máquina virtual {{vm}}. Sus servicios no estarán disponibles hasta que se inicie de nuevo.",
+    "stopConfirm": "Detener máquina virtual",
+    "forceStopTitle": "¿Forzar la detención de {{vm}}?",
+    "forceStopMessage": "Esto apaga {{vm}} sin cerrar el sistema. Se pueden perder datos no guardados.",
+    "forceStopConfirm": "Apagar ahora",
+    "applyTitle": "¿Devolver {{vm}} a un punto de control?",
+    "applyMessage": "Esto devuelve {{vm}} al punto de control \"{{checkpoint}}\" del {{time}}. Se pierde todo lo que cambió desde entonces.",
+    "applyMessageTimeUnknown": "Esto devuelve {{vm}} al punto de control \"{{checkpoint}}\". Se pierde todo lo que cambió desde entonces. No se conoce la hora de este punto de control: la última detección no contiene ninguno con este nombre, o contiene varios.",
+    "applyConfirm": "Aplicar punto de control",
+    "deleteTitle": "¿Eliminar un punto de control de {{vm}}?",
+    "deleteMessage": "Esto elimina el punto de control \"{{checkpoint}}\". Después, {{vm}} ya no se puede devolver a él.",
+    "deleteConfirm": "Eliminar punto de control",
+    "actionDone": "La acción en {{vm}} se realizó.",
+    "actionFailed": "La acción en {{vm}} falló. Inténtelo de nuevo."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Cargando estado de inicio instantáneo...",

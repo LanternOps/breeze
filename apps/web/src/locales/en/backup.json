@@ -426,7 +426,14 @@
     "passThrough": "Pass-through",
     "manage": "Manage",
     "checkpoints": "Checkpoints",
-    "noCheckpointsForThisVm": "No checkpoints for this VM."
+    "noCheckpointsForThisVm": "No checkpoints for this VM.",
+    "stateIsFromDiscovery": "States and checkpoints are from the last discovery of each host. They are not live.",
+    "stateFrom": "As of {{time}}",
+    "stateTimeUnknown": "Time not known",
+    "refreshingState": "Asking the host for the new state...",
+    "stateNotRefreshed": "The action was carried out, but the new state could not be read from the host. The table still shows the state from the time given beside it. Run a discovery to refresh it.",
+    "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
+    "discoveryFailed": "The discovery failed. Please try again."
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -437,9 +444,21 @@
     "create": "Create",
     "apply": "Apply",
     "delete": "Delete",
-    "confirmAction": "Confirm Action",
-    "cancel": "Cancel",
-    "confirm": "Confirm"
+    "stopTitle": "Stop {{vm}}?",
+    "stopMessage": "This shuts down the virtual machine {{vm}}. Its services are not available until it is started again.",
+    "stopConfirm": "Stop virtual machine",
+    "forceStopTitle": "Force stop {{vm}}?",
+    "forceStopMessage": "This turns {{vm}} off without shutting it down. Unsaved data on it can be lost.",
+    "forceStopConfirm": "Turn off now",
+    "applyTitle": "Take {{vm}} back to a checkpoint?",
+    "applyMessage": "This takes {{vm}} back to the checkpoint \"{{checkpoint}}\" from {{time}}. Everything that changed on it since then is lost.",
+    "applyMessageTimeUnknown": "This takes {{vm}} back to the checkpoint \"{{checkpoint}}\". Everything that changed on it since then is lost. The time of this checkpoint is not known: the last discovery lists no checkpoint, or more than one, with this name.",
+    "applyConfirm": "Apply checkpoint",
+    "deleteTitle": "Delete a checkpoint of {{vm}}?",
+    "deleteMessage": "This deletes the checkpoint \"{{checkpoint}}\". {{vm}} can then no longer be taken back to it.",
+    "deleteConfirm": "Delete checkpoint",
+    "actionDone": "The action on {{vm}} was carried out.",
+    "actionFailed": "The action on {{vm}} failed. Please try again."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Loading instant boot status...",

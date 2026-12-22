@@ -426,7 +426,14 @@
     "passThrough": "Pass-through",
     "manage": "Gestisci",
     "checkpoints": "Checkpoint",
-    "noCheckpointsForThisVm": "Nessun checkpoint per questa VM."
+    "noCheckpointsForThisVm": "Nessun checkpoint per questa VM.",
+    "stateIsFromDiscovery": "Stati e checkpoint provengono dall'ultimo rilevamento di ciascun host. Non sono in tempo reale.",
+    "stateFrom": "Situazione al {{time}}",
+    "stateTimeUnknown": "Ora non nota",
+    "refreshingState": "Richiesta del nuovo stato all'host...",
+    "stateNotRefreshed": "L'azione è stata eseguita, ma non è stato possibile leggere il nuovo stato dall'host. La tabella mostra ancora lo stato all'ora indicata accanto. Esegui un rilevamento per aggiornarlo.",
+    "discoveryUnreadable": "L'host ha risposto, ma non è stato possibile leggere il suo elenco di macchine virtuali. La tabella non è stata aggiornata.",
+    "discoveryFailed": "Il rilevamento non è riuscito. Riprova."
   },
   "hypervVMActions": {
     "powerControls": "Controlli alimentazione",
@@ -437,9 +444,21 @@
     "create": "Crea",
     "apply": "Applica",
     "delete": "Elimina",
-    "confirmAction": "Conferma azione",
-    "cancel": "Annulla",
-    "confirm": "Conferma"
+    "stopTitle": "Arrestare {{vm}}?",
+    "stopMessage": "La macchina virtuale {{vm}} viene arrestata. I suoi servizi non sono disponibili fino al prossimo avvio.",
+    "stopConfirm": "Arresta macchina virtuale",
+    "forceStopTitle": "Forzare l'arresto di {{vm}}?",
+    "forceStopMessage": "{{vm}} viene spenta senza arrestare il sistema. I dati non salvati possono andare persi.",
+    "forceStopConfirm": "Spegni ora",
+    "applyTitle": "Riportare {{vm}} a un checkpoint?",
+    "applyMessage": "{{vm}} viene riportata al checkpoint \"{{checkpoint}}\" del {{time}}. Tutte le modifiche successive vanno perse.",
+    "applyMessageTimeUnknown": "{{vm}} viene riportata al checkpoint \"{{checkpoint}}\". Tutte le modifiche successive vanno perse. L'ora di questo checkpoint non è nota: l'ultimo rilevamento non ne contiene nessuno con questo nome, o ne contiene più di uno.",
+    "applyConfirm": "Applica checkpoint",
+    "deleteTitle": "Eliminare un checkpoint di {{vm}}?",
+    "deleteMessage": "Il checkpoint \"{{checkpoint}}\" viene eliminato. {{vm}} non può più essere riportata a quel punto.",
+    "deleteConfirm": "Elimina checkpoint",
+    "actionDone": "L'azione su {{vm}} è stata eseguita.",
+    "actionFailed": "L'azione su {{vm}} non è riuscita. Riprova."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Caricamento stato avvio istantaneo...",
